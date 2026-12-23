@@ -35,7 +35,7 @@ that a tool reads SHALL remain legal.
 #### Scenario: A file is outside the rule
 
 - **WHEN** a file is generated, a test fixture, a `public/` asset, a Payload
-  migration, part of the factory pack, or outside the banned trees
+  migration, or outside the banned trees
 - **THEN** the rule reports nothing for it
 - **AND** it has no entry in the baseline
 

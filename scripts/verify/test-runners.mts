@@ -163,6 +163,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
     }
 
     const lines = read(file)
+      .replaceAll(COMMENT_LINE, "")
       .split("\n")
       .filter(
         (line) => !(leftOut && new RegExp(leftOut).test(`${file} ${line}`)),

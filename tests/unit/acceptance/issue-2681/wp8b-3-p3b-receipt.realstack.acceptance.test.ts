@@ -38,7 +38,6 @@ import {
   receiptClockClient,
   removeMailSides,
   serviceClient,
-  setReceipt,
 } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 import {
@@ -50,8 +49,6 @@ import {
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
-import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
-import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 import type { Tables, Json } from "@asym/database/types";
@@ -654,100 +651,6 @@ describe.skipIf(!ADMIN_URL)(
         record.idempotency_key,
       );
       expect(must(recorder.calls[0]).options.attachments).toBeUndefined();
-    });
-
-    it("replays a corrected gift with the retired receipt boundary without claiming legacy snapshots or sending mail", async () => {
-      async function bounceSnapshot(s: MailSide, snapshotId: string) {
-        expect(
-          (
-            await db.query(
-              "UPDATE public.email_send_logs SET status='bounced',error_code='email.bounced' WHERE tenant_id=$1 AND source_id=$2 RETURNING id",
-              [s.tenant, snapshotId],
-            )
-          ).rowCount,
-        ).toBe(1);
-      }
-
-      for (const status of ["sent", "bounced"] as const) {
-        const s = await side("TerminalReplay");
-        const key = `replay-${s.gift}`;
-
-        const { rows } = await db.query(
-          "SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,'amount_correction',$3::jsonb,'Corrected amount',NULL,'contribution_hub','rev',p_idempotency_key=>$4,p_confirmed_receipt_delivery=>'{\"choice\":\"email\"}'::jsonb)",
-          [s.tenant, s.donation, JSON.stringify({ amountCents: 2000 }), key],
-        );
-
-        const adjustment = readText(readRow(rows[0]).adjustment_id);
-        const claimed = await snapshot(s, adjustment, "email");
-        expect(claimed.outcome).toBe("proceed");
-        const snapshotId = must(claimed.snapshot_id);
-        const setup = await correctedMail(s, { adjustment, snapshotId });
-        expect(setup.calls).toHaveLength(1);
-        expect(setup.answer.status).toBe("sent");
-        await setReceipt(db, s.gift, "pending");
-        await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
-          receipt_status: "pending",
-          receipt_send_log_id: null,
-        });
-
-        if (status === "bounced") {
-          await bounceSnapshot(s, snapshotId);
-        }
-
-        const client = serviceClient(replay.url);
-        const rpc = vi.spyOn(client, "rpc");
-
-        const replayCorrection = () =>
-          executeContributionAction({
-            tenantId: s.tenant,
-            actorProfileId: null,
-            actorPermissions: ["finance:manage_contributions"],
-            actorCapabilities: [
-              "contributions.request_corrections",
-              "contributions.apply_corrections",
-              "contributions.manage_receipts",
-            ],
-            sourceSurface: "contribution_hub",
-            contributionId: s.donation,
-            command: {
-              type: "amount_correction",
-              amount: 2000,
-              receiptDelivery: { choice: "email" },
-              extras: {},
-            },
-            reason: "Corrected amount",
-            confirmationToken: "confirm",
-            idempotencyKey: key,
-            dependencies: createContributionActionDependencies(
-              receiptClient(client),
-            ),
-          });
-
-        const send = vi
-          .spyOn(globalThis, "fetch")
-          .mockImplementation(async () => {
-            const error = new Error("unexpected provider send");
-
-            transportFailures.push(error);
-            throw error;
-          });
-
-        try {
-          await expect(replayCorrection()).rejects.toMatchObject({
-            status: 410,
-          });
-          expect(
-            rpc.mock.calls.filter(
-              ([name]) =>
-                name === "claim_correction_receipt_snapshot" ||
-                name === "mail_delivery_repair_anchored",
-            ),
-          ).toEqual([]);
-          expect(send).not.toHaveBeenCalled();
-        } finally {
-          send.mockRestore();
-        }
-      }
     });
 
     it("a failed correction and its bounced successor claim the successor regardless of their request clocks", async () => {

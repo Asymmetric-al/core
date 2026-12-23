@@ -507,7 +507,10 @@ export function DonorTasksView({
       try {
         const deleted = await deleteTask(taskId);
 
-        if (deleted === true || deleted === "not_set_up") {
+        if (deleted === true) {
+          deleteReturnFocus.current = null;
+          setTaskToDelete(null);
+        } else if (deleted === "not_set_up") {
           setTaskToDelete(null);
         } else {
           setDeleteError("Could not delete this task. Please try again.");

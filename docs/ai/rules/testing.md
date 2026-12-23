@@ -10,7 +10,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 ## Rules
 
 - **E2E framework:** Playwright (configured in `playwright.config.ts`).
-- **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, `packages/auth/**/*.test.ts` and `apps/factory-console/tests/**`).
+- **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, and `packages/auth/**/*.test.ts`).
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
   measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
@@ -49,7 +49,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the factory's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -210,10 +210,8 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   assertion message, keep an assertion at least as strong as the one it
   replaces, and name the change in the handback or pull request so the review
   checks it. Never weaken, skip or quarantine one to make your own change
-  pass. This holds for every contributor, with or without a factory; a
-  factory run makes the correction on its `oracle` route
-  (`scripts/archon-factory/pack/README.md`). The same rule governs a law in
-  an oracle file (`docs/ai/rules/oracles.md`).
+  pass. This holds for every contributor. The same rule governs a law in an
+  oracle file (`docs/ai/rules/oracles.md`).
 
 ## What a browser runner hands the servers it starts
 
@@ -256,6 +254,23 @@ server bound to `127.0.0.1`) runs only on production builds:
 Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
 this machine, migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
 extra production builds and a Payload database in a job of its own.
+
+The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
+`next.config.ts` needs it to compile the instant-navigation testing API in. It
+never reaches a started server or Playwright: with any `VERCEL_ENV` set the
+apps accept only the `__Host-` session cookie, so on `http://localhost` every
+signed-in test would read as signed out. The started server gets
+`SUPABASE_SERVICE_ROLE_KEY=stub-service-role-key`, the stub's own key and never
+the shell's, because the sign-in form reserves each attempt through Core's
+sign-in limits. The stub answers those functions for that key only, checks
+their arguments and keeps no count, so it never refuses an attempt as one too
+many.
+
+Read a prefetch's body by answering the request through `page.route`, as
+`recordPrefetches` in `tests/e2e/admin-tenant-address.spec.ts` does. The router
+cancels a streamed App Shell as it ends, so `response.text()` often has nothing
+to return, and a check that finds no tenant data in an empty string proves
+nothing.
 
 ## The content policy on production builds
 
@@ -498,6 +513,13 @@ npx playwright show-report
   `page.waitForTimeout` fixed sleeps. Fixed sleeps hide race conditions and
   slow CI without improving signal.
 - After an assertion already polls for readiness, do not add a redundant sleep.
+- A sign-out can start two page loads: its own, and the session guard's reload.
+  The later one cancels the earlier. `page.waitForURL`, and `toHaveURL` given a
+  function or a `URLPattern`, fail at the first cancelled load, and the
+  `toHaveURL` message then quotes the full timeout as if it had waited. Give
+  `expect(page).toHaveURL` text or a regular expression there, which keeps
+  checking until the timeout. `tests/unit/e2e/e2e-flake-guards.test.ts` fails if
+  the check right after a click on Sign out or Log out can stop early.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
   idempotent so retries remain meaningful. A Playwright run whose config
   attaches the shared summary reporter

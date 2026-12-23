@@ -16,8 +16,8 @@ builds them with TanStack Oracles.
 
 This skill only routes. Core's rules are in one rulebook. The method ships
 inside the installed package, so what you read always matches the release
-Core pins. Nothing here needs a second agent, a named role, a factory or a
-particular vendor.
+Core pins. Nothing here needs a second agent, a named role or a particular
+vendor.
 
 ## Before anything else
 

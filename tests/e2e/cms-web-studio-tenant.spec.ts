@@ -399,6 +399,21 @@ async function acknowledgeStaleNotice(page: Page) {
   return seen;
 }
 
+function hydratedSessionRead(page: Page, opened: string) {
+  // The opened page's own session read, not the previous page's (JR13).
+  return page.waitForResponse((response) => {
+    if (
+      new URL(response.url()).pathname !== "/web-studio/api/principal-links/me"
+    ) {
+      return false;
+    }
+
+    const from = response.request().headers().referer;
+
+    return from !== undefined && new URL(from).pathname === opened;
+  });
+}
+
 /**
  * Keeps the stale tab's own calls from reaching the server, so the only
  * refused call is the action under test and the notice can come only from it
@@ -456,20 +471,7 @@ async function openStarted(page: Page, url: string) {
   page.on("requestfailed", ended);
 
   try {
-    // The opened page's own session read, not the previous page's (JR13).
-    const session = page.waitForResponse((response) => {
-      if (
-        new URL(response.url()).pathname !==
-        "/web-studio/api/principal-links/me"
-      ) {
-        return false;
-      }
-
-      const from = response.request().headers().referer;
-
-      return from !== undefined && new URL(from).pathname === opened;
-    });
-
+    const session = hydratedSessionRead(page, opened);
     await page.goto(url);
     await session;
     await page.waitForLoadState("load");
@@ -1910,12 +1912,14 @@ test("@cms a link clicked in a page opened before another tab switched organizat
 
     // Inside Web Studio a link is a client navigation; the page it renders
     // belongs to the second organization, so the document reloads (C1).
+    const hydrated = hydratedSessionRead(page, "/web-studio");
     await page
       .getByRole("link", { name: "Web Studio", exact: true })
       .first()
       .click();
     await page.waitForURL((url) => url.pathname === "/web-studio");
     await expect.poll(() => sameDocument(page)).toBe(false);
+    await hydrated;
     await expect
       .poll(async () => (await webStudioScope(page)).tenant)
       .toBe(SECOND);
@@ -3022,7 +3026,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
 
     await page.getByRole("button", { name: /account menu/ }).click();
     await page.getByRole("menuitem", { name: "Log out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
 
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
@@ -3035,7 +3041,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
     await page.getByRole("button", { name: "Open profile menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
   } finally {
     await signIn(page);
