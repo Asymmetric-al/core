@@ -6,8 +6,8 @@
 -- public.donor_live_recurring_commitments return to a signed-in donor. A
 -- line to a fund was labelled with public.funds.name, also when the fund
 -- belongs to a worker. Staff type that name, so a restricted or high-risk
--- worker's name in it reached the donor. Every other donor reader names a
--- worker's fund by public.donor_fund_label's rule: the worker's public name,
+-- worker's name in it reached the donor. public.donor_fund_label, which the
+-- donor's gift list uses, names a worker's fund by the worker's public name,
 -- and 'Missionary support' for a worker marked do-not-publish or without a
 -- public name (D-411, plan WP5 "one name projection").
 --

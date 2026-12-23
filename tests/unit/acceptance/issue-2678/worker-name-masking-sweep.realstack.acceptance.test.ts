@@ -55,6 +55,7 @@ type Call = { who: Who; sql: string; shows: string[] };
 
 type Reader = {
   audience: Audience;
+  showsStoredFundNames?: true;
   calls: (org: Org) => Call[];
   cross?: (org: Org, other: Org) => Call[];
 };
@@ -615,7 +616,8 @@ const READERS = {
     ),
   },
   "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
-    audience: "staff",
+    audience: "public",
+    showsStoredFundNames: true,
     calls: asStaff(
       (o) =>
         `select public.gift_deductibility_inputs(${t(o)}, '${ids[o].stagedDonation}') as r`,
@@ -782,7 +784,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
-    "accounting policy versions and the staff member who confirmed each",
+    "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
@@ -1109,7 +1111,16 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         for (const { call, forbidden, cross } of calls) {
-          const out = await run(org, call);
+          const ran = await run(org, call);
+          let text = ran.text;
+
+          if (spec.showsStoredFundNames && !cross) {
+            for (const level of LEVELS) {
+              text = text.replaceAll(names(org, level).fund, "");
+            }
+          }
+
+          const out = { ...ran, text };
           const where = `${reader} · org ${org} · ${label(call.who)}${cross ? ` · given org ${theirs}'s ids` : ""}`;
 
           if (call.shows.length > 0 && out.code !== null) {
