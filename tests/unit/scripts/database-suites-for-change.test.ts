@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -6,6 +7,7 @@ import {
   MOST_CHANGED_SUITES,
   SCHEMA_WIDE_SUITES,
   needsDatabaseCheck,
+  readChange,
   runSuites,
   suitesForChange,
 } from "../../../scripts/verify/database-suites-for-change.mjs";
@@ -22,6 +24,7 @@ describe("which pull requests get the early database check (AL-3450)", () => {
     "supabase/migrations/20270101000000_a.sql",
     "supabase/migrations/rollback_20270101000000_a.sql",
     "supabase/seed.sql",
+    "apps/admin/src/migrations/20270101_000000_a.ts",
     suite("a"),
     "tests/unit/cms/cms-database-roles.realstack.test.ts",
   ])("%s asks for it", (file) => {
@@ -50,6 +53,19 @@ describe("which suites the early database check runs (AL-3450)", () => {
       suitesForChange([suite("b"), "supabase/seed.sql", suite("a")], exists),
     ).toEqual({
       changed: [suite("a"), suite("b")],
+      schemaWide: SCHEMA_WIDE_SUITES,
+      leftToQueue: 0,
+    });
+  });
+
+  it("reads a change between two commits, and says when it cannot", () => {
+    expect(readChange("HEAD", "HEAD", process.cwd())).toEqual([]);
+    expect(readChange("no-such-ref", "HEAD", process.cwd())).toBeNull();
+  });
+
+  it("runs every schema-wide suite when the change cannot be read", () => {
+    expect(suitesForChange(null, exists)).toEqual({
+      changed: [],
       schemaWide: SCHEMA_WIDE_SUITES,
       leftToQueue: 0,
     });
@@ -131,6 +147,34 @@ describe("how the early database check runs them (AL-3450)", () => {
       expect(calls).toHaveLength(2);
     },
   );
+
+  it("refuses to start without every database address, since a suite without its own skips itself and passes", () => {
+    const addresses = [
+      "DATABASE_URL",
+      "RELEASE_IT_ADMIN_DATABASE_URL",
+      "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+    ];
+
+    for (const missing of addresses) {
+      const set = addresses.filter((name) => name !== missing);
+
+      const run = spawnSync(
+        process.execPath,
+        ["scripts/verify/database-suites-for-change.mjs", "--base", "HEAD"],
+        {
+          encoding: "utf-8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            ...Object.fromEntries(set.map((name) => [name, "unused"])),
+          },
+        },
+      );
+
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain(missing);
+      expect(set.filter((name) => run.stderr.includes(` ${name}`))).toEqual([]);
+    }
+  });
 
   it("does not start Vitest without a file, which would run the whole suite", () => {
     const calls: string[][] = [];

@@ -89,8 +89,8 @@ run locally. The merge queue SHALL still run every test.
 
 ### Requirement: A change to the database passes a short database check before it joins the queue
 
-A pull request that defers the long tests and changes a migration, the seed or
-a real-database suite SHALL build the database as the merge queue does and run
+A pull request that defers the long tests and changes a database or Payload
+migration, the seed or a real-database suite SHALL build the database as the merge queue does and run
 the real-database suites it edits and the suites that read the whole schema.
 `ci-gate` SHALL fail unless they succeeded. A change that edits more suites
 than a short check takes SHALL leave those suites to the merge queue. The merge
@@ -110,7 +110,7 @@ queue SHALL still run every suite.
 #### Scenario: The change cannot be read
 
 - **WHEN** CI cannot compare the pull request with its base
-- **THEN** the short database check runs
+- **THEN** the short database check runs the suites that read the whole schema
 
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 

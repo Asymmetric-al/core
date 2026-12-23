@@ -53,9 +53,10 @@ contexts on its own commit, where the jobs do run. The triggers stay
 unfiltered: a workflow that a trigger filter leaves out never reports, and the
 pull request would wait for it. `ci-gate` accepts the skip only when
 `compilation-plan` reports `tests-deferred=true`, both `test-unit` and
-`acceptance-tests` were skipped, and `affected-tests` succeeded. It fails when the plan
-asked for `affected-database` and that job did not succeed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
-and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
+`acceptance-tests` were skipped, and `affected-tests` succeeded. It accepts a
+skipped `affected-database` only when the plan said no database check was
+needed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` and
+`tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 
 The queue is now the only place these tests block a merge. Before anyone turns
 it off, the push triggers for `develop` go back first, then the tests go back
@@ -745,14 +746,14 @@ workspace.
 
 ### `affected-database`
 
-- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), then runs `node scripts/verify/database-suites-for-change.mjs --base origin/<base branch>`: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script).
-- _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
-- _Gate:_ `ci-gate` needs it. When the plan asked for it, any result but `success` fails `ci-gate`, so the change cannot join the queue.
+- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), then runs `node scripts/verify/database-suites-for-change.mjs` on the pull request's own commits: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script).
+- _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql`, the Payload migrations in `apps/admin/src/migrations/` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change; the job then runs the schema-wide suites only. The job is skipped everywhere else.
+- _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ In the week to 23 December 2026, all 29 failed merge queue runs of `ci-integration.yml` failed in a database job. This check would have stopped 18 of them on the pull request. Most came from a new function or table missing from a list that a schema-wide suite keeps (AL-3450).
 - _Time:_ Preparing the database takes about two minutes and the schema-wide suites about half a minute on GitHub. A change that edits more than 40 suites leaves those to the merge queue.
-- _What it does not cover:_ Suites the change does not edit, and one suite that leaves rows for another. The merge queue runs every suite.
+- _What it does not cover:_ Suites the change does not edit, a change only to a helper or script that a suite reads, and one suite that leaves rows for another. The merge queue runs every suite.
 - _Keeping the list:_ Add a suite when it reads the whole catalog, takes a few seconds and needs no other suite to run first. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
-- _Debug locally:_ On a migrated and seeded database, set `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`.
+- _Debug locally:_ Commit the change, set `DATABASE_URL`, `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and `RELEASE_IT_ADMIN_DATABASE_URL` to a migrated and seeded database, and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`. It compares commits, so it does not see an edit you have not committed.
 
 ### `test-unit`
 

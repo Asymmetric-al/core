@@ -139,7 +139,7 @@ export function validateCiGate({
   results,
   buildRequested,
   testsDeferred = false,
-  databaseRequested = false,
+  databaseRequested = true,
 }) {
   if (typeof buildRequested !== "boolean") {
     return false;
@@ -242,7 +242,7 @@ function main() {
 
     const buildRequested = requestedFlag(requested);
     const testsDeferred = process.env.CI_TESTS_DEFERRED === "true";
-    const databaseRequested = process.env.CI_DATABASE_REQUESTED === "true";
+    const databaseRequested = requestedFlag(process.env.CI_DATABASE_REQUESTED);
 
     console.log(
       `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}; tests left to the merge queue: ${testsDeferred}; early database check requested: ${databaseRequested}`,

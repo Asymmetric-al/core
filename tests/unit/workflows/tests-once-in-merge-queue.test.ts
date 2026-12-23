@@ -204,9 +204,16 @@ describe("a change to the database runs the schema-wide suites before it joins t
   const queued = loadWorkflowJobs(CI_INTEGRATION).migrate;
   assert(queued, `${CI_INTEGRATION} has no job migrate`);
 
-  it("runs only when the plan asks for it, and the plan succeeded", () => {
+  it("runs only when the plan asks for it, and only for a same-repository pull request", () => {
+    const scenarios = [...EVENT_SCENARIOS, ...stacked];
+
+    const labels = (wanted: (scenario: EventScenario) => boolean) =>
+      scenarios.flatMap((scenario) =>
+        wanted(scenario) ? [scenario.label] : [],
+      );
+
     const runsWhen = (result: string, database: string) =>
-      EVENT_SCENARIOS.map((scenario) =>
+      labels((scenario) =>
         evaluateIfCondition(
           ifExpression(job) || undefined,
           scenarioContext(scenario, {
@@ -216,10 +223,15 @@ describe("a change to the database runs the schema-wide suites before it joins t
       );
 
     expect(needsList(job)).toEqual(["compilation-plan"]);
-    expect(new Set(runsWhen("success", "true"))).toEqual(new Set([true]));
-    expect(new Set(runsWhen("success", "false"))).toEqual(new Set([false]));
-    expect(new Set(runsWhen("success", ""))).toEqual(new Set([false]));
-    expect(new Set(runsWhen("failure", "true"))).toEqual(new Set([false]));
+    expect(runsWhen("success", "true")).toEqual(
+      labels(
+        (scenario) =>
+          !scenario.fork && scenario.label.startsWith("pull_request"),
+      ),
+    );
+    expect(runsWhen("success", "false")).toEqual([]);
+    expect(runsWhen("success", "")).toEqual([]);
+    expect(runsWhen("failure", "true")).toEqual([]);
   });
 
   it("prepares the same database, the same way, as the merge queue's jobs", () => {
@@ -249,14 +261,19 @@ describe("a change to the database runs the schema-wide suites before it joins t
     );
   });
 
-  it("ends with the suites for the change, compared with the pull request's own base", () => {
+  it("ends with the suites for the change, read from the same two commits as the plan", () => {
     const tests = job.steps?.at(-1);
 
+    const plan = loadWorkflowJobs(CI)["compilation-plan"]?.steps?.find(
+      (step) => step.id === "plan",
+    );
+
     expect(tests?.env).toEqual({
-      AFFECTED_BASE: `origin/\${{ github.base_ref }}`,
+      CI_BASE_SHA: plan?.env?.CI_BASE_SHA,
+      CI_HEAD_SHA: plan?.env?.CI_HEAD_SHA,
     });
     expect(tests?.run).toBe(
-      'node scripts/verify/database-suites-for-change.mjs --base "$AFFECTED_BASE"',
+      'node scripts/verify/database-suites-for-change.mjs --base "$CI_BASE_SHA" --head "$CI_HEAD_SHA"',
     );
   });
 
@@ -343,7 +360,7 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
       typecheck: "success",
       build: "success",
       affected: "success",
-      database: "skipped",
+      database: "success",
     };
 
     for (const [unit, acceptance] of [
@@ -513,9 +530,10 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       return /^tests-deferred=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
     };
 
-    const gate = (deferredAnswer: string) =>
+    const gate = (deferredAnswer: string, databaseAnswer = "false") =>
       policy(["--gate"], {
         CI_BUILD_REQUESTED: "false",
+        CI_DATABASE_REQUESTED: databaseAnswer,
         CI_RESULTS: JSON.stringify({
           plan: "success",
           format: "success",
@@ -535,6 +553,9 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       expect(answer("Asymmetric-al/core")).toBe("true");
       expect(answer("outside-contributor/core")).toBe("false");
       expect([gate("true"), gate("false"), gate("")]).toEqual([0, 1, 1]);
+      expect(["true", "", "TRUE"].map((asked) => gate("true", asked))).toEqual([
+        1, 1, 1,
+      ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

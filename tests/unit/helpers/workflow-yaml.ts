@@ -2088,6 +2088,7 @@ export function ciGatePolicyPassesWhenSameRepoChecksSucceeded(): boolean {
   return validateCiGate({
     results: { ...CI_GATE_SUCCESS_RESULTS },
     buildRequested: true,
+    databaseRequested: false,
   });
 }
 
@@ -2097,6 +2098,7 @@ export function ciGatePolicyFailsWhenHeavyNeedsSkipped(
   return !validateCiGate({
     results: { ...CI_GATE_FORK_SKIP_RESULTS },
     buildRequested,
+    databaseRequested: false,
   });
 }
 

@@ -315,7 +315,10 @@ jobs:
   # read the whole schema, which a new table or function breaks most often.
   affected-database:
     needs: [compilation-plan]
-    if: needs.compilation-plan.outputs.database == 'true'
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.compilation-plan.outputs.database == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -361,8 +364,9 @@ jobs:
         run: node scripts/verify/seed-counts.mjs
       - name: Run the database suites this change can break
         env:
-          AFFECTED_BASE: origin/${{ github.base_ref }}
-        run: node scripts/verify/database-suites-for-change.mjs --base "$AFFECTED_BASE"
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/verify/database-suites-for-change.mjs --base "$CI_BASE_SHA" --head "$CI_HEAD_SHA"
 
   # Every unit test on every event that runs the long tests, split across
   # shards to cut wall time (Vitest --shard: equal file counts, assigned by

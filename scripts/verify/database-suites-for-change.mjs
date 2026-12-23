@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SCHEMA_WIDE_SUITES = Object.freeze([
@@ -34,13 +35,24 @@ export const MOST_CHANGED_SUITES = 40;
 const DATABASE_SUITE =
   /^tests\/unit\/.+\.realstack(?:\.acceptance)?\.test\.ts$/;
 
+const DATABASE_ADDRESSES = [
+  "DATABASE_URL",
+  "RELEASE_IT_ADMIN_DATABASE_URL",
+  "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+];
+
+const DATABASE_SOURCES = [
+  "supabase/migrations/",
+  "supabase/seed.sql",
+  "apps/admin/src/migrations/",
+];
+
 export function needsDatabaseCheck(changedFiles) {
   return (
     !Array.isArray(changedFiles) ||
     changedFiles.some(
       (file) =>
-        file.startsWith("supabase/migrations/") ||
-        file === "supabase/seed.sql" ||
+        DATABASE_SOURCES.some((source) => file.startsWith(source)) ||
         DATABASE_SUITE.test(file),
     )
   );
@@ -63,6 +75,16 @@ export function suitesForChange(changedFiles, exists = existsSync) {
     schemaWide: SCHEMA_WIDE_SUITES,
     leftToQueue: tooMany ? edited.length : 0,
   };
+}
+
+export function readChange(base, head, cwd) {
+  const diff = spawnSync(
+    "git",
+    ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`, "--"],
+    { cwd, encoding: "utf-8" },
+  );
+
+  return diff.status === 0 ? diff.stdout.split("\0").filter(Boolean) : null;
 }
 
 function runNode(args, root) {
@@ -96,32 +118,38 @@ export function runSuites({ changed, schemaWide }, root, run = runNode) {
   return status;
 }
 
-function main(argv) {
-  if (argv.length !== 2 || argv[0] !== "--base" || !argv[1]) {
+function main(args) {
+  const { base, head } = parseArgs({
+    args,
+    options: {
+      base: { type: "string" },
+      head: { type: "string", default: "HEAD" },
+    },
+  }).values;
+
+  if (!base) {
     throw new Error(
-      "Usage: node scripts/verify/database-suites-for-change.mjs --base <ref>",
+      "Usage: node scripts/verify/database-suites-for-change.mjs --base <ref> [--head <ref>]",
     );
   }
 
-  if (!process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL) {
+  const missing = DATABASE_ADDRESSES.filter((name) => !process.env[name]);
+
+  if (missing.length > 0) {
     throw new Error(
-      "set TENANT_GUARD_IT_ADMIN_DATABASE_URL to a migrated and seeded database; without it every suite skips itself",
+      `set ${missing.join(", ")} to a migrated and seeded database; a suite without its address skips itself and passes`,
     );
   }
 
-  const diff = spawnSync(
-    "git",
-    ["diff", "--name-only", "--no-renames", "-z", `${argv[1]}...HEAD`, "--"],
-    { encoding: "utf-8" },
-  );
+  const change = readChange(base, head, process.cwd());
 
-  if (diff.status !== 0) {
-    throw new Error(
-      `cannot compare HEAD with ${argv[1]}: ${diff.stderr.trim()}`,
+  if (change === null) {
+    console.log(
+      `Cannot compare ${head} with ${base}. The merge queue runs any suite this change edits.`,
     );
   }
 
-  const plan = suitesForChange(diff.stdout.split("\0").filter(Boolean));
+  const plan = suitesForChange(change);
 
   console.log(
     `Database suites: ${plan.changed.length} that this change edits, then ${plan.schemaWide.length} that read the whole schema`,
