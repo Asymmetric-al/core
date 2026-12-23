@@ -411,6 +411,29 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([]);
       }));
 
+    it("tells staff of a stop that Stripe refuses for the card", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const op = await donorStops(gift);
+        await expect(
+          endAttempts(op, {
+            result: "refused",
+            errorCode: "stripe_card_error",
+          }),
+        ).resolves.toMatchObject({ outcome: "refused" });
+        await expect(tasks(gift)).resolves.toMatchObject([
+          { status: "open", description: named(STOP, gift), record_id: op },
+        ]);
+        await expect(
+          read(await staff(db, gift.side, "finance")),
+        ).resolves.toMatchObject([
+          {
+            summary: named(STOP, gift),
+            destination: "stopping_monthly_gifts",
+          },
+        ]);
+      }));
+
     it("closes the task when staff retry the stop, and reopens the same one when that fails too", () =>
       inTx(db, async () => {
         const { gift, finance, op } = await parkedStop();

@@ -3644,12 +3644,12 @@ not use up a request's attempts.
 Requests for monthly gifts are counted apart. Under a refused key they end as
 `parked` or `dead_letter`, a new gift after five attempts and any other request
 after eight. Each opens a high-urgency task (`recurring_request_unconfirmed`) with
-an item in Needs Attention. Two kinds open none: a start, a change or a skip on
-a disconnected account, which has its own task, and a request that no longer
+an item in Needs Attention. Two kinds open none: any request except a stop on a
+disconnected account, which has its own task, and a request that no longer
 matters, for example because the gift has ended. The task closes when the request
-is sent again, confirmed or replaced by a newer one. After an outage, list every
-one that has not been sent again, with the time the outage began as
-`outage_start`:
+is sent again, confirmed or replaced by a newer one, when the gift ends, or when
+the invoice it is about is settled. After an outage, list every one that has not
+been sent again, with the time the outage began as `outage_start`:
 
 ```sql
 SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
