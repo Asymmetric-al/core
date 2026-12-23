@@ -7,7 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import type { JSDOM } from "jsdom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
   afterEach,
@@ -214,6 +214,21 @@ function Note({
   );
 }
 
+const layout = new EventTarget();
+
+function Layout({ children }: { children: ReactNode }) {
+  const [left, setLeft] = useState(false);
+
+  useEffect(() => {
+    const leave = () => setLeft(true);
+    layout.addEventListener("leave", leave);
+
+    return () => layout.removeEventListener("leave", leave);
+  }, []);
+
+  return left ? null : children;
+}
+
 async function openPage({
   holds = true,
   scope = SCOPE,
@@ -242,11 +257,13 @@ async function openPage({
     <SessionDocument signal={sessionSignal}>
       <DocumentScopeProvider scope={{ ...scope, sessionSignal }}>
         <AssignmentWatch />
-        <StaffIdleLimit
-          appName="Mission Control"
-          deadlines={given}
-          holdTypedWork={holds}
-        />
+        <Layout>
+          <StaffIdleLimit
+            appName="Mission Control"
+            deadlines={given}
+            holdTypedWork={holds}
+          />
+        </Layout>
         {children}
       </DocumentScopeProvider>
     </SessionDocument>
@@ -260,13 +277,9 @@ async function openPage({
     ...ownApi,
     render: (sessionSignal?: string) => view.rerender(page(sessionSignal)),
     leaveLayout: () =>
-      view.rerender(
-        <SessionDocument signal={scope.sessionSignal}>
-          <DocumentScopeProvider scope={scope}>
-            {children}
-          </DocumentScopeProvider>
-        </SessionDocument>,
-      ),
+      act(() => {
+        layout.dispatchEvent(new Event("leave"));
+      }),
   };
 }
 
@@ -622,7 +635,6 @@ describe("a session that expires while a person is typing", () => {
   it("is wiped when the layout that covers it goes away", async () => {
     const { page, field } = await holdNote();
     page.leaveLayout();
-    await elapse(0);
 
     expect(pageOf(field)).toEqual(WIPED);
   });
