@@ -60,7 +60,6 @@ export interface BuildCrmGiftHistoryRowInput {
   currentReceipt?: StaffReceiptDeliveryAnswer;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
-  pledgeLinked?: boolean;
   dispute?: SharedContributionDispute;
 }
 
@@ -97,7 +96,6 @@ export function buildCrmGiftHistoryRow(
     designationSet: input.designationSet,
     refundBasis: input.refundBasis,
     amountNetOfRefunds: input.isPostedLineBasedGift,
-    pledgeLinked: input.pledgeLinked,
     isPosted: input.isPostedLineBasedGift,
     dispute: input.dispute,
   });

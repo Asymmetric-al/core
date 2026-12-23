@@ -11,25 +11,10 @@ export const gifts = {
   postedAnonymous: randomUUID(),
   madeAnonymous: randomUUID(),
   madePublic: randomUUID(),
-  openUnderWithheldPledge: randomUUID(),
+  anonymousUnderMixedPledge: randomUUID(),
+  openUnderMixedPledge: randomUUID(),
   openWithPledge: randomUUID(),
-  anonymousWithoutDonor: randomUUID(),
 };
-
-export type GiftName = keyof typeof gifts;
-
-export const WITHHELD_GIFTS: readonly GiftName[] = [
-  "startedAnonymous",
-  "paidAnonymous",
-  "postedAnonymous",
-  "madeAnonymous",
-];
-
-export const OPEN_GIFTS: readonly GiftName[] = [
-  "madePublic",
-  "openUnderWithheldPledge",
-  "openWithPledge",
-];
 
 export const WITHOUT_FINANCE = [
   "development",
@@ -40,7 +25,9 @@ export const WITHOUT_FINANCE = [
 
 export const pledges = {
   withheld: randomUUID(),
+  mixed: randomUUID(),
   open: randomUUID(),
+  withoutGifts: randomUUID(),
 };
 
 export const otherPledge = randomUUID();
@@ -86,7 +73,9 @@ const gift = {
 async function seedPledges(db: pg.Client) {
   for (const [id, donor, createdAt] of [
     [pledges.withheld, fixtureIds.donorRecord, "now() - interval '2 days'"],
+    [pledges.mixed, fixtureIds.donorRecord, "now() - interval '36 hours'"],
     [pledges.open, fixtureIds.donorRecord, "now() - interval '1 day'"],
+    [pledges.withoutGifts, fixtureIds.donorRecord, "now() - interval '1 hour'"],
     [otherPledge, fixtureIds.otherDonorRecord, "now() - interval '3 days'"],
   ] as const) {
     await insertRow(db, "donor_pledges", {
@@ -103,37 +92,19 @@ async function seedPledges(db: pg.Client) {
 }
 
 async function seedWaitingGifts(db: pg.Client) {
-  for (const [name, status, anonymous, donor, pledge] of [
-    ["startedAnonymous", "pending", true, fixtureIds.donorRecord, null],
-    [
-      "paidAnonymous",
-      "completed",
-      true,
-      fixtureIds.donorRecord,
-      pledges.withheld,
-    ],
-    [
-      "openUnderWithheldPledge",
-      "completed",
-      false,
-      fixtureIds.donorRecord,
-      pledges.withheld,
-    ],
-    [
-      "openWithPledge",
-      "completed",
-      false,
-      fixtureIds.donorRecord,
-      pledges.open,
-    ],
-    ["anonymousWithoutDonor", "completed", true, null, null],
+  for (const [name, status, anonymous, pledge] of [
+    ["startedAnonymous", "pending", true, null],
+    ["paidAnonymous", "completed", true, pledges.withheld],
+    ["anonymousUnderMixedPledge", "completed", true, pledges.mixed],
+    ["openUnderMixedPledge", "completed", false, pledges.mixed],
+    ["openWithPledge", "completed", false, pledges.open],
   ] as const) {
     await insertRow(db, "donations", {
       ...gift,
       id: quote(gifts[name]),
       status: quote(status),
       is_anonymous: `${anonymous}`,
-      donor_id: donor ? quote(donor) : "null",
+      donor_id: quote(fixtureIds.donorRecord),
       pledge_id: pledge ? quote(pledge) : "null",
     });
   }
@@ -225,23 +196,12 @@ async function seedActivities(db: pg.Client) {
   }
 }
 
-async function seedHistory(db: pg.Client) {
-  await insertRow(db, "audit_logs", {
-    ...tenant,
-    action: "'staged_gift_donor_relinked'",
-    resource_type: "'staged_gift'",
-    resource_id: quote(stagedIds.postedAnonymous),
-    details: `jsonb_build_object('source_surface', 'web', 'donor_id', ${quote(fixtureIds.donorRecord)})`,
-  });
-}
-
 export async function seedAnonymousGifts(db: pg.Client) {
   await db.query("set local session_replication_role = replica");
   await seedPledges(db);
   await seedWaitingGifts(db);
   await seedPostedGifts(db);
   await seedActivities(db);
-  await seedHistory(db);
   await db.query("set local session_replication_role = origin");
 }
 
@@ -266,20 +226,37 @@ export async function makeEveryGiftPublic(db: pg.Client) {
   await correctAnonymity(db, postedIds.madeAnonymous, false);
   await db.query(
     "update public.donations set is_anonymous = false where id = any($1)",
-    [[gifts.startedAnonymous, gifts.paidAnonymous]],
+    [
+      [
+        gifts.startedAnonymous,
+        gifts.paidAnonymous,
+        gifts.anonymousUnderMixedPledge,
+      ],
+    ],
   );
   await db.query("set local session_replication_role = origin");
 }
 
-export async function linkPostedGift(
+export async function correctGift(
   db: pg.Client,
-  name: "madeAnonymous" | "madePublic",
-  pledge: string,
+  name: keyof typeof postedIds,
+  anonymous: boolean,
 ) {
   await db.query("set local session_replication_role = replica");
-  await db.query("update public.donations set pledge_id = $1 where id = $2", [
-    pledge,
-    gifts[name],
-  ]);
+  await correctAnonymity(db, postedIds[name], anonymous);
+  await db.query("set local session_replication_role = origin");
+}
+
+export async function linkGift(
+  db: pg.Client,
+  name: keyof typeof gifts,
+  pledge: string,
+  donor: string | null = fixtureIds.donorRecord,
+) {
+  await db.query("set local session_replication_role = replica");
+  await db.query(
+    "update public.donations set pledge_id = $1, donor_id = $2 where id = $3",
+    [pledge, donor, gifts[name]],
+  );
   await db.query("set local session_replication_role = origin");
 }

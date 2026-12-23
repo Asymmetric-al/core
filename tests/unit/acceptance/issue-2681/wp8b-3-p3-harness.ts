@@ -620,11 +620,11 @@ const access = {
       "contribution_correction_requests",
       "donation_crm_links",
       "contribution_receipt_delivery_policies",
+      "audit_logs",
       "email_send_logs",
     ],
     commands: [
       "staff_contribution_list",
-      "staff_gift_command_history",
       "staff_staged_gift_holds",
       "staff_receipt_delivery_states",
     ],
@@ -720,10 +720,7 @@ export async function mailRequest(
 
   if (pathname.startsWith("/rest/v1/rpc/")) {
     const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
-
-    const allowPostgrestFilter =
-      name === "staff_contribution_list" ||
-      name === "staff_gift_command_history";
+    const allowPostgrestFilter = name === "staff_contribution_list";
 
     if (
       request.method !== "POST" ||
@@ -749,20 +746,6 @@ export async function mailRequest(
 
     for (const [field, value] of searchParams) {
       if (field === "select") {
-        continue;
-      }
-
-      if (field === "order" && value === "created_at.desc") {
-        rows = rows.toSorted((left, right) =>
-          JSON.stringify(right.created_at).localeCompare(
-            JSON.stringify(left.created_at),
-          ),
-        );
-        continue;
-      }
-
-      if (field === "limit" && /^\d+$/.test(value)) {
-        rows = rows.slice(0, Number.parseInt(value, 10));
         continue;
       }
 

@@ -131,7 +131,6 @@ export interface BuildSharedContributionRowFieldsInput {
    */
   designationSet?: ContributionDesignationSet;
   giver?: SharedContributionGiverInput;
-  pledgeLinked?: boolean;
 }
 
 /**
@@ -571,7 +570,7 @@ export function buildSharedContributionRowFields(
     correctionState: deriveSharedCorrectionState(input.corrections),
     recurringLinkState: deriveSharedRecurringLinkState(
       donation,
-      input.pledgeLinked ?? input.giver?.pledgeLinked,
+      input.giver?.pledgeLinked,
     ),
   };
 

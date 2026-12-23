@@ -51,12 +51,14 @@ export const CRM_REPORT_DONATION_LIMIT = 50_000;
 
 interface DonationRow {
   id: string;
+  donor_id: string | null;
   missionary_id: string | null;
   fund_id: string | null;
   amount: number | string | null;
   refund_amount: number | string | null;
   status: string | null;
   currency?: string | null;
+  is_anonymous?: boolean | null;
   gift_date?: string | null;
   created_at: string | null;
 }
@@ -188,7 +190,7 @@ async function fetchDonations(
     let query = sessionClient
       .from("donations")
       .select(
-        "id, missionary_id, fund_id, amount, refund_amount, status, currency, gift_date, created_at",
+        "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, currency, is_anonymous, gift_date, created_at",
       )
       .eq("tenant_id", tenantId)
       .neq("intake_format", "line_based");
@@ -225,41 +227,6 @@ async function fetchDonations(
     complete,
     donations: complete ? donations : donations.slice(0, maxDonations),
   };
-}
-
-interface ReportGiver {
-  donorId: string | null;
-  isAnonymous: boolean;
-}
-
-async function fetchGivers(
-  sessionClient: RequestSessionClient,
-  donationIds: string[],
-): Promise<Map<string, ReportGiver>> {
-  const givers = new Map<string, ReportGiver>();
-
-  for (let start = 0; start < donationIds.length; start += REPORT_PAGE_SIZE) {
-    const { data, error } = await sessionClient
-      .rpc("staff_contribution_list", {
-        p_donation_ids: donationIds.slice(start, start + REPORT_PAGE_SIZE),
-      })
-      .select("id, donor_id, is_anonymous");
-
-    assertNoError(error, "Failed to load CRM report givers.");
-
-    for (const row of data ?? []) {
-      givers.set(row.id, {
-        donorId: row.donor_id,
-        isAnonymous: row.is_anonymous,
-      });
-    }
-  }
-
-  if (donationIds.some((id) => !givers.has(id))) {
-    throw new ApiHttpError(500, "Failed to load CRM report givers.");
-  }
-
-  return givers;
 }
 
 async function fetchAppliedAdjustments(
@@ -387,7 +354,6 @@ async function fetchDonors(
 function toReportGifts(
   donations: DonationRow[],
   adjustmentsByDonationId: Map<string, ContributionAdjustmentRecord[]>,
-  givers: ReadonlyMap<string, ReportGiver>,
 ): ReportGift[] {
   const gifts: ReportGift[] = [];
 
@@ -404,13 +370,11 @@ function toReportGifts(
       donationAdjustments,
     );
 
-    const giver = givers.get(donation.id);
-
     gifts.push({
       createdAt: canonicalGiftAt(donation.gift_date, donation.created_at),
-      donorId: giver?.donorId ?? null,
+      donorId: donation.donor_id,
       id: donation.id,
-      isAnonymous: giver?.isAnonymous === true,
+      isAnonymous: donation.is_anonymous === true,
       lines: gift.lines.map((line) => ({
         amountCents: line.amountCents,
         currency,
@@ -779,12 +743,11 @@ async function buildReport(
       fetchPostedReportGifts(input.sessionClient, input.params),
     ]);
 
-  const donationIds = donations.map((donation) => donation.id);
-
-  const [adjustments, givers] = await Promise.all([
-    fetchAppliedAdjustments(input.sessionClient, input.tenantId, donationIds),
-    fetchGivers(input.sessionClient, donationIds),
-  ]);
+  const adjustments = await fetchAppliedAdjustments(
+    input.sessionClient,
+    input.tenantId,
+    donations.map((donation) => donation.id),
+  );
 
   const remainingLimit = Math.max(0, donationLimit - donations.length);
   const postedGifts = allPostedGifts.slice(0, remainingLimit);
@@ -794,11 +757,7 @@ async function buildReport(
   }
 
   const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
-
-  const gifts = [
-    ...toReportGifts(donations, adjustments, givers),
-    ...postedGifts,
-  ];
+  const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
 
   const completeness: AdminCrmReportCompleteness = {
     complete,

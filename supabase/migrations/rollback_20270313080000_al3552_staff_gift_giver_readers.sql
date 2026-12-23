@@ -256,12 +256,9 @@ AS $function$
   );
 $function$;
 
-DROP FUNCTION public.staff_pledge_gift_history(uuid);
-DROP FUNCTION public.staff_gift_command_history(uuid);
 DROP FUNCTION public.staff_donor_activities(uuid, integer);
 DROP FUNCTION public.staff_pledge_givers(uuid);
-DROP FUNCTION public.staff_donor_gifts(uuid);
-DROP FUNCTION private.pledges_with_anonymous_gift(uuid, uuid);
+DROP FUNCTION private.anonymous_gifts_of_pledges(uuid, uuid);
 
 NOTIFY pgrst, 'reload schema';
 

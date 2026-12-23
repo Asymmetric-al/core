@@ -1,4 +1,3 @@
-import { staffGiverRows } from "../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -245,7 +244,7 @@ function readRows(query: QueryBuilder, searchParams: URLSearchParams) {
 }
 
 function createSupabaseFixture(tables: Record<string, Row[]>) {
-  return createFakeSupabaseClient(async (input, init) => {
+  return createFakeSupabaseClient(async (input) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
 
@@ -255,28 +254,6 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
           new QueryBuilder(tables.posted_gift_effective_lines ?? []),
           searchParams,
         ),
-      );
-    }
-
-    if (route === "rpc/staff_contribution_list") {
-      const givers = staffGiverRows(
-        "staff_contribution_list",
-        tables,
-        await new Request(input, init).json(),
-      );
-
-      return Response.json(
-        readRows(new QueryBuilder(givers ?? []), searchParams),
-      );
-    }
-
-    if (
-      route === "donations" &&
-      /\*|\b(donor_id|is_anonymous)\b/.test(searchParams.get("select") ?? "*")
-    ) {
-      return Response.json(
-        { code: "42501", message: "permission denied for table donations" },
-        { status: 403 },
       );
     }
 
@@ -401,28 +378,6 @@ describe("CRM giving report totals", () => {
       expect(partial.totals.giftCount).toBe(151);
     },
   );
-
-  it("takes the donor of a gift from the giver reader and keeps the money of a gift whose giver is withheld", async () => {
-    const answered = await report("donors", {
-      donations: [
-        donation({ donor_id: "donor-1" }),
-        donation({ donor_id: "donor-2", giver_withheld: true }),
-      ],
-      donors: [
-        { id: "donor-1", name: "Ada", tenant_id: "tenant-1" },
-        { id: "donor-2", name: "Ben", tenant_id: "tenant-1" },
-      ],
-    });
-
-    expect(answered.totals).toMatchObject({
-      amountCents: 20_000,
-      giftCount: 2,
-    });
-    expect(answered.rows.map((row) => row.label).toSorted()).toEqual([
-      "Ada",
-      "Anonymous donor",
-    ]);
-  });
 
   it("reads every gift past the server's 1,000-row page and says the total is complete", async () => {
     const donations = Array.from({ length: 2500 }, () => donation({}));

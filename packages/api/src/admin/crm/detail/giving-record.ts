@@ -138,10 +138,12 @@ async function loadSettledLegacyGifts(
   const rows = await readRows<LegacyDonationRow>(
     (from, to) =>
       client
-        .rpc("staff_donor_gifts", { p_donor_id: donorId })
+        .from("donations")
         .select(
           "id, amount, currency, refund_amount, fund_id, missionary_id, status",
         )
+        .eq("tenant_id", tenantId)
+        .eq("donor_id", donorId)
         .neq("intake_format", "line_based")
         .order("id")
         .range(from, to),

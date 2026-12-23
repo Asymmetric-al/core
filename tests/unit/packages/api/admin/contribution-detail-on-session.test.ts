@@ -1037,44 +1037,6 @@ function postedSessionOver(tables: Record<string, Row[]>) {
   });
 }
 
-describe("the recurring agreement of a gift on the caller's session", () => {
-  it("counts every gift of the agreement and answers the newest date without asking a table which gifts belong to it", async () => {
-    const pledge = "90000000-0000-4000-8000-000000000001";
-    const tables = tablesFor("posted", true);
-
-    const session = postedSessionOver({
-      ...tables,
-      donor_pledges: [
-        { id: pledge, tenant_id: TENANT, status: "active", amount: 5000 },
-      ],
-      donations: [
-        donation({ pledge_id: pledge }),
-        donation({
-          id: "90000000-0000-4000-8000-000000000002",
-          pledge_id: pledge,
-          gift_date: "2026-12-05",
-          giver_withheld: true,
-        }),
-        donation({ id: "90000000-0000-4000-8000-000000000003" }),
-      ],
-    });
-
-    const detail = await loadContributionDetailFromSupabase({
-      sessionClient: session,
-      tenantId: TENANT,
-      contributionId: GIFT,
-    });
-
-    expect(detail.recurring.agreement).toMatchObject({
-      linkedGiftCount: 2,
-      lastLinkedGiftAt: "2026-12-05",
-    });
-    expect(
-      session.selects.filter((read) => read.startsWith("donations:")),
-    ).toEqual([]);
-  });
-});
-
 describe("contribution detail revision parity across session and admin reads", () => {
   beforeEach(() => {
     state.adminClients = 0;

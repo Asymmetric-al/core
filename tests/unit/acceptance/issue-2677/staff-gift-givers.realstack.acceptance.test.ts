@@ -10,15 +10,13 @@ import {
 } from "../issue-2674/harness";
 import {
   activities,
-  gifts,
-  linkPostedGift,
+  correctGift,
+  linkGift,
   makeEveryGiftPublic,
-  OPEN_GIFTS,
   otherPledge,
   pledges,
   quote,
   seedAnonymousGifts,
-  WITHHELD_GIFTS,
   WITHOUT_FINANCE,
 } from "./anonymous-giver-fixture";
 import {
@@ -37,11 +35,8 @@ const PAGE =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
 
 const READERS = [
-  "public.staff_donor_gifts(uuid)",
   "public.staff_pledge_givers(uuid)",
   "public.staff_donor_activities(uuid,integer)",
-  "public.staff_gift_command_history(uuid)",
-  "public.staff_pledge_gift_history(uuid)",
 ];
 
 const SEES_EVERY_GIVER = [
@@ -54,8 +49,9 @@ const giver = fixtureIds.donorRecord;
 
 const sorted = (ids: unknown[]) => ids.map(String).toSorted();
 
-const giftIds = (names: readonly (keyof typeof gifts)[]) =>
-  names.map((name) => gifts[name]);
+const EVERY_PLEDGE = [fixtureIds.pledge, ...Object.values(pledges)];
+
+const NAMED_TO_EVERYONE = EVERY_PLEDGE.filter((id) => id !== pledges.withheld);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -130,22 +126,6 @@ describe.skipIf(!ADMIN_URL)(
       );
     };
 
-    const donorGifts = async (person: CallerName) =>
-      sorted(
-        (
-          await read(
-            person,
-            `select id from public.staff_donor_gifts(${quote(giver)})`,
-          )
-        ).map((row) => row.id),
-      );
-
-    const everyoneSees = [
-      fixtureIds.donation,
-      fixtureIds.legacyDonation,
-      ...giftIds(OPEN_GIFTS),
-    ];
-
     const donorsPledges = async (person: CallerName, given = quote(giver)) =>
       sorted(
         (
@@ -166,133 +146,23 @@ describe.skipIf(!ADMIN_URL)(
         ).map((row) => row.id),
       );
 
-    describe("a donor's gifts", () => {
-      it.each(SEES_EVERY_GIVER)("are all listed for %s", async (person) => {
-        await expect(donorGifts(person)).resolves.toEqual(
-          sorted([...everyoneSees, ...giftIds(WITHHELD_GIFTS)]),
-        );
-      });
-
-      it.each(WITHOUT_FINANCE)(
-        "are listed for %s without the ones that are anonymous now",
-        async (staffRole) => {
-          await during(
-            async () => await setRole(staffRole),
-            async () => {
-              await expect(donorGifts("fundraiser")).resolves.toEqual(
-                sorted(everyoneSees),
-              );
-            },
-          );
-        },
-      );
-
-      it("follow the same rule for a role that may not manage gifts", async () => {
-        await during(takeAwayGiftManagement, async () => {
-          await expect(donorGifts("fundraiser")).resolves.toEqual(
-            sorted(everyoneSees),
-          );
-          await expect(donorGifts("finance")).resolves.toEqual(
-            sorted([...everyoneSees, ...giftIds(WITHHELD_GIFTS)]),
-          );
-        });
-      });
-
-      it("say which are posted and which belong to a pledge, without naming the pledge", async () => {
-        const facts = await read(
-          "fundraiser",
-          `select id, is_posted, pledge_linked, amount::int as cents, to_jsonb(g) ? 'pledge_id' as names_pledge
-             from public.staff_donor_gifts(${quote(giver)}) g
-            where id = any(array[${giftIds(OPEN_GIFTS).map(quote).join(",")}]::uuid[])`,
-        );
-
-        expect(
-          Object.fromEntries(facts.map(({ id, ...rest }) => [id, rest])),
-        ).toEqual({
-          [gifts.madePublic]: {
-            is_posted: true,
-            pledge_linked: false,
-            cents: GIFT_CENTS,
-            names_pledge: false,
-          },
-          [gifts.openUnderWithheldPledge]: {
-            is_posted: false,
-            pledge_linked: true,
-            cents: GIFT_CENTS,
-            names_pledge: false,
-          },
-          [gifts.openWithPledge]: {
-            is_posted: false,
-            pledge_linked: true,
-            cents: GIFT_CENTS,
-            names_pledge: false,
-          },
-        });
-      });
-
-      it("agree with the Contributions list about whose giver is withheld", async () => {
-        const listed = async (person: CallerName) =>
-          sorted(
-            (
-              await read(
-                person,
-                `select id from public.staff_contribution_list() where donor_id = ${quote(giver)}`,
-              )
-            ).map((row) => row.id),
-          );
-
-        const beingStarted: string = gifts.startedAnonymous;
-
-        for (const person of ["finance", "fundraiser"] as const) {
-          const own = await donorGifts(person);
-
-          await expect(listed(person)).resolves.toEqual(
-            own.filter((id) => id !== beingStarted),
-          );
-        }
-      });
-
-      it("a gift from the old intake cannot be anonymous", async () => {
-        await expect(
-          outcome(
-            "finance",
-            `select conname from pg_catalog.pg_constraint
-              where conname = 'donations_identity_inputs_check' and convalidated
-                and pg_catalog.pg_get_constraintdef(oid) like '%is_anonymous IS NULL%'`,
-          ),
-        ).resolves.toMatchObject({ rows: [{}] });
-
-        await during(
-          async () => {},
-          async () => {
-            await expect(
-              db.query(
-                "update public.donations set is_anonymous = true where id = $1",
-                [fixtureIds.legacyDonation],
-              ),
-            ).rejects.toMatchObject({ code: "23514" });
-          },
-        );
-      });
-    });
-
     describe("a pledge", () => {
       it.each(SEES_EVERY_GIVER)("names its donor to %s", async (person) => {
         await expect(donorsPledges(person)).resolves.toEqual(
-          sorted([fixtureIds.pledge, pledges.withheld, pledges.open]),
+          sorted(EVERY_PLEDGE),
         );
         await expect(donorsPledges(person, "")).resolves.toEqual(
-          sorted([fixtureIds.pledge, pledges.withheld, pledges.open]),
+          sorted(EVERY_PLEDGE),
         );
       });
 
       it.each(WITHOUT_FINANCE)(
-        "does not name its donor to %s when one of its gifts is anonymous",
+        "does not name its donor to %s when every gift that names them is anonymous",
         async (staffRole) => {
           await during(
             async () => await setRole(staffRole),
             async () => {
-              const open = sorted([fixtureIds.pledge, pledges.open]);
+              const open = sorted(NAMED_TO_EVERYONE);
               await expect(donorsPledges("fundraiser")).resolves.toEqual(open);
               await expect(donorsPledges("fundraiser", "")).resolves.toEqual(
                 open,
@@ -310,19 +180,58 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it.each([
-        ["madeAnonymous", []],
-        ["madePublic", [pledges.open]],
-      ] as const)(
-        "follows a correction of its gift (%s)",
-        async (name, expected) => {
-          await during(
-            async () => await linkPostedGift(db, name, pledges.open),
-            async () => {
-              const named = await donorsPledges("fundraiser");
+      it("follows the same rule for a role that may not manage gifts", async () => {
+        await during(takeAwayGiftManagement, async () => {
+          await expect(donorsPledges("fundraiser")).resolves.toEqual(
+            sorted(NAMED_TO_EVERYONE),
+          );
+          await expect(donorsPledges("finance")).resolves.toEqual(
+            sorted(EVERY_PLEDGE),
+          );
+        });
+      });
 
-              const linked: string = pledges.open;
-              expect(named.filter((id) => id === linked)).toEqual(expected);
+      const named = async (pledge: string) => {
+        const [ofDonor, ofAll] = [
+          await donorsPledges("fundraiser"),
+          await donorsPledges("fundraiser", ""),
+        ];
+
+        expect(ofDonor).toEqual(ofAll);
+
+        return ofDonor.includes(pledge);
+      };
+
+      it("is named while it has no gift, and follows the corrections of its only gift", async () => {
+        await expect(named(pledges.withoutGifts)).resolves.toBe(true);
+
+        for (const [name, before] of [
+          ["madePublic", true],
+          ["madeAnonymous", false],
+        ] as const) {
+          await during(
+            async () => await linkGift(db, name, pledges.withoutGifts),
+            async () => {
+              await expect(named(pledges.withoutGifts)).resolves.toBe(before);
+              await correctGift(db, name, before);
+              await expect(named(pledges.withoutGifts)).resolves.toBe(!before);
+            },
+          );
+        }
+      });
+
+      it.each([
+        ["its own donor", fixtureIds.donorRecord, true],
+        ["another donor", fixtureIds.otherDonorRecord, false],
+        ["no donor", null, false],
+      ] as const)(
+        "with an anonymous gift, and an open gift of %s",
+        async (_whose, donor, expected) => {
+          await during(
+            async () =>
+              await linkGift(db, "madePublic", pledges.withheld, donor),
+            async () => {
+              await expect(named(pledges.withheld)).resolves.toBe(expected);
             },
           );
         },
@@ -330,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("is found among the pledges of the organization exactly as the rule says for each gift", async () => {
         const { rows } = await db.query(
-          `select (select array_agg(p order by p) from private.pledges_with_anonymous_gift($1) p) as found,
+          `select (select array_agg(distinct a.pledge_id order by a.pledge_id) from private.anonymous_gifts_of_pledges($1) a) as found,
                     (select array_agg(distinct d.pledge_id order by d.pledge_id) from public.donations d
                       where d.tenant_id = $1 and d.pledge_id is not null
                         and private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous)) as expected`,
@@ -339,23 +248,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toEqual([
           {
-            found: [pledges.withheld],
-            expected: [pledges.withheld],
+            found: sorted([pledges.withheld, pledges.mixed]),
+            expected: sorted([pledges.withheld, pledges.mixed]),
           },
-        ]);
-      });
-
-      it("has the same number of gifts and the same last date for every staff member", async () => {
-        const history = `select gift_count::int as gifts, last_gift_date = current_date as today from public.staff_pledge_gift_history(${quote(pledges.withheld)})`;
-
-        for (const person of ["finance", "fundraiser"] as const) {
-          await expect(read(person, history)).resolves.toEqual([
-            { gifts: 2, today: true },
-          ]);
-        }
-
-        await expect(read("foreignStaff", history)).resolves.toEqual([
-          { gifts: 0, today: null },
         ]);
       });
     });
@@ -406,32 +301,10 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("the history of a gift tells what was done to it, not to whose", async () => {
-      const history = `select to_jsonb(entry) - 'id' - 'created_at' as entry from public.staff_gift_command_history(${quote(gifts.postedAnonymous)}) entry`;
-
-      const done = [
-        {
-          entry: {
-            action: "staged_gift_donor_relinked",
-            source_surface: "web",
-          },
-        },
-      ];
-
-      await expect(read("fundraiser", history)).resolves.toEqual(done);
-      await expect(read("finance", history)).resolves.toEqual(done);
-      await expect(read("foreignStaff", history)).resolves.toEqual([]);
-    });
-
     describe("who is answered", () => {
-      const calls = [
-        `select * from public.staff_donor_gifts(${quote(giver)})`,
-        `select * from public.staff_donor_activities(${quote(giver)})`,
-        `select * from public.staff_gift_command_history(${quote(gifts.postedAnonymous)})`,
-        `select * from public.staff_pledge_gift_history(${quote(pledges.withheld)})`,
-      ];
+      it("refuses a donor's activities to anyone but staff", async () => {
+        const sql = `select * from public.staff_donor_activities(${quote(giver)})`;
 
-      it.each(calls)("refuses anyone but staff: %s", async (sql) => {
         for (const person of [
           "donor",
           "worker",
@@ -468,8 +341,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("gives staff of another organization none of this donor's gifts and activities", async () => {
-        await expect(donorGifts("foreignStaff")).resolves.toEqual([]);
+      it("gives staff of another organization none of this donor's activities", async () => {
         await expect(donorActivities("foreignStaff")).resolves.toEqual([]);
       });
 
@@ -503,7 +375,7 @@ describe.skipIf(!ADMIN_URL)(
           `select row ->> 'recordId' as id, row ->> 'donorId' as donor, row ->> 'displayName' as label,
                   row ->> 'primaryContactName' as contact, (row ->> 'commitmentAmountCents')::int as cents
              from jsonb_array_elements(${call(null, "pledges")} -> 'rows') as row
-            where row ->> 'recordId' = any(array[${[pledges.withheld, pledges.open, otherPledge].map(quote).join(",")}])`,
+            where row ->> 'recordId' = any(array[${[pledges.withheld, pledges.mixed, pledges.open, otherPledge].map(quote).join(",")}])`,
         );
 
       const shown = (id: string, name: string, donor: string | null) => ({
@@ -515,7 +387,9 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("shows every pledge and its money, and a withheld donor as Anonymous", async () => {
-        const open = shown(pledges.open, GIVER, giver);
+        const named = [pledges.open, pledges.mixed].map((id) =>
+          shown(id, GIVER, giver),
+        );
 
         const other = shown(
           otherPledge,
@@ -525,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const person of SEES_EVERY_GIVER) {
           await expect(pledgeRows(person)).resolves.toEqual([
-            open,
+            ...named,
             shown(pledges.withheld, GIVER, giver),
             other,
           ]);
@@ -536,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
             async () => await setRole(staffRole),
             async () => {
               await expect(pledgeRows("fundraiser")).resolves.toEqual([
-                open,
+                ...named,
                 shown(pledges.withheld, "Anonymous", null),
                 other,
               ]);
@@ -548,9 +422,9 @@ describe.skipIf(!ADMIN_URL)(
       it("finds a withheld pledge by its donor's name for finance only", async () => {
         const found = `select (${call(GIVER, "pledges")} ->> 'totalCount')::int as pledges`;
 
-        await expect(read("finance", found)).resolves.toEqual([{ pledges: 3 }]);
+        await expect(read("finance", found)).resolves.toEqual([{ pledges: 5 }]);
         await expect(read("fundraiser", found)).resolves.toEqual([
-          { pledges: 2 },
+          { pledges: 4 },
         ]);
       });
 
@@ -579,7 +453,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(now[2]).toEqual(now[0]);
         expect(now[0]).toMatchObject([
-          { report: { domainCounts: { pledges: 4 } } },
+          { report: { domainCounts: { pledges: 6 } } },
         ]);
       });
     });
@@ -597,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
         (
           await db.query(
             "select s from unnest($1::text[]) s where to_regprocedure(s) is not null",
-            [[...READERS, "private.pledges_with_anonymous_gift(uuid,uuid)"]],
+            [[...READERS, "private.anonymous_gifts_of_pledges(uuid,uuid)"]],
           )
         ).rowCount;
 
@@ -614,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
             "staff_pledge_givers",
           );
           await db.query(migrationBody(`${MIG}/${MIGRATION}`));
-          await expect(left()).resolves.toBe(6);
+          await expect(left()).resolves.toBe(3);
           await expect(definition()).resolves.toBe(installed);
         },
       );

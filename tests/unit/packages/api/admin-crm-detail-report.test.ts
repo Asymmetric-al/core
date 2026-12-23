@@ -30,7 +30,6 @@ const text = z.coerce.string();
 
 const parameters = z.looseObject({
   p_contribution_ids: z.array(z.string()).optional(),
-  p_donation_ids: z.array(z.string()).optional(),
   p_posted_gift_ids: z.array(z.string()).optional(),
   p_profile_ids: z.array(z.string()).optional(),
   p_tenant_id: z.string().optional(),
@@ -176,8 +175,6 @@ function readRows(
       }
     } else if (column === "or") {
       query.or(term.slice(1, -1));
-    } else if (term === "eq.true" || term === "eq.false") {
-      query.eq(column, term === "eq.true");
     } else if (term.startsWith("eq.")) {
       query.eq(column, term.slice(3));
     } else if (term.startsWith("neq.")) {
@@ -216,15 +213,12 @@ const LOCKED_COLUMN = {
   message: "permission denied",
 };
 
-const GIVER_TABLES = new Set(["posted_gifts", "donations", "donor_pledges"]);
-
 function readsLockedColumn(route: string, params: URLSearchParams) {
   return (
     route === "donor_activities" ||
-    (GIVER_TABLES.has(route) &&
+    (["posted_gifts", "donor_pledges"].includes(route) &&
       (params.has("donor_id") ||
-        params.has("pledge_id") ||
-        /\*|\b(donor_id|pledge_id)\b/.test(params.get("select") ?? "*")))
+        /\*|\bdonor_id\b/.test(params.get("select") ?? "*")))
   );
 }
 
@@ -457,12 +451,10 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(client.from.mock.calls).toEqual([["donors"]]);
   });
 
-  it("lists and adds up only the gifts, commitments and activities whose giver the caller may see", async () => {
-    const [gift] = baseTables.donations;
+  it("lists only the commitments and activities whose giver the caller may see", async () => {
     const [pledge] = baseTables.donor_pledges;
     const activity = baseTables.donor_activities[1];
 
-    assert.isDefined(gift);
     assert.isDefined(pledge);
     assert.isDefined(activity);
 
@@ -471,15 +463,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
-        donations: [
-          gift,
-          {
-            ...gift,
-            id: "donation-withheld",
-            intake_format: "line_based",
-            giver_withheld: true,
-          },
-        ],
         donor_pledges: [
           pledge,
           { ...pledge, id: "pledge-withheld", giver_withheld: true },
@@ -492,7 +475,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    expect(detail.giftHistory.map((row) => row.id)).toEqual(["donation-1"]);
     expect(detail.timeline.map((entry) => entry.id).toSorted()).toEqual([
       "activity:activity-1",
       "gift:donation-1",
@@ -718,7 +700,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(
       selects
-        .get("staff_donor_gifts")
+        .get("donations")
         ?.some((columns) => columns.split(/\s*,\s*/).includes("intake_format")),
     ).toBe(true);
     expect(
@@ -967,12 +949,9 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor).not.toHaveProperty("missionaryId");
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
-    expect(
-      [...new Set(client.rpc.mock.calls.map(([name]) => name))].sort(),
-    ).toEqual([
+    expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
       "posted_gift_effective_lines_for_staff",
       "staff_donor_activities",
-      "staff_donor_gifts",
       "staff_pledge_givers",
       "staff_receipt_delivery_states",
     ]);

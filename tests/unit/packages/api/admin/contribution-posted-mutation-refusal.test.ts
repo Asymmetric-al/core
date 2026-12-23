@@ -153,12 +153,6 @@ function stubContributionSession(options: {
       return { data: [], error: null };
     }
 
-    if (name === "staff_gift_command_history") {
-      expect(args).toEqual({ p_donation_id: DONATION_ID });
-
-      return { data: [], error: null };
-    }
-
     if (name === "request_receipt_resend") {
       resendCalls.push(args);
 
@@ -381,6 +375,7 @@ function stubContributionSession(options: {
         "contribution_corrections",
         "contribution_correction_requests",
         "donation_crm_links",
+        "audit_logs",
         "staged_gift_holds",
         "staged_gift_allocations",
         "contribution_adjustments",

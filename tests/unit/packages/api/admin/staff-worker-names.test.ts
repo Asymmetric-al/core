@@ -16,7 +16,6 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   standardWorker,
   workerNamesResponse,
@@ -232,6 +231,7 @@ const tables = new Map<string, JsonObject[]>(
 );
 
 const NO_ROWS = new Set([
+  "audit_logs",
   "contribution_adjustments",
   "contribution_approval_policies",
   "contribution_correction_requests",
@@ -239,7 +239,6 @@ const NO_ROWS = new Set([
   "contribution_operation_audit_events",
   "contribution_receipt_delivery_policies",
   "donation_crm_links",
-  "donor_activities",
   "donor_merge_candidates",
   "donor_pledges",
   "email_send_logs",
@@ -252,6 +251,8 @@ const NO_ROWS = new Set([
 const NO_ANSWER = new Set([
   "crm_donor_posted_summaries",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_activities",
+  "staff_pledge_givers",
   "staff_receipt_delivery_states",
 ]);
 
@@ -283,16 +284,7 @@ async function answer(url: URL, request: Request): Promise<Response> {
   const giftList = asked === "staff_contribution_list";
   const name = giftList ? "donations" : asked;
 
-  const givers =
-    url.pathname.includes("/rpc/") && !giftList
-      ? staffGiverRows(
-          name,
-          Object.fromEntries(tables),
-          await request.clone().json(),
-        )
-      : undefined;
-
-  if (url.pathname.includes("/rpc/") && !giftList && !givers) {
+  if (url.pathname.includes("/rpc/") && !giftList) {
     if (name === "crm_missionary_labels") {
       return Response.json(loginLabels(await request.json()));
     }
@@ -315,7 +307,7 @@ async function answer(url: URL, request: Request): Promise<Response> {
         );
   }
 
-  const stored = givers ?? tables.get(name);
+  const stored = tables.get(name);
 
   if (!stored && !NO_ROWS.has(name)) {
     throw new Error(`Unexpected read ${name}`);
@@ -324,11 +316,7 @@ async function answer(url: URL, request: Request): Promise<Response> {
   const rows = (stored ?? []).filter((row) =>
     [...url.searchParams].every(([column, term]) => {
       if (term.startsWith("eq.")) {
-        const wanted = term.slice(3);
-
-        return [wanted, JSON.stringify(wanted)].includes(
-          JSON.stringify(row[column]),
-        );
+        return row[column] === term.slice(3);
       }
 
       return (

@@ -184,6 +184,7 @@ function tableTransport(options: {
         "contribution_adjustments",
         "donation_crm_links",
         "staged_gift_allocations",
+        "audit_logs",
         "rpc/line_based_gift_lines",
       ].includes(table)
     ) {
@@ -390,10 +391,7 @@ function useSession(
 
           const fn = pathname.slice("/rest/v1/rpc/".length);
 
-          if (
-            fn === "staff_staged_gift_holds" ||
-            fn === "staff_gift_command_history"
-          ) {
+          if (fn === "staff_staged_gift_holds") {
             return Response.json([]);
           }
 

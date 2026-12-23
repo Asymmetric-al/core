@@ -411,7 +411,6 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_contributions_summary", "", STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_donor_activities", id("donorRecord"), STAFF),
-  read("staff_donor_gifts", id("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
@@ -469,11 +468,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
-  staff_gift_command_history:
-    "what staff did to one gift and when, without its money or its giver",
   staff_home_counts: "how many donors, workers and funds the caller may read",
-  staff_pledge_gift_history:
-    "how many gifts a pledge has and the date of the last one",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
   web_studio_release_fund_unavailable:
