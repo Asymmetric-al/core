@@ -253,8 +253,9 @@ const snapshot = {
 type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
   support: Omit<
     typeof snapshot.support,
-    "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
+    "goalCents" | "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
   > & {
+    goalCents: number | null;
     goalCurrency: string | null;
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
