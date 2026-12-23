@@ -663,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
             await change(
               db,
               org,
-              adding(org, { p_account_role: "other_asset", p_number: "5200" }),
+              adding(org, { p_chart_role: "other_asset", p_number: "5200" }),
             ),
           );
 
@@ -679,7 +679,7 @@ describe.skipIf(!ADMIN_URL)(
             await change(
               db,
               org,
-              changing(org, account, { p_account_role: "expense", ...extra }),
+              changing(org, account, { p_chart_role: "expense", ...extra }),
             );
 
           await whileUsed(db, async () => {
@@ -701,7 +701,7 @@ describe.skipIf(!ADMIN_URL)(
               ).code,
             ).toBe("23514");
             await expect(
-              move({ p_account_role: "other_asset", p_name: "Renamed" }),
+              move({ p_chart_role: "other_asset", p_name: "Renamed" }),
             ).resolves.toMatchObject(APPLIED);
           });
           await expect(move({ p_expected_revision: 2 })).resolves.toMatchObject(
@@ -731,13 +731,13 @@ describe.skipIf(!ADMIN_URL)(
         [
           "an unknown role",
           async (org) =>
-            await Promise.resolve(adding(org, { p_account_role: "cash" })),
+            await Promise.resolve(adding(org, { p_chart_role: "cash" })),
           "role_unknown",
         ],
         [
           "a second account for a role that has one",
           async (org) =>
-            await Promise.resolve(adding(org, { p_account_role: "payable" })),
+            await Promise.resolve(adding(org, { p_chart_role: "payable" })),
           "role_has_account",
         ],
         [
@@ -760,7 +760,7 @@ describe.skipIf(!ADMIN_URL)(
           "taking the last account of a role away",
           async (org) =>
             changing(org, await accountFor(db, org, "bank"), {
-              p_account_role: "other_asset",
+              p_chart_role: "other_asset",
             }),
           "role_needs_account",
         ],
@@ -837,9 +837,9 @@ describe.skipIf(!ADMIN_URL)(
             { p_action: "delete" },
             { p_action: null },
             { p_expected_revision: 1 },
-            { p_account_role: null },
+            { p_chart_role: null },
             { p_command_id: null },
-            { p_account_id: randomUUID() },
+            { p_chart_entry_id: randomUUID() },
           ]) {
             expect(
               (

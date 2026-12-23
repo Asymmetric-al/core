@@ -1714,9 +1714,9 @@ CREATE FUNCTION tenant_guard.change_accounting_account(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
   p_action TEXT,
-  p_account_id UUID,
+  p_chart_entry_id UUID,
   p_expected_revision BIGINT,
-  p_account_role TEXT,
+  p_chart_role TEXT,
   p_number TEXT,
   p_name TEXT,
   p_reason TEXT,
@@ -1750,12 +1750,12 @@ BEGIN
   IF p_command_id IS NULL
      OR p_correlation_id IS NULL
      OR (CASE p_action
-           WHEN 'add' THEN p_account_id IS NULL AND p_expected_revision = 0
-             AND pg_catalog.num_nulls(p_account_role, p_number, p_name) = 0
-           WHEN 'change' THEN p_account_id IS NOT NULL AND p_expected_revision >= 1
-             AND pg_catalog.num_nulls(p_account_role, p_number, p_name) = 0
-           WHEN 'retire' THEN p_account_id IS NOT NULL AND p_expected_revision >= 1
-             AND pg_catalog.num_nonnulls(p_account_role, p_number, p_name) = 0
+           WHEN 'add' THEN p_chart_entry_id IS NULL AND p_expected_revision = 0
+             AND pg_catalog.num_nulls(p_chart_role, p_number, p_name) = 0
+           WHEN 'change' THEN p_chart_entry_id IS NOT NULL AND p_expected_revision >= 1
+             AND pg_catalog.num_nulls(p_chart_role, p_number, p_name) = 0
+           WHEN 'retire' THEN p_chart_entry_id IS NOT NULL AND p_expected_revision >= 1
+             AND pg_catalog.num_nonnulls(p_chart_role, p_number, p_name) = 0
          END) IS NOT TRUE THEN
     RAISE EXCEPTION 'accounting_account_invalid'
       USING ERRCODE = '22023';
@@ -1793,10 +1793,10 @@ BEGIN
         AND v_after.legal_entity_id = v_entity
         AND v_after.revision = p_expected_revision + 1
         AND CASE p_action
-              WHEN 'retire' THEN v_after.account_id = p_account_id
+              WHEN 'retire' THEN v_after.account_id = p_chart_entry_id
                 AND v_after.retired_at = v_after.changed_at
-              ELSE v_after.account_id = COALESCE(p_account_id, p_command_id)
-                AND v_after.account_role = p_account_role
+              ELSE v_after.account_id = COALESCE(p_chart_entry_id, p_command_id)
+                AND v_after.account_role = p_chart_role
                 AND v_after.number = p_number
                 AND v_after.name = v_name
                 AND v_after.retired_at IS DISTINCT FROM v_after.changed_at
@@ -1825,7 +1825,7 @@ BEGIN
    WHERE a.tenant_id = v_ctx.tenant_id
      AND a.legal_entity_id = v_entity
      AND a.native_preparation = v_books.native_preparation
-     AND a.account_id = COALESCE(p_account_id, p_command_id);
+     AND a.account_id = COALESCE(p_chart_entry_id, p_command_id);
 
   IF COALESCE(v_before.revision, 0) <> p_expected_revision THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'stale');
@@ -1852,7 +1852,7 @@ BEGIN
     v_problem := CASE
       WHEN NOT EXISTS (
         SELECT 1 FROM private.accounting_account_roles() AS r
-         WHERE r.account_role = p_account_role
+         WHERE r.account_role = p_chart_role
       ) THEN 'role_unknown'
       WHEN private.accounting_account_text_problem(p_number, v_name) IS NOT NULL
         THEN private.accounting_account_text_problem(p_number, v_name)
@@ -1864,7 +1864,7 @@ BEGIN
            AND o.number = p_number
            AND o.account_id IS DISTINCT FROM v_before.account_id
       ) THEN 'account_number_taken'
-      WHEN p_account_role = v_before.account_role THEN
+      WHEN p_chart_role = v_before.account_role THEN
         CASE WHEN p_number = v_before.number AND v_name = v_before.name
           THEN 'nothing_changed' END
       WHEN v_before.retired_at IS NOT NULL
@@ -1872,7 +1872,7 @@ BEGIN
         THEN 'role_is_fixed'
       WHEN EXISTS (
         SELECT 1 FROM private.accounting_account_roles() AS r
-         WHERE r.account_role = p_account_role AND NOT r.several
+         WHERE r.account_role = p_chart_role AND NOT r.several
       ) THEN 'role_has_account'
       WHEN v_before.account_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM private.accounting_accounts AS o
@@ -1898,13 +1898,13 @@ BEGIN
       number, name, revision, changed_at, changed_by, command_id
     )
     VALUES (
-      v_ctx.tenant_id, v_entity, v_books.native_preparation, p_command_id, p_account_role,
+      v_ctx.tenant_id, v_entity, v_books.native_preparation, p_command_id, p_chart_role,
       p_number, v_name, 1, v_now, v_ctx.actor_id, p_command_id
     )
     RETURNING * INTO v_after;
   ELSE
     UPDATE private.accounting_accounts AS a
-       SET account_role = COALESCE(p_account_role, a.account_role),
+       SET account_role = COALESCE(p_chart_role, a.account_role),
            number = COALESCE(p_number, a.number),
            name = COALESCE(v_name, a.name),
            retired_at = CASE WHEN p_action = 'retire' THEN v_now ELSE a.retired_at END,
@@ -1913,7 +1913,7 @@ BEGIN
            changed_by = v_ctx.actor_id,
            command_id = p_command_id
      WHERE a.tenant_id = v_ctx.tenant_id
-       AND a.account_id = p_account_id
+       AND a.account_id = p_chart_entry_id
     RETURNING * INTO v_after;
   END IF;
 
@@ -2180,9 +2180,9 @@ CREATE FUNCTION public.change_accounting_account(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
   p_action TEXT,
-  p_account_id UUID,
+  p_chart_entry_id UUID,
   p_expected_revision BIGINT,
-  p_account_role TEXT,
+  p_chart_role TEXT,
   p_number TEXT,
   p_name TEXT,
   p_reason TEXT,
@@ -2196,7 +2196,7 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT tenant_guard.change_accounting_account(
-    p_tenant_id, p_legal_entity_id, p_action, p_account_id, p_expected_revision, p_account_role, p_number, p_name, p_reason, p_command_id, p_correlation_id
+    p_tenant_id, p_legal_entity_id, p_action, p_chart_entry_id, p_expected_revision, p_chart_role, p_number, p_name, p_reason, p_command_id, p_correlation_id
   );
 $$;
 

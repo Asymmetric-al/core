@@ -17992,9 +17992,9 @@ export type Database = {
       };
       change_accounting_account: {
         Args: {
-          p_account_id: string | null;
-          p_account_role: string | null;
           p_action: string | null;
+          p_chart_entry_id: string | null;
+          p_chart_role: string | null;
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_expected_revision: number | null;
