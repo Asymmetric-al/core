@@ -1,4 +1,4 @@
-## AL-3547 the donor of a monthly gift for staff outside finance
+## AL-3547 the donor of a monthly gift for other staff, outside finance
 
 | Function                                                              | Security | EXECUTE grantees (exact)                |
 | --------------------------------------------------------------------- | -------- | --------------------------------------- |
