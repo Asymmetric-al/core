@@ -12,6 +12,10 @@
 -- donor, and one matched only by email (needs_proof), stay hidden from every
 -- reader.
 --
+-- Reading the donor's settings here is a deliberate exception by the owner
+-- (23 December 2026): checkout does not yet fill in the choice on each gift
+-- from them. Keep this check at least until it does.
+--
 -- private.donor_chose_anonymity_by_id(uuid, uuid) is new, because tenant_guard
 -- may not read the settings itself.
 -- private.donor_is_anonymous_to_recipient_by_id, where no choice hides the
