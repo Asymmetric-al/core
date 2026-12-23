@@ -3,6 +3,8 @@
 import { registerClientSessionCleanup } from "@asym/auth/client-session";
 import { useAuth } from "@asym/auth/use-auth";
 import { useFixedDocumentScope } from "@asym/database/document-scope";
+import { isSessionHeld } from "@asym/database/session-hold";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import {
   createContext,
   useCallback,
@@ -178,7 +180,7 @@ class DraftStore {
     this.publish();
   }
   revoke(resource: string, read: boolean) {
-    if (!this.active) {
+    if (!this.active || isSessionHeld()) {
       return;
     }
 
@@ -338,12 +340,14 @@ function OwnedDraftProvider({
 
     const unsubscribe = store.subscribe(sync);
     const unregister = registerClientSessionCleanup(store.captureCleanup);
+    const forgetWork = registerUnsavedWork(store.hasWork);
     sync();
 
     return () => {
       store.close();
       unsubscribe();
       unregister();
+      forgetWork();
       window.removeEventListener("beforeunload", warn);
     };
   }, [store]);

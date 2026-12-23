@@ -4,8 +4,14 @@ import "./staff-idle-limit.css";
 
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
-import { reloadDocument } from "@asym/database/document-reload";
+import {
+  appPathname,
+  reloadDocument,
+  withAppBasePath,
+} from "@asym/database/document-reload";
 import { requestDocumentReload } from "@asym/database/document-reload-claim";
+import { retireDocumentScope } from "@asym/database/document-scope";
+import { holdTypedPage } from "@asym/database/held-page";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   STAFF_ACTIVITY_HEADER,
@@ -13,6 +19,7 @@ import {
   staffDeadlinesOf,
 } from "@asym/database/session-activity";
 import type { StaffDeadlines } from "@asym/database/session-activity";
+import { isSessionHeld, sessionHoldsBegun } from "@asym/database/session-hold";
 import {
   useCallback,
   useEffect,
@@ -32,7 +39,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./shadcn/alert-dialog";
-import { Button } from "./shadcn/button";
+import { Button, ButtonLink } from "./shadcn/button";
 import { hasCodeText } from "../lib/api-body";
 import { runDetached } from "../lib/detached";
 import { isNumeric, isObjectValue } from "../lib/guards";
@@ -244,6 +251,59 @@ function warningDescription(
     : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`;
 }
 
+function signInHref(): string {
+  const { pathname, search } = window.location;
+
+  const params = new URLSearchParams({
+    reason: "expired",
+    next: `${appPathname(pathname)}${search}`,
+  });
+
+  return `${withAppBasePath("/login")}?${params}`;
+}
+
+function HeldPageDialog({ unverified }: { unverified: boolean }) {
+  const signIn = useRef<HTMLAnchorElement>(null);
+
+  return (
+    <AlertDialog open>
+      <AlertDialogContent
+        initialFocus={signIn}
+        finalFocus={false}
+        portalProps={{
+          container: document.body,
+          className: "staff-session-status-portal",
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle>Your session has ended</AlertDialogTitle>
+          <AlertDialogDescription>
+            What you were typing is still on this page. Sign in again in a new
+            tab, as yourself, and it comes back here. It is discarded after 12
+            hours, or if someone else signs in.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <p role="status" className="text-sm text-muted-foreground">
+          {unverified ? UNVERIFIED : ""}
+        </p>
+        <AlertDialogFooter>
+          <Button variant="outline" onClick={retireDocumentScope}>
+            Discard this page
+          </Button>
+          <ButtonLink
+            ref={signIn}
+            href={signInHref()}
+            target="_blank"
+            rel="noopener"
+          >
+            Sign in again
+          </ButtonLink>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 const kept = new WeakMap<
   StaffDeadlines,
   { deadlines: StaffDeadlines; anchor: Anchor }
@@ -259,9 +319,11 @@ function serverNow(anchor: Anchor): number {
 export function StaffIdleLimit({
   deadlines,
   appName,
+  holdTypedWork = false,
   signOutOperation = signOutOnServer,
   requestReload = requestDocumentReload,
 }: {
+  holdTypedWork?: boolean;
   signOutOperation?: typeof signOutOnServer;
   requestReload?: typeof requestDocumentReload;
   deadlines: StaffDeadlines;
@@ -314,6 +376,8 @@ export function StaffIdleLimit({
   const [unverified, setUnverified] = useState(false);
   const [shownAfterEnd, setShownAfterEnd] = useState(false);
   const signInAgain = useRef<HTMLButtonElement>(null);
+  const [holding, setHolding] = useState<"covered" | "unverified" | null>(null);
+  const checkAgain = useRef<(() => void) | null>(null);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -371,6 +435,27 @@ export function StaffIdleLimit({
         "Session verified. You can continue working.";
     }
   }, [verifiedReturns]);
+
+  useEffect(
+    () =>
+      holdTypedWork
+        ? holdTypedPage({
+            cover: () => {
+              signingOut.current = false;
+              transition("ended");
+              setHolding("covered");
+              runSessionEndCleanups();
+            },
+            stayCovered: () => setHolding("unverified"),
+            resume: () => {
+              transition("checking");
+              setHolding(null);
+              checkAgain.current?.();
+            },
+          })
+        : undefined,
+    [holdTypedWork, transition],
+  );
 
   const showPageAfterEnd = useCallback(() => {
     if (session.current !== "ended") {
@@ -440,6 +525,7 @@ export function StaffIdleLimit({
       signal?: AbortSignal,
     ): Promise<StaffDeadlines | null> => {
       const sent = sentNow();
+      const holdsBegun = sessionHoldsBegun();
 
       try {
         const response = await ownApiFetch(STAFF_ACTIVITY_PATH, {
@@ -461,6 +547,7 @@ export function StaffIdleLimit({
         if (
           !mounted.current ||
           signal?.aborted ||
+          sessionHoldsBegun() !== holdsBegun ||
           session.current === "ended" ||
           session.current === "unrestricted"
         ) {
@@ -639,6 +726,7 @@ export function StaffIdleLimit({
 
             if (
               disposed ||
+              verifying !== check ||
               session.current === "ended" ||
               session.current === "unrestricted"
             ) {
@@ -721,6 +809,12 @@ export function StaffIdleLimit({
 
     evaluate();
 
+    checkAgain.current = () => {
+      verifying?.abort();
+      verifying = null;
+      evaluate();
+    };
+
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         evaluate();
@@ -768,6 +862,10 @@ export function StaffIdleLimit({
     const finish = async () => {
       const result = await signOutOperation();
 
+      if (result.ok && isSessionHeld()) {
+        retireDocumentScope();
+      }
+
       if (!mounted.current || session.current === "ended") {
         return;
       }
@@ -813,6 +911,15 @@ export function StaffIdleLimit({
       className="sr-only"
     />
   );
+
+  if (holding) {
+    return (
+      <>
+        {marker}
+        <HeldPageDialog unverified={holding === "unverified"} />
+      </>
+    );
+  }
 
   if (status === "ended" && !shownAfterEnd) {
     return (

@@ -205,6 +205,24 @@ describe("GET /api/assignment (AL-2671, FR-108)", () => {
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
 
+  it("is served by the donor portal too, for a donor's own membership", async () => {
+    const { GET: donorRoute } =
+      await import("../../../../apps/donor/app/api/assignment/route");
+
+    expect(donorRoute).toBe(GET);
+    database.rows.mockImplementation(
+      answers([{ ...row(CARE_ROW, TENANT), role: "donor", staff_role: null }]),
+    );
+
+    const response = await ask({ "x-asym-role-class": "donor" });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toStrictEqual({
+      state: "live",
+      isTenantAdmin: false,
+    });
+  });
+
   const failed = answers({ message: "down" }, { status: 500 });
 
   it.each([

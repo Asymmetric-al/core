@@ -64,6 +64,18 @@
       "types": "./session-end.ts",
       "default": "./session-end.ts"
     },
+    "./session-hold": {
+      "types": "./session-hold.ts",
+      "default": "./session-hold.ts"
+    },
+    "./held-page": {
+      "types": "./held-page.ts",
+      "default": "./held-page.ts"
+    },
+    "./unsaved-work": {
+      "types": "./unsaved-work.ts",
+      "default": "./unsaved-work.ts"
+    },
     "./app-base-path": {
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"

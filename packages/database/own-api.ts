@@ -1,5 +1,6 @@
 import { withAppBasePath } from "./document-reload";
 import {
+  checkSessionPerson,
   isDocumentScopeRetired,
   readDocumentScopeForSend,
   retireDocumentScope,
@@ -14,6 +15,7 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
+import { sessionHoldEnded, sessionHoldsBegun } from "./session-hold";
 
 export { OwnApiPathError } from "./own-api-path-error";
 
@@ -65,6 +67,12 @@ const unconfirmed = () =>
       error: "Session verification is unavailable.",
     },
     { status: 503 },
+  );
+
+const sessionEnded = () =>
+  Response.json(
+    { code: "SESSION_EXPIRED", error: "Sign in again." },
+    { status: 401 },
   );
 
 const UNGUARDED_PATH = /^\/api\/(?:auth\/|assignment(?:[?#]|$))/;
@@ -171,7 +179,18 @@ export function ownApiFetch(
     return Promise.resolve(refused());
   }
 
-  const scope = state.kind === "scoped" ? state.scope : null;
+  const scope = state.kind === "unscoped" ? null : state.scope;
+  const guarded = scope !== null && !UNGUARDED_PATH.test(path);
+  const guardedRead = guarded && READ_METHOD.test(init.method ?? "GET");
+
+  const readAfterReturn = () =>
+    sessionHoldEnded(init.signal).then(() => ownApiFetch(path, init));
+
+  if (state.kind === "held" && guarded) {
+    return guardedRead ? readAfterReturn() : Promise.resolve(sessionEnded());
+  }
+
+  const holdsBegun = sessionHoldsBegun();
   const headers = applyRequestScopeHeaders(new Headers(init.headers), scope);
   headers.delete(SCOPE_GENERATION_HEADER);
 
@@ -180,8 +199,6 @@ export function ownApiFetch(
   }
 
   const address = withAppBasePath(path);
-  const guarded = scope !== null && !UNGUARDED_PATH.test(path);
-  const guardedRead = guarded && READ_METHOD.test(init.method ?? "GET");
 
   const options: RequestInit = {
     credentials: "same-origin",
@@ -205,7 +222,15 @@ export function ownApiFetch(
 
   const answered = guarded ? answerInScope(sent, init.signal) : sent;
 
-  return Promise.resolve(answered).then((response) => {
+  const settled = Promise.resolve(answered).then((response) => {
+    if (scope && response.status === 401) {
+      checkSessionPerson();
+    }
+
+    if (sessionHoldsBegun() !== holdsBegun) {
+      return response;
+    }
+
     const proof =
       response.status === 403
         ? response.headers?.get?.("x-asym-fresh-proof")
@@ -225,6 +250,12 @@ export function ownApiFetch(
       ? confirmedRead(response, sentAt, init.signal)
       : response;
   });
+
+  return guardedRead
+    ? settled.then((response) =>
+        sessionHoldsBegun() === holdsBegun ? response : readAfterReturn(),
+      )
+    : settled;
 }
 
 function fileNameFrom(response: Response, fallback: string): string {

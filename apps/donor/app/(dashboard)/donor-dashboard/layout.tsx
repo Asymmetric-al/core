@@ -120,7 +120,7 @@ async function DonorPortalDocument({
 
   return (
     <PortalDocument scope={scope}>
-      <StaffIdleLimitFromRequest appName={siteConfig.name} />
+      <StaffIdleLimitFromRequest appName={siteConfig.name} holdTypedWork />
       {children}
     </PortalDocument>
   );
