@@ -206,6 +206,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
         p_navigation_referenced_fund_ids: [],
         p_page_referenced_page_paths: [],
         p_navigation_referenced_page_paths: [],
+        p_page_version_updated_at: null,
       },
     );
     expect(result).toEqual({

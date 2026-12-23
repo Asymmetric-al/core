@@ -34,6 +34,7 @@ export type NativeDocumentPrimaryStateInput = {
   modified: boolean;
   mostRecentVersionIsAutosaved: boolean;
   processing: boolean;
+  saveRefused?: boolean;
   status: unknown;
   submitted: boolean;
   uploadStatus?: UploadStatus;
@@ -100,22 +101,28 @@ export function isLockedByAnotherEditor({
   return String(editorId) !== String(parsedUser.data);
 }
 
-function instantsDiffer(
+type PublicVersion = "newer" | "older" | "same";
+
+function comparePublicSave(
   current: string | null | undefined,
   published: string | null | undefined,
-): boolean {
+): PublicVersion | null {
   if (!current || !published) {
-    return false;
+    return null;
   }
 
   const currentMs = Date.parse(current);
   const publishedMs = Date.parse(published);
 
-  if (!Number.isNaN(currentMs) && !Number.isNaN(publishedMs)) {
-    return currentMs !== publishedMs;
+  if (Number.isNaN(currentMs) || Number.isNaN(publishedMs)) {
+    return current === published ? "same" : "older";
   }
 
-  return current !== published;
+  if (currentMs === publishedMs) {
+    return "same";
+  }
+
+  return publishedMs > currentMs ? "newer" : "older";
 }
 
 type PublicationHeadInput = Pick<
@@ -126,21 +133,49 @@ type PublicationHeadInput = Pick<
   currentVersionId?: string | null;
 };
 
+function comparePublicVersion(
+  input: PublicationHeadInput,
+  coreHead: CoreReleaseHeadState,
+): PublicVersion {
+  const save = comparePublicSave(
+    input.currentUpdatedAt,
+    coreHead.sourceUpdatedAt,
+  );
+
+  if (save === "newer" || save === "older") {
+    return save;
+  }
+
+  if (!input.hasDrafts) {
+    return "same";
+  }
+
+  const { currentVersionId } = input;
+  const { sourceVersionId } = coreHead;
+
+  if (currentVersionId && sourceVersionId) {
+    return currentVersionId === sourceVersionId ? "same" : "older";
+  }
+
+  return save ?? "older";
+}
+
 function resolveConfirmedPublicationState(
   input: PublicationHeadInput,
 ): NativeDocumentPrimaryState {
   if (input.coreHead?.status === "live") {
-    const hasNewerPageDraft =
-      input.hasDrafts &&
-      Boolean(input.currentVersionId) &&
-      Boolean(input.coreHead.sourceVersionId) &&
-      input.currentVersionId !== input.coreHead.sourceVersionId;
+    const publicVersion = comparePublicVersion(input, input.coreHead);
 
-    const hasNewerNavigationEdit =
-      !input.hasDrafts &&
-      instantsDiffer(input.currentUpdatedAt, input.coreHead.sourceUpdatedAt);
+    if (publicVersion === "newer") {
+      return {
+        description:
+          "The site can show a version saved after the one open here. Reload to see it.",
+        label: "Newer version public",
+        tone: "warning",
+      };
+    }
 
-    if (hasNewerPageDraft || hasNewerNavigationEdit) {
+    if (publicVersion === "older") {
       return {
         description:
           "The site can show the last published version. Publish to share these changes.",
@@ -269,6 +304,15 @@ function resolveAutosaveState(
     };
   }
 
+  if (input.saveRefused) {
+    return {
+      description:
+        "Autosave stopped because a newer version was saved somewhere else.",
+      label: "Stopped",
+      tone: "danger",
+    };
+  }
+
   if (input.backgroundProcessing) {
     return {
       description: "Saving a draft while you keep editing.",
@@ -322,6 +366,15 @@ function resolvePreviewState(
 export function resolveNativeDocumentPrimaryState(
   input: NativeDocumentPrimaryStateInput,
 ): NativeDocumentPrimaryState {
+  if (input.saveRefused) {
+    return {
+      description:
+        "A newer version was saved somewhere else after you opened this. Copy anything you want to keep, then reload.",
+      label: "Not saved",
+      tone: "danger",
+    };
+  }
+
   if (input.documentIsLocked) {
     return {
       description: "Another editor is active on this document.",

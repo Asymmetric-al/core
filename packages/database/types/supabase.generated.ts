@@ -12692,6 +12692,7 @@ export type Database = {
           page_doc_id: string | null;
           page_path: string | null;
           page_version_id: string | null;
+          page_version_updated_at: string | null;
           referenced_fund_ids: string[];
           referenced_page_paths: string[];
           referenced_worker_ids: string[];
@@ -12724,6 +12725,7 @@ export type Database = {
           page_doc_id?: string | null;
           page_path?: string | null;
           page_version_id?: string | null;
+          page_version_updated_at?: string | null;
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
@@ -12755,6 +12757,7 @@ export type Database = {
           page_doc_id?: string | null;
           page_path?: string | null;
           page_version_id?: string | null;
+          page_version_updated_at?: string | null;
           referenced_fund_ids?: string[];
           referenced_page_paths?: string[];
           referenced_worker_ids?: string[];
@@ -19472,6 +19475,7 @@ export type Database = {
           p_page_referenced_worker_ids: string[] | null;
           p_page_slug: string | null;
           p_page_version_id: string | null;
+          p_page_version_updated_at?: string | null;
         };
         Returns: Json;
       };
@@ -21825,6 +21829,7 @@ export type Database = {
           p_page_referenced_page_paths?: string[] | null;
           p_page_slug: string | null;
           p_page_version_id: string | null;
+          p_page_version_updated_at?: string | null;
           p_reach: string | null;
           p_referenced_fund_ids: string[] | null;
           p_referenced_worker_ids: string[] | null;
