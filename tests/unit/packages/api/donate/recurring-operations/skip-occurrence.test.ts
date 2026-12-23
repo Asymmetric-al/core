@@ -100,6 +100,7 @@ test("reads the subscription first, then pauses collection for the named renewal
     result: "succeeded",
     providerObjectId: "sub_1",
     status: "active",
+    pauseCollection: { behavior: "void", resumesAt },
   });
   expect(retrieve).toHaveBeenCalledExactlyOnceWith(
     "sub_1",
@@ -301,7 +302,12 @@ test.each([
         ],
       },
     },
-    { result: "succeeded", providerObjectId: "sub_1", status: "active" },
+    {
+      result: "succeeded",
+      providerObjectId: "sub_1",
+      status: "active",
+      pauseCollection: { behavior: "void", resumesAt },
+    },
   ],
   ["missing", subscription, { result: "refused", errorCode: "skip_not_set" }],
 ])(
