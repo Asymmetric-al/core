@@ -50,6 +50,7 @@ DELETE FROM public.funds;
 -- Each donor has a giving row from its creation (RESTRICT). A schema migrated
 -- only up to an earlier release has no giving table, and the seed leaves it so.
 -- The monthly giving buckets name their organization (RESTRICT) and go first.
+-- So do the marks of organizations whose CRM giving rows are not filled yet.
 DO $donor_giving$
 BEGIN
   IF to_regclass('private.giving_month') IS NOT NULL THEN
@@ -57,6 +58,9 @@ BEGIN
   END IF;
   IF to_regclass('private.donor_giving') IS NOT NULL THEN
     DELETE FROM private.donor_giving;
+  END IF;
+  IF to_regclass('private.crm_donor_giving_pending') IS NOT NULL THEN
+    DELETE FROM private.crm_donor_giving_pending;
   END IF;
 END
 $donor_giving$;
