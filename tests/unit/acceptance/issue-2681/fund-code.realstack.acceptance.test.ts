@@ -507,6 +507,7 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         const elsewhere = await newFund(B);
         await protectedWorker(A, "Jánet Doe");
         await protectedWorker(A, "Zebediah");
+        await protectedWorker(A, "Li");
 
         for (const code of [
           "janet-doe",
@@ -514,6 +515,10 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
           "janetdoe2027",
           "doe-janet",
           "zebediah-relief",
+          "zebediah2027",
+          "reliefzebediah",
+          "zebe-diah",
+          "li-relief",
         ]) {
           await expect(setCode(admin, fund, code), code).resolves.toMatchObject(
             UNAVAILABLE,
@@ -521,6 +526,7 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         }
 
         expect((await setCode(admin, fund, "janet-relief")).ok).toBe(true);
+        expect((await setCode(admin, fund, "relief-2027")).ok).toBe(true);
         expect((await setCode(stranger, elsewhere, "janet-doe")).ok).toBe(true);
       }));
 

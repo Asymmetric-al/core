@@ -167,7 +167,8 @@ BEGIN
            ) > 0
   ) OR EXISTS (
     -- The publish check leaves out a name of one word, and a legal name in
-    -- another order. Both are refused here when every word is in the code.
+    -- another order. Both are refused here when every word is in the code:
+    -- as a word of its own, or, from four characters on, joined to other text.
     SELECT 1
       FROM private.party_restricted AS r
       JOIN public.parties AS p
@@ -177,7 +178,15 @@ BEGIN
      WHERE r.tenant_id = p_tenant_id
        AND p.security_level IN ('restricted', 'high_risk')
        AND legal.name <> ''
-       AND pg_catalog.string_to_array(legal.name, ' ') <@ pg_catalog.string_to_array(v_words, ' ')
+       AND NOT EXISTS (
+         SELECT 1
+           FROM pg_catalog.unnest(pg_catalog.string_to_array(legal.name, ' ')) AS part(word)
+          WHERE NOT (
+            part.word = ANY (pg_catalog.string_to_array(v_words, ' '))
+            OR (pg_catalog.length(part.word) >= 4
+                AND pg_catalog.strpos(pg_catalog.replace(v_words, ' ', ''), part.word) > 0)
+          )
+       )
   );
 END;
 $$;
