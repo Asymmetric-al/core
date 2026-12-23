@@ -18,6 +18,13 @@ import {
 import { readBrowserSessionSignal } from "./document-session";
 import { clearScopedBrowserStorage } from "./document-storage-cleanup";
 import { ScopeReloadNotice } from "./scope-reload-notice";
+import {
+  continueSession,
+  endSessionHold,
+  holdsSession,
+  isSessionHeld,
+  presentSession,
+} from "./session-hold";
 
 import type { ReactNode } from "react";
 
@@ -218,6 +225,22 @@ function sessionBaseline(
   return scope.sessionSignal === undefined ? seen : scope.sessionSignal;
 }
 
+export function readDocumentSession(): SessionSignal {
+  const seen = readBrowserSessionSignal();
+
+  if (seen === undefined || retired || seen === fixedSessionUser) {
+    return seen;
+  }
+
+  return holdsSession(fixedSessionUser) ? fixedSessionUser : seen;
+}
+
+export function continuesDocumentSession(signal: SessionSignal): boolean {
+  const now = readDocumentSession();
+
+  return presentSession(signal, fixedSessionUser) === now;
+}
+
 /**
  * Whether the browser's signed-in person differs from the scope's baseline.
  * A cookie that cannot be read now changes nothing. When it could not be
@@ -226,7 +249,7 @@ function sessionBaseline(
  * read of the first release, L2).
  */
 function sessionChanged(): boolean {
-  const now = readBrowserSessionSignal();
+  const now = readDocumentSession();
 
   if (now === undefined || (!fixedScope && !sessionBound)) {
     return false;
@@ -241,6 +264,7 @@ function sessionChanged(): boolean {
 
 function notifyScopeRetired(): void {
   retirement.abort();
+  endSessionHold();
 
   const owner =
     retiringSessionUser === undefined
@@ -310,10 +334,26 @@ export function retireDocumentScope(): void {
 }
 
 /** Retires the scope if the browser's signed-in person changed (JB1). */
-function checkSessionPerson(): void {
+export function checkSessionPerson(): void {
   if (!retired && sessionChanged()) {
     retireDocumentScope();
   }
+}
+
+export function resumeHeldDocument(session: string): boolean {
+  if (
+    !isSessionHeld() ||
+    !fixedSessionUser ||
+    readBrowserSessionSignal() !== session
+  ) {
+    return false;
+  }
+
+  const earlier = fixedSessionUser;
+  fixedSessionUser = session;
+  continueSession(earlier);
+
+  return true;
 }
 
 function noteRetiringPerson(
@@ -335,7 +375,7 @@ function noteRetiringPerson(
 }
 
 function sessionChangedSinceFixed(): boolean {
-  const now = readBrowserSessionSignal();
+  const now = readDocumentSession();
 
   if (now === undefined || fixedScope === null) {
     return false;
@@ -435,7 +475,7 @@ function sessionForRender(
   signal: SessionSignal,
   parent: RenderSession | null,
 ): RenderSession {
-  const current = readBrowserSessionSignal();
+  const current = readDocumentSession();
   let baseline = parent ? parent.baseline : signal;
 
   if (sessionBound || fixedScope) {
@@ -452,7 +492,7 @@ function sessionForRender(
     withheld:
       parent?.withheld === true ||
       changedFrom(baseline, current) ||
-      (signal !== undefined && signal !== baseline),
+      (signal !== undefined && presentSession(signal, baseline) !== baseline),
   };
 }
 
@@ -468,11 +508,13 @@ export function useDocumentSessionGuard() {
       return true;
     }
 
-    const current = readBrowserSessionSignal();
+    const current = readDocumentSession();
 
     return (
-      changedFrom(session?.baseline, current) ||
-      changedFrom(fixedSessionUser, current)
+      changedFrom(
+        presentSession(session?.baseline, fixedSessionUser),
+        current,
+      ) || changedFrom(fixedSessionUser, current)
     );
   };
 }
@@ -522,7 +564,9 @@ function CommitSession({ session }: { session: RenderSession }) {
       !retired &&
       (session.withheld ||
         sessionChanged() ||
-        (session.signal !== undefined && session.signal !== fixedSessionUser))
+        (session.signal !== undefined &&
+          presentSession(session.signal, fixedSessionUser) !==
+            fixedSessionUser))
     ) {
       pendingRetirement = true;
       noteRetiringPerson(session.signal, null);
@@ -583,7 +627,7 @@ export function SessionDocument({
 
 export function BrowserSessionDocument({ children }: { children: ReactNode }) {
   const [signal] = useState(() =>
-    typeof window === "undefined" ? null : readBrowserSessionSignal(),
+    typeof window === "undefined" ? null : readDocumentSession(),
   );
 
   useEffect((): (() => void) | undefined => {
@@ -732,8 +776,12 @@ export function DocumentScopeProvider({
     !enteredSoftly &&
     typeof window !== "undefined" &&
     scope.sessionSignal !== undefined &&
-    ((sessionBound && fixedSessionUser !== scope.sessionSignal) ||
-      (session !== null && session.baseline !== scope.sessionSignal));
+    ((sessionBound &&
+      fixedSessionUser !==
+        presentSession(scope.sessionSignal, fixedSessionUser)) ||
+      (session !== null &&
+        presentSession(session.baseline, fixedSessionUser) !==
+          presentSession(scope.sessionSignal, fixedSessionUser)));
 
   const fixed =
     !enteredSoftly && !conflict && fixDocumentScope(scope, validIn, session);
@@ -850,7 +898,7 @@ export function getDocumentScope(): DocumentScope | null {
  * cannot turn a scoped send into an unscoped one. `"unscoped"` on the server.
  */
 export type DocumentScopeForSend =
-  | { readonly kind: "scoped"; readonly scope: DocumentScope }
+  | { readonly kind: "scoped" | "held"; readonly scope: DocumentScope }
   | { readonly kind: "unscoped" }
   | { readonly kind: "retired" };
 
@@ -878,7 +926,7 @@ export function readDocumentScopeForSend(): DocumentScopeForSend {
   }
 
   return fixedSegment?.contains(appPathname(window.location.pathname))
-    ? { kind: "scoped", scope: fixedScope }
+    ? { kind: isSessionHeld() ? "held" : "scoped", scope: fixedScope }
     : { kind: "unscoped" };
 }
 

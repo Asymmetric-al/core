@@ -15,6 +15,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
@@ -146,6 +147,9 @@ function createAuthClient(request: Request) {
 
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
 
+  const endCookies = () =>
+    sessionEndCookies(policy, "signed_out", requestCookies);
+
   const currentCookies = () => {
     const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
 
@@ -182,6 +186,7 @@ function createAuthClient(request: Request) {
     supabase,
     settle: session.settle,
     revokePreRelease,
+    endCookies,
     pendingCookies,
     pendingHeaders,
   };
@@ -282,7 +287,7 @@ function noStoreJson<TBody>(body: TBody, init?: ResponseInit) {
   return response;
 }
 
-function clearSessionCookies(request: Request, response: NextResponse) {
+async function endSessionCookies(request: Request, response: NextResponse) {
   const policy = sessionCookiePolicyForRequest(request);
 
   if (!policy) {
@@ -290,8 +295,12 @@ function clearSessionCookies(request: Request, response: NextResponse) {
   }
 
   const present = parseCookieHeader(request.headers.get("cookie"));
+  const ended = await sessionEndCookies(policy, "signed_out", present);
 
-  for (const { name, value, options } of sessionCookieClears(policy, present)) {
+  for (const { name, value, options } of [
+    ...ended,
+    ...sessionCookieClears(policy, present),
+  ]) {
     response.cookies.set(name, value, options);
   }
 }
@@ -320,14 +329,20 @@ export async function endBrowserSession(
       });
     }
 
-    clearSessionCookies(request, response);
+    await endSessionCookies(request, response);
     clearSharedWebStudioCookieWhenUnderPaths(response);
 
     return markSharedOriginSessionChange(response);
   }
 
-  const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
-    createAuthClient(request);
+  const {
+    supabase,
+    settle,
+    revokePreRelease,
+    endCookies,
+    pendingCookies,
+    pendingHeaders,
+  } = createAuthClient(request);
 
   if (!supabase) {
     return "unconfigured";
@@ -342,6 +357,11 @@ export async function endBrowserSession(
   await revokePreRelease();
   await settle();
   const response = answer(pendingHeaders);
+
+  for (const { name, value, options } of await endCookies()) {
+    response.cookies.set(name, value, options);
+  }
+
   pendingCookies.forEach((cookie) => {
     response.cookies.set(
       cookie.name,

@@ -21,6 +21,15 @@ const FINANCE_ROW = "00000000-0000-4000-8000-000000000102";
 const OTHER_TENANT_ROW = "00000000-0000-4000-8000-000000000201";
 const PERSON = "00000000-0000-4000-8000-0000000000a1";
 
+const part = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+
+const TOKEN = [
+  part({ alg: "HS256" }),
+  part({ session_id: "fixture-session" }),
+  "c2ln",
+].join(".");
+
 const touchSchema = z.strictObject({
   p_tenant_id: z.null(),
   p_touch: z.literal(false),
@@ -43,6 +52,7 @@ const database = {
   profile: vi.fn<() => Response>(),
   person: vi.fn<() => Response>(),
   staffSession: vi.fn<() => Response>(),
+  logout: vi.fn<() => Response>(),
 };
 
 type JsonBody = Parameters<typeof Response.json>[0];
@@ -60,7 +70,7 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
   const { pathname } = new URL(request.url);
 
   if (
-    request.headers.get("authorization") === "Bearer fixture-access-token" &&
+    request.headers.get("authorization") === `Bearer ${TOKEN}` &&
     request.headers.get("x-asym-activity") === null
   ) {
     switch (pathname) {
@@ -82,6 +92,10 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
         return database.staffSession();
       }
 
+      case "/auth/v1/logout": {
+        return database.logout();
+      }
+
       default: {
         break;
       }
@@ -94,13 +108,13 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
 
 function cookie() {
   const session = {
-    access_token: "fixture-access-token",
+    access_token: TOKEN,
     refresh_token: "fixture-refresh",
     expires_at: Math.floor(Date.now() / 1000) + 3600,
     user: { id: PERSON },
   };
 
-  return `__Host-sb-assignment-fixture-auth-token=base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+  return `__Host-sb-assignment-fixture-auth-token=base64-${part(session)}`;
 }
 
 function ask(headers: Record<string, string> = {}) {
@@ -134,6 +148,9 @@ beforeEach(() => {
       session_id: "00000000-0000-4000-8000-0000000000f1",
     }),
   );
+  database.logout
+    .mockReset()
+    .mockReturnValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", answer);
 
   return stubSupabasePublicEnv(ORIGIN, "fixture-anon-key");
@@ -203,6 +220,36 @@ describe("GET /api/assignment (AL-2671, FR-108)", () => {
       code: "SESSION_EXPIRED",
     });
     expect(response.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("names the expired staff session in the same answer, so the page learns why, and touches no cookie the next session uses", async () => {
+    database.rows.mockImplementation(answers([]));
+    database.staffSession.mockImplementation(answers({ state: "expired" }));
+
+    const response = await ask();
+
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^__Host-asym-session-end=expired\.[\w-]+\.\d+; /),
+    ]);
+    expect(database.logout).not.toHaveBeenCalled();
+  });
+
+  it("is served by the donor portal too, for a donor's own membership", async () => {
+    const { GET: donorRoute } =
+      await import("../../../../apps/donor/app/api/assignment/route");
+
+    expect(donorRoute).toBe(GET);
+    database.rows.mockImplementation(
+      answers([{ ...row(CARE_ROW, TENANT), role: "donor", staff_role: null }]),
+    );
+
+    const response = await ask({ "x-asym-role-class": "donor" });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toStrictEqual({
+      state: "live",
+      isTenantAdmin: false,
+    });
   });
 
   const failed = answers({ message: "down" }, { status: 500 });

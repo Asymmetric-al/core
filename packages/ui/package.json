@@ -47,6 +47,7 @@
     "./lib": "./lib/index.ts",
     "./lib/utils": "./lib/utils.ts",
     "./lib/theme-provider": "./lib/theme-provider.tsx",
+    "./lib/traversals": "./lib/traversals.ts",
     "./styles/*": "./styles/*",
     "./components/view-transitions": "./components/view-transitions/index.ts",
     "./components/primitives": "./components/primitives/index.ts",
