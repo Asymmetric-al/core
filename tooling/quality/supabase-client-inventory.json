@@ -1582,7 +1582,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 116,
+    "line": 117,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1591,7 +1591,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 194,
+    "line": 195,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1600,7 +1600,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 236,
+    "line": 237,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1609,7 +1609,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 308,
+    "line": 309,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1618,7 +1618,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 393,
+    "line": 394,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -13793,6 +13793,15 @@
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-github-operator.test.ts",
+    "scope": "test",
+    "line": 220,
+    "column": 29,
+    "kind": "call",
+    "name": "eveRpcClient",
     "database": "generated"
   },
   {
