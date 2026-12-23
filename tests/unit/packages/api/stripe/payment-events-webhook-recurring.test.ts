@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { JsonObject } from "@asym/database/types";
 import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { NextRequest } from "next/server";
@@ -342,6 +344,58 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
     expect(entryAt(db.calls, 1).args.p_payments).toBeNull();
   });
 
+  it.each(["payment_method.updated", "payment_method.automatically_updated"])(
+    "%s reaches the monthly reducer and stores only the card's four details",
+    async (type) => {
+      const db = fakeDatabase();
+      const h = handler(db);
+
+      const raw = eventBody(type, {
+        id: "pm_alpha1",
+        object: "payment_method",
+        type: "card",
+        customer: "cus_alpha1",
+        billing_details: { name: "Private Name", email: "p@example.test" },
+        card: {
+          brand: "visa",
+          last4: "4242",
+          exp_month: 1,
+          exp_year: 2031,
+          country: "US",
+          fingerprint: "PrivatePrint",
+        },
+      });
+
+      const res = await h.post(request(raw));
+
+      expect(res.status).toBe(200);
+      expect(h.reader).not.toHaveBeenCalled();
+      expect(db.calls.map(({ fn }) => fn)).toEqual([
+        "claim_provider_event",
+        "apply_subscription_state",
+      ]);
+      expect(db.stored()).toMatchObject({
+        payload_sha256: createHash("sha256").update(raw).digest("hex"),
+      });
+      expect(db.stored()?.raw_payload).toEqual({
+        ...JSON.parse(raw),
+        data: {
+          object: {
+            id: "pm_alpha1",
+            object: "payment_method",
+            type: "card",
+            card: {
+              brand: "visa",
+              last4: "4242",
+              exp_month: 1,
+              exp_year: 2031,
+            },
+          },
+        },
+      });
+    },
+  );
+
   it("a failed renewal sends the queued collection stop after the apply commits", async () => {
     const db = fakeDatabase({
       apply_invoice: { data: { outcome: "applied", disable_op_id: OP } },
@@ -659,7 +713,13 @@ describe("AL-2685 WP12: the default invoice reader", () => {
     ).resolves.toEqual({ id: "in_alpha1" });
     expect(retrieve).toHaveBeenCalledWith(
       "in_alpha1",
-      { expand: ["payments"] },
+      {
+        expand: [
+          "payments",
+          "payments.data.payment.payment_intent",
+          "parent.subscription_details.subscription.default_payment_method",
+        ],
+      },
       { stripeAccount: "acct_alpha1", timeout: 5000 },
     );
   });

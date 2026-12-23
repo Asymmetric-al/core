@@ -3483,6 +3483,49 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
+### How each gift's date was decided (AL-573: `20270271020000`)
+
+`20270271020000_al573_gift_dating_facts.sql` adds
+`public.contribution_dating_facts` and an insert trigger on
+`public.posted_gifts`. From then on a gift that Asym took in itself gets one
+row, in its own transaction, with the basis of its date, the evidence, the rule
+set, the time zone and the tax year.
+
+Two things that look like a fault are not:
+
+- **An imported gift** (`posted_gifts.recorded_outside_asym`) gets a row with
+  the basis `source_recorded`, whatever its issuer's country. Its rule set, time
+  zone, settlement time and method are empty on purpose: the date is the old
+  system's own.
+- **No row at all.** Gifts posted before this file have none. Neither has a gift
+  without a recorded payment time, a gift posted while its time zone was not
+  resolved, or a gift for an issuer outside the U.S., which has no dating rules
+  yet. No such issuer can be created today, and the posting guard above refuses
+  the other two while it is in place.
+
+Read a gift without a row as follows:
+
+- posted, no row: the basis was **not recorded**. The gift's date stands.
+- not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
+  reasons in the section above.
+
+This read-only check after the release answers no rows. Set `release_time` to
+the time this migration was applied:
+
+```sql
+SELECT p.tenant_id, p.id
+  FROM public.posted_gifts AS p
+  LEFT JOIN public.contribution_dating_facts AS f
+    ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
+ WHERE p.created_at > :'release_time'::timestamptz
+   AND (p.gift_date_time_zone IS NOT NULL OR p.recorded_outside_asym)
+   AND f.id IS NULL;
+```
+
+Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
+recording. Posting goes on as before, the table and its rows stay, and gifts
+posted meanwhile read as not recorded.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
