@@ -104,6 +104,7 @@ const me = member("u-self", "Ada Admin", "development", {
 });
 
 const myCare = member("u-self", "Ada Admin", "member_care");
+const myFinance = member("u-self", "Ada Admin", "finance");
 const zoe = member("u-zoe", "Zoe Staff", "member_care");
 
 const zoeFinance = member("u-zoe", "Zoe Staff", "finance");
@@ -422,6 +423,23 @@ describe("taking the role", () => {
     );
   });
 
+  it("closes the dialog after a lost answer when the role is there and the address stays the same", async () => {
+    readUsers = people(me, myFinance);
+    answerCare = async () => {
+      readUsers = people(me, myFinance, myCare);
+      throw new TypeError("connection lost");
+    };
+
+    await show({ prefix: `/${TENANT}~development` });
+    await submitGive();
+    await waitFor(() =>
+      expect(status()).toBe("1 person has Member Care access"),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(asked).toHaveBeenCalledOnce();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("lets the person try again after a lost answer when the role is not there", async () => {
     answerCare = async () => {
       throw new TypeError("connection lost");
@@ -513,6 +531,30 @@ describe("with the role", () => {
       ]);
     },
   );
+
+  it("closes the dialog after a lost answer when the role is gone and the address stays the same", async () => {
+    readUsers = people(me, myFinance, myCare);
+    answerCare = async () => {
+      readUsers = people(me, myFinance);
+      throw new TypeError("connection lost");
+    };
+
+    await show({ prefix: `/${TENANT}~development` });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Give up Member Care" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Handed over" },
+    });
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Give up Member Care" }),
+    );
+    await waitFor(() => expect(status()).toBe("Nobody has Member Care access"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(asked).toHaveBeenCalledOnce();
+    expect(assign).not.toHaveBeenCalled();
+  });
 });
 
 describe("the explanation where the role is given to others", () => {

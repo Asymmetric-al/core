@@ -1462,11 +1462,14 @@ function MembersDirectory({
     MEMBERS_QUERY_KEY,
     people,
     (things, accounts) => {
-      if (
-        things.includes(OWN_MEMBER_CARE) &&
-        accounts &&
-        openOwnAddress(accounts.filter(isOwnStaffRow).length)
-      ) {
+      if (!things.includes(OWN_MEMBER_CARE) || !accounts) {
+        return;
+      }
+
+      const own = accounts.filter(isOwnStaffRow);
+      const done = own.some(opensMemberCare) === (careStep === "give");
+
+      if (openOwnAddress(own.length) || done) {
         setCareStep(null);
       }
     },
