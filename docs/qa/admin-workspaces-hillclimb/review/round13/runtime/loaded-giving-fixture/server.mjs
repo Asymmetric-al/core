@@ -243,6 +243,13 @@ function dashboardRows(request, url, tables, asOf) {
 
 const POSTED_LINES_RPC_PATH =
   "/rest/v1/rpc/posted_gift_effective_lines_for_staff";
+const HOME_COUNTS_RPC_PATH = "/rest/v1/rpc/staff_home_counts";
+const GIVING_MONTHS_RPC_PATH = "/rest/v1/rpc/staff_giving_months";
+const RPC_PATHS = new Set([
+  POSTED_LINES_RPC_PATH,
+  HOME_COUNTS_RPC_PATH,
+  GIVING_MONTHS_RPC_PATH,
+]);
 
 async function readJsonBody(request) {
   const chunks = [];
@@ -288,6 +295,64 @@ function postedLinesRpcRows(url, payload, asOf) {
     tenantId: FIXTURE_TENANT_ID,
     total: 0,
     offset: Number(offset),
+    rows: [],
+  };
+}
+
+function exactRpcPayload(url, payload, expected, message) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload))
+    reject(400, "RPC payload must be a JSON object.");
+  if ([...url.searchParams.keys()].length)
+    reject(400, "Unsupported or repeated dashboard query parameter.");
+  const keys = Object.keys(payload);
+  if (
+    keys.length !== Object.keys(expected).length ||
+    keys.some((key) => payload[key] !== expected[key])
+  )
+    reject(400, message);
+}
+
+function homeCountsRpcRows(url, payload, tables) {
+  exactRpcPayload(
+    url,
+    payload,
+    { p_tenant_id: FIXTURE_TENANT_ID },
+    "The home counts RPC requires the exact fixture tenant.",
+  );
+  const own = (rows) =>
+    rows.filter((row) => row.tenant_id === FIXTURE_TENANT_ID);
+  return {
+    table: "rpc/staff_home_counts",
+    tenantId: FIXTURE_TENANT_ID,
+    total: 1,
+    offset: 0,
+    rows: [
+      {
+        crm_record_count: own(tables.donors).length,
+        missionary_count: own(tables.missionaries).length,
+        active_fund_count: own(tables.funds).filter(
+          (row) => row.is_active && row.system_purpose === null,
+        ).length,
+      },
+    ],
+  };
+}
+
+function givingMonthsRpcRows(url, payload, asOf) {
+  exactRpcPayload(
+    url,
+    payload,
+    {
+      p_from_month: monthStart(asOf, -12).slice(0, 10),
+      p_to_month: monthStart(asOf, 0).slice(0, 10),
+    },
+    "The fixture requires the declared UTC dashboard window.",
+  );
+  return {
+    table: "rpc/staff_giving_months",
+    tenantId: FIXTURE_TENANT_ID,
+    total: 0,
+    offset: 0,
     rows: [],
   };
 }
@@ -375,13 +440,8 @@ export async function startDashboardHttpFixture({
       )
         reject(400, "Unsupported dashboard request framing.");
       url = new URL(request.url, "http://127.0.0.1");
-      const isPostedLinesRpc =
-        request.method === "POST" && url.pathname === POSTED_LINES_RPC_PATH;
-      if (
-        request.method !== "GET" &&
-        request.method !== "HEAD" &&
-        !isPostedLinesRpc
-      )
+      const isRpc = request.method === "POST" && RPC_PATHS.has(url.pathname);
+      if (request.method !== "GET" && request.method !== "HEAD" && !isRpc)
         reject(405, "The fixture is read-only.");
       if (
         request.headers.authorization !== `Bearer ${FIXTURE_SERVICE_KEY}` ||
@@ -406,7 +466,7 @@ export async function startDashboardHttpFixture({
         !["*/*", "application/json"].includes(request.headers.accept)
       )
         reject(406, "Only dashboard JSON array responses are supported.");
-      if (isPostedLinesRpc) {
+      if (isRpc) {
         if (
           request.headers["transfer-encoding"] ||
           Number(request.headers["content-length"] ?? 0) > 4096 ||
@@ -414,7 +474,11 @@ export async function startDashboardHttpFixture({
         )
           reject(400, "Unsupported dashboard request framing.");
         const payload = await readJsonBody(request);
-        result = postedLinesRpcRows(url, payload, asOf);
+        if (url.pathname === HOME_COUNTS_RPC_PATH)
+          result = homeCountsRpcRows(url, payload, tables);
+        else if (url.pathname === GIVING_MONTHS_RPC_PATH)
+          result = givingMonthsRpcRows(url, payload, asOf);
+        else result = postedLinesRpcRows(url, payload, asOf);
       } else {
         if (
           request.headers["transfer-encoding"] ||

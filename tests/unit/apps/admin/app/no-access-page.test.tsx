@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../../apps/admin/app/(auth)/no-access/page";
+import { renderSettled } from "../../render-settled";
 
 const signOut = vi.fn<typeof fetch>();
 
@@ -64,7 +65,7 @@ test("explains both exits without assuming the visitor is signed in", () => {
 
 test("signs out to switch account, since /login sends a signed-in user back", async () => {
   signOut.mockResolvedValueOnce(new Response(null, { status: 204 }));
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
@@ -81,7 +82,7 @@ test("reports a failed sign-out and lets the person try again", async () => {
   signOut.mockResolvedValueOnce(
     Response.json({ error: "Could not sign out. Try again." }, { status: 500 }),
   );
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));

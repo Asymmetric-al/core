@@ -45,6 +45,7 @@ export function makeDetailPayload(
         location: null,
         organization: null,
       },
+      giver: { isAnonymous: false, withheld: false },
       gift: {
         date: "2026-05-26T00:00:00.000Z",
         createdAt: "2026-05-26T00:00:00.000Z",

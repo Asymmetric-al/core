@@ -40,6 +40,18 @@ export const sharedContributionCorrectionStateSchema = z.enum([
 export const sharedContributionRowFieldsSchema = z.object({
   receiptSuppressed: z.literal(true).optional(),
   amountNetOfRefunds: z.literal(true).optional(),
+  postingState: z
+    .enum(["needs_review", "ready_to_post", "posted", "closed"])
+    .optional(),
+  receiptDue: z.enum(["not_yet", "not_due"]).optional(),
+  giftDatePending: z.literal(true).optional(),
+  dispute: z
+    .object({
+      state: z.enum(["open", "lost"]),
+      amountCents: z.number(),
+      currencyCode: z.string(),
+    })
+    .optional(),
   donationId: z.string(),
   amountCents: z.number(),
   currencyCode: z.string(),
@@ -71,6 +83,9 @@ export const contributionDesignationSetSchema = z.object({
       fundId: z.string().nullable(),
       fundName: z.string(),
       fundType: z.enum(["missionary", "project", "campaign", "general"]),
+      restrictionClass: z
+        .enum(["unrestricted", "purpose_restricted"])
+        .optional(),
       missionaryId: z.string().nullable(),
       missionaryName: z.string().nullable(),
       memo: z.string().nullable(),

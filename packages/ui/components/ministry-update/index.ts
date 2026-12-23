@@ -1,14 +1,3 @@
-/**
- * Ministry Update engagement module.
- *
- * The single shared implementation of reactions (love/prayer/fire) and the
- * comment thread on a Ministry Update, so counts, viewer state, and
- * persistence behave identically on every surface.
- *
- * Public surface only — the optimistic state engine
- * (`engagement-engine.ts`) and the comments dialog are module internals.
- */
-
 export {
   toEngagementSnapshot,
   type EngagementSnapshot,

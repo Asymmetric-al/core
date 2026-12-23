@@ -80,7 +80,7 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
 });
 
 describe("#2223 spec §2.4: getting-started.md documents the real default projects", () => {
-  it("the VERIFY_E2E_PROJECTS row names all four default projects, not 'Only Chromium'", () => {
+  it("the VERIFY_E2E_PROJECTS row names every default project, not 'Only Chromium'", () => {
     const row = read("docs/guides/development/getting-started.md")
       .split("\n")
       .find((l) => l.includes("`VERIFY_E2E_PROJECTS`"));
@@ -88,12 +88,7 @@ describe("#2223 spec §2.4: getting-started.md documents the real default projec
     expect(row).toBeDefined();
     expect(row).not.toMatch(/Only Chromium/i);
 
-    for (const p of [
-      "chromium",
-      "mobile-chrome",
-      "chromium-donor",
-      "chromium-admin",
-    ]) {
+    for (const p of ["chromium", "mobile-chrome", "chromium-donor"]) {
       expect(row).toContain(`\`${p}\``);
     }
   });

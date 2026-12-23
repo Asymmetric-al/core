@@ -5,6 +5,8 @@ import { Client } from "pg";
 import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
+import { KEPT_GIVING } from "./crm-kept-giving-layer";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -24,6 +26,7 @@ import {
   readRow,
   readRowId,
 } from "./postgres-result";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -295,6 +298,10 @@ describe.skipIf(!ADMIN_URL)(
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       await role(db, null);
       clock += 1;
       await db.query(
@@ -565,9 +572,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           triggers.rows,
-          "D-18, AL-2681: the zero-rows migration adds the statement trigger on donors",
+          "D-18, AL-2681: the zero-rows migration adds the statement trigger on donors; D-18, AL-2671: the CRM kept giving migration adds one on this table and one on donors",
         ).toEqual(
           [
+            "donor_giving_crm_giving",
+            "donors_crm_giving",
             "donors_donor_giving",
             "posted_gift_entries_donor_giving",
             "posted_gift_lines_donor_giving",
@@ -583,8 +592,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           rowTriggers.rows,
-          "the one row trigger is the zero-rows migration's BEFORE DELETE on donors",
-        ).toEqual([{ tgname: "donors_donor_giving_delete", type: 11 }]);
+          "the row triggers are the zero-rows migration's BEFORE DELETE on donors and, D-18, AL-2671, the CRM kept giving migration's AFTER UPDATE on donors",
+        ).toEqual([
+          { tgname: "donors_crm_giving_update", type: 17 },
+          { tgname: "donors_donor_giving_delete", type: 11 },
+        ]);
 
         for (const name of REQUEST_ROLES) {
           const privileges = await db.query(
@@ -1425,7 +1437,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows, backfill and upkeep migrations' Downs run first and their Ups last, newest outermost, because their check, triggers and functions depend on this table; the giving month migration is outermost of all, its Down first and its Up last, because its upkeep takes the upkeep's row type)", () =>
+    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows, backfill and upkeep migrations' Downs run first and their Ups last, newest outermost, because their check, triggers and functions depend on this table; the giving month migration is outermost of all, its Down first and its Up last, because its upkeep takes the upkeep's row type; D-18, AL-2671: the CRM kept giving migration's Down runs before them all and its Up after them all, because its trigger is on this table)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1462,6 +1474,10 @@ describe.skipIf(!ADMIN_URL)(
           ).objects;
 
         const maintainer = "proc private.maintain_donor_giving(";
+        const withKept = must(await catalog());
+        await db.query(KEPT_GIVING.down);
+        const layered = must(await catalog());
+        await unwindMonthLayers(db);
         const withMonths = must(await catalog());
         const monthsDown = downBody(MONTHS);
         expect(monthsDown).toBeTruthy();
@@ -1513,6 +1529,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalog()).resolves.toEqual(live);
         await db.query(upBody(MONTHS));
         await expect(catalog()).resolves.toEqual(withMonths);
+        await restoreMonthLayers(db);
+        await expect(catalog()).resolves.toEqual(layered);
+        await db.query(KEPT_GIVING.up);
+        await expect(catalog()).resolves.toEqual(withKept);
       }));
   },
 );

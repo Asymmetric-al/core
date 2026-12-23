@@ -18,9 +18,11 @@ The CMS has five collections, all on UUID ids (`apps/admin/src/cms/collections/`
 
 - `site-presentations`: one per Core Site, under the Site's id, created only by the CMS step of provisioning through the service port (see below); staff read it and nothing more.
 - `pages`: every page, with a required `site`, a `family` (`standard`, `missionary` or `project`), drafts that validate, autosave every two seconds and at most 50 versions. A `missionary` page names its missionary (`missionaryId`), a `project` page its fund (`fundId`), a `standard` page neither.
-- `navigation`: menus of a Site; each item points at a page of the same Site or at an absolute `http:` or `https:` address with a host.
+- `navigation`: menus of a Site; each item points at a page of the same Site or at an absolute `https:` address with a host. A menu published earlier with an `http:` address keeps showing it until it is next published.
 - `media`: plain records of `alt`, `credit` and `folder` under the custody id; the service port creates and deletes them, staff edit the three fields. No file passes through Payload: the media library uploads straight to private Storage (below).
 - `principal-links`: Payload's auth collection, one row per login UUID, holding no tenant or role.
+
+A new page or menu takes the organization's only Site, and its form shows no Site field. With several Sites the editor picks one by its live web address, or by "Site 1", "Site 2" in order of age (`GET /web-studio/api/web-studio/sites`).
 
 The four tenant collections carry `tenant` (the organization's UUID as text) and are built by `tenantScoped()` (`apps/admin/src/cms/tenancy/tenant-scoped.ts`).
 

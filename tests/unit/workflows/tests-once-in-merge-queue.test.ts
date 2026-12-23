@@ -129,6 +129,46 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
   });
 });
 
+describe("a change runs the tests that name its files before it joins the queue (AL-3450)", () => {
+  const job = loadWorkflowJobs(CI)["affected-tests"];
+  assert(job, `${CI} has no job affected-tests`);
+
+  it("runs exactly where the long tests are left to the queue", () => {
+    for (const scenario of EVENT_SCENARIOS) {
+      expect(runs(job, scenario), scenario.label).toBe(
+        leavesTestsToQueue(scenario),
+      );
+    }
+  });
+
+  it("compares with the pull request's own base, with the history that needs", () => {
+    const steps = job.steps ?? [];
+
+    const checkout = steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+
+    const tests = steps.at(-1);
+
+    expect(checkout?.with).toMatchObject({ "fetch-depth": 0 });
+    expect(tests?.env).toEqual({
+      AFFECTED_BASE: `origin/\${{ github.base_ref }}`,
+    });
+    expect(tests?.run).toBe(
+      'node scripts/verify/tests-naming-changes.mjs --base "$AFFECTED_BASE" --run',
+    );
+  });
+
+  it("cannot be waved through", () => {
+    expect(job["continue-on-error"]).toBeUndefined();
+
+    for (const step of job.steps ?? []) {
+      expect(step.if).toBeUndefined();
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+  });
+});
+
 describe("ci-gate accepts skipped tests only when the queue will run them", () => {
   const gate = loadWorkflowJobs(CI)["ci-gate"];
   assert(gate);
@@ -158,18 +198,40 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
     }
   });
 
-  it.each(["format", "integrity", "lint", "typecheck", "build"])(
-    "fails that pull request when %s did not succeed",
-    (id) => {
-      for (const scenario of deferred) {
-        for (const result of ["failure", "cancelled", "skipped"]) {
-          expect(run(scenario, { ...skipped, [id]: result }).status).not.toBe(
-            0,
-          );
-        }
+  it.each([
+    "format",
+    "integrity",
+    "lint",
+    "typecheck",
+    "build",
+    "affected-tests",
+  ])("fails that pull request when %s did not succeed", (id) => {
+    for (const scenario of deferred) {
+      for (const result of ["failure", "cancelled", "skipped"]) {
+        expect(run(scenario, { ...skipped, [id]: result }).status).not.toBe(0);
       }
-    },
-  );
+    }
+  });
+
+  it("asks for the tests that name the change only where they run", () => {
+    for (const scenario of TEST_SCENARIOS) {
+      if (scenario.fork) {
+        continue;
+      }
+
+      expect(
+        run(scenario, { "affected-tests": "skipped" }).status,
+        scenario.label,
+      ).toBe(0);
+
+      for (const result of ["failure", "cancelled"]) {
+        expect(
+          run(scenario, { "affected-tests": result }).status,
+          `${scenario.label} ${result}`,
+        ).not.toBe(0);
+      }
+    }
+  });
 
   it("fails when only one of the two was skipped, or one failed", () => {
     const passed = {
@@ -179,6 +241,7 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
       lint: "success",
       typecheck: "success",
       build: "success",
+      affected: "success",
     };
 
     for (const [unit, acceptance] of [
@@ -273,6 +336,7 @@ describe("ci.yml carries the plan's answer to the gate", () => {
           integrity: "success",
           lint: "success",
           typecheck: "success",
+          affected: "success",
           unit: "skipped",
           acceptance: "skipped",
           build: "skipped",
