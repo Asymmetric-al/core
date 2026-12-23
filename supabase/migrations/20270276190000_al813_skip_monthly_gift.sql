@@ -1759,6 +1759,14 @@ BEGIN
      WHERE k.tenant_id = v_ctx.tenant_id
        AND k.resolved_at IS NULL
      GROUP BY i.group_id
+  ), "skips" AS (
+    SELECT c.group_id,
+           private.recurring_skip_facts(v_ctx.tenant_id, c.id,
+             CASE WHEN p.commitment_status IN ('active', 'past_due')
+                  THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
+      FROM "picked" AS p
+      JOIN "cohort" AS c ON c.group_id = p.id
+      JOIN "epoch" AS e ON e.cohort_id = c.id
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
            'group_id', p.id,
@@ -1802,11 +1810,7 @@ BEGIN
     JOIN "cohort" AS c ON c.group_id = p.id
     JOIN "epoch" AS e ON e.cohort_id = c.id
     JOIN "lines" AS ln ON ln.group_id = p.id
-    CROSS JOIN LATERAL (
-      SELECT private.recurring_skip_facts(v_ctx.tenant_id, c.id,
-        CASE WHEN p.commitment_status IN ('active', 'past_due')
-             THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
-    ) AS sk
+    JOIN "skips" AS sk ON sk.group_id = p.id
     LEFT JOIN public.donors AS d ON d.tenant_id = v_ctx.tenant_id AND d.id = p.donor_id
     LEFT JOIN public.parties AS dp ON dp.tenant_id = d.tenant_id AND dp.id = d.party_id
     LEFT JOIN "invoice" AS inv ON inv.group_id = p.id
@@ -1868,6 +1872,15 @@ BEGIN
        AND (p_donor_ids IS NULL OR s.donor_id = ANY (p_donor_ids))
      ORDER BY s.created_at DESC, s.line_id
      LIMIT v_limit
+  ), "skips" AS (
+    SELECT DISTINCT ON (s.group_id) s.group_id,
+           private.recurring_skip_facts(v_ctx.tenant_id, c.id,
+             CASE WHEN s.commitment_status IN ('active', 'past_due')
+                  THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
+      FROM "shown" AS s
+      JOIN public.recurring_cohorts AS c ON c.tenant_id = v_ctx.tenant_id AND c.group_id = s.group_id
+      JOIN public.recurring_schedule_epochs AS e ON e.tenant_id = c.tenant_id AND e.cohort_id = c.id
+     ORDER BY s.group_id, c.created_at DESC, c.id DESC, e.epoch_num DESC
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
            'donor_id', s.donor_id,
@@ -1889,16 +1902,7 @@ BEGIN
          ) ORDER BY s.created_at DESC, s.line_id), '[]'::jsonb)
     INTO v_rows
     FROM "shown" AS s
-    LEFT JOIN LATERAL (
-      SELECT private.recurring_skip_facts(v_ctx.tenant_id, c.id,
-        CASE WHEN s.commitment_status IN ('active', 'past_due')
-             THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
-        FROM public.recurring_cohorts AS c
-        JOIN public.recurring_schedule_epochs AS e ON e.tenant_id = c.tenant_id AND e.cohort_id = c.id
-       WHERE c.tenant_id = v_ctx.tenant_id
-         AND c.group_id = s.group_id
-       ORDER BY c.created_at DESC, c.id DESC, e.epoch_num DESC
-       LIMIT 1) AS sk ON true;
+    LEFT JOIN "skips" AS sk ON sk.group_id = s.group_id;
 
   RETURN v_rows;
 END;
