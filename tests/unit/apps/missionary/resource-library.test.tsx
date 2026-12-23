@@ -146,6 +146,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   client.clear();
   vi.unstubAllGlobals();
 });
@@ -319,14 +320,11 @@ describe("AL-2145: finding a resource", () => {
   });
 
   it("returns to the resource that was open, with the list read again", async () => {
-    const routed = { leave() {} };
-    const routerListener = () => routed.leave();
-    window.addEventListener("popstate", routerListener);
+    window.history.replaceState(null, "", `/resources/library/${LETTERS.id}`);
     const one = showOne("q=home");
-    routed.leave = one.unmount;
     await one.findByRole("heading", { level: 1, name: "Writing home" });
-    fireEvent.popState(window);
-    window.removeEventListener("popstate", routerListener);
+    window.history.replaceState(null, "", "/resources?q=home");
+    one.unmount();
     const view = show(<ResourcesPage />, "q=home");
     const link = await view.findByRole("link", { name: /Writing home/ });
     await waitFor(() => expect(document.activeElement).toBe(link));
@@ -337,6 +335,19 @@ describe("AL-2145: finding a resource", () => {
     expect(
       asked.filter((route) => route.startsWith("/api/missionary/resources?")),
     ).toHaveLength(2);
+  });
+
+  it("leaves the focus alone when another page came in between", async () => {
+    window.history.replaceState(null, "", `/resources/library/${LETTERS.id}`);
+    const one = showOne();
+    await one.findByRole("heading", { level: 1, name: "Writing home" });
+    window.history.replaceState(null, "", "/feed");
+    one.unmount();
+    window.history.replaceState(null, "", "/resources");
+    const view = show(<ResourcesPage />);
+    await view.findByRole("link", { name: /Writing home/ });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

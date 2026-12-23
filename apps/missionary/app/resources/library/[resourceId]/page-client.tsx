@@ -32,13 +32,14 @@ export default function ResourcePage() {
   const resource =
     answer.data?.state === "offered" ? answer.data.resource : null;
 
-  useEffect(() => {
-    const goingBack = () => rememberOpened(resourceId);
-    window.addEventListener("popstate", goingBack, { capture: true });
-
-    return () =>
-      window.removeEventListener("popstate", goingBack, { capture: true });
-  }, [resourceId]);
+  useEffect(
+    () => () => {
+      if (window.location.pathname.endsWith("/resources")) {
+        rememberOpened(resourceId);
+      }
+    },
+    [resourceId],
+  );
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
@@ -46,12 +47,7 @@ export default function ResourcePage() {
         variant="ghost"
         size="multiline"
         className="self-start"
-        render={
-          <Link
-            href={addressOf("/resources", place)}
-            onClick={() => rememberOpened(resourceId)}
-          />
-        }
+        render={<Link href={addressOf("/resources", place)} />}
       >
         <ArrowLeft aria-hidden="true" />
         Resources
