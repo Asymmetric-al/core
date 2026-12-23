@@ -337,8 +337,11 @@ export function MemberCareAccessDialog({
             <p className="text-sm">
               You get a second role beside your administrator role. When you
               open Mission Control, Core then asks which one to use:{" "}
-              <strong>{ROLE_CHOICE_LABELS[administratorRole]}</strong> is your
-              administrator role, and{" "}
+              <strong>{ROLE_CHOICE_LABELS[administratorRole]}</strong>
+              {administratorRole === "development"
+                ? " (Fundraising in the members list)"
+                : null}{" "}
+              is your administrator role, and{" "}
               <strong>{ROLE_CHOICE_LABELS.member_care}</strong> opens Member
               Care.
             </p>

@@ -342,35 +342,54 @@ describe("taking the role", () => {
     ).toBeNull();
   });
 
-  it("names the administrator role the way the role choice does", async () => {
+  it("explains the second role, naming the administrator role as both screens do", async () => {
     await show();
 
     const dialog = await openGive();
 
     expect(dialog.getByText(MEMBER_CARE_EXPLANATION)).toBeTruthy();
     const said = dialog.getByText(/You get a second role/).textContent;
-    expect(said).toContain("Development is your administrator role");
+    expect(said).toContain(
+      "Development (Fundraising in the members list) is your administrator role",
+    );
     expect(said).toContain("Member care opens Member Care");
     expect(dialog.getByText(/records this change/)).toBeTruthy();
-    cleanup();
-
-    render(
-      <OrganizationChooser
-        organizations={[
-          {
-            tenantId: TENANT,
-            name: "Small Org",
-            options: [
-              { subRole: "development", href: "/a" },
-              { subRole: "member_care", href: "/b" },
-            ],
-          },
-        ]}
-      />,
-    );
-    expect(screen.getByRole("link", { name: /Development$/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Member care$/ })).toBeTruthy();
   });
+
+  it.each(["development", "finance", "hr", "mobilizer"] as const)(
+    "names the %s role with the word the role choice shows",
+    async (subRole) => {
+      readUsers = people({ ...me, staff_role: subRole });
+      await show();
+
+      const dialog = await openGive();
+
+      const named = [
+        ...dialog.getByText(/You get a second role/).querySelectorAll("strong"),
+      ].map((word) => word.textContent);
+
+      cleanup();
+
+      render(
+        <OrganizationChooser
+          organizations={[
+            {
+              tenantId: TENANT,
+              name: "Small Org",
+              options: [
+                { subRole, href: "/a" },
+                { subRole: "member_care", href: "/b" },
+              ],
+            },
+          ]}
+        />,
+      );
+      expect(
+        screen.getAllByRole("link").map((link) => link.textContent),
+      ).toEqual(named.map((word) => `Small Org: ${word}`));
+      expect(named).toHaveLength(2);
+    },
+  );
 
   it.each([
     [`/${TENANT}`, `/${TENANT}~development/settings/teams`],
