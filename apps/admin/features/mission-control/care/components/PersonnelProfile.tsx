@@ -1322,7 +1322,7 @@ export function ProfileWorkspace({
         </Select>
       </div>
       <div className="hidden overflow-x-auto sm:block">
-        <TabsList aria-label="Personnel profile" variant="line">
+        <TabsList aria-label="Care profile" variant="line">
           {PROFILE_TABS.map((entry) => (
             <TabsTrigger key={entry.value} value={entry.value}>
               {entry.label}

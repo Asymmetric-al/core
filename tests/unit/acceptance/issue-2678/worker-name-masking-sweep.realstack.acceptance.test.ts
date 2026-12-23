@@ -444,6 +444,22 @@ const READERS = {
         `select private.receipt_fact_lines(${t(x)}, '${stagedGift[x]}') as r`,
     ),
   },
+  "private.posted_line_name(uuid,uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.posted_line_name(${t(o)}, null, '${w(o, l).worker}') as by_worker,
+                private.posted_line_name(${t(o)}, '${w(o, l).fund}', null) as by_fund`,
+      own,
+    ),
+    cross: crossAs(
+      OWNER,
+      (o, x) =>
+        `select private.posted_line_name(${t(o)}, null, '${w(x, "standard").worker}') as by_worker,
+                private.posted_line_name(${t(o)}, '${w(x, "standard").fund}', null) as by_fund`,
+    ),
+  },
   "private.posted_gift_current_lines": {
     audience: "public",
     calls: once(

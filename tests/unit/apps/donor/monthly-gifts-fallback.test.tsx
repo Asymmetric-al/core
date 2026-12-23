@@ -972,3 +972,26 @@ test.each([
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
   },
 );
+
+test("opens on the monthly gift its link names", () => {
+  const linked = { ...gift, group_id: "6f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a11" };
+  monthlyRead = { data: [gift, { ...linked, amount_cents: 700 }] };
+  window.history.replaceState(null, "", `#monthly-gift-${linked.group_id}`);
+
+  show(false);
+
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { name: "$7.00 a month" }),
+  );
+  window.history.replaceState(null, "", window.location.pathname);
+});
+
+test("leaves focus alone when the link names something else", () => {
+  monthlyRead = { data: [gift] };
+  window.history.replaceState(null, "", "#monthly-gift-another");
+
+  show(false);
+
+  expect(document.activeElement).toBe(document.body);
+  window.history.replaceState(null, "", window.location.pathname);
+});

@@ -18,10 +18,10 @@ export function CareDirectoryLimitNote({
   return (
     <Alert role="note" variant="info">
       <AlertTitle>
-        Showing {shown} of {total} members
+        Showing {shown} of {total} workers
       </AlertTitle>
       <AlertDescription>
-        Only the newest {shown} members are listed. Follow-up, crisis or at-risk
+        Only the newest {shown} workers are listed. Follow-up, crisis or at-risk
         and healthy counts, search and filters cover this listed group, not
         everyone.
       </AlertDescription>
