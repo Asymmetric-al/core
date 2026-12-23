@@ -50,7 +50,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
       wayBackHost: null,
       recipientName: null,
     });
-    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
+    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config_with_terms", {
       p_host: "give.example.test",
       p_targets: [{ fund_id: FUND }],
       p_surface: "website",
@@ -137,7 +137,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
         }),
       }),
     );
-    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
+    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config_with_terms", {
       p_host: "give.example.test",
       p_targets: [{ fund_id: FUND }],
       p_surface: "website",

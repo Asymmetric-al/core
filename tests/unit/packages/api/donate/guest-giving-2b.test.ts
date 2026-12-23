@@ -314,7 +314,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       wayBackHost: null,
       recipientName: null,
     });
-    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
+    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config_with_terms", {
       p_host: "give.example.org",
       p_targets: [{ fund_id: FUND }],
       p_surface: "website",
@@ -385,7 +385,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       }),
     );
     expect(loose.rpc).toHaveBeenCalledWith(
-      "checkout_giving_config",
+      "checkout_giving_config_with_terms",
       expect.objectContaining({ p_source_site: null }),
     );
   });

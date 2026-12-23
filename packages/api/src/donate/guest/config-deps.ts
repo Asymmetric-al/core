@@ -25,7 +25,10 @@ export const givingConfigDeps: GivingConfigDeps = {
     }
 
     const rpc: GivingConfigRpc = async (fn, args, signal) => {
-      if (fn !== "checkout_giving_config") {
+      if (
+        fn !== "checkout_giving_config" &&
+        fn !== "checkout_giving_config_with_terms"
+      ) {
         return { data: null, error: { message: "anonymous_config_only" } };
       }
 

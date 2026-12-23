@@ -13,7 +13,10 @@ export const POST = createGivingConfigHandler({
     }
 
     const rpc: GivingConfigRpc = async (fn, args, signal) => {
-      if (fn === "checkout_giving_config") {
+      if (
+        fn === "checkout_giving_config" ||
+        fn === "checkout_giving_config_with_terms"
+      ) {
         return await anonymous(fn, args, signal);
       }
 

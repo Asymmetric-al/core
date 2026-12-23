@@ -2,11 +2,14 @@ import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { fundTermsOf } from "./fund-terms";
+import type { FundTerms } from "./fund-terms";
 import { noDonorAccount } from "./intake-handler";
 import type { GuestActor } from "./intake-handler";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"
+  | "checkout_giving_config_with_terms"
   | "signed_in_gift_for_fund"
   | "signed_in_gift_for_worker";
 
@@ -73,6 +76,7 @@ const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
   way_back_host: z.string().min(1).max(300).nullable(),
   recipient_name: z.string().nullish(),
+  fund_terms: z.json().optional(),
   verified_held_key: z.string().optional(),
   needs_legal_name: z.boolean().optional(),
 });
@@ -106,14 +110,20 @@ export type GivingConfig = {
   wayBackHost: string | null;
   recipientName: string | null;
   needsLegalName?: boolean;
+  fundTerms?: FundTerms[];
 };
 
-const configOf = (publishableKey: string, row: ConfigRow): GivingConfig => ({
-  publishableKey,
-  connectedAccountId: row.connected_account_id,
-  wayBackHost: row.way_back_host,
-  recipientName: shownName(row.recipient_name),
-});
+const configOf = (publishableKey: string, row: ConfigRow): GivingConfig => {
+  const fundTerms = fundTermsOf(row.fund_terms);
+
+  return {
+    publishableKey,
+    connectedAccountId: row.connected_account_id,
+    wayBackHost: row.way_back_host,
+    recipientName: shownName(row.recipient_name),
+    ...(fundTerms.length > 0 && { fundTerms }),
+  };
+};
 
 export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
   let enabled: boolean;
@@ -151,6 +161,7 @@ export async function askGivingConfig(
     surface: "website" | "donor_account";
     sourceSiteId: string | null;
     signal?: AbortSignal;
+    withTerms?: boolean;
   },
 ): Promise<GivingConfig | null> {
   const args = {
@@ -160,12 +171,16 @@ export async function askGivingConfig(
     p_source_site: question.sourceSiteId,
   };
 
+  const read = question.withTerms
+    ? "checkout_giving_config_with_terms"
+    : "checkout_giving_config";
+
   let answer: Awaited<ReturnType<GivingConfigRpc>>;
 
   try {
     answer = await (question.signal
-      ? open.call("checkout_giving_config", args, question.signal)
-      : open.call("checkout_giving_config", args));
+      ? open.call(read, args, question.signal)
+      : open.call(read, args));
   } catch {
     return null;
   }
@@ -243,6 +258,7 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         targets,
         surface: "website",
         sourceSiteId: sourceSite,
+        withTerms: true,
       });
 
       return config ? configured(config) : unavailable();

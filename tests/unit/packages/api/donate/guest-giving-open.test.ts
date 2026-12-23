@@ -6,7 +6,7 @@ const configRequest = vi.fn<typeof fetch>(async (input, init) => {
 
   if (
     request.url !==
-      "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config" ||
+      "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config_with_terms" ||
     request.method !== "POST" ||
     request.headers.get("authorization") !== "Bearer test-anon-key" ||
     request.headers.get("apikey") !== "test-anon-key"

@@ -4,6 +4,11 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
+import {
+  shownFundTermsSchema,
+  shownTermsContact,
+  termsChanged,
+} from "./fund-terms";
 import type {
   GuestActor,
   GuestIntakeCommand,
@@ -80,6 +85,7 @@ const schema = z
     sourceCode: z.string().max(200).nullish(),
     sourceSiteId: uuid.nullish(),
     challengeToken: z.string().trim().min(1),
+    fundTerms: shownFundTermsSchema,
   })
   .refine((body) => body.lines.length + Number(body.coverFees) <= 20);
 
@@ -155,6 +161,7 @@ export function recurringCommand(
     first_name: body.contact.firstName || null,
     last_name: body.contact.lastName || null,
     address: body.contact.address ?? null,
+    ...shownTermsContact(body.fundTerms),
   };
 
   const amount = quote.chargedAmountCents;
@@ -348,6 +355,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
                   { status: 409 },
                 )
               : unavailable();
+          }
+
+          if (answer.error.message === "terms_changed") {
+            return termsChanged(answer.error.details);
           }
 
           return failure(
