@@ -488,7 +488,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(body.profile).not.toHaveProperty("missionary");
   });
 
-  it("PATCH writes missionField to DB without returning it and serializes exact permitted key sets", async () => {
+  it("PATCH writes the missionary fields a worker may save and serializes exact permitted key sets", async () => {
     const { PATCH } =
       await import("../../../../../packages/api/src/profile/index");
 
@@ -502,7 +502,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
         },
         body: JSON.stringify({
           bio: "Updated bio",
-          missionField: "Central Asia",
+          location: "Central Asia",
           socialLinks: {
             website: "https://updated.example.test",
             disallowed: "secret",
@@ -514,14 +514,14 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(response.status).toBe(200);
     expect(missionaryPatches).toEqual([
       {
-        mission_field: "Central Asia",
+        location: "Central Asia",
         social_links: {
           website: "https://updated.example.test",
           disallowed: "secret",
         },
       },
     ]);
-    expect(state.missionaryRow?.mission_field).toBe("Central Asia");
+    expect(state.missionaryRow?.location).toBe("Central Asia");
     expect(state.missionarySelects).toEqual([
       "id, bio, tagline, location, phone, cover_url, social_links",
     ]);
@@ -566,6 +566,36 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(missionary).not.toHaveProperty("manual_attention");
     expect(missionary).not.toHaveProperty("health_signals");
   });
+
+  it.each(["missionary", "donor"] as const)(
+    "PATCH refuses missionField from a %s and saves nothing (AL-3632: the field policy lets no portal edit it)",
+    async (role) => {
+      setActor(role);
+
+      const { PATCH } =
+        await import("../../../../../packages/api/src/profile/index");
+
+      const response = await PATCH(
+        new NextRequest("http://localhost/api/profile", {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer test-token",
+            "x-asym-role-class": actorRole(),
+          },
+          body: JSON.stringify({
+            firstName: "Changed",
+            missionField: "Central Asia",
+          }),
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      expect(missionaryPatches).toEqual([]);
+      expect(state.missionaryRow?.mission_field).toBe("Southeast Asia");
+      expect(state.profileRow.first_name).toBe("Ada");
+    },
+  );
 
   it("GET withholds a withdrawn revision photo address so the profile editor does not request an unreadable asset", async () => {
     revision = {

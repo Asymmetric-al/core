@@ -2718,7 +2718,7 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 642,
+    "line": 637,
     "column": 42,
     "kind": "call",
     "name": "commandClient",
@@ -2727,7 +2727,7 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 703,
+    "line": 698,
     "column": 49,
     "kind": "call",
     "name": "commandClient",
