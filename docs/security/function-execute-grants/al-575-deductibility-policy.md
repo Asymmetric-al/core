@@ -1,24 +1,24 @@
 ## AL-575 deductibility policy (what the donor received in return)
 
-| Function                                                                                | Security | EXECUTE grantees (exact)                |
-| --------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `private.deductibility_answer(text, bigint, text, text)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.donation_intake_lines_sealed()` (trigger, replaced)                            | INVOKER  | `postgres` (owner)                      |
-| `private.read_deductibility_answer(jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.read_deductibility_reason(text)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.set_tenant_deductibility_default(uuid, text)`                                  | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.tenant_deductibility_default(uuid)`                                            | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `public.deductibility_defaults(uuid)`                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.gift_deductibility_inputs(uuid, uuid)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.set_deductibility_default(uuid, uuid, text, text)`                              | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.set_fund_deductibility(uuid, uuid, jsonb, text)`                                | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.set_gift_line_deductibility(uuid, uuid, jsonb, text)`                           | INVOKER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.deductibility_defaults(uuid)`                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.gift_deductibility_inputs(uuid, uuid)`                                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.log_deductibility(tenant_guard.command_context, text, text, uuid, jsonb)` | INVOKER  | `tenant_guard` (owner)                  |
-| `tenant_guard.set_deductibility_default(uuid, uuid, text, text)`                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.set_fund_deductibility(uuid, uuid, jsonb, text)`                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.set_gift_line_deductibility(uuid, uuid, jsonb, text)`                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| Function                                                                           | Security | EXECUTE grantees (exact)                |
+| ---------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.deductibility_answer(text, bigint, text, text)`                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.donation_intake_lines_sealed()` (trigger, replaced)                       | INVOKER  | `postgres` (owner)                      |
+| `private.log_deductibility(tenant_guard.command_context, text, text, uuid, jsonb)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.read_deductibility_answer(jsonb)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.read_deductibility_reason(text)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.set_tenant_deductibility_default(uuid, text)`                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.tenant_deductibility_default(uuid)`                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `public.deductibility_defaults(uuid)`                                              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.gift_deductibility_inputs(uuid, uuid)`                                     | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.set_deductibility_default(uuid, uuid, text, text)`                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.set_fund_deductibility(uuid, uuid, jsonb, text)`                           | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.set_gift_line_deductibility(uuid, uuid, jsonb, text)`                      | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.deductibility_defaults(uuid)`                                        | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.gift_deductibility_inputs(uuid, uuid)`                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.set_deductibility_default(uuid, uuid, text, text)`                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.set_fund_deductibility(uuid, uuid, jsonb, text)`                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.set_gift_line_deductibility(uuid, uuid, jsonb, text)`                | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
 Migration `20270268184000_al575_deductibility_policy.sql` adds the answer to
 "what did the donor receive in return" and the commands that keep it. The three

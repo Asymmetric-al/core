@@ -377,31 +377,7 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION private.deductibility_answer(TEXT, BIGINT, TEXT, TEXT) OWNER TO postgres;
-ALTER FUNCTION private.read_deductibility_answer(JSONB) OWNER TO postgres;
-ALTER FUNCTION private.read_deductibility_reason(TEXT) OWNER TO postgres;
-ALTER FUNCTION private.tenant_deductibility_default(UUID) OWNER TO postgres;
-ALTER FUNCTION private.set_tenant_deductibility_default(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.deductibility_answer(TEXT, BIGINT, TEXT, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.read_deductibility_answer(JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.read_deductibility_reason(TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.tenant_deductibility_default(UUID)
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.set_tenant_deductibility_default(UUID, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.deductibility_answer(TEXT, BIGINT, TEXT, TEXT) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION private.read_deductibility_answer(JSONB) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION private.read_deductibility_reason(TEXT) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION private.tenant_deductibility_default(UUID) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION private.set_tenant_deductibility_default(UUID, TEXT) TO tenant_guard;
-
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
-CREATE FUNCTION tenant_guard.log_deductibility(
+CREATE FUNCTION private.log_deductibility(
   p_ctx tenant_guard.command_context,
   p_action TEXT,
   p_resource_type TEXT,
@@ -443,6 +419,34 @@ BEGIN
   );
 END;
 $$;
+
+ALTER FUNCTION private.deductibility_answer(TEXT, BIGINT, TEXT, TEXT) OWNER TO postgres;
+ALTER FUNCTION private.read_deductibility_answer(JSONB) OWNER TO postgres;
+ALTER FUNCTION private.read_deductibility_reason(TEXT) OWNER TO postgres;
+ALTER FUNCTION private.tenant_deductibility_default(UUID) OWNER TO postgres;
+ALTER FUNCTION private.set_tenant_deductibility_default(UUID, TEXT) OWNER TO postgres;
+ALTER FUNCTION private.log_deductibility(tenant_guard.command_context, TEXT, TEXT, UUID, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.deductibility_answer(TEXT, BIGINT, TEXT, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.read_deductibility_answer(JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.read_deductibility_reason(TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.tenant_deductibility_default(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.set_tenant_deductibility_default(UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.log_deductibility(tenant_guard.command_context, TEXT, TEXT, UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.deductibility_answer(TEXT, BIGINT, TEXT, TEXT) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.read_deductibility_answer(JSONB) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.read_deductibility_reason(TEXT) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.tenant_deductibility_default(UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.set_tenant_deductibility_default(UUID, TEXT) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.log_deductibility(tenant_guard.command_context, TEXT, TEXT, UUID, JSONB) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.set_fund_deductibility(
   p_tenant_id UUID,
@@ -489,7 +493,7 @@ BEGIN
    WHERE f.tenant_id = v_ctx.tenant_id
      AND f.id = p_fund_id;
 
-  PERFORM tenant_guard.log_deductibility(
+  PERFORM private.log_deductibility(
     v_ctx, 'fund_deductibility_set', 'fund', p_fund_id,
     pg_catalog.jsonb_build_object('before', v_before, 'after', v_answer, 'reason', v_reason));
 
@@ -546,7 +550,7 @@ BEGIN
        AND le.id = p_legal_entity_id;
   END IF;
 
-  PERFORM tenant_guard.log_deductibility(
+  PERFORM private.log_deductibility(
     v_ctx,
     'deductibility_default_set',
     CASE WHEN p_legal_entity_id IS NULL THEN 'tenant' ELSE 'legal_entity' END,
@@ -638,7 +642,7 @@ BEGIN
    WHERE l.tenant_id = v_ctx.tenant_id
      AND l.id = p_line_id;
 
-  PERFORM tenant_guard.log_deductibility(
+  PERFORM private.log_deductibility(
     v_ctx, 'gift_line_deductibility_set', 'donation_intake_line', p_line_id,
     pg_catalog.jsonb_build_object(
       'donation_id', v_donation, 'before', v_before, 'after', v_answer, 'reason', v_reason));
@@ -706,8 +710,6 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.log_deductibility(tenant_guard.command_context, TEXT, TEXT, UUID, JSONB)
-  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.set_fund_deductibility(UUID, UUID, JSONB, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.set_deductibility_default(UUID, UUID, TEXT, TEXT)
