@@ -1086,7 +1086,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         do_not_contact: false,
         do_not_email: false,
         has_active_pledge: false,
-        stripe_customer_id: null,
+        stripe_customer_configured: false,
         address: null,
       },
       donations: [],

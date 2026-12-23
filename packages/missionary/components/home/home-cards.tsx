@@ -279,11 +279,25 @@ const NEEDS_YOU_ICONS: Record<NeedsYouItem["kind"], typeof ListChecks> = {
 const NEEDS_YOU_VISIBLE = 3;
 
 /** What needs the missionary today, each with a way to act. */
-export function NeedsYouCard({ items }: { items: NeedsYouItem[] }) {
+export function NeedsYouCard({
+  items,
+  checkingTasks = false,
+}: {
+  items: NeedsYouItem[];
+  checkingTasks?: boolean;
+}) {
   const [expanded, setExpanded] = React.useState(false);
   const listId = React.useId();
   const hidden = Math.max(0, items.length - NEEDS_YOU_VISIBLE);
   const shown = expanded ? items : items.slice(0, NEEDS_YOU_VISIBLE);
+
+  if (items.length === 0 && checkingTasks) {
+    return (
+      <RegionCard title="Needs you" className="h-full">
+        <p className="text-sm text-muted-foreground">Checking your tasks…</p>
+      </RegionCard>
+    );
+  }
 
   return (
     <RegionCard

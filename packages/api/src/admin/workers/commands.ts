@@ -170,7 +170,8 @@ export const POST_RESTRICT = withWorkersWrite(
         return prepared.response;
       }
 
-      const { alias, level, doNotPublish, reason } = prepared.body;
+      const { alias, aliasIsPseudonym, level, doNotPublish, reason } =
+        prepared.body;
 
       const result = await prepared.client.rpc(
         "restrict_worker_publication",
@@ -182,6 +183,7 @@ export const POST_RESTRICT = withWorkersWrite(
             alias !== undefined && !normalizesToNothing(alias) ? alias : null,
           p_do_not_publish: doNotPublish ?? null,
           p_reason: reason,
+          p_alias_is_pseudonym: aliasIsPseudonym ?? false,
         }),
       );
 
@@ -340,6 +342,7 @@ export const POST_CREATE = withWorkersWrite(
       preciseLocation,
       level,
       alias,
+      aliasIsPseudonym,
       legalEntityId,
       reason,
     } = body.data;
@@ -363,6 +366,7 @@ export const POST_CREATE = withWorkersWrite(
           alias === undefined || normalizesToNothing(alias) ? null : alias,
         p_legal_entity_id: legalEntityId ?? null,
         p_reason: reason,
+        p_alias_is_pseudonym: aliasIsPseudonym ?? false,
       }),
     );
 

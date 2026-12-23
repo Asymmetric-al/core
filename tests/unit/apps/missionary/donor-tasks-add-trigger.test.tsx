@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 
 import { serveWorkspace } from "./layout-shell";
+import { answerTaskRead, renderLoaded } from "./task-server";
 import {
-  act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -71,21 +70,20 @@ const { DonorTasks } =
   await import("../../../../apps/missionary/app/donors/donor-tasks");
 
 beforeEach(() => {
-  let initial = true;
+  const readOnce = new Set<string>();
   serveWorkspace(boundaries.profile.id, (path, init) => {
-    if (
-      path === "/api/missionary/tasks?donorId=donor-anna-fixture" &&
-      init.method === "GET"
-    ) {
-      if (!initial) {
+    const read = answerTaskRead(path, init.method, []);
+
+    if (read) {
+      if (path.includes("view=open") && readOnce.has(path)) {
         boundaries.refresh();
       }
 
-      initial = false;
+      readOnce.add(path);
 
       return boundaries.tasksNotSetUp
         ? Response.json({ code: "WORKER_RECORD_NOT_SET_UP" }, { status: 409 })
-        : Response.json({ tasks: [] });
+        : read;
     }
 
     return boundaries.fetch(path, init);
@@ -133,11 +131,9 @@ function expectNoTaskWrites() {
 test.each(["Escape", "Cancel"] as const)(
   "opens the real Create Task dialog from Add Task keyboard activation and returns focus after %s without writes",
   async (dismissal) => {
-    await act(async () => {
-      render(
-        <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
-      );
-    });
+    await renderLoaded(
+      <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
+    );
     const trigger = screen.getByRole("button", { name: "Add task" });
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -183,11 +179,9 @@ test.each(["Escape", "Cancel"] as const)(
 
 test("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each time it opens", async () => {
   boundaries.donorRead.mockClear();
-  await act(async () => {
-    render(
-      <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
-    );
-  });
+  await renderLoaded(
+    <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
+  );
   const trigger = screen.getByRole("button", { name: "Add task" });
 
   for (const opening of [1, 2]) {
@@ -206,14 +200,12 @@ test("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still 
   boundaries.refresh.mockClear();
 
   try {
-    const { rerender } = await act(async () =>
-      render(
-        <DonorTasks
-          donorId="donor-anna-fixture"
-          donorName="Anna Fixture"
-          paused
-        />,
-      ),
+    const { rerender } = await renderLoaded(
+      <DonorTasks
+        donorId="donor-anna-fixture"
+        donorName="Anna Fixture"
+        paused
+      />,
     );
 
     expect(boundaries.refresh).not.toHaveBeenCalled();
