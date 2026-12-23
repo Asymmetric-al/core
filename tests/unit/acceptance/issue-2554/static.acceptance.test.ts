@@ -1,0 +1,145 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  DOMAIN,
+  phase30Files,
+  repositorySources,
+} from "../shared/phase-30-sources";
+import { expectRealstackStep } from "../shared/realstack-step";
+import { migrationSources } from "../issue-2546/source-rules";
+import {
+  carrierProblems,
+  inertIdentifierProblems,
+  migrationProblems,
+  writeProblems,
+} from "./source-rules";
+
+const FILE = `${DOMAIN}fixture.ts`;
+const NAME = "20270312120000_al2554_import_source_namespaces.sql";
+const sources = repositorySources();
+const modules = [...phase30Files(sources).modules];
+
+const problemsOf = (check: (file: string, text: string) => string[]) =>
+  modules.flatMap((file) => check(file, sources.get(file) ?? ""));
+
+describe("#2554 binding carrier", () => {
+  it("is named by no Phase 30 module or migration", () => {
+    expect(modules).toContain(`${DOMAIN}source-bindings.ts`);
+    expect(problemsOf(carrierProblems)).toEqual([]);
+    expect(migrationProblems(migrationSources())).toEqual([]);
+  });
+
+  it.each([
+    'client.from("crm_record_links");',
+    'const table = "public.crm_merge_candidates";',
+    'type Link = Tables<"crm_record_links">;',
+    "row.twenty_object_name;",
+    "row.twentyRecordId;",
+    'const index = "idx_crm_record_links_unique_twenty_record";',
+    'import { sync } from "../../crm/twenty/client";',
+    'import { sync } from "@asym/twenty";',
+  ])("would be found in %s", (text) => {
+    expect(carrierProblems(FILE, text)).toHaveLength(1);
+  });
+
+  it.each(['const words = "twenty-four hours";', "const twenty = 20;"])(
+    "is not seen in %s",
+    (text) => {
+      expect(carrierProblems(FILE, text)).toEqual([]);
+    },
+  );
+
+  it("has no real adapter: only a type and the empty default name the owners' ports", () => {
+    expect(
+      [...sources].flatMap(([file, text]) =>
+        text.includes("OwnerPorts") ? [file] : [],
+      ),
+    ).toEqual([
+      `${DOMAIN}source-binding-ports.ts`,
+      `${DOMAIN}source-bindings.ts`,
+    ]);
+    expect(sources.get(`${DOMAIN}source-bindings.ts`)).toContain(
+      "export const LIVE_OWNERS: OwnerPorts | undefined = undefined;",
+    );
+  });
+});
+
+describe("#2554 direct writes", () => {
+  it("happen in no Phase 30 module", () => {
+    expect(problemsOf(writeProblems)).toEqual([]);
+  });
+
+  it.each([
+    'client.from("donors").insert({});',
+    "context.db.from(table).update({});",
+    'const sql = "insert into public.donors (id) values ($1)";',
+    'const sql = "UPDATE public.donors SET name = $1";',
+    "const sql = `delete from public.donors`;",
+  ])("would be found in %s", (text) => {
+    expect(writeProblems(FILE, text)).toHaveLength(1);
+  });
+
+  it("lets plain code be", () => {
+    expect(
+      writeProblems(FILE, "Array.from(rows); hash.update(bytes);"),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["INSERT INTO public.donors (id) VALUES (p_id);", 1],
+    ["update private.import_bindings set touched_at = now();", 1],
+    ["DELETE FROM public.crm_record_links;", 2],
+    ["INSERT INTO public.imports_migration_runs (id) VALUES (p_id);", 0],
+    ["SELECT id FROM public.donors FOR UPDATE;", 0],
+  ])("judges a migration that holds %s", (sql, count) => {
+    const text = `-- imports_migration_\n${sql}`;
+
+    expect(migrationProblems(new Map([["x.sql", text]]))).toHaveLength(count);
+  });
+});
+
+describe("#2554 source IDs stay inert", () => {
+  it("reach no command that charges, refunds, updates or contacts", () => {
+    expect(problemsOf(inertIdentifierProblems)).toEqual([]);
+  });
+
+  it.each([
+    "stripe.charges.create(binding.sourceId);",
+    "await refundGift({ id: binding.sourceId });",
+    'client.rpc("update_donor", { p_id: binding.sourceId });',
+    "const { sourceId: id } = binding; sendEmail(id);",
+    "const id = binding.sourceId; const copy = id; updateDonor(copy);",
+    "const args = { reference: row.source_object_id }; contactDonor(args);",
+    "chargeCard(row.externalId);",
+  ])("would be found in %s", (text) => {
+    expect(inertIdentifierProblems(FILE, text)).toHaveLength(1);
+  });
+
+  it.each([
+    "lookUp({ sourceId });",
+    "sendEmail(person.id);",
+    'client.rpc("read_source", { p_source_id: sourceId });',
+  ])("are fine in %s", (text) => {
+    expect(inertIdentifierProblems(FILE, text)).toEqual([]);
+  });
+});
+
+describe("#2554 migration and CI", () => {
+  const sql = readFileSync(`supabase/migrations/${NAME}`, "utf-8");
+
+  it("names its rollback, which drops the table", () => {
+    expect(sql).toContain(`Down: rollback_${NAME}`);
+    expect(
+      readFileSync(`supabase/migrations/rollback_${NAME}`, "utf-8"),
+    ).toContain("DROP TABLE public.imports_migration_source_namespaces;");
+  });
+
+  it("runs the real-database suite in the integration job", () => {
+    expect.hasAssertions();
+    expectRealstackStep("Verify tenant isolation (real stack)", [
+      "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    ]);
+  });
+});

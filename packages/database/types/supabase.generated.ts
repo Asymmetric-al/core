@@ -8173,6 +8173,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      imports_migration_source_namespaces: {
+        Row: {
+          environment: string;
+          id: string;
+          installation: string;
+          mode: string;
+          registered_at: string;
+          registered_by: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_system: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          id?: string;
+          installation: string;
+          mode: string;
+          registered_at?: string;
+          registered_by: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_system: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          id?: string;
+          installation?: string;
+          mode?: string;
+          registered_at?: string;
+          registered_by?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_system?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_source_namespaces_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_switch_changes: {
         Row: {
           changed_at: string;
@@ -21032,6 +21077,10 @@ export type Database = {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
       };
+      read_imports_source_namespace: {
+        Args: { p_namespace_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
       read_job_imports_switches: {
         Args: { p_dispatch_request_id: string | null };
@@ -21404,6 +21453,15 @@ export type Database = {
       };
       reduce_deferred_refund: {
         Args: { p_attempt: number | null; p_event_id: string | null };
+        Returns: Json;
+      };
+      register_imports_source_namespace: {
+        Args: {
+          p_installation: string | null;
+          p_mode: string | null;
+          p_source_system: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       reject_ministry_update: {
