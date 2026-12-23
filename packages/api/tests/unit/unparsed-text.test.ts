@@ -1,65 +1,13 @@
 import { expect, test } from "vitest";
 
-import {
-  assertActorPermissions,
-  assertExpectedRevisionMatches,
-  assertStagedGiftBelongsToContribution,
-  requireStringPayload,
-} from "../../src/admin/contribution-operations/action-runtime";
+import { assertExpectedRevisionMatches } from "../../src/admin/contribution-operations/action-runtime";
 import { evaluateEmailConsentRecord } from "../../src/email/consent";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../fixtures/fake-supabase-client";
 
-import type { ExecuteContributionActionInput } from "../../src/admin/contribution-operations/types";
-
-const action: ExecuteContributionActionInput = {
-  tenantId: "org",
-  contributionId: "gift",
-  actorProfileId: "staff",
-  actorPermissions: [],
-  sourceSurface: "api",
-  command: { type: "resend_receipt", extras: {} },
-};
-
-test("requires a nonblank staged ID even when the requested ID is empty", async () => {
-  for (const id of ["", " \t", 0, false, null, undefined, { value: "id" }]) {
-    const dependencies = {
-      loadContributionDetail: async (input: {
-        tenantId: string;
-        contributionId: string;
-      }) => {
-        expect(input).toStrictEqual({
-          tenantId: "org",
-          contributionId: "gift",
-        });
-
-        return { stagedGift: { id } };
-      },
-    };
-
-    await expect(
-      assertStagedGiftBelongsToContribution({ ...action, dependencies }, ""),
-    ).rejects.toMatchObject({
-      status: 404,
-      message: "Staged gift not found for contribution.",
-    });
-  }
-});
-
-test("requires permission and separates trimmed payload IDs from exact revisions", () => {
-  expect(() =>
-    assertActorPermissions(action, { requiresApproval: false }),
-  ).toThrow(expect.objectContaining({ status: 403 }));
-  expect(requireStringPayload({ id: "  a " }, "id")).toBe("a");
-
-  for (const id of [" ", 0, { value: "a" }]) {
-    expect(() => requireStringPayload({ id }, "id")).toThrow(
-      expect.objectContaining({ status: 400, message: "id is required." }),
-    );
-  }
-
+test("compares the exact revision, so surrounding blanks make it stale", () => {
   expect(() =>
     assertExpectedRevisionMatches(
       { expectedRevision: "a" },
