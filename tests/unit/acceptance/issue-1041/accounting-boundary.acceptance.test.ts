@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|read_accounting_doorway|start_accounting_setup/u;
+  /accounting_roots|accounting_source_|accounting_policy|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -40,16 +40,22 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
-  it("never touches the accounting table from the service, only the four commands", () => {
+  it("never touches the accounting table from the service, only the eight commands", () => {
     const service = read(SERVICE);
 
-    expect(service).not.toMatch(/accounting_roots|accounting_policy_versions/u);
+    expect(service).not.toMatch(
+      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_/u,
+    );
     expect(service).not.toContain(".from(");
     expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
       '.rpc("read_accounting_doorway"',
       '.rpc("start_accounting_setup"',
       '.rpc("read_accounting_policy"',
       '.rpc("confirm_accounting_policy"',
+      '.rpc("read_accounting_books"',
+      '.rpc("prepare_native_books"',
+      '.rpc("abandon_native_books"',
+      '.rpc("approve_native_books"',
     ]);
   });
 
@@ -61,7 +67,17 @@ describe("AL-1041: one way in to Accounting", () => {
       read("apps/admin/app/api/admin/accounting/policy/route.ts").trim(),
     ).toBe('export { GET, POST } from "@asym/api/admin/accounting/policy";');
 
-    for (const file of ["index.ts", "policy.ts", "responses.ts"]) {
+    for (const [route, exported] of [
+      ["books", "GET, POST"],
+      ["books/abandon", "ABANDON as POST"],
+      ["books/approve", "APPROVE as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/books";`);
+    }
+
+    for (const file of ["index.ts", "policy.ts", "books.ts", "responses.ts"]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
         /\.rpc\(|\.from\(/u,
       );
@@ -71,6 +87,10 @@ describe("AL-1041: one way in to Accounting", () => {
   it("gives the page the answer shapes only, never the service", () => {
     const page = [
       "accounting-api.ts",
+      "books-form.tsx",
+      "books-preparation.tsx",
+      "books-words.ts",
+      "books.tsx",
       "gift-rules-form.tsx",
       "gift-rules-words.ts",
       "gift-rules.tsx",

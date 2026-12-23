@@ -1,0 +1,440 @@
+"use client";
+
+import {
+  BOOKS_REFUSED,
+  booksAnswersSchema,
+} from "@asym/api/admin/accounting/answer";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@asym/ui/components/shadcn/field";
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@asym/ui/components/shadcn/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@asym/ui/components/shadcn/select";
+import { AlertCircle } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import type { ReactNode, SubmitEvent } from "react";
+
+import {
+  QUESTIONS,
+  QUESTION_ORDER,
+  openingDates,
+  optionOf,
+} from "./books-words";
+import { Day } from "./moment";
+
+import type { BooksChange } from "./accounting-api";
+import type { Answers, Question } from "./books-words";
+import type { AccountingBooks } from "@asym/api/admin/accounting/answer";
+
+type FieldName = Question | "firstMonth" | "openingDate" | "attested";
+
+interface Problem {
+  field: FieldName;
+  message: string;
+}
+
+export interface ShownProblem {
+  id: string;
+  message: string;
+}
+
+const CHOOSE = "Choose an answer.";
+
+const FIELD_NAMES: Record<FieldName, string> = {
+  outsideBooks: QUESTIONS.outsideBooks.term,
+  basis: QUESTIONS.basis.term,
+  currency: QUESTIONS.currency.term,
+  foreignItems: QUESTIONS.foreignItems.term,
+  fieldOffices: QUESTIONS.fieldOffices.term,
+  firstMonth: "Fiscal year",
+  openingDate: "Opening date",
+  attested: "Your statement",
+};
+
+export function ProblemSummary({
+  title,
+  problems,
+}: {
+  title: string;
+  problems: readonly ShownProblem[];
+}) {
+  return (
+    <Alert
+      ref={(element) => element?.focus()}
+      tabIndex={-1}
+      variant="destructive"
+    >
+      <AlertCircle aria-hidden="true" />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>
+        <ul className="flex list-disc flex-col gap-1 pl-5">
+          {problems.map(({ id, message }) => (
+            <li key={id}>
+              <a
+                href={`#${id}`}
+                className="underline underline-offset-4"
+                onClick={(event) => {
+                  event.preventDefault();
+                  document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
+                }}
+              >
+                {message}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function TickBox({
+  id,
+  checked,
+  onChange,
+  problem,
+  children,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  problem: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <Field orientation="horizontal" data-invalid={problem !== undefined}>
+      <Checkbox
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-invalid={problem !== undefined}
+        aria-describedby={problem ? `${id}-problem` : undefined}
+        expandTouchTarget
+      />
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{children}</FieldLabel>
+        {problem ? (
+          <FieldError id={`${id}-problem`}>{problem}</FieldError>
+        ) : null}
+      </FieldContent>
+    </Field>
+  );
+}
+
+function RadioQuestion({
+  id,
+  question,
+  description,
+  options,
+  value,
+  onChange,
+  problem,
+}: {
+  id: string;
+  question: string;
+  description?: string;
+  options: readonly { value: string; title: ReactNode }[];
+  value: string | undefined;
+  onChange: (value: string) => void;
+  problem: string | undefined;
+}) {
+  const describedBy = [
+    description ? `${id}-description` : null,
+    problem ? `${id}-problem` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
+
+  return (
+    <FieldSet data-invalid={problem !== undefined}>
+      <FieldLegend id={`${id}-legend`} variant="label">
+        {question}
+      </FieldLegend>
+      {description ? (
+        <FieldDescription id={`${id}-description`}>
+          {description}
+        </FieldDescription>
+      ) : null}
+      <RadioGroup
+        aria-labelledby={`${id}-legend`}
+        aria-describedby={describedBy || undefined}
+        aria-invalid={problem !== undefined}
+        value={value ?? null}
+        onValueChange={(given) => {
+          const option = options.find(({ value: known }) => known === given);
+
+          if (option) {
+            onChange(option.value);
+          }
+        }}
+      >
+        {options.map((option, index) => {
+          const optionId = index === 0 ? id : `${id}-${option.value}`;
+
+          return (
+            <Field key={option.value} orientation="horizontal">
+              <RadioGroupItem id={optionId} value={option.value} />
+              <FieldLabel htmlFor={optionId}>{option.title}</FieldLabel>
+            </Field>
+          );
+        })}
+      </RadioGroup>
+      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+    </FieldSet>
+  );
+}
+
+function MonthField({
+  id,
+  value,
+  onChange,
+  problem,
+}: {
+  id: string;
+  value: number | null;
+  onChange: (month: number) => void;
+  problem: string | undefined;
+}) {
+  const { dateTimeFormat } = useLocaleFormat();
+  const format = dateTimeFormat({ month: "long", timeZone: "UTC" });
+
+  const months = Array.from({ length: 12 }, (_, index) => ({
+    value: String(index + 1),
+    label: format.format(new Date(Date.UTC(2026, index, 1))),
+  }));
+
+  return (
+    <Field data-invalid={problem !== undefined}>
+      <FieldLabel htmlFor={id}>
+        In which month does its fiscal year start?
+      </FieldLabel>
+      <Select
+        value={value === null ? null : String(value)}
+        items={months}
+        onValueChange={(next) => {
+          if (next) {
+            onChange(Number(next));
+          }
+        }}
+      >
+        <SelectTrigger
+          id={id}
+          className="w-full sm:w-56"
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
+        >
+          <SelectValue placeholder="Choose a month" />
+        </SelectTrigger>
+        <SelectContent>
+          {months.map((month) => (
+            <SelectItem key={month.value} value={month.value}>
+              {month.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+    </Field>
+  );
+}
+
+function problemsOf(
+  answers: Answers,
+  firstMonth: number | null,
+  openingDate: string | undefined,
+  attested: boolean,
+) {
+  const problems: Problem[] = [];
+
+  for (const question of QUESTION_ORDER) {
+    const option = optionOf(question, answers[question]);
+
+    if (!option) {
+      problems.push({ field: question, message: CHOOSE });
+    } else if (option.stops) {
+      problems.push({ field: question, message: BOOKS_REFUSED[option.stops] });
+    }
+  }
+
+  if (firstMonth === null) {
+    problems.push({ field: "firstMonth", message: "Choose a month." });
+  } else if (!openingDate) {
+    problems.push({ field: "openingDate", message: CHOOSE });
+  }
+
+  if (!attested) {
+    problems.push({
+      field: "attested",
+      message: BOOKS_REFUSED.attestation_missing,
+    });
+  }
+
+  return problems;
+}
+
+export function BooksForm({
+  books,
+  pending,
+  onPrepare,
+  onCancel,
+  children,
+}: {
+  books: AccountingBooks;
+  pending: boolean;
+  onPrepare: (change: BooksChange) => void;
+  onCancel: () => void;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  const attempts = useRef(0);
+  const [answers, setAnswers] = useState<Answers>({});
+  const [firstMonth, setFirstMonth] = useState<number | null>(null);
+  const [openingDate, setOpeningDate] = useState<string>();
+  const [attested, setAttested] = useState(false);
+  const [checked, setChecked] = useState(0);
+
+  const now = problemsOf(answers, firstMonth, openingDate, attested);
+  const problems = checked > 0 ? now : [];
+
+  const messageOf = (field: FieldName) =>
+    problems.find((problem) => problem.field === field)?.message;
+
+  const stopOf = (question: Question) => {
+    const stops = optionOf(question, answers[question])?.stops;
+
+    return stops ? BOOKS_REFUSED[stops] : messageOf(question);
+  };
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (pending) {
+      return;
+    }
+
+    const given = booksAnswersSchema.safeParse({
+      ...answers,
+      fiscalYearFirstMonth: firstMonth,
+      openingDate,
+    });
+
+    if (now.length > 0 || !given.success) {
+      attempts.current += 1;
+      setChecked(attempts.current);
+
+      return;
+    }
+
+    onPrepare({
+      action: "prepare",
+      body: {
+        legalEntityId: books.legalEntityId,
+        answers: given.data,
+        expectedPreparation: books.preparations[0]?.preparation ?? 0,
+        attested: true,
+        attestationSha256: books.attestation.sha256,
+      },
+    });
+  };
+
+  return (
+    <form noValidate onSubmit={submit} className="flex flex-col gap-6">
+      {problems.length > 0 ? (
+        <ProblemSummary
+          key={checked}
+          title="These books can’t be prepared yet"
+          problems={problems.map(({ field, message }) => ({
+            id: `${id}-${field}`,
+            message: `${FIELD_NAMES[field]}: ${message}`,
+          }))}
+        />
+      ) : null}
+      {children}
+      {QUESTION_ORDER.map((question) => (
+        <RadioQuestion
+          key={question}
+          id={`${id}-${question}`}
+          question={QUESTIONS[question].question}
+          description={QUESTIONS[question].description}
+          options={QUESTIONS[question].options}
+          value={answers[question]}
+          onChange={(value) => {
+            setAnswers((current) => ({ ...current, [question]: value }));
+            setAttested(false);
+          }}
+          problem={stopOf(question)}
+        />
+      ))}
+      <MonthField
+        id={`${id}-firstMonth`}
+        value={firstMonth}
+        onChange={(month) => {
+          setFirstMonth(month);
+          setOpeningDate(undefined);
+          setAttested(false);
+        }}
+        problem={messageOf("firstMonth")}
+      />
+      {firstMonth === null ? null : (
+        <RadioQuestion
+          id={`${id}-openingDate`}
+          question="On which day should the books open?"
+          description="Books open on the first day of a fiscal year."
+          options={openingDates(books.today, firstMonth).map((date) => ({
+            value: date,
+            title: <Day on={date} />,
+          }))}
+          value={openingDate}
+          onChange={(date) => {
+            setOpeningDate(date);
+            setAttested(false);
+          }}
+          problem={messageOf("openingDate")}
+        />
+      )}
+      <TickBox
+        id={`${id}-attested`}
+        checked={attested}
+        onChange={setAttested}
+        problem={messageOf("attested")}
+      >
+        {books.attestation.text}
+      </TickBox>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={pending} focusableWhenDisabled>
+          {pending ? "Saving…" : "Save preparation"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onCancel}
+          disabled={pending}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -226,7 +226,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(main.getByRole("combobox")).toHaveCount(0);
     await expect(main.getByRole("radiogroup")).toHaveCount(0);
     await expect(
-      main.getByRole("listitem", { name: "Books: Not set up yet" }),
+      main.getByRole("listitem", { name: "Books: Not managed in Asym" }),
     ).toBeVisible();
 
     const sources = main.getByRole("list", {
@@ -260,7 +260,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await page.keyboard.press("Enter");
 
     await expect(
-      main.getByText(/The rules for your gifts are below/),
+      main.getByText(/the rules for your gifts are below/),
     ).toBeVisible();
     await expect(startSetup).toHaveCount(0);
     await expect(

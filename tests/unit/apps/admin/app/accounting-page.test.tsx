@@ -102,7 +102,7 @@ function show() {
       return Response.json({ user });
     }
 
-    if (url === `${URL}/policy`) {
+    if (url === `${URL}/policy` || url === `${URL}/books`) {
       return await answers.policy();
     }
 
@@ -174,7 +174,7 @@ describe("AL-1041: the Accounting page", () => {
       "Payment processor: Not checked here yet",
       "Bank: Not set up yet",
       "Asym releases: Not available yet",
-      "Books: Not set up yet",
+      "Books: Not managed in Asym",
     ]);
   });
 
@@ -251,7 +251,7 @@ describe("AL-1041: the Accounting page", () => {
     const button = await view.findByRole("button", { name: "Start setup" });
     answers.read = () => Promise.resolve(Response.json(found(true)));
     fireEvent.click(button);
-    await view.findByText(/The rules for your gifts are below/);
+    await view.findByText(/the rules for your gifts are below/u);
     expect(sent()).toMatchObject([
       { expectedRevision: 0, legalEntityId: ENTITY },
     ]);
@@ -269,7 +269,7 @@ describe("AL-1041: the Accounting page", () => {
     answers.read = refused(503, "x");
     fireEvent.click(button);
     await expect(view.findByText("Couldn’t refresh")).resolves.toBeTruthy();
-    expect(view.getByText(/The rules for your gifts are below/)).toBeTruthy();
+    expect(view.getByText(/the rules for your gifts are below/u)).toBeTruthy();
     expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
   });
 
@@ -504,7 +504,7 @@ describe("AL-1042: what accounting can use", () => {
         );
       const view = show();
       await expect(
-        view.findByText("Your books aren’t set up yet"),
+        view.findByText("Accounting setup has started"),
       ).resolves.toBeTruthy();
       expect(
         view.queryByText("Nothing is ready for accounting yet"),
