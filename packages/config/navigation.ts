@@ -153,7 +153,6 @@ export const navigation: NavItem[] = [
     title: "Accounting",
     href: "/accounting",
     icon: Calculator,
-    roles: ["finance", "admin"],
     requiredCapability: "accounting.view",
     section: "modules",
     keywords: ["books", "ready for accounting", "quickbooks", "xero"],

@@ -68,7 +68,15 @@ describe("Mission Control navigation", () => {
       { label: null, ids: ["home"] },
       {
         label: "Modules",
-        ids: ["crm", "workers", "contributions", "reports", "feed", "mobilize"],
+        ids: [
+          "crm",
+          "workers",
+          "contributions",
+          "accounting",
+          "reports",
+          "feed",
+          "mobilize",
+        ],
       },
       {
         label: "Tools",
@@ -124,14 +132,14 @@ describe("Mission Control navigation", () => {
   });
 
   it("offers Accounting only with accounting.view, whatever the role (AL-1041)", () => {
-    const offered = (role: "finance" | "admin", capabilities: string[]) =>
+    const offered = (role: "staff" | "admin", capabilities: string[]) =>
       getNavItemsByRole(role, capabilities).some(
         (item) => item.id === "accounting",
       );
 
-    expect(offered("finance", ["accounting.view"])).toBe(true);
+    expect(offered("staff", ["accounting.view"])).toBe(true);
     expect(offered("admin", ["accounting.view"])).toBe(true);
-    expect(offered("finance", ["contributions.manage_receipts"])).toBe(false);
+    expect(offered("staff", ["contributions.manage_receipts"])).toBe(false);
     expect(offered("admin", [])).toBe(false);
     expect(findNavDestination("/accounting")?.item).toMatchObject({
       title: "Accounting",

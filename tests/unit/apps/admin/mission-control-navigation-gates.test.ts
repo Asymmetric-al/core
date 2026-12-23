@@ -12,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import { GET as accounting } from "../../../../apps/admin/app/api/admin/accounting/route";
 import { GET as contributions } from "../../../../apps/admin/app/api/admin/contributions/route";
 import { GET as crmImports } from "../../../../apps/admin/app/api/admin/crm/imports/route";
 import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/route";
@@ -58,6 +59,7 @@ const PAGE_READS = {
   "/crm/imports": crmImports,
   "/workers": workers,
   "/contributions": contributions,
+  "/accounting": accounting,
   "/reports": crmReports,
   "/feed": posts,
   "/care": careDashboard,

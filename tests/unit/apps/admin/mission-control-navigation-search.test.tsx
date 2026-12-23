@@ -93,9 +93,7 @@ afterEach(() => {
 async function openAdminSearch() {
   const navigate = vi.fn<(url: string) => void>();
 
-  const view = render(
-    <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
-  );
+  const view = render(<Search persona="tenant_admin" onNavigate={navigate} />);
 
   const trigger = view.getAllByRole("button", {
     name: "Search pages in Mission Control",

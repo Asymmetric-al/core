@@ -172,17 +172,20 @@ const ADMIN_SIDEBAR = [
   "Administration",
 ];
 
+const withAccounting = (titles: string[]) =>
+  titles.toSpliced(titles.indexOf("Contributions") + 1, 0, "Accounting");
+
 const withCare = (titles: string[]) =>
   titles.toSpliced(titles.indexOf("Ministry Updates") + 1, 0, "Member Care");
 
 const SIDEBARS: [StaffPersonaName, string[]][] = [
-  ["finance", STAFF_SIDEBAR],
+  ["finance", withAccounting(STAFF_SIDEBAR)],
   ["mobilizer", STAFF_SIDEBAR],
   ["development", STAFF_SIDEBAR],
   ["hr", STAFF_SIDEBAR],
   ["member_care", withCare(STAFF_SIDEBAR)],
-  ["tenant_admin", ADMIN_SIDEBAR],
-  ["member_care_tenant_admin", withCare(ADMIN_SIDEBAR)],
+  ["tenant_admin", withAccounting(ADMIN_SIDEBAR)],
+  ["member_care_tenant_admin", withCare(withAccounting(ADMIN_SIDEBAR))],
 ];
 
 describe("Mission Control sidebar for each staff session", () => {
@@ -253,7 +256,7 @@ describe("Mission Control search for each staff session", () => {
     const view = mountShell(name);
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -271,6 +274,7 @@ describe("Mission Control search for each staff session", () => {
       "CRM › Relationships",
       "Workers",
       "Contributions",
+      "Accounting",
       "Reports",
       "Ministry Updates",
       "Ministry Updates › Org updates",
