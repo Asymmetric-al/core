@@ -170,6 +170,16 @@ const LANE_SIGNATURES = [
 
 const count = (name: string) => `select count(*) from ${table(name)}`;
 
+const guardedHelper = (name: string, view: string) => `
+  create function tenant_guard.${name}() returns bigint
+    language sql security definer set search_path = '' as
+    $$ select count(*) from ${view} $$;
+  revoke all on function tenant_guard.${name}()
+    from public, anon, authenticated, service_role;
+  grant create on schema tenant_guard to tenant_guard;
+  alter function tenant_guard.${name}() owner to tenant_guard;
+  revoke create on schema tenant_guard from tenant_guard;`;
+
 const platformCommand = (name: string, work: string) => `
   create function platform.${name}(p_on boolean) returns uuid
     language plpgsql security definer set search_path = '' as $$
@@ -286,6 +296,39 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
       "does not run as tenant_guard",
     ],
     [
+      "a function that runs as its caller and reads a view",
+      "public.acc2546_caller()",
+      `create view private.acc2546_open as select id from ${table("fx_good")};
+       create function public.acc2546_caller() returns bigint
+         language sql set search_path = '' as
+         $$ select count(*) from private.acc2546_open $$;`,
+      "does not run as tenant_guard",
+    ],
+    [
+      "a function that runs as its owner and reads a view that runs as its caller",
+      "public.acc2546_owner()",
+      `create view private.acc2546_closed with (security_invoker = true) as
+         select id from ${table("fx_good")};
+       create function public.acc2546_owner() returns bigint
+         language sql security definer set search_path = '' as
+         $$ select count(*) from private.acc2546_closed $$;`,
+      "does not run as tenant_guard",
+    ],
+    [
+      "a guarded function that reads a view that runs as its owner",
+      "tenant_guard.acc2546_around()",
+      guardedHelper("acc2546_around", "private.acc2546_open"),
+      "reads a view that runs as its owner",
+    ],
+    [
+      "a guarded function that reads a caller's view over a view that runs as its owner",
+      "tenant_guard.acc2546_beneath()",
+      `create view private.acc2546_over with (security_invoker = true) as
+         select id from private.acc2546_open;
+       ${guardedHelper("acc2546_beneath", "private.acc2546_over")}`,
+      "reads a view that runs as its owner",
+    ],
+    [
       "a platform command that the table does not name as a writer",
       "platform.acc2546_undeclared(p_on boolean)",
       platformCommand("acc2546_undeclared", SWITCH),
@@ -310,7 +353,10 @@ const HARMLESS = `
     language plpgsql set search_path = '' as
     $$ begin perform from ${table("fx_good")}; return null; end $$;
   create function private.acc2546_clock() returns timestamptz
-    language sql security definer set search_path = '' as $$ select now() $$;`;
+    language sql security definer set search_path = '' as $$ select now() $$;
+  create view private.acc2546_inside with (security_invoker = true) as
+    select id from ${table("fx_good")};
+  ${guardedHelper("acc2546_within", "private.acc2546_inside")}`;
 
 const GLOBAL_FIXTURES: readonly GlobalScopeTable[] = [
   {
@@ -345,6 +391,11 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
   [
     "no_environment",
     `alter table ${table("fx_no_environment")} drop column environment cascade;`,
+    "has no required environment",
+  ],
+  [
+    "not_environment",
+    `alter table ${table("fx_not_environment")} drop constraint imports_migration_fx_not_environment_environment_check, add check (environment not in ('production', 'preview'));`,
     "has no required environment",
   ],
   [
@@ -442,6 +493,11 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
   [
     "guard_differs",
     `alter table ${table("fx_guard_differs")} add constraint wider check (status <> 'held');`,
+    "the check on status and its state rule differ",
+  ],
+  [
+    "not_states",
+    `alter table ${table("fx_not_states")} drop constraint imports_migration_fx_not_states_status_check, add check (status not in ('draft', 'importing', 'needs_attention', 'done'));`,
     "the check on status and its state rule differ",
   ],
   [
@@ -678,6 +734,10 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("a platform command passes when the global table names it as a writer", () => {
       expect(problemsOf(WRITER)).toBe("");
+    });
+
+    it("a guarded function may read a view that runs as its caller", () => {
+      expect(problemsOf("tenant_guard.acc2546_within()")).toBe("");
     });
 
     it("leaves alone a helper that raises a code with the prefix, a trigger that runs as its caller and an unrelated definer", () => {

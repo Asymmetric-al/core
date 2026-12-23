@@ -224,12 +224,33 @@ const guardProblems = (
       )
     : ["gives withTenant a function this check cannot read"];
 
+function localNames(tree: ts.SourceFile, names: ReadonlySet<string>) {
+  const local = new Set(names);
+
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isImportSpecifier(node) &&
+      node.propertyName !== undefined &&
+      names.has(node.propertyName.text)
+    ) {
+      local.add(node.name.text);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(tree);
+
+  return local;
+}
+
 export function fileProblems(
   file: string,
   text: string,
   guarded: readonly string[] = guardedRpcNames(),
 ): string[] {
   const tree = parse(file, text);
+  const tenantCalls = localNames(tree, new Set(["withTenant"]));
 
   const { sites } = z
     .looseObject({ sites: z.array(z.looseObject({ kind: z.string() })) })
@@ -237,10 +258,11 @@ export function fileProblems(
 
   const problems = [
     ...sites.map(({ kind }) => `is a service-role client site (${kind})`),
-    ...operationCalls(tree, OPERATIONS).flatMap(({ handler }) =>
-      handler === undefined
-        ? ["gives an operation a handler this check cannot read"]
-        : handlerProblems(handler),
+    ...operationCalls(tree, localNames(tree, OPERATIONS)).flatMap(
+      ({ handler }) =>
+        handler === undefined
+          ? ["gives an operation a handler this check cannot read"]
+          : handlerProblems(handler),
     ),
   ];
 
@@ -255,7 +277,7 @@ export function fileProblems(
 
     if (
       ts.isCallExpression(node) &&
-      calledName(node.expression) === "withTenant"
+      tenantCalls.has(calledName(node.expression))
     ) {
       problems.push(...guardProblems(node.arguments[1], guarded));
     }

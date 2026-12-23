@@ -53,15 +53,20 @@ with recursive tables as (
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where c.relkind in ('r', 'p', 'v', 'm', 'f') and starts_with(c.relname, $1)
 ), readers as (
-  select t.oid, t.name as source from tables t
+  select t.oid, t.name as source, null::boolean as owned from tables t
   union
-  select w.ev_class, s.source
+  select w.ev_class, s.source,
+         coalesce(s.owned, not coalesce((select o.option_value::boolean
+           from pg_options_to_table(v.reloptions) o
+          where o.option_name = 'security_invoker'), false))
     from readers s
     join pg_depend d on d.refclassid = 'pg_class'::regclass and d.refobjid = s.oid
      and d.classid = 'pg_rewrite'::regclass
     join pg_rewrite w on w.oid = d.objid
+    join pg_class v on v.oid = w.ev_class
 ), views as (
-  select c.relname as name, jsonb_agg(distinct s.source) as tables
+  select c.relname as name, jsonb_agg(distinct s.source) as tables,
+         coalesce(bool_or(s.owned), false) as owned
     from readers s join pg_class c on c.oid = s.oid
    where c.relkind in ('v', 'm')
    group by c.relname
@@ -186,7 +191,13 @@ const functionSchema = z.object({
 
 const catalogSchema = z.object({
   tables: z.array(tableSchema),
-  views: z.array(z.object({ name: z.string(), tables: z.array(z.string()) })),
+  views: z.array(
+    z.object({
+      name: z.string(),
+      tables: z.array(z.string()),
+      owned: z.boolean(),
+    }),
+  ),
   functions: z.array(functionSchema),
 });
 
@@ -218,12 +229,19 @@ const literals = (text: string) =>
 const same = (left: readonly string[], right: readonly string[]) =>
   JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
 
+const MEMBERSHIP =
+  /^CHECK \(\(\w+ = ANY \(ARRAY\[((?:'\w+'::text(?:, )?)+)\]\)\)\)$/;
+
 function allowedValues(table: Table, column: string) {
   const own = table.checks.filter(
     (check) => check.columns?.length === 1 && check.columns[0] === column,
   );
 
-  return own.flatMap((check) => literals(check.text));
+  return own.flatMap(({ text }) => {
+    const members = MEMBERSHIP.exec(text)?.[1];
+
+    return members === undefined ? [text] : literals(members);
+  });
 }
 
 export function stateRuleProblems(text: string): string[] {
@@ -579,11 +597,9 @@ export async function readPhase30Contract(
     routines.map((routine) => {
       const words = wordsOf(routine.body);
 
-      const throughViews = runsAsOwner(routine)
-        ? views
-            .filter((view) => words.has(view.name))
-            .flatMap((view) => view.tables)
-        : [];
+      const throughViews = views
+        .filter((view) => words.has(view.name))
+        .flatMap((view) => view.tables);
 
       return [
         routine,
@@ -650,6 +666,9 @@ export async function readPhase30Contract(
       : lane.has(routine);
 
     const reaches = [...(reached.get(routine) ?? [])];
+    const words = wordsOf(routine.body);
+
+    const owned = views.some((view) => view.owned && words.has(view.name));
 
     const declared =
       reaches.length > 0 &&
@@ -667,6 +686,7 @@ export async function readPhase30Contract(
         .filter((failure) => failure.function === routine.signature)
         .map((failure) => failure.code),
       ...(guarded || declared ? [] : [problem]),
+      ...(owned ? ["reads a view that runs as its owner"] : []),
     ]);
   }
 

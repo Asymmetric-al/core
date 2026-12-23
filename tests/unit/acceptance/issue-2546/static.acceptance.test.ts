@@ -37,6 +37,9 @@ const REALSTACK =
 
 const DOMAIN_FILE = `${DOMAIN}fixture.ts`;
 
+const TENANT_ALIAS =
+  'import { withTenant as run } from "../../identity/tenant-guard";\n';
+
 describe("#2546 migration text", () => {
   const sql = readFileSync(FORWARD, "utf-8");
   const code = withoutComments(sql);
@@ -240,6 +243,7 @@ describe("#2546 guarded data path", () => {
     "withOperation(async (context) => respond(context.requestId));",
     "withOperation(async () => respond());",
     'withTenant(tenantId, (guarded) => guarded.rpc("known", {}));',
+    `${TENANT_ALIAS}run(tenantId, (guarded) => guarded.rpc("known", {}));`,
     'withOperation(async ({ sessionClient }) => sessionClient.rpc("start_import", {}));',
     'withOperation(async ({ sessionClient: db }) => db.rpc("start_import", {}));',
     'withOperation(async (context) => context.sessionClient.rpc("start_import", {}));',
@@ -280,6 +284,14 @@ describe("#2546 guarded data path", () => {
     [
       'withTenant(tenantId, (guarded) => guarded.rpc("start_import", {}));',
       "takes no new name",
+    ],
+    [
+      `${TENANT_ALIAS}run(tenantId, (guarded) => guarded.rpc("start_import", {}));`,
+      "takes no new name",
+    ],
+    [
+      'import { withOperation as run } from "../../shared/with-operation";\nrun(async ({ supabaseAdmin }) => use(supabaseAdmin));',
+      "supabaseAdmin",
     ],
     [
       "withTenant(tenantId, (guarded) => guarded.rpc(name, {}));",
