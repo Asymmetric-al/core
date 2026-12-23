@@ -389,7 +389,6 @@ export function PausePanel(
         </FieldLegend>
         <RadioGroup
           aria-labelledby={panelId}
-          className="gap-0"
           value={until}
           disabled={busy}
           onValueChange={(next) => {
@@ -402,47 +401,36 @@ export function PausePanel(
           }}
         >
           {options.map(([value, label]) => (
-            <Field key={value} orientation="horizontal" className="gap-0">
+            <Field key={value} orientation="horizontal">
               <RadioGroupItem id={`${id}-${value}`} value={value} />
-              <FieldLabel
-                htmlFor={`${id}-${value}`}
-                className="min-h-11 flex-1 items-center pl-3"
-              >
-                {label}
+              <FieldLabel htmlFor={`${id}-${value}`} className="grow">
+                <span className="flex min-h-11 items-center">{label}</span>
               </FieldLabel>
             </Field>
           ))}
         </RadioGroup>
         {until === "date" ? (
-          <Calendar
-            mode="single"
-            required
-            aria-label="Day your gift resumes"
-            labels={{
-              labelDayButton: (day, { today: isToday, selected }) =>
-                `${isToday ? "Today, " : ""}${longDay.format(day)}${selected ? ", selected" : ""}`,
-            }}
-            className="w-full max-w-sm p-0 **:data-day:aspect-auto **:data-day:h-11 **:data-day:min-w-0"
-            classNames={{
-              root: "w-full",
-              day: "relative w-full p-0 text-center select-none",
-              button_next:
-                "inline-flex size-[44px] items-center justify-center rounded-md aria-disabled:opacity-50",
-              button_previous:
-                "inline-flex size-[44px] items-center justify-center rounded-md aria-disabled:opacity-50",
-              month_caption:
-                "flex min-h-[44px] w-full items-center justify-center px-[44px] text-center",
-            }}
-            today={dayDate(today)}
-            startMonth={dayDate(today)}
-            defaultMonth={dayDate(date ?? today)}
-            selected={date ? dayDate(date) : undefined}
-            disabled={{ before: dayAfter(today) }}
-            onSelect={(next) => {
-              setDate(localDay(next));
-              setKey(crypto.randomUUID());
-            }}
-          />
+          <div className="max-w-sm">
+            <Calendar
+              mode="single"
+              required
+              aria-label="Day your gift resumes"
+              labels={{
+                labelDayButton: (day, { today: isToday, selected }) =>
+                  `${isToday ? "Today, " : ""}${longDay.format(day)}${selected ? ", selected" : ""}`,
+              }}
+              size="touch"
+              today={dayDate(today)}
+              startMonth={dayDate(today)}
+              defaultMonth={dayDate(date ?? today)}
+              selected={date ? dayDate(date) : undefined}
+              disabled={{ before: dayAfter(today) }}
+              onSelect={(next) => {
+                setDate(localDay(next));
+                setKey(crypto.randomUUID());
+              }}
+            />
+          </div>
         ) : null}
       </FieldSet>
       {until === "date" && !date ? (
