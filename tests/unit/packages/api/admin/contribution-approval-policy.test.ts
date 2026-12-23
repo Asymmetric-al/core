@@ -4,6 +4,7 @@ import {
   correctionRequiresApproval,
   resolveCorrectionApprovalPolicy,
 } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
+import { SECOND_APPROVER_CASES } from "../../../../fixtures/second-approver-cases";
 
 const PREPARER = [
   "contributions.request_corrections",
@@ -196,5 +197,32 @@ describe("admin/contribution-operations/approval-policy", () => {
 
     expect(policy.suppressedGates).toEqual(["amount_correction"]);
     expect(policy.strongerApprovalCategories).toEqual(["fund_correction"]);
+  });
+
+  it.each(SECOND_APPROVER_CASES)("second approver amount, $name", (example) => {
+    const policy = resolveCorrectionApprovalPolicy({
+      ownership_mode: example.mode,
+      suppressed_gates: example.suppressed,
+      second_approver_amount_cents: example.limit,
+    });
+
+    for (const [actorCapabilities, expected] of [
+      [APPROVER, example.approverAsks],
+      [PREPARER, example.preparerAsks],
+    ] as const) {
+      expect(
+        correctionRequiresApproval({
+          actionType: example.action,
+          policy,
+          actorCapabilities,
+          money: {
+            giftCents: example.giftCents,
+            refundedCents: example.refundedCents,
+            proposedCents: example.proposedCents,
+            currency: example.currency,
+          },
+        }),
+      ).toBe(expected);
+    }
   });
 });

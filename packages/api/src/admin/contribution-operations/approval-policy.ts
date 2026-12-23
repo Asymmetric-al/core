@@ -18,6 +18,14 @@ export interface CorrectionApprovalPolicy {
   reminderHours: number;
   /** Hours before a pending request escalates; null disables escalation. */
   escalationHours: number | null;
+  secondApproverAmountCents: number | null;
+}
+
+export interface ContributionMoney {
+  giftCents: number;
+  refundedCents: number;
+  proposedCents: number | null;
+  currency: string;
 }
 
 export interface CorrectionApprovalPolicyRow {
@@ -26,6 +34,7 @@ export interface CorrectionApprovalPolicyRow {
   stronger_approval_categories?: string[] | null;
   reminder_hours?: number | null;
   escalation_hours?: number | null;
+  second_approver_amount_cents?: number | null;
 }
 
 const DEFAULT_OWNERSHIP_MODE: CorrectionApprovalOwnershipMode = "one_approver";
@@ -63,7 +72,55 @@ export function resolveCorrectionApprovalPolicy(
     ),
     reminderHours: row?.reminder_hours ?? 24,
     escalationHours: row?.escalation_hours ?? null,
+    secondApproverAmountCents: row?.second_approver_amount_cents ?? null,
   };
+}
+
+const SECOND_APPROVER_AMOUNT_CURRENCY = "usd";
+
+function moneyMoved(actionType: string, money: ContributionMoney): number {
+  const proposed = money.proposedCents ?? 0;
+
+  if (actionType === "refund") {
+    return money.refundedCents + proposed;
+  }
+
+  return actionType === "amount_correction"
+    ? Math.max(money.giftCents, proposed)
+    : money.giftCents;
+}
+
+const AMOUNT_GOVERNED_ACTIONS = new Set([
+  "refund",
+  "amount_correction",
+  "fund_correction",
+  "designation_correction",
+  "payment_state_correction",
+  "imported_void",
+]);
+
+export function isAboveSecondApproverAmount(input: {
+  actionType: string;
+  policy: {
+    secondApproverAmountCents: number | null;
+    suppressedGates: readonly string[];
+  };
+  money: ContributionMoney;
+}): boolean {
+  const { actionType, money, policy } = input;
+
+  if (
+    policy.secondApproverAmountCents === null ||
+    !AMOUNT_GOVERNED_ACTIONS.has(actionType) ||
+    policy.suppressedGates.includes(actionType)
+  ) {
+    return false;
+  }
+
+  return (
+    money.currency.toLowerCase() !== SECOND_APPROVER_AMOUNT_CURRENCY ||
+    moneyMoved(actionType, money) > policy.secondApproverAmountCents
+  );
 }
 
 /**
@@ -74,8 +131,9 @@ export function correctionRequiresApproval(input: {
   actionType: ContributionActionType;
   policy: CorrectionApprovalPolicy;
   actorCapabilities: readonly string[];
+  money?: ContributionMoney;
 }): boolean {
-  const { actionType, actorCapabilities, policy } = input;
+  const { actionType, actorCapabilities, money, policy } = input;
 
   if (actionType === "donor_relink") {
     return false;
@@ -87,6 +145,10 @@ export function correctionRequiresApproval(input: {
 
   if (!isHighRiskContributionAction(actionType)) {
     return false;
+  }
+
+  if (money && isAboveSecondApproverAmount({ actionType, policy, money })) {
+    return true;
   }
 
   if (
