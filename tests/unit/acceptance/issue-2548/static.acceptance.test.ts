@@ -1,0 +1,240 @@
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+import {
+  CAPABILITY_BUNDLES,
+  ROLE_DEFAULT_BUNDLES,
+} from "../../../../packages/auth/capabilities/bundles";
+import {
+  CAPABILITY_KEY_PATTERN,
+  CAPABILITY_REGISTRY,
+} from "../../../../packages/auth/capabilities/registry";
+import {
+  DATA_TOOLS_KEYS,
+  DATA_TOOLS_LEVELS,
+  SENSITIVE_KEYS,
+} from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import {
+  DOMAIN,
+  importsOf,
+  parse,
+  phase30Files,
+  repositorySources,
+} from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
+
+const LOWEST_LEVEL = {
+  view: ["imports.view"],
+  manage: ["imports.prepare", "imports.run"],
+  admin: [
+    "imports.replace_values",
+    "imports.clear_values",
+    "imports.reverse",
+    "imports.switch",
+  ],
+} as const satisfies Record<string, readonly DataToolsKey[]>;
+
+const LEVELS = ["view", "manage", "admin"] as const;
+
+type Placements = Readonly<
+  Record<
+    (typeof LEVELS)[number],
+    { readonly description: string; readonly adds: readonly DataToolsKey[] }
+  >
+>;
+
+function placementProblems(placements: Placements): string[] {
+  const placed = LEVELS.flatMap((level) => placements[level].adds);
+
+  return [
+    ...LEVELS.flatMap((level) => [
+      ...(placements[level].description.trim() === ""
+        ? [`${level} has no description`]
+        : []),
+      ...placements[level].adds.flatMap((key) =>
+        LOWEST_LEVEL[level].some((own) => own === key)
+          ? []
+          : [`${key} is on ${level}`],
+      ),
+    ]),
+    ...DATA_TOOLS_KEYS.flatMap((key) =>
+      placed.filter((found) => found === key).length === 1
+        ? []
+        : [`${key} is not placed exactly once`],
+    ),
+  ];
+}
+
+const ROLE_OPTIONS = new Set([
+  "roleClasses",
+  "roleClass",
+  "roles",
+  "tenantAdministrator",
+  "platformOperator",
+]);
+
+const ROLE_NAMES = new Set([
+  "admin",
+  "donor",
+  "finance",
+  "hr",
+  "member_care",
+  "missionary",
+  "mobilizer",
+  "development",
+  "platform_admin",
+  "staff",
+  "super_admin",
+  "tenant_admin",
+]);
+
+const ROLE_READS = new Set([
+  "hasRole",
+  "is_super_admin",
+  "isSuperAdmin",
+  "is_tenant_admin",
+  "isTenantAdmin",
+  "memberships",
+  "role",
+  "staffRole",
+  "staff_role",
+]);
+
+function roleProblems(file: string, text: string): string[] {
+  const problems: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) && ROLE_OPTIONS.has(node.text)) {
+      problems.push(`${file} passes ${node.text}`);
+    }
+
+    if (ts.isStringLiteralLike(node) && ROLE_NAMES.has(node.text)) {
+      problems.push(`${file} names the role ${node.text}`);
+    }
+
+    if (ts.isIdentifier(node) && ROLE_READS.has(node.text)) {
+      problems.push(`${file} reads ${node.text}`);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(parse(file, text));
+
+  return problems;
+}
+
+const phase30RoleProblems = (sources: Sources) =>
+  [...phase30Files(sources).modules].flatMap((file) =>
+    roleProblems(file, sources.get(file) ?? ""),
+  );
+
+const registryImporters = (sources: Sources) =>
+  [...phase30Files(sources).modules].filter((file) =>
+    importsOf(sources.get(file) ?? "").some((specifier) =>
+      /auth\/capabilities(?:\/|$)/.test(specifier),
+    ),
+  );
+
+const sources = repositorySources();
+
+describe("#2548 registry", () => {
+  it("holds exactly the seven keys, beside the older imports.commit", () => {
+    expect(
+      Object.keys(CAPABILITY_REGISTRY)
+        .filter((key) => key.startsWith("imports."))
+        .sort((left, right) => left.localeCompare(right)),
+    ).toEqual(
+      ["imports.commit", ...DATA_TOOLS_KEYS].sort((left, right) =>
+        left.localeCompare(right),
+      ),
+    );
+  });
+
+  it.each(DATA_TOOLS_KEYS)("%s has a plain label and description", (key) => {
+    const { label, description, domain } = CAPABILITY_REGISTRY[key];
+
+    expect(key).toMatch(CAPABILITY_KEY_PATTERN);
+    expect(label).toMatch(/^[A-Z][a-z]+ [a-zA-Z ]+$/);
+    expect(description).toMatch(/^[A-Z].+\.$/);
+    expect(domain).toBe("imports");
+  });
+
+  it("puts no Data Tools key in a bundle, so no role or default subject holds one", () => {
+    const held = new Set<string>(Object.values(CAPABILITY_BUNDLES).flat());
+
+    expect(DATA_TOOLS_KEYS.filter((key) => held.has(key))).toEqual([]);
+    expect(
+      Object.values(ROLE_DEFAULT_BUNDLES)
+        .flat()
+        .every((bundle) => Object.hasOwn(CAPABILITY_BUNDLES, bundle)),
+    ).toBe(true);
+  });
+
+  it("is imported by no Phase 30 module, which names its own keys", () => {
+    const file = `${DOMAIN}preview.ts`;
+
+    expect(registryImporters(sources)).toEqual([]);
+    expect(
+      registryImporters(
+        new Map([
+          [file, 'import type { Capability } from "@asym/auth/capabilities";'],
+        ]),
+      ),
+    ).toEqual([file]);
+  });
+});
+
+describe("#2548 level placement", () => {
+  it("puts each key at its lowest level, with a description for each level", () => {
+    expect(placementProblems(DATA_TOOLS_LEVELS)).toEqual([]);
+    expect(LOWEST_LEVEL.admin).toEqual([...SENSITIVE_KEYS]);
+  });
+
+  it.each(
+    SENSITIVE_KEYS.flatMap((key) => [
+      ["view", key] as const,
+      ["manage", key] as const,
+    ]),
+  )("refuses a build that puts on %s the key %s", (level, key) => {
+    const { [level]: placement } = DATA_TOOLS_LEVELS;
+
+    expect(
+      placementProblems({
+        ...DATA_TOOLS_LEVELS,
+        [level]: { ...placement, adds: [...placement.adds, key] },
+      }),
+    ).toEqual([`${key} is on ${level}`, `${key} is not placed exactly once`]);
+  });
+
+  it.each(LEVELS)("refuses %s without its description", (level) => {
+    expect(
+      placementProblems({
+        ...DATA_TOOLS_LEVELS,
+        [level]: { ...DATA_TOOLS_LEVELS[level], description: " " },
+      }),
+    ).toEqual([`${level} has no description`]);
+  });
+});
+
+describe("#2548 names never decide", () => {
+  it("lets no Phase 30 module pass or read a role", () => {
+    expect(phase30RoleProblems(sources)).toEqual([]);
+  });
+
+  it.each([
+    'export const GET = withImportsOperation(handler, { roleClasses: ["staff"] });',
+    "export const GET = withOperation(handler, { tenantAdministrator: true });",
+    "export const GET = withOperation(handler, { platformOperator: true });",
+    'const allowed = auth.role === "admin";',
+    'const allowed = hasRole(auth, "super_admin");',
+    'const allowed = grants.has("tenant_admin");',
+    "const { staffRole } = assignment;",
+    "const { data } = await client.rpc(names.is_super_admin);",
+  ])("would find %s", (text) => {
+    const file = `${DOMAIN}preview.ts`;
+
+    expect(phase30RoleProblems(new Map([[file, text]]))).not.toEqual([]);
+  });
+});
