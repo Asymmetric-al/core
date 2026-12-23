@@ -46,7 +46,7 @@ Every create, edit, visibility change, shortcut-pin change, and close of an orga
 
 ### Requirement: Every Fund Has A Stable Code
 
-The fund ID or the ministry assignment ID is what Phase 13 calls the Designation, and the fund's code is its readable, stable name. Every row of `public.funds` MUST have a `fund_code` that is unique in its organization, is 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `:` and `-`, and starts with a letter or a number. A new fund MUST get a code made only from its own ID, whoever inserts it. Staff with `contributions.manage_settings` MUST be able to change the code of an organization-level fund through a governed, audited command until a gift, a monthly sign-up or a correction of a posted gift names the fund. The code MUST NOT be shown to donors, missionaries or the public.
+The fund ID or the ministry assignment ID is what Phase 13 calls the Designation, and the fund's code is its readable, stable name. Every row of `public.funds` MUST have a `fund_code` that is unique in its organization. The code is 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `:` and `-`, and starts with a letter or a number. A new fund MUST get a code made only from its own ID, whoever inserts it.
 
 #### Scenario: A fund is created by any path
 
@@ -54,6 +54,10 @@ The fund ID or the ministry assignment ID is what Phase 13 calls the Designation
 - WHEN the row is saved
 - THEN its code is made from the whole of its own ID and holds neither the fund's name nor a worker's name
 - AND two funds whose IDs start with the same characters have different codes
+
+### Requirement: Staff Choose A Fund's Code Until A Record Names The Fund
+
+Staff with `contributions.manage_settings` MUST be able to change the code of an organization-level fund through a governed, audited command until a gift, a monthly sign-up or a correction of a posted gift names the fund. The code MUST NOT be shown to donors, missionaries or the public.
 
 #### Scenario: Staff choose a code before the first gift
 
