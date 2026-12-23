@@ -35,7 +35,10 @@
 --    and an insert policy keyed on the guard's tenant, from that migration.
 -- 6. tenant_guard.read_accounting_doorway, replaced whole with
 --    'source_families' added to a found answer.
--- 7. A record counts only in the environment it was made in.
+-- 7. A record counts only in an environment of the kind it was made in. Core
+--    keeps the kind (disposable, shared, production) and no identity of the
+--    database, so a producer records its readiness again after a copy into
+--    another database of the same kind.
 --    private.accounting_environment() tells tenant_guard the marker's kind and
 --    leaves the guard without any privilege in platform. The catalog gate lets
 --    no definer outside the command schemas name one, so the marker is read by
