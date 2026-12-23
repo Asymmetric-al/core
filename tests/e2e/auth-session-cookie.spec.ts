@@ -11,8 +11,19 @@ import {
   warmUpRoutes,
 } from "./helpers/auth-mail";
 import type { AuthMailMembership } from "./helpers/auth-mail";
-import { withOwner } from "./helpers/request-scope-reads";
+import {
+  createPerson,
+  deletePerson,
+  withOwner,
+} from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
+
+declare global {
+  interface Window {
+    noteSeen?: (text: string) => void;
+  }
+}
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
 
@@ -71,11 +82,11 @@ test.beforeAll(async () => {
   }
 });
 
-async function signIn(page: Page, email: string) {
+async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.goto("/login");
   await waitForHydratedForm(page);
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -562,4 +573,231 @@ test("an unattended staff session expires on the next read of a page a tenant ad
   } finally {
     await deleteUser(stackEnv, user);
   }
+});
+
+test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
+  const NOTES = `${TENANT_HOME}/crm/notes`;
+  const BODY = "Rang her on Tuesday; she asked for";
+  let author: Person | null = null;
+  let colleague: Person | null = null;
+  let title = "";
+
+  const requirePeople = () => {
+    if (!env || !author || !colleague) {
+      throw new Error("Expected two CRM staff fixtures");
+    }
+
+    return { stackEnv: env, author, colleague };
+  };
+
+  const heldNotice = (page: Page) =>
+    page.getByRole("alertdialog", { name: "Your session has ended" });
+
+  const savedNotes = () =>
+    withOwner(requirePeople().stackEnv, async (db) => {
+      const { rows } = await db.query<{ body: string }>(
+        "select body from public.crm_notes where tenant_id=$1 and title=$2",
+        [AUTH_MAIL_TENANT_ID, title],
+      );
+
+      return rows.map((row) => row.body);
+    });
+
+  test.beforeEach(async () => {
+    const { project } = test.info();
+    test.skip(project.name !== "auth-mail-admin", "Mission Control only.");
+    test.skip(!env, "Needs a local Supabase stack.");
+
+    if (!env || !project.use.baseURL) {
+      throw new Error("Expected the admin auth-mail project");
+    }
+
+    await warmUpRoutes(project.use.baseURL, [
+      "/login",
+      NOTES,
+      "/api/admin/crm/notes",
+      "/api/assignment",
+    ]);
+
+    const membership = {
+      role: "staff" as const,
+      tenantId: AUTH_MAIL_TENANT_ID,
+      staffRole: "development" as const,
+      admin: true,
+    };
+
+    author = await createPerson(env, "held-author", [membership]);
+    colleague = await createPerson(env, "held-other", [membership]);
+    title = `Held note ${author.userId}`;
+  });
+
+  test.afterEach(async () => {
+    if (!env?.dbUrl) {
+      return;
+    }
+
+    await withOwner(env, async (db) => {
+      await db.query(
+        "delete from public.crm_command_logs where tenant_id=$1 and resource_id in (select id::text from public.crm_notes where tenant_id=$1 and title=$2)",
+        [AUTH_MAIL_TENANT_ID, title],
+      );
+      await db.query(
+        "delete from public.crm_notes where tenant_id=$1 and title=$2",
+        [AUTH_MAIL_TENANT_ID, title],
+      );
+    });
+    await deletePerson(env, author);
+    await deletePerson(env, colleague);
+    author = null;
+    colleague = null;
+  });
+
+  async function halfTypeANote(page: Page) {
+    const { author: person } = requirePeople();
+    await signIn(page, person.email, person.password);
+    await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
+    await page.goto(NOTES);
+    await waitForHydratedForm(page);
+    await page.getByLabel("Title").pressSequentially(title);
+    await page.getByLabel("Body").pressSequentially(BODY);
+  }
+
+  async function expireTheSession() {
+    const { stackEnv, author: person } = requirePeople();
+
+    await withOwner(stackEnv, async (db) => {
+      const aged = await db.query(
+        "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+        [person.userId],
+      );
+
+      expect(aged.rowCount).toBe(1);
+    });
+  }
+
+  async function reportWhereTheNoteIsSeen(page: Page) {
+    const seen: string[] = [];
+    await page.exposeFunction("noteSeen", (text: string) => {
+      seen.push(text);
+    });
+    await page.evaluate(() => {
+      const look = () => {
+        for (const field of document.querySelectorAll("textarea")) {
+          if (field.value !== "" && field.checkVisibility()) {
+            window.noteSeen?.(field.value);
+          }
+        }
+
+        requestAnimationFrame(look);
+      };
+
+      look();
+    });
+
+    return seen;
+  }
+
+  test("a half-typed note is covered when the session expires, comes back to the same person after they sign in in a new tab, and is saved exactly once", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+    await page.route("**/api/assignment", (route) => route.abort());
+    await expireTheSession();
+
+    const [refused] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/admin/crm/notes" &&
+          response.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "Save note" }).click(),
+    ]);
+
+    expect(refused.status()).toBe(401);
+    await expect(heldNotice(page)).toBeVisible();
+    await page.unroute("**/api/assignment");
+    await expect(page.getByLabel("Body")).toBeHidden();
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+    expect(await savedNotes()).toEqual([]);
+
+    const [tab] = await Promise.all([
+      page.waitForEvent("popup"),
+      heldNotice(page).getByRole("link", { name: "Sign in again" }).click(),
+    ]);
+
+    await expect(tab).toHaveURL((url) => url.pathname === "/login");
+    await expect(
+      tab.getByText(
+        "Your session ended for security. Sign in again to continue.",
+      ),
+    ).toBeVisible();
+    await waitForHydratedForm(tab);
+    await tab.getByLabel("Email").fill(requirePeople().author.email);
+    await tab
+      .getByLabel("Password", { exact: true })
+      .fill(requirePeople().author.password);
+    await tab.getByRole("button", { name: "Sign in" }).click();
+    await expect(tab).toHaveURL((url) => url.pathname === NOTES);
+
+    await page.bringToFront();
+    await expect(heldNotice(page)).toBeHidden();
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+    await expect(page.getByLabel("Body")).toBeVisible();
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+    expect(await savedNotes(), "nothing was sent again by itself").toEqual([]);
+
+    await page.getByRole("button", { name: "Save note" }).click();
+    await expect(page.getByText("CRM note saved")).toBeVisible();
+    expect(await savedNotes()).toEqual([BODY]);
+  });
+
+  test("another person who signs in never sees the half-typed note, and it is gone from the page", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+    await expireTheSession();
+    await expect(heldNotice(page)).toBeVisible();
+    const seen = await reportWhereTheNoteIsSeen(page);
+
+    const tab = await page.context().newPage();
+    const { colleague: other } = requirePeople();
+    await signIn(tab, other.email, other.password);
+    await expect(tab).toHaveURL((url) => url.pathname === TENANT_HOME);
+    await page.bringToFront();
+
+    await expect(heldNotice(page)).toBeHidden();
+    await waitForHydratedForm(page);
+    await expect(page.getByLabel("Body")).toBeVisible();
+    await expect(page.getByLabel("Body")).toHaveValue("");
+    await expect(page.getByLabel("Title")).toHaveValue("");
+    expect(seen).toEqual([]);
+    expect(await savedNotes()).toEqual([]);
+  });
+
+  test("a sign-out in another tab wipes the half-typed note at once, and sign-in says why", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+
+    const tab = await page.context().newPage();
+    await tab.goto(TENANT_HOME);
+    await waitForHydratedForm(tab);
+    await tab
+      .getByRole("button", {
+        name: /^(account menu for .+|.*open profile menu)$/i,
+      })
+      .click();
+    await tab.getByRole("menuitem", { name: "Sign out", exact: true }).click();
+    await expect(tab).toHaveURL((url) => url.pathname === "/login");
+
+    await page.bringToFront();
+    await expect(page).toHaveURL((url) => url.pathname === "/login");
+    await expect(
+      page.getByText(
+        "You signed out in this browser. Unsaved changes on open pages were not kept.",
+      ),
+    ).toBeVisible();
+    await expect(page.locator("textarea")).toHaveCount(0);
+    expect(await savedNotes()).toEqual([]);
+  });
 });

@@ -851,6 +851,39 @@ describe("what else follows the session while a page is held", () => {
     expect(screen.getByText("no draft")).toBeTruthy();
   });
 
+  it("does not tell a page its session changed while it is held or after the return, and tells it of another person", async () => {
+    const { useDocumentSessionGuard } =
+      await import("../../../../packages/database/document-scope");
+
+    const guards: ReturnType<typeof useDocumentSessionGuard>[] = [];
+
+    function Guarded() {
+      guards.push(useDocumentSessionGuard());
+
+      return <Note />;
+    }
+
+    const changed = () => guards.map((sessionChanged) => sessionChanged());
+
+    await openPage({ children: <Guarded /> });
+    typeNote();
+    expect(changed()).not.toContain(true);
+    await elapse(UNTIL_ASKED);
+    expect(covered()).toBe(true);
+    expect(changed()).not.toContain(true);
+
+    answers.set(ACTIVITY, deadlines);
+    await signIn("signal-a2");
+    expect(covered()).toBe(false);
+    expect(changed()).not.toContain(true);
+
+    jsdom.cookieJar.setCookieSync(
+      "asym-session=signal-b; path=/",
+      document.URL,
+    );
+    expect(changed()).not.toContain(false);
+  });
+
   it("does not read the person again for an ended session, and reads again for the next person", async () => {
     const { subscribeToClientAuthState } =
       await import("../../../../packages/auth/client-session");
