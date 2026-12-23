@@ -40,6 +40,7 @@ const entity = {
   tax_time_zone: null,
   currentBinding: null,
   bindings: [],
+  openIntent: null,
 };
 
 const accounts = (legalEntities: unknown[]) => ({
@@ -246,7 +247,7 @@ describe("Payment account refresh", () => {
       name: "Continue Stripe onboarding",
     });
 
-    const reason = screen.getByLabelText("Stripe onboarding audit reason");
+    const reason = screen.getByLabelText("Reason for requesting a Stripe link");
     const taxReason = screen.getByLabelText("Tax ID audit reason");
     fireEvent.change(reason, { target: { value: "Continue setup" } });
     fireEvent.change(taxReason, { target: { value: "Check letter" } });
@@ -335,7 +336,7 @@ describe("Payment account refresh", () => {
       render(<PaymentAccountsPage />);
       await screen.findByText(entity.legal_name);
       fireEvent.change(
-        screen.getByLabelText("Stripe onboarding audit reason"),
+        screen.getByLabelText("Reason for requesting a Stripe link"),
         {
           target: { value: "Private reason" },
         },

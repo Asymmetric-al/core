@@ -587,10 +587,6 @@ const BARRELS = [
   "packages/ui/index.ts",
   "packages/ui/components/shadcn/button.tsx",
   "packages/ui/package.json",
-  "apps/factory-console/src/lib/runs.ts",
-  "apps/factory-console/src/panels/lib/runs.ts",
-  "apps/factory-console/package.json",
-  "apps/factory-console/tsconfig.json",
 ];
 
 const WORKSPACES = [
@@ -617,11 +613,6 @@ const WORKSPACES = [
         default: "./components/shadcn/*.tsx",
       },
     },
-  },
-  {
-    dir: "apps/factory-console",
-    name: "@asym/factory-console",
-    paths: { "@/*": ["./src/*"] },
   },
 ];
 
@@ -766,23 +757,13 @@ describe("the search finds a workspace file by its package's alias (AL-2671, fix
     expect(names("packages/ui/index.ts", 'from "@asym/ui-kit"')).toBe(false);
   });
 
-  it("reads a workspace's own TypeScript paths for the tests inside that workspace", () => {
-    const file = "apps/factory-console/src/lib/runs.ts";
-    const inside = "apps/factory-console/tests/unit/runs.test.ts";
-    expect(names(file, 'from "@/lib/runs"', inside)).toBe(true);
-    expect(names(file, 'from "@/lib/runs"')).toBe(false);
-    expect(names(file, 'from "@/panels/lib/runs"', inside)).toBe(false);
-  });
-
-  it("reads the workspaces from the manifests and tsconfig files it is given, and skips what it cannot parse", () => {
+  it("reads the workspaces from the manifests it is given, and skips what it cannot parse", () => {
     const files = new Map(
       Object.entries({
         "package.json": '{"name":"core"}',
         "packages/lib/package.json":
           '{"name":"@asym/lib","exports":{"./utils":"./utils.ts"}}',
-        "apps/factory-console/package.json": '{"name":"@asym/factory-console"}',
-        "apps/factory-console/tsconfig.json":
-          '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+        "apps/donor/package.json": '{"name":"@asym/donor"}',
         "packages/broken/package.json": "{ not json",
         "packages/nameless/package.json": "{}",
       }),
@@ -792,16 +773,14 @@ describe("the search finds a workspace file by its package's alias (AL-2671, fix
       readWorkspaces([...files.keys()], (file: string) => files.get(file)),
     ).toEqual([
       {
-        dir: "apps/factory-console",
-        name: "@asym/factory-console",
+        dir: "apps/donor",
+        name: "@asym/donor",
         exports: undefined,
-        paths: { "@/*": ["./src/*"] },
       },
       {
         dir: "packages/lib",
         name: "@asym/lib",
         exports: { "./utils": "./utils.ts" },
-        paths: undefined,
       },
     ]);
   });
