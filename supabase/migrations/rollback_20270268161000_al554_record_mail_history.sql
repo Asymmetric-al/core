@@ -1,4 +1,4 @@
--- Down for 20270268130000_al554_record_mail_history.sql. New mail stops writing
+-- Down for 20270268161000_al554_record_mail_history.sql. New mail stops writing
 -- history. The rows already written stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
