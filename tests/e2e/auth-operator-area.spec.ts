@@ -726,7 +726,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
 
     navigation = "sign-out";
     await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(page).toHaveURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/);
     await expect(page.getByLabel("Email")).toBeVisible();
 
     navigation = "challenge";

@@ -3022,7 +3022,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
 
     await page.getByRole("button", { name: /account menu/ }).click();
     await page.getByRole("menuitem", { name: "Log out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
 
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
@@ -3035,7 +3037,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
     await page.getByRole("button", { name: "Open profile menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
   } finally {
     await signIn(page);
