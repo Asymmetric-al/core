@@ -21,6 +21,7 @@ import {
   asCaller,
   blockedBy,
   digest,
+  existingDonor,
   giftIntake,
   giftOf,
   pay,
@@ -631,6 +632,98 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(dated.rows).toEqual([
           { zone: "America/New_York", correct_date: true, mirrored: true },
+        ]);
+      }));
+
+    it("a posted snapshot adoption stores its payment time and names the payment as evidence, without a gift method", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const { pi, donationId } = await snapshotAdopted(A, admin);
+
+        const donor = await existingDonor(db, A, {
+          name: "Ada Adopted",
+          email: `${randomUUID()}@example.test`,
+        });
+
+        const staged = readStagedGift(await giftOf(db, donationId));
+
+        const revision = async () => {
+          await role(db, null);
+
+          const row = await db.query(
+            "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+            [staged.id],
+          );
+
+          return readText(readRow(row.rows[0]).rev);
+        };
+
+        const linked = await asCaller(
+          db,
+          admin,
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+          [
+            A.tenant,
+            staged.id,
+            donor,
+            await revision(),
+            "The giver called about this gift",
+          ],
+        );
+
+        expect(linked.ok, linked.message).toBe(true);
+
+        await role(db, null);
+
+        const hold = await db.query(
+          "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'provider_adoption_review' AND resolved_at IS NULL",
+          [staged.id],
+        );
+
+        const cleared = await asCaller(
+          db,
+          admin,
+          "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+          [A.tenant, readRowId(hold.rows[0]), "Reviewed the adoption"],
+        );
+
+        expect(cleared.ok, cleared.message).toBe(true);
+
+        const posted = await asCaller(
+          db,
+          admin,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [
+            A.tenant,
+            staged.id,
+            await revision(),
+            randomUUID(),
+            "Post the adopted gift",
+          ],
+        );
+
+        expect(posted.ok, posted.message).toBe(true);
+        await role(db, null);
+
+        const facts = await db.query(
+          `SELECT f.delivery_basis, f.gift_method, f.evidence_ref,
+                  extract(epoch FROM f.settlement_at)::integer AS settled_at,
+                  f.gift_date = p.gift_date AS as_posted
+             FROM public.contribution_dating_facts f
+             JOIN public.posted_gifts p ON p.id = f.posted_gift_id
+            WHERE p.donation_id = $1`,
+          [donationId],
+        );
+
+        expect(facts.rows).toEqual([
+          {
+            delivery_basis: "settlement",
+            gift_method: null,
+            evidence_ref: pi,
+            settled_at: now() - 7200,
+            as_posted: true,
+          },
         ]);
       }));
 
