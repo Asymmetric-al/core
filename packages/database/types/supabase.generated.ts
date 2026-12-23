@@ -23017,6 +23017,10 @@ export type Database = {
           source_surface: string;
         }[];
       };
+      staff_gift_commitment: {
+        Args: { p_donation_id: string | null };
+        Returns: Json;
+      };
       staff_gift_receipt_attempt: {
         Args: {
           p_attempt_id?: string | null;
@@ -23074,6 +23078,16 @@ export type Database = {
           gift_id: string;
           source: string;
         }[];
+      };
+      staff_giving_report_snapshot: {
+        Args: {
+          p_filters?: Json | null;
+          p_from?: string | null;
+          p_gift_limit?: number | null;
+          p_slice: string | null;
+          p_to_exclusive?: string | null;
+        };
+        Returns: Json;
       };
       staff_home_counts: {
         Args: { p_tenant_id: string };

@@ -57,6 +57,7 @@ const ids = {
   recurring: randomUUID(),
   recurringLine: randomUUID(),
   recurringCohort: randomUUID(),
+  recurringLeg: randomUUID(),
   update: randomUUID(),
   replay: randomUUID(),
 };
@@ -626,6 +627,25 @@ async function seedRecurringGift(db: pg.Client) {
     cohort_id: quoted("recurringCohort"),
     cadence: "'monthly'",
     giving_tz: "'UTC'",
+  });
+  await insertRow(db, "recurring_execution_legs", {
+    ...tenant,
+    ...account,
+    id: quoted("recurringLeg"),
+    cohort_id: quoted("recurringCohort"),
+    sub_id: "'sub_al3552'",
+    is_current: "true",
+  });
+  await insertRow(db, "recurring_invoices", {
+    ...tenant,
+    ...account,
+    ...group,
+    leg_id: quoted("recurringLeg"),
+    invoice_id: "'in_al3552'",
+    paid_cents: `${GIFT_CENTS}`,
+    currency: "'usd'",
+    invoice_status: "'paid'",
+    donation_id: quoted("donation"),
   });
 }
 

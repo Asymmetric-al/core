@@ -5,7 +5,11 @@ import { sharedReviewReasonSummary } from "../contribution-shared/gift-state-lab
 
 import type { MissionControlIssueType, MissionControlUrgency } from "./types";
 
-export const ATTENTION_DESTINATIONS = ["payment_settings"] as const;
+export const ATTENTION_DESTINATIONS = [
+  "payment_settings",
+  "monthly_gifts",
+  "stopping_monthly_gifts",
+] as const;
 
 export type AttentionDestination = (typeof ATTENTION_DESTINATIONS)[number];
 
@@ -65,7 +69,8 @@ type AttentionIssueType =
   | "payment_dispute"
   | "receipt_answer_missing"
   | "payment_account_disconnected"
-  | "payment_account_restricted";
+  | "payment_account_restricted"
+  | "recurring_request_unconfirmed";
 
 const ISSUE_LABELS = new Map<string, string>(
   Object.entries({
@@ -76,6 +81,7 @@ const ISSUE_LABELS = new Map<string, string>(
     receipt_answer_missing: "Receipt waiting",
     payment_account_disconnected: "Payment account disconnected",
     payment_account_restricted: "Payment account restricted",
+    recurring_request_unconfirmed: "Monthly gift request",
     receipt_failed: "Receipt",
     statement_failed: "Statement",
     donor_notification_failed: "Donor notification",

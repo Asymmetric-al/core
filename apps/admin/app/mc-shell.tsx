@@ -83,6 +83,7 @@ import {
   ShellNavigationProvider,
   useShellNavigation,
 } from "@/components/studio/shell-navigation-guard";
+import { useGrantedNavItems } from "@/features/mission-control/components/granted-nav-items";
 import { MissionControlNavigationSearch } from "@/features/mission-control/components/navigation-search";
 import { runDetached } from "@/lib/detached";
 
@@ -289,7 +290,8 @@ function organizationInitial(name: string) {
 function AppSidebar() {
   const pathname = usePathname();
   const { role, tenant, capabilities } = useMC();
-  const current = findNavDestination(pathname);
+  const granted = useGrantedNavItems();
+  const current = findNavDestination(pathname, granted);
   const tenantName = tenant?.name?.trim();
   const organization = tenantName || "Mission Control";
   const closeMobileSidebar = useCloseMobileSidebar();
@@ -327,7 +329,7 @@ function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="px-2">
-        {getNavSectionsByRole(role, capabilities).map((group) => (
+        {getNavSectionsByRole(role, capabilities, granted).map((group) => (
           <SidebarGroup key={group.section} className="p-0">
             {group.label ? (
               <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
@@ -359,13 +361,14 @@ const UNLISTED_PAGES: { href: string; title: string }[] = [
 
 function ModuleCrumb({ item, isPage }: { item: NavItem; isPage: boolean }) {
   const { role, capabilities } = useMC();
+  const granted = useGrantedNavItems();
   const title = <span className="block truncate">{item.title}</span>;
 
   if (isPage) {
     return <BreadcrumbPage>{title}</BreadcrumbPage>;
   }
 
-  const canOpen = getNavItemsByRole(role, capabilities).some(
+  const canOpen = getNavItemsByRole(role, capabilities, granted).some(
     (offered) => offered.href === item.href,
   );
 
@@ -380,7 +383,7 @@ function ModuleCrumb({ item, isPage }: { item: NavItem; isPage: boolean }) {
 
 function HeaderBreadcrumbs() {
   const pathname = usePathname();
-  const current = findNavDestination(pathname);
+  const current = findNavDestination(pathname, useGrantedNavItems());
 
   if (!current) {
     const page = UNLISTED_PAGES.find(
@@ -443,6 +446,7 @@ function HeaderBreadcrumbs() {
 
 function AppHeader() {
   const { user, signOut, role, tenant, capabilities } = useMC();
+  const granted = useGrantedNavItems();
   const account = user && { ...user, email: user.signInEmail ?? "" };
   const router = useRouter();
   const roleLabel = ROLE_LABELS[role];
@@ -458,6 +462,7 @@ function AppHeader() {
           <MissionControlNavigationSearch
             role={role}
             capabilities={capabilities}
+            granted={granted}
             onNavigate={(href) => requestAction(() => router.push(href))}
           />
           <ProfileDropdown

@@ -6,8 +6,10 @@ import type {
 } from "@asym/database/types";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffReportAnswer } from "./staff-report-document";
 import {
   staffGiftReaderResponse,
   staffGiftReaderRows,
@@ -385,6 +387,15 @@ function applyReadFilters(
   }
 }
 
+export function ownRows(tables: Record<string, Row[]>, tenant: string) {
+  return Object.fromEntries(
+    Object.entries(tables).map(([name, rows]) => [
+      name,
+      rows.filter((row) => (row.tenant_id ?? tenant) === tenant),
+    ]),
+  );
+}
+
 export function createCallerClient(
   tables: Record<string, Row[]>,
   callerTenant: string = TENANT,
@@ -395,24 +406,25 @@ export function createCallerClient(
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
 
-  const client = createFakeSupabaseClient(async (input) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = z.string().parse(pathname.split("/").at(-1));
-    let table = name;
 
     if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
 
-      if (name !== "posted_gift_effective_lines_for_staff") {
+      if (name !== "staff_giving_report_snapshot") {
         throw new Error(`Unexpected rpc ${name}`);
       }
 
-      table = "posted_gift_effective_lines";
-    } else {
-      fromCalls.push(name);
+      return staffReportAnswer(
+        ownRows(tables, callerTenant),
+        await parsePostgrestJsonBody(init, z.json()),
+      );
     }
 
-    const query = new QueryBuilder(ownTenant(tables[table] ?? []));
+    fromCalls.push(name);
+    const query = new QueryBuilder(ownTenant(tables[name] ?? []));
     applyReadFilters(query, searchParams);
 
     return Response.json((await query).data);
@@ -932,6 +944,7 @@ export const POSTED_LINES: Row[] = [
   line({
     posted_gift_id: POSTED_ZEROED,
     fund_id: ORG_BUILDING,
+    currency: "eur",
     effective_amount_cents: 0,
   }),
   line({

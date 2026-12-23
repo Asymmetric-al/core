@@ -341,7 +341,7 @@ file applied and not recorded, and the next run applies it again (see
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
-   and `20270332010000`
+   `20270332010000`, `20270347510000`, `20270347520000`, and `20270356005000`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -416,6 +416,19 @@ file applied and not recorded, and the next run applies it again (see
    twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
    events still arrive and are processed, while other DDL, `VACUUM` and
    `ANALYZE` on it wait. Recover an interrupted build as above.
+   `20270347510000` and `20270347520000` (AL-2671, foundation review FR-41)
+   build one index each the same way: `public.posted_gift_lines_report_idx` on
+   `public.posted_gift_lines`, then `public.posted_gifts_report_idx` on
+   `public.posted_gifts`. While each runs it holds `SHARE UPDATE EXCLUSIVE` on
+   its table: reads, new gifts and postings go on, while other DDL, `VACUUM`
+   and `ANALYZE` on that table wait. Recover either as above.
+   `20270356005000` (AL-2671, foundation review FR-54) builds
+   `public.stripe_connect_events_card_updates` on
+   `public.stripe_connect_events` the same way. The index holds only card
+   updates, but the build reads the whole table twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1279,6 +1292,8 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 - **`20270260010000`–`20270260050000` (AL-2671, FR-57) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.audit_logs_tenant_resource_created_idx`, `public.audit_logs_tenant_user_action_created_idx`, `public.post_comments_tenant_created_idx`, `public.post_comments_post_created_idx`, `public.post_comments_parent_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.audit_logs` or `public.post_comments`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
 - **`20270328010000` (AL-2671, FR-129) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_open_refund_dispute_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270332010000` (AL-2671, FR-133) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_to_process_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
+- **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
@@ -3691,8 +3706,13 @@ not use up a request's attempts.
 
 Requests for monthly gifts are counted apart. Under a refused key they end as
 `parked` or `dead_letter`, a new gift after five attempts and any other request
-after eight, and they open **no task**. After an outage, list them, with the time
-the outage began as `outage_start`:
+after eight. Each opens a high-urgency task (`recurring_request_unconfirmed`) with
+an item in Needs Attention. Two kinds open none: any request except a stop on a
+disconnected account, which has its own task, and a request that no longer
+matters, for example because the gift has ended. The task closes when the request
+is sent again, confirmed or replaced by a newer one, when the gift ends, or when
+the invoice it is about is settled. After an outage, list every one that has not
+been sent again, with the time the outage began as `outage_start`:
 
 ```sql
 SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at

@@ -472,7 +472,7 @@ describe("ci-preflight contract", () => {
     expect(inventory).toHaveLength(1);
     expect(inventory[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(readFileSync("package.json", "utf-8")).toContain(
-      '"verify:supabase-client-inventory": "node scripts/verify/supabase-client-inventory.mts --check"',
+      '"verify:supabase-client-inventory": "node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check"',
     );
     expect(fastStages(null).map((candidate) => candidate.id)).not.toContain(
       "verify-supabase-client-inventory",
