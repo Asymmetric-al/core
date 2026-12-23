@@ -218,7 +218,7 @@ test("moving through the calendar chooses nothing, choosing a day shows the whol
   press("Pause monthly gift");
   choose("Resume on a date");
 
-  const first = screen.getByRole("button", { name: /February 16th, 2027/ });
+  const first = screen.getByRole("button", { name: /February 16, 2027/ });
   first.focus();
   fireEvent.keyDown(first, { key: "ArrowRight" });
   fireEvent.click(screen.getByRole("button", { name: /next month/i }));
@@ -227,7 +227,7 @@ test("moving through the calendar chooses nothing, choosing a day shows the whol
   expect(confirmButton("Confirm pause").hasAttribute("disabled")).toBe(true);
 
   send.mockResolvedValueOnce(Response.json(plan));
-  fireEvent.click(screen.getByRole("button", { name: /April 20th, 2027/ }));
+  fireEvent.click(screen.getByRole("button", { name: /April 20, 2027/ }));
 
   await waitFor(() => {
     expect(review()).toEqual([
@@ -250,12 +250,12 @@ test("offers no day that is over", async () => {
 
   expect(
     screen
-      .getByRole("button", { name: /February 15th, 2027/ })
+      .getByRole("button", { name: /February 15, 2027/ })
       .hasAttribute("disabled"),
   ).toBe(true);
   expect(
     screen
-      .getByRole("button", { name: /February 16th, 2027/ })
+      .getByRole("button", { name: /February 16, 2027/ })
       .hasAttribute("disabled"),
   ).toBe(false);
 });
@@ -326,7 +326,7 @@ test.each([
   press("Pause monthly gift");
   choose("Resume on a date");
   send.mockResolvedValueOnce(Response.json({ ...plan, ...change }));
-  fireEvent.click(screen.getByRole("button", { name: /February 20th, 2027/ }));
+  fireEvent.click(screen.getByRole("button", { name: /February 20, 2027/ }));
 
   await expect(screen.findByText(words)).resolves.toBeTruthy();
   expect(review().includes("You won’t owe the paused gifts later.")).toBe(
@@ -416,7 +416,7 @@ test("repeats the same request after a lost answer, and a new one after another 
   });
   choose("Resume on a date");
   send.mockResolvedValueOnce(Response.json(plan));
-  fireEvent.click(screen.getByRole("button", { name: /February 20th, 2027/ }));
+  fireEvent.click(screen.getByRole("button", { name: /February 20, 2027/ }));
   await screen.findByText(/^These gifts will not be taken/);
   send
     .mockResolvedValueOnce(Response.json({ revision: 5 }, { status: 202 }))
@@ -443,7 +443,7 @@ test("starts a change from the present pause and sends nothing that is already s
       .getAttribute("aria-checked"),
   ).toBe("true");
   expect(
-    screen.getByRole("button", { name: /September 1st, 2027/ }),
+    screen.getByRole("button", { name: /September 1, 2027/ }),
   ).toBeTruthy();
   await screen.findByText("This is how your pause is set now.");
   await screen.findByText(/^These gifts will not be taken/);

@@ -393,6 +393,7 @@ function Controls({
           <Button
             variant="outline"
             size="multiline"
+            className="max-w-full"
             onClick={() => choose({ kind: "card" })}
           >
             {detail?.card_change === "failed"
@@ -406,6 +407,7 @@ function Controls({
             ref={skipFocus.ref}
             variant="outline"
             size="multiline"
+            className="max-w-full"
             onClick={() => choose({ kind: "skip", ...skippable })}
           >
             Skip next gift
@@ -417,6 +419,7 @@ function Controls({
             ref={resumeFocus.ref}
             variant="outline"
             size="multiline"
+            className="max-w-full"
             onClick={() => choose({ kind: "resume" })}
           >
             Resume monthly gift
@@ -428,6 +431,7 @@ function Controls({
             ref={pauseFocus.ref}
             variant="outline"
             size="multiline"
+            className="max-w-full"
             onClick={() => choose({ kind: "pause" })}
           >
             {detail.pause && CHANGEABLE_PAUSES.has(detail.pause.state)
@@ -441,6 +445,7 @@ function Controls({
             ref={stopFocus.ref}
             variant="ghost"
             size="multiline"
+            className="max-w-full"
             onClick={() => choose({ kind: "cancel" })}
           >
             <CircleStop aria-hidden="true" />

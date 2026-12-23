@@ -205,6 +205,8 @@ function errorText(error: Error) {
     : "We couldn’t load the details of this change. Try again.";
 }
 
+const longDay = new Intl.DateTimeFormat("en-US", { dateStyle: "full" });
+
 function localDay(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
 
@@ -279,6 +281,7 @@ function Review({
           <Button
             variant="outline"
             size="multiline"
+            className="max-w-full"
             disabled={review.isFetching}
             focusableWhenDisabled
             onClick={() => {
@@ -293,6 +296,7 @@ function Review({
       <div className="flex flex-wrap gap-2">
         <Button
           size="multiline"
+          className="max-w-full"
           aria-describedby={reviewId}
           disabled={busy || !request}
           onClick={() => {
@@ -307,6 +311,7 @@ function Review({
           ref={backRef}
           variant="outline"
           size="multiline"
+          className="max-w-full"
           disabled={busy}
           onClick={close}
         >
@@ -413,15 +418,20 @@ export function PausePanel(
             mode="single"
             required
             aria-label="Day your gift resumes"
-            className="w-full max-w-sm p-0 [--cell-size:--spacing(8)]"
+            labels={{
+              labelDayButton: (day, { today: isToday, selected }) =>
+                `${isToday ? "Today, " : ""}${longDay.format(day)}${selected ? ", selected" : ""}`,
+            }}
+            className="w-full max-w-sm p-0 **:data-day:aspect-auto **:data-day:h-11 **:data-day:min-w-0"
             classNames={{
               root: "w-full",
               day: "relative w-full p-0 text-center select-none",
               button_next:
-                "inline-flex size-11 items-center justify-center rounded-md aria-disabled:opacity-50",
+                "inline-flex size-[44px] items-center justify-center rounded-md aria-disabled:opacity-50",
               button_previous:
-                "inline-flex size-11 items-center justify-center rounded-md aria-disabled:opacity-50",
-              month_caption: "flex h-11 w-full items-center justify-center",
+                "inline-flex size-[44px] items-center justify-center rounded-md aria-disabled:opacity-50",
+              month_caption:
+                "flex min-h-[44px] w-full items-center justify-center px-[44px] text-center",
             }}
             today={dayDate(today)}
             startMonth={dayDate(today)}
