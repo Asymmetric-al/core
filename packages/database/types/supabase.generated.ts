@@ -21994,6 +21994,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_own_member_care: {
+        Args: {
+          p_enabled: boolean | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_publication_policy: {
         Args: {
           p_ministry_assignment_id: string | null;

@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import GettingStartedPage from "../../../../apps/missionary/app/resources/getting-started/page-client";
@@ -11,6 +12,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
 const GUIDE = {
   title: "Your first month",
@@ -22,8 +24,10 @@ const GUIDE = {
 };
 
 const answers = {
-  entry: () => Response.json({ state: "offered", title: GUIDE.title }),
-  guide: () => Response.json({ state: "offered", guide: GUIDE }),
+  entry: (): Response | Promise<Response> =>
+    Response.json({ state: "offered", title: GUIDE.title }),
+  guide: (): Response | Promise<Response> =>
+    Response.json({ state: "offered", guide: GUIDE }),
 };
 
 const OFFERED = { ...answers };
@@ -48,11 +52,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (route: string) => {
     switch (route) {
       case "/api/missionary/starting-guide/entry": {
-        return answers.entry();
+        return await answers.entry();
       }
 
       case "/api/missionary/starting-guide": {
-        return answers.guide();
+        return await answers.guide();
       }
 
       case "/api/follower-requests?status=pending": {
@@ -102,7 +106,7 @@ describe("AL-2147: Resources in the missionary's menu", () => {
     expect(link.getAttribute("href")).toBe("/resources");
   });
 
-  it("shows no Resources when none is offered (AC28-C41-01)", async () => {
+  it("shows no Resources when none is offered (AC28-R40-01)", async () => {
     answers.entry = NONE;
     const view = shell();
     await waitFor(() =>
@@ -174,7 +178,7 @@ describe("AL-2147: reading the guide", () => {
     );
   });
 
-  it("asks for nothing: no tick box, progress or score (AC28-C41-05)", async () => {
+  it("asks for nothing: no tick box, progress or score (AC28-C41-01)", async () => {
     const view = show(<GettingStartedPage />);
     await view.findByRole("heading", { level: 1, name: "Your first month" });
 
@@ -195,6 +199,79 @@ describe("AL-2147: reading the guide", () => {
     await view.findByText("This may be out of date");
     expect(view.getByText("Say hello")).toBeTruthy();
     expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  describe.each([
+    [
+      "is still running",
+      () => Promise.withResolvers<Response>().promise,
+      (view: ReturnType<typeof show>) =>
+        view.container.querySelector("[aria-busy=true]"),
+    ],
+    [
+      "fails",
+      BROKEN,
+      (view: ReturnType<typeof show>) =>
+        view.queryByRole("button", { name: "Try again" }),
+    ],
+  ])("on a later visit whose read %s", (_, later, settled) => {
+    it("never shows the text again after Disable (AC28-C45-01)", async () => {
+      client = getQueryClient();
+      const first = show(<GettingStartedPage />);
+      await first.findByText("Say hello");
+      first.unmount();
+      answers.entry = NONE;
+      const resources = show(<ResourcesPage />);
+      await resources.findByText("Nothing here right now");
+      resources.unmount();
+      answers.guide = later;
+      const view = show(<GettingStartedPage />);
+      await waitFor(() => expect(settled(view)).toBeTruthy());
+      expect(view.queryByText("Say hello")).toBeNull();
+      expect(view.queryByText("Your first month")).toBeNull();
+    });
+
+    it("never shows the text again when the page was only hidden", async () => {
+      client = getQueryClient();
+
+      const page = (mode: "visible" | "hidden") => (
+        <PathnameContext value="/resources/getting-started">
+          <QueryClientProvider client={client}>
+            <Activity mode={mode}>
+              <GettingStartedPage />
+            </Activity>
+          </QueryClientProvider>
+        </PathnameContext>
+      );
+
+      const view = render(page("visible"));
+      await view.findByText("Say hello");
+      view.rerender(page("hidden"));
+      answers.guide = later;
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      view.rerender(page("visible"));
+      await waitFor(() => expect(settled(view)).toBeTruthy());
+      expect(view.queryByText("Say hello")).toBeNull();
+    });
+  });
+
+  it("takes the text off an open page once the menu learns that nothing is offered", async () => {
+    const view = show(
+      <AppShell role="missionary">
+        <GettingStartedPage />
+      </AppShell>,
+      "/resources/getting-started",
+    );
+
+    await view.findByText("Say hello");
+    answers.entry = NONE;
+    await client.refetchQueries({
+      queryKey: ["missionary", "starting-guide", "entry"],
+    });
+    await view.findByText("Nothing here right now");
+    expect(view.queryByText("Say hello")).toBeNull();
   });
 
   it("takes the guide and the menu entry away once staff disable it", async () => {

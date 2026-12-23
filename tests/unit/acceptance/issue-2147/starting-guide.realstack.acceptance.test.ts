@@ -448,6 +448,36 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("refuses the page's old revision after a colleague's save and a Disable (AC28-C43-03, AC28-C45-03)", async () => {
+      await inTx(db, async () => {
+        const org = await guideOrg(db);
+        await offered(db, org);
+        await save(db, org.colleague, text("Theirs"), 2);
+        await expect(disable(db, org.curator, 1)).resolves.toMatchObject({
+          data: { outcome: "applied", current: { revision: 4 } },
+        });
+
+        for (const answer of [
+          await publish(db, org.curator, 2),
+          await save(db, org.curator, text("Mine"), 2),
+        ]) {
+          expect(answer).toMatchObject({
+            data: {
+              outcome: "stale",
+              current: { state: "disabled", revision: 4 },
+            },
+          });
+        }
+
+        await expect(
+          callGuide(db, org.curator, "read_workspace_guide"),
+        ).resolves.toMatchObject({ data: { draft: text("Theirs") } });
+        await expect(readMissionary(db, org.missionary)).resolves.toEqual(
+          NOT_OFFERED,
+        );
+      });
+    });
+
     it.each([
       ["no title", { title: " \u00A0\n" }],
       ["no suggestion", { suggestions: [] }],

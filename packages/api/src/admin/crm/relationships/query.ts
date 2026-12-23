@@ -13,6 +13,7 @@ export const SUPPORTED_CRM_RELATIONSHIP_DOMAINS = [
   "people",
   "organizations",
   "churches",
+  "unknown",
   "households",
   "pledges",
 ] as const satisfies readonly CrmRelationshipDomain[];

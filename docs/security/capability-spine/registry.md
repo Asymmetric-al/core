@@ -120,12 +120,12 @@ fact, a release or an external provider.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
-`20270271110000_al1052_accounting_policy.sql`. The same two subjects hold it.
+`20270276110000_al1052_accounting_policy.sql`. The same two subjects hold it.
 Confirming also needs a fresh sign-in proof, and it posts nothing.
 
 AL-2147 added `workspace_guide.manage` (write, preview, publish, change and
 disable the one starting guide missionaries read under Resources), with
-`20270271130000_al2147_starting_guide.sql`. Tenant administrators hold it. A
+`20270276130000_al2147_starting_guide.sql`. Tenant administrators hold it. A
 missionary needs no capability to read the offered guide, only the missionary
 role in the same organization.
 

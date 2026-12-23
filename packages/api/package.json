@@ -87,6 +87,7 @@
     "./admin/members/invitations": "./src/admin/members/invitations.ts",
     "./admin/members/command-answers": "./src/admin/members/command-answers.ts",
     "./admin/members/invitation-answer": "./src/admin/members/invitation-answer.ts",
+    "./admin/members/member-care": "./src/admin/members/member-care.ts",
     "./admin/members/revoke-invitation": "./src/admin/members/revoke-invitation.ts",
     "./admin/members/role": "./src/admin/members/role.ts",
     "./admin/workers/commands": "./src/admin/workers/commands.ts",

@@ -23,7 +23,7 @@ describe("api/admin/crm/relationships/query", () => {
   it("clamps limits, trims search, and parses domain filters", () => {
     const params = parseAdminCrmRelationshipsParams(
       new URLSearchParams(
-        "limit=500&q=%20church%20&domain=churches&domain=households,pledges&domain=unknown&sort=displayName&dir=asc",
+        "limit=500&q=%20church%20&domain=churches&domain=households,pledges&domain=unsupported&sort=displayName&dir=asc",
       ),
     );
 

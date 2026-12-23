@@ -442,6 +442,41 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     expect(status).toMatchObject({ state: "rejected", rejected: 4 });
   });
 
+  it("refuses a donor type the CRM does not use by the name of its field, and keeps the four it does (AL-3544)", async () => {
+    const codeFor = async (type: unknown) => {
+      const result = await db.query(
+        "select tenant_guard.validate_import_row($1,$2,1,$3::jsonb)->>'code' as code",
+        [world.A.tenant, batch, JSON.stringify({ ...donor, type })],
+      );
+
+      return readColumn(result.rows[0], "code");
+    };
+
+    for (const type of [
+      "individual",
+      "church",
+      "foundation",
+      "organization",
+      null,
+      undefined,
+    ]) {
+      await expect(codeFor(type), String(type)).resolves.toBeNull();
+    }
+
+    for (const type of ["household", "Church", "", 7, ["church"], {}]) {
+      await expect(codeFor(type), JSON.stringify(type)).resolves.toBe(
+        "invalid_donor_type",
+      );
+    }
+
+    const onFund = await db.query(
+      "select tenant_guard.validate_import_row($1,$2,1,$3::jsonb)->>'code' as code",
+      [world.A.tenant, batch, JSON.stringify({ ...fund, type: "church" })],
+    );
+
+    expect(readColumn(onFund.rows[0], "code")).toBe("invalid_row");
+  });
+
   it("rejects unresolved, wrong-kind and unbalanced gifts and invalid dates or currencies", async () => {
     await stage([worker, fund, donor], false);
 
