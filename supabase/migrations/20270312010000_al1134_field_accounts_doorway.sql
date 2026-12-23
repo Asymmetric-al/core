@@ -29,7 +29,7 @@
 -- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
 -- changes nothing. This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.read_field_accounts_doorway(uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270276160000_al1134_field_accounts_doorway.sql.
+-- Down: rollback_20270312010000_al1134_field_accounts_doorway.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

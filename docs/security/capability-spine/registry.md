@@ -131,7 +131,7 @@ role in the same organization.
 
 AL-1134 added `field_accounts.view` (open Field Accounts and read whether they
 have started for one Legal Entity), with
-`20270276160000_al1134_field_accounts_doorway.sql`. The same two subjects hold
+`20270312010000_al1134_field_accounts_doorway.sql`. The same two subjects hold
 it. It opens the start status only. Each later command, and each view of an
 assignment or an account, brings a right of its own (Phase 21, D17 and D19).
 
