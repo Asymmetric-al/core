@@ -5,6 +5,8 @@ import {
   deriveFundType,
   summarizeContributionDesignationSet,
 } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
+import { resolveSharedDesignationLabel } from "../../../../../packages/api/src/admin/contribution-shared/fund-display";
+import { contributionDesignationSetSchema } from "../../../../../packages/api/src/admin/contribution-shared/row-schema";
 import type { DesignationFundInput } from "../../../../../packages/api/src/admin/contribution-shared/designation-set";
 
 const donation = {
@@ -120,7 +122,7 @@ describe("admin/contribution-shared/designation-set", () => {
     }
   });
 
-  it("falls back to one General Fund line when no allocations exist", () => {
+  it("falls back to one line with no fund when no allocations exist", () => {
     const set = buildContributionDesignationSet({
       donation: { ...donation, fund_id: null, missionary_id: null },
       effectiveAmountCents: 30_000,
@@ -133,13 +135,13 @@ describe("admin/contribution-shared/designation-set", () => {
     expect(set.lines[0]).toMatchObject({
       amountCents: 30_000,
       fundId: null,
-      fundName: "General Fund",
+      fundName: "No fund",
       fundType: "general",
     });
     expect(set.reconcilesToGiftAmount).toBe(true);
   });
 
-  it("normalizes fundless designation lines to General Fund and flags the issue", () => {
+  it("says a line with neither fund nor worker has no fund, and flags the issue", () => {
     const set = buildContributionDesignationSet({
       donation,
       effectiveAmountCents: 30_000,
@@ -158,12 +160,151 @@ describe("admin/contribution-shared/designation-set", () => {
 
     expect(set.lines[0]).toMatchObject({
       fundId: null,
-      fundName: "General Fund",
+      fundName: "No fund",
       fundType: "general",
       memo: "where most needed",
     });
-    expect(set.issues.some((issue) => /general fund/i.test(issue))).toBe(true);
+    expect(set.issues).toEqual([
+      "Designation line alloc-1 has no fund and no worker.",
+    ]);
   });
+
+  it("says a line to a worker has no fund and records no issue, because a gift to a worker never has one", () => {
+    const allocated = buildContributionDesignationSet({
+      donation: { ...donation, fund_id: null, missionary_id: null },
+      effectiveAmountCents: 30_000,
+      allocations: [
+        {
+          id: "alloc-worker",
+          amount: 30_000,
+          fund_id: null,
+          missionary_id: "missionary-1",
+          memo: null,
+        },
+      ],
+      funds,
+      missionaries,
+    });
+
+    const headerOnly = buildContributionDesignationSet({
+      donation: { ...donation, fund_id: null },
+      effectiveAmountCents: 30_000,
+      allocations: [],
+      funds,
+      missionaries,
+    });
+
+    for (const set of [allocated, headerOnly]) {
+      expect(set.lines).toHaveLength(1);
+      expect(set.lines[0]).toMatchObject({
+        fundId: null,
+        fundName: "No fund",
+        missionaryId: "missionary-1",
+        missionaryName: "John Martinez",
+      });
+      expect(set.issues).toEqual([]);
+      expect(
+        resolveSharedDesignationLabel(summarizeContributionDesignationSet(set)),
+      ).toBe("John Martinez");
+    }
+  });
+
+  it("never gives a line without a fund the name of a real fund called General Fund", () => {
+    const set = buildContributionDesignationSet({
+      donation: { ...donation, fund_id: null, missionary_id: null },
+      effectiveAmountCents: 30_000,
+      allocations: [
+        {
+          id: "alloc-general",
+          amount: 10_000,
+          fund_id: "fund-general",
+          missionary_id: null,
+          memo: null,
+        },
+        {
+          id: "alloc-worker",
+          amount: 15_000,
+          fund_id: null,
+          missionary_id: "missionary-1",
+          memo: null,
+        },
+        {
+          id: "alloc-lost",
+          amount: 5000,
+          fund_id: "fund-lost",
+          missionary_id: null,
+          memo: null,
+        },
+      ],
+      funds: new Map<string, DesignationFundInput>([
+        ...funds,
+        [
+          "fund-general",
+          {
+            id: "fund-general",
+            name: "General Fund",
+            missionary_id: null,
+            goal_amount: null,
+            start_date: null,
+            end_date: null,
+          },
+        ],
+      ]),
+      missionaries,
+    });
+
+    expect(set.lines.map((line) => line.fundName)).toEqual([
+      "General Fund",
+      "No fund",
+      "Unnamed fund",
+    ]);
+    expect(set.issues).toEqual([
+      "Designation line alloc-lost references a fund that could not be found.",
+    ]);
+  });
+
+  it.each([
+    ["organization", "purpose_restricted", "purpose_restricted"],
+    ["organization", "unrestricted", "unrestricted"],
+    ["missionary", "unrestricted", undefined],
+    ["project", "unrestricted", undefined],
+    ["campaign", "unrestricted", undefined],
+    ["other", "unrestricted", undefined],
+    ["system", "unrestricted", undefined],
+    ["organization", "a_later_class", undefined],
+    ["organization", null, undefined],
+  ])(
+    "carries the restriction class of an organization fund only: %s fund stored as %s",
+    (fundKind, stored, expected) => {
+      const set = buildContributionDesignationSet({
+        donation: { ...donation, fund_id: "fund-kind", missionary_id: null },
+        effectiveAmountCents: 30_000,
+        allocations: [],
+        funds: new Map([
+          [
+            "fund-kind",
+            {
+              id: "fund-kind",
+              name: "Building Fund",
+              missionary_id: null,
+              goal_amount: null,
+              start_date: null,
+              end_date: null,
+              fund_kind: fundKind,
+              restriction_class: stored,
+            },
+          ],
+        ]),
+        missionaries,
+      });
+
+      expect(set.lines[0]?.restrictionClass).toBe(expected);
+      expect("restrictionClass" in (set.lines[0] ?? {})).toBe(
+        expected !== undefined,
+      );
+      expect(contributionDesignationSetSchema.parse(set)).toEqual(set);
+    },
+  );
 
   it("flags a reconciliation issue when lines do not sum to the effective amount", () => {
     const set = buildContributionDesignationSet({
@@ -421,17 +562,17 @@ describe("admin/contribution-shared/designation-set", () => {
 
       expect(set.lines[1]).toMatchObject({
         fundId: "fund-fee-cover",
-        fundName: "General Fund",
+        fundName: "Unnamed fund",
       });
       expect(set.issues).toEqual([
-        "Designation line alloc-fee references an unknown fund and was defaulted to General Fund.",
+        "Designation line alloc-fee references a fund that could not be found.",
       ]);
     });
 
     it("treats a legacy allocation whose is_fee_cover is null as before: the unknown-fund issue stays", () => {
       const set = build(null, funds);
 
-      expect(set.lines[1]).toMatchObject({ fundName: "General Fund" });
+      expect(set.lines[1]).toMatchObject({ fundName: "Unnamed fund" });
       expect(set.issues).toHaveLength(1);
     });
 

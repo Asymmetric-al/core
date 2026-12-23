@@ -136,7 +136,7 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(shared.designationSummary.missionaryName).toBeNull();
   });
 
-  it("falls back to General Fund, created_at gift date, and Anonymous donor", () => {
+  it("falls back to No fund, created_at gift date, and Anonymous donor", () => {
     const shared = buildSharedContributionRowFields({
       donation: makeDonation({
         donor_id: null,
@@ -150,7 +150,7 @@ describe("admin/contribution-shared/row-contract", () => {
       stagedGift: null,
     });
 
-    expect(shared.designationSummary.fundName).toBe("General Fund");
+    expect(shared.designationSummary.fundName).toBe("No fund");
     expect(shared.designationSummary.fundId).toBeNull();
     expect(shared.giftDate).toBe("2026-04-08T10:00:00.000Z");
     expect(shared.donorName).toBe("Anonymous");

@@ -316,6 +316,7 @@ export function readDesignationFund(row: JsonObject): DesignationFundInput {
     end_date: asString(row.end_date),
     system_purpose: asString(row.system_purpose),
     fund_kind: asString(row.fund_kind),
+    restriction_class: asString(row.restriction_class),
   };
 }
 
@@ -370,7 +371,7 @@ export async function loadDesignationSetData(
       ? reader
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind, restriction_class",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)

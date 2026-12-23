@@ -228,6 +228,7 @@ export type DonorPortalDonation = {
   missionary: DonorPortalGiftMissionary | null;
   /** The fund it was designated to, when it has one. */
   fund: DonorPortalGiftFund | null;
+  isAnonymous?: true;
   receiptFile?: DonorPortalReceiptFile;
 };
 
@@ -370,7 +371,7 @@ function designationFromDonation(
 
   return {
     id: null,
-    name: "General fund",
+    name: "No designation",
     type: "general",
     avatarUrl: null,
   };
@@ -462,7 +463,7 @@ function designationFromPledge(
 
   return {
     id: null,
-    name: "General fund",
+    name: "No designation",
     type: "general",
     avatarUrl: null,
   };
@@ -695,6 +696,7 @@ export function buildDonorPortalSnapshot(input: {
   >();
 
   const postedGiftIdByDonationId = new Map<string, string>();
+  const anonymousDonationIds = new Set<string>();
   const importedPostedDonations: DonorPortalDonation[] = [];
   const importedPostedIds = new Set<string>();
   const refundedNonDonationYears = new Set<number>();
@@ -723,6 +725,7 @@ export function buildDonorPortalSnapshot(input: {
         : designatedCents + feeCoverCents;
 
     const reversedCents = Math.max(0, first.reversed_amount_cents ?? 0);
+    const isAnonymous = lines.every((line) => line.is_anonymous);
 
     if (first.donation_id && existingDonationIds.has(first.donation_id)) {
       postedByDonationId.set(first.donation_id, {
@@ -730,6 +733,11 @@ export function buildDonorPortalSnapshot(input: {
         reversed: reversedCents,
       });
       postedGiftIdByDonationId.set(first.donation_id, postedGiftId);
+
+      if (isAnonymous) {
+        anonymousDonationIds.add(first.donation_id);
+      }
+
       continue;
     }
 
@@ -790,7 +798,7 @@ export function buildDonorPortalSnapshot(input: {
     } else {
       designation = {
         id: null,
-        name: "General fund",
+        name: "No designation",
         type: "general",
         avatarUrl: null,
       };
@@ -833,6 +841,10 @@ export function buildDonorPortalSnapshot(input: {
 
     if (reversedCents > 0) {
       importedDonation.reversedAmountCents = reversedCents;
+    }
+
+    if (isAnonymous) {
+      importedDonation.isAnonymous = true;
     }
 
     importedPostedIds.add(postedGiftId);
@@ -887,6 +899,10 @@ export function buildDonorPortalSnapshot(input: {
 
     if (reversedCents > 0) {
       model.reversedAmountCents = reversedCents;
+    }
+
+    if (anonymousDonationIds.has(donation.id)) {
+      model.isAnonymous = true;
     }
 
     return model;

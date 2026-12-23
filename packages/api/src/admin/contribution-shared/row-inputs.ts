@@ -564,7 +564,7 @@ export async function loadSharedContributionRowInputs(
       ? await client
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind, restriction_class",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", fundIds)
@@ -587,6 +587,7 @@ export async function loadSharedContributionRowInputs(
         end_date: fund.end_date,
         system_purpose: fund.system_purpose ?? null,
         fund_kind: fund.fund_kind ?? null,
+        restriction_class: fund.restriction_class ?? null,
       },
     ]),
   );

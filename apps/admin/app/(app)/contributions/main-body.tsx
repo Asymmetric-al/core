@@ -108,6 +108,7 @@ import {
 import { ContributionFreshnessIndicator } from "./freshness-indicator";
 import {
   bulkReceiptRowsToSend,
+  contributionDesignation,
   contributionDonorLabel,
   effectiveContributionStatus,
   formatCurrencyAmounts,
@@ -1044,7 +1045,7 @@ function ContributionMobileRow({
   const contribution = row.original;
   const donorLabel = contributionDonorLabel(contribution);
   const dateLabel = useContributionDateLabel(contribution.date);
-  const designation = contribution.shared.designationSummary;
+  const designation = contributionDesignation(contribution);
 
   // Checkbox and avatar form the card's leading edge; the donor, amount and
   // status rows share one content column, so the status row starts exactly
@@ -1078,11 +1079,11 @@ function ContributionMobileRow({
                   {donorLabel}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {designation.fundName}
+                  {designation.label}
                 </span>
-                {designation.missionaryName ? (
+                {designation.detail ? (
                   <span className="block text-xs text-muted-foreground">
-                    {designation.missionaryName}
+                    {designation.detail}
                   </span>
                 ) : null}
               </span>

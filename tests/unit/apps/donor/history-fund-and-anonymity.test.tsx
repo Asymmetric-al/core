@@ -1,0 +1,244 @@
+// @vitest-environment jsdom
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import {
+  dataTableFeatures,
+  useTable,
+} from "@asym/ui/components/shadcn/data-table/tanstack";
+
+import { columns } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
+import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
+import {
+  donorHistoryTransactionsCollection as history,
+  toDonorHistoryTransaction,
+} from "../../../../packages/database/collections/donor-history";
+import type { DonorPortalHistoryGift } from "../../../../packages/database/collections/donor-history";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+
+const thisYear = new Date().getFullYear();
+
+const portalGift = (
+  id: string,
+  day: number,
+  target: { worker?: string; fund?: string },
+  extra: Partial<DonorPortalHistoryGift> = {},
+): DonorPortalHistoryGift => ({
+  id,
+  date: `${thisYear}-01-${String(day).padStart(2, "0")}T10:00:00`,
+  amount: 50,
+  designation: {
+    name: target.worker ?? target.fund ?? "No designation",
+    type: "general",
+    avatarUrl: null,
+  },
+  missionary: target.worker
+    ? { id: `m-${target.worker}`, name: target.worker, avatarUrl: null }
+    : null,
+  fund: target.fund ? { id: `f-${target.fund}`, name: target.fund } : null,
+  type: "One-Time",
+  method: "Card",
+  status: "Paid",
+  ...extra,
+});
+
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <ViewTransitionRouteLayerContext value>
+      <QueryClientProvider client={getQueryClient()}>
+        {children}
+      </QueryClientProvider>
+    </ViewTransitionRouteLayerContext>
+  );
+}
+
+function stubLayout(narrow: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: narrow && query === "(max-width: 1279px)",
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })),
+  );
+}
+
+async function show(gifts: DonorPortalHistoryGift[]) {
+  const client = getQueryClient();
+  client.setQueryData(["donor", "portal"], {
+    profile: { displayName: "Avery Donor" },
+  });
+  client.setQueryData(
+    ["donor", "history", "transactions"],
+    gifts.map(toDonorHistoryTransaction),
+  );
+  await history.preload();
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string) => {
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  stubLayout(true);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const cards = () => screen.findAllByRole("article", { name: /^Gift to / });
+
+function fundOf(card: HTMLElement) {
+  const value = within(card).getByText("Fund").nextElementSibling;
+  assert.instanceOf(value, HTMLElement);
+
+  return value;
+}
+
+describe("the fund of each gift in giving history", () => {
+  it("shows the fund a gift went to, beside the same name in Gift to", async () => {
+    await show([portalGift("g-water", 5, { fund: "Clean Water" })]);
+    const [card] = await cards();
+    assert.isDefined(card);
+
+    expect(card.getAttribute("aria-label")).toBe("Gift to Clean Water");
+    expect(fundOf(card).textContent).toBe("Clean Water");
+    expect(screen.queryByText("General support")).toBeNull();
+  });
+
+  it("shows a dash that reads No fund for a gift to a worker", async () => {
+    await show([portalGift("g-kofi", 5, { worker: "Kofi Mensah" })]);
+    const [card] = await cards();
+    assert.isDefined(card);
+    const fund = fundOf(card);
+
+    expect(card.getAttribute("aria-label")).toBe("Gift to Kofi Mensah");
+    expect(within(fund).getByText("—").getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(within(fund).getByText("No fund").className).toBe("sr-only");
+    expect(screen.queryByText("General support")).toBeNull();
+  });
+
+  it("finds a gift by its fund, whether it went to the fund or to a worker's fund", async () => {
+    await show([
+      portalGift("g-water", 5, { fund: "Clean Water" }),
+      portalGift("g-team", 6, { worker: "Field Team 1", fund: "Clean Water" }),
+      portalGift("g-kofi", 7, { worker: "Kofi Mensah" }),
+    ]);
+    await expect(cards()).resolves.toHaveLength(3);
+
+    fireEvent.change(screen.getByPlaceholderText("Name, fund or gift ID"), {
+      target: { value: "clean water" },
+    });
+
+    expect((await cards()).map((card) => fundOf(card).textContent)).toEqual([
+      "Clean Water",
+      "Clean Water",
+    ]);
+  });
+});
+
+describe("sorting giving history by fund", () => {
+  const gifts = [
+    ...Array.from({ length: 10 }, (_, index) =>
+      portalGift(`g-worker-${index}`, 28 - index, {
+        worker: `Worker ${index}`,
+      }),
+    ),
+    portalGift("g-water", 4, { fund: "Clean Water" }),
+    portalGift("g-relief", 3, { fund: "Winter Relief" }),
+    portalGift("g-building", 2, { fund: "building repairs" }),
+    portalGift("g-late", 1, { worker: "Worker 10" }),
+  ];
+
+  function SortedFunds({ desc }: { desc: boolean }) {
+    const table = useTable({
+      features: dataTableFeatures,
+      columns,
+      data: gifts.map(toDonorHistoryTransaction),
+      initialState: {
+        sorting: [{ id: "fund", desc }],
+        pagination: { pageIndex: 0, pageSize: 50 },
+      },
+    });
+
+    return (
+      <ol>
+        {table.getRowModel().rows.map((row) => (
+          <li key={row.id}>{row.original.fund ?? "no fund"}</li>
+        ))}
+      </ol>
+    );
+  }
+
+  const workers = Array.from({ length: 11 }, () => "no fund");
+
+  it.each([
+    [
+      "ascending",
+      false,
+      [...workers, "building repairs", "Clean Water", "Winter Relief"],
+    ],
+    [
+      "descending",
+      true,
+      ["Winter Relief", "Clean Water", "building repairs", ...workers],
+    ],
+  ])("orders the funds by name, %s", (_order, desc, expected) => {
+    render(<SortedFunds desc={desc} />);
+
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(expected);
+  });
+});
+
+describe("a gift given anonymously in giving history", () => {
+  it("marks the gift, and says nothing on a gift whose choice is not known", async () => {
+    await show([
+      portalGift(
+        "g-anonymous",
+        6,
+        { fund: "Clean Water" },
+        { isAnonymous: true },
+      ),
+      portalGift("g-unposted", 5, { fund: "Relief" }, { status: "Received" }),
+    ]);
+    const [marked, unposted] = await cards();
+    assert.isDefined(marked);
+    assert.isDefined(unposted);
+
+    expect(within(marked).getByText("Given anonymously")).toBeTruthy();
+    expect(within(unposted).queryByText(/anonym/i)).toBeNull();
+  });
+});

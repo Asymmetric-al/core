@@ -1348,6 +1348,136 @@ describe("Phase 5 CRM donor detail and reports", () => {
     },
   );
 
+  describe("one gift split between a real General Fund, a worker and a fund that cannot be found (FR-69)", () => {
+    const baseDonation = baseTables.donations[0];
+
+    const splitTables = {
+      ...baseTables,
+      donation_crm_links: [],
+      staged_gifts: [],
+      donations: [
+        {
+          ...baseDonation,
+          id: "donation-split",
+          amount: 10_000,
+          refund_amount: 0,
+          fund_id: null,
+          missionary_id: null,
+        },
+      ],
+      contribution_adjustments: [
+        {
+          id: "adjustment-split",
+          tenant_id: "tenant-1",
+          donation_id: "donation-split",
+          adjustment_type: "allocation",
+          status: "applied",
+          created_at: "2026-05-11T00:00:00.000Z",
+          effective_values: {
+            designationLines: [
+              { id: "l1", amountCents: 5000, fundId: "fund-1" },
+              { id: "l2", amountCents: 3000, missionaryId: "missionary-1" },
+              { id: "l3", amountCents: 2000, fundId: "fund-lost" },
+            ].map((line) => ({
+              fundId: null,
+              missionaryId: null,
+              memo: null,
+              ...line,
+            })),
+          },
+        },
+      ],
+    } satisfies Record<string, Row[]>;
+
+    it("groups each part under its own label in the record's giving summary", async () => {
+      const detail = await getAdminCrmDonorDetail({
+        crmWritesEnabled: false,
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture(splitTables).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      expect(
+        detail.support.byFund.map((fund) => [
+          fund.fundId,
+          fund.fundName,
+          fund.amountCents,
+        ]),
+      ).toEqual([
+        ["fund-1", "General Fund", 5000],
+        [null, "No fund", 3000],
+        ["fund-lost", "Unnamed fund", 2000],
+      ]);
+    });
+
+    it("groups each part under its own label in the fund report", async () => {
+      const report = await buildAdminCrmReport({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture(splitTables).sessionClient,
+        params: {
+          slice: "funds",
+          filters: { dateFrom: null, dateTo: null, search: null },
+        },
+      });
+
+      expect(report.rows.map((row) => [row.label, row.amountCents])).toEqual([
+        ["General Fund", 5000],
+        ["No fund", 3000],
+        ["Unnamed fund", 2000],
+      ]);
+    });
+
+    it("writes the same two labels to the CSV", async () => {
+      const [splitGift] = splitTables.contribution_adjustments;
+      const [donation] = splitTables.donations;
+      assert.isDefined(splitGift);
+      assert.isDefined(donation);
+
+      const groups = await buildAdminCrmExportGroups({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture({
+          ...splitTables,
+          donations: [{ ...donation, amount: 8000 }],
+          contribution_adjustments: [
+            {
+              ...splitGift,
+              effective_values: {
+                designationLines:
+                  splitGift.effective_values.designationLines.slice(0, 2),
+              },
+            },
+          ],
+        }).sessionClient,
+        params: {
+          slice: "funds",
+          filters: { dateFrom: null, dateTo: null, search: null },
+        },
+      });
+
+      const { csv } = serializeAdminCrmReportCsv(
+        groups,
+        {
+          assignmentId: "membership-1",
+          userId: "user-1",
+          tenantId: "tenant-1",
+          revision: "v1",
+          membershipRole: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+        policies("mission_control", "crm_report_groups", [
+          { fieldKey: "label" },
+          { fieldKey: "net_amount_cents" },
+        ]),
+      );
+
+      expect(csv).toContain('"General Fund","5000"');
+      expect(csv).toContain('"No fund","3000"');
+      expect(csv).not.toContain("Unassigned");
+    });
+  });
+
   it("reports leftover CRM gift-link rows that still need reconciliation", async () => {
     const report = await buildAdminCrmReport({
       params: {

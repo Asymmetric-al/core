@@ -840,9 +840,9 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
     for (const flag of [false, null]) {
       const { set } = await load(flag);
 
-      expect(set.lines[1]?.fundName).toBe("General Fund");
+      expect(set.lines[1]?.fundName).toBe("Unnamed fund");
       expect(set.issues).toEqual([
-        "Designation line alloc-fee references an unknown fund and was defaulted to General Fund.",
+        "Designation line alloc-fee references a fund that could not be found.",
       ]);
     }
   });
@@ -1103,4 +1103,177 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       lineCount: 2,
     });
   });
+});
+
+describe("a gift's purpose read through the shared row inputs (FR-69)", () => {
+  const purposeFund = (id: string, tenantId: string, name: string) => ({
+    tenant_id: tenantId,
+    id,
+    name,
+    missionary_id: null,
+    goal_amount: null,
+    start_date: null,
+    end_date: null,
+    system_purpose: null,
+    fund_kind: "organization",
+    restriction_class: "purpose_restricted",
+  });
+
+  const allocationRow = (
+    id: string,
+    target: { fund_id?: string; missionary_id?: string },
+    amount: number,
+    tenantId = "tenant-1",
+  ) => ({
+    id,
+    tenant_id: tenantId,
+    staged_gift_id: "staged-1",
+    amount,
+    fund_id: target.fund_id ?? null,
+    missionary_id: target.missionary_id ?? null,
+    memo: null,
+    is_fee_cover: false,
+    created_at: "2026-04-08T09:00:00.000Z",
+  });
+
+  const load = async (posted: boolean) => {
+    const selected: string[] = [];
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch(
+        {
+          contribution_corrections: [],
+          contribution_correction_requests: [],
+          contribution_adjustments: [],
+          staged_gift_allocations: [
+            allocationRow("alloc-fund", { fund_id: "fund-building" }, 15_000),
+            allocationRow(
+              "alloc-worker",
+              { missionary_id: "missionary-1" },
+              10_000,
+            ),
+            allocationRow(
+              "alloc-foreign",
+              { fund_id: "fund-building" },
+              9000,
+              "tenant-2",
+            ),
+          ],
+          posted_gifts: posted
+            ? [{ tenant_id: "tenant-1", donation_id: "donation-1", id: "pg-1" }]
+            : [],
+          funds: [
+            purposeFund("fund-building", "tenant-1", "Building Fund"),
+            purposeFund("fund-foreign", "tenant-2", "Another organization's"),
+          ],
+        },
+        (table, columns) => {
+          if (table === "funds") {
+            selected.push(columns);
+          }
+        },
+      ),
+    );
+
+    const postedLine = {
+      memo: null,
+      is_fee_cover: false,
+      worker_public_name: null,
+      missionary_id: null,
+      fund_id: null,
+      fund_name: null,
+    };
+
+    const loaded = await loadSharedContributionRowInputs(client, {
+      tenantId: "tenant-1",
+      donations: [
+        {
+          ...donation,
+          fund_id: null,
+          missionary_id: null,
+          intake_format: "line_based",
+        },
+      ],
+      stagedGifts: [
+        {
+          id: "staged-1",
+          donation_id: "donation-1",
+          status: posted ? "posted" : "ready_to_post",
+        },
+      ],
+      readMissionaryLabels: async () =>
+        new Map([["missionary-1", "Kofi Mensah"]]),
+      postedClient: {
+        rpc: async () => ({
+          data: [
+            {
+              donation_id: "donation-1",
+              correction_state: "none",
+              line_count: 2,
+              lines: [
+                {
+                  ...postedLine,
+                  line_number: 1,
+                  fund_id: "fund-building",
+                  fund_name: "Building Fund",
+                  amount: 15_000,
+                },
+                {
+                  ...postedLine,
+                  line_number: 2,
+                  missionary_id: "missionary-1",
+                  worker_public_name: "Kofi Mensah",
+                  amount: 10_000,
+                },
+              ],
+            },
+          ],
+          error: null,
+        }),
+      },
+    });
+
+    const set = loaded.designationSetByDonationId.get("donation-1");
+
+    assert.isDefined(set);
+
+    return { set, selected };
+  };
+
+  it.each([
+    ["before it is posted", false],
+    ["after it is posted", true],
+  ])(
+    "says the worker line has no fund and records no issue %s",
+    async (_when, posted) => {
+      const { set } = await load(posted);
+
+      expect(
+        set.lines.map((line) => [line.fundName, line.missionaryName]),
+      ).toEqual([
+        ["Building Fund", null],
+        ["No fund", "Kofi Mensah"],
+      ]);
+      expect(set.issues).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["before it is posted", false],
+    ["after it is posted", true],
+  ])(
+    "reads the fund's restriction class for its own line only %s",
+    async (_when, posted) => {
+      const { set, selected } = await load(posted);
+
+      expect(set.lines.map((line) => line.restrictionClass)).toEqual([
+        "purpose_restricted",
+        undefined,
+      ]);
+      expect(selected).toHaveLength(1);
+      expect(selected[0]?.split(",").map((column) => column.trim())).toContain(
+        "restriction_class",
+      );
+    },
+  );
 });

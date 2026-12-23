@@ -528,7 +528,7 @@ describe("contribution operations detail read model", () => {
 
     expect(detail.stagedGift).toBeNull();
     expect(detail.shared.amountCents).toBe(7500);
-    expect(detail.shared.designationSummary.fundName).toBe("General Fund");
+    expect(detail.shared.designationSummary.fundName).toBe("No fund");
     // Receipt state stays a normal workflow state, not an error: without a
     // staged gift the receipt has simply not been produced yet (#258).
     expect(detail.receipt.status).toBe("pending");
@@ -799,7 +799,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.shared.designationSummary.fundName).toBe("2 designations");
   });
 
-  it("defaults fundless designation lines to General Fund and surfaces the issue in detail (#259)", () => {
+  it("says a line with neither fund nor worker has no fund and surfaces the issue in detail (#259)", () => {
     const detail = buildContributionDetail({
       donation: {
         id: "donation_6",
@@ -851,12 +851,10 @@ describe("contribution operations detail read model", () => {
       ],
     });
 
-    // Invalid fundless designation states stay visible financial truth: the
-    // line defaults to General Fund and the issue is carried in the payload.
     expect(detail.designations.lines).toHaveLength(1);
     expect(detail.designations.lines[0]).toMatchObject({
       fundId: null,
-      fundName: "General Fund",
+      fundName: "No fund",
       fundType: "general",
     });
     expect(detail.designations.reconcilesToGiftAmount).toBe(true);
@@ -1169,14 +1167,14 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.fundId).toBe("fund_2");
     expect(detail.designations.lines[0]).toMatchObject({
       fundId: "fund_2",
-      fundName: "General Fund",
+      fundName: "Unnamed fund",
     });
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
-      fundName: "General Fund",
+      fundName: "Unnamed fund",
     });
     expect(detail.designations.issues).toEqual([
-      expect.stringMatching(/unknown fund/i),
+      expect.stringMatching(/references a fund that could not be found/),
     ]);
   });
 
