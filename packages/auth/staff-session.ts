@@ -186,6 +186,32 @@ async function endedQuietly(
   }
 }
 
+export async function endRefusedSession(
+  response: NextResponse,
+  {
+    policy,
+    carried,
+    endSession,
+  }: {
+    policy: SessionCookiePolicy;
+    carried: readonly { name: string; value: string }[];
+    endSession: () => Promise<{ error: unknown }>;
+  },
+): Promise<NextResponse> {
+  const writes = [
+    ...(await sessionEndCookies(policy, "expired", carried)),
+    ...sessionCookieClears(policy, carried),
+  ];
+
+  await endedQuietly(endSession);
+
+  for (const write of writes) {
+    response.cookies.set(write.name, write.value, write.options);
+  }
+
+  return response;
+}
+
 export async function staffSessionRefusal(
   request: NextRequest,
   client: StaffSessionClient,
@@ -225,20 +251,11 @@ export async function staffSessionRefusal(
     expiryRedirects.add(response);
   }
 
-  if (options.endSession) {
-    const carried = request.cookies.getAll();
-
-    const writes = [
-      ...(await sessionEndCookies(options.policy, "expired", carried)),
-      ...sessionCookieClears(options.policy, carried),
-    ];
-
-    await endedQuietly(options.endSession);
-
-    for (const write of writes) {
-      response.cookies.set(write.name, write.value, write.options);
-    }
-  }
-
-  return response;
+  return options.endSession
+    ? await endRefusedSession(response, {
+        policy: options.policy,
+        carried: request.cookies.getAll(),
+        endSession: options.endSession,
+      })
+    : response;
 }

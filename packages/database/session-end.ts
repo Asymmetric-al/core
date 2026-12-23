@@ -18,7 +18,10 @@ export type SessionEndReason = z.output<typeof sessionEndReason>;
 
 export type SessionEnd = Readonly<z.output<typeof sessionEnd>>;
 
-const nameOf = (policy: SessionCookiePolicy) => `${policy.signalName}-end`;
+const SUFFIX = { expired: "end", signed_out: "out" } as const;
+
+const nameOf = (policy: SessionCookiePolicy, reason: SessionEndReason) =>
+  `${policy.signalName}-${SUFFIX[reason]}`;
 
 export function sessionEndReasonOf(
   value: string | readonly string[] | null | undefined,
@@ -29,15 +32,26 @@ export function sessionEndReasonOf(
   return reason.success ? reason.data : null;
 }
 
-export function readSessionEnd(
+function markerOf(
   policy: SessionCookiePolicy,
+  reason: SessionEndReason,
   cookies: readonly { name: string; value: string }[],
 ): SessionEnd | null {
-  const name = nameOf(policy);
+  const name = nameOf(policy, reason);
   const marker = cookies.find((cookie) => cookie.name === name);
   const end = sessionEnd.safeParse(marker?.value);
 
   return end.success ? end.data : null;
+}
+
+export function readSessionEnd(
+  policy: SessionCookiePolicy,
+  cookies: readonly { name: string; value: string }[],
+): SessionEnd | null {
+  const expired = markerOf(policy, "expired", cookies);
+  const signedOut = markerOf(policy, "signed_out", cookies);
+
+  return expired && expired.signal !== signedOut?.signal ? expired : signedOut;
 }
 
 export async function sessionEndCookies(
@@ -47,19 +61,32 @@ export async function sessionEndCookies(
 ): Promise<SessionCookieWrite[]> {
   const signal = await sessionSignalOfCookies(policy, cookies);
 
-  return signal === null
-    ? []
+  if (signal === null) {
+    return [];
+  }
+
+  const options = {
+    path: "/",
+    sameSite: "lax",
+    httpOnly: false,
+    secure: policy.secure,
+    maxAge: LIFETIME_SECONDS,
+  } as const;
+
+  const marker = {
+    name: nameOf(policy, reason),
+    value: `${reason}.${signal}`,
+    options,
+  };
+
+  return reason === "expired"
+    ? [marker]
     : [
+        marker,
         {
-          name: nameOf(policy),
-          value: `${reason}.${signal}`,
-          options: {
-            path: "/",
-            sameSite: "lax",
-            httpOnly: false,
-            secure: policy.secure,
-            maxAge: LIFETIME_SECONDS,
-          },
+          name: nameOf(policy, "expired"),
+          value: "",
+          options: { ...options, maxAge: 0 },
         },
       ];
 }

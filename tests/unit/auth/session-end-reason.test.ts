@@ -24,6 +24,7 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 const HOST = "localhost:3000";
 const SESSION = "sb-local-db-auth-token";
 const MARKER = "asym-session-end";
+const SIGN_OUT_MARKER = "asym-session-out";
 const DAY = 24 * 60 * 60;
 
 const part = (value: unknown) =>
@@ -237,11 +238,14 @@ describe("a page opened in Web Studio after the session expired", () => {
 });
 
 describe("a page opened with no session", () => {
-  it.each(["expired", "signed_out"])(
+  it.each([
+    ["expired", MARKER],
+    ["signed_out", SIGN_OUT_MARKER],
+  ])(
     "is sent to sign-in with the reason %s that the marker holds",
-    async (reason) => {
+    async (reason, marker) => {
       const response = await open("/account", {
-        [MARKER]: `${reason}.${await signalOf("session-a")}`,
+        [marker]: `${reason}.${await signalOf("session-a")}`,
       });
 
       expect(location(response)).toBe(
@@ -275,35 +279,106 @@ describe("a page opened with no session", () => {
   });
 });
 
+const press = async (cookie: string) =>
+  await signOut(
+    new Request("http://localhost/api/auth/signout", {
+      method: "POST",
+      headers: { host: "localhost", cookie, origin: "http://localhost" },
+    }),
+  );
+
+const signedIn = async (sessionId = "session-a") =>
+  `${SESSION}=${sessionCookie(sessionId).value}; asym-session=${await signalOf(sessionId)}`;
+
+function browserAfter(...answers: Response[]) {
+  const jar: Record<string, string> = {};
+
+  for (const line of answers.flatMap(({ headers }) => headers.getSetCookie())) {
+    const [, name = "", value = ""] = /^([^=]+)=([^;]*)/.exec(line) ?? [];
+
+    if (/max-age=0(?:;|$)/i.test(line)) {
+      Reflect.deleteProperty(jar, name);
+    } else {
+      jar[name] = value;
+    }
+  }
+
+  return jar;
+}
+
+const endToldBy = (jar: Record<string, string>) =>
+  readSessionEnd(
+    policy(),
+    Object.entries(jar).map(([name, value]) => ({ name, value })),
+  );
+
 describe("signing out", () => {
-  const press = async (cookie: string) =>
-    await signOut(
-      new Request("http://localhost/api/auth/signout", {
-        method: "POST",
-        headers: { host: "localhost", cookie, origin: "http://localhost" },
-      }),
-    );
-
-  const signedIn = async () =>
-    `${SESSION}=${sessionCookie("session-a").value}; asym-session=${await signalOf("session-a")}`;
-
   it("says so for that session, before its cookies are cleared", async () => {
     const response = await press(await signedIn());
 
     expect(response.status).toBe(200);
     const [first] = response.headers.getSetCookie();
     expect(first).toContain(
-      `${MARKER}=signed_out.${await signalOf("session-a")}; `,
+      `${SIGN_OUT_MARKER}=signed_out.${await signalOf("session-a")}; `,
     );
     expect(first).toContain(`Max-Age=${DAY}`);
     expect(first).not.toMatch(/httponly/i);
+  });
+
+  it.each([
+    ["after", false],
+    ["before", true],
+  ])(
+    "stays a sign-out when a request under way is told %s it that the session expired",
+    async (_label, expiryFirst) => {
+      const late = await openWithSession("/api/admin/domains");
+      const signedOut = await press(await signedIn());
+
+      const jar = browserAfter(
+        ...(expiryFirst ? [late, signedOut] : [signedOut, late]),
+      );
+
+      expect(endToldBy(jar)).toEqual({
+        reason: "signed_out",
+        signal: await signalOf("session-a"),
+      });
+      expect(location(await open("/account", jar))).toBe(
+        "/login?next=%2Faccount&reason=signed_out",
+      );
+    },
+  );
+
+  it("does not hide that a later session expired", async () => {
+    const jar = browserAfter(
+      await press(await signedIn("session-a")),
+      await openWithSession("/api/admin/domains", "session-b"),
+    );
+
+    expect(endToldBy(jar)).toEqual({
+      reason: "expired",
+      signal: await signalOf("session-b"),
+    });
+  });
+
+  it("takes the place of an earlier session's expiry", async () => {
+    const jar = browserAfter(
+      await openWithSession("/api/admin/domains", "session-a"),
+      await press(await signedIn("session-b")),
+    );
+
+    expect(endToldBy(jar)).toEqual({
+      reason: "signed_out",
+      signal: await signalOf("session-b"),
+    });
   });
 
   it("writes nothing when nobody is signed in", async () => {
     const response = await press("theme=dark");
 
     expect(response.status).toBe(200);
-    expect(response.headers.getSetCookie().join("\n")).not.toContain(MARKER);
+    expect(response.headers.getSetCookie().join("\n")).not.toMatch(
+      /asym-session-(?:end|out)/,
+    );
   });
 
   it("writes nothing when the sign-out failed", async () => {
@@ -311,7 +386,9 @@ describe("signing out", () => {
     const response = await press(await signedIn());
 
     expect(response.status).toBe(500);
-    expect(response.headers.getSetCookie().join("\n")).not.toContain(MARKER);
+    expect(response.headers.getSetCookie().join("\n")).not.toMatch(
+      /asym-session-(?:end|out)/,
+    );
   });
 });
 
@@ -321,7 +398,7 @@ describe("reading the marker", () => {
 
     const cookies = [
       { name: MARKER, value: "expired.other" },
-      { name: `__Host-${MARKER}`, value: "signed_out.signal" },
+      { name: `__Host-${SIGN_OUT_MARKER}`, value: "signed_out.signal" },
     ];
 
     expect(readSessionEnd(secure, cookies)).toEqual({

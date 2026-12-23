@@ -141,6 +141,7 @@ Typing kept behind a cover MUST be discarded when another person signs in, when 
 - **GIVEN** a page holds unsaved typing
 - **WHEN** the person signs out in another tab
 - **THEN** the page is wiped at once
+- **AND** it is wiped even when a request that was under way is told, after the sign-out, that the session expired
 
 ### Requirement: Sign-In Says Why The Session Ended
 

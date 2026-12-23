@@ -1,12 +1,13 @@
 import { getBearerToken } from "@asym/auth/bearer";
 import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
-import { readStaffSession } from "@asym/auth/staff-session";
+import { endRefusedSession, readStaffSession } from "@asym/auth/staff-session";
 import {
   isSessionCookieName,
   preReleaseSessionPolicy,
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { createClient } from "@asym/database/supabase/server";
+import { cookies } from "next/headers";
 
 import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson } from "./sign-in-answers";
@@ -43,6 +44,24 @@ export async function readStaffSessionOf(request: Request) {
     : await readStaffSession(await createClient(null), null, false);
 }
 
+export async function answerEndedStaffSession(request: Request) {
+  const response = noStoreJson(SIGNED_OUT, 401);
+  const policy = sessionCookiePolicyForRequest(request);
+
+  if (getBearerToken(request) || !policy) {
+    return response;
+  }
+
+  const client = await createClient(null);
+  const carried = (await cookies()).getAll();
+
+  return await endRefusedSession(response, {
+    policy,
+    carried,
+    endSession: () => client.auth.signOut({ scope: "local" }),
+  });
+}
+
 async function answerDeadlines(request: Request) {
   const refused = refuseUnlessCoreName(request);
 
@@ -70,7 +89,7 @@ async function answerDeadlines(request: Request) {
       return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
     }
 
-    return noStoreJson(SIGNED_OUT, 401);
+    return await answerEndedStaffSession(request);
   } catch {
     return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
   }

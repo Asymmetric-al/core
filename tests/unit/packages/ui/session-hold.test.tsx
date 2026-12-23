@@ -62,18 +62,26 @@ function setCookie(text: string) {
   cookieStore?.dispatchEvent(new Event("change"));
 }
 
-function endSession(marker: string | null) {
-  if (marker !== null) {
-    setCookie(`asym-session-end=${marker}; path=/`);
+function setMarker(marker: string) {
+  const name = marker.startsWith("signed_out") ? "out" : "end";
+
+  setCookie(`asym-session-${name}=${marker}; path=/`);
+}
+
+function endSession(...markers: (string | null)[]) {
+  for (const marker of markers) {
+    if (marker !== null) {
+      setMarker(marker);
+    }
   }
 
   setCookie("asym-session=; max-age=0; path=/");
 }
 
 const sessionExpired =
-  (marker: string | null = "expired.signal-a") =>
+  (marker: string | null = "expired.signal-a", ...more: string[]) =>
   () => {
-    endSession(marker);
+    endSession(marker, ...more);
 
     return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
   };
@@ -139,6 +147,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", `${SCOPE.addressPrefix}/crm?tab=notes`);
   setCookie("asym-session=signal-a; path=/");
   setCookie("asym-session-end=; max-age=0; path=/");
+  setCookie("asym-session-out=; max-age=0; path=/");
   reload.mockReset();
   vi.stubGlobal(
     "location",
@@ -381,6 +390,27 @@ describe("a session that expires while a person is typing", () => {
     await elapse(HOUR);
 
     expect(pageOf(field)).toEqual(WIPED);
+  });
+
+  it("wipes the page when an expiry answer lands on top of an explicit sign-out", async () => {
+    answers.set(
+      ACTIVITY,
+      sessionExpired("signed_out.signal-a", "expired.signal-a"),
+    );
+    await openPage();
+    const field = typeNote();
+    await elapse(HOUR);
+
+    expect(pageOf(field)).toEqual(WIPED);
+  });
+
+  it("holds the page although an earlier session was signed out in this browser", async () => {
+    setMarker("signed_out.signal-0");
+    await openPage();
+    const field = typeNote();
+    await elapse(HOUR);
+
+    expect(pageOf(field)).toEqual(HELD);
   });
 
   it("wipes the page in a layout that does not hold typed work", async () => {
@@ -626,7 +656,7 @@ describe("a session that expires while a person is typing", () => {
 
   it("is wiped at once by an explicit sign-out in another tab", async () => {
     const { field } = await holdNote();
-    setCookie("asym-session-end=signed_out.signal-a; path=/");
+    setMarker("signed_out.signal-a");
     await elapse(0);
 
     expect(pageOf(field)).toEqual(WIPED);
