@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { isSupportedCurrency } from "../../../money";
 
-import type { AdminCrmReportParams } from "./query";
 import type { CrmReportRow } from "@asym/database/types";
 
 export function summarizeRowCurrencies(
@@ -31,10 +30,9 @@ export function summarizeRowCurrencies(
 }
 
 export function summarizeReportCurrencies(
-  slice: AdminCrmReportParams["slice"],
   rows: CrmReportRow[],
 ): ReturnType<typeof summarizeRowCurrencies> {
-  if (slice === "sync-failures" || rows.length === 0) {
+  if (rows.length === 0) {
     return {
       currency: null,
       currencies: [],

@@ -1,13 +1,16 @@
+import { sql } from "@payloadcms/db-postgres";
 import { z } from "zod";
 
 import {
   isBoolean,
+  isCallable,
   isNumber,
   isObjectValue,
   isString,
 } from "../../../lib/value-guards";
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
+import { readInstant, sameInstant } from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
 import {
   payloadDocumentSchema,
@@ -16,6 +19,7 @@ import {
 
 import type { JsonBodyObject } from "../../../lib/value-guards";
 import type { SitePageSubject } from "../publish-serializer";
+import type { SaveCheckedCollection } from "../stale-document";
 import type { PayloadDocument } from "./payload-doc-schema";
 import type {
   BasePayload,
@@ -58,6 +62,7 @@ const pageVersionDocSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String).optional(),
   parent: referenceValueSchema.nullish(),
   latest: z.boolean().optional(),
+  updatedAt: z.union([z.string(), z.date()]).nullish(),
   version: z.record(z.string(), payloadFieldValueSchema).nullish(),
 });
 
@@ -426,7 +431,11 @@ type PublishPayloadStore = PayloadStore &
 export type ReadPublishDocumentsInput = {
   tenantId: string;
   siteId: string;
-  page?: { docId: string; versionId: string } | null;
+  page?: {
+    docId: string;
+    versionId: string;
+    versionUpdatedAt?: string | null;
+  } | null;
   navigation?: { docId: string; updatedAt: string } | null;
   verifySourceLock?: boolean;
 };
@@ -459,11 +468,98 @@ function readPayloadPgPool(payload: PublishPayloadStore): PgQueryPool | null {
   return isPgQueryPool(payload.db.pool) ? payload.db.pool : null;
 }
 
+type WriteSession = {
+  db: {
+    execute: (
+      query: ReturnType<typeof sql>,
+    ) => Promise<{ rows: readonly JsonBodyObject[] }>;
+  };
+};
+
+function isWriteSession(value: unknown): value is WriteSession {
+  return (
+    isObjectValue(value) &&
+    "db" in value &&
+    isObjectValue(value.db) &&
+    "execute" in value.db &&
+    isCallable(value.db.execute)
+  );
+}
+
+const NEWEST_SAVE = {
+  pages: {
+    lock: (id: string) =>
+      sql`select id from cms.pages where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at
+        from cms.pages as p
+        left join lateral (
+          select version_updated_at
+            from cms._pages_v
+           where parent_id = p.id and latest = true
+           order by updated_at desc
+           limit 1
+        ) as v on true
+       where p.id = ${id}`,
+  },
+  navigation: {
+    lock: (id: string) =>
+      sql`select id from cms.navigation where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from updated_at) * 1000)::float8 as saved_at
+        from cms.navigation
+       where id = ${id}`,
+  },
+} as const;
+
+export async function lockNewestSave(
+  req: PayloadRequest,
+  collection: SaveCheckedCollection,
+  id: string,
+): Promise<number | null> {
+  const transactionId = await req.transactionID;
+
+  const session: unknown =
+    transactionId === undefined || transactionId === null
+      ? null
+      : req.payload.db.sessions?.[String(transactionId)];
+
+  if (!isWriteSession(session)) {
+    throw new Error("A document save runs inside its own transaction.");
+  }
+
+  await session.db.execute(NEWEST_SAVE[collection].lock(id));
+
+  const { rows } = await session.db.execute(NEWEST_SAVE[collection].read(id));
+  const savedAt = rows[0]?.saved_at;
+
+  return isNumber(savedAt) ? savedAt : null;
+}
+
 export type PublishPageVersion = {
   id: string;
   parent: string;
+  updatedAt: string | null;
   version: JsonBodyObject;
 };
+
+const savedAtValue = z
+  .union([z.string(), z.date()])
+  .nullish()
+  .catch(null)
+  .transform(readInstant);
+
+export const pageVersionSave = z
+  .object({
+    updatedAt: savedAtValue,
+    version: z.object({ updatedAt: savedAtValue }).nullish().catch(null),
+  })
+  .transform(({ updatedAt, version }) => {
+    const instant = version?.updatedAt ?? updatedAt;
+
+    return instant === null ? null : new Date(instant).toISOString();
+  })
+  .catch(null);
 
 export type ReadPublishDocumentsResult =
   | {
@@ -565,13 +661,22 @@ export async function readPublishDocuments(
       ? firstLatestId.toLowerCase()
       : null;
 
-    if (latestId !== pageVersionId || found.latest !== true) {
+    const savedAt = pageVersionSave.parse(found);
+    const { versionUpdatedAt } = input.page;
+
+    const isNamedSave =
+      versionUpdatedAt === undefined ||
+      versionUpdatedAt === null ||
+      sameInstant(savedAt, versionUpdatedAt);
+
+    if (latestId !== pageVersionId || found.latest !== true || !isNamedSave) {
       return { ok: false, reason: "page_version_moved" };
     }
 
     pageVersion = {
       id: pageVersionId,
       parent: pageDocId,
+      updatedAt: savedAt,
       version: versionObj,
     };
   }

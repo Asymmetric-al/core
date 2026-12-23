@@ -126,7 +126,10 @@ function createCappedClient(tables: Record<string, Row[]>) {
       );
     }
 
-    if (name === "missionary_posted_effective_lines") {
+    if (
+      name === "missionary_posted_effective_lines" ||
+      name === "missionary_posted_gift_history"
+    ) {
       return answer(name, []);
     }
 
@@ -346,6 +349,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
         staffRole: null,
         isTenantAdmin: false,
       },
+      loginEmail: null,
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);

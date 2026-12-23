@@ -7,8 +7,8 @@ import {
   incompleteRowNumbers,
 } from "../../../../../../apps/admin/features/support-hub/lib/settings-validation";
 import {
-  automationActionSchema,
   automationConditionSchema,
+  saveAutomationRuleSchema,
 } from "../../../../../../packages/api/src/admin/support-hub/schemas";
 
 import type {
@@ -34,6 +34,9 @@ describe("inbox rule validation", () => {
       "Enter a whole number of hours.",
     );
     expect(automationActionIssue({ kind: "mark_escalated" })).toBeNull();
+    expect(
+      automationActionIssue({ kind: "set_status", status: "snoozed" }),
+    ).toBe("Choose Snooze and enter the number of hours.");
   });
 
   it("summarizes the rows to finish in plain words", () => {
@@ -81,6 +84,7 @@ describe("inbox rule validation", () => {
     { kind: "add_label", labelId: "label-1" },
     { kind: "set_priority", priority: "high" },
     { kind: "set_status", status: "pending" },
+    { kind: "set_status", status: "snoozed" },
     { kind: "snooze", hours: 0 },
     { kind: "snooze", hours: 2.5 },
     { kind: "snooze", hours: 24 },
@@ -100,7 +104,13 @@ describe("inbox rule validation", () => {
 
   it.each(actions)("agrees with the server about action %o", (action) => {
     expect(automationActionIssue(action) === null).toBe(
-      automationActionSchema.safeParse(action).success,
+      saveAutomationRuleSchema.safeParse({
+        name: "Follow up",
+        description: null,
+        trigger: "conversation_created",
+        conditions: [],
+        actions: [action],
+      }).success,
     );
   });
 });

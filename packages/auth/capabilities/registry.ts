@@ -84,6 +84,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "accounting",
     source: "code",
   },
+  "field_accounts.view": {
+    label: "View Field Accounts",
+    description:
+      "Open Field Accounts and read whether they have started for a legal entity.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",
@@ -190,10 +197,62 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "care",
     source: "code",
   },
+  "workspace_guide.manage": {
+    label: "Manage the starting guide",
+    description:
+      "Write, preview, publish and disable the starting guide missionaries read.",
+    domain: "workspace_guide",
+    source: "code",
+  },
   "imports.commit": {
     label: "Run imports",
     description:
       "Issue import uploads, start dry runs, and commit or reverse import batches.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.view": {
+    label: "Follow imports",
+    description:
+      "See the Imports list and each import's status, counts and who started it.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.prepare": {
+    label: "Prepare imports",
+    description:
+      "Upload a file, choose columns and values, make decisions, fix cells and download the file's rows.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.run": {
+    label: "Confirm imports",
+    description: "Confirm a prepared import so that it runs.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.replace_values": {
+    label: "Replace values",
+    description: "Let an import replace values that are already in Asym.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.clear_values": {
+    label: "Clear values",
+    description: "Clear values that are already in Asym through an import.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.reverse": {
+    label: "Reverse imports",
+    description: "Prepare and confirm the reversal of a finished import.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.switch": {
+    label: "Run the Switch",
+    description:
+      "Make every decision of a Switch, from starting it to closing it.",
     domain: "imports",
     source: "code",
   },

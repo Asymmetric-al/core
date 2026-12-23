@@ -450,7 +450,10 @@ function createFakeClient(
         return new FakeQuery(rows);
       }
 
-      if (fn === "missionary_posted_effective_lines") {
+      if (
+        fn === "missionary_posted_effective_lines" ||
+        fn === "missionary_posted_gift_history"
+      ) {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
             ...args,
@@ -1021,6 +1024,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       sessionClient: client,
       profileId: "prof-1",
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));
@@ -1073,6 +1077,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       tenantId: TENANT,
       profileId: "prof-w",
       assignmentId: "asg-1",
+      loginEmail: null,
     });
 
     expect(snapshot.support.giftCount).toBe(3);
@@ -1546,7 +1551,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
@@ -1634,7 +1638,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
         missionaries: [],
@@ -1809,6 +1812,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       tenantId: TENANT,
       profileId,
       assignmentId: "assign-1",
+      loginEmail: null,
     });
 
     expect(snapshot.support.giftCount).toBe(3);
@@ -1944,6 +1948,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       sessionClient: beforeClient,
       profileId,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(donorBefore.donations).toHaveLength(1);
@@ -2027,6 +2032,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       sessionClient: afterClient,
       profileId,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(donorAfter.donations).toHaveLength(1);
@@ -2045,6 +2051,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       profileId: workerProfileId,
       tenantId: TENANT,
       assignmentId: "assign-r7",
+      loginEmail: null,
     });
 
     expect(missionaryAfter.recentGifts).toHaveLength(1);

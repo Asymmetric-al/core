@@ -3544,6 +3544,7 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
     "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)",
     "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)",
     "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)",
+    "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)",
     "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)",
   ];
 

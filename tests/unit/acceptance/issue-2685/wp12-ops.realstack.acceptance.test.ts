@@ -34,6 +34,7 @@ import {
   enterAs,
   inTx,
   person,
+  replica,
   role,
   seedTwoTenants,
   staff,
@@ -146,6 +147,22 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     };
 
     return { A, B, group, cohort, lines, op, success, queue };
+  }
+
+  async function parkOtherWork(tenants: string[]) {
+    await replica(
+      db,
+      "UPDATE public.recurring_provider_ops SET next_at='infinity' WHERE tenant_id <> ALL($1::uuid[])",
+      [tenants],
+    );
+    await replica(
+      db,
+      `UPDATE public.stripe_connect_events
+          SET processing_status='ignored', lease_expires_at=NULL
+        WHERE processing_status IN ('received','failed','processing')
+          AND tenant_id <> ALL($1::uuid[])`,
+      [tenants],
+    );
   }
 
   type ClaimResult =
@@ -1623,6 +1640,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         }),
       });
 
+      await parkOtherWork([A.tenant]);
       await role(db, "service_role");
 
       const due = (
@@ -1693,6 +1711,8 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         );
       }
 
+      await parkOtherWork([A.tenant]);
+
       async function payments(limit: number) {
         await role(db, "service_role");
 
@@ -1743,6 +1763,8 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           [id, day],
         );
       }
+
+      await parkOtherWork([first.A.tenant, second.A.tenant]);
 
       async function due() {
         await role(db, "service_role");

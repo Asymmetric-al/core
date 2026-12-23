@@ -98,6 +98,7 @@ test("links only to administration pages that exist", () => {
   const links = screen.getAllByRole("link");
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "/settings/teams",
+    "/settings/starting-guide",
     "/settings/integrations/resend",
     "/settings/payments",
     "/settings/funds",

@@ -92,13 +92,6 @@ const TABLE_FILES: readonly {
     reason: "reads the listed gifts' lines",
   },
   {
-    file: "packages/api/src/admin/funds/summary.ts",
-    tableCalls: 1,
-    writes: 0,
-    reason:
-      "reads the open line-based gifts' lines to count organization-fund gifts awaiting review (AL-2681 WP8d PR 2)",
-  },
-  {
     file: STAGED_GIFTS,
     tableCalls: 2,
     writes: 1,
