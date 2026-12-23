@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { MockInstance } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { AuthClient } from "@supabase/supabase-js";
@@ -13,15 +12,12 @@ import { offlineFetch } from "../../../../../packages/api/tests/unit/offline-sup
 import { callerHeaders, rpcFetch } from "../admin/organization-funds-fixture";
 import type { Caller } from "../admin/organization-funds-fixture";
 import type { DonorRecurringRpc } from "../../../../../packages/api/src/donor-portal/recurring";
-import { recurringDispatch } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 import * as routes from "../../../../../packages/api/src/donor-portal";
 
 import {
   createSetupAdapter,
   donorRecurring,
 } from "../../../../../packages/api/src/donor-portal/recurring";
-
-let send: MockInstance<typeof recurringDispatch.sendOperation>;
 
 const tenantId = randomUUID();
 const groupId = randomUUID();
@@ -52,12 +48,6 @@ const parkedStop = {
   status: "stop_pending",
   revision: 3,
 };
-
-beforeEach(() => {
-  send = vi
-    .spyOn(recurringDispatch, "sendOperation")
-    .mockResolvedValue(undefined);
-});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -665,8 +655,6 @@ const plan = {
   final_date: null,
 };
 
-const sentOp = randomUUID();
-
 const pauseBody = {
   revision: 2,
   key,
@@ -702,14 +690,14 @@ test.each([
     args: { p_ends_on: "2027-04-01" },
   },
 ])(
-  "asks for $name on the donor's own session and sends it at once",
+  "asks for $name on the donor's own session",
   async ({ handler, path, body, command, args }) => {
     vi.stubEnv("GUEST_GIVING_ENABLED", "false");
     const { request, rpc } = signIn("donor");
     rpc.mockResolvedValueOnce({
       data: {
         group_id: groupId,
-        op_id: sentOp,
+        op_id: randomUUID(),
         outcome: "queued",
         revision: 3,
       },
@@ -729,7 +717,6 @@ test.each([
       p_key: key,
       ...args,
     });
-    expect(send).toHaveBeenCalledExactlyOnceWith(sentOp);
   },
 );
 
@@ -786,7 +773,6 @@ test.each([
       p_action: action,
       p_resumes_on: resumesOn,
     });
-    expect(send).not.toHaveBeenCalled();
     expect(stripe).not.toHaveBeenCalled();
   },
 );

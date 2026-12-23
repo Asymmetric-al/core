@@ -9,7 +9,6 @@ import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 import { createStripeClient } from "../stripe/client";
 import { assertStripeTestModeKey } from "../stripe/test-mode-key";
-import { recurringDispatch } from "../workflows/functions/money-schedule";
 
 function readCursor(value: string | null) {
   if (value === null) {
@@ -87,7 +86,6 @@ function route(action: Action, ports?: typeof SUSPENDED_DONOR) {
           createSetupIntent: (input) => stripe().createSetupIntent(input),
           retrieveSetupIntent: (input) => stripe().retrieveSetupIntent(input),
         },
-        dispatch: recurringDispatch,
       });
 
       if (action === "list" || action === "live") {
