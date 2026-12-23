@@ -469,6 +469,29 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("tells a reader who asks about Native books that no longer count, instead of failing", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        signIn(org.finance);
+
+        const query = new URLSearchParams({
+          refunds: WITHIN,
+          lostDisputes: WITHIN,
+          nativeBooks: JSON.stringify(NATIVE),
+        });
+
+        const response = await READ_POLICY(
+          new NextRequest(`${POLICY}?${query}`, { headers: caller.headers() }),
+        );
+
+        expect(response.status).toBe(422);
+
+        await expect(response.json()).resolves.toMatchObject({
+          code: "native_choices_not_asked",
+        });
+      });
+    });
+
     it("asks for the choices for Native books in the one policy, and confirms them with it", async () => {
       await inTx(db, async () => {
         const org = await startedOrg(db);

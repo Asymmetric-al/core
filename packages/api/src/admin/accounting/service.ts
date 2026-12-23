@@ -104,7 +104,7 @@ export type PostingSetupResult =
   | { readonly outcome: "found"; readonly setup: PostingSetup }
   | PolicyBlocked
   | NotFound
-  | { readonly outcome: "invalid" }
+  | { readonly outcome: "invalid"; readonly reason?: PolicyRefusal }
   | Unavailable;
 
 export type ConfirmPolicyResult =
@@ -602,6 +602,12 @@ export function createAccountingOperationsService(
 
       if (setupNotStartedRow.safeParse(data).success) {
         return SETUP_NOT_STARTED;
+      }
+
+      const refused = policyRefusedRow.safeParse(data);
+
+      if (refused.success) {
+        return { outcome: "invalid", reason: refused.data.reason };
       }
 
       const row = postingSetupRow.safeParse(data);

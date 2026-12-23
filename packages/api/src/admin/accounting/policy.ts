@@ -37,8 +37,10 @@ const POLICY_BLOCKED: Record<PolicyBlock, string> = {
   setup_not_started: "Start accounting setup before you confirm these rules.",
 };
 
-const invalid = () =>
-  refuse(400, "invalid", "Check the request and try again.");
+const invalid = (reason?: PolicyRefusal) =>
+  reason
+    ? refuse(422, reason, REFUSED[reason])
+    : refuse(400, "invalid", "Check the request and try again.");
 
 const answer = (body: PostingSetupAnswer) =>
   NextResponse.json(body, { headers: NO_STORE });
@@ -60,7 +62,7 @@ export const GET = withOperation(
       }
 
       case "invalid": {
-        return invalid();
+        return invalid(result.reason);
       }
 
       case "unavailable": {
@@ -102,9 +104,7 @@ export const POST = withOperation(
       }
 
       case "invalid": {
-        return result.reason
-          ? refuse(422, result.reason, REFUSED[result.reason])
-          : invalid();
+        return invalid(result.reason);
       }
 
       case "stale": {
