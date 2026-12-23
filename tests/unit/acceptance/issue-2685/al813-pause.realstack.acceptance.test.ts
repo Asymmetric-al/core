@@ -76,6 +76,11 @@ const REFUSED = { result: "refused", errorCode: "card_missing" } as const;
 const DRAFT = { result: "not_performed", errorCode: "invoice_draft" } as const;
 const LOST = { result: "unknown", errorCode: "stripe_unconfirmed" } as const;
 
+const NOT_MADE = {
+  result: "not_performed",
+  errorCode: "stripe_unavailable",
+} as const;
+
 const months = (gift: Gift, from: string, count: number) => {
   const day = Number(gift.next.slice(8));
   const found = [from];
@@ -224,6 +229,17 @@ const taskTexts = async (db: Client, gift: Gift) => {
 
   return rows.map((row) => readText(readRow(row).description));
 };
+
+const requestTasks = async (db: Client, gift: Gift) =>
+  await rowsOf(
+    db,
+    `SELECT t.status, t.description, a.status AS item
+       FROM public.mission_control_tasks t
+       JOIN public.mission_control_attention_items a ON a.task_id=t.id
+      WHERE t.tenant_id=$1 AND t.issue_type='recurring_request_unconfirmed'
+      ORDER BY t.created_at, t.id`,
+    [gift.side.tenant],
+  );
 
 const lastAttempt = async (db: Client, op: string) =>
   await rowsOf(
@@ -1316,10 +1332,22 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(
           pause(db, gift, { resumesOn: dayFrom(20) }),
         ).resolves.toMatchObject(BUSY);
+        await expect(requestTasks(db, gift)).resolves.toMatchObject([
+          {
+            status: "open",
+            description: expect.stringContaining(
+              "has not confirmed that a monthly gift is paused",
+            ),
+            item: "open",
+          },
+        ]);
 
         await subscriptionEvent(db, gift, value, {
           at: Math.floor(Date.now() / 1000) + 120,
         });
+        await expect(requestTasks(db, gift)).resolves.toMatchObject([
+          { status: "completed", item: "resolved" },
+        ]);
         await expect(operation(db, op)).resolves.toMatchObject({
           status,
           unknown_out: false,
@@ -1329,6 +1357,35 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }),
     );
+
+    it("tells staff that a pause was not made, until the donor asks again", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 10);
+        const op = await pauseOp(db, gift);
+        await lastAttempt(db, op);
+        await answerHold(db, gift, op, NOT_MADE);
+
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "dead_letter",
+          unknown_out: false,
+        });
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "failed" },
+          can_pause: true,
+        });
+        await expect(requestTasks(db, gift)).resolves.toMatchObject([
+          {
+            status: "open",
+            description: expect.stringContaining("the pause was not made"),
+            item: "open",
+          },
+        ]);
+
+        await pauseOp(db, gift);
+        await expect(requestTasks(db, gift)).resolves.toMatchObject([
+          { status: "completed", item: "resolved" },
+        ]);
+      }));
 
     it("is tried again when an event shows nothing after a pause got no answer", () =>
       inTx(db, async () => {
@@ -1465,6 +1522,7 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           await expect(donorView(db, gift)).resolves.toMatchObject({
             pause: { state: "uncertain" },
           });
+          await expect(requestTasks(db, gift)).resolves.toEqual([]);
 
           const today = await daysPass(db, gift, 1);
           await invoiceEvent(db, gift, type, invoiceFor(gift, today));
