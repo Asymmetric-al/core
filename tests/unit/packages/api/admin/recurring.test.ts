@@ -222,6 +222,25 @@ describe("staff monthly commitments", () => {
     });
   });
 
+  it.each([true, false, null])(
+    "answers whether the giver asked to be anonymous (%s) and drops a key it does not know",
+    async (isAnonymous) => {
+      const { get, rpc } = staff("finance");
+      const row = { ...COMMITMENT, is_anonymous: isAnonymous };
+
+      rpc.mockResolvedValue({
+        data: [{ ...row, a_later_key: "not read" }],
+        error: null,
+      });
+      const response = await recurringCommitmentsGET(get());
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        commitments: [row],
+      });
+    },
+  );
+
   it("continues from the last displayed gift and keeps the donor and status filters", async () => {
     const { get, rpc } = staff("finance");
 

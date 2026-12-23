@@ -18,9 +18,7 @@ function cleanDate(value: string | null): string | null {
   }
 
   if (DATE_ONLY.test(value)) {
-    return Number.isNaN(new Date(`${value}T00:00:00Z`).getTime())
-      ? null
-      : value;
+    return z.iso.date().parse(value);
   }
 
   const date = new Date(value);

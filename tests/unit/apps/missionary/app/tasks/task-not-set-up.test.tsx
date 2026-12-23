@@ -171,6 +171,7 @@ test("2884 F8: a refusal on the first load is carried by one status region that 
   const region = screen.getByTestId("worker-record-status");
   expect(region.textContent).toBe("");
   await act(async () => first.resolve(refusal()));
+  await waitFor(() => expect(result.current.notSetUp).toBe(true));
   page.rerender(<ShownPage source={result.current} />);
   await screen.findByTestId("worker-record-not-set-up");
   expect(screen.getByTestId("worker-record-status")).toBe(region);

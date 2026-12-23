@@ -32,6 +32,7 @@ import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../../scripts/verify/field-policy-census.mjs";
+import { staffReportAnswer } from "../admin/staff-report-document";
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
 
@@ -601,6 +602,10 @@ function createFakeClient(
         : !["GET", "HEAD"].includes(request.method))
     ) {
       throw new Error("Unexpected reader destination");
+    }
+
+    if (name === "staff_giving_report_snapshot") {
+      return staffReportAnswer(tables, await request.json());
     }
 
     const query = match?.[1]
@@ -1481,39 +1486,21 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     }
   });
 
-  it("CRM reports read posted_gift_effective_lines_for_staff, count split posted gifts once, and never count unposted line-based donations", async () => {
-    const { client } = createFakeClient(
-      {
-        donations: MIXED_DONATIONS,
-        contribution_adjustments: [],
-        donors: [
-          { id: DONOR, tenant_id: TENANT, name: "Ada", status: "active" },
-        ],
-        funds: [
-          { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
-          { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
-        ],
-        missionaries: [
-          standardWorker(WORKER_1, TENANT, "Mina"),
-          standardWorker(WORKER_2, TENANT, "Noah"),
-        ],
-      },
-      {
-        posted_gift_effective_lines_for_staff: (args) =>
-          filterPostedLines(POSTED_LINES_TENANT, args),
-        posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.flatMap((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
-              ? [
-                  {
-                    posted_gift_id: row.posted_gift_id,
-                    is_anonymous: row.is_anonymous,
-                  },
-                ]
-              : [],
-          ),
-      },
-    );
+  it("CRM reports read staff_giving_report_snapshot, count split posted gifts once, and never count unposted line-based donations", async () => {
+    const { client } = createFakeClient({
+      donations: MIXED_DONATIONS,
+      contribution_adjustments: [],
+      posted_gift_effective_lines: POSTED_LINES_TENANT,
+      donors: [{ id: DONOR, tenant_id: TENANT, name: "Ada", status: "active" }],
+      funds: [
+        { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
+        { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
+      ],
+      missionaries: [
+        standardWorker(WORKER_1, TENANT, "Mina"),
+        standardWorker(WORKER_2, TENANT, "Noah"),
+      ],
+    });
 
     const fundReport = await buildAdminCrmReport({
       sessionClient: client,

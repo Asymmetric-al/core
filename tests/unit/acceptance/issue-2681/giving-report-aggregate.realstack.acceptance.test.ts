@@ -558,7 +558,10 @@ function planProblems(
   if (
     !heads.some(
       (s) =>
-        hasIndex(s, ["posted_gifts_tenant_gift_date_idx"]) &&
+        hasIndex(s, [
+          "posted_gifts_tenant_gift_date_idx",
+          "posted_gifts_report_idx",
+        ]) &&
         /\btenant_id\b/.test(indexCond(s)) &&
         indexCond(s).includes("gift_date >= '2026-03-10'::date") &&
         indexCond(s).includes("gift_date < '2026-03-11'::date") &&
@@ -566,7 +569,7 @@ function planProblems(
     )
   ) {
     problems.push(
-      `${label}: posted_gifts missing scan of posted_gifts_tenant_gift_date_idx with the org and both date bounds in its index condition`,
+      `${label}: posted_gifts missing scan of an index on organization and gift date with the org and both date bounds in its index condition`,
     );
   }
 

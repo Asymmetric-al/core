@@ -63,7 +63,7 @@ export async function rowsOf(db: Client, sql: string, params: unknown[] = []) {
   return readRows((await db.query(sql, params)).rows);
 }
 
-async function asService(db: Client, sql: string, params: unknown[]) {
+export async function asService(db: Client, sql: string, params: unknown[]) {
   await role(db, null);
   await db.query(
     "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
