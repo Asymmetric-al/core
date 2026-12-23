@@ -86,6 +86,12 @@ function supportSchedule(line: MissionarySupportRow) {
     return "Payments may continue until the stop is confirmed.";
   }
 
+  if (line.pause) {
+    return line.pause.resumes_on
+      ? `Paused — Resumes on ${formatGiftDay(line.pause.resumes_on)}`
+      : "Paused indefinitely";
+  }
+
   return line.next_date
     ? `Next scheduled date ${formatGiftDay(line.next_date)}`
     : "No upcoming gift";
