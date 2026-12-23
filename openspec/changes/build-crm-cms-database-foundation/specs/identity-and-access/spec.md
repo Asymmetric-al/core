@@ -87,7 +87,7 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 
 ### Requirement: Typed Work Survives An Expired Session For The Same Person Only
 
-When a session expires while a page of Mission Control, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show its content again only after the server confirms that the person now signed in still holds the live assignment the page was rendered for. A change that met the expiry MUST NOT be sent again by itself.
+When a session expires while a page of Mission Control, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show its content again only after the server confirms that the person now signed in still holds the live assignment the page was rendered for. A change that met the expiry MUST NOT be sent again by itself, and a change still waiting to be sent when the session ended MUST NOT be sent after the return.
 
 #### Scenario: The same person signs in again
 
@@ -109,6 +109,13 @@ When a session expires while a page of Mission Control, the missionary workspace
 - **WHEN** the same person signs in again
 - **THEN** the page keeps what they typed
 - **AND** sends none of it until they edit or save it
+
+#### Scenario: A change was waiting its turn when the session ended
+
+- **GIVEN** a person pressed Publish while an earlier save of the same post was still under way
+- **WHEN** the session ends before that save is answered and the same person signs in again
+- **THEN** the post is not published
+- **AND** the page says that the last change may not have been saved
 
 ### Requirement: A Covered Page Takes No Input
 
@@ -167,3 +174,9 @@ The sign-in page MUST say whether the session expired or the person signed out, 
 - **WHEN** they press Sign out and it succeeds
 - **THEN** the sign-in page they land on says that they signed out
 - **AND** when it fails, they stay where they are and are told that it failed
+
+#### Scenario: An answer about an ended session arrives after the next sign-in
+
+- **GIVEN** a person's session has expired and they have signed in again
+- **WHEN** the answer to a session check of the expired session arrives late
+- **THEN** the new session goes on unchanged
