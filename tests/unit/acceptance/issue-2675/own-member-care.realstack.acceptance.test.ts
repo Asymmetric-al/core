@@ -595,6 +595,9 @@ describe.skipIf(!ADMIN_URL)(
           for (const schema of ["public", "tenant_guard"] as const) {
             const out = await set("UADM", true, { role, schema });
             expect(out.code, `${schema} as ${role}`).toBe("42501");
+            expect(out.message, `${schema} as ${role}`).toMatch(
+              /permission denied/,
+            );
           }
 
           await expect(careRow()).resolves.toBeNull();
@@ -870,6 +873,10 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [sql, values] of [
           ["delete from public.audit_logs where tenant_id = any($1)", tenants],
+          [
+            "delete from public.membership_invitations where tenant_id = any($1)",
+            tenants,
+          ],
           ["delete from authz.memberships where tenant_id = any($1)", tenants],
           [
             "delete from private.staff_session_proofs where tenant_id = any($1)",
@@ -890,11 +897,13 @@ describe.skipIf(!ADMIN_URL)(
       const owner = randomUUID();
       const colleague = randomUUID();
       const colleagueRow = randomUUID();
+      const email = `colleague-${colleague}@example.org`;
       tenants.push(tenant);
       users.push(owner, colleague);
       await admin.query(
         `insert into public.tenants (id, name, slug) values ('${tenant}', 'acc2899 race', 'acc2899-race-${tenant}');
-         insert into auth.users (id) values ('${owner}'), ('${colleague}');
+         insert into auth.users (id) values ('${owner}');
+         insert into auth.users (id, email, email_confirmed_at) values ('${colleague}', '${email}', now());
          delete from authz.memberships where user_id in ('${owner}', '${colleague}');
          insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin) values
            ('${randomUUID()}', '${owner}', '${tenant}', 'staff', 'development', true),
@@ -913,6 +922,8 @@ describe.skipIf(!ADMIN_URL)(
       return {
         tenant,
         owner,
+        colleague,
+        email,
         take: `select public.set_own_member_care('${tenant}', true, 'race') as r`,
         promote: `select public.change_membership_role('${tenant}', '${colleagueRow}', 'staff', 'hr', true, 'race', '${readText(version.at)}') as r`,
       };
@@ -932,10 +943,14 @@ describe.skipIf(!ADMIN_URL)(
       first: string,
       second: string,
       org: Awaited<ReturnType<typeof organization>>,
+      firstPerson = org.owner,
     ) {
-      for (const client of [one, two]) {
+      for (const [client, person] of [
+        [one, firstPerson],
+        [two, org.owner],
+      ] as const) {
         await client.query("begin");
-        await actAs(client, org.owner, { "x-asym-tenant": org.tenant });
+        await actAs(client, person, { "x-asym-tenant": org.tenant });
       }
 
       await one.query(first);
@@ -967,6 +982,20 @@ describe.skipIf(!ADMIN_URL)(
       return message;
     }
 
+    async function acceptance(org: Awaited<ReturnType<typeof organization>>) {
+      await one.query("begin");
+      await actAs(one, org.owner, { "x-asym-tenant": org.tenant });
+
+      const issued = await one.query(
+        `select public.invite_member('${org.tenant}', '${org.email}', 'staff', 'finance', true, 'race') as r`,
+      );
+
+      await one.query("commit");
+      const invitation = readCommand(readRow(issued.rows[0]));
+
+      return `select public.accept_membership_invitation('${readText(invitation.selector)}', '${readText(invitation.verifier)}') as r`;
+    }
+
     async function state(tenant: string) {
       const { rows } = await admin.query(
         `select count(*) filter (where is_tenant_admin)::int as administrators,
@@ -981,6 +1010,19 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses the role when the promotion came first", async () => {
       const org = await organization();
       await expect(race(org.promote, org.take, org)).resolves.toBe(OTHER_ADMIN);
+      await expect(state(org.tenant)).resolves.toEqual({
+        administrators: 2,
+        care: 0,
+      });
+    });
+
+    it("refuses the role when a colleague accepted an administrator invitation first", async () => {
+      const org = await organization();
+      const accept = await acceptance(org);
+
+      await expect(race(accept, org.take, org, org.colleague)).resolves.toBe(
+        OTHER_ADMIN,
+      );
       await expect(state(org.tenant)).resolves.toEqual({
         administrators: 2,
         care: 0,
