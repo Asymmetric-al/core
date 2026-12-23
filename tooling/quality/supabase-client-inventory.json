@@ -7736,7 +7736,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1989,
+    "line": 2001,
     "column": 28,
     "kind": "call",
     "name": "receiptClient",
@@ -7745,7 +7745,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2333,
+    "line": 2345,
     "column": 28,
     "kind": "call",
     "name": "receiptClient",
