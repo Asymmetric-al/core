@@ -17,6 +17,6 @@
 | `public.read_offered_starting_guide(uuid)`                           | INVOKER  | `postgres` (owner), `authenticated`     |
 | `authz.assignment_capabilities(uuid)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270268220000_al2147_starting_guide.sql` adds five guarded human commands with their `public` wrappers. `read_workspace_guide` needs `workspace_guide.manage` and writes nothing. `save_workspace_guide_draft`, `publish_workspace_guide` and `disable_workspace_guide` need the same capability and check it again under the guide's lock. `read_offered_starting_guide` answers only a missionary of the same organization, with the offered release or "not offered", and writes nothing.
+Migration `20270271130000_al2147_starting_guide.sql` adds five guarded human commands with their `public` wrappers. `read_workspace_guide` needs `workspace_guide.manage` and writes nothing. `save_workspace_guide_draft`, `publish_workspace_guide` and `disable_workspace_guide` need the same capability and check it again under the guide's lock. `read_offered_starting_guide` answers only a missionary of the same organization, with the offered release or "not offered", and writes nothing.
 
 The migration also replaces `authz.assignment_capabilities(uuid)` whole, with `workspace_guide.manage` added to `tenant_administration`; its marks, owner and grants are unchanged.

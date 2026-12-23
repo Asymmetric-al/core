@@ -124,7 +124,7 @@ Confirming also needs a fresh sign-in proof, and it posts nothing.
 
 AL-2147 added `workspace_guide.manage` (write, preview, publish, change and
 disable the one starting guide missionaries read under Resources), with
-`20270268220000_al2147_starting_guide.sql`. Tenant administrators hold it. A
+`20270271130000_al2147_starting_guide.sql`. Tenant administrators hold it. A
 missionary needs no capability to read the offered guide, only the missionary
 role in the same organization.
 
