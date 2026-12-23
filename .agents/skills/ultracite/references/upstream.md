@@ -3,26 +3,26 @@ source_name: haydenbleasel/ultracite
 source_url: https://github.com/haydenbleasel/ultracite
 source_type: github
 upstream_path: skills/ultracite/SKILL.md
-reviewed_commit: 5403bb9514e0acd001c8c760f7c96bc3a2d87ad4
-package: ultracite@8.4.0
+reviewed_commit: 7e5575349d6c910a630df7cfcf413a049548ae36
+package: ultracite@8.4.1
 license: MIT
 last_reviewed: 2026-12-22
 ---
 
 # Ultracite skill source
 
-The [official skill](https://github.com/haydenbleasel/ultracite/tree/5403bb9514e0acd001c8c760f7c96bc3a2d87ad4/skills/ultracite)
-at tag `ultracite@8.4.0` matches `skills/ultracite/` in the
-[published package](https://registry.npmjs.org/ultracite/-/ultracite-8.4.0.tgz).
+The [official skill](https://github.com/haydenbleasel/ultracite/tree/7e5575349d6c910a630df7cfcf413a049548ae36/skills/ultracite)
+at tag `ultracite@8.4.1` matches `skills/ultracite/` in the
+[published package](https://registry.npmjs.org/ultracite/-/ultracite-8.4.1.tgz).
 The package integrity matches `bun.lock`. Core's anti-slop patch changes the
 plugin only. The [MIT notice](UPSTREAM-LICENSE) matches both the bundled
 skill's license and the repository's
-[license.md](https://github.com/haydenbleasel/ultracite/blob/5403bb9514e0acd001c8c760f7c96bc3a2d87ad4/license.md).
+[license.md](https://github.com/haydenbleasel/ultracite/blob/7e5575349d6c910a630df7cfcf413a049548ae36/license.md).
 
 ## Raw SHA-256 digests
 
-- `SKILL.md` — `78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38`
-- Seven-file skill tree — `c0d07ab72c1517e5aff1f46278f19b40d5f570548d80eba70a8b8cdfdb67e79e`
+- `SKILL.md` — `199c51486618eb7609d8ae6caae613777eb79cdb6b3c0c3dbda22719edc21b44`
+- Seven-file skill tree — `61aa5fbf984e9f83c0e4f2c4b5f574000c7ab9b048e6e001471681af0bdd657d`
 - `license.md` — `1489f7f3f3a315714a5499c0edd932102db31228dfc17eebf4c89a620988a813`
 
 For the tree digest, sort paths relative to `skills/ultracite/` using forward

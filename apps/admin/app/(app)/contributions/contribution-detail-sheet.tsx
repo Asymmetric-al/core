@@ -76,6 +76,7 @@ import {
   ContributionStatusBadge,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
+import { GiftDeductibilityPanel } from "./gift-deductibility-panel";
 import { GiftHoldsPanel } from "./gift-holds-panel";
 import type { GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
@@ -376,6 +377,7 @@ interface ContributionDetailSheetProps {
     providerRecurrenceWithoutAgreement: boolean;
   };
   postedChangeIntakeId?: string | null;
+  deductibilityIntakeId?: string | null;
   detailRevision?: string | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
@@ -1596,7 +1598,9 @@ function ContributionRecurringSection({
     recurring &&
     showRecurringSection && (
       <SheetSection title="Recurring giving">
-        {isOneTimeGiftWithAgreement && (
+        {(isOneTimeGiftWithAgreement ||
+          (!recurring.providerRecurrenceWithoutAgreement &&
+            !recurring.agreement)) && (
           <p className="text-sm text-muted-foreground">
             This gift is linked to a recurring agreement.
           </p>
@@ -1890,6 +1894,7 @@ export function ContributionDetailSheet({
   crmPostState,
   recurring,
   postedChangeIntakeId,
+  deductibilityIntakeId,
   detailRevision,
   receiptFileVisible = false,
   correctedReceiptPending = false,
@@ -2051,6 +2056,13 @@ export function ContributionDetailSheet({
             contribution.stagedGiftStatus ?? "",
           )}
         />
+
+        {deductibilityIntakeId && (
+          <GiftDeductibilityPanel
+            key={deductibilityIntakeId}
+            donationId={deductibilityIntakeId}
+          />
+        )}
 
         {postedChangeIntakeId && (
           <PostedGiftApprovalPanel

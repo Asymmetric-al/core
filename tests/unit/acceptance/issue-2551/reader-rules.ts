@@ -203,7 +203,12 @@ function limitSet(node: ts.Node): string | undefined {
 
 function callerFileProblems(file: string, text: string): string[] {
   const tree = parse(file, text);
-  const readers = localNames(tree, "readText");
+
+  const readers = new Set([
+    ...localNames(tree, "readText"),
+    ...localNames(tree, "readTextInParts"),
+  ]);
+
   const lists = localNames(tree, "createImportProfiles");
   const results = checkResults(tree);
   const problems = new Set<string>();
