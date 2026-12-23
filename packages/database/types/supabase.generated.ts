@@ -2693,38 +2693,50 @@ export type Database = {
         Row: {
           amount: number;
           created_at: string;
+          deductibility_policy: string | null;
           donation_id: string;
           fund_id: string | null;
+          goods_services_fmv: number | null;
           id: string;
+          in_kind_description: string | null;
           is_fee_cover: boolean;
           legal_entity_id: string;
           line_number: number;
           missionary_id: string | null;
+          quid_pro_quo: string | null;
           tenant_id: string;
         };
         ComputedFields: never;
         Insert: {
           amount: number;
           created_at?: string;
+          deductibility_policy?: string | null;
           donation_id: string;
           fund_id?: string | null;
+          goods_services_fmv?: number | null;
           id?: string;
+          in_kind_description?: string | null;
           is_fee_cover: boolean;
           legal_entity_id: string;
           line_number: number;
           missionary_id?: string | null;
+          quid_pro_quo?: string | null;
           tenant_id: string;
         };
         Update: {
           amount?: number;
           created_at?: string;
+          deductibility_policy?: string | null;
           donation_id?: string;
           fund_id?: string | null;
+          goods_services_fmv?: number | null;
           id?: string;
+          in_kind_description?: string | null;
           is_fee_cover?: boolean;
           legal_entity_id?: string;
           line_number?: number;
           missionary_id?: string | null;
+          quid_pro_quo?: string | null;
           tenant_id?: string;
         };
         Relationships: [
@@ -7383,12 +7395,15 @@ export type Database = {
           created_at: string | null;
           currency: string | null;
           current_amount: number;
+          deductibility_policy: string | null;
           description: string | null;
           end_date: string | null;
           fund_kind: string;
           goal_amount: number;
+          goods_services_fmv: number | null;
           id: string;
           import_batch_id: string | null;
+          in_kind_description: string | null;
           is_active: boolean | null;
           is_reserved_fee_cover: boolean;
           legal_entity_id: string;
@@ -7396,6 +7411,7 @@ export type Database = {
           name: string;
           public_note: string | null;
           public_visibility: string;
+          quid_pro_quo: string | null;
           restriction_class: string;
           shortcut_rank: number | null;
           start_date: string | null;
@@ -7410,12 +7426,15 @@ export type Database = {
           created_at?: string | null;
           currency?: string | null;
           current_amount?: number;
+          deductibility_policy?: string | null;
           description?: string | null;
           end_date?: string | null;
           fund_kind: string;
           goal_amount?: number;
+          goods_services_fmv?: number | null;
           id?: string;
           import_batch_id?: string | null;
+          in_kind_description?: string | null;
           is_active?: boolean | null;
           is_reserved_fee_cover?: never;
           legal_entity_id: string;
@@ -7423,6 +7442,7 @@ export type Database = {
           name: string;
           public_note?: string | null;
           public_visibility?: string;
+          quid_pro_quo?: string | null;
           restriction_class?: string;
           shortcut_rank?: number | null;
           start_date?: string | null;
@@ -7435,12 +7455,15 @@ export type Database = {
           created_at?: string | null;
           currency?: string | null;
           current_amount?: number;
+          deductibility_policy?: string | null;
           description?: string | null;
           end_date?: string | null;
           fund_kind?: string;
           goal_amount?: number;
+          goods_services_fmv?: number | null;
           id?: string;
           import_batch_id?: string | null;
+          in_kind_description?: string | null;
           is_active?: boolean | null;
           is_reserved_fee_cover?: never;
           legal_entity_id?: string;
@@ -7448,6 +7471,7 @@ export type Database = {
           name?: string;
           public_note?: string | null;
           public_visibility?: string;
+          quid_pro_quo?: string | null;
           restriction_class?: string;
           shortcut_rank?: number | null;
           start_date?: string | null;
@@ -8126,6 +8150,7 @@ export type Database = {
           country_code: string;
           created_at: string;
           currency: string;
+          deductibility_policy: string | null;
           id: string;
           legal_name: string;
           name: string;
@@ -8138,6 +8163,7 @@ export type Database = {
           country_code: string;
           created_at?: string;
           currency: string;
+          deductibility_policy?: string | null;
           id?: string;
           legal_name: string;
           name: string;
@@ -8149,6 +8175,7 @@ export type Database = {
           country_code?: string;
           created_at?: string;
           currency?: string;
+          deductibility_policy?: string | null;
           id?: string;
           legal_name?: string;
           name?: string;
@@ -18374,6 +18401,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      current_assignment_legal_entities: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       current_tenant_shell: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -18498,6 +18529,7 @@ export type Database = {
         Args: { post_id: string | null };
         Returns: undefined;
       };
+      deductibility_defaults: { Args: { p_tenant_id: string }; Returns: Json };
       defer_eve_notification_attempt: {
         Args: {
           p_delay_seconds: number | null;
@@ -19022,6 +19054,10 @@ export type Database = {
           user_liked: boolean;
           user_prayed: boolean;
         }[];
+      };
+      gift_deductibility_inputs: {
+        Args: { p_donation_id: string | null; p_tenant_id: string };
+        Returns: Json;
       };
       gift_receipt_file_claim:
         | { Args: { p_limit: number | null }; Returns: Json }
@@ -21611,6 +21647,17 @@ export type Database = {
         Args: { p_display_name: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      set_assignment_legal_entity: {
+        Args: {
+          p_is_granted: boolean | null;
+          p_legal_entity_id: string | null;
+          p_membership_id: string | null;
+          p_reason: string | null;
+          p_scope: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_auto_posting_enabled: {
         Args: {
           p_enabled: boolean | null;
@@ -21626,6 +21673,15 @@ export type Database = {
           p_reason: string | null;
           p_stronger: string[] | null;
           p_suppressed: string[] | null;
+        };
+        Returns: Json;
+      };
+      set_deductibility_default: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_policy: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
@@ -21732,6 +21788,24 @@ export type Database = {
           p_reason: string | null;
           p_scope_type: string | null;
           p_target_id: string | null;
+        };
+        Returns: Json;
+      };
+      set_fund_deductibility: {
+        Args: {
+          p_answer: Json | null;
+          p_fund_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      set_gift_line_deductibility: {
+        Args: {
+          p_answer: Json | null;
+          p_line_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

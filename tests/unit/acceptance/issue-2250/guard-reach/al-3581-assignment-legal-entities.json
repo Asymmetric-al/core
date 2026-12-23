@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3581: a command gives, withdraws and reads which Legal Entities a staff assignment may act in. The guard inserts a grant and changes only when and by whom it was given or withdrawn; it deletes none. authz.assignment_legal_entities is a postgres-owned invoker that reads only what the guard may already read."
+  ],
+  "entries": ["authz.assignment_legal_entities(uuid) EXECUTE"]
+}

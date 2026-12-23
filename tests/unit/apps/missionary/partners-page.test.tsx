@@ -387,7 +387,7 @@ describe("partner open on a phone", () => {
       name: "Roster Partner A",
     });
 
-    const facts = heading.parentElement?.nextElementSibling;
+    const facts = heading.nextElementSibling;
     assert.isOk(facts);
     expect(facts.textContent).toBe("Fixture City");
     expect(facts.querySelectorAll("svg")).toHaveLength(1);

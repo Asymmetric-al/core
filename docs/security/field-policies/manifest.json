@@ -3373,6 +3373,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "deductibility_policy": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "donations": {
@@ -5866,6 +5876,46 @@
         "type": "smallint",
         "nullable": true,
         "category": "internal",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "deductibility_policy": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "goods_services_fmv": {
+        "type": "bigint",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "quid_pro_quo": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "ve-",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "in_kind_description": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
         "mission_control": "ve-",
         "donor": "---",
         "missionary": "---",

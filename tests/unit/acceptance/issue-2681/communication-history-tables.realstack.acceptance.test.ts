@@ -944,6 +944,10 @@ describe.skipIf(!ADMIN_URL)(
     it("rolls back while empty, applies again, and refuses to roll back over history", () =>
       inTx(db, async () => {
         const { A } = await seed();
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query("DELETE FROM public.communication_event_relations");
+        await db.query("DELETE FROM public.communication_events");
+        await db.query("SET LOCAL session_replication_role = origin");
         await db.query(migrationBody(ROLLBACK));
 
         const gone = await db.query(
