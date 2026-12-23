@@ -8017,7 +8017,7 @@
       "guide_text": {
         "type": "jsonb",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "v--",

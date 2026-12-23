@@ -22,6 +22,8 @@
 --    packages/auth/capabilities/bundles.ts reads.
 -- 5. Field policies: five baseline rows for each column of the three tables
 --    (docs/security/field-policies/manifest.json).
+--    guide_text is not sensitive (category public) and is shown on Mission
+--    Control and the missionary surface only, never on the public one.
 --
 -- Text limits, in Unicode characters: title 120, introduction 1000, heading
 -- 120, advice 2000, and at most 20 suggestions. The table checks hold them.
@@ -735,7 +737,11 @@ INSERT INTO public.field_policies (
 SELECT f.record_type, f.field_key, s.surface,
        (f.staff AND s.surface = 'mission_control') OR (f.missionary AND s.surface = 'missionary'),
        FALSE, FALSE,
-       CASE WHEN f.field_key = 'command_id' THEN 'security' ELSE 'internal' END::public.field_sensitivity_category
+       CASE f.field_key
+         WHEN 'command_id' THEN 'security'
+         WHEN 'guide_text' THEN 'public'
+         ELSE 'internal'
+       END::public.field_sensitivity_category
   FROM (VALUES
     ('workspace_guides', 'tenant_id', TRUE, FALSE),
     ('workspace_guides', 'revision', TRUE, FALSE),
