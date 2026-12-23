@@ -6,6 +6,7 @@ import type { BindDataTools } from "../../../../apps/admin/features/data-tools/b
 import { bindDataTools } from "../../../../apps/admin/features/data-tools/bindings";
 import { grantedDestinations } from "../../../../apps/admin/features/data-tools/menu";
 import {
+  GRANTED_PAGES,
   resolveDataToolsPage,
   UNKNOWN_PAGE,
 } from "../../../../apps/admin/features/data-tools/page-address";
@@ -59,6 +60,8 @@ const authOf = (personId: string): AuthContext => ({
   isAuthenticated: true,
 });
 
+const opened = (address: string) => `${GRANTED_PAGES}${address}`;
+
 const noCookie = async () => await Promise.resolve(undefined);
 
 const pageFor = async (pathname: string, personId = PERSON) =>
@@ -86,23 +89,23 @@ beforeEach(() => {
 
 describe("#2556 answers at Data Tools addresses", () => {
   it.each(EVERY_ADDRESS)(
-    "%s is an unknown page for everyone while the module is absent",
+    "%s opens no page for anyone while the module is absent",
     async (address) => {
       world.permissions.grantLevel(PERSON, "admin", { tenantId: world.A });
       world.permissions.setState("absent");
 
-      await expect(pageFor(address)).resolves.toBe(UNKNOWN_PAGE);
-      await expect(pageFor(address, COLLEAGUE)).resolves.toBe(UNKNOWN_PAGE);
+      await expect(pageFor(address)).resolves.toBe(address);
+      await expect(pageFor(address, COLLEAGUE)).resolves.toBe(address);
     },
   );
 
   it.each(EVERY_ADDRESS)(
-    "%s keeps its own address for a person without access, whether it exists or not",
+    "%s opens the same page for a person without access, whether it exists or not",
     async (address) => {
-      await expect(pageFor(address)).resolves.toBe(address);
+      await expect(pageFor(address)).resolves.toBe(opened(address));
       world.permissions.grantLevel(PERSON, "admin", { tenantId: world.A });
       world.permissions.setState("unavailable");
-      await expect(pageFor(address)).resolves.toBe(address);
+      await expect(pageFor(address)).resolves.toBe(opened(address));
     },
   );
 
@@ -112,7 +115,7 @@ describe("#2556 answers at Data Tools addresses", () => {
 
     await expect(
       Promise.all(open.map(async (address) => await pageFor(address))),
-    ).resolves.toEqual(open);
+    ).resolves.toEqual(open.map(opened));
   });
 
   it.each([
@@ -122,7 +125,18 @@ describe("#2556 answers at Data Tools addresses", () => {
     `${importAddress(IMPORT)}/no-such-step`,
     NO_ROUTE,
     "/data%2Dtools/imports",
-  ])("answers a holder at %s as an unknown page", async (address) => {
+  ])("opens no page for a holder at %s", async (address) => {
+    world.permissions.grantLevel(PERSON, "admin", { tenantId: world.A });
+
+    await expect(pageFor(address)).resolves.toBe(address);
+  });
+
+  it.each([
+    GRANTED_PAGES,
+    `${GRANTED_PAGES}/anything`,
+    `${GRANTED_PAGES}/data-tools/imports`,
+    "/gr%61nted/data-tools/imports",
+  ])("answers %s as unknown to everyone, a holder too", async (address) => {
     world.permissions.grantLevel(PERSON, "admin", { tenantId: world.A });
 
     await expect(pageFor(address)).resolves.toBe(UNKNOWN_PAGE);
@@ -155,7 +169,7 @@ describe("#2556 answers at Data Tools addresses", () => {
         readCookie: noCookie,
         bind: bindDataTools,
       }),
-    ).resolves.toBe(UNKNOWN_PAGE);
+    ).resolves.toBe("/data-tools/imports");
     expect(readAuth).not.toHaveBeenCalled();
   });
 });
@@ -240,7 +254,7 @@ describe("#2556 Mission Control's proxy as it ships", () => {
     for (const address of EVERY_ADDRESS) {
       await expect(answer(address, role, method)).resolves.toEqual({
         ...unknown,
-        target: `${ORIGIN}${UNKNOWN_PAGE}`,
+        target: `${ORIGIN}${address}`,
       });
     }
   });

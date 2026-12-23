@@ -8,7 +8,7 @@ import {
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 
-export const SEGMENT = "apps/admin/app/(app)/data-tools/";
+export const SEGMENT = "apps/admin/app/(app)/granted/data-tools/";
 
 const PAGE_SHELL = "@asym/ui/components/primitives/page-shell";
 

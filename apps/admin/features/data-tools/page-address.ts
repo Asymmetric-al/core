@@ -7,12 +7,13 @@ import { openDataTools } from "./open-data-tools";
 import type { OpenedDataTools } from "./open-data-tools";
 import { DATA_TOOLS_TABS } from "./tabs";
 
+export const GRANTED_PAGES = "/granted";
 export const UNKNOWN_PAGE = "/_unknown-page";
 
 const ROOT = "/data-tools";
 
-const isInside = (pathname: string) =>
-  pathname === ROOT || pathname.startsWith(`${ROOT}/`);
+const isInside = (pathname: string, root: string) =>
+  pathname === root || pathname.startsWith(`${root}/`);
 
 function decoded(pathname: string): string {
   try {
@@ -56,22 +57,18 @@ export async function resolveDataToolsPage({
   readonly readCookie: ReadCookie;
   readonly bind?: BindDataTools;
 }): Promise<string> {
-  if (!isInside(pathname)) {
-    return isInside(decoded(pathname)) ? UNKNOWN_PAGE : pathname;
+  if (isInside(decoded(pathname), GRANTED_PAGES)) {
+    return UNKNOWN_PAGE;
   }
 
-  if ((await bind(readCookie)) === null) {
-    return UNKNOWN_PAGE;
+  if (!isInside(pathname, ROOT) || (await bind(readCookie)) === null) {
+    return pathname;
   }
 
   const opened = await openDataTools(await readAuth(), readCookie, bind);
 
-  if (opened === null) {
-    return UNKNOWN_PAGE;
-  }
-
-  return opened.decision.state === "no_access" ||
-    (await isKnown(pathname, opened))
-    ? pathname
-    : UNKNOWN_PAGE;
+  return opened !== null &&
+    (opened.decision.state === "no_access" || (await isKnown(pathname, opened)))
+    ? `${GRANTED_PAGES}${pathname}`
+    : pathname;
 }

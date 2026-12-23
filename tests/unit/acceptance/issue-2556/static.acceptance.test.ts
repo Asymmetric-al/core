@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { dataToolsDoubles } from "../../../../apps/admin/data-tools-doubles";
 import { bindDataTools } from "../../../../apps/admin/features/data-tools/bindings";
-import { UNKNOWN_PAGE } from "../../../../apps/admin/features/data-tools/page-address";
+import {
+  GRANTED_PAGES,
+  UNKNOWN_PAGE,
+} from "../../../../apps/admin/features/data-tools/page-address";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import {
   importsOf,
@@ -169,12 +172,16 @@ describe("#2556 a hidden entry stays on the server", () => {
 });
 
 describe("#2556 the Data Tools files", () => {
-  it("reaches no page at the address unknown pages are sent to", () => {
-    const pages = [...sources.keys()].filter((file) =>
-      file.startsWith(`apps/admin/app/(app)${UNKNOWN_PAGE}`),
-    );
+  it("keeps every page where only the proxy opens it, and none at the public address", () => {
+    const pagesUnder = (address: string) =>
+      [...sources.keys()].filter((file) =>
+        file.startsWith(`apps/admin/app/(app)${address}`),
+      );
 
-    expect(pages).toEqual([]);
+    expect(SEGMENT).toBe(`apps/admin/app/(app)${GRANTED_PAGES}/data-tools/`);
+    expect(pagesUnder(`${GRANTED_PAGES}/`).length).toBeGreaterThan(5);
+    expect(pagesUnder("/data-tools")).toEqual([]);
+    expect(pagesUnder(UNKNOWN_PAGE)).toEqual([]);
   });
 
   it("reads no privileged database client", () => {

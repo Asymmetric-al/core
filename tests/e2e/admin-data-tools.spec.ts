@@ -32,7 +32,6 @@ const TABS = ["Imports", "Switch", "Remembered mappings"];
 
 const at = (path: string) => tenantPath(TENANTS.demo, path);
 const importAt = (id: string) => at(`/data-tools/imports/${id}`);
-const UNKNOWN_ROUTE = at("/zzz-no-such-page");
 
 const ADDRESSES = [
   "/data-tools",
@@ -90,20 +89,58 @@ const hideValues = (page: Page) =>
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { name, exact: true });
 
-async function answer(page: Page, address: string) {
-  const response = await page.request.get(address, { maxRedirects: 0 });
-  const body = await response.text();
+const UNKNOWN = "data-toolz";
+
+const PER_RESPONSE =
+  /self\.__next_r="[^"]*"|(?<=")[\w-]{21}[a-z]?(?=[",\\])|\snonce="[^"]*"/g;
+
+const plain = (text: string) =>
+  text
+    .replaceAll(/data-tool[sz]/g, UNKNOWN)
+    .replaceAll(
+      /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}/g,
+      "id",
+    )
+    .replaceAll(PER_RESPONSE, "");
+
+async function answer(
+  page: Page,
+  address: string,
+  headers: Record<string, string> = {},
+) {
+  const response = await page.request.get(address, {
+    headers,
+    maxRedirects: 0,
+  });
+
+  const raw = await response.text();
 
   return {
-    status: response.status(),
-    type: response.headers()["content-type"],
-    cache: response.headers()["cache-control"],
-    body: body
-      .replaceAll(/<script\b[\s\S]*?<\/script>/g, "")
-      .replaceAll(/<link\b[^>]*>/g, "")
-      .replaceAll(/\snonce="[^"]*"/g, ""),
-    raw: body,
+    raw,
+    seen: {
+      status: response.status(),
+      headers: response
+        .headersArray()
+        .filter(({ name }) => !/^(?:date|etag)$/i.test(name))
+        .map(({ name, value }) => `${name}: ${plain(value)}`),
+      body: plain(raw),
+    },
   };
+}
+
+const AS_DOCUMENT = {};
+const AS_NAVIGATION = { RSC: "1", "Next-Url": "/" };
+
+async function expectUnknown(page: Page, address: string) {
+  const missing = address.replace("/data-tools", `/${UNKNOWN}`);
+
+  for (const headers of [AS_DOCUMENT, AS_NAVIGATION]) {
+    const found = await answer(page, address, headers);
+    const never = await answer(page, missing, headers);
+
+    expect(never.seen.status).toBe(404);
+    expect(found.seen).toEqual(never.seen);
+  }
 }
 
 async function searchFor(page: Page, words: string) {
@@ -279,8 +316,8 @@ test.describe("Data Tools sections", () => {
       await openAs(page, baseURL(), persona);
 
       for (const address of ADDRESSES) {
-        const { status, raw } = await answer(page, address);
-        expect([address, status < 400]).toEqual([address, true]);
+        const { raw, seen } = await answer(page, address);
+        expect([address, seen.status < 400]).toEqual([address, true]);
         expect(raw).not.toContain(NO_ACCESS);
       }
     });
@@ -349,14 +386,11 @@ test.describe("Unknown addresses", () => {
     page,
   }) => {
     await openAs(page, baseURL(), "admin");
-    const unknown = await answer(page, importAt(UNKNOWN_IMPORT));
     const foreign = await answer(page, importAt(IMPORTS.foreign.id));
-    const missing = await answer(page, UNKNOWN_ROUTE);
 
     expect(foreign.raw).not.toContain(IMPORTS.foreign.name);
-    expect(unknown.status).toBe(404);
-    expect({ ...foreign, raw: "" }).toEqual({ ...unknown, raw: "" });
-    expect({ ...missing, raw: "" }).toEqual({ ...unknown, raw: "" });
+    await expectUnknown(page, importAt(UNKNOWN_IMPORT));
+    await expectUnknown(page, importAt(IMPORTS.foreign.id));
   });
 
   for (const persona of PERSONA_NAMES) {
@@ -364,13 +398,9 @@ test.describe("Unknown addresses", () => {
       page,
     }) => {
       await openAs(page, baseURL(), persona, { module: "absent" });
-      const missing = await answer(page, UNKNOWN_ROUTE);
-      expect(missing.status).toBe(404);
 
       for (const address of ADDRESSES) {
-        const found = await answer(page, address);
-        expect({ ...found, raw: "" }).toEqual({ ...missing, raw: "" });
-        expect(found.raw).not.toContain(NO_ACCESS);
+        await expectUnknown(page, address);
       }
 
       await page.goto(at("/"));
@@ -383,13 +413,24 @@ test.describe("Unknown addresses", () => {
   }) => {
     await openAs(page, baseURL(), "admin");
     await page.context().clearCookies({ name: "asym_e2e_data_tools" });
-    const missing = await answer(page, UNKNOWN_ROUTE);
 
     for (const address of ADDRESSES) {
-      expect({ ...(await answer(page, address)), raw: "" }).toEqual({
-        ...missing,
-        raw: "",
-      });
+      await expectUnknown(page, address);
+    }
+
+    await page.goto(at("/"));
+    await expect(entry(page)).toHaveCount(0);
+  });
+
+  test("opens no page at the address the pages are kept at", async ({
+    page,
+  }) => {
+    await openAs(page, baseURL(), "admin");
+
+    for (const path of ["", "/data-tools", "/data-tools/imports", "/nothing"]) {
+      const { raw, seen } = await answer(page, at(`/granted${path}`));
+      expect(seen.status).toBe(404);
+      expect(raw).not.toContain("Remembered mappings");
     }
   });
 
@@ -400,11 +441,14 @@ test.describe("Unknown addresses", () => {
     await setScenario(page, baseURL(), "noAccess", { id, module: "absent" });
 
     const posted = page.waitForResponse(
-      (response) => response.request().method() === "POST",
+      (response) => response.request().headers()["next-action"] !== undefined,
     );
 
     await page.getByRole("button", { name: "Request access" }).click();
     expect((await posted).status()).toBe(404);
+    await expect(
+      page.locator("main").getByText("Your request was sent."),
+    ).toHaveCount(0);
 
     await setScenario(page, baseURL(), "view", { id });
     await page.goto(at(VALUES_TAB.href));

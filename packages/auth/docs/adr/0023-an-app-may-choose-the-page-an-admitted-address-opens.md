@@ -32,11 +32,16 @@ first byte.
 4. **An error is not caught.** If the hook throws, the request fails. It
    never falls back to the page the hook was asked about.
 
-5. **Mission Control is the only user.**
-   `apps/admin/features/data-tools/page-address.ts` returns every address
-   outside Data Tools unchanged without reading anything, and sends a hidden
-   or unknown Data Tools address to a page that does not exist. While no
-   permission module is delivered it answers without reading the person.
+5. **Mission Control is the only user, and it opens pages rather than hiding
+   them.** The Data Tools pages live at `/granted/data-tools`, where no
+   address leads. `apps/admin/features/data-tools/page-address.ts` returns
+   that internal address only for a person the decision admits, or for one who
+   should see the no-access page. Every other Data Tools address is returned
+   unchanged, so it is an ordinary unknown route: the same status, body and
+   headers. Hiding a page by rewriting it elsewhere would show in
+   `x-middleware-rewrite` and `x-nextjs-rewritten-path`. An address that
+   itself starts with `/granted` goes to a page that does not exist. While no
+   permission module is delivered the hook answers without reading the person.
 
 ## Consequences
 
