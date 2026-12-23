@@ -101,6 +101,11 @@ export const OUTCOMES = {
     reason: "We couldn't finish this because of a problem on our side.",
     nextStep: "Try again in a few minutes.",
   },
+  page_load_failed: {
+    status: 500,
+    reason: "This page couldn't load.",
+    nextStep: "Go back to the Imports list.",
+  },
   temporarily_unavailable: {
     status: 503,
     reason: "Data Tools isn't available right now.",

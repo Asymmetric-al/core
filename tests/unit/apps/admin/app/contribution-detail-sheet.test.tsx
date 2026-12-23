@@ -1516,6 +1516,44 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     );
   }
 
+  it("shows a monthly commitment by its own labels, currency and calendar dates", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={firstContribution}
+        onClose={vi.fn<() => void>()}
+        recurring={{
+          isRecurring: true,
+          interval: null,
+          pledgeId: null,
+          agreement: {
+            ...linkedAgreement,
+            status: "stop_pending",
+            amountCents: 5000,
+            currencyCode: "EUR",
+            fundName: "Mission General, Field partner",
+            missionaryName: null,
+            nextExpectedGiftAt: "2027-01-31",
+            stripeSubscriptionId: null,
+            linkedGiftCount: 1,
+            lastLinkedGiftAt: "2026-12-01",
+          },
+          providerRecurrenceWithoutAgreement: false,
+        }}
+      />,
+    );
+
+    expect(view.getByText("€50.00 monthly")).toBeTruthy();
+    expect(
+      view.getByText(
+        "Mission General, Field partner · Stop pending · Next expected Jan 31, 2027",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText("Gifts under this agreement: 1 · Last gift Dec 1, 2026"),
+    ).toBeTruthy();
+    expect(view.queryByText(/Subscription reference/)).toBeNull();
+  });
+
   it("never invents a fund for an agreement without one", () => {
     const view = renderAgreement({ fundName: null });
 

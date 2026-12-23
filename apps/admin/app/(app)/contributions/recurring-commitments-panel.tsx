@@ -41,6 +41,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { ASKED_TO_BE_ANONYMOUS } from "./hub-model";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { useSingleFlight } from "./single-flight";
 
@@ -117,6 +118,8 @@ const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
     skipped_date_paid: "Payment for a date the donor asked to skip",
   };
 
+export type MonthlyGiftsView = "all" | "stopping";
+
 const CANCELLABLE = new Set(["pending", "active", "past_due"]);
 
 const STOP_REQUESTED =
@@ -164,6 +167,7 @@ function statusVariant(status: StaffCommitmentRow["status"]) {
 
 function loadCommitments(
   donorId: string | undefined,
+  stopping: boolean,
   after: string | undefined,
   signal: AbortSignal,
 ) {
@@ -171,6 +175,10 @@ function loadCommitments(
 
   if (donorId) {
     query.set("donorId", donorId);
+  }
+
+  if (stopping) {
+    query.set("status", "stop_pending");
   }
 
   if (after) {
@@ -717,6 +725,9 @@ function CommitmentCard({
               {commitment.needs_proof ? (
                 <Badge variant="warning">Needs proof</Badge>
               ) : null}
+              {commitment.is_anonymous ? (
+                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+              ) : null}
               {commitment.ctrl_state === "managed" ? null : (
                 <Badge variant="warning">
                   {CONTROL_LABELS[commitment.ctrl_state]}
@@ -819,9 +830,17 @@ function CommitmentCard({
 const DONOR_RECORD_HINT =
   "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
 
-function emptyMessage(donorId: string | undefined, after: string | undefined) {
+function emptyMessage(
+  donorId: string | undefined,
+  stopping: boolean,
+  after: string | undefined,
+) {
   if (after) {
     return "No older monthly gifts.";
+  }
+
+  if (stopping) {
+    return "No monthly gifts are waiting to be stopped.";
   }
 
   return donorId
@@ -829,13 +848,24 @@ function emptyMessage(donorId: string | undefined, after: string | undefined) {
     : "No monthly gifts.";
 }
 
-function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
+function RecurringCommitmentsList({
+  donorId,
+  stopping,
+}: {
+  donorId?: string;
+  stopping: boolean;
+}) {
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
 
   const list = useQuery({
-    queryKey: [...RECURRING_KEY, donorId ?? "all", after],
-    queryFn: ({ signal }) => loadCommitments(donorId, after, signal),
+    queryKey: [
+      ...RECURRING_KEY,
+      donorId ?? "all",
+      stopping ? "stopping" : "every",
+      after,
+    ],
+    queryFn: ({ signal }) => loadCommitments(donorId, stopping, after, signal),
     retry: false,
     refetchOnMount: "always",
     refetchInterval: ({ state }) =>
@@ -893,7 +923,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
   const { commitments, canCancel, canAdopt, nextCursor } = list.data;
 
   const note = [
-    commitments.length === 0 ? emptyMessage(donorId, after) : null,
+    commitments.length === 0 ? emptyMessage(donorId, stopping, after) : null,
     donorId ? DONOR_RECORD_HINT : null,
   ]
     .filter(Boolean)
@@ -928,13 +958,35 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
   );
 }
 
-export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
-  const [open, setOpen] = useState(false);
+export function RecurringCommitmentsPanel({
+  donorId,
+  view = null,
+  onViewChange,
+}: {
+  donorId?: string;
+  view?: MonthlyGiftsView | null;
+  onViewChange?: (view: "all" | null) => void;
+}) {
+  const [open, setOpen] = useState(view !== null);
+  const [shownView, setShownView] = useState(view);
+
+  if (shownView !== view) {
+    setShownView(view);
+    setOpen(view !== null);
+  }
+
+  const stopping = view === "stopping";
 
   return (
     <Collapsible
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+
+        if (!next && view !== null) {
+          onViewChange?.(null);
+        }
+      }}
       className="flex flex-col gap-3"
       data-testid="recurring-commitments-panel"
     >
@@ -949,9 +1001,28 @@ export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
           </Button>
         }
       />
-      <CollapsibleContent>
+      <CollapsibleContent className="flex flex-col gap-3">
+        {open && stopping ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              Showing only requested stops.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onViewChange?.("all")}
+            >
+              Show all monthly gifts
+            </Button>
+          </div>
+        ) : null}
         {open ? (
-          <RecurringCommitmentsList key={donorId} donorId={donorId} />
+          <RecurringCommitmentsList
+            key={`${donorId}:${stopping}`}
+            donorId={donorId}
+            stopping={stopping}
+          />
         ) : null}
       </CollapsibleContent>
     </Collapsible>

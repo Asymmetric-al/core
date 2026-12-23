@@ -577,6 +577,20 @@ const READERS = {
       (o) => [names(o, "restricted").staff],
     ),
   },
+  "public.staff_gift_commitment(uuid)": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select public.staff_gift_commitment('${ids[o].stagedDonation}') as r`,
+      { capability: "admin.gifts.manage" },
+      maskedPublic,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.staff_gift_commitment('${ids[x].stagedDonation}') as r`,
+    ),
+  },
   "public.staff_recurring_commitments(uuid,uuid,text,integer)": {
     audience: "staff",
     calls: asStaff(
@@ -601,6 +615,14 @@ const READERS = {
         maskedPublic,
       ),
     },
+  "public.staff_giving_report_snapshot(text,date,date,jsonb,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      () => "select public.staff_giving_report_snapshot('missionaries') as r",
+      { capability: "admin.reports.view" },
+      (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+    ),
+  },
   "public.crm_missionary_labels(uuid,uuid[])": {
     audience: "staff",
     calls: asStaff(

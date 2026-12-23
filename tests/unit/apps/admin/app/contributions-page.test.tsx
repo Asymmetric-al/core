@@ -561,6 +561,34 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
   });
 
+  it("opens the requested stops a follow-up links to, and clears the link when the list closes", async () => {
+    mockSearch = "monthlyGifts=stopping&status=completed";
+
+    const requests = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () =>
+        Response.json({ commitments: [], canCancel: true, canAdopt: true }),
+      );
+
+    vi.stubGlobal("fetch", requests);
+
+    const view = renderContributionsPage();
+
+    await expect(
+      view.findByText("No monthly gifts are waiting to be stopped."),
+    ).resolves.toBeTruthy();
+    expect(requests.mock.calls.map(([path]) => path)).toEqual([
+      "/api/admin/recurring?status=stop_pending",
+    ]);
+
+    fireEvent.click(view.getByRole("button", { name: "Monthly gifts" }));
+    expect(routerReplaceMock).toHaveBeenLastCalledWith(
+      "/contributions?status=completed",
+      { scroll: false },
+    );
+    expect(view.queryByText("Showing only requested stops.")).toBeNull();
+  });
+
   it("omits offline gift entry and the inactive Export action (AL-2681)", async () => {
     const view = renderContributionsPage({ canChooseOrganizationFunds: true });
 

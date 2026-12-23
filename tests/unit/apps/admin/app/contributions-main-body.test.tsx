@@ -462,6 +462,56 @@ describe("staff monthly gifts", () => {
     return client;
   }
 
+  it("opens on the requested stops a follow-up links to, and shows every gift on request", async () => {
+    const stopped = { ...gift, status: "stop_pending", stop_failed: true };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => page([stopped]));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { RecurringCommitmentsPanel } =
+      await import("../../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel");
+
+    const onViewChange = vi.fn<(view: "all" | null) => void>();
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+
+    const panel = (view: "stopping" | "all" | null) => (
+      <QueryClientProvider client={client}>
+        <RecurringCommitmentsPanel view={view} onViewChange={onViewChange} />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(panel(null));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender(panel("stopping"));
+    await expect(screen.findByText("Stop failed")).resolves.toBeTruthy();
+    expect(screen.getByText("Showing only requested stops.")).toBeTruthy();
+    expect(fetchMock.mock.lastCall?.[0]).toBe(
+      "/api/admin/recurring?status=stop_pending",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show all monthly gifts" }),
+    );
+    expect(onViewChange).toHaveBeenLastCalledWith("all");
+
+    rerender(panel("all"));
+    await waitFor(() =>
+      expect(fetchMock.mock.lastCall?.[0]).toBe("/api/admin/recurring"),
+    );
+    expect(screen.queryByText("Showing only requested stops.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    expect(onViewChange).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByText("Stop failed")).toBeNull();
+  });
+
   it("shows staff a recorded stop that Core cannot send to the provider", async () => {
     const pending = {
       ...gift,
@@ -479,6 +529,41 @@ describe("staff monthly gifts", () => {
       screen.queryByText(/until the payment provider confirms/i),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
+  });
+
+  it("says on the card that a named giver asked to be anonymous, and only then", async () => {
+    const ids = [1, 2, 3, 4].map(
+      (n) => `10000000-0000-4000-8000-00000000000${n}`,
+    );
+
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        page([
+          { ...gift, group_id: ids[0], is_anonymous: true },
+          { ...gift, group_id: ids[1], is_anonymous: false },
+          {
+            ...gift,
+            group_id: ids[2],
+            donor_id: null,
+            donor_label: null,
+            is_anonymous: null,
+          },
+          { ...gift, group_id: ids[3] },
+        ]),
+      ),
+    );
+
+    const marked = await screen.findByRole("group", {
+      name: new RegExp(`Maria Chen.*${ids[0]}`),
+    });
+
+    expect(within(marked).getByText("Asked to be anonymous")).toBeTruthy();
+    expect(screen.getAllByText("Asked to be anonymous")).toHaveLength(1);
+    expect(
+      screen.getByRole("group", {
+        name: new RegExp(`Donor not shown.*${ids[2]}`),
+      }),
+    ).toBeTruthy();
   });
 
   it("marks a quarantined gift as view only even when a payment needs review", async () => {

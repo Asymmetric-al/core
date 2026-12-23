@@ -161,7 +161,12 @@ const auditSchema = z.strictObject({
 
 const loggedEvent = z.enum(["stage_changed", "progress_recorded"]);
 const tracedWork = z.enum(["operation", "job_step"]);
-const failureEvent = z.enum(["operation_failed", "job_step_failed"]);
+
+const failureEvent = z.enum([
+  "operation_failed",
+  "job_step_failed",
+  "page_load_failed",
+]);
 
 function safe<T>(schema: z.ZodType<T>, value: T): T {
   const parsed = schema.safeParse(value);

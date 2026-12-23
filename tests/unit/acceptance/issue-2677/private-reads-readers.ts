@@ -345,6 +345,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     /staged_gift_posted/,
   ),
   read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
+  read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
@@ -357,6 +358,11 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
   ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
+  read(
+    "staff_giving_report_snapshot",
+    "'missionaries', current_date - 30, current_date + 1",
+    STAFF,
+  ),
   read(
     "staff_posted_contribution_rows",
     `${organization}, ${list("donation")}`,
