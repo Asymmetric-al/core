@@ -323,7 +323,11 @@ test("names the partner's gift table instead of leaving a generic label", async 
   const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
   const table = await giving.findByRole("grid", { name: "Giving history" });
   expect(within(table).getByText("Bank gift fixture")).toBeTruthy();
-  expect(giving.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
+  expect(
+    giving.getByText(
+      /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+    ),
+  ).toBeTruthy();
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 

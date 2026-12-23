@@ -46,6 +46,9 @@ test.afterAll(() => {
       continue;
     }
 
+    sql(
+      `DELETE FROM public.communication_events WHERE recipient_user_id = '${id}'`,
+    );
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${id}'`);
     sql(`DELETE FROM authz.memberships WHERE user_id = '${id}'`);
     sql(`DELETE FROM public.profiles WHERE id = '${id}'`);
