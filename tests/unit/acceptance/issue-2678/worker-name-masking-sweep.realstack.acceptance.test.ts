@@ -682,6 +682,8 @@ const SERVES_NO_WORKER_NAME = {
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
   "public.search_crm_donors(uuid,text)": "donors' names",
+  "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
+    "the givers' names; a gift's worker is an id",
   "public.decide_follower_request(uuid,text,uuid,text,text)": "a donor's name",
   "tenant_guard.decide_follower_request(uuid,text,uuid,text,text)":
     "a donor's name",
