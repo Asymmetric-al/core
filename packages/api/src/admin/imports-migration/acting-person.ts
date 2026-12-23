@@ -158,10 +158,10 @@ export function createActingPersonCarrier({
     chunkRequest,
     checkAuthority,
 
-    async boundaryCheck(
+    boundaryCheck: async (
       ref: ChunkRef & ChunkRequestRef,
       client: ChunkJobClient,
-    ): Promise<ChunkBoundary<CarrierStop>> {
+    ): Promise<ChunkBoundary<CarrierStop>> => {
       const recorded = await runImportsStep(
         {
           tenantId: identifier(ref.tenantId),
