@@ -497,6 +497,24 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(view.queryByText("For books kept in Asym")).toBeNull();
   });
 
+  it("asks about books kept in Asym once they are prepared, and stops when they are abandoned", async () => {
+    const view = show();
+    await confirmButton(view);
+
+    const asksAfter = async (start: PolicyChoices, questions: number) => {
+      server.start = start;
+      await act(() =>
+        client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+      );
+      await waitFor(() => {
+        expect(view.getAllByRole("radiogroup")).toHaveLength(questions);
+      });
+    };
+
+    await asksAfter(withNative, 2 + Object.keys(NATIVE).length);
+    await asksAfter(START, 2);
+  });
+
   it("asks every choice for books kept in Asym, and sends the answers with the digest of what was shown", async () => {
     server.start = withNative;
     const view = show();

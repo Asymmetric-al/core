@@ -386,6 +386,19 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     await view.findByRole("heading", { name: "Chart of accounts" });
   });
 
+  it("keeps the accounts it showed and says they may be old when it can't read them again", async () => {
+    const view = await show();
+    answers.chart = json({ error: "No" }, { status: 503 });
+    await reread();
+    await view.findByText("These accounts may be out of date");
+    expect(view.getByText("Field bank")).toBeTruthy();
+    answers.chart = found();
+    click(view, "Try again");
+    await waitFor(() => {
+      expect(view.queryByText("These accounts may be out of date")).toBeNull();
+    });
+  });
+
   it("names the rules that aren't decided yet", async () => {
     answers.chart = found({
       policy: { confirmed: true, notDecided: ["wire_fee"] },
@@ -462,6 +475,35 @@ describe("AL-3702: what the board set aside", () => {
         commandId: commandIds()[0],
       },
     ]);
+  });
+
+  it("says that somebody else changed the designation first", async () => {
+    const view = await show();
+    click(view, "Change Building reserve");
+    type(view, "Amount in U.S. dollars", "60");
+    type(view, "When did they decide?", "2026-06-01");
+    type(
+      view,
+      "What did the board decide, and where is it written?",
+      "Minutes of June 1.",
+    );
+    answers.write = lost;
+    answers.chart = found({
+      designations: [
+        {
+          ...RESERVE,
+          revision: 2,
+          amountCents: 7000,
+          decidedOn: "2026-06-01",
+          reason: "Minutes of June 1.",
+        },
+        RESERVE,
+      ],
+      designatedCents: "7000",
+    });
+    click(view, "Save decision");
+    await view.findByText("Your designation wasn’t saved");
+    expect(view.getByText(CHART_CHANGED)).toBeTruthy();
   });
 
   it("ends a designation with zero and keeps the earlier decision", async () => {
