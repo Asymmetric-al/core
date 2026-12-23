@@ -81,6 +81,7 @@ const STATE_BUCKETS = {
   handedOff: ["handed_off"],
   completed: ["completed"],
   failedOrStopped: ["failed", "dead_letter"],
+  notConfirmed: ["unconfirmed"],
 } as const satisfies Record<string, readonly WorkflowRunState[]>;
 
 type StateBucket = keyof typeof STATE_BUCKETS;
@@ -102,6 +103,7 @@ export function summarizeWorkflowRuns(
     handedOff: inBucket("handedOff"),
     completed: inBucket("completed"),
     failedOrStopped: inBucket("failedOrStopped"),
+    notConfirmed: inBucket("notConfirmed"),
     stateNotKnown: runs.filter((run) => !known.has(run.state)).length,
   };
 }
@@ -120,6 +122,7 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   handedOff: "Handed off",
   completed: "Completed",
   failedOrStopped: "Failed or stopped",
+  notConfirmed: "Not confirmed",
 };
 
 function isStatusFilter(value: string): value is WorkflowStatusFilter {

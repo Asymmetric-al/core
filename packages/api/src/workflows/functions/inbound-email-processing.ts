@@ -32,6 +32,7 @@ const failureEnvelopeSchema = z.object({
   tenantId: z.string().optional(),
   subject: z.object({ id: z.string().optional() }).optional(),
   dispatchRequestId: z.string().optional(),
+  context: z.object({ retryKind: z.string().optional() }).optional(),
 });
 
 function getWorkflowAdminClient() {
@@ -120,6 +121,7 @@ export function createInboundEmailProcessing(deps?: {
             tenantId: original?.tenantId,
             inboundEmailRowId,
             dispatchRequestId: original?.dispatchRequestId,
+            attachmentRetry: original?.context?.retryKind === "attachments",
           },
           error?.message,
         );
