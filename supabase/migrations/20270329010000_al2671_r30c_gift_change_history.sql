@@ -70,27 +70,31 @@ BEGIN
     RETURN NULL;
   END IF;
   WITH entries AS (
-    SELECT e.id,e.entry_kind,e.amount_delta_cents,e.created_at,
+    SELECT e.id,e.entry_kind,e.amount_delta_cents,e.created_at,e.entry_number,
            pg_catalog.split_part(e.source_key,':',1) AS successor_id,pg_catalog.split_part(e.source_key,'/',1) AS source
       FROM public.posted_gift_entries e WHERE e.tenant_id=p_tenant AND e.posted_gift_id=p_gift
   ), corrected AS (
-    SELECT e.successor_id,pg_catalog.sum(e.amount_delta_cents) AS cents FROM entries e GROUP BY e.successor_id
+    SELECT e.successor_id,pg_catalog.sum(e.amount_delta_cents) AS cents,pg_catalog.min(e.entry_number) AS entry_number FROM entries e GROUP BY e.successor_id
   ), changes AS (
     SELECT s.id,s.created_at AS at,s.revision,s.action AS kind,
            CASE WHEN s.action IN ('amount_correction','imported_void') THEN COALESCE(c.cents,0) END AS cents,
-           s.posted_gift_line_id AS line_id,s.previous_fund_id,s.fund_id,s.designation,s.is_anonymous,s.reason,s.actor_user_id
+           s.posted_gift_line_id AS line_id,s.previous_fund_id,s.fund_id,s.designation,s.is_anonymous,s.reason,s.actor_user_id,c.entry_number
       FROM public.posted_gift_successors s LEFT JOIN corrected c ON c.successor_id=s.id::text
      WHERE s.tenant_id=p_tenant AND s.posted_gift_id=p_gift
     UNION ALL
     SELECT (pg_catalog.array_agg(e.id ORDER BY e.id))[1],pg_catalog.min(e.created_at),NULL,e.entry_kind,
-           pg_catalog.sum(e.amount_delta_cents),NULL,NULL,NULL,NULL,NULL,NULL,NULL
+           pg_catalog.sum(e.amount_delta_cents),NULL,NULL,NULL,NULL,NULL,NULL,NULL,pg_catalog.min(e.entry_number)
       FROM entries e
      WHERE NOT EXISTS (SELECT 1 FROM public.posted_gift_successors s
        WHERE s.tenant_id=p_tenant AND s.posted_gift_id=p_gift AND s.id::text=e.successor_id)
      GROUP BY e.entry_kind,e.source
+  ), placed AS (
+    SELECT c.*,CASE WHEN c.entry_number IS NULL THEN c.at
+             ELSE pg_catalog.max(c.at) OVER (PARTITION BY c.entry_number IS NULL ORDER BY c.entry_number) END AS placed_at
+      FROM changes c
   ), newest AS (
-    SELECT c.*,pg_catalog.row_number() OVER (ORDER BY c.at DESC,c.revision DESC NULLS LAST,c.id DESC) AS place
-      FROM changes c ORDER BY place LIMIT 101
+    SELECT c.*,pg_catalog.row_number() OVER (ORDER BY c.placed_at DESC,c.entry_number DESC NULLS LAST,c.revision DESC NULLS LAST,c.id DESC) AS place
+      FROM placed c ORDER BY place LIMIT 101
   ), line_workers AS (
     SELECT l.id AS line_id,l.missionary_id AS worker_id FROM public.posted_gift_lines l
      WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND l.missionary_id IS NOT NULL

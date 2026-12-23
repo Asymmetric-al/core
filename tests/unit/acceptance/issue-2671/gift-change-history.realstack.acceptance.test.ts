@@ -706,6 +706,36 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(history)).not.toMatch(/re_|du_|pi_/u);
       }));
 
+    it("keeps the order money moved in when a provider event began before the correction it waited for", () =>
+      inTx(db, async () => {
+        const w = await world();
+        await correct(
+          w.finance,
+          w.gift.id,
+          "amount_correction",
+          { amountCents: 9437 },
+          "Bank showed 94.37",
+        );
+        await provider(w.gift, "refund", providerId("re"), "succeeded", 2050);
+
+        const stamps = await db.query(
+          `select (select max(e.created_at) from public.posted_gift_entries e
+                    where e.posted_gift_id=$1 and e.entry_kind='refund_reversal')
+                < (select min(s.created_at) from public.posted_gift_successors s where s.posted_gift_id=$1) r`,
+          [w.gift.id],
+        );
+
+        expect(readBoolean(readRow(stamps.rows[0]).r)).toBe(true);
+        const history = await historyFor(w.finance, w.gift.id);
+
+        expect(
+          history.map(({ kind, deltaCents }) => [kind, deltaCents]),
+        ).toEqual([
+          ["refund_reversal", -2050],
+          ["amount_correction", -563],
+        ]);
+      }));
+
     it("tells a mobilizer who asked for a correction that the gift changed, not why or by whom", () =>
       inTx(db, async () => {
         const w = await world();
@@ -781,6 +811,10 @@ describe.skipIf(!ADMIN_URL)(
              language sql security definer set search_path='' as
              $$ select jsonb_build_object('history',private.posted_gift_change_history($1,$2),
                   'corrected',private.posted_gift_is_corrected($1,$2)) $$`,
+        );
+
+        await db.query(
+          "grant execute on function pg_temp.history_probe(uuid,uuid) to authenticated",
         );
 
         const probe = async (who: Staff, tenant: string) => {
