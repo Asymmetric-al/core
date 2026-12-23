@@ -7398,6 +7398,7 @@ export type Database = {
           deductibility_policy: string | null;
           description: string | null;
           end_date: string | null;
+          fund_code: string;
           fund_kind: string;
           goal_amount: number;
           goods_services_fmv: number | null;
@@ -7429,6 +7430,7 @@ export type Database = {
           deductibility_policy?: string | null;
           description?: string | null;
           end_date?: string | null;
+          fund_code: string;
           fund_kind: string;
           goal_amount?: number;
           goods_services_fmv?: number | null;
@@ -7458,6 +7460,7 @@ export type Database = {
           deductibility_policy?: string | null;
           description?: string | null;
           end_date?: string | null;
+          fund_code?: string;
           fund_kind?: string;
           goal_amount?: number;
           goods_services_fmv?: number | null;
@@ -20602,6 +20605,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      organization_fund_fixed_codes: {
+        Args: { p_tenant_id: string };
+        Returns: string[];
+      };
       organization_website_host: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -22122,6 +22129,14 @@ export type Database = {
         Returns: {
           id: string;
         }[];
+      };
+      set_organization_fund_code: {
+        Args: {
+          p_fund_code: string | null;
+          p_fund_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       set_organization_fund_shortcuts: {
         Args: { p_fund_ids: string[] | null; p_tenant_id: string };

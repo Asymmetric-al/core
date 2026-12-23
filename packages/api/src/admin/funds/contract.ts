@@ -1,3 +1,4 @@
+import { FUND_CODE_PATTERN, FUND_CODE_RULE } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -121,6 +122,10 @@ export const createOrganizationFundBodySchema = z.object({
   restrictionClass: z.enum(FUND_RESTRICTION_CLASSES).optional(),
   publicVisibility: z.enum(FUND_VISIBILITIES).optional(),
   publicNote: z.string().nullish(),
+});
+
+export const setOrganizationFundCodeBodySchema = z.strictObject({
+  fundCode: z.string().regex(FUND_CODE_PATTERN, FUND_CODE_RULE),
 });
 
 export const updateOrganizationFundBodySchema = z

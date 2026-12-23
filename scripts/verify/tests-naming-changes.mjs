@@ -45,6 +45,7 @@ const BEFORE_AT_ROOT = `${BEFORE}(?<![${NAME}\\])]\\/)`;
 const AFTER = `(?![/])(?!\\.?[${NAME}])`;
 const CODE_EXTENSION_REQUIRED = "\\.[cm]?[jt]sx?";
 const OPTIONAL_CODE_EXTENSION = `(?:${CODE_EXTENSION_REQUIRED})?`;
+const RELATIVE_LEAD = "(?<=[\"'`](?:\\.{1,2}\\/)+)";
 const PLAIN_WORD = /^[A-Za-z]+$/;
 
 const ONE_WORD_AT_ROOT_NOTE =
@@ -372,6 +373,13 @@ export function searchFor(
 
   if (!atRoot && (taken > 1 || oneWord)) {
     locals.push({ dir, pattern: named(name, "(?<=\\/)") });
+  }
+
+  for (let depth = 2; depth < taken; depth += 1) {
+    locals.push({
+      dir: segments.slice(0, -depth).join("/"),
+      pattern: named(segments.slice(-depth).join("/"), RELATIVE_LEAD),
+    });
   }
 
   if (isCode && name === "index" && !atRoot) {
