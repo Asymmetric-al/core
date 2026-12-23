@@ -21,6 +21,20 @@ export const MANIFEST_GUARDS = [
   "tests/unit/scripts/vercel-ignore-build.test.ts",
 ];
 
+export const SOURCE_GUARDS = [
+  "tests/unit/apps/client-graph-server-only.test.ts",
+  "tests/unit/apps/donor/checkout-designations.test.ts",
+  "tests/unit/apps/react-doctor-config-contracts.test.ts",
+  "tests/unit/apps/read-routes-refuse-strangers.test.ts",
+  "tests/unit/apps/staff-handlers-mounted-on-staff-surface.test.ts",
+  "tests/unit/auth/no-browser-session-reader.test.ts",
+  "tests/unit/auth/staff-activity-senders.test.ts",
+  "tests/unit/packages/database/session-cookie.test.ts",
+  "tests/unit/packages/ui/base-ui-menu-item-handlers.test.ts",
+  "tests/unit/packages/ui/base-ui-trigger-render-nesting.test.ts",
+];
+
+const PRODUCT_SOURCE = /^(?:apps|packages)\/.+\.[cm]?[jt]sx?$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ORACLE_FILE = /^(.+)\/tests\/oracles\/(?:.+\/)?[^/]+\.oracle\.ts$/;
@@ -517,6 +531,14 @@ export function findTests({
 
     for (const namer of namers) {
       files.add(namer);
+    }
+  }
+
+  if (changed.some((file) => PRODUCT_SOURCE.test(file) && !isTestFile(file))) {
+    for (const guard of SOURCE_GUARDS) {
+      if (known.has(guard)) {
+        files.add(guard);
+      }
     }
   }
 
