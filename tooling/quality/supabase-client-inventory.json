@@ -9221,6 +9221,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
+    "scope": "test",
+    "line": 146,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/apps/admin/admin-shell-profile-query.test.ts",
     "scope": "test",
     "line": 69,

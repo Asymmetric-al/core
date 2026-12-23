@@ -12,7 +12,7 @@ import {
   grantAllEntities,
 } from "../issue-1041/accounting-doorway-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
-import type { Org } from "../issue-1041/accounting-policy-harness";
+import type { Org as OneEntityOrg } from "../issue-1041/accounting-policy-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
 import {
   readInteger,
@@ -37,6 +37,8 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
+
+type Org = Omit<OneEntityOrg, "tenant"> & { tenant: string };
 
 export const DESTINATIONS = "private.accounting_destinations";
 
@@ -194,6 +196,14 @@ export async function readBooks(
 export const booksOf = async (db: Client, org: Org, who = org.finance) =>
   readRow((await readBooks(db, org, who)).data);
 
+function latestPreparation({ preparations }: ReturnType<typeof readRow>) {
+  if (!Array.isArray(preparations)) {
+    throw new TypeError("Expected the preparations of the books");
+  }
+
+  return readRows(preparations)[0];
+}
+
 export async function preparation(
   db: Client,
   org: Org,
@@ -201,7 +211,7 @@ export async function preparation(
   extra: JsonObject = {},
 ) {
   const books = await booksOf(db, org);
-  const [last] = readRows(books.preparations);
+  const last = latestPreparation(books);
 
   return {
     p_tenant_id: org.tenant,
@@ -249,7 +259,7 @@ export const abandon = async (
 ) => await callBooks(db, who, "abandon_native_books", abandonment(org, extra));
 
 export async function approval(db: Client, org: Org, extra: JsonObject = {}) {
-  const [last] = readRows((await booksOf(db, org)).preparations);
+  const last = latestPreparation(await booksOf(db, org));
 
   return {
     p_tenant_id: org.tenant,
