@@ -23,6 +23,9 @@ import {
 import { CareOverview } from "@/features/mission-control/care/components/CareDashboard";
 import { useCareDashboard } from "@/features/mission-control/care/hooks/use-care";
 
+const OVERVIEW_DESCRIPTION =
+  "See how workers are doing and follow up on care needs.";
+
 function CareOverviewSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
@@ -47,7 +50,7 @@ function MemberCareDashboardContent() {
     return (
       <CareNoAccessState
         title="Member Care"
-        description="See how field staff are doing and follow up on care needs."
+        description={OVERVIEW_DESCRIPTION}
       />
     );
   }
@@ -88,7 +91,7 @@ function MemberCareDashboardContent() {
   return (
     <PageShell
       title="Member Care"
-      description="See how field staff are doing and follow up on care needs."
+      description={OVERVIEW_DESCRIPTION}
       density="compact"
       actions={
         <Link
@@ -112,7 +115,7 @@ export default function MemberCareDashboardPage() {
     return (
       <CareNoAccessState
         title="Member Care"
-        description="See how field staff are doing and follow up on care needs."
+        description={OVERVIEW_DESCRIPTION}
       />
     );
   }

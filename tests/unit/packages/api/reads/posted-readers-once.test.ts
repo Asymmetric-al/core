@@ -304,6 +304,7 @@ const readerArgs = z.looseObject({
   p_date_to: z.string().nullish(),
   p_posted_gift_ids: z.array(z.string()).nullish(),
   p_ids: z.array(z.string()).nullish(),
+  p_donation_ids: z.array(z.string()).nullish(),
 });
 
 type ReaderArgs = z.infer<typeof readerArgs>;
@@ -804,6 +805,94 @@ const KEPT_NOVEMBER_FROM_POSTED_LINES = {
   fee_cover_cents: 0,
   designated_gift_count: 3,
 } satisfies Row;
+
+const POSTED_GIFT_HEADERS: Row[] = [
+  {
+    id: "pg-1",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-posted",
+    amount: 10_300,
+    fee_cover_amount_cents: 300,
+    posted_at: "2026-11-10T12:00:00.000Z",
+  },
+  {
+    id: "pg-import",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: null,
+    amount: 7500,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-12T12:00:00.000Z",
+  },
+  {
+    id: "pg-anon",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-anon",
+    amount: 3000,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-14T12:00:00.000Z",
+  },
+  {
+    id: "pg-refunded",
+    tenant_id: TENANT,
+    donor_id: DONOR,
+    donation_id: "don-refunded",
+    amount: 2000,
+    fee_cover_amount_cents: 0,
+    posted_at: "2026-11-15T12:00:00.000Z",
+  },
+];
+
+const POSTED_INTAKE_ROWS: Row[] = [
+  {
+    ...MIXED_DONATIONS[2],
+    id: "don-anon",
+    fund_id: null,
+    amount: 3000,
+    gift_date: "2026-11-14",
+    created_at: "2026-11-14T10:00:00.000Z",
+    updated_at: "2026-11-14T10:00:00.000Z",
+  },
+  {
+    ...MIXED_DONATIONS[2],
+    id: "don-refunded",
+    fund_id: FUND_A,
+    missionary_id: null,
+    amount: 2000,
+    refund_amount: 2000,
+    status: "refunded",
+    gift_date: "2026-11-15",
+    created_at: "2026-11-15T10:00:00.000Z",
+    updated_at: "2026-11-15T10:00:00.000Z",
+  },
+];
+
+function postedContributionRows(args: ReaderArgs): Row[] {
+  return (args.p_donation_ids ?? []).map((donationId) => {
+    const matching = POSTED_LINES_TENANT.filter(
+      (line) => line.donation_id === donationId,
+    );
+
+    const lines = matching.map((line, index) => ({
+      line_number: index + 1,
+      fund_id: line.fund_id,
+      fund_name: null,
+      missionary_id: line.missionary_id,
+      worker_public_name: null,
+      is_fee_cover: false,
+      amount: line.effective_amount_cents,
+    }));
+
+    return {
+      donation_id: donationId,
+      correction_state: "none",
+      line_count: lines.length,
+      lines,
+    };
+  });
+}
 
 function hasFilter(value: string | null | undefined) {
   return value !== undefined && value !== null && value !== "";
@@ -1466,7 +1555,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             tags: [],
           },
         ],
-        donations: MIXED_DONATIONS,
+        donations: [...MIXED_DONATIONS, ...POSTED_INTAKE_ROWS],
+        posted_gifts: POSTED_GIFT_HEADERS,
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
@@ -1499,6 +1589,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
                 ]
               : [],
           ),
+        staff_posted_contribution_rows: postedContributionRows,
         crm_missionary_labels: (args) =>
           [
             {
@@ -1549,6 +1640,26 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           },
         ],
         donations: [],
+        posted_gifts: [
+          {
+            id: "pg-positive",
+            tenant_id: TENANT,
+            donor_id: DONOR,
+            donation_id: null,
+            amount: 4500,
+            fee_cover_amount_cents: 0,
+            posted_at: "2026-11-14T12:00:00.000Z",
+          },
+          {
+            id: "pg-zero",
+            tenant_id: TENANT,
+            donor_id: DONOR,
+            donation_id: null,
+            amount: 1000,
+            fee_cover_amount_cents: 0,
+            posted_at: "2026-12-01T12:00:00.000Z",
+          },
+        ],
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
