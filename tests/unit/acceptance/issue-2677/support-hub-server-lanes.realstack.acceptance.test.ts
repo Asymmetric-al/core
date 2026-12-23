@@ -1221,6 +1221,32 @@ describe.skipIf(!ADMIN_URL)(
         expect(readColumn(matchReviewStatus.rows[0], "status")).toBe(
           "resolved",
         );
+
+        const resumeRouteId = readText(
+          readColumn(routeResume.rows[0]?.res, "route_id"),
+        );
+
+        const resumedRequest = {
+          tenant_id: allIds.TA,
+          workflow_name: "email/inbound-email.process.requested",
+          subject_type: "email_inbound_message",
+          subject_id: matchingInbound,
+          context: { resumedByRouteId: resumeRouteId },
+        };
+
+        expect(
+          readColumn(routeResume.rows[0]?.res, "resumed_requests"),
+        ).toEqual([expect.objectContaining(resumedRequest)]);
+
+        const queuedResume = await db.query(
+          `select tenant_id, workflow_name, subject_type, subject_id, context from public.workflow_dispatch_requests where tenant_id = $1 and idempotency_key = $2`,
+          [
+            allIds.TA,
+            `inbound-email-route-resume/${matchingInbound}/route-${resumeRouteId}`,
+          ],
+        );
+
+        expect(queuedResume.rows).toEqual([resumedRequest]);
       }));
 
     const runMove = async (call: string) => {
