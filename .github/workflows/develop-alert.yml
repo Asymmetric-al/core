@@ -36,14 +36,32 @@ jobs:
     steps:
       - name: Report new failures in the one issue
         run: |
-          # Only what this repository runs on develop itself. A pull request
-          # whose branch is named develop, a fork's too, is also listed there.
-          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs?branch=develop&created=%3E%3D$(date -u -d '3 days ago' +%F)&per_page=100" --jq '.workflow_runs[]
+          # GitHub lists 1,000 runs at most and does not say that it left some out,
+          # so this asks for each bad outcome instead of for every run. It counts
+          # only what this repository runs on develop itself. A pull request whose
+          # branch is named develop, a fork's too, is also listed there.
+          since=$(date -u -d '3 days ago' +%F)
+          ours='.workflow_runs[]
             | select(.event | IN("push", "schedule", "workflow_dispatch"))
-            | select(.head_repository.full_name == .repository.full_name)
-            | select(.conclusion | IN("failure", "startup_failure", "timed_out"))
-            | "- \(.name) at \(.head_sha): \(.html_url)"')
-          [ -n "$failed" ] || exit 0
+            | select(.head_repository.full_name == .repository.full_name)'
+          line='"- \(.name) at \(.head_sha): \(.html_url)" + if .run_attempt > 1 then "/attempts/\(.run_attempt)" else "" end'
+          runs() {
+            gh api --paginate "repos/$GH_REPO/actions/runs?branch=develop&created=%3E%3D$since&status=$1&per_page=100" --jq "$ours | $2"
+          }
+          failed=''
+          for status in failure startup_failure timed_out; do
+            failed+=$(runs "$status" "$line")$'\n'
+          done
+          # A job that reaches its time limit, 30 minutes or more here, makes its
+          # run "cancelled". So does a newer run that replaces a waiting one, but
+          # then no job has started.
+          slow=$(runs cancelled "select((.updated_at | fromdate) - (.run_started_at | fromdate) >= 1740) | \"\(.id) \" + $line")
+          while read -r run entry; do
+            [ -n "$run" ] || continue
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs | length')
+            [ "$jobs" -eq 0 ] || failed+="$entry"$'\n'
+          done <<< "$slow"
+          failed=$(grep . <<< "$failed") || exit 0
           marker='<!-- develop-alert -->'
           issues=$(gh api --paginate "repos/$GH_REPO/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100" --jq ".[] | select(.body // \"\" | contains(\"$marker\")) | .number")
           issue=${issues%%$'\n'*}
@@ -52,7 +70,7 @@ jobs:
             issue=$(gh api "repos/$GH_REPO/issues" -f title='Checks failing on develop' -f body="$body" -f 'labels[]=type:bug' -f 'labels[]=complexity:medium' --jq .number)
           fi
           # Anyone may comment on the issue, so only the bot's own comments count.
-          known=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | scan("/runs/([0-9]+)")[]')
-          new=$(grep -vwFf <(printf '%s\n' "${known:-none}") <<< "$failed") || exit 0
+          known=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | scan("/runs/[0-9]+(?:/attempts/[0-9]+)?") + "$"')
+          new=$(grep -vf <(printf '%s' "$known") <<< "$failed") || exit 0
           gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f state=open -f title="AL-$issue: Checks failing on develop" --silent
           gh api "repos/$GH_REPO/issues/$issue/comments" -f body="@cobmojo these runs failed on develop:"$'\n\n'"$new" --silent

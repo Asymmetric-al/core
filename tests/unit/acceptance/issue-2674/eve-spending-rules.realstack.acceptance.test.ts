@@ -685,6 +685,12 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0],
           );
 
+          await client.query(
+            `SELECT pg_sleep(CASE WHEN rest < 10 THEN rest + 0.1 ELSE 0 END)
+               FROM (SELECT window_seconds - extract(epoch FROM clock_timestamp())::numeric % window_seconds AS rest
+                       FROM public.eve_operational_budgets WHERE scope_id = 'policy-tracer') AS current_window`,
+          );
+
           for (let requests = 1; requests <= Number(limit); requests += 1) {
             await expect(call(), `call ${requests}`).resolves.toMatchObject(
               allowed,

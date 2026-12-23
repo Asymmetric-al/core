@@ -11,10 +11,8 @@ import {
   removeFixture,
 } from "../../fixtures/quality/launcher.ts";
 
-import {
-  ownApiConfig,
-  ownApiWorkspaces,
-} from "../../../tooling/eslint-config/own-api.mjs";
+import oxlintConfig from "../../../oxlint.config.mts";
+import { ownApiWorkspaces } from "../../../tooling/eslint-config/own-api.mjs";
 
 /**
  * The own-API lint rule on the tree (plan 12, WP2 exit: "The own-API lint
@@ -133,9 +131,32 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       ),
     ).not.toContain(RULE);
 
-    for (const block of ownApiConfig) {
-      expect(block).not.toHaveProperty("ignores");
-      expect(block.rules[RULE]).toBe("error");
-    }
+    const [scope, ...others] = (oxlintConfig.overrides ?? []).filter(
+      ({ rules }) => rules?.[RULE] !== undefined,
+    );
+
+    expect(others, "only one override may set the rule").toEqual([]);
+    expect(scope?.rules?.[RULE]).toBe("error");
+
+    const unread = [
+      ...(scope?.excludeFiles ?? []),
+      ...(oxlintConfig.ignorePatterns ?? []),
+    ];
+
+    const named = spawnSync(
+      "git",
+      ["grep", "-l", "-I", "-F", "/api/", "--", ...ownApiWorkspaces.linted],
+      { cwd: root, encoding: "utf-8" },
+    )
+      .stdout.split("\n")
+      .filter((file) => /\.[cm]?[jt]sx?$/.test(file));
+
+    expect(named.length).toBeGreaterThan(100);
+    expect(
+      named.filter((file) =>
+        unread.some((pattern) => path.matchesGlob(file, pattern)),
+      ),
+      "a file the rule does not read names an own-API path",
+    ).toEqual([]);
   });
 });
