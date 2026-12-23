@@ -7,6 +7,8 @@ import { z } from "zod";
  */
 export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
+export const WORKFLOW_CHUNK_EVENT = "workflows/chunk.requested";
+
 export const MEMBER_INVITATION_EVENT = "membership/invitation.requested";
 
 export const CONTRIBUTION_RECEIPT_RESEND_EVENT =
@@ -145,6 +147,28 @@ export const receiptResendEvent = z
       })
       .strict()
       .optional(),
+  })
+  .strict();
+
+const chunkNumber = z.int().min(1).max(999_999_999);
+
+export const workflowChunkEvent = z
+  .object({
+    tenantId: z.guid(),
+    workflowName: z.literal(WORKFLOW_CHUNK_EVENT),
+    schemaVersion: z.literal(1),
+    subject: workflowEventEnvelopeSchema.shape.subject.refine(
+      ({ type, id }) => !`${type}${id}`.includes("/"),
+      "a chunk subject holds no slash",
+    ),
+    dispatchRequestId: z.guid(),
+    context: z
+      .object({
+        planRevision: chunkNumber,
+        chunk: chunkNumber,
+        fence: z.int().min(1).optional(),
+      })
+      .strict(),
   })
   .strict();
 
