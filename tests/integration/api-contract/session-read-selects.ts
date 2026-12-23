@@ -2,6 +2,7 @@ export type SessionReadSelect = {
   file: string;
   table: string;
   match: string;
+  whole?: boolean;
   reason: string;
 };
 
@@ -33,6 +34,42 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
     match: "story, tagline, display_name, photo_asset_id, review_state",
     reason:
       "Missionaries read their own revision on the caller's session; service_role has no privilege on ministry_profile_revisions.",
+  },
+  {
+    file: "packages/api/src/reads/member-care.ts",
+    table: "member_care_activities",
+    match: "author_name_snapshot, type, title, description",
+    reason:
+      "Member Care reads activity on the caller's session; service_role has no privilege on member_care_activities.",
+  },
+  {
+    file: "packages/api/src/reads/member-care.ts",
+    table: "member_care_goals",
+    match: "missionary_id, title, status, target_date",
+    reason:
+      "Member Care reads goals on the caller's session; service_role has no privilege on member_care_goals.",
+  },
+  {
+    file: "packages/api/src/reads/member-care.ts",
+    table: "member_care_goals",
+    match: "id",
+    whole: true,
+    reason:
+      "Member Care reads the number of open goals on the caller's session; service_role has no privilege on member_care_goals.",
+  },
+  {
+    file: "packages/api/src/reads/member-care.ts",
+    table: "member_care_requirements",
+    match: "activity_type, interval_days, notes",
+    reason:
+      "Member Care reads schedules on the caller's session; service_role has no privilege on member_care_requirements.",
+  },
+  {
+    file: "packages/api/src/reads/member-care.ts",
+    table: "member_care_private_notes",
+    match: "author_name_snapshot, content, created_at",
+    reason:
+      "Member Care reads the author's private notes on the caller's session; service_role has no privilege on member_care_private_notes.",
   },
   {
     file: "packages/api/src/cms/publish/reads.ts",

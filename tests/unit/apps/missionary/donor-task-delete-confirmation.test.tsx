@@ -274,6 +274,33 @@ test("performs one explicit deletion, keeps pending feedback and recovers focus 
   );
 });
 
+test("moves focus to Add task when the deleted row leaves after the dialog has closed", async () => {
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
+  const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
+  trigger.focus();
+  fireEvent.click(trigger);
+
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Delete Call Anna?",
+  });
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(trigger.isConnected).toBe(true);
+
+  tasks.data = [];
+  view.rerender(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  expect(trigger.isConnected).toBe(false);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add task" }),
+    ),
+  );
+});
+
 test.each(["false", "throw"])(
   "keeps the exact task open with an error when deletion returns %s",
   async (result) => {
