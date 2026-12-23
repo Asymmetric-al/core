@@ -673,63 +673,66 @@ describe.skipIf(!ADMIN_URL)(
       await expect(logs(g.control)).resolves.toEqual([]);
     });
 
-    it("allows a repaired suppression without a copy only while no ancestor was accepted", async () => {
-      const { g, parent } = await failedReplacement();
+    it.each(["do_not_contact", "do_not_email"])(
+      "allows a suppression repaired by clearing %s without a copy only while no ancestor was accepted",
+      async (flag) => {
+        const { g, parent } = await failedReplacement();
 
-      const contact = (blocked: boolean) =>
-        db.query(
-          "update public.donors set do_not_contact=$3 where tenant_id=$1 and id=$2",
-          [g.tenantId, g.donorId, blocked],
+        const contact = (blocked: boolean) =>
+          db.query(
+            `update public.donors set ${flag}=$3 where tenant_id=$1 and id=$2`,
+            [g.tenantId, g.donorId, blocked],
+          );
+
+        await contact(true);
+
+        const request = outcomeOf(
+          await single(g, randomUUID(), 2, parent.id, false),
         );
 
-      await contact(true);
+        const before = transport.calls.length;
+        await run(g, String(request.dispatch_request_id));
+        const suppressed = requiredFixture((await logs(g)).at(-1));
+        expect(suppressed).toMatchObject({
+          status: "suppressed",
+          resend_of: parent.id,
+        });
+        await expect(receiptState(g)).resolves.toMatchObject({
+          state: "withheld",
+          receipt_status: "not_sent",
+        });
+        await contact(false);
 
-      const request = outcomeOf(
-        await single(g, randomUUID(), 2, parent.id, false),
-      );
+        const retry = outcomeOf(
+          await single(g, randomUUID(), 2, suppressed.id, false),
+        );
 
-      const before = transport.calls.length;
-      await run(g, String(request.dispatch_request_id));
-      const suppressed = requiredFixture((await logs(g)).at(-1));
-      expect(suppressed).toMatchObject({
-        status: "suppressed",
-        resend_of: parent.id,
-      });
-      await expect(receiptState(g)).resolves.toMatchObject({
-        state: "withheld",
-        receipt_status: "not_sent",
-      });
-      await contact(false);
+        await providerEvent(parent, "email.delivered", 4);
+        await run(g, String(retry.dispatch_request_id));
+        expect(transport.calls).toHaveLength(before);
+        await expect(receiptState(g)).resolves.toMatchObject({
+          state: "sent",
+          receipt_status: "sent",
+          attempt_id: suppressed.id,
+        });
+        await providerEvent(parent, "email.failed", 5);
+        await expect(receiptState(g)).resolves.toMatchObject({
+          state: "withheld",
+          receipt_status: "not_sent",
+        });
 
-      const retry = outcomeOf(
-        await single(g, randomUUID(), 2, suppressed.id, false),
-      );
+        const repaired = outcomeOf(
+          await single(g, randomUUID(), 2, suppressed.id, false),
+        );
 
-      await providerEvent(parent, "email.delivered", 4);
-      await run(g, String(retry.dispatch_request_id));
-      expect(transport.calls).toHaveLength(before);
-      await expect(receiptState(g)).resolves.toMatchObject({
-        state: "sent",
-        receipt_status: "sent",
-        attempt_id: suppressed.id,
-      });
-      await providerEvent(parent, "email.failed", 5);
-      await expect(receiptState(g)).resolves.toMatchObject({
-        state: "withheld",
-        receipt_status: "not_sent",
-      });
-
-      const repaired = outcomeOf(
-        await single(g, randomUUID(), 2, suppressed.id, false),
-      );
-
-      await run(g, String(repaired.dispatch_request_id));
-      expect((await logs(g)).at(-1)).toMatchObject({
-        status: "sent",
-        resend_of: suppressed.id,
-      });
-      expect(transport.calls).toHaveLength(before + 1);
-    });
+        await run(g, String(repaired.dispatch_request_id));
+        expect((await logs(g)).at(-1)).toMatchObject({
+          status: "sent",
+          resend_of: suppressed.id,
+        });
+        expect(transport.calls).toHaveLength(before + 1);
+      },
+    );
 
     it("rejects a link with no usable mailbox before either command queues, then accepts a repaired contact and preserves replay", async () => {
       const g = await setup();
@@ -2019,7 +2022,8 @@ describe.skipIf(!ADMIN_URL)(
         [g.tenantId, id],
       );
       await db.query(
-        "update public.donors set do_not_email=true where tenant_id=$1 and id=$2",
+        `insert into public.email_suppressions (tenant_id,email,suppression_type,source)
+           select tenant_id,email,'unsubscribe','resend' from public.donors where tenant_id=$1 and id=$2`,
         [g.tenantId, g.donorId],
       );
       await expect(sweepOnly(g)).resolves.toMatchObject({
@@ -2031,7 +2035,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(copy).toMatchObject({
         status: "sent",
         resend_of: parent.id,
-        consent: { allowed: true, flags: { do_not_email: true } },
+        consent: { allowed: true, suppressions: [{ type: "unsubscribe" }] },
       });
       expect(
         transport.calls.filter(

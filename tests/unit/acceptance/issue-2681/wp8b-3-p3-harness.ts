@@ -1355,6 +1355,7 @@ export function mailDeps(
         email: input.email,
         donorId: input.donorId,
         everyDonorAtAddress: input.everyDonorAtAddress === true,
+        receipt: input.receipt === true,
         messageType: "transactional",
       });
     },
