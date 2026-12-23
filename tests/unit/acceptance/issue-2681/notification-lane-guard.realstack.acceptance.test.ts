@@ -79,8 +79,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeLaneOrgs(db, orgs).catch(() => undefined);
-      await db.end();
+      try {
+        await removeLaneOrgs(db, orgs);
+      } finally {
+        await db.end();
+      }
     });
 
     async function sameRefusal(

@@ -378,8 +378,12 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
-      await removeLaneOrgs(db, orgs).catch(() => undefined);
-      await db.end();
+
+      try {
+        await removeLaneOrgs(db, orgs);
+      } finally {
+        await db.end();
+      }
     });
 
     it("the configured organization's Discord record goes out on the webhook, each organization's email goes out with its own sender, key and recipient, each session and audit row is stored in the record's organization; an organization with no enabled channel gets nothing and its records, more than the list holds, do not hold up the others; a record past its deadline is never sent", async () => {
