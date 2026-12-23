@@ -287,7 +287,7 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
     await waitForHydratedForm(second);
     await second
       .getByRole("button", {
-        name: /^(account menu for .+|open profile menu)$/i,
+        name: /^(account menu for .+|.*open profile menu)$/i,
       })
       .click();
 

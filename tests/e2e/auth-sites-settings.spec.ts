@@ -96,8 +96,7 @@ async function openSites(page: Page, tenant: string) {
 }
 
 const FILED_SHELL_CONTROLS = [
-  'button[aria-label="Open Mission Control search"]',
-  'button[aria-label="Open profile menu"]',
+  'button[aria-label="Search pages in Mission Control"]',
 ];
 
 async function seriousViolations(page: Page, include?: string) {

@@ -75,6 +75,9 @@ const gift = z.looseObject({
   missionaryId: z.string().nullable(),
   missionaryName: z.string().nullable(),
   inlineActions: inlineActions.optional(),
+  postedOnly: z.literal(true).optional(),
+  recordedOutsideAsym: z.literal(true).optional(),
+  voided: z.literal(true).optional(),
 });
 
 const timelineEntry = z.looseObject({
@@ -112,6 +115,7 @@ const donor = z.looseObject({
 
 const support = z.looseObject({
   lifetimeGivingCents: z.number(),
+  unlistedGivingCents: z.number().optional(),
   lastGiftAt: z.string().nullable(),
   activeRecurringCommitments: z.number(),
   lapsedCommitments: z.number(),
