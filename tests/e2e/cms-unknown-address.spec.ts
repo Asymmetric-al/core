@@ -9,13 +9,13 @@ import {
 function requireCmsAvailableResponse(response: Response | null) {
   if (response && response.status() >= 500) {
     requireCmsSetup(
-      "Payload public CMS route is unavailable in this environment; run with a reachable PAYLOAD_DATABASE_URI to assert tenant isolation.",
+      "Payload public CMS route is unavailable in this environment; run with a reachable PAYLOAD_DATABASE_URI to assert the 404 for an unknown address.",
     );
   }
 }
 
-test.describe("@cms CMS tenant isolation", () => {
-  test("unknown tenant page paths do not leak cross-tenant content", async ({
+test.describe("@cms CMS unknown address", () => {
+  test("an unknown address answers 404 and shows no article", async ({
     page,
   }) => {
     const response = await page.goto("/tenant-content-that-does-not-exist");

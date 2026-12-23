@@ -73,6 +73,14 @@ describe.each([
       expect(screen.queryByLabelText("First name")).toBeNull();
       expect(screen.queryByLabelText("Last name")).toBeNull();
       expect(document.querySelector('input[type="password"]')).toBeNull();
+      expect([
+        ...document.querySelectorAll(
+          'input, select, textarea, button, [role="combobox"], [role="radio"], [role="checkbox"]',
+        ),
+      ]).toEqual([
+        screen.getByLabelText("Email"),
+        screen.getByRole("button", { name: "Create account" }),
+      ]);
     });
 
     it("asks Core's registration route, never the provider, and answers in the route's own words, which send the person to their organization's website (FR-96)", async () => {

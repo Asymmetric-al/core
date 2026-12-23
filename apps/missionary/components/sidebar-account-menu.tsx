@@ -103,19 +103,16 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <SidebarMenuButton
-                size="lg"
-                aria-label={`Account menu for ${name}`}
-                data-testid="account-menu"
-              >
+              <SidebarMenuButton size="lg" data-testid="account-menu">
+                <span className="sr-only">Account menu for</span>{" "}
                 <Avatar className="size-8">
                   {profile?.avatar_url ? (
                     <AvatarImage src={profile.avatar_url} alt="" />
                   ) : null}
                   <AvatarFallback>{initialsFor(name)}</AvatarFallback>
-                </Avatar>
+                </Avatar>{" "}
                 <span className="grid min-w-0 flex-1 text-left leading-tight">
-                  <span className="truncate text-sm font-medium">{name}</span>
+                  <span className="truncate text-sm font-medium">{name}</span>{" "}
                   <span className="truncate text-xs text-sidebar-foreground/70">
                     {secondary}
                   </span>
