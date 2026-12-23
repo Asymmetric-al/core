@@ -1,12 +1,15 @@
 import { readFileSync } from "node:fs";
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   DOMAIN,
+  calledName,
   importsOf,
+  parse,
   phase30Files,
   repositorySources,
   resolve,
@@ -57,11 +60,60 @@ const environmentReaders = (files: Sources) =>
     /process\.env|@asym\/env|import\.meta\.env/.test(files.get(file) ?? ""),
   );
 
+const READERS = new Set(["staffSwitchReader", "jobSwitchReader"]);
+const RAW_ANSWERS = new Set(["readSwitchStates", "parseSwitchStates"]);
+
+const CHECKS = new Set([
+  "checkTarget",
+  "checkAnyDataToolsKind",
+  "checkImportReversal",
+]);
+
+function goesStraightIntoACheck(reader: ts.Identifier): boolean {
+  const named =
+    ts.isPropertyAccessExpression(reader.parent) &&
+    reader.parent.name === reader
+      ? reader.parent
+      : reader;
+
+  const made = named.parent;
+
+  return (
+    ts.isCallExpression(made) &&
+    made.expression === named &&
+    ts.isCallExpression(made.parent) &&
+    made.parent.arguments.some((argument) => argument === made) &&
+    CHECKS.has(calledName(made.parent.expression))
+  );
+}
+
+function readsPastTheChecks(file: string, text: string): boolean {
+  let found = false;
+
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node)) {
+      const plainImport =
+        ts.isImportSpecifier(node.parent) &&
+        node.parent.propertyName === undefined;
+
+      found ||=
+        RAW_ANSWERS.has(node.text) ||
+        (READERS.has(node.text) &&
+          !plainImport &&
+          !goesStraightIntoACheck(node));
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(parse(file, text));
+
+  return found;
+}
+
 const readersPastTheChecks = (files: Sources) =>
   [...files].flatMap(([file, text]) =>
-    /\b(?:readSwitchStates|parseSwitchStates)\b|\b(?:staff|job)SwitchReader\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*\(/.test(
-      text,
-    )
+    /SwitchReader|SwitchStates/.test(text) && readsPastTheChecks(file, text)
       ? [file]
       : [],
   );
@@ -114,22 +166,25 @@ describe("#2552 switch reads", () => {
     'import { readSwitchStates } from "./switch-state";',
     "const states = await staffSwitchReader(client)(tenantId);",
     "const states = await jobSwitchReader(clientOf(job), requestId)(tenantId);",
+    "const read = staffSwitchReader(client); const states = await read(tenantId);",
+    "const make = staffSwitchReader; const states = await make(client)(tenantId);",
+    'import { staffSwitchReader as make } from "./switch-state";',
+    'export { staffSwitchReader } from "./switch-state";',
+    "const states = await state.jobSwitchReader(client, requestId)(tenantId);",
+    "const states = await answerOf(staffSwitchReader(client), tenantId);",
   ])("would be found past the checks in a module that holds %s", (text) => {
     const file = `${DOMAIN}preview.ts`;
 
     expect(readersPastTheChecks(new Map([[file, text]]))).toEqual([file]);
   });
 
-  it("may go through a check in any module", () => {
+  it.each([
+    'import { checkTarget, staffSwitchReader } from "./switch-state"; const { on } = await checkTarget(staffSwitchReader(client), tenantId, "people_import");',
+    "const { on } = await checkAnyDataToolsKind(jobSwitchReader(client, requestId), tenantId);",
+    "const { on } = await state.checkImportReversal(state.staffSwitchReader(client), tenantId);",
+  ])("may go through a check in any module: %s", (text) => {
     expect(
-      readersPastTheChecks(
-        new Map([
-          [
-            `${DOMAIN}preview.ts`,
-            'const { on } = await checkTarget(staffSwitchReader(client), tenantId, "people_import");',
-          ],
-        ]),
-      ),
+      readersPastTheChecks(new Map([[`${DOMAIN}preview.ts`, text]])),
     ).toEqual([]);
   });
 
