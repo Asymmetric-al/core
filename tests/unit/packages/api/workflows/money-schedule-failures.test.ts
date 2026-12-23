@@ -575,20 +575,20 @@ describe("AL-2671 FR-117: a key that may read accounts but not their payments", 
   };
 
   const compared = {
-    compare_provider_reversals: ({ p_page }: Args) => ({
+    compare_provider_reversals: {
       data: {
         outcome: "position",
-        kind: (p_page as { kind: string }).kind,
+        kind: "refund",
         cursor: "re_fr117",
         created_gte: 1_880_000_000,
       },
       error: null,
-    }),
+    },
     compare_provider_payments: {
       data: { outcome: "compared", complete: true, payments_cursor: null },
       error: null,
     },
-  } satisfies Parameters<typeof database>[1];
+  } satisfies Record<string, Reply>;
 
   it.each([
     ["401", revokedKey],
@@ -690,7 +690,7 @@ describe("AL-2671 FR-117: a key that may read accounts but not their payments", 
     const result = await schedule(rpc, {
       paymentReader: () => ({
         list: async (account) =>
-          account === "acct_fr117n0" ? await refusal(forbiddenKey)() : empty(),
+          await (account === "acct_fr117n0" ? refusal(forbiddenKey) : empty)(),
       }),
     });
 
