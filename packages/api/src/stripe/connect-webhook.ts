@@ -14,6 +14,7 @@ import {
   fetchConnectedAccountSnapshot,
 } from "./connect";
 import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
+import { FINAL_EVENT_STATUSES } from "./payment-event-types";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
@@ -89,13 +90,6 @@ function accountOf(notification: ConnectEventNotification): string | null {
 
   return related.id;
 }
-
-const FINAL_STATUSES = new Set([
-  "processed",
-  "ignored",
-  "dead_letter",
-  "deferred",
-]);
 
 function retryLater(eventId: string, outcome: string) {
   return NextResponse.json(
@@ -332,7 +326,7 @@ export function createStripeConnectWebhookHandler(
       });
     }
 
-    if (storedStatus !== null && FINAL_STATUSES.has(storedStatus)) {
+    if (storedStatus !== null && FINAL_EVENT_STATUSES.has(storedStatus)) {
       return NextResponse.json({
         received: true,
         eventId: notification.id,

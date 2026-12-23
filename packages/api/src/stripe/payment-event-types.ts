@@ -56,6 +56,13 @@ const storedPaymentMethodEvent = z.object({
     .or(z.unknown().transform(() => ({ object: {} }))),
 });
 
+export const FINAL_EVENT_STATUSES: ReadonlySet<string> = new Set([
+  "processed",
+  "ignored",
+  "dead_letter",
+  "deferred",
+]);
+
 export function storedEventPayload(type: string, payload: Json): Json {
   return PAYMENT_METHOD_EVENT_TYPES.has(type)
     ? toJson(storedPaymentMethodEvent.parse(payload))
@@ -103,6 +110,8 @@ export function subscriptionApplyArgs(eventId: string, attempt: number) {
   return { p_event: eventId, p_attempt: attempt };
 }
 
-export const PAYMENT_EVENT_LEASE_SECONDS = 120;
+export const PAYMENT_EVENT_LEASE_SECONDS = 30;
 export const PAYMENT_EVENT_RETRY_DELAY_SECONDS = 60;
 export const INVOICE_READ_TIMEOUT_MS = 8000;
+export const ACCOUNT_BUSY_WAIT_MS = 5000;
+export const PAYMENT_EVENT_REQUEST_BUDGET_MS = 10_000;
