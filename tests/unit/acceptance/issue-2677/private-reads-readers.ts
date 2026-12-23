@@ -324,10 +324,27 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
+  read("staff_donor_intake_gifts", `${id("donorRecord")}, null, 10`, STAFF),
+  read(
+    "staff_donor_intake_gifts",
+    `null, ${list("donation")}`,
+    STAFF,
+    THE_GIFT,
+    "by gift id",
+  ),
+  read("staff_donor_legacy_gifts", id("donorRecord"), STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
+  read(
+    "staff_gift_command_history",
+    `${id("donation")}, array['staged_gift_posted']`,
+    STAFF,
+    /staged_gift_posted/,
+  ),
+  read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
@@ -358,6 +375,11 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_recurring_commitments", organization, STAFF),
   read("staff_staged_gift_holds", id("staged"), STAFF, /large_gift/),
   read(
+    "staff_worker_legacy_gifts",
+    `${id("workerRecord")}, now() - interval '1 day'`,
+    STAFF,
+  ),
+  read(
     "web_studio_fund_subject",
     `${organization}, ${id("fund")}`,
     STAFF,
@@ -377,6 +399,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
+  missionary_task_counts: "how many of a worker's own tasks are open or late",
+  missionary_task_page: "one page of a worker's own to-do list",
   organization_fund_fixed_codes:
     "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",

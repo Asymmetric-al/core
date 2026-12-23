@@ -77,7 +77,6 @@ export type PublicCmsReadCachePolicy = {
 const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
   "care",
   "funds",
-  "missionaries",
   "projects",
   "workers",
 ] as const;
@@ -227,7 +226,7 @@ export function isReservedPublicPageSlug(slug: string): boolean {
   return (
     (!deeper && first === "index") ||
     reservedPublicPageSegments.has(first) ||
-    (first === "give" && deeper)
+    ((first === "give" || first === "missionaries") && deeper)
   );
 }
 

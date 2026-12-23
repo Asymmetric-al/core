@@ -180,7 +180,7 @@ export type MissionaryPortalSnapshot = {
   };
   donorRelationships: MissionaryPortalDonorRelationship[];
   recentGifts: MissionaryPortalGift[];
-  tasks: MissionaryPortalTask[];
+  tasks: MissionaryPortalTask<string | null>[];
   ministryUpdates: MissionaryPortalUpdate[];
   actions: {
     editProfileUrl: string;

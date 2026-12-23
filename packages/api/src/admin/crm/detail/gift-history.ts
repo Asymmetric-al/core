@@ -38,11 +38,7 @@ export interface BuildCrmGiftHistoryRowInput {
     | null;
   corrections?: SharedContributionCorrectionInput[];
   designationSet?: ContributionDesignationSet;
-  /** Provider linkage drives refund availability (never exposed raw). */
-  provider?: {
-    stripePaymentIntentId: string | null;
-    stripeChargeId: string | null;
-  };
+  hasProviderCharge?: boolean;
   /**
    * Refund classification and availability basis (#265). The refundable basis is the ORIGINAL
    * donation amount (what the provider charged) — never the adjusted
@@ -136,19 +132,12 @@ export function buildCrmGiftHistoryRow(
       // refund adapter after amount corrections (#265).
       amountCents: input.refundBasis?.originalAmountCents ?? shared.amountCents,
       refundedAmountCents: shared.refundedAmountCents,
-      // Detail parity (#270): the detail read model treats either provider id
-      // as refundable payment proof, so the CRM adapter must match or a
-      // payment-intent-only gift shows different refund availability inline.
-      hasProviderCharge: Boolean(
-        input.provider?.stripeChargeId || input.provider?.stripePaymentIntentId,
-      ),
+      hasProviderCharge: input.hasProviderCharge ?? false,
     },
   });
 
   const inlineActions = buildInlineContributionActions({
     availability,
-    providerPaymentIntentId: input.provider?.stripePaymentIntentId ?? null,
-    providerChargeId: input.provider?.stripeChargeId ?? null,
     approvalPolicy: input.approvalPolicy,
     viewerCapabilities: input.viewerCapabilities ?? [],
     isLineBasedGift: input.isLineBasedGift,

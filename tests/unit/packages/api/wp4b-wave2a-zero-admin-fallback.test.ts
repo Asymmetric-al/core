@@ -497,6 +497,10 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         return { data: [], error: null };
       }
 
+      if (fn === "missionary_task_page") {
+        return { data: { tasks: [], next: null }, error: null };
+      }
+
       throw new Error(`Unexpected session RPC ${fn}`);
     });
 
@@ -747,17 +751,17 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
-      if (table === "donations") {
-        return {
-          data: null,
-          error: {
-            code: "42501",
-            message: "permission denied for table donations",
-          },
-        };
+      throw new Error(`Unexpected metrics read ${table}`);
+    });
+    sessionRpc.mockImplementation(async (name) => {
+      if (name !== "staff_worker_legacy_gifts") {
+        throw new Error(`Unexpected metrics RPC ${name}`);
       }
 
-      throw new Error(`Unexpected metrics read ${table}`);
+      return {
+        data: null,
+        error: { code: "42501", message: "Forbidden: staff only" },
+      };
     });
 
     const { GET } =

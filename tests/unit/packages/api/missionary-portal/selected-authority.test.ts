@@ -82,6 +82,14 @@ function query(data: unknown, error: unknown = null) {
   return { data, error };
 }
 
+function taskReply(fn: string) {
+  if (fn === "missionary_task_page") {
+    return query({ tasks: [], next: null });
+  }
+
+  return fn === "missionary_task_sort_key" ? query(100) : null;
+}
+
 function fieldPolicyQuery(params: URLSearchParams) {
   const fieldsByRecord = new Map<string, readonly string[]>([
     ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
@@ -246,6 +254,8 @@ const functions = new Set([
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
   "missionary_own_tasks",
+  "missionary_task_page",
+  "missionary_task_sort_key",
   "missionary_own_follower_requests",
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
@@ -258,6 +268,8 @@ const functions = new Set([
   "update_own_profile",
   "donor_own_avatar_state",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_intake_gifts",
+  "staff_donor_legacy_gifts",
   "admin_missionary_directory_rows",
 ]);
 
@@ -529,6 +541,7 @@ async function serveSession({ pathname, searchParams }: URL, req: Request) {
   const body =
     single ||
     name === "update_own_profile" ||
+    taskReply(name) !== null ||
     data === null ||
     Array.isArray(data)
       ? data
@@ -642,7 +655,7 @@ beforeEach(() => {
       }
 
       default: {
-        return query(null);
+        return taskReply(fn) ?? query(null);
       }
     }
   });
@@ -656,7 +669,9 @@ describe("missionary handler delegation", () => {
   ] as const)(
     "%s delegates %j to the database history check",
     async (method, body, operation, status) => {
-      fake.rpcReply.mockReturnValue(query({ id, donor_id: null }));
+      fake.rpcReply.mockImplementation(
+        (fn: string) => taskReply(fn) ?? query({ id, donor_id: null }),
+      );
 
       const response =
         method === "POST"
@@ -946,8 +961,10 @@ describe("missionary handler delegation", () => {
               name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
-    fake.rpcReply.mockImplementation((fn: string) =>
-      query(fn === "missionary_own_workspace_record" ? { id } : []),
+    fake.rpcReply.mockImplementation(
+      (fn: string) =>
+        taskReply(fn) ??
+        query(fn === "missionary_own_workspace_record" ? { id } : []),
     );
     const response = await portal.GET(request("GET"));
     expect(response.status).toBe(200);
@@ -976,12 +993,14 @@ describe("missionary handler delegation", () => {
       ].includes(fn),
     ),
   )("%s returns its success status", async (name, _fn, invoke) => {
-    fake.rpcReply.mockImplementation((fn: string) =>
-      query(
-        fn === "update_own_profile"
-          ? { profile: expectedProfile, missionary: expectedMissionary }
-          : { id },
-      ),
+    fake.rpcReply.mockImplementation(
+      (fn: string) =>
+        taskReply(fn) ??
+        query(
+          fn === "update_own_profile"
+            ? { profile: expectedProfile, missionary: expectedMissionary }
+            : { id },
+        ),
     );
     const response = await invoke();
     expect(response.status).toBe(name.endsWith("create") ? 201 : 200);

@@ -18731,20 +18731,36 @@ export type Database = {
         Args: { p_name: string | null; p_tenant_id: string };
         Returns: Json;
       };
-      create_worker: {
-        Args: {
-          p_display_name: string | null;
-          p_legal_entity_id: string | null;
-          p_legal_name: string | null;
-          p_precise_location: string | null;
-          p_public_alias: string | null;
-          p_real_country: string | null;
-          p_reason: string | null;
-          p_security_level: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      create_worker:
+        | {
+            Args: {
+              p_display_name: string | null;
+              p_legal_entity_id: string | null;
+              p_legal_name: string | null;
+              p_precise_location: string | null;
+              p_public_alias: string | null;
+              p_real_country: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_alias_is_pseudonym: boolean | null;
+              p_display_name: string | null;
+              p_legal_entity_id: string | null;
+              p_legal_name: string | null;
+              p_precise_location: string | null;
+              p_public_alias: string | null;
+              p_real_country: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       crm_donor_giving_keys: {
         Args: {
           p_after_id?: string | null;
@@ -20682,6 +20698,38 @@ export type Database = {
         };
         Returns: Json;
       };
+      missionary_task_counts: {
+        Args: {
+          p_day_end: string | null;
+          p_day_start: string | null;
+          p_donor_id?: string | null;
+        };
+        Returns: Json;
+      };
+      missionary_task_page: {
+        Args: {
+          p_after?: Json | null;
+          p_day_end?: string | null;
+          p_day_start?: string | null;
+          p_donor_id?: string | null;
+          p_limit?: number | null;
+          p_priority?: string | null;
+          p_search?: string | null;
+          p_status?: string | null;
+          p_type?: string | null;
+          p_view?: string | null;
+        };
+        Returns: Json;
+      };
+      missionary_task_sort_key: {
+        Args: {
+          p_after_id?: string | null;
+          p_before_id?: string | null;
+          p_status: string | null;
+          p_task_id?: string | null;
+        };
+        Returns: number;
+      };
       missionary_task_write: {
         Args: {
           p_assignment_id: string | null;
@@ -22158,17 +22206,30 @@ export type Database = {
         };
         Returns: Json;
       };
-      restrict_worker_publication: {
-        Args: {
-          p_do_not_publish: boolean | null;
-          p_party_id: string | null;
-          p_public_alias: string | null;
-          p_reason: string | null;
-          p_security_level: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      restrict_worker_publication:
+        | {
+            Args: {
+              p_do_not_publish: boolean | null;
+              p_party_id: string | null;
+              p_public_alias: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_alias_is_pseudonym: boolean | null;
+              p_do_not_publish: boolean | null;
+              p_party_id: string | null;
+              p_public_alias: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       resume_import: {
         Args: {
           p_batch_id: string | null;
@@ -22755,6 +22816,23 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      staff_contribution_agreement: {
+        Args: { p_pledge_id: string | null };
+        Returns: {
+          amount: number;
+          currency: string;
+          frequency: string;
+          fund_id: string;
+          id: string;
+          last_linked_gift_date: string;
+          linked_gift_count: number;
+          missionary_id: string;
+          next_charge_at: string;
+          next_payment_date: string;
+          status: string;
+          stripe_subscription_id: string;
+        }[];
+      };
       staff_contribution_list: {
         Args: {
           p_after_id?: string | null;
@@ -22792,6 +22870,7 @@ export type Database = {
           fund_id: string;
           gift_date: string;
           giver_withheld: boolean;
+          has_provider_charge: boolean;
           id: string;
           intake_email: string;
           intake_first_name: string;
@@ -22828,6 +22907,49 @@ export type Database = {
           recurring_count: number;
           successful_count: number;
           total_received: number;
+        }[];
+      };
+      staff_donor_intake_gifts: {
+        Args: {
+          p_donation_ids?: string[] | null;
+          p_donor_id?: string | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          donor_id: string;
+          fund_id: string;
+          gift_date: string;
+          has_provider_charge: boolean;
+          id: string;
+          intake_format: string;
+          is_recurring: boolean;
+          missionary_id: string;
+          pledge_id: string;
+          recurring_interval: string;
+          refund_amount: number;
+          refunded_at: string;
+          status: string;
+          updated_at: string;
+        }[];
+      };
+      staff_donor_legacy_gifts: {
+        Args: {
+          p_after_id?: string | null;
+          p_donor_id: string | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          amount: number;
+          currency: string;
+          fund_id: string;
+          id: string;
+          missionary_id: string;
+          refund_amount: number;
+          status: string;
         }[];
       };
       staff_donor_recipient_anonymity: {
@@ -22873,6 +22995,34 @@ export type Database = {
           stripe_payment_intent_id: string;
           tenant_id: string;
           updated_at: string;
+        }[];
+      };
+      staff_gift_command_history: {
+        Args: {
+          p_actions: string[] | null;
+          p_donation_id: string | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          action: string;
+          created_at: string;
+          id: string;
+          source_surface: string;
+        }[];
+      };
+      staff_gift_receipt_attempt: {
+        Args: {
+          p_attempt_id?: string | null;
+          p_parent_id?: string | null;
+          p_staged_gift_id: string | null;
+        };
+        Returns: {
+          error_code: string;
+          id: string;
+          purpose: string;
+          recipient_id: string;
+          resend_of: string;
+          status: string;
         }[];
       };
       staff_giving_months: {
@@ -23049,6 +23199,29 @@ export type Database = {
           reason: string;
           resolution_reason: string;
           resolved_at: string;
+        }[];
+      };
+      staff_worker_legacy_gifts: {
+        Args: {
+          p_after_created_at?: string | null;
+          p_after_id?: string | null;
+          p_donation_ids?: string[] | null;
+          p_limit?: number | null;
+          p_since: string | null;
+          p_worker_id: string | null;
+        };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          donor_id: string;
+          fund_id: string;
+          gift_date: string;
+          id: string;
+          missionary_id: string;
+          refund_amount: number;
+          status: string;
         }[];
       };
       stage_import_chunk: {
@@ -23778,6 +23951,13 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      worker_alias_warnings: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          assignment_id: string;
+          sources: string[];
+        }[];
       };
       worker_is_publishable: {
         Args: {

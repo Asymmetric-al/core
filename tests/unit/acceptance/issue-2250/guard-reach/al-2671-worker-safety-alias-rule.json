@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-2671: the restrict and create commands of a worker run as tenant_guard, and so do the alias triggers they fire and the import row check. They compare an alias with one name, check the stored alias against the names Core holds for the worker, and check that an alias can be confirmed as a pseudonym. The two helpers that return names stay closed to the guard."
+  ],
+  "entries": [
+    "private.alias_is_confirmable(text,text) EXECUTE",
+    "private.alias_repeats_name(text,text) EXECUTE",
+    "private.require_confirmable_pseudonym(text,text) EXECUTE",
+    "private.require_distinct_worker_alias(uuid,uuid) EXECUTE"
+  ]
+}

@@ -4,7 +4,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -13,7 +12,11 @@ import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useTasks } from "@asym/lib/hooks";
-import { TasksPageView } from "../../../../../../apps/missionary/app/tasks/page-client";
+import {
+  TasksPageView,
+  useTasksPageView,
+} from "../../../../../../apps/missionary/app/tasks/page-client";
+import { renderLoaded } from "../../task-server";
 import { serveTasks, taskList } from "./task-requests";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
@@ -26,18 +29,21 @@ const tasks = {
 };
 
 function TasksPage() {
-  const source = useTasks();
+  const page = useTasksPageView();
+  const source = useTasks({ query: page.query });
 
   return (
     <TasksPageView
+      page={page}
       source={{
         ...source,
         deleteTask: tasks.deleteTask,
         completeTask: tasks.completeTask,
         reopenTask: tasks.reopenTask,
         moveTask: tasks.moveTask,
-        tasks: tasks.data,
-        filteredTasks: tasks.data,
+        tasks: tasks.data.filter(
+          ({ status }) => page.viewMode === "board" || status === "not_started",
+        ),
       }}
     />
   );
@@ -86,9 +92,7 @@ async function openDeleteConfirmation() {
 
 test("keeps the same task confirmation open with an error when deletion returns false", async () => {
   tasks.deleteTask.mockResolvedValue(false);
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
@@ -113,9 +117,7 @@ test.each(["false", "rejection", "throw"])(
       });
     }
 
-    await act(async () => {
-      render(<TasksPage />);
-    });
+    await renderLoaded(<TasksPage />);
     const { dialog } = await openDeleteConfirmation();
 
     fireEvent.click(
@@ -149,9 +151,7 @@ test("keeps one pending deletion focused and prevents Cancel or Escape from aban
         finish = resolve;
       }),
   );
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   await waitFor(() =>
@@ -190,9 +190,7 @@ test("keeps one pending deletion focused and prevents Cancel or Escape from aban
 test.each(["Cancel", "Escape"])(
   "%s preserves the task without deletion and restores its actions trigger",
   async (action) => {
-    await act(async () => {
-      render(<TasksPage />);
-    });
+    await renderLoaded(<TasksPage />);
     const { dialog, trigger } = await openDeleteConfirmation();
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -221,7 +219,7 @@ test("closes only after successful deletion and focuses Add Task after the row i
         finish = resolve;
       }),
   );
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   const { dialog } = await openDeleteConfirmation();
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
   expect(screen.getByRole("alertdialog")).toBe(dialog);
@@ -248,7 +246,7 @@ test("closes only after successful deletion and focuses Add Task after the row i
 });
 
 test("recovers focus when refreshed task data removes the row from the active filter", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   const { dialog, trigger } = await openDeleteConfirmation();
   tasks.data = [{ ...task, status: "completed" }];
   view.rerender(<TasksPage />);

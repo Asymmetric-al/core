@@ -174,21 +174,16 @@ function useMissionaryTaskForm(options: {
       }
 
       try {
-        const taskData = toMissionaryTaskPayload({ values: value });
+        const opened = task ? createInitialTaskFormValues({ task }) : null;
 
         // The task routes take the missionary and the tenant from the
         // request's resolved assignment, never from the body (WP2b,
         // AL-2675). They store these fields; `missionary_tasks` has no
         // notes, reminder or auto-generation column.
-        const result = await saveMissionaryTask(task?.id ?? null, {
-          title: taskData.title,
-          description: taskData.description,
-          task_type: taskData.task_type,
-          status: taskData.status,
-          priority: taskData.priority,
-          due_date: taskData.due_date,
-          donor_id: taskData.donor_id,
-        });
+        const result = await saveMissionaryTask(
+          task?.id ?? null,
+          toMissionaryTaskPayload({ values: value, opened }),
+        );
 
         toast.success(
           task ? "Task updated successfully" : "Task created successfully",
@@ -494,13 +489,24 @@ function DonorSelectorField({
   );
 }
 
-function TaskDescriptionField({ form }: { form: MissionaryTaskFormApi }) {
+function TaskDescriptionField({
+  form,
+  cut,
+}: {
+  form: MissionaryTaskFormApi;
+  cut: boolean;
+}) {
   return (
     <form.AppField name="description">
       {(field) => (
         <field.TextareaField
           label="Description"
           placeholder="Add details about this task..."
+          description={
+            cut
+              ? "Only the first 2,000 characters are shown. If you change them, they replace the whole description."
+              : undefined
+          }
         />
       )}
     </form.AppField>
@@ -752,7 +758,10 @@ export function TaskDialog({
               </div>
             ) : null}
 
-            <TaskDescriptionField form={form} />
+            <TaskDescriptionField
+              form={form}
+              cut={task?.description_cut === true}
+            />
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
               <Button onClick={handleClose} type="button" variant="outline">
