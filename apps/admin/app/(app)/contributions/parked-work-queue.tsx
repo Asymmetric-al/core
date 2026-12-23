@@ -159,6 +159,8 @@ const eventLabel = new Map<string, string>([
   ["invoice.voided", "Invoice voided"],
   ["customer.subscription.updated", "Subscription updated"],
   ["customer.subscription.deleted", "Subscription ended"],
+  ["payment_method.updated", "Payment method updated"],
+  ["payment_method.automatically_updated", "Card updated automatically"],
   ["dispute", "Dispute event"],
   ["refund", "Refund event"],
   ["payment", "Payment event"],
