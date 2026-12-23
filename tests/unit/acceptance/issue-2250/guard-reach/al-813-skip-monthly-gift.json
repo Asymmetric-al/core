@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-813 (20270276190000): tenant_guard.apply_invoice and, through private.queue_recurring_change, tenant_guard.skip_recurring_gift choose a gift date's schedule and terms with private.recurring_terms_on, the selection apply_invoice had in its own body. tenant_guard.staff_recurring_commitments and tenant_guard.missionary_recurring_support, and the donor page and the skip command through their private helpers, read a gift's open skip and skipped dates with private.recurring_skip_facts. Both are postgres-owned SECURITY INVOKER functions with an empty search path that write nothing, so the guard gains no table privilege."
+  ],
+  "entries": [
+    "private.recurring_skip_facts(uuid,uuid,date) EXECUTE",
+    "private.recurring_terms_on(uuid,uuid,uuid,date,timestamp with time zone) EXECUTE"
+  ]
+}
