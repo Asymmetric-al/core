@@ -515,6 +515,7 @@ export function useProfilePageView(): ProfilePageViewModel {
         );
 
         if (blockReason) {
+          saveQueuedRef.current &&= saveInFlightRef.current;
           setPublicProfileNotice(blockReason);
           toast.error(blockReason);
 
@@ -548,6 +549,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       const initialSnapshot = profileRef.current;
 
       if (!validateProfile(initialSnapshot)) {
+        saveQueuedRef.current = false;
         dispatch({ type: "REJECT_SAVE" });
         toast.error("Please fix the errors before saving");
 
