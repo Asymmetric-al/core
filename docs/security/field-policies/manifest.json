@@ -10894,6 +10894,36 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "complained_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "delivery_conflict": {
+        "type": "text",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "delivery_conflict_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "communication_event_relations": {

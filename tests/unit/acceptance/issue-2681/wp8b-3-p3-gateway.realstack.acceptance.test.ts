@@ -362,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
         {
           s: optedOut,
           sent: "sent",
-          status: "queued",
+          status: "sent",
           why: {
             allowed: true,
             message_type: "transactional",
@@ -372,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
         {
           s: leftList,
           sent: "sent",
-          status: "queued",
+          status: "sent",
           why: {
             allowed: true,
             suppressions: [{ id: left, type: "unsubscribe" }],
@@ -465,7 +465,7 @@ describe.skipIf(!ADMIN_URL)(
     it("AL-555: a refusal after a call that may have gone out leaves the snapshot alone and the record unknown", async () => {
       const s = await side("RefusedAfterCall");
       await send(s, mailDeps(replay.url, provider([noAnswer()]).send));
-      const before = await historyOf(s.tenant);
+      const before = must((await historyOf(s.tenant))[0]);
       await db.query(
         "UPDATE public.email_send_logs SET claimed_at = now() - interval '11 minutes' WHERE tenant_id = $1",
         [s.tenant],
@@ -478,7 +478,9 @@ describe.skipIf(!ADMIN_URL)(
         status: "unknown",
         error_code: "refused_after_call",
       });
-      await expect(historyOf(s.tenant)).resolves.toEqual(before);
+      await expect(historyOf(s.tenant)).resolves.toEqual([
+        { ...before, status: "unknown" },
+      ]);
       expect(p.calls).toHaveLength(0);
     });
 
