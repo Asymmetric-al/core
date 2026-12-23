@@ -154,6 +154,15 @@
     "database": "generated"
   },
   {
+    "file": "apps/admin/src/cms/sites-endpoint.ts",
+    "scope": "production",
+    "line": 51,
+    "column": 9,
+    "kind": "call",
+    "name": "openCoreSession",
+    "database": "generated"
+  },
+  {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
     "line": 35,
@@ -9095,6 +9104,15 @@
     "name": "createClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/cms/web-studio-sites-endpoint.test.ts",
+    "scope": "test",
+    "line": 89,
+    "column": 13,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/eve-runtime-engineering-monitors.test.ts",
