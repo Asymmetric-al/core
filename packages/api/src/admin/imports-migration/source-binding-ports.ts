@@ -78,7 +78,11 @@ export interface SourceRecordBinding extends BindingKey {
 
 export type BindingCommandAnswer =
   | {
-      readonly outcome: "recorded" | "existing" | "different_target";
+      readonly outcome: "recorded" | "existing";
+      readonly binding: SourceRecordBinding;
+    }
+  | {
+      readonly outcome: "different_target";
       readonly binding: SourceRecordBinding;
     }
   | { readonly outcome: "erased" };

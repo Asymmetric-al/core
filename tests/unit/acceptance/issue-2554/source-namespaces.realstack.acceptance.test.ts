@@ -187,14 +187,15 @@ describe.skipIf(!ADMIN_URL)(
     const register = async (tenant: string, source = SOURCE) =>
       made(await registerSourceNamespace(as(tenant), tenant, source));
 
-    const rowsOf = async (tenant: string) =>
-      (
-        await db.query(
-          `select environment, source_system, installation, mode, registered_by, retention_class::text
+    const rowsOf = async (tenant: string) => {
+      const { rows } = await db.query(
+        `select environment, source_system, installation, mode, registered_by, retention_class::text
            from ${TABLE} where tenant_id = $1`,
-          [tenant],
-        )
-      ).rows;
+        [tenant],
+      );
+
+      return z.array(z.json()).parse(rows);
+    };
 
     it("registers a source once, with the acting person, the environment and its retention class", async () => {
       const first = await register(A);
