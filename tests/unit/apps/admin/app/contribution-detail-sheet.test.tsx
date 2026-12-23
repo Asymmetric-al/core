@@ -1486,6 +1486,9 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     expect(
       view.queryByText(/no internal recurring agreement is linked/i),
     ).toBeNull();
+    expect(
+      view.queryByText("This gift is linked to a recurring agreement."),
+    ).toBeNull();
   });
 
   function renderAgreement(overrides: {
@@ -1569,6 +1572,34 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     expect(
       view.getByText(/no internal recurring agreement is linked/i),
     ).toBeTruthy();
+    expect(
+      view.queryByText("This gift is linked to a recurring agreement."),
+    ).toBeNull();
+    expect(view.queryByText(/Gifts under this agreement/)).toBeNull();
+  });
+
+  it("says a monthly gift is linked when its commitment details are not loaded", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={firstContribution}
+        onClose={vi.fn<() => void>()}
+        recurring={{
+          isRecurring: true,
+          interval: null,
+          pledgeId: null,
+          agreement: null,
+          providerRecurrenceWithoutAgreement: false,
+        }}
+      />,
+    );
+
+    expect(view.getByText("Recurring giving")).toBeTruthy();
+    expect(
+      view.getByText("This gift is linked to a recurring agreement."),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/no internal recurring agreement is linked/i),
+    ).toBeNull();
     expect(view.queryByText(/Gifts under this agreement/)).toBeNull();
   });
 

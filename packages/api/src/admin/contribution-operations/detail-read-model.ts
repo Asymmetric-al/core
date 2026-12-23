@@ -712,10 +712,6 @@ export function buildContributionDetail(
   const hasLoadedRecurringAgreement =
     input.recurringAgreement !== null && input.recurringAgreement !== undefined;
 
-  const hasInternalRecurringLink = Boolean(
-    donation.pledgeId || hasLoadedRecurringAgreement || giver?.pledgeLinked,
-  );
-
   // Own-recurrence fields only: pledge/agreement links drive section
   // visibility, not the gift's recurring label — a one-time gift under a
   // recurring agreement must stay labeled one-time (ADR-CD-007).
@@ -723,10 +719,9 @@ export function buildContributionDetail(
     donation.isRecurring || donation.recurringInterval,
   );
 
-  const providerRecurrenceWithoutAgreement = Boolean(
-    (donation.isRecurring || donation.recurringInterval) &&
-    !hasInternalRecurringLink,
-  );
+  const providerRecurrenceWithoutAgreement =
+    shared.recurringLinkState === "provider_only" &&
+    !hasLoadedRecurringAgreement;
 
   return {
     shared,

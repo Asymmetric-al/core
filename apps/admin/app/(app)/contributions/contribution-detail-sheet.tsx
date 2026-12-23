@@ -1625,7 +1625,9 @@ function ContributionRecurringSection({
     recurring &&
     showRecurringSection && (
       <SheetSection title="Recurring giving">
-        {isOneTimeGiftWithAgreement && (
+        {(isOneTimeGiftWithAgreement ||
+          (!recurring.providerRecurrenceWithoutAgreement &&
+            !recurring.agreement)) && (
           <p className="text-sm text-muted-foreground">
             This gift is linked to a recurring agreement.
           </p>

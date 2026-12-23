@@ -67,7 +67,7 @@ import {
   crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
@@ -261,9 +261,9 @@ function DetailDrawerIdentity({
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <CrmStatusBadge status={contact.lifecycleStatus} />
-            {contact.recordType ? (
-              <Badge variant="outline">{toCrmLabel(contact.recordType)}</Badge>
-            ) : null}
+            <Badge variant="outline">
+              {crmRecordTypeLabel(contact.recordType)}
+            </Badge>
             <Badge variant="outline">
               {contact.portalAccessLabel === "linked" ? (
                 <>

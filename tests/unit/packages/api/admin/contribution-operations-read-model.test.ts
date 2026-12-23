@@ -992,6 +992,62 @@ describe("contribution operations detail read model", () => {
     );
   });
 
+  it("reads a line-based monthly gift as linked to its commitment when the pledge column is empty", () => {
+    const detail = buildContributionDetail({
+      donation: donationInput({
+        intakeFormat: "line_based",
+        isRecurring: true,
+        recurringInterval: null,
+        pledgeId: null,
+      }),
+    });
+
+    expect(detail.shared.recurringLinkState).toBe("agreement_linked");
+    expect(detail.recurring).toEqual({
+      isRecurring: true,
+      interval: null,
+      pledgeId: null,
+      agreement: null,
+      providerRecurrenceWithoutAgreement: false,
+    });
+  });
+
+  it.each([
+    ["a legacy header gift", { intakeFormat: "legacy_header" }],
+    ["a gift with a null intake format", { intakeFormat: null }],
+    ["a gift with no intake format", {}],
+  ])(
+    "keeps the reconciliation gap on %s that recurs without a pledge",
+    (_label, intake) => {
+      const detail = buildContributionDetail({
+        donation: donationInput({
+          ...intake,
+          isRecurring: true,
+          recurringInterval: null,
+          pledgeId: null,
+        }),
+      });
+
+      expect(detail.shared.recurringLinkState).toBe("provider_only");
+      expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(true);
+    },
+  );
+
+  it("reads a line-based one-time gift as not recurring", () => {
+    const detail = buildContributionDetail({
+      donation: donationInput({
+        intakeFormat: "line_based",
+        isRecurring: false,
+        recurringInterval: null,
+        pledgeId: null,
+      }),
+    });
+
+    expect(detail.shared.recurringLinkState).toBe("none");
+    expect(detail.recurring.isRecurring).toBe(false);
+    expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(false);
+  });
+
   it("keeps the revision stable when agreement gift-history context changes", () => {
     const donation = donationInput({
       pledgeId: "pledge_1",
