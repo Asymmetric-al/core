@@ -450,7 +450,10 @@ function createFakeClient(
         return new FakeQuery(rows);
       }
 
-      if (fn === "missionary_posted_effective_lines") {
+      if (
+        fn === "missionary_posted_effective_lines" ||
+        fn === "missionary_posted_gift_history"
+      ) {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
             ...args,

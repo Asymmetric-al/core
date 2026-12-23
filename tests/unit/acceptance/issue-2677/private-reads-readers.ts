@@ -240,6 +240,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(fixtureIds.workerRecord),
   ),
   read("missionary_posted_effective_lines", "", ["worker"]),
+  read("missionary_posted_gift_history", "", ["worker"]),
   read("missionary_posted_lines_page", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),

@@ -20242,6 +20242,19 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      missionary_posted_gift_history: {
+        Args: { p_date_from?: string | null };
+        Returns: {
+          currency: string;
+          donor_id: string;
+          effective_amount_cents: number;
+          gift_date: string;
+          is_anonymous: boolean;
+          is_recurring: boolean;
+          posted_at: string;
+          posted_gift_id: string;
+        }[];
+      };
       missionary_posted_lines_page: {
         Args: {
           p_after_date?: string | null;
