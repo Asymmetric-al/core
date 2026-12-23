@@ -26,8 +26,8 @@ import {
   useAuth,
   useDocumentInfo,
   useDocumentTitle,
-  useForm,
   useFormBackgroundProcessing,
+  useFormFields,
   useFormInitializing,
   useFormModified,
   useFormProcessing,
@@ -51,23 +51,28 @@ import {
 } from "../../../../../../lib/value-guards";
 
 import { canPublishDocument } from "./document-access";
+import { DocumentLeaveGuard } from "./document-leave-guard";
 import { DocumentPinToggle } from "./document-pin-toggle";
 import {
   DocumentPreviewLinks,
   DocumentPreviewMenu,
 } from "./document-preview-links";
+import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
+import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
   describeUnpublishedVersions,
   isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
+  needsFixes,
 } from "./editor-state";
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
 import { DocumentPublishControls } from "./publish-controls";
+import { AutosaveRetry, hasInvalidField } from "./use-autosave-retry";
 import {
   useDocumentReleaseHead,
   useOpenVersionId,
@@ -79,9 +84,14 @@ import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
 import {
+  loadedSaveKey,
   useLoadedSave,
   useStaleDocument,
 } from "../../../shell/web-studio-loaded-save";
+import {
+  askForRetry,
+  useOpenSaveStatus,
+} from "../../../shell/web-studio-save-status";
 import { getWebStudioCollectionConfig } from "../../config";
 import { CollectionImage } from "../collection-image";
 import { DocumentReference } from "../list-workspace/document-reference";
@@ -824,9 +834,11 @@ function NativeDocumentStateCompact({
 function NativeDocumentStateSummary({
   items,
   onRetryPublicationState,
+  onRetrySave,
 }: {
   items: ReturnType<typeof buildNativeDocumentStateItems>;
   onRetryPublicationState?: () => void;
+  onRetrySave?: () => void;
 }) {
   return (
     <section aria-label="Document state">
@@ -858,6 +870,20 @@ function NativeDocumentStateSummary({
                   onClick={onRetryPublicationState}
                 >
                   Retry
+                </Button>
+              </dd>
+            ) : null}
+            {item.id === "autosave" &&
+            item.label === "Not saved" &&
+            onRetrySave ? (
+              <dd className="pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetrySave}
+                >
+                  Try now
                 </Button>
               </dd>
             ) : null}
@@ -919,7 +945,7 @@ function NativeDocumentFormBridge({
   const documentData = isJsonBodyRecord(data) ? data : null;
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const form = useForm();
+  const hasInvalidFields = useFormFields(([fields]) => hasInvalidField(fields));
   const backgroundProcessing = useFormBackgroundProcessing();
   const formInitializing = useFormInitializing();
   const modified = useFormModified();
@@ -948,23 +974,43 @@ function NativeDocumentFormBridge({
     ? documentData.updatedAt
     : null;
 
+  const documentId = documentIdFromData(documentData);
+
+  const saveCheckedSlug = isSaveCheckedCollection(studioConfig.slug)
+    ? studioConfig.slug
+    : null;
+
   const loadedSave = useLoadedSave(
-    isSaveCheckedCollection(studioConfig.slug) ? studioConfig.slug : null,
-    documentIdFromData(documentData),
+    saveCheckedSlug,
+    documentId,
     documentUpdatedAt,
   );
+
+  const saveKey =
+    saveCheckedSlug && documentId
+      ? loadedSaveKey(saveCheckedSlug, documentId)
+      : null;
+
+  const saveStatus = useOpenSaveStatus(saveKey);
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
+  const saveState = {
+    isValid: !hasInvalidFields,
+    saveOutcome: saveStatus?.outcome,
+    submitted,
+  };
+
   const stateItems = buildNativeDocumentStateItems({
+    ...saveState,
     backgroundProcessing,
     coreHead,
     coreHeadStatus,
     currentUpdatedAt: updatedAt,
     currentVersionId: openVersionId,
-    documentId: documentIdFromData(documentData),
+    documentId,
     documentIsLocked: isLockedByAnotherEditor({
       currentEditor,
       documentIsLocked: Boolean(documentIsLocked),
@@ -973,15 +1019,14 @@ function NativeDocumentFormBridge({
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
-    isValid: form.isValid,
     modified,
     mostRecentVersionIsAutosaved,
     previewSupported,
     previewURL: model.authenticatedPreviewURL,
     processing: processing || documentIsInitializing || formInitializing,
+    saveOutcomeUnknown: saveStatus?.isOutcomeUnknown,
     saveRefused: Boolean(loadedSave?.conflict),
     status: documentData?._status,
-    submitted,
     unpublishedVersionCount,
     uploadStatus,
   });
@@ -992,8 +1037,28 @@ function NativeDocumentFormBridge({
   const publishSiteId = releaseHead.siteId;
   const publishHeadData = releaseHead.data;
 
+  const onRetrySave =
+    studioConfig.hasDrafts && saveKey ? () => askForRetry(saveKey) : undefined;
+
   return (
     <>
+      {studioConfig.hasDrafts ? (
+        <>
+          <DocumentLeaveGuard />
+          <DocumentUndoneText status={saveStatus} />
+          <DocumentSaveAnnouncer
+            isPaused={needsFixes(saveState)}
+            status={saveStatus}
+          />
+        </>
+      ) : null}
+      {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
+        <AutosaveRetry
+          address={`/${studioConfig.slug}/${documentId}`}
+          saveKey={saveKey}
+          status={saveStatus}
+        />
+      ) : null}
       {publishTarget &&
       publishDocKind &&
       publishDocId &&
@@ -1041,6 +1106,7 @@ function NativeDocumentFormBridge({
             <NativeDocumentStateSummary
               items={stateItems}
               onRetryPublicationState={onRetryPublicationState}
+              onRetrySave={onRetrySave}
             />,
             stateTarget,
           )
@@ -1056,6 +1122,7 @@ function NativeDocumentFormBridge({
             <NativeDocumentStateSummary
               items={stateItems}
               onRetryPublicationState={onRetryPublicationState}
+              onRetrySave={onRetrySave}
             />,
             stripStateTarget,
           )

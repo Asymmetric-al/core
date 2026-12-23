@@ -18,8 +18,6 @@ const MONEY_STAFF = [
 
 const DONOR_AND_STAFF = [...STAFF, "donor"] as const;
 
-const DONOR_WORKER_AND_STAFF = [...STAFF, "donor", "worker"] as const;
-
 type Readers = readonly CallerName[];
 
 const id = (key: FixtureId) => `'${fixtureIds[key]}'`;
@@ -40,10 +38,10 @@ export const TABLE_READERS = {
   contribution_corrections: STAFF,
   contribution_operation_audit_events: STAFF,
   donation_crm_links: STAFF,
-  donations: DONOR_WORKER_AND_STAFF,
-  donor_activities: DONOR_AND_STAFF,
+  donations: STAFF,
+  donor_activities: STAFF,
   donor_avatar_uploads: STAFF,
-  donor_pledges: DONOR_WORKER_AND_STAFF,
+  donor_pledges: [...STAFF, "worker"],
   donors: DONOR_AND_STAFF,
   email_send_logs: STAFF,
   eve_replay_artifacts: ["operatorWithSecondFactor"],
@@ -213,6 +211,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("donor_own_receipt_file_download", id("posted"), ["donor"]),
   read("donor_own_receipt_file_projections", list("posted"), ["donor"]),
   read("donor_own_receipt_file_states", list("posted"), ["donor"]),
+  read("donor_own_record", "", ["donor"]),
   read("donor_own_refund_entry_count", list("corrected"), ["donor"], NOT_ZERO),
   read("donor_recurring_commitments", organization, ["donor"]),
   read(
@@ -233,6 +232,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
   read("missionary_own_legacy_gifts", "", ["worker"]),
   read("missionary_own_partners", list("donorRecord"), ["worker"]),
+  read("missionary_own_pledge_rows", "", ["worker"]),
   read(
     "missionary_own_workspace_record",
     "",

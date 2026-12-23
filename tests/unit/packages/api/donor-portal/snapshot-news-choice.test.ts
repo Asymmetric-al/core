@@ -18,6 +18,15 @@ const snapshotWith = (input: { optedOut: unknown; doNotEmail: boolean }) => {
         });
       }
 
+      if (fn === "donor_own_record") {
+        return Promise.resolve({
+          data: [
+            { id: "d-1", tenant_id: "t-1", do_not_email: input.doNotEmail },
+          ],
+          error: null,
+        });
+      }
+
       return Promise.resolve({
         data: fn === "donor_own_refund_entry_count" ? 0 : [],
         error: null,
@@ -31,12 +40,6 @@ const snapshotWith = (input: { optedOut: unknown; doNotEmail: boolean }) => {
 
         case "account_links": {
           return Response.json([{ party_id: "party-1" }]);
-        }
-
-        case "donors": {
-          return Response.json([
-            { id: "d-1", tenant_id: "t-1", do_not_email: input.doNotEmail },
-          ]);
         }
 
         default: {

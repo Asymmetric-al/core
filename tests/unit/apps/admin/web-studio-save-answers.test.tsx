@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+
+import { fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  closeStudio,
+  connectStudio,
+  DOC,
+  failed,
+  held,
+  openStudioEditor,
+  pass,
+  payloadForm,
+  refuseField,
+  saved,
+  savedTitles,
+  state,
+  toasts,
+  type,
+  typeUntilSaved,
+} from "./web-studio-payload-editor";
+
+let network: ReturnType<typeof connectStudio>;
+
+beforeEach(() => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  network = connectStudio();
+});
+
+afterEach(closeStudio);
+
+const titles = () => savedTitles(network);
+
+async function saveDraft() {
+  type("title", "One");
+  await pass(100);
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+  await pass(1000);
+}
+
+describe("FR-88: what a Save Draft the person asked for is told", () => {
+  it.each([
+    [
+      "the server's own words",
+      { errors: [{ message: "This site is being moved." }] },
+      "This site is being moved.",
+    ],
+    [
+      "plain words when the server gives none",
+      { errors: [] },
+      "Couldn't save. The server didn't respond. Try again in a moment.",
+    ],
+  ])("shows %s after a 500", async (_name, body, words) => {
+    await openStudioEditor();
+    network.answers.push(failed(500, body));
+    await saveDraft();
+    expect(toasts()).toEqual([words]);
+  });
+
+  it("is not cut off by the time limit of an autosave", async () => {
+    await openStudioEditor();
+    const slow = held();
+    network.answers.push(slow.answer);
+    await saveDraft();
+    await pass(45_000);
+    expect(network.saves[0]?.signal?.aborted ?? false).toBe(false);
+    expect(toasts()).toEqual(["Submitting..."]);
+
+    slow.release(saved);
+    await pass(1000);
+    expect(toasts()).toEqual(["Updated successfully."]);
+    expect(titles()).toEqual(["One"]);
+  });
+});
+
+describe("FR-88: what a save keeps of the request it was given", () => {
+  it.each([
+    ["an autosave", "?autosave=true"],
+    ["a Save Draft", ""],
+  ])("still lets the caller abort %s", async (_name, query) => {
+    await openStudioEditor();
+    network.answers.push(held().answer);
+    const caller = new AbortController();
+
+    const answer = window.fetch(`/web-studio/api/pages/${DOC}${query}`, {
+      method: "PATCH",
+      signal: caller.signal,
+    });
+
+    await pass(100);
+    expect(network.saves[0]?.signal?.aborted).toBe(false);
+    caller.abort();
+    await pass(100);
+    expect(network.saves[0]?.signal?.aborted).toBe(true);
+    await expect(answer).resolves.toMatchObject({ ok: false });
+  });
+});
+
+describe("FR-88: what a retry leaves behind", () => {
+  it("says Saving until the save that waited for the retry is answered too", async () => {
+    await openStudioEditor();
+    const retry = held();
+    const next = held();
+    network.answers.push(failed(503), retry.answer, next.answer);
+    await typeUntilSaved(network, "One");
+    await pass(5100);
+    type("title", "Two");
+    await pass(2500);
+    retry.release(saved);
+    await pass(500);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+    expect(state().autosave[0]).toBe("Saving");
+
+    next.release(saved);
+    await pass(500);
+    expect(state().autosave[0]).toBe("Saved");
+  });
+
+  it("counts the version an accepted retry adds, once", async () => {
+    await openStudioEditor();
+    network.answers.push(failed(503));
+    await typeUntilSaved(network, "One");
+    expect(screen.queryAllByText("1 saved version")).toHaveLength(0);
+    await pass(5100);
+    expect(screen.getAllByText("1 saved version").length).toBeGreaterThan(0);
+
+    network.answers.push(failed(503));
+    await typeUntilSaved(network, "Two");
+    await pass(5100);
+    expect(titles()).toEqual(["One", "One", "Two", "Two"]);
+    expect(screen.getAllByText("1 saved version").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["waits for an invalid field the person can see", true, 1],
+    ["goes on past an invalid field a condition hides", false, 2],
+  ])("%s", async (_name, passesCondition, sent) => {
+    await openStudioEditor();
+    network.answers.push(failed(503));
+    await typeUntilSaved(network, "One");
+    refuseField("summary", passesCondition);
+    await pass(1000);
+    expect(payloadForm().getField("summary")?.valid).toBe(false);
+    await pass(5000);
+    expect(network.saves).toHaveLength(sent);
+  });
+});
