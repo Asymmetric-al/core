@@ -1,20 +1,25 @@
-import { decodeText } from "./encoding";
+import { blocksInParts, blocksOf, firstBlock } from "./blocks";
+import type { TextBlock } from "./blocks";
+import { createDecoder } from "./encoding";
 import { resolveProfile } from "./profile";
-import { isBlank, readRecords } from "./records";
+import { createRecordReader, isBlank } from "./records";
 import type {
   ImportTargetProfile,
   ImportText,
+  ImportTextEncoding,
+  ImportTextFailure,
   ImportTextFileType,
+  ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,
   ImportTextSeparator,
   ImportTextSource,
+  ImportTextSummary,
 } from "./types";
 
 export const IMPORT_TEXT_PARSER_VERSION = "1";
-
-const SAMPLE_BYTES = 65_536;
 
 const SEPARATORS = [",", ";", "\t"] as const;
 
@@ -29,9 +34,9 @@ function agreement(
   separator: ImportTextSeparator,
   cut: boolean,
 ): number {
-  const widths = [...readRecords(content, separator, UNBOUNDED_SAMPLE)].map(
-    (record) => (record.ok ? record.value.cells.length : 0),
-  );
+  const widths = [
+    ...createRecordReader(separator, UNBOUNDED_SAMPLE)(content, true),
+  ].map((record) => (record.ok ? record.value.cells.length : 0));
 
   const complete = cut && widths.length > 1 ? widths.slice(0, -1) : widths;
   const counts = new Map<number, number>();
@@ -45,18 +50,16 @@ function agreement(
   return Math.max(0, ...counts.values()) / Math.max(1, complete.length);
 }
 
-export function proposeSeparator(
-  source: ImportTextSource,
-  options: {
-    readonly fileType: ImportTextFileType;
-    readonly encoding?: "windows-1252";
-  },
+interface SeparatorOptions {
+  readonly fileType: ImportTextFileType;
+  readonly encoding?: "windows-1252";
+}
+
+function proposeFrom(
+  sample: TextBlock,
+  options: SeparatorOptions,
 ): ImportTextResult<ImportTextSeparator | null> {
-  const decoded = decodeText(
-    source.bytes,
-    options.encoding,
-    Math.min(SAMPLE_BYTES, source.bytes.length),
-  );
+  const decoded = createDecoder(options.encoding)(sample);
 
   if (decoded === null) {
     return { ok: false, code: "encoding_unknown" };
@@ -66,11 +69,9 @@ export function proposeSeparator(
     return { ok: true, value: null };
   }
 
-  const cut = source.bytes.length > SAMPLE_BYTES;
-
   const scores = SEPARATORS.map((separator) => ({
     separator,
-    score: agreement(decoded.content, separator, cut),
+    score: agreement(decoded.content, separator, !sample.last),
   }));
 
   const best = Math.max(...scores.map(({ score }) => score));
@@ -85,74 +86,204 @@ export function proposeSeparator(
   };
 }
 
+export function proposeSeparator(
+  source: ImportTextSource,
+  options: SeparatorOptions,
+): ImportTextResult<ImportTextSeparator | null> {
+  return proposeFrom(firstBlock(source.bytes), options);
+}
+
+export async function proposeSeparatorInParts(
+  source: Pick<ImportTextPartsSource, "parts">,
+  options: SeparatorOptions,
+): Promise<ImportTextResult<ImportTextSeparator | null>> {
+  const blocks = blocksInParts(source.parts);
+  const first = await blocks.next();
+
+  await blocks.return();
+
+  return proposeFrom(
+    first.done === true ? firstBlock(new Uint8Array()) : first.value,
+    options,
+  );
+}
+
+function createRowReader(
+  { separator, headerRow }: ImportTextOptions,
+  target: ImportTargetProfile,
+) {
+  const readRecords = createRecordReader(separator, target.bounds);
+  const filled = new Set<number>();
+  let header: ImportTextRow | undefined;
+  let rowCount = 0;
+
+  const headerFails = () =>
+    header !== undefined &&
+    (header.malformedColumns.length > 0 ||
+      header.cells.every((cell) => isBlank(cell)));
+
+  return {
+    headerFails,
+    read(content: string, last: boolean): ImportTextResult<ImportTextRow[]> {
+      const rows: ImportTextRow[] = [];
+
+      for (const result of readRecords(content, last)) {
+        if (!result.ok) {
+          return result;
+        }
+
+        const { value: record } = result;
+
+        if (record.ordinal === headerRow) {
+          header = record;
+          continue;
+        }
+
+        if (record.ordinal < headerRow) {
+          continue;
+        }
+
+        header ??= { ordinal: headerRow, cells: [], malformedColumns: [] };
+
+        if (!record.cells.every((cell) => isBlank(cell))) {
+          if (rowCount === target.bounds.maxRows) {
+            return { ok: false, code: "rows_exceeded" };
+          }
+
+          rowCount += 1;
+          rows.push(record);
+
+          for (const [index, cell] of record.cells.entries()) {
+            if (!isBlank(cell)) {
+              filled.add(index);
+            }
+          }
+        }
+      }
+
+      return { ok: true, value: rows };
+    },
+    finish(
+      { sourceRef, sourceDigest }: Omit<ImportTextSource, "bytes">,
+      encoding: ImportTextEncoding,
+    ): ImportTextResult<ImportTextSummary> {
+      if (header === undefined || headerFails()) {
+        return { ok: false, code: "columns_unresolved" };
+      }
+
+      return {
+        ok: true,
+        value: {
+          parserVersion: IMPORT_TEXT_PARSER_VERSION,
+          sourceRef,
+          sourceDigest,
+          encoding,
+          separator,
+          headerRow,
+          target,
+          columns: header.cells.map((cell, index) => ({
+            ordinal: index + 1,
+            header: cell,
+            empty: !filled.has(index),
+          })),
+          rowCount,
+        },
+      };
+    },
+  };
+}
+
 export function readText(
   source: ImportTextSource,
   options: ImportTextOptions,
   profile: ImportTargetProfile,
 ): ImportTextResult<ImportText> {
-  const target = resolveProfile(profile);
-  const decoded = decodeText(source.bytes, options.encoding);
+  const reader = createRowReader(options, resolveProfile(profile));
+  const decode = createDecoder(options.encoding);
+  const groups: ImportTextRow[][] = [];
+  let encoding: ImportTextEncoding = "utf-8";
+  let refusal: ImportTextFailure | null = null;
 
-  if (decoded === null) {
-    return { ok: false, code: "encoding_unknown" };
-  }
+  for (const block of blocksOf(source.bytes)) {
+    const decoded = decode(block);
 
-  const { separator, headerRow } = options;
-  const rows: ImportTextRow[] = [];
-  const filled = new Set<number>();
-  let header: ImportTextRow | undefined;
-
-  for (const result of readRecords(decoded.content, separator, target.bounds)) {
-    if (!result.ok) {
-      return result;
+    if (decoded === null) {
+      return { ok: false, code: "encoding_unknown" };
     }
 
-    const { value: record } = result;
+    ({ encoding } = decoded);
 
-    if (record.ordinal === headerRow) {
-      header = record;
-    } else if (
-      record.ordinal > headerRow &&
-      !record.cells.every((cell) => isBlank(cell))
-    ) {
-      if (rows.length === target.bounds.maxRows) {
-        return { ok: false, code: "rows_exceeded" };
-      }
+    if (refusal === null) {
+      const group = reader.read(decoded.content, block.last);
 
-      rows.push(record);
-
-      for (const [index, cell] of record.cells.entries()) {
-        if (!isBlank(cell)) {
-          filled.add(index);
-        }
+      if (group.ok) {
+        groups.push(group.value);
+      } else {
+        refusal = group;
       }
     }
   }
 
-  if (
-    header === undefined ||
-    header.malformedColumns.length > 0 ||
-    header.cells.every((cell) => isBlank(cell))
-  ) {
-    return { ok: false, code: "columns_unresolved" };
+  const summary = refusal ?? reader.finish(source, encoding);
+
+  if (!summary.ok) {
+    return summary;
   }
 
-  return {
-    ok: true,
-    value: {
-      parserVersion: IMPORT_TEXT_PARSER_VERSION,
-      sourceRef: source.sourceRef,
-      sourceDigest: source.sourceDigest,
-      encoding: decoded.encoding,
-      separator,
-      headerRow,
-      target,
-      columns: header.cells.map((cell, index) => ({
-        ordinal: index + 1,
-        header: cell,
-        empty: !filled.has(index),
-      })),
-      rows,
-    },
-  };
+  const { rowCount: _rowCount, ...text } = summary.value;
+
+  return { ok: true, value: { ...text, rows: groups.flat() } };
+}
+
+async function* readGroups(
+  source: ImportTextPartsSource,
+  options: ImportTextOptions,
+  target: ImportTargetProfile,
+): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
+  const reader = createRowReader(options, target);
+  const decode = createDecoder(options.encoding);
+
+  for await (const block of blocksInParts(source.parts)) {
+    const decoded = decode(block);
+
+    if (decoded === null) {
+      yield { ok: false, code: "encoding_unknown" };
+
+      return;
+    }
+
+    const group = reader.read(decoded.content, block.last);
+
+    if (!group.ok) {
+      yield group;
+
+      return;
+    }
+
+    if (reader.headerFails()) {
+      yield { ok: false, code: "columns_unresolved" };
+
+      return;
+    }
+
+    if (group.value.length > 0) {
+      yield { ok: true, value: { kind: "rows", rows: group.value } };
+    }
+
+    if (block.last) {
+      const summary = reader.finish(source, decoded.encoding);
+
+      yield summary.ok
+        ? { ok: true, value: { kind: "end", text: summary.value } }
+        : summary;
+    }
+  }
+}
+
+export function readTextInParts(
+  source: ImportTextPartsSource,
+  options: ImportTextOptions,
+  profile: ImportTargetProfile,
+): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
+  return readGroups(source, options, resolveProfile(profile));
 }

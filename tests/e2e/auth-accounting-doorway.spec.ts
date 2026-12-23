@@ -13,6 +13,7 @@ import {
   withOwner,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
+import { proveStaffPassword } from "./helpers/staff-proof";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
@@ -65,13 +66,54 @@ async function storedRoots() {
   });
 }
 
+async function storedPolicies() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{
+      version: number;
+      choices: { refunds: string; lost_disputes: string };
+      reason: string | null;
+    }>(
+      "select version::int, content::jsonb -> 'choices' as choices, reason from private.accounting_policy_versions where tenant_id = $1 order by version",
+      [DEMO],
+    );
+
+    return rows;
+  });
+}
+
+async function expectAccessible(page: Page) {
+  const { violations } = await new AxeBuilder({ page })
+    .include("main")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+
+  expect(violations).toEqual([]);
+}
+
 async function removeRoots() {
   if (env?.dbUrl) {
-    await withOwner(env, (db) =>
-      db.query("delete from public.accounting_roots where tenant_id = $1", [
-        DEMO,
-      ]),
-    );
+    await withOwner(env, async (db) => {
+      await db.query("begin");
+      await db.query(
+        "alter table private.accounting_policy_versions disable trigger accounting_policy_versions_no_mutate",
+      );
+      await db.query(
+        "delete from private.accounting_policy_versions where tenant_id = $1",
+        [DEMO],
+      );
+      await db.query(
+        "alter table private.accounting_policy_versions enable always trigger accounting_policy_versions_no_mutate",
+      );
+      await db.query(
+        "delete from public.accounting_roots where tenant_id = $1",
+        [DEMO],
+      );
+      await db.query("commit");
+    });
   }
 }
 
@@ -149,6 +191,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       `/${DEMO}`,
       `/${DEMO}/accounting`,
       "/api/admin/accounting",
+      "/api/admin/accounting/policy",
     ]);
   });
 
@@ -216,7 +259,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(startSetup).toBeFocused();
     await page.keyboard.press("Enter");
 
-    await expect(main.getByText(/setting up your books/)).toBeVisible();
+    await expect(
+      main.getByText(/The rules for your gifts are below/),
+    ).toBeVisible();
     await expect(startSetup).toHaveCount(0);
     await expect(
       main.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
@@ -226,6 +271,132 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     ).toBeVisible();
     expect(await storedRoots()).toEqual([entity.id]);
     await capture(page, "started");
+  });
+
+  test("finance staff review the rules for gifts and confirm them by keyboard, once they prove who they are", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const rules = page.getByRole("region", {
+      name: "How your books record gifts",
+    });
+
+    const accept = rules.getByRole("checkbox", {
+      name: /decide how our books are kept/,
+    });
+
+    const confirm = rules.getByRole("button", { name: "Confirm rules" });
+    await expect(rules.getByText("Not confirmed yet")).toBeVisible();
+    await expect(accept).not.toBeChecked();
+    await capture(page, "rules-not-confirmed");
+
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+    const missing = rules.getByRole("link", { name: /Tick the box/ });
+    await expect(missing).toBeVisible();
+    await expect(
+      rules
+        .getByRole("alert")
+        .filter({ hasText: "The rules aren’t confirmed yet" }),
+    ).toBeFocused();
+    await expectAccessible(page);
+    await capture(page, "rules-error");
+    expect(await storedPolicies()).toEqual([]);
+
+    const refunds = rules.getByRole("radiogroup", { name: /show refunds/ });
+    await refunds
+      .getByRole("radio", { name: "Inside contribution income" })
+      .focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      refunds.getByRole("radio", { name: "On a line of their own" }),
+    ).toBeChecked();
+    await expect(
+      rules.getByText(/A refund goes on a line of its own/),
+    ).toBeVisible();
+    await missing.focus();
+    await page.keyboard.press("Enter");
+    await expect(accept).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(accept).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    const prompt = page.getByRole("dialog", { name: "Confirm your identity" });
+    await expect(prompt).toBeVisible();
+    expect(await storedPolicies()).toEqual([]);
+    await prompt
+      .getByLabel("Current password")
+      .fill(requirePerson(finance).password);
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Done" }).click();
+    await confirm.press("Enter");
+
+    await expect(rules.getByText("Confirmed", { exact: true })).toBeVisible();
+    await expect(rules.getByRole("heading", { level: 2 })).toBeFocused();
+    expect(await storedPolicies()).toEqual([
+      {
+        version: 1,
+        choices: {
+          refunds: "separate_reduction_line",
+          lost_disputes: "within_contribution_income",
+        },
+        reason: null,
+      },
+    ]);
+    await capture(page, "rules-confirmed");
+  });
+
+  test("finance staff replace the rules with a reason and still see the earlier version", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+    await proveStaffPassword(page, requirePerson(finance).password);
+
+    const rules = page.getByRole("region", {
+      name: "How your books record gifts",
+    });
+
+    await rules.getByRole("button", { name: "Change rules" }).click();
+    await rules
+      .getByRole("radiogroup", { name: /disputes you lose/ })
+      .getByRole("radio", { name: "On a line of their own" })
+      .click();
+    await expect(rules.getByText(/Lost disputes: from/)).toBeVisible();
+    await rules
+      .getByLabel("Why are the rules changing?")
+      .fill("Our accountant wants both on their own lines.");
+    await rules
+      .getByRole("checkbox", { name: /decide how our books are kept/ })
+      .click();
+    await capture(page, "rules-replacing");
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+    await rules.getByRole("button", { name: "Confirm rules" }).click();
+    await expect(
+      rules.getByRole("list", { name: "Earlier versions" }),
+    ).toContainText("Version 1");
+    await expect(
+      rules.getByText(
+        "Why it changed: Our accountant wants both on their own lines.",
+      ),
+    ).toBeVisible();
+    expect(await storedPolicies()).toMatchObject([
+      { version: 1, reason: null },
+      {
+        version: 2,
+        choices: { lost_disputes: "separate_reduction_line" },
+        reason: "Our accountant wants both on their own lines.",
+      },
+    ]);
+    await capture(page, "rules-replaced");
   });
 
   test("the page has no accessibility violation and no sideways scroll at 320 pixels", async ({
@@ -239,14 +410,11 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       await expect(
         page.getByRole("list", { name: "Accounting records" }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("list", { name: "Earlier versions" }),
+      ).toBeVisible();
       await expectNoSidewaysScroll(page);
-
-      const { violations } = await new AxeBuilder({ page })
-        .include("main")
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-        .analyze();
-
-      expect(violations).toEqual([]);
+      await expectAccessible(page);
     }
   });
 

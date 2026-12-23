@@ -169,6 +169,7 @@ export const contributionDetailSchema = z.object({
       organization: nullableString,
     })
     .nullable(),
+  giver: z.object({ isAnonymous: z.boolean(), withheld: z.boolean() }),
   gift: z.object({
     date: z.string(),
     createdAt: z.string(),
@@ -303,6 +304,7 @@ export const viewerProjectedContributionDetailSchema =
   contributionDetailSchema.extend({
     canReviewPostedChanges: z.boolean().optional(),
     canResolveHolds: z.boolean().optional(),
+    canSetDeductibility: z.boolean().optional(),
     providerProof: providerProofSchema.nullable(),
     receiptDelivery: receiptDeliveryViewSchema.nullish(),
     receiptFileVisible: z.boolean().optional(),

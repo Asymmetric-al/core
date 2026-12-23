@@ -153,6 +153,15 @@ export async function addEntity(db: Client, tenant: string) {
   return entity;
 }
 
+export async function grantAllEntities(db: Client, who: Staff) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO authz.assignment_legal_entity_grants (tenant_id, assignment_id, scope)
+     VALUES ($1, $2, 'all_legal_entities')`,
+    [who.tenant, who.assignment],
+  );
+}
+
 export async function rootsOf(db: Client, tenants: string[]) {
   await role(db, null);
 

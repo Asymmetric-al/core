@@ -163,7 +163,11 @@ describe("Recurring gifts", () => {
     expect(within(jordan).getByText("Next gift Dec 5, 2026")).toBeTruthy();
     expect(within(jordan).getByText("Visa ending in 4242")).toBeTruthy();
     expect(within(jordan).getByText("Active")).toBeTruthy();
-    expect(within(jordan).getByText("General support")).toBeTruthy();
+    expect(within(jordan).queryByText("General support")).toBeNull();
+    expect(within(jordan).getByText("—").getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(within(jordan).getByText("No fund").className).toBe("sr-only");
 
     const team = screen.getByRole("listitem", { name: "Field Team 1" });
     expect(within(team).getByText("$150.00 every 3 months")).toBeTruthy();

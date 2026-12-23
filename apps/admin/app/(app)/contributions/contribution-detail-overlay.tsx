@@ -258,7 +258,8 @@ function contributionFromDetail(
     processorTransactionId: detail.payment.stripe.paymentIntentId,
     notes: null,
     notesPreview: null,
-    isAnonymous: shared.donorId === null,
+    isAnonymous: detail.giver.isAnonymous,
+    giverWithheld: detail.giver.withheld,
   };
 }
 
@@ -565,6 +566,9 @@ export function ContributionDetailOverlay({
         recurring={detailQuery.data?.recurring}
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
+        }
+        deductibilityIntakeId={
+          detailQuery.data?.canSetDeductibility ? validDonationId : null
         }
         detailRevision={detailQuery.data?.revision ?? null}
         hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}

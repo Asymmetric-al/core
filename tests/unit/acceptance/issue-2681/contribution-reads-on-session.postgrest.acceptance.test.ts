@@ -693,7 +693,7 @@ describe.skipIf(!ready)(
       expect((await summary(callers.financeB)).body).toEqual(before.body);
     });
 
-    it("a header naming organization B with A's assignment is refused 42501 by the database, and a donor membership in A gets 42501 from the summary and an empty list", async () => {
+    it("a header naming organization B with A's assignment is refused 42501 by the database, and a donor membership in A gets 42501 from the summary and 403 from the list (D-18, AL-2671 FR-101: staff_contribution_list enforces the staff-and-capability gate directly on the session so a donor is refused 42501/403 rather than reading an empty table)", async () => {
       const forged = sessionOf(callers.financeA, fx.B.tenant);
       const refused = await forged.rpc("staff_contributions_summary");
 
@@ -704,13 +704,13 @@ describe.skipIf(!ready)(
 
       expect(donorSummary.error?.code).toBe("42501");
 
-      const donorList = await listAdminContributions(
-        donor,
-        fx.A.tenant,
-        parseAdminContributionsParams(new URLSearchParams("limit=100")),
-      );
-
-      expect(donorList.rows).toEqual([]);
+      await expect(
+        listAdminContributions(
+          donor,
+          fx.A.tenant,
+          parseAdminContributionsParams(new URLSearchParams("limit=100")),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
     });
 
     it("a held gift with a covered fee, read by A's staff session through the real loader: the fee line reads Fee cover with its own fund id, the row carries no designation issue and the lines reconcile to the gift; B's staff see nothing of it", async () => {
@@ -785,7 +785,7 @@ describe.skipIf(!ready)(
       expect(allocationsB.data).toEqual([]);
     });
 
-    it("a worker membership in A reads nothing of the list on its session and is refused the summary 42501", async () => {
+    it("a worker membership in A is refused 403 on the list on its session and 42501 on the summary (D-18, AL-2671 FR-101: staff_contribution_list enforces the staff-and-capability gate directly on the session)", async () => {
       const workerSession = sessionOf(callers.workerA);
 
       const workerSummary = await workerSession.rpc(
@@ -794,26 +794,26 @@ describe.skipIf(!ready)(
 
       expect(workerSummary.error?.code).toBe("42501");
 
-      const workerList = await listAdminContributions(
-        workerSession,
-        fx.A.tenant,
-        parseAdminContributionsParams(new URLSearchParams("limit=100")),
-      );
-
-      expect(workerList.rows).toEqual([]);
+      await expect(
+        listAdminContributions(
+          workerSession,
+          fx.A.tenant,
+          parseAdminContributionsParams(new URLSearchParams("limit=100")),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
     });
 
-    it("a header naming organization B with A's assignment reads nothing on the list, under either organization's id, as the summary is refused", async () => {
+    it("a header naming organization B with A's assignment is refused 403 on the list, under either organization's id, as the summary is refused 42501 (D-18, AL-2671 FR-101: staff_contribution_list refuses a forged tenant header with 42501/403)", async () => {
       const forged = sessionOf(callers.financeA, fx.B.tenant);
 
       for (const tenant of [fx.B.tenant, fx.A.tenant]) {
-        const forgedList = await listAdminContributions(
-          forged,
-          tenant,
-          parseAdminContributionsParams(new URLSearchParams("limit=100")),
-        );
-
-        expect(forgedList.rows).toEqual([]);
+        await expect(
+          listAdminContributions(
+            forged,
+            tenant,
+            parseAdminContributionsParams(new URLSearchParams("limit=100")),
+          ),
+        ).rejects.toMatchObject({ status: 403 });
       }
 
       expect(

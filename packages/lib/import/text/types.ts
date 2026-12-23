@@ -4,6 +4,10 @@ export interface ImportTextSource {
   readonly bytes: Uint8Array;
 }
 
+export interface ImportTextPartsSource extends Omit<ImportTextSource, "bytes"> {
+  readonly parts: AsyncIterable<Uint8Array>;
+}
+
 export interface ImportTextBounds {
   readonly maxRows: number;
   readonly maxSlots: number;
@@ -87,6 +91,14 @@ export interface ImportText {
   readonly columns: readonly ImportTextColumn[];
   readonly rows: readonly ImportTextRow[];
 }
+
+export interface ImportTextSummary extends Omit<ImportText, "rows"> {
+  readonly rowCount: number;
+}
+
+export type ImportTextGroup =
+  | { readonly kind: "rows"; readonly rows: readonly ImportTextRow[] }
+  | { readonly kind: "end"; readonly text: ImportTextSummary };
 
 export interface ImportColumnDecision {
   readonly column: number;

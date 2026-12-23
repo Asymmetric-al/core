@@ -22,7 +22,11 @@ const FINANCE_APPROVER = [
   "contributions.use_provider_actions",
 ] as const;
 
-const ACCOUNTING = ["accounting.view", "accounting.manage_setup"] as const;
+const ACCOUNTING = [
+  "accounting.view",
+  "accounting.manage_setup",
+  "accounting.confirm_policy",
+] as const;
 
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
 

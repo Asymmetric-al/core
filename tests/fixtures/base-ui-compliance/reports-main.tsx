@@ -43,7 +43,7 @@ const report: AdminCrmReportResponse & {
   filters: { dateFrom: null, dateTo: null, search: null },
   rows: [
     [LONG_FUND, 123_846_397],
-    ["Unassigned fund", 461_998],
+    ["No fund", 461_998],
     ["Children’s Education", 445_748],
   ].map(([label, amountCents], index) => ({
     amountCents: Number(amountCents),
