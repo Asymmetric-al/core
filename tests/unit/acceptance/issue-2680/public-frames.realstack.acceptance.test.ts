@@ -560,8 +560,8 @@ describe.skipIf(!ADMIN_URL)(
             [orphan, id.TA, randomUUID()],
           );
           await db.query(
-            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
-             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3)`,
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id, fund_code)
+             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3, 'fund-of-nobody')`,
             [orphanFund, id.TA, orphan],
           );
           const A = { tenant: id.TA, site: id.sites.a, kind: "page" as const };
@@ -834,17 +834,63 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([]);
       });
 
-      it("closing an organization fund reads nothing on the next call", async () => {
-        await within(async () => {
-          await db.query(
-            "update public.funds set is_active = false where id = $1",
-            [id.funds.open],
-          );
-          await expect(project(...onA("/p-open"))).resolves.toEqual([]);
-        });
-      });
+      it.each(["hidden", "closed"])(
+        "keeps the release but returns no fund details or checkout when the organization fund is %s",
+        async (state) => {
+          await within(async () => {
+            await db.query(
+              "update public.funds set public_visibility = 'direct_link_only' where id = $1",
+              [id.funds.open],
+            );
+            await expect(project(...onA("/p-open"))).resolves.toHaveLength(1);
+            await db.query(
+              "update public.funds set is_active = $2, public_visibility = $3 where id = $1",
+              [
+                id.funds.open,
+                state !== "closed",
+                state === "hidden" ? "hidden" : "listed",
+              ],
+            );
+            const [host, path, release] = onA("/p-open");
+            await expect(
+              read(
+                "select tenant_id, release_id, listed from public.admit_public_request_v2($1,$2)",
+                [host, path],
+                "anon",
+              ),
+            ).resolves.toEqual([
+              { tenant_id: null, release_id: null, listed: null },
+            ]);
+            await db.query(
+              `set local request.headers = '{"x-asym-live-fund-links":"1"}'`,
+            );
+            await expect(
+              read(
+                "select release_id from public.admit_public_request_v2($1,$2)",
+                [host, path],
+                "anon",
+              ),
+            ).resolves.toEqual([{ release_id: release }]);
+            await expect(
+              read(
+                "select body from public.read_public_release($1,$2,$3)",
+                [host, path, release],
+                "anon",
+              ),
+            ).resolves.toHaveLength(1);
+            await expect(project(host, path, release)).resolves.toEqual([]);
+            await expect(
+              read(
+                "select * from public.checkout_giving_config($1, $2::jsonb, 'website', null)",
+                [host, JSON.stringify([{ fund_id: id.funds.open }])],
+                "anon",
+              ),
+            ).resolves.toEqual([]);
+          });
+        },
+      );
 
-      it("a worker page, a standard page and a refused page read no project frame", async () => {
+      it("a worker page, a standard page and a closed fund read no project frame", async () => {
         for (const path of ["/w-ok", "/about-us", "/", "/p-closed"]) {
           await expect(
             project(id.hosts.a, path, pages[path] ?? randomUUID()),
@@ -928,7 +974,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([]);
       });
 
-      it("each frame answers exactly when admission answers that release for a page of its family, over every name and path, with its own, another and no release", async () => {
+      it("each frame needs its admitted release, matching family and available binding on every name and path", async () => {
         const kinds = Object.fromEntries(
           (
             await read<{ id: string; kind: string }>(
@@ -979,7 +1025,10 @@ describe.skipIf(!ADMIN_URL)(
             (row) =>
               row.worker !==
                 (row.admits && kind(row.release) === "missionary") ||
-              row.project !== (row.admits && kind(row.release) === "project"),
+              row.project !==
+                (row.admits &&
+                  kind(row.release) === "project" &&
+                  row.release !== pages["/p-closed"]),
           ),
         ).toEqual([]);
         expect(rows.filter((row) => row.worker)).toHaveLength(5);

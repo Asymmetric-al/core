@@ -1118,6 +1118,7 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
     steps: {
       "name:Validate correctness checks and requested compilation": [
         "CI_BUILD_REQUESTED",
+        "CI_DATABASE_REQUESTED",
         "CI_RESULTS",
         "CI_TESTS_DEFERRED",
       ],
@@ -2064,6 +2065,8 @@ const CI_GATE_SUCCESS_RESULTS = {
   integrity: "success",
   lint: "success",
   typecheck: "success",
+  affected: "skipped",
+  database: "skipped",
   unit: "success",
   build: "success",
   acceptance: "success",
@@ -2075,6 +2078,8 @@ const CI_GATE_FORK_SKIP_RESULTS = {
   integrity: "success",
   lint: "success",
   typecheck: "success",
+  affected: "skipped",
+  database: "skipped",
   unit: "skipped",
   build: "skipped",
 } as const;
@@ -2083,6 +2088,7 @@ export function ciGatePolicyPassesWhenSameRepoChecksSucceeded(): boolean {
   return validateCiGate({
     results: { ...CI_GATE_SUCCESS_RESULTS },
     buildRequested: true,
+    databaseRequested: false,
   });
 }
 
@@ -2092,6 +2098,7 @@ export function ciGatePolicyFailsWhenHeavyNeedsSkipped(
   return !validateCiGate({
     results: { ...CI_GATE_FORK_SKIP_RESULTS },
     buildRequested,
+    databaseRequested: false,
   });
 }
 
@@ -3598,6 +3605,7 @@ function withPlannedTests(
       ...context.outputs,
       "compilation-plan": {
         "tests-deferred": String(leavesTestsToQueue(scenario)),
+        database: "false",
         ...plan,
       },
     },

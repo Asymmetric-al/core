@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  buildGivingCheckoutHref,
+  sanitizePublicCmsHref,
+} from "@asym/lib/cms/public-page";
 import {
   normalizeCoreHost,
   readCoreLinkTargets,
@@ -278,6 +281,7 @@ function collectAddressRefs(
 }
 
 type SerializeContext = {
+  projectFundId: string | null;
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
   pageIdByPath: ReadonlyMap<string, string>;
@@ -495,6 +499,20 @@ function sanitizeRichText(
   return { root: cleanRoot };
 }
 
+function projectCtaHref(
+  ctx: SerializeContext,
+  label: string | null,
+  rawHref: JsonBodyValue,
+) {
+  const href = sanitizePublicCmsHref(rawHref);
+
+  if (ctx.projectFundId && href === "/give" && label === "Give") {
+    return buildGivingCheckoutHref({ fundId: ctx.projectFundId });
+  }
+
+  return href;
+}
+
 function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
@@ -519,7 +537,14 @@ function serializeBlock(
         ctx.mediaIds.add(bgId);
       }
 
-      const ctaHref = sanitizePublicCmsHref(block.primaryCtaHref);
+      const primaryCtaLabel = optionalText(block.primaryCtaLabel);
+
+      const ctaHref = projectCtaHref(
+        ctx,
+        primaryCtaLabel,
+        block.primaryCtaHref,
+      );
+
       collectAddressRefs(
         ctaHref,
         `Hero block "${headline}"`,
@@ -540,7 +565,7 @@ function serializeBlock(
         subheading: optionalText(block.subheading),
         backgroundImageId: bgId,
         backgroundImageAlt: bgId ? (ctx.mediaAltById.get(bgId) ?? "") : null,
-        primaryCtaLabel: optionalText(block.primaryCtaLabel),
+        primaryCtaLabel,
         primaryCtaHref: ctaHref,
       };
     }
@@ -587,7 +612,7 @@ function serializeBlock(
     case "call-to-action": {
       const headline = optionalText(block.headline);
       const buttonLabel = optionalText(block.buttonLabel);
-      const buttonHref = sanitizePublicCmsHref(block.buttonHref);
+      const buttonHref = projectCtaHref(ctx, buttonLabel, block.buttonHref);
 
       if (!headline || !buttonLabel || !buttonHref) {
         return null;
@@ -753,6 +778,7 @@ export function serializePageForPublish(
   }
 
   const ctx: SerializeContext = {
+    projectFundId: fundId,
     mediaAltById: options.mediaAltById,
     sitePagePaths: options.sitePagePaths,
     pageIdByPath: invertPagePaths(options.sitePagePaths),

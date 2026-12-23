@@ -55,6 +55,10 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
 );
 
 export function readImport(db: HumanImports, query: URLSearchParams) {
+  if (query.size === 1 && query.get("active") === "true") {
+    return db.read_active_import();
+  }
+
   const args = z
     .strictObject({
       batch_id: z.uuid(),

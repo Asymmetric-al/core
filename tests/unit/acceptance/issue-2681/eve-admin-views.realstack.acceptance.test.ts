@@ -60,11 +60,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeRetentionOrgs(db, orgs, {
-        runSummaries,
-        lifecycleEvents,
-      }).catch(() => undefined);
-      await db.end();
+      try {
+        await removeRetentionOrgs(db, orgs, {
+          runSummaries,
+          lifecycleEvents,
+        });
+      } finally {
+        await db.end();
+      }
     });
 
     const service = () => {

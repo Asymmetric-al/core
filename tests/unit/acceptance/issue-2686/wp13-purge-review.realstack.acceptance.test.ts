@@ -275,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
           ok(await issueImportUploadRpc(db, t.admin, args)),
         start_import_dry_run: vi.fn(),
         read_import_batch: vi.fn(),
+        read_active_import: vi.fn(),
         commit_import: vi.fn(),
         reverse_import: vi.fn(),
         resume_import: vi.fn(),

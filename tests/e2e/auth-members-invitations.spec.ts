@@ -595,6 +595,16 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       : [],
   );
 
+  const dispatchStatus = (id: string) =>
+    withOwner(requireState().stack, async (db) => {
+      const { rows } = await db.query<{ status: string }>(
+        "select status from public.workflow_dispatch_requests where tenant_id=$1 and subject_id=$2 and workflow_name='membership/invitation.requested'",
+        [tenantId, id],
+      );
+
+      return rows[0]?.status;
+    });
+
   async function deliverQueued(id: string, uncertain = false) {
     const { recorder } = requireState();
     await expect.poll(() => recorder.events.has(id)).toBe(true);
@@ -611,6 +621,11 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       subject: { type: "membership_invitation", id },
       dispatchRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
+    await expect
+      .poll(() => dispatchStatus(id), {
+        message: "Core records the dispatch after the event is accepted",
+      })
+      .toBe("dispatched");
 
     const run = async () => {
       try {
@@ -1431,7 +1446,6 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       .click();
     await expect(selfDemoteDialog).toBeHidden();
 
-    await page.reload();
     await expect(page.getByText("Read-only directory")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Invite member" }),
@@ -1672,20 +1686,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       reason: "Invite again once the request is lifted",
     });
 
-    await expect
-      .poll(() =>
-        withOwner(
-          stack,
-          async (db) =>
-            (
-              await db.query<{ status: string }>(
-                "select status from public.workflow_dispatch_requests where tenant_id=$1 and subject_id=$2 and workflow_name='membership/invitation.requested'",
-                [tenantId, reissued],
-              )
-            ).rows[0]?.status,
-        ),
-      )
-      .toBe("failed");
+    await expect.poll(() => dispatchStatus(reissued)).toBe("failed");
     expect(recorder.events.has(reissued)).toBe(false);
     await withOwner(stack, async (db) =>
       expect(
