@@ -41,6 +41,7 @@ const workflow = (run: string, gate = "") =>
 
 const SPEC = "tests/e2e/checkout.spec.ts";
 const UNRUN = `${SPEC}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`;
+const PARTLY_RUN = `${SPEC}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`;
 
 describe("every test file runs in CI or is a listed manual tool (AL-3537)", () => {
   it("holds for this repository", () => {
@@ -54,6 +55,11 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     "packages/ui/stray.test.tsx",
     "tests/integration/stray.test.ts",
     "packages/api/stray.oracle.ts",
+    "packages/api/src/tests/oracles/stray.oracle.ts",
+    "tests/unit/acceptance/issue-1/stray.postgrest.test.ts",
+    "tests/unit/stray.localstack.test.ts",
+    "packages/api/tests/unit/stray.realstack.test.ts",
+    "packages/api/tests/unit/stray.stripe-live.test.ts",
   ])("reports %s, which no runner collects", (stray) => {
     expect(
       reported(
@@ -62,6 +68,33 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
         ),
       ),
     ).toEqual([stray]);
+  });
+
+  it("reports a tagged spec that the project of the tag's CI step ignores", () => {
+    const stray = "tests/e2e/n2-on-stray.spec.ts";
+
+    expect(
+      reported(
+        testRunnerProblems([...tracked, stray], (file) =>
+          file === stray ? 'test("@cms opens", run);' : readTracked(file),
+        ),
+      ),
+    ).toEqual([stray]);
+  });
+
+  it("does not count a spec that a runner's own configuration ignores", () => {
+    const tree = (settings: string) => ({
+      "playwright.shop.config.ts": `testDir: "./tests/e2e",\n${settings}`,
+      ".github/workflows/ci.yml": workflow(
+        "node cli.js test -c playwright.shop.config.ts",
+      ),
+      [SPEC]: "",
+    });
+
+    expect(problemsOf(tree('testMatch: ["**/checkout.spec.ts"],'))).toEqual([]);
+    expect(problemsOf(tree('testIgnore: ["**/checkout.spec.ts"],'))).toEqual([
+      UNRUN,
+    ]);
   });
 
   it.each([
@@ -128,6 +161,52 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     }
   });
 
+  it.each([
+    [
+      "every test in a tagged group is left out",
+      'test.describe("@layout checkout", () => {\n  test("@manual prints", run);\n});',
+      UNRUN,
+    ],
+    [
+      "a second group has no tag",
+      'test.describe("@layout checkout", () => {\n  test("fits", run);\n});\ntest.describe("refunds", () => {\n  test("pays", run);\n});',
+      PARTLY_RUN,
+    ],
+    [
+      "only other code names the tag",
+      'const tag = "@layout"; // @layout\ntest("pays", run);',
+      UNRUN,
+    ],
+  ])(
+    "sees that a step's filter skips tests when %s",
+    (_label, spec, problem) => {
+      expect(
+        problemsOf({
+          ".github/workflows/ci.yml": workflow(
+            `node cli.js test ${SPEC} --grep "@layout" --grep-invert @manual`,
+          ),
+          [SPEC]: spec,
+        }),
+      ).toEqual([problem]);
+    },
+  );
+
+  it("reads a filter that is a plain word, and a tag on a line of its own", () => {
+    const tree = (spec: string) => ({
+      ".github/workflows/ci.yml": workflow(
+        `node cli.js test ${SPEC} --grep smoke`,
+      ),
+      [SPEC]: spec,
+    });
+
+    expect(problemsOf(tree('test("pays", run);'))).toEqual([UNRUN]);
+    expect(
+      problemsOf(
+        tree('test(\n  "pays",\n  { tag: "@smoke" },\n  async () => {},\n);'),
+      ),
+    ).toEqual([]);
+  });
+
   it("asks who runs the rest when a CI step picks only some tests of a file by their tag", () => {
     const tree = {
       ".github/workflows/ci.yml": workflow(
@@ -136,9 +215,7 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
       [SPEC]: 'test("fits", { tag: "@layout" })\ntest("pays")',
     };
 
-    expect(problemsOf(tree)).toEqual([
-      `${SPEC}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`,
-    ]);
+    expect(problemsOf(tree)).toEqual([PARTLY_RUN]);
     expect(
       problemsOf({
         ...tree,
@@ -158,7 +235,7 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
       problemsOf({
         ...tree,
         [SPEC]:
-          'test.describe("@layout checkout", () => {\ntest("fits")\ntest("pays")',
+          'test.describe("@layout checkout", () => {\n  test("fits")\n  test("pays")',
       }),
     ).toEqual([]);
   });
