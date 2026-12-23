@@ -21,7 +21,7 @@
 | `tenant_guard.set_gift_line_deductibility(uuid, uuid, jsonb, text)` (replaced) | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.gift_deductibility_inputs(uuid, uuid)` (replaced)                | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270350090000_al578_receipt_disclosures.sql` makes a U.S. receipt say
+Migration `20270357210000_al578_receipt_disclosures.sql` makes a U.S. receipt say
 what the donor received, and holds the receipt of a gift of 250 US dollars or
 more until staff have answered. The ten replaced functions keep their
 signature, owner, mode and grants.

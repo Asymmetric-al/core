@@ -47,7 +47,7 @@
 -- to_regprocedure('private.receipt_disclosure(text,text,text,bigint,jsonb,boolean)') IS NOT NULL.
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20270350090000.
+-- 20270357210000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

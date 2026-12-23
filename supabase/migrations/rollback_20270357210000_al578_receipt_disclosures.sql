@@ -1,4 +1,4 @@
--- Rollback of 20270350090000_al578_receipt_disclosures.sql (AL-578).
+-- Rollback of 20270357210000_al578_receipt_disclosures.sql (AL-578).
 -- The ten replaced functions get their earlier text back, the trigger and the
 -- eight new functions are dropped, and the read policy of the attention items
 -- gets its earlier text. The four columns of public.gift_receipt_facts stay with

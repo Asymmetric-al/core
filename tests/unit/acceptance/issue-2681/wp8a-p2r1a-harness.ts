@@ -31,10 +31,10 @@ const FAIR_QUEUES_ROLLBACK =
   "supabase/migrations/rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql";
 
 const RECEIPT_DISCLOSURES =
-  "supabase/migrations/20270350090000_al578_receipt_disclosures.sql";
+  "supabase/migrations/20270357210000_al578_receipt_disclosures.sql";
 
 const RECEIPT_DISCLOSURES_ROLLBACK =
-  "supabase/migrations/rollback_20270350090000_al578_receipt_disclosures.sql";
+  "supabase/migrations/rollback_20270357210000_al578_receipt_disclosures.sql";
 
 function transactionBody(file: string) {
   const sql = readFileSync(file, "utf-8");
