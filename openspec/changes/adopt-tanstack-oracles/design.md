@@ -630,6 +630,19 @@ replaces what D1, D5, D7 and D16 say about the following.
 - **Stored results (D7).** The tool now reuses results between runs. The gate
   passes `--no-store`: the counts it reads to tell a loop from a budget cut
   cover only what the run itself computed.
+- **Fewer tests per change (D7).** The tool now runs only the tests that
+  reach a change, in small groups. Its own reach check is not among them, so
+  24 listed gaps of the operator oracle move from `framework-error` to
+  `not-judged`. They stay open, and `test:oracles` still runs the reach check.
+- **A patched record (D7).** When a group leaves out a file's first test, the
+  release writes a blank record for it over the real one and then reports a
+  value that did not change. 44 listed gaps got a false `not-judged` this way,
+  and the grouping follows how fast the tests ran.
+  `tooling/quality/patches/@tanstack%2Foracles@0.0.9.patch` keeps a test that
+  never began from being recorded. Alternative rejected: write the false
+  outcomes into the ledgers.
+  `tests/unit/scripts/oracles-capture-patch.test.ts` fails when the pin moves
+  or the release no longer needs the patch.
 - **Time limit (D7).** Each change has ten seconds of run time. One that uses
   them without a kill is a `timeout`, which the gate already reads as an open
   gap.

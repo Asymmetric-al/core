@@ -51,7 +51,8 @@ is one change that:
 
 1. moves the exact pins of `@tanstack/oracles` and
    `@tanstack/eslint-plugin-oracles` in the root `package.json` and the
-   lockfile;
+   lockfile, and drops the patch of the old release from
+   `tooling/quality/patches/` or renews it for the new one;
 2. re-reads the installed skills and documents, and updates the route table
    in `SKILL.md` to the skills the new release ships;
 3. updates `npm_package` and `reviewed` above;
