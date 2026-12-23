@@ -4342,10 +4342,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "email_suppressions_group_id_fkey";
-            columns: ["group_id"];
+            columns: ["tenant_id", "group_id"];
             isOneToOne: false;
             referencedRelation: "email_suppression_groups";
-            referencedColumns: ["id"];
+            referencedColumns: ["tenant_id", "id"];
           },
           {
             foreignKeyName: "email_suppressions_tenant_id_fkey";
@@ -7873,6 +7873,60 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "missionaries";
             referencedColumns: ["tenant_id", "id", "legal_entity_id"];
+          },
+        ];
+      };
+      imports_migration_deletion_log: {
+        Row: {
+          artifact_id: string;
+          artifact_retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          deleted_at: string;
+          environment: string;
+          id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          rule_version: number;
+          size_bytes: number;
+          tenant_id: string;
+          verification_result: string;
+          verified_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          artifact_id: string;
+          artifact_retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          deleted_at: string;
+          environment: string;
+          id?: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          rule_version: number;
+          size_bytes: number;
+          tenant_id: string;
+          verification_result: string;
+          verified_at: string;
+        };
+        Update: {
+          artifact_id?: string;
+          artifact_retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          deleted_at?: string;
+          environment?: string;
+          id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          rule_version?: number;
+          size_bytes?: number;
+          tenant_id?: string;
+          verification_result?: string;
+          verified_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_deletion_log_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -17856,6 +17910,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_accounting_policy: {
+        Args: {
+          p_accepted: boolean | null;
+          p_choices: Json | null;
+          p_command_id: string | null;
+          p_content_sha256: string | null;
+          p_contract_version: number | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       confirm_payment_account_onboarding: {
         Args: {
           p_livemode: boolean | null;
@@ -20669,6 +20739,16 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_policy: {
+        Args: {
+          p_choices: Json | null;
+          p_contract_version: number | null;
+          p_legal_entity_id: string | null;
+          p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
@@ -21945,6 +22025,17 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      staff_giving_months: {
+        Args: { p_from_month?: string | null; p_to_month?: string | null };
+        Returns: {
+          currency: string;
+          designated_cents: number;
+          designated_gift_count: number;
+          fee_cover_cents: number;
+          month_start: string;
+          ready: boolean;
+        }[];
+      };
       staff_giving_report: {
         Args: {
           p_after_key?: string | null;
@@ -21975,6 +22066,14 @@ export type Database = {
           donation_id: string;
           gift_id: string;
           source: string;
+        }[];
+      };
+      staff_home_counts: {
+        Args: { p_tenant_id: string };
+        Returns: {
+          active_fund_count: number;
+          crm_record_count: number;
+          missionary_count: number;
         }[];
       };
       staff_post_authors: {
@@ -22929,6 +23028,16 @@ export type Database = {
         | "financial"
         | "care"
         | "security";
+      imports_migration_retention_class:
+        | "final_export"
+        | "superseded_export"
+        | "run_staging"
+        | "unfinished_upload"
+        | "import_draft"
+        | "import_file"
+        | "reversal_prior_values"
+        | "plan_edit_cell_values"
+        | "run_evidence";
     };
     CompositeTypes: {
       [_ in never]: never;
@@ -23092,6 +23201,17 @@ export const Constants = {
         "financial",
         "care",
         "security",
+      ],
+      imports_migration_retention_class: [
+        "final_export",
+        "superseded_export",
+        "run_staging",
+        "unfinished_upload",
+        "import_draft",
+        "import_file",
+        "reversal_prior_values",
+        "plan_edit_cell_values",
+        "run_evidence",
       ],
     },
   },

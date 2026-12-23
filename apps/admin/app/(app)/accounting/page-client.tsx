@@ -1,7 +1,6 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -33,6 +32,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   BookOpen,
+  CircleCheck,
   CircleDashed,
   CreditCard,
   HandCoins,
@@ -53,6 +53,8 @@ import {
   loadAccounting,
   startAccountingSetup,
 } from "./accounting-api";
+import { GiftRules } from "./gift-rules";
+import { Moment } from "./moment";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -60,6 +62,7 @@ import type {
   AccountingAuthority,
   AccountingBlock,
   AccountingDoorwayAnswer,
+  AccountingSource,
   ReadyForAccounting,
 } from "@asym/api/admin/accounting/answer";
 
@@ -108,6 +111,31 @@ const RECORDS: Record<
   },
 };
 
+const SOURCES: Record<AccountingSource["source"], string> = {
+  posted_contributions: "Gifts",
+  credit_adjustments: "Donor credit changes",
+  deposit_groups: "Check and cash deposits",
+  expense_handoffs: "Expenses and reimbursements",
+};
+
+const SOURCE_STATUS: Record<AccountingSource["status"], string> = {
+  ready: "Accounting can use these records.",
+  partly_ready:
+    "Accounting can use some of these records. Asym has to connect the rest first.",
+  not_recorded: "Asym has to connect these to accounting first.",
+  disabled: "Turned off for now. Asym has to turn it back on.",
+  contract_unsupported:
+    "Accounting can’t read these records yet. Asym has to update them.",
+  entity_not_attributed:
+    "These records don’t name your legal entity yet. Asym has to add it.",
+  evidence_stale: "The last check is out of date. Asym has to check again.",
+};
+
+const SOURCE_LABELS: Partial<Record<AccountingSource["status"], string>> = {
+  ready: "Ready",
+  partly_ready: "Partly connected",
+};
+
 const BLOCKS: Record<AccountingBlock, { title: string; description: string }> =
   {
     legal_entity_missing: {
@@ -121,17 +149,6 @@ const BLOCKS: Record<AccountingBlock, { title: string; description: string }> =
         "Your organization has more than one legal entity. Accounting can’t keep them apart yet, so setup isn’t available.",
     },
   };
-
-const TIME_FORMAT: Intl.DateTimeFormatOptions = {
-  dateStyle: "medium",
-  timeStyle: "short",
-};
-
-function Moment({ at }: { at: string }) {
-  const { formatDateTime } = useLocaleFormat();
-
-  return <time dateTime={at}>{formatDateTime(at, TIME_FORMAT)}</time>;
-}
 
 function Shell({
   actions,
@@ -244,6 +261,56 @@ function RecordList({
   );
 }
 
+function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
+  const headingId = useId();
+  const allReady = sources.every(({ status }) => status === "ready");
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+          What accounting can use
+        </h2>
+        {allReady ? null : (
+          <p className="text-sm text-muted-foreground">
+            There’s nothing for your team to turn on. Until these are ready,
+            keep your books the way you do today.
+          </p>
+        )}
+      </div>
+      <ItemGroup aria-labelledby={headingId} className="gap-3">
+        {sources.map(({ source, status }) => {
+          const ready = status === "ready";
+          const label = SOURCE_LABELS[status] ?? "Not ready";
+          const Icon = ready ? CircleCheck : CircleDashed;
+
+          return (
+            <Item
+              key={source}
+              variant="outline"
+              size="sm"
+              aria-label={`${SOURCES[source]}: ${label}`}
+            >
+              <ItemContent className="min-w-48">
+                <ItemTitle>{SOURCES[source]}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {SOURCE_STATUS[status]}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Badge variant={ready ? "success" : "outline"}>
+                  <Icon aria-hidden="true" />
+                  {label}
+                </Badge>
+              </ItemActions>
+            </Item>
+          );
+        })}
+      </ItemGroup>
+    </section>
+  );
+}
+
 function SetupProblem({ error }: { error: Error }) {
   return (
     <Alert variant="destructive">
@@ -275,16 +342,22 @@ function AlreadyStarted({ shown }: { shown: boolean }) {
 function Doorway({
   doorway,
   canManage,
+  canConfirm,
 }: {
   doorway: ReadyForAccounting;
   canManage: boolean;
+  canConfirm: boolean;
 }) {
   const queryClient = useQueryClient();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [commandId, setCommandId] = useState(() => crypto.randomUUID());
-  const { legalEntity, setup, freshness, authorities } = doorway;
+  const { legalEntity, setup, freshness, authorities, sources } = doorway;
   const started = setup.status === "started";
+
+  const someReady = sources.some(
+    ({ status }) => status === "ready" || status === "partly_ready",
+  );
 
   const start = useMutation({
     mutationFn: () =>
@@ -293,7 +366,21 @@ function Doorway({
         expectedRevision: setup.revision,
         commandId,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ legalEntityId, revision, startedAt }) => {
+      queryClient.setQueryData<AccountingDoorwayAnswer>(
+        ACCOUNTING_QUERY_KEY,
+        (answer) =>
+          answer?.state === "found" &&
+          answer.doorway.legalEntity.id === legalEntityId
+            ? {
+                ...answer,
+                doorway: {
+                  ...answer.doorway,
+                  setup: { status: "started", revision, startedAt },
+                },
+              }
+            : answer,
+      );
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
       heading.current?.focus();
     },
@@ -343,12 +430,16 @@ function Doorway({
             <EmptyMedia variant="icon">
               <Inbox aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Nothing is ready for accounting yet</EmptyTitle>
+            <EmptyTitle>
+              {someReady
+                ? "Your books aren’t set up yet"
+                : "Nothing is ready for accounting yet"}
+            </EmptyTitle>
             <EmptyDescription>
               {setup.startedAt ? (
                 <>
-                  Setup started <Moment at={setup.startedAt} />. The next step
-                  is setting up your books, which isn’t available yet.
+                  Setup started <Moment at={setup.startedAt} />. The rules for
+                  your gifts are below. Asym can’t set up your books yet.
                 </>
               ) : (
                 "Start setup to prepare for your books. This doesn’t send anything or change any gift."
@@ -374,6 +465,8 @@ function Doorway({
           )}
         </Empty>
       </section>
+      <SourceList sources={sources} />
+      {started ? <GiftRules canConfirm={canConfirm} /> : null}
       <RecordList authorities={authorities} />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">
@@ -385,14 +478,25 @@ function Doorway({
   );
 }
 
-function AccountingContent({ canManage }: { canManage: boolean }) {
+function AccountingContent({
+  canManage,
+  canConfirm,
+}: {
+  canManage: boolean;
+  canConfirm: boolean;
+}) {
+  const queryClient = useQueryClient();
+
   const accounting = useQuery({
     queryKey: ACCOUNTING_QUERY_KEY,
     queryFn: ({ signal }) => loadAccounting(signal),
     retry: false,
   });
 
-  const refresh = () => runDetached(accounting.refetch());
+  const refresh = () =>
+    runDetached(
+      queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY }),
+    );
 
   if (isNoAccess(accounting.error)) {
     return <NoAccess />;
@@ -449,7 +553,11 @@ function AccountingContent({ canManage }: { canManage: boolean }) {
         {data.state === "blocked" ? (
           <Blocked reason={data.reason} />
         ) : (
-          <Doorway doorway={data.doorway} canManage={canManage} />
+          <Doorway
+            doorway={data.doorway}
+            canManage={canManage}
+            canConfirm={canConfirm}
+          />
         )}
       </div>
     </Shell>
@@ -466,6 +574,7 @@ export default function AccountingPage() {
   return (
     <AccountingContent
       canManage={capabilities.includes("accounting.manage_setup")}
+      canConfirm={capabilities.includes("accounting.confirm_policy")}
     />
   );
 }

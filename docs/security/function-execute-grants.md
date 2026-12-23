@@ -464,8 +464,8 @@ a donor insert names its Party (`begin_donation_saga`,
 `atomic_create_donation_with_audit`, `tenant_guard.add_partner`, and WP8a's
 next donor writer); it reads nothing from `auth` and writes only in the
 tenant the transaction entered. The two page functions run on the caller's
-token under row security; the relationships page reads member-care activity
-only for an assignment holding `care.access`. `begin_donation_saga` and
+token under row security; the relationships page reads no Member Care table
+(AL-2899). `begin_donation_saga` and
 `atomic_create_donation_with_audit` are replaced with their grants
 (`service_role`) unchanged, and `authz.assignment_capabilities(uuid)` with
 its owner and grantee (`tenant_guard`) unchanged.

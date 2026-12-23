@@ -1,4 +1,5 @@
 [
+  "accounting.confirm_policy",
   "accounting.manage_setup",
   "accounting.view",
   "admin.crm.manage",

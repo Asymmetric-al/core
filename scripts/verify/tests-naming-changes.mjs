@@ -13,7 +13,6 @@ export const ROOT_VITEST_INCLUDE = [
   "packages/api/tests/unit/**/*.test.ts",
   "packages/api/tests/unit/**/*.test.tsx",
   "packages/auth/**/*.test.ts",
-  "apps/factory-console/tests/**/*.test.ts",
 ];
 
 export const MANIFEST_GUARDS = [
@@ -79,6 +78,10 @@ export function isOracleFile(file) {
   return ORACLE_FILE.test(file);
 }
 
+export function isTestFile(file) {
+  return TEST_FILE.test(file) || isOracleFile(file);
+}
+
 export function oracleWorkspaces(files) {
   return [
     ...new Set(
@@ -142,7 +145,6 @@ export function readWorkspaces(tracked, read) {
         dir,
         name: manifest?.name,
         exports: manifest?.exports,
-        paths: parseJson(read(`${dir}/tsconfig.json`))?.compilerOptions?.paths,
       };
     })
     .filter((workspace) => typeof workspace.name === "string" && workspace.name)
@@ -197,11 +199,11 @@ function aliasesOf(file, workspaces) {
     .sort((a, b) => b.dir.length - a.dir.length)[0];
 
   if (!workspace) {
-    return { dir: null, everywhere: [], inside: [] };
+    return [];
   }
 
   const inside = `./${file.slice(workspace.dir.length + 1)}`;
-  const everywhere = [`${workspace.name}/${keyOf(inside.slice(2))}`];
+  const aliases = [`${workspace.name}/${keyOf(inside.slice(2))}`];
 
   const exported =
     typeof workspace.exports === "string"
@@ -217,30 +219,12 @@ function aliasesOf(file, workspaces) {
       const captured = capturedBy(target, inside);
 
       if (captured !== null) {
-        everywhere.push(
-          `${workspace.name}${key.slice(1).replace("*", captured)}`,
-        );
+        aliases.push(`${workspace.name}${key.slice(1).replace("*", captured)}`);
       }
     }
   }
 
-  const within = [];
-
-  for (const [alias, targets] of Object.entries(workspace.paths ?? {})) {
-    for (const target of Array.isArray(targets) ? targets : []) {
-      const captured = capturedBy(String(target), inside);
-
-      if (captured !== null) {
-        within.push(alias.replace("*", keyOf(captured)));
-      }
-    }
-  }
-
-  return {
-    dir: workspace.dir,
-    everywhere: withFolderOfIndex(everywhere),
-    inside: withFolderOfIndex(within),
-  };
+  return withFolderOfIndex(aliases);
 }
 
 function leadsToTheFile(before, above) {
@@ -413,14 +397,8 @@ export function searchFor(
     }
   }
 
-  const aliases = aliasesOf(file, workspaces);
-
-  for (const specifier of aliases.everywhere) {
+  for (const specifier of aliasesOf(file, workspaces)) {
     patterns.push(named(specifier, BEFORE));
-  }
-
-  for (const specifier of aliases.inside) {
-    locals.push({ dir: aliases.dir, pattern: named(specifier, BEFORE) });
   }
 
   return {
@@ -671,9 +649,7 @@ function main(argv) {
     changed,
     tracked,
     testFiles: tracked.filter(
-      (file) =>
-        (TEST_FILE.test(file) || isOracleFile(file)) &&
-        existsSync(path.join(root, file)),
+      (file) => isTestFile(file) && existsSync(path.join(root, file)),
     ),
     read,
     changedScripts: changed.includes("package.json")
@@ -719,7 +695,7 @@ function main(argv) {
 
   if (elsewhere.length > 0) {
     process.stderr.write(
-      `not run here, each has a runner of its own (a browser spec runs by the script its CI step runs):\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
+      `not run here. Run each with its own runner: the script its CI step runs, or for a test no CI job runs, the command in tooling/quality/manual-tests.json:\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
     );
   }
 

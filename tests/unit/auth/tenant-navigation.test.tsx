@@ -1252,3 +1252,36 @@ describe("one bounded reload for every guard, with a status in place of the page
     errors.mockRestore();
   });
 });
+
+describe("the page's own assignment (AL-2671, FR-108)", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("takes the page away as soon as the server says its assignment ended", async () => {
+    window.history.replaceState(null, "", nav.pathname);
+
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        { error: "Unauthorized" },
+        {
+          status: 401,
+          headers: { "x-asym-scope-refused": "not_owned_or_inactive" },
+        },
+      ),
+    );
+
+    vi.stubGlobal("fetch", send);
+    const { TenantDocument } = await load();
+
+    render(<TenantDocument scope={scopeA}>private care note</TenantDocument>);
+
+    await vi.waitFor(() =>
+      expect(screen.queryByText("private care note")).toBeNull(),
+    );
+    expect(send.mock.calls.map(([address]) => address)).toEqual([
+      "/api/assignment",
+    ]);
+    expect(reloadDocument).toHaveBeenCalledOnce();
+  });
+});
