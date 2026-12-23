@@ -968,7 +968,7 @@ describe.skipIf(!ADMIN_URL)(
           `UPDATE ${POLICIES} SET content = '{}'`,
           `UPDATE ${POLICIES} SET reason = reason`,
           `DELETE FROM ${POLICIES}`,
-          `TRUNCATE ${POLICIES}`,
+          `TRUNCATE ${POLICIES} CASCADE`,
         ]) {
           await role(db, null);
           expect((await attempt(db, sql)).code, sql).toBe("23514");
