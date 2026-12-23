@@ -64,19 +64,6 @@ function DonorPortalFooter() {
   );
 }
 
-/**
- * The role gate and the portal's document scope.
- *
- * The gate is defence in depth: `apps/donor/proxy.ts` passes
- * `allowedRoles: ["donor"]` and `packages/auth/middleware.ts` rejects any
- * other role for `/donor-dashboard` before the app renders.
- *
- * Until WP3 resolves the portal's host, the scope is the person's one live
- * donor membership (plan 12, WP2, "Interim rules until WP3"; AL-2675): the
- * own-API wrapper and the query cache read it as they read a tenant
- * address's scope elsewhere. A person with donor memberships in
- * two tenants resolves no assignment and is refused.
- */
 async function DonorPortalDocument({
   children,
 }: {

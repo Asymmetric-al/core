@@ -80,7 +80,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
       {
         title: "Funds",
         description:
-          "Your organization's own funds, what donors see about each, and the shortcuts staff use.",
+          "Every fund a gift can name, what donors see about your organization’s own funds, and the shortcuts staff use.",
         href: "/settings/funds",
         icon: Landmark,
         requiredCapability: "contributions.manage_settings",

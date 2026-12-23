@@ -42,6 +42,9 @@ evidence (see "History: the AL-491 census" below); no gate reads them.
   `processor_identifiers`.
 - `reserved_record_types` lists the receipt record types that receive no rows;
   `receipts` must not exist as a relation at all.
+- `internal_unprojected_tables` maps every other base table in `public` to the
+  reason it is not classified: no donor, missionary, public or export read
+  returns its fields. See "Every public table is accounted for".
 - `pinned_sources` binds, by SHA-256, the migrations that define the census
   supplements' columns, as the census did.
 
@@ -56,6 +59,12 @@ and locally. It fails, naming every problem, when:
   categories across record types (same-name floor), a processor identifier is
   unflagged, exportable anywhere or admitted off Mission Control, a reserved
   receipt type is classified, or a pinned migration changed;
+- `INTERNAL_TABLE`: a table under `internal_unprojected_tables` has no reason
+  (an empty or blank one counts as none), or is also a record type or reserved;
+- `UNLISTED_TABLE`: a base table in `public` is neither a record type, nor
+  reserved, nor listed as internal;
+- `STALE_TABLE`: `internal_unprojected_tables` names something that is not a base
+  table in `public`: it was dropped, renamed, moved or became a view;
 - `UNCLASSIFIED`: a column of a classified table has no manifest entry;
 - `STALE`: a manifest entry names a column that no longer exists;
 - `SHAPE`: a column's type, nullability, generation or pinned default differs
@@ -75,6 +84,45 @@ Run it on a disposable local database after applying the chain:
 `DATABASE_URL=<local URL> node scripts/verify/supabase-migrations.mjs`. It
 refuses any database that is not on `localhost`, `127.0.0.1` or `[::1]`.
 
+## Every public table is accounted for
+
+A new table in `public` fails the gate as `UNLISTED_TABLE` until the change that
+creates it does one of two things (AL-2671, FR-61):
+
+- it classifies the table: a new key under `record_types`, with an entry and five
+  rows for every column, as "Adding a column" describes; or
+- it lists the table under `internal_unprojected_tables`, with the reason no
+  donor, missionary, public or export read returns its fields.
+
+The second is a claim about every read, not only about reads through the
+projection resolver. If a function, a route or a row-security policy returns any
+of the table's fields to a donor, a missionary, the public or an export, classify
+the table. When a later change adds such a read, it moves the table from the list
+to `record_types` in the same change. The gate checks that the reason is there; a
+reviewer checks that it is true.
+
+What counts: ordinary and partitioned tables. A partition is counted with its
+parent, unless the parent is in another schema. Views, materialized views and
+foreign tables are not counted: a view shows columns of tables this file already
+accounts for. When a change drops a listed table, it removes the entry too.
+
+The 22 tables FR-61 classified are closed on all five surfaces, Mission Control
+included (migration `20270321010000`). They had no rows before, and an absent row
+already denies on every surface, so nothing became visible, editable or
+exportable. Some of their fields already reach people through dedicated reads
+that do not use the resolver, such as the ministry updates feed and the donor's
+gift page; those reads keep their own checks, and these rows do not govern them.
+The package that first projects one of these tables through the resolver opens the
+flags it needs, as "Changing a classification" describes.
+
+Two listed tables do have fields that members can read, and their reasons say so.
+`tenants` is listed by ruling 5 of D-110
+(`docs/audits/core-crm-cms-database-implementation-record.md`) until a surface
+reads it through the resolver: named functions give a member or a visitor an
+organization's id, name and slug, and nothing else of it. `field_policies` holds
+the policy rows themselves, which every member may read (see "RLS"), and no record
+value. No other table joins them without its own review.
+
 ## Adding a column
 
 In the change that adds a column to a classified table:
@@ -87,7 +135,8 @@ In the change that adds a column to a classified table:
 A new record type is added the same way, as a new key under `record_types`. An
 unclassified record family stays hidden on every surface
 (`openspec/contracts/identity-and-access.md`), so a package that wants a new
-table's fields projected classifies them here.
+table's fields projected classifies them here. A new table that is not a record
+type goes on the internal list instead: see the section above.
 
 ## Dropping a column
 
@@ -98,7 +147,8 @@ In the change that drops a column from a classified table:
 2. remove its entry from `manifest.json`.
 
 Dropping a whole classified table removes its record type. Until both steps are
-in, the gate reports `STALE` or `ROW_UNEXPECTED`.
+in, the gate reports `STALE` or `ROW_UNEXPECTED`. Dropping a table on the internal
+list removes its entry there; until then the gate reports `STALE_TABLE`.
 
 A package that adds or drops a classified column this way touches no test: the
 suites derive their totals from this manifest and pick their example columns at
@@ -115,10 +165,10 @@ run time. These are the tests a package is expected to touch, and when:
 - it changes a classification: see the next section.
 
 Taking a record type out of the manifest while its table stays is not a way to
-declassify it. The gate stops reading that table, so its columns are unclassified,
-and under `openspec/contracts/identity-and-access.md` an unclassified record family
-stays hidden on every surface: the change fails closed. Its `field_policies` rows
-then fail the gate as `ROW_UNEXPECTED` until a migration deletes them, and the
+declassify it. The gate reports the table as `UNLISTED_TABLE`, and under
+`openspec/contracts/identity-and-access.md` an unclassified record family stays
+hidden on every surface: the change fails closed. Its `field_policies` rows also
+fail the gate as `ROW_UNEXPECTED` until a migration deletes them, and the
 manifest suite's census record-type list stops it for the nine record types the
 census classified.
 
@@ -335,8 +385,10 @@ visible on the public surface alone, never editable or exportable.
 `public_worker_frames.name` is `contact`: the worker's alias, else the approved
 profile's display name, never the Party's display name or the legal name.
 `public_worker_frames.updates` is `public`: at most three approved, published,
-public posts that are not withheld, each its title, text and date created; the
-page renders the text as plain paragraphs, never a link, image or embed.
+public posts that are not withheld, each its title, text and date created, and
+the organization's time zone name (`tenants.default_timezone`), which the page
+uses to draw that date; the page renders the text as plain paragraphs, never a
+link, image or embed.
 `public_project_frames.name` is `contact`: an organization fund's own name;
 for every fund that belongs to a worker, of any kind, the worker, as checkout
 names a worker's fund and as `public_worker_frames.name` names the worker (the

@@ -64,7 +64,7 @@ function caller() {
     isTenantAdmin: false,
     userId: id,
     profileId: id,
-    email: null,
+    email: "person@example.test",
     assignmentId: assignment,
     revision: "1",
   };
@@ -80,6 +80,14 @@ function crmRequest(record: string) {
 
 function query(data: unknown, error: unknown = null) {
   return { data, error };
+}
+
+function taskReply(fn: string) {
+  if (fn === "missionary_task_page") {
+    return query({ tasks: [], next: null });
+  }
+
+  return fn === "missionary_task_sort_key" ? query(100) : null;
 }
 
 function fieldPolicyQuery(params: URLSearchParams) {
@@ -246,8 +254,11 @@ const functions = new Set([
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
   "missionary_own_tasks",
+  "missionary_task_page",
+  "missionary_task_sort_key",
   "missionary_own_follower_requests",
   "missionary_own_donor_activities",
+  "missionary_own_pledge_rows",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
   "missionary_posted_gift_history",
@@ -257,6 +268,8 @@ const functions = new Set([
   "update_own_profile",
   "donor_own_avatar_state",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_intake_gifts",
+  "staff_donor_legacy_gifts",
   "admin_missionary_directory_rows",
 ]);
 
@@ -417,7 +430,7 @@ const routes = [
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
-  email: "worker@example.test",
+  email: "person@example.test",
   avatar_url: null,
 };
 
@@ -528,6 +541,7 @@ async function serveSession({ pathname, searchParams }: URL, req: Request) {
   const body =
     single ||
     name === "update_own_profile" ||
+    taskReply(name) !== null ||
     data === null ||
     Array.isArray(data)
       ? data
@@ -601,10 +615,6 @@ beforeEach(() => {
         return query(null);
       }
 
-      if (table === "donor_pledges") {
-        return query([]);
-      }
-
       if (table === "donor_avatar_uploads" || table === "donor_avatar_clears") {
         return query(null);
       }
@@ -617,7 +627,7 @@ beforeEach(() => {
         throw new Error("unscoped access");
       }
 
-      return query({ id, ...expectedProfile });
+      return query({ id, ...expectedProfile, email: "before@example.test" });
     },
   );
   fake.rpcReply.mockImplementation((fn: string) => {
@@ -637,6 +647,7 @@ beforeEach(() => {
       case "missionary_own_tasks":
       case "missionary_own_follower_requests":
       case "missionary_own_donor_activities":
+      case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_posted_effective_lines":
       case "missionary_posted_gift_history": {
@@ -644,7 +655,7 @@ beforeEach(() => {
       }
 
       default: {
-        return query(null);
+        return taskReply(fn) ?? query(null);
       }
     }
   });
@@ -658,7 +669,9 @@ describe("missionary handler delegation", () => {
   ] as const)(
     "%s delegates %j to the database history check",
     async (method, body, operation, status) => {
-      fake.rpcReply.mockReturnValue(query({ id, donor_id: null }));
+      fake.rpcReply.mockImplementation(
+        (fn: string) => taskReply(fn) ?? query({ id, donor_id: null }),
+      );
 
       const response =
         method === "POST"
@@ -945,11 +958,13 @@ describe("missionary handler delegation", () => {
         name === "field_policies"
           ? fieldPolicyQuery(params)
           : query(
-              name === "profiles" ? { id, email: "person@example.test" } : [],
+              name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
-    fake.rpcReply.mockImplementation((fn: string) =>
-      query(fn === "missionary_own_workspace_record" ? { id } : []),
+    fake.rpcReply.mockImplementation(
+      (fn: string) =>
+        taskReply(fn) ??
+        query(fn === "missionary_own_workspace_record" ? { id } : []),
     );
     const response = await portal.GET(request("GET"));
     expect(response.status).toBe(200);
@@ -978,12 +993,14 @@ describe("missionary handler delegation", () => {
       ].includes(fn),
     ),
   )("%s returns its success status", async (name, _fn, invoke) => {
-    fake.rpcReply.mockImplementation((fn: string) =>
-      query(
-        fn === "update_own_profile"
-          ? { profile: expectedProfile, missionary: expectedMissionary }
-          : { id },
-      ),
+    fake.rpcReply.mockImplementation(
+      (fn: string) =>
+        taskReply(fn) ??
+        query(
+          fn === "update_own_profile"
+            ? { profile: expectedProfile, missionary: expectedMissionary }
+            : { id },
+        ),
     );
     const response = await invoke();
     expect(response.status).toBe(name.endsWith("create") ? 201 : 200);

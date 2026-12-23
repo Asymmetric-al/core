@@ -774,6 +774,7 @@ describe.skipIf(!ready)(
         sessionClient: asScopedSession("donorA"),
         profileId: loginFor("donorA").id,
         tenantId: fx.A.tenant,
+        loginEmail: null,
       });
 
       const byId = new Map(snapA.donations.map((gift) => [gift.id, gift]));
@@ -798,6 +799,7 @@ describe.skipIf(!ready)(
         sessionClient: asScopedSession("donorB"),
         profileId: loginFor("donorB").id,
         tenantId: fx.B.tenant,
+        loginEmail: null,
       });
 
       expect(snapB.donations).toEqual([]);
@@ -835,6 +837,7 @@ describe.skipIf(!ready)(
         profileId: loginFor("workerA").id,
         tenantId: fx.A.tenant,
         assignmentId: assignments.workerA,
+        loginEmail: null,
       });
 
       expect(portalA.support.giftCount).toBe(3);
@@ -869,19 +872,19 @@ describe.skipIf(!ready)(
       expect(anonRel?.giftCount).toBe(0);
     });
 
-    it("4. missionary metrics history counts legacy plus posted designated lines once in service and staff modes, excludes in-review, and Org B staff reads none of Org A", async () => {
+    it("4. missionary metrics history counts legacy plus posted designated lines once for staff, excludes in-review, and Org B staff reads none of Org A", async () => {
       const since = "2020-01-01T00:00:00.000Z";
 
-      const serviceHistory = await readMissionaryGiftHistory(
-        admin(),
+      const staffHistoryA = await readMissionaryGiftHistory(
+        asScopedSession("financeA"),
         ids.workerA,
         since,
-        { tenantId: fx.A.tenant },
+        { useStaffReader: true },
       );
 
-      expect(serviceHistory.error).toBeNull();
+      expect(staffHistoryA.error).toBeNull();
       expect(
-        (serviceHistory.data ?? [])
+        (staffHistoryA.data ?? [])
           .map((row) => ({
             id: row.id,
             amount: row.amount,
@@ -893,19 +896,6 @@ describe.skipIf(!ready)(
         { id: postedIds.anon, amount: 5000, donor: null },
         { id: ids.legacyGift, amount: 2500, donor: ids.namedDonor },
       ]);
-
-      const staffHistoryA = await readMissionaryGiftHistory(
-        asScopedSession("financeA"),
-        ids.workerA,
-        since,
-        { useStaffReader: true },
-      );
-
-      expect(staffHistoryA.error).toBeNull();
-      expect(
-        (staffHistoryA.data ?? []).reduce((sum, row) => sum + row.amount, 0),
-      ).toBe(17_500);
-      expect(staffHistoryA.data).toHaveLength(3);
 
       const staffHistoryB = await readMissionaryGiftHistory(
         asScopedSession("financeB"),
@@ -1150,12 +1140,14 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession("donorA"),
           profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         const spouseBefore = await getDonorPortalSnapshot({
           sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         expect(
@@ -1214,12 +1206,14 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession("donorA"),
           profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         const spouseAfter = await getDonorPortalSnapshot({
           sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         expect(holderAfter.donations.some((d) => d.id === heldDonationId)).toBe(
@@ -1581,6 +1575,7 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession(who),
           profileId: loginFor(who).id,
           tenantId: who === "donorA" ? tenantId : fx.B.tenant,
+          loginEmail: null,
         });
 
       expect(

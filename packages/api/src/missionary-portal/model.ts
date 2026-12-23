@@ -180,7 +180,7 @@ export type MissionaryPortalSnapshot = {
   };
   donorRelationships: MissionaryPortalDonorRelationship[];
   recentGifts: MissionaryPortalGift[];
-  tasks: MissionaryPortalTask[];
+  tasks: MissionaryPortalTask<string | null>[];
   ministryUpdates: MissionaryPortalUpdate[];
   actions: {
     editProfileUrl: string;
@@ -398,11 +398,13 @@ export function mapMissionaryTask<Timestamp extends string | null>(
 
 /** The pledge fields monthly support is computed from. */
 export type MissionaryPortalPledgeRow = {
+  id?: string;
   donor_id: string | null;
   amount: number | null;
   currency: string | null;
   frequency: string | null;
   status: string | null;
+  is_current_commitment?: boolean;
 };
 
 const PERIODS_PER_YEAR = new Map<string, number>([
@@ -421,14 +423,22 @@ const PERIODS_PER_YEAR = new Map<string, number>([
  * count too — the total names no one.
  */
 function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
-  const byDonor = new Map<string | null, MissionaryPortalPledgeRow>();
+  const byGiver = new Map<string | null, MissionaryPortalPledgeRow>();
 
   for (const pledge of pledges) {
     if (pledge.status?.toLowerCase() !== "active") {
       continue;
     }
 
-    if (byDonor.has(pledge.donor_id)) {
+    if (pledge.donor_id === null && pledge.is_current_commitment === false) {
+      continue;
+    }
+
+    const giver =
+      pledge.donor_id ??
+      (pledge.is_current_commitment ? (pledge.id ?? null) : null);
+
+    if (byGiver.has(giver)) {
       continue;
     }
 
@@ -438,10 +448,10 @@ function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
       continue;
     }
 
-    byDonor.set(pledge.donor_id, pledge);
+    byGiver.set(giver, pledge);
   }
 
-  return byDonor;
+  return byGiver;
 }
 
 export function monthlyCommittedCents(
@@ -506,8 +516,6 @@ export function buildMissionaryPortalSnapshot(input: {
       ),
     );
 
-  // When pledges are loaded, "gives monthly" follows the same active pledges
-  // as committed support; the stored donor flag is a stale denormalisation.
   const pledgedDonorIds = input.pledges
     ? new Set(
         input.pledges
@@ -536,9 +544,10 @@ export function buildMissionaryPortalSnapshot(input: {
         giftCount: donor.gift_count ?? 0,
         frequency: donor.frequency,
         tags: donor.tags ?? [],
-        hasActivePledge: pledgedDonorIds
-          ? pledgedDonorIds.has(donor.id)
-          : Boolean(donor.has_active_pledge),
+        hasActivePledge:
+          pledgedDonorIds && namedDonorIds.has(donor.id)
+            ? pledgedDonorIds.has(donor.id)
+            : Boolean(donor.has_active_pledge),
       },
       !namedDonorIds.has(donor.id),
     ),

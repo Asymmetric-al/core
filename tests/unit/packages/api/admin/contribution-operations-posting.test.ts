@@ -289,7 +289,10 @@ function stubSession(
 
     const fn = z.string().parse(pathname.split("/").at(-1));
 
-    if (fn === "staff_staged_gift_holds") {
+    if (
+      fn === "staff_staged_gift_holds" ||
+      fn === "staff_gift_command_history"
+    ) {
       return Response.json([]);
     }
 

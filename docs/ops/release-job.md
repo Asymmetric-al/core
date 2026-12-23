@@ -340,8 +340,9 @@ file applied and not recorded, and the next run applies it again (see
    writes the ledger row in a separate extended-protocol `INSERT` transaction
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
-   `20270207010000`, and `20270260010000`–`20270260050000` apply this way)
-   and nothing later in the file can
+   `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
+   and `20270332010000`
+   apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
    and marked invalid (`pg_index.indisvalid` false), and, like any migration
@@ -400,6 +401,21 @@ file applied and not recorded, and the next run applies it again (see
    builds take the longest. If one is cancelled or interrupted, recover it as
    above: never mark it applied while its index has `indisvalid = false`,
    resolve what stopped it, and start a fresh dispatch.
+   `20270328010000` (AL-2671, foundation review FR-129) builds
+   `public.stripe_connect_events_open_refund_dispute_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the refund
+   and dispute events that are not handled yet, but the build reads the whole
+   table, every payment event with its payload, twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
+   `20270332010000` (AL-2671, foundation review FR-133) builds
+   `public.stripe_connect_events_to_process_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   payment events still to be processed, but the build reads the whole table
+   twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
+   events still arrive and are processed, while other DDL, `VACUUM` and
+   `ANALYZE` on it wait. Recover an interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1007,7 +1023,9 @@ found none of these objects in development.
 The reset never drops `public`, so it keeps the default privileges `postgres`
 holds there: they belong to a role and a schema, not to any object the reset
 drops. The chain changes them. Stage 1 closes them for `anon` and
-`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`).
+`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`),
+and `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs` takes
+EXECUTE on the functions `postgres` creates away from `PUBLIC` in every schema.
 So a rebuild of a project that was already rebuilt used to start from the
 previous chain's end state, not where a fresh project starts. The functions in
 `public` made before that migration, which have no grant of their own, then
@@ -1021,10 +1039,12 @@ the reset, from `scripts/sql/hosted-default-privileges.sql`, the file the
 replay applies before the chain. Every statement in it runs as `postgres`,
 which owns those defaults and owns the database, so it may grant on `public`.
 The file runs in one transaction: if it fails part way, nothing of it
-applies, the rebuild stops and nothing is reset. The file only grants, so
-any other default privilege of `postgres` would survive it and the reset: a
-grant to another role in `public`, or an entry for every schema such as a
-revoke from PUBLIC. The gates would then fail only after the reset. So the
+applies, the rebuild stops and nothing is reset. The chain makes one entry
+for every schema, the revoke of EXECUTE on functions from `PUBLIC`; the file
+grants it back, which removes it. The file only grants, so any other default
+privilege of `postgres` would survive it and the reset: a grant to another
+role in `public`, or an entry for every schema such as a grant on tables.
+The gates would then fail only after the reset. So the
 step works out from the file, in a transaction it rolls back, what a replay
 starts from, and commits the restore only when `postgres`'s default
 privileges are exactly that and it holds none for every schema. Otherwise
@@ -1257,6 +1277,9 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 - **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
 - **`20270207010000` (AL-2681) is idempotent on direct fresh dispatch** in the same way: it drops `public.posted_gifts_tenant_gift_date_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gifts`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270260010000`–`20270260050000` (AL-2671, FR-57) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.audit_logs_tenant_resource_created_idx`, `public.audit_logs_tenant_user_action_created_idx`, `public.post_comments_tenant_created_idx`, `public.post_comments_post_created_idx`, `public.post_comments_parent_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.audit_logs` or `public.post_comments`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
+- **`20270328010000` (AL-2671, FR-129) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_open_refund_dispute_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270332010000` (AL-2671, FR-133) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_to_process_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
   ```sql
@@ -3569,6 +3592,31 @@ Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
 recording. Posting goes on as before, the table and its rows stay, and gifts
 posted meanwhile read as not recorded.
 
+### Posted gift change history (AL-2671 R30c: `20270329010000`)
+
+`20270329010000_al2671_r30c_gift_change_history.sql` returns a posted gift's
+change history through `read_contribution_change_approvals` and aligns the
+column privileges of `public.posted_gift_entries` with
+`posted_gift_successors`. It adds two functions in `private`, replaces the
+reader in place with four more keys in its answer, and lets `authenticated`
+select the entries by column. It reads and writes no table row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the new keys, and no app, view or caller-rights function selects the three
+columns that leave the grant (`entry_reason`, `actor_user_id`,
+`actor_assignment_id`). The new app shows no change history until the database
+answers with one.
+
+If the connection is lost, run the query under `Recovery` in the file's header.
+`false` means nothing was applied; `true` means it committed. Running the file
+again is safe either way.
+
+`rollback_20270329010000_al2671_r30c_gift_change_history.sql`, run as role
+`postgres`, restores the earlier reader and grants and drops the two functions.
+It can run while the apps serve requests, and the forward file can be applied
+again after it.
+
 ### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
 
 `20270315010000_al2671_fair_posting_and_receipt_queues.sql` makes automatic
@@ -3622,6 +3670,63 @@ which also replaces `public.money_due_work`. A later repair that replaces that
 function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
+
+### When a money schedule run fails (AL-2671 FR-117)
+
+A `money-schedule` run in Inngest fails when its work could not be done, and
+its error says why. Only the ticks of every other half hour may fail, because
+Inngest can pause a function that fails 20 times in a row. In the other half
+hour the run completes and its output carries the same reason in `failed`,
+with the counts of each part in `parts`. So during an outage about half the
+runs show as failed. Every bad tick also logs `[money-schedule] run_failed`.
+
+Accounts stay due and are compared once the cause is gone. Payment requests and
+events are tried again too, but not without end. A gift or refund request that
+Stripe refuses for our key is closed as `dead_letter` after its fifth attempt,
+about two hours into the outage, and an event after its eighth. Those are not
+taken up again. Each opens a high-urgency task in Mission Control
+(`provider_request_dead_letter` or `provider_event_dead_letter`). Once the cause
+is gone, look for those tasks before you close the incident. A missing key does
+not use up a request's attempts.
+
+Requests for monthly gifts are counted apart. Under a refused key they end as
+`parked` or `dead_letter`, a new gift after five attempts and any other request
+after eight, and they open **no task**. After an outage, list them, with the time
+the outage began as `outage_start`:
+
+```sql
+SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
+  FROM public.recurring_provider_ops AS o
+ WHERE o.status IN ('parked', 'dead_letter')
+   AND o.parked_at >= :'outage_start'::timestamptz
+ ORDER BY o.parked_at;
+```
+
+A `cancel_subscription` in that list is a stop that Stripe has not confirmed, so
+the donor may still be charged.
+
+| The reason starts with                                            | What it means                                                                                                                       | What to do                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_credentials_refused no_usable_key`                      | `STRIPE_SECRET_KEY` is missing from the admin app, or is not a test-mode key                                                        | Set the platform account's test-mode key and deploy the admin app                                                                                                                                          |
+| `provider_credentials_refused`, a read or `operation`, then `401` | Stripe does not accept the key: it was revoked, rolled or expired                                                                   | Create a new key in Stripe, set it and deploy the admin app                                                                                                                                                |
+| `provider_credentials_refused`, a read, then `403`                | Stripe accepts the key but refuses this read: `account_read`, `payment_list`, `refund_list`, `dispute_list` or `ended_payment_read` | Give the key that read permission in Stripe. An account that withdrew its access is a drift task instead, not this reason                                                                                  |
+| `part_failed <part> money_due_work_failed <code>`                 | The database refused the read that lists the due work. `<code>` is its error code                                                   | Look up the code in the database's log for that time. `42501` or `PGRST202` after a release means the application and the migrations do not match                                                          |
+| `part_failed <part> deadline_passed <function>`                   | That database function did not answer within five seconds                                                                           | Check the database's load and locks                                                                                                                                                                        |
+| `part_failed worker recurring_due_work_failed`                    | The due work of monthly gifts could not be read                                                                                     | As for `money_due_work_failed`                                                                                                                                                                             |
+| `every_account_failed <count> <code>`                             | Two or more accounts were tried and none was reconciled. `<code>` is the last error                                                 | `account_read_failed 500` or `no_answer` points to Stripe or the network, so check Stripe's status page. `reconcile_unrecognized_answer` points to a release whose application and migrations do not match |
+| `comparison_refused` or `comparison_unrecorded`                   | The database refused a page of payments, or could not record it                                                                     | Read the rest of the reason. Decision 68 in the [money schedule's record](../../tests/docs/adr/0009-wp8a-provider-operation-record.md) explains the refusals                                               |
+| `run_stopped <error name>`                                        | The run stopped before its parts reported. Only a tick that may not fail shows this text                                            | Open the failed run of the half hour before or after it for the error                                                                                                                                      |
+
+A reason ends in `unknown` when the error is not one the schedule names. Its
+text is held back because it can quote part of a key. Look at `parts` in the
+output of the completed run before or after it.
+
+Settings > Payments shows when each connected account's payments were last
+compared with Stripe, and warns after three days without a comparison. The time
+comes from `public.payment_provider_accounts.payments_compared_at`, which moves
+only when a comparison has read the account's payments to the end.
+`reconciled_at` moves whenever an account has had its turn, even when Stripe
+could not be read, so do not use it to judge whether payments were compared.
 
 ### Donor giving backfill
 

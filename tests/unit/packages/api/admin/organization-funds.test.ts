@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   administrator,
   callerFetch,
@@ -71,7 +72,10 @@ function makeRpcClient(result?: FundResult, ...later: FundResult[]) {
       }
 
       rpc(name, await request.json());
-    } else if (request.method !== "GET" || url.pathname !== "/rest/v1/funds") {
+    } else if (
+      request.method !== "GET" ||
+      !["/rest/v1/funds", "/rest/v1/missionaries"].includes(url.pathname)
+    ) {
       throw new Error("Unexpected fund endpoint");
     }
 
@@ -177,6 +181,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const { transport, requests, rpc } = makeRpcClient(
       { data: [row, untouched], error: null },
+      { data: [], error: null },
       { data: [FUND_ID], error: null },
     );
 
@@ -191,18 +196,18 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(res.headers.get("cache-control")).toBe("no-store");
     await expect(res.json()).resolves.toEqual({
       funds: [
-        { ...row, fund_code_fixed: true },
         { ...untouched, fund_code_fixed: false },
+        { ...row, fund_code_fixed: true },
       ],
       requestId,
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
     expect(rpc).toHaveBeenCalledWith("organization_fund_fixed_codes", {
       p_tenant_id: TENANT_ID,
     });
     expect(requests[0]?.pathname).toBe("/rest/v1/funds");
     expect(requests[0]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
-    expect(requests[0]?.searchParams.get("fund_kind")).toBe("eq.organization");
+    expect(requests[0]?.searchParams.get("fund_kind")).toBe("neq.system");
     expect(requests[0]?.searchParams.get("system_purpose")).toBe("is.null");
     expect(requests[0]?.searchParams.get("select")?.split(",")).toEqual(
       expect.arrayContaining([
@@ -316,6 +321,195 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       p_public_note: null,
       p_restriction_class: "purpose_restricted",
       p_clear_public_note: true,
+    });
+  });
+
+  it("AL-696: GET lists every kind of fund, and names a worker's fund as staff see the worker", async () => {
+    const STORED = "Support of Miriam Hartwell";
+
+    const fund = (
+      id: string,
+      kind: string,
+      name: string,
+      missionaryId: string | null = null,
+    ) => ({
+      id,
+      tenant_id: TENANT_ID,
+      legal_entity_id: ENTITY_ID,
+      name,
+      currency: "usd",
+      fund_kind: kind,
+      missionary_id: missionaryId,
+      public_visibility: "hidden",
+      restriction_class: "unrestricted",
+      public_note: name,
+      is_active: true,
+      shortcut_rank: null,
+      fund_code: `code-${id}`,
+    });
+
+    const party = (
+      display: string | null,
+      alias: string | null,
+      level: string | null,
+    ) => ({
+      display_name: display,
+      public_alias: alias,
+      security_level: level,
+    });
+
+    const { transport, requests } = makeRpcClient(
+      {
+        data: [
+          fund("b", "missionary", STORED, "restricted"),
+          fund("a", "missionary", STORED, "restricted"),
+          fund("c", "missionary", STORED, "high-risk"),
+          fund("d", "missionary", STORED, "sensitive"),
+          fund("e", "missionary", STORED, "standard"),
+          fund("f", "missionary", STORED, "nameless"),
+        ],
+        error: null,
+      },
+      {
+        data: [
+          fund("g", "missionary", STORED, "unreadable"),
+          fund("h", "project", "Wells"),
+          fund("i", "campaign", "Year end"),
+          fund("j", "other", "Zebra"),
+          {
+            ...fund("k", "organization", "Zoo"),
+            shortcut_rank: 1,
+            is_active: null,
+            currency: null,
+          },
+        ],
+        error: null,
+      },
+      { data: [], error: null },
+      {
+        data: [
+          {
+            id: "restricted",
+            party: party("Miriam Hartwell", "Worker 12", "restricted"),
+          },
+          {
+            id: "high-risk",
+            party: party("Miriam Hartwell", null, "high_risk"),
+          },
+          {
+            id: "sensitive",
+            party: party("Ana Sensitive", "Worker 14", "sensitive"),
+          },
+          { id: "standard", party: party("Ben Standard", null, "standard") },
+          { id: "nameless", party: party(null, null, "standard") },
+        ],
+        error: null,
+      },
+      { data: ["k"], error: null },
+    );
+
+    const res = await listFunds(
+      fundRequest({
+        transport,
+        request: new Request("http://admin.test/api/admin/organization-funds"),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+
+    const text = await res.text();
+    expect(text).not.toContain("Miriam");
+    expect(text).not.toContain("missionary_id");
+
+    const body = z
+      .object({ funds: z.array(z.record(z.string(), z.unknown())) })
+      .parse(JSON.parse(text));
+
+    expect(
+      body.funds.map((row) => [
+        row.id,
+        row.fund_kind,
+        row.name,
+        row.restriction_class,
+        row.public_note,
+      ]),
+    ).toEqual([
+      ["k", "organization", "Zoo", "unrestricted", "Zoo"],
+      ["d", "missionary", "Ana Sensitive", null, null],
+      ["e", "missionary", "Ben Standard", null, null],
+      ["f", "missionary", "Name not set", null, null],
+      ["c", "missionary", "Name withheld", null, null],
+      ["g", "missionary", "Name withheld", null, null],
+      ["h", "project", "Wells", null, "Wells"],
+      ["a", "missionary", "Worker 12", null, null],
+      ["b", "missionary", "Worker 12", null, null],
+      ["i", "campaign", "Year end", null, "Year end"],
+      ["j", "other", "Zebra", null, "Zebra"],
+    ]);
+    expect(body.funds.map((row) => row.fund_code)).toContain("code-a");
+    expect(
+      body.funds.slice(0, 2).map((row) => [row.is_active, row.currency]),
+    ).toEqual([
+      [false, "usd"],
+      [true, "usd"],
+    ]);
+    expect(requests[3]?.pathname).toBe("/rest/v1/missionaries");
+    expect(requests[3]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
+  });
+
+  it("AL-696: GET sends no list when it cannot read who a worker's fund is for", async () => {
+    const { transport } = makeRpcClient(
+      {
+        data: [
+          {
+            id: FUND_ID,
+            name: "Support of Miriam Hartwell",
+            fund_kind: "missionary",
+            missionary_id: ENTITY_ID,
+            restriction_class: "unrestricted",
+          },
+        ],
+        error: null,
+      },
+      { data: [], error: null },
+      { data: null, error: { message: "Miriam Hartwell" } },
+      { data: [], error: null },
+    );
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await listFunds(
+      fundRequest({
+        transport,
+        request: new Request("http://admin.test/api/admin/organization-funds"),
+      }),
+    );
+
+    expect(res.status).toBe(500);
+    await expect(res.text()).resolves.not.toContain("Miriam");
+  });
+
+  it("AL-696: POST close sends the database's reason for a fund that cannot be closed", async () => {
+    const { transport } = makeRpcClient({
+      data: null,
+      error: {
+        code: "23514",
+        message: "Core uses this fund itself, so it cannot be closed.",
+        hint: "fund_not_closable",
+      },
+    });
+
+    const res = await closeFund(
+      fundRequest({
+        transport,
+        request: jsonRequest("POST", { reason: "The program ended" }),
+      }),
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "Core uses this fund itself, so it cannot be closed.",
     });
   });
 
