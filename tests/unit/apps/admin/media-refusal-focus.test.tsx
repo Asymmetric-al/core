@@ -78,6 +78,12 @@ async function openUpload() {
   );
   fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
   const dialog = await screen.findByRole("dialog", { name: "Upload image" });
+
+  await waitFor(
+    () => expect(dialog.contains(document.activeElement)).toBe(true),
+    UNDER_LOAD,
+  );
+
   fireEvent.change(within(dialog).getByLabelText("Image file"), {
     target: {
       files: [
@@ -162,6 +168,12 @@ describe("FR-91: a refused media change puts focus on the reason, never on the p
     );
     fireEvent.click(screen.getByRole("button", { name: "Contain image" }));
     const dialog = await screen.findByRole("alertdialog");
+
+    await waitFor(
+      () => expect(dialog.contains(document.activeElement)).toBe(true),
+      UNDER_LOAD,
+    );
+
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "Shows a protected place" },
     });
@@ -189,6 +201,11 @@ describe("FR-91: a refused media change puts focus on the reason, never on the p
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     const dialog = await screen.findByRole("alertdialog");
+
+    await waitFor(
+      () => expect(dialog.contains(document.activeElement)).toBe(true),
+      UNDER_LOAD,
+    );
 
     press(within(dialog).getByRole("button", { name: "Delete" }));
     await expect(focusedReason(dialog)).resolves.toContain(

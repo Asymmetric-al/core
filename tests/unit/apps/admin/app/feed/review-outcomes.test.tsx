@@ -65,6 +65,11 @@ async function decide(open: string, submit: string) {
   const opener = await screen.findByRole("button", { name: open });
   press(opener);
   const dialog = await screen.findByRole("dialog");
+
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+
   fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
     target: { value: "Shared a location" },
   });
