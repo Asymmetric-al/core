@@ -3489,7 +3489,9 @@ posting and reissuing a dated gift preserve both its date and issuer zone.
 `public.contribution_dating_facts` and an insert trigger on
 `public.posted_gifts`. From then on each posted gift gets one row, in its own
 transaction, with the basis of its date, the evidence, the rule set, the time
-zone and the tax year. Gifts posted earlier get no row, on purpose.
+zone and the tax year. Gifts posted earlier get no row, on purpose. Neither
+would a gift for an issuer outside the U.S., which has no dating rules yet; no
+such issuer can be created today.
 
 Read a gift without a row as follows:
 

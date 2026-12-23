@@ -219,10 +219,28 @@ describe("the gift dating resolver", () => {
   });
 
   it("reads no clock", () => {
-    const now = vi.spyOn(Date, "now");
-    resolveGiftDating(gift(settled));
-    expect(now).not.toHaveBeenCalled();
-    now.mockRestore();
+    const clock = vi.fn<() => never>(() => {
+      throw new Error("the resolver read the clock");
+    });
+
+    class DateWithoutClock extends Date {
+      constructor(value?: Date | number | string) {
+        super(value ?? clock());
+      }
+
+      static override now() {
+        return clock();
+      }
+    }
+
+    vi.stubGlobal("Date", DateWithoutClock);
+
+    try {
+      expect(resolveGiftDating(gift(settled)).status).toBe("resolved");
+      expect(clock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("pins the digest of the rules it applies, so a changed rule needs a new version", () => {

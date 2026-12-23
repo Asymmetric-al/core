@@ -286,13 +286,6 @@ describe.skipIf(!ADMIN_URL)(
         "ach",
       ],
       [{ payment_settings: { payment_method_types: null } }, null],
-      [
-        {
-          payment_settings: { payment_method_types: ["card"] },
-          paid_out_of_band: true,
-        },
-        null,
-      ],
       [{}, null],
     ])("reads the gift method of %j as %s", async (object, method) => {
       await role(db, null);
@@ -421,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         delivery_basis: "settlement",
         corrected_by_user_id: randomUUID(),
         corrected_by_assignment_id: randomUUID(),
-        correction_reason: "The bank dated it a day later",
+        correction_reason: "The office's time zone was set wrongly",
       };
 
       async function headOf(stagedId: string) {
@@ -474,7 +467,8 @@ describe.skipIf(!ADMIN_URL)(
 
           const second = await append(first.id, {
             ...CORRECTION,
-            gift_date: "2026-01-02",
+            time_zone: "Pacific/Kiritimati",
+            gift_date: "2026-01-01",
             tax_year: 2026,
           });
 
@@ -520,7 +514,6 @@ describe.skipIf(!ADMIN_URL)(
         ["gives no reason", { correction_reason: null }],
         ["has a tax year that is not the date's", { tax_year: 2024 }],
         ["names another issuer", { legal_entity_id: randomUUID() }],
-        ["has an unknown basis", { delivery_basis: "written_date" }],
         [
           "dates a card by postmark",
           { delivery_basis: "postmark", settlement_at: null },
@@ -549,6 +542,32 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toMatchObject({ ok: false, code: "23514" });
         }));
 
+      async function appendToManualGift(
+        first: { id: string; gift: string },
+        change: JsonObject,
+      ) {
+        await role(db, null);
+
+        const manual = await db.query(
+          `INSERT INTO public.posted_gifts (tenant_id, source_occurrence_key, posting_kind, donor_id,
+             legal_entity_id, amount, currency, gift_date, receipt_eligibility, posted_by_mode)
+           SELECT tenant_id, $2, 'manual', donor_id, legal_entity_id, amount, currency,
+                  '2025-12-30', 'eligible', 'human'
+             FROM public.posted_gifts WHERE id = $1 RETURNING id::text AS id`,
+          [first.gift, `manual:${randomUUID()}`],
+        );
+
+        return await append(first.id, {
+          supersedes_dating_fact_id: null,
+          posted_gift_id: readText(readRow(manual.rows[0]).id),
+          settlement_at: null,
+          evidence_ref: "scan-1",
+          gift_date: "2025-12-30",
+          tax_year: 2025,
+          ...change,
+        });
+      }
+
       it.each([
         ["check", "postmark"],
         ["check", "mailing_attestation"],
@@ -556,33 +575,50 @@ describe.skipIf(!ADMIN_URL)(
         ["church_remittance", "postmark"],
         ["cash", "received"],
         ["in_kind", "received"],
+        ["securities", "received"],
+        ["securities", "postmark"],
+        ["securities", "settlement"],
       ])("has room for a %s gift dated by %s", (gift_method, delivery_basis) =>
         inTx(db, async () => {
           const { first } = await chain();
-          await role(db, null);
 
-          const manual = await db.query(
-            `INSERT INTO public.posted_gifts (tenant_id, source_occurrence_key, posting_kind, donor_id,
-               legal_entity_id, amount, currency, gift_date, receipt_eligibility, posted_by_mode)
-             SELECT tenant_id, $2, 'manual', donor_id, legal_entity_id, amount, currency,
-                    '2025-12-30', 'eligible', 'human'
-               FROM public.posted_gifts WHERE id = $1 RETURNING id::text AS id`,
-            [first.gift, `manual:${randomUUID()}`],
-          );
-
-          const fact = {
-            supersedes_dating_fact_id: null,
-            posted_gift_id: readText(readRow(manual.rows[0]).id),
+          const stored = await appendToManualGift(first, {
             gift_method,
             delivery_basis,
-            settlement_at: null,
-            evidence_ref: "scan-1",
-            gift_date: "2025-12-30",
-            tax_year: 2025,
-          };
+            settlement_at:
+              delivery_basis === "settlement" ? "2025-12-30T15:00:00Z" : null,
+          });
 
-          const stored = await append(first.id, fact);
           expect(stored.ok, stored.message).toBe(true);
+        }),
+      );
+
+      const SOURCE_RECORDED = {
+        delivery_basis: "source_recorded",
+        policy_identity: null,
+        policy_version: null,
+        policy_digest: null,
+        time_zone: null,
+      };
+
+      it.each([
+        [
+          "an unknown method",
+          { ...SOURCE_RECORDED, gift_method: "bitcoin" },
+          "contribution_dating_facts_gift_method_check",
+        ],
+        [
+          "an unknown basis",
+          { gift_method: "check", delivery_basis: "written_date" },
+          "contribution_dating_facts_delivery_basis_check",
+        ],
+      ])("has no room for %s", (_what, change, constraint) =>
+        inTx(db, async () => {
+          const { first } = await chain();
+
+          const refused = await appendToManualGift(first, change);
+          expect(refused).toMatchObject({ ok: false, code: "23514" });
+          expect(refused.message).toContain(constraint);
         }),
       );
 

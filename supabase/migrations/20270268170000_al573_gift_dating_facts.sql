@@ -31,8 +31,8 @@
 -- own date; evidence_ref says where it is.
 --
 -- Not recorded is not blocked. A posted gift without a row was posted before
--- this file (there is no backfill, decision A19) or by a path that names no
--- evidence. A gift that cannot be dated is never posted: it stays in
+-- this file (there is no backfill, decision A19), by a path that names no
+-- evidence, or for an issuer outside the U.S., which has no dating rules yet. A gift that cannot be dated is never posted: it stays in
 -- staged_gifts with gift_date NULL and the reasons 20270257020000 gives.
 --
 -- Corrections come with a later command. Here is only what keeps them safe:
@@ -43,9 +43,9 @@
 -- the posting guard has already required. If that guard is ever rolled back, a
 -- gift posted without a time zone still posts, and reads as not recorded.
 --
--- Locks: SHARE ROW EXCLUSIVE on posted_gifts, legal_entities and tenants for
--- the trigger and the foreign keys, held to the end of this short transaction;
--- ROW EXCLUSIVE on field_policies. lock_timeout is five seconds.
+-- Locks: SHARE ROW EXCLUSIVE on posted_gifts and tenants for the trigger and
+-- the foreign keys, held to the end of this short transaction; ROW EXCLUSIVE on
+-- field_policies. lock_timeout is five seconds.
 --
 -- Recovery. One transaction. A second run fails at CREATE TABLE and changes
 -- nothing. This file has committed when this read-only check is true:
@@ -96,6 +96,7 @@ CREATE TABLE public.contribution_dating_facts (
   correction_reason TEXT
     CONSTRAINT contribution_dating_facts_correction_reason_check
       CHECK (pg_catalog.char_length(pg_catalog.btrim(correction_reason)) BETWEEN 3 AND 500),
+  CONSTRAINT contribution_dating_facts_tenant_id_id_key UNIQUE (tenant_id, id),
   CONSTRAINT contribution_dating_facts_gift_id_key UNIQUE (tenant_id, posted_gift_id, id),
   CONSTRAINT contribution_dating_facts_revision_key UNIQUE (tenant_id, posted_gift_id, revision),
   CONSTRAINT contribution_dating_facts_successor_key UNIQUE (tenant_id, supersedes_dating_fact_id),
@@ -126,10 +127,10 @@ CREATE TABLE public.contribution_dating_facts (
   ),
   CONSTRAINT contribution_dating_facts_method_basis_check CHECK (
     CASE delivery_basis
-      WHEN 'settlement' THEN COALESCE(gift_method, 'card') IN ('card', 'ach')
-      WHEN 'postmark' THEN COALESCE(gift_method, '') IN ('check', 'church_remittance')
+      WHEN 'settlement' THEN COALESCE(gift_method, 'card') IN ('card', 'ach', 'securities')
+      WHEN 'postmark' THEN COALESCE(gift_method, '') IN ('check', 'church_remittance', 'securities')
       WHEN 'mailing_attestation' THEN COALESCE(gift_method, '') IN ('check', 'church_remittance')
-      WHEN 'received' THEN COALESCE(gift_method, '') IN ('check', 'church_remittance', 'cash', 'in_kind')
+      WHEN 'received' THEN COALESCE(gift_method, '') IN ('check', 'church_remittance', 'cash', 'in_kind', 'securities')
       ELSE true
     END
   )
@@ -207,23 +208,20 @@ CREATE POLICY tenant_guard_isolation
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
 -- The tender, from the provider's own payment object: a PaymentIntent or an
--- invoice. An object that allows several methods, or an invoice paid outside
--- the provider, does not say which one the giver used.
+-- invoice. An object that allows several methods does not say which one the
+-- giver used.
 CREATE FUNCTION private.provider_gift_method(p_object JSONB)
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $$
-  SELECT CASE
-           WHEN p_object -> 'paid_out_of_band' = 'true'::JSONB THEN NULL
-           ELSE CASE COALESCE(
-                       p_object -> 'payment_method_types',
-                       p_object #> '{payment_settings,payment_method_types}'
-                     )
-                  WHEN '["card"]'::JSONB THEN 'card'
-                  WHEN '["us_bank_account"]'::JSONB THEN 'ach'
-                END
+  SELECT CASE COALESCE(
+                p_object -> 'payment_method_types',
+                p_object #> '{payment_settings,payment_method_types}'
+              )
+           WHEN '["card"]'::JSONB THEN 'card'
+           WHEN '["us_bank_account"]'::JSONB THEN 'ach'
          END;
 $$;
 ALTER FUNCTION private.provider_gift_method(JSONB) OWNER TO postgres;
@@ -261,6 +259,8 @@ BEGIN
            COALESCE(s.stripe_event_id, s.stripe_payment_intent_id),
            NEW.gift_date, EXTRACT(YEAR FROM NEW.gift_date)::INTEGER, 'initial:' || NEW.id
       FROM public.staged_gifts AS s
+      JOIN public.legal_entities AS le
+        ON le.tenant_id = NEW.tenant_id AND le.id = NEW.legal_entity_id AND le.country_code = 'US'
       LEFT JOIN public.stripe_connect_events AS e
         ON e.tenant_id = s.tenant_id AND e.stripe_event_id = s.stripe_event_id
      WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.staged_gift_id
