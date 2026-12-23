@@ -516,7 +516,8 @@ function OverviewTab({
                   {value === null || matchesDefault ? null : (
                     <Meter
                       value={value}
-                      aria-label={`${label} health ${value} out of 100`}
+                      aria-label={`${label} health`}
+                      getAriaValueText={() => `${value} out of 100`}
                     />
                   )}
                 </li>
@@ -934,13 +935,18 @@ function CarePlanTab({
                     Number(first.status === "completed") -
                     Number(second.status === "completed"),
                 )
-                .map((savedGoal) => (
+                .map((savedGoal, index) => (
                   <li
                     key={savedGoal.id}
                     className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"
                   >
                     <div className="flex min-w-0 flex-col gap-1">
-                      <span className="font-medium">{savedGoal.title}</span>
+                      <span
+                        id={`${goalFieldId}-title-${index}`}
+                        className="font-medium"
+                      >
+                        {savedGoal.title}
+                      </span>
                       <span className="text-muted-foreground">
                         {goalStatusLabel(savedGoal.status)}
                         {savedGoal.targetDate
@@ -949,13 +955,10 @@ function CarePlanTab({
                       </span>
                     </div>
                     <Button
+                      id={`${goalFieldId}-action-${index}`}
                       size="sm"
                       variant="outline"
-                      aria-label={`${
-                        savedGoal.status === "completed"
-                          ? "Reopen"
-                          : "Mark done"
-                      }: ${savedGoal.title}`}
+                      aria-labelledby={`${goalFieldId}-action-${index} ${goalFieldId}-title-${index}`}
                       disabled={upsertCareGoal.isPending}
                       focusableWhenDisabled
                       onClick={() => {

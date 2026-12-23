@@ -26,7 +26,7 @@ const ROLLBACK_CONTRACT = {
 
 const SOURCE_SYSTEMS: CrmRelationshipReport["sourceSystems"] = {
   auth: "Mission Control session and tenant membership.",
-  care: "Non-sensitive Member Care activity is listed; sensitive care activity is always left out.",
+  care: "Member Care records stay in Member Care and are never listed or counted here.",
   crm: "Asym Postgres owns relationship context.",
   finance: "Asym finance summary is a local read-only overlay.",
 };
@@ -46,7 +46,6 @@ const crmRelationshipRowSchema: z.ZodType<CrmRelationshipRow> = z.object({
     "organization",
     "household",
     "commitment",
-    "activity",
   ]),
   recordId: z.string(),
   donorId: z.string().nullable(),
@@ -56,17 +55,8 @@ const crmRelationshipRowSchema: z.ZodType<CrmRelationshipRow> = z.object({
   relationshipKind: z.string(),
   status: z.string().nullable(),
   location: z.string().nullable(),
-  sourceSystem: z.enum([
-    "Asym CRM",
-    "Asym finance summary",
-    "Asym member care",
-  ]),
-  authorityScope: z.enum([
-    "crm_relationship",
-    "finance_summary",
-    "member_care",
-    "care_excluded",
-  ]),
+  sourceSystem: z.enum(["Asym CRM", "Asym finance summary"]),
+  authorityScope: z.enum(["crm_relationship", "finance_summary"]),
   authorityLabel: z.string(),
   memberCount: z.number().nullable(),
   commitmentAmountCents: z.number().nullable(),
@@ -91,7 +81,6 @@ const crmRelationshipReportSchema: z.ZodType<
     organizations: z.number(),
     households: z.number(),
     pledges: z.number(),
-    activity: z.number(),
   }),
   activeCommitments: z.object({
     pledgeCount: z.number(),
@@ -105,10 +94,8 @@ const crmRelationshipReportSchema: z.ZodType<
     unknownFrequencyCount: z.number(),
   }),
   householdCount: z.number(),
-  recentActivityCount: z.number(),
   duplicateCompanyCandidates: z.number(),
   duplicatePersonCandidates: z.number(),
-  excludedCareActivityCount: z.number(),
 });
 
 const relationshipsPageSchema: z.ZodType<RelationshipsPage> = z.object({

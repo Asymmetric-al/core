@@ -48,8 +48,6 @@
     "unit/scripts/dashboard-http-fixture.test.ts",
     "unit/supabase/**",
     "unit/ui/**",
-    "unit/apps/factory-console/**",
-    "unit/scripts/archon-*.ts",
     "unit/scripts/factory-*.ts"
   ]
 }

@@ -5,7 +5,6 @@ Next.js serves each app from its own project directory. Change the icon in the a
 - [Mission Control](../../../apps/admin/app/icon.svg)
 - [Donor portal and public site](../../../apps/donor/app/icon.svg)
 - [Missionary workspace](../../../apps/missionary/app/icon.svg)
-- [Factory Console](../../../apps/factory-console/src/app/icon.svg)
 
 The [missionary manifest](../../../apps/missionary/app/manifest.ts) uses the app icon and the [generated Apple icon](../../../apps/missionary/app/apple-icon.tsx). Keep both URLs under the app base path.
 
