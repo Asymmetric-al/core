@@ -146,8 +146,14 @@ const PAUSE_STATUS: Record<GiftPause["state"], (pause: GiftPause) => string> = {
     "The gift is about to start again. It is not confirmed at the payment provider yet.",
   resume_uncertain: () =>
     "The gift should have started again. We could not confirm it. Check the subscription with the payment provider.",
-  resume_blocked: ({ reason }) =>
-    `The pause is over, but the gift is still paused: ${RESUME_BLOCKED.get(reason ?? "") ?? "it could not be started again"}.`,
+  resume_blocked: ({ reason, resumes_on: end }) => {
+    const why =
+      RESUME_BLOCKED.get(reason ?? "") ?? "it could not be started again";
+
+    return end
+      ? `Paused by the donor. Resumes on ${formatGiftDate(end)}, but it cannot start again yet: ${why}.`
+      : `The pause is over, but the gift is still paused: ${why}.`;
+  },
   changed: () =>
     "The subscription was changed at the payment provider, outside this system. Check whether it collects gifts.",
 };
@@ -791,6 +797,12 @@ function CommitmentCard({
             <p className="text-sm text-muted-foreground">
               Skipped by the donor ·{" "}
               {commitment.skipped_dates.map(formatGiftDate).join(", ")}
+            </p>
+          ) : null}
+          {commitment.paused_dates && commitment.paused_dates.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Not taken while paused ·{" "}
+              {commitment.paused_dates.map(formatGiftDate).join(", ")}
             </p>
           ) : null}
         </div>

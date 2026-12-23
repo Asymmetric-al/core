@@ -28,9 +28,14 @@ import { CircleStop } from "lucide-react";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { listFormat, money } from "./recurring-gift-text";
+import { giftDay, listFormat, money } from "./recurring-gift-text";
 import type { Detail } from "./recurring-gift-text";
-import { PausePanel, pauseText, ResumePanel } from "./recurring-pause";
+import {
+  PAUSE_REQUESTED,
+  PausePanel,
+  pauseText,
+  ResumePanel,
+} from "./recurring-pause";
 
 import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
@@ -128,6 +133,10 @@ function renewals(gift: Detail) {
 }
 
 const CHANGEABLE_PAUSES = new Set(["requested", "paused", "resume_blocked"]);
+
+function openPause({ pause }: Detail) {
+  return pause?.starts_on && CHANGEABLE_PAUSES.has(pause.state) ? pause : null;
+}
 
 function usePanelFocus() {
   const id = useId();
@@ -434,9 +443,7 @@ function Controls({
             className="max-w-full"
             onClick={() => choose({ kind: "pause" })}
           >
-            {detail.pause && CHANGEABLE_PAUSES.has(detail.pause.state)
-              ? "Change pause"
-              : "Pause monthly gift"}
+            {openPause(detail) ? "Change pause" : "Pause monthly gift"}
           </Button>
         ) : null}
         {wallet || !stoppable ? null : (
@@ -490,14 +497,7 @@ function Controls({
     };
 
     return kind === "pause" ? (
-      <PausePanel
-        {...panel}
-        present={
-          detail.pause && CHANGEABLE_PAUSES.has(detail.pause.state)
-            ? detail.pause
-            : null
-        }
-      />
+      <PausePanel {...panel} present={openPause(detail)} />
     ) : (
       <ResumePanel {...panel} />
     );
@@ -766,6 +766,11 @@ function GiftDetail({
               .join(", ")}
           </p>
         ) : null}
+        {gift.paused_dates && gift.paused_dates.length > 0 ? (
+          <p className="wrap-anywhere">
+            Not taken while paused · {gift.paused_dates.map(giftDay).join(", ")}
+          </p>
+        ) : null}
         {gift.pm_last4 ? (
           <p>
             {gift.pm_brand || "Card"} ending in {gift.pm_last4}
@@ -828,7 +833,7 @@ function MonthlyGift({
   let pauseUpdate = detail?.pause ? pauseText(detail.pause, detail) : null;
 
   if (askedAt === gift.revision && notice === "pause") {
-    pauseUpdate = "Pause requested, being confirmed.";
+    pauseUpdate = PAUSE_REQUESTED;
   } else if (askedAt === gift.revision && notice === "resume") {
     pauseUpdate = "Resume requested, being confirmed.";
   }

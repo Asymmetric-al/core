@@ -49,7 +49,7 @@ function pausedText(pause: RecurringPause, gift: Detail) {
   if (!pause.resumes_on) {
     return later && pause.starts_on
       ? `Your pause starts on ${giftDay(pause.starts_on)} and lasts until you resume it.`
-      : "Paused until you resume it.";
+      : "Paused indefinitely. Your gift stays paused until you resume it.";
   }
 
   const next = gift.next_date
@@ -60,27 +60,40 @@ function pausedText(pause: RecurringPause, gift: Detail) {
 
   return later && pause.starts_on
     ? `Your pause starts on ${giftDay(pause.starts_on)}. ${resumes}`
-    : `Paused. ${resumes}`;
+    : `Paused — ${resumes}`;
 }
+
+function blocked(pause: RecurringPause) {
+  const reason =
+    blockedText.get(pause.reason ?? "") ??
+    "Your gift is still paused because we couldn’t start it again. Contact the organization.";
+
+  return pause.resumes_on
+    ? `Paused — Resumes on ${giftDay(pause.resumes_on)}. ${reason}`
+    : reason;
+}
+
+export const PAUSE_REQUESTED = "Pause requested — being confirmed.";
 
 const pauseStates: Record<
   RecurringPause["state"],
   (pause: RecurringPause, gift: Detail) => string
 > = {
-  requested: () => "Pause requested, being confirmed.",
+  requested: (pause, gift) =>
+    pause.first_date && pause.first_date < todayIn(gift.giving_tz)
+      ? `${PAUSE_REQUESTED} Your gift on ${giftDay(pause.first_date)} may be charged.`
+      : PAUSE_REQUESTED,
   paused: pausedText,
   uncertain: () =>
     "We couldn’t confirm that your gift is paused. It may still be charged. Contact the organization before trying again.",
   failed: (pause) =>
     pause.first_date
-      ? `We couldn’t pause your gift in time. Your gift on ${giftDay(pause.first_date)} may be charged.`
-      : "We couldn’t pause your gift. It may still be charged.",
+      ? `We couldn’t pause your gift, so it is not paused. Your gift on ${giftDay(pause.first_date)} may be charged.`
+      : "We couldn’t pause your gift, so it is not paused. It may still be charged.",
   resume_requested: () => "Resume requested, being confirmed.",
   resume_uncertain: () =>
     "We couldn’t confirm that your gift has started again. Contact the organization before trying again.",
-  resume_blocked: (pause) =>
-    blockedText.get(pause.reason ?? "") ??
-    "Your gift is still paused because we couldn’t start it again. Contact the organization.",
+  resume_blocked: blocked,
   changed: () =>
     "Your gift was changed at the payment provider. Contact the organization to find out whether it will be charged.",
 };
@@ -148,6 +161,14 @@ function pauseReview(gift: Detail, review: RecurringPausePreviewRow) {
     );
   } else if (review.today_stays_paused) {
     lines.push("Today’s gift stays paused.");
+  } else if (
+    review.starts_on &&
+    gift.skip?.state === "confirmed" &&
+    gift.skip.date === todayIn(gift.giving_tz)
+  ) {
+    lines.push(
+      `Today’s gift stays skipped. The pause starts tomorrow, ${giftDay(review.starts_on)}.`,
+    );
   }
 
   lines.push(notTaken(review));
@@ -179,11 +200,19 @@ function resumeReview(gift: Detail, review: RecurringPausePreviewRow) {
   const [first, ...rest] = review.next_dates;
   const amount = money(gift, gift.amount_cents);
 
-  const card = gift.pm_last4
-    ? ` from ${gift.pm_brand || "card"} ending in ${gift.pm_last4}`
-    : "";
+  const noCard =
+    gift.pause?.reason === "card_missing" ||
+    gift.pause?.reason === "card_expired";
+
+  const card =
+    gift.pm_last4 && !noCard
+      ? ` from ${gift.pm_brand || "card"} ending in ${gift.pm_last4}`
+      : "";
 
   const lines = [
+    ...(review.today_goes_through
+      ? [`Today’s gift of ${amount} goes through.`]
+      : []),
     first
       ? `Next gift: ${amount}${card} on ${followingGifts(first, rest)}.`
       : noneFollows(review),
@@ -194,7 +223,15 @@ function resumeReview(gift: Detail, review: RecurringPausePreviewRow) {
     lines.push("Today’s gift stays paused.");
   }
 
-  lines.push("Nothing is charged now.");
+  if (noCard) {
+    lines.push(
+      "When we last checked, this gift had no card we can charge. Change the card first, or your next gift may fail.",
+    );
+  }
+
+  if (!review.today_goes_through) {
+    lines.push("Nothing is charged now.");
+  }
 
   return lines;
 }
@@ -219,11 +256,23 @@ function dayDate(day: string) {
   return new Date(year ?? 0, (month ?? 1) - 1, date);
 }
 
-function dayAfter(day: string) {
+function dayAfter(day: string, days = 1) {
   const next = dayDate(day);
-  next.setDate(next.getDate() + 1);
+  next.setDate(next.getDate() + days);
 
   return next;
+}
+
+function startsTomorrow(gift: Detail, today: string) {
+  const held =
+    gift.pause?.state === "resume_blocked" ||
+    gift.pause?.state === "resume_requested";
+
+  const day = dayDate(today);
+  const last = new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate();
+  const giftDate = Math.min(Number(gift.anchor_date.slice(8, 10)), last);
+
+  return !held && today > gift.anchor_date && day.getDate() === giftDate;
 }
 
 type PanelProps = {
@@ -342,10 +391,16 @@ export function PausePanel(
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [today] = useState(() => todayIn(gift.giving_tz));
 
+  const earliest = dayAfter(
+    today,
+    !present && startsTomorrow(gift, today) ? 2 : 1,
+  );
+
   const unchanged =
     present !== null &&
-    until !== null &&
-    (until === "self" ? null : date) === present.resumes_on;
+    (until === "self"
+      ? present.resumes_on === null
+      : until === "date" && date !== null && date === present.resumes_on);
 
   let choice: MonthlyPauseChoice | null = null;
 
@@ -424,7 +479,7 @@ export function PausePanel(
               startMonth={dayDate(today)}
               defaultMonth={dayDate(date ?? today)}
               selected={date ? dayDate(date) : undefined}
-              disabled={{ before: dayAfter(today) }}
+              disabled={{ before: earliest }}
               onSelect={(next) => {
                 setDate(localDay(next));
                 setKey(crypto.randomUUID());
@@ -446,7 +501,7 @@ export function PausePanel(
       <Review
         panel={panel}
         choice={choice}
-        confirmLabel={present ? "Confirm change" : "Confirm pause"}
+        confirmLabel={present ? "Save pause changes" : "Pause giving"}
         explain={pauseReview}
         change={change}
       />

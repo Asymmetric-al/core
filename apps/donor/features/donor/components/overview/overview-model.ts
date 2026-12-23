@@ -340,6 +340,12 @@ export function nextScheduledGift(
   return upcoming[0] ?? null;
 }
 
+const UNDATED = new Set<string | undefined>([
+  "paused",
+  "resume_blocked",
+  "changed",
+]);
+
 export function noNextGiftNote(
   snapshot: DonorPortalSnapshot | undefined,
   monthlyGifts: DonorCommitmentRow[] = [],
@@ -348,10 +354,22 @@ export function noNextGiftNote(
     gift.status.toLowerCase(),
   );
 
+  const olderGiving = statuses.some((status) => ACTIVE.has(status));
+  const continuing = monthlyGifts.filter(continues);
+  const known = verifiedGifts(continuing);
+
   if (
-    statuses.some((status) => ACTIVE.has(status)) ||
-    monthlyGifts.some(continues)
+    !olderGiving &&
+    known.length > 0 &&
+    known.length === continuing.length &&
+    known.every((gift) => !gift.next_date && UNDATED.has(gift.pause?.state))
   ) {
+    return known.some((gift) => gift.pause?.state === "changed")
+      ? "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged."
+      : "Your recurring gifts are paused.";
+  }
+
+  if (olderGiving || continuing.length > 0) {
     return "Your next gift date isn’t set yet.";
   }
 

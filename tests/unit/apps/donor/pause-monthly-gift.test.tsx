@@ -63,8 +63,10 @@ const gift = {
   pm_exp_year: 2031,
 };
 
-type GiftRow = Omit<Partial<typeof gift>, "pause" | "next_date"> & {
+type GiftRow = Omit<Partial<typeof gift>, "pause" | "next_date" | "skip"> & {
   pause?: RecurringPause | null;
+  skip?: { date: string; state: "confirmed" } | null;
+  paused_dates?: string[];
   next_date?: string | null;
   can_edit?: boolean;
 };
@@ -160,7 +162,10 @@ function choose(name: string) {
 }
 
 function review() {
-  const confirm = screen.getByRole("button", { name: /^Confirm/ });
+  const confirm = screen.getByRole("button", {
+    name: /^(?:Pause giving|Save pause changes|Confirm)/,
+  });
+
   const id = confirm.getAttribute("aria-describedby");
 
   return [...document.querySelectorAll(`[id="${id}"] p`)].map(
@@ -211,7 +216,7 @@ test("asks when the gift starts again, with neither answer chosen and nothing se
   expect(document.activeElement?.textContent).toBe(
     "When should your gift start again?",
   );
-  expect(confirmButton("Confirm pause").hasAttribute("disabled")).toBe(true);
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(true);
   expect(screen.queryByRole("grid")).toBeNull();
   expect(send).toHaveBeenCalledOnce();
 });
@@ -227,7 +232,7 @@ test("moving through the calendar chooses nothing, choosing a day shows the whol
   fireEvent.click(screen.getByRole("button", { name: /next month/i }));
   fireEvent.click(screen.getByRole("button", { name: /next month/i }));
   expect(send).toHaveBeenCalledOnce();
-  expect(confirmButton("Confirm pause").hasAttribute("disabled")).toBe(true);
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(true);
 
   send.mockResolvedValueOnce(Response.json(plan));
   fireEvent.click(screen.getByRole("button", { name: /April 20, 2027/ }));
@@ -263,6 +268,103 @@ test("offers no day that is over", async () => {
   ).toBe(false);
 });
 
+test.each([
+  ["a pause that would start tomorrow", {}, true],
+  [
+    "a gift the provider still holds from an earlier pause",
+    {
+      pause: paused({
+        state: "resume_blocked",
+        starts_on: null,
+        resumes_on: null,
+      }),
+    },
+    false,
+  ],
+])("on a gift date, offers tomorrow only when %s", async (_n, row, closed) => {
+  await open({ ...gift, anchor_date: "2026-11-15", ...row });
+  press("Pause monthly gift");
+  choose("Resume on a date");
+
+  expect(
+    screen
+      .getByRole("button", { name: /February 16, 2027/ })
+      .hasAttribute("disabled"),
+  ).toBe(closed);
+  expect(
+    screen
+      .getByRole("button", { name: /February 17, 2027/ })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("starts empty when the last pause is over but the gift could not start again", async () => {
+  await open(
+    pausedGift(
+      {
+        state: "resume_blocked",
+        reason: "card_missing",
+        starts_on: null,
+        resumes_on: null,
+      },
+      { next_date: null },
+    ),
+  );
+  press("Pause monthly gift");
+
+  expect(
+    screen
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("aria-checked")),
+  ).toEqual(["false", "false"]);
+  send.mockResolvedValueOnce(Response.json(indefinite));
+  choose("I’ll resume it myself");
+  await screen.findByText("Your gift stays paused until you resume it here.");
+  expect(screen.queryByText("This is how your pause is set now.")).toBeNull();
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
+
+  choose("Resume on a date");
+  send.mockResolvedValueOnce(Response.json(plan));
+  fireEvent.click(screen.getByRole("button", { name: /February 20, 2027/ }));
+  await screen.findByText(/^These gifts will not be taken/);
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
+});
+
+test("does not call an unfinished choice the present pause", async () => {
+  await open(pausedGift({ resumes_on: null }, { next_date: null }));
+  send.mockResolvedValueOnce(Response.json(indefinite));
+  press("Change pause");
+  await screen.findByText("This is how your pause is set now.");
+  choose("Resume on a date");
+
+  expect(screen.queryByText("This is how your pause is set now.")).toBeNull();
+});
+
+test("says that a skipped gift of today stays skipped", async () => {
+  await open({
+    ...gift,
+    skip: { date: "2027-02-15", state: "confirmed" },
+  });
+  press("Pause monthly gift");
+  send.mockResolvedValueOnce(
+    Response.json({ ...indefinite, starts_on: "2027-02-16" }),
+  );
+  choose("I’ll resume it myself");
+
+  await screen.findByText(
+    "Today’s gift stays skipped. The pause starts tomorrow, Feb 16, 2027.",
+  );
+  expect(screen.queryByText(/Today’s gift goes through/)).toBeNull();
+});
+
+test("lists the gifts that were not taken while paused", async () => {
+  await open({ ...gift, paused_dates: ["2027-01-10", "2026-12-10"] });
+
+  expect(
+    screen.getByText("Not taken while paused · Jan 10, 2027, Dec 10, 2026"),
+  ).toBeTruthy();
+});
+
 test("sends the dates the donor read, then says the pause is being confirmed", async () => {
   await open();
   press("Pause monthly gift");
@@ -277,9 +379,9 @@ test("sends the dates the donor read, then says the pause is being confirmed", a
     .mockResolvedValueOnce(
       list(pausedGift({ state: "requested", resumes_on: null })),
     );
-  press("Confirm pause");
+  press("Pause giving");
 
-  const said = await screen.findByText("Pause requested, being confirmed.");
+  const said = await screen.findByText("Pause requested — being confirmed.");
   expect(said.closest("[role='status']")).toBeTruthy();
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { name: "$75.00 a month" }),
@@ -360,12 +462,12 @@ test("shows why a review failed and asks again on request", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "We couldn’t load the details of this change. Try again.",
   );
-  expect(confirmButton("Confirm pause").hasAttribute("disabled")).toBe(true);
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(true);
 
   send.mockResolvedValueOnce(Response.json(indefinite));
   press("Try again");
   await screen.findByText("Your gift stays paused until you resume it here.");
-  expect(confirmButton("Confirm pause").hasAttribute("disabled")).toBe(false);
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
 });
 
 test("goes back without a change and returns focus to the button", async () => {
@@ -389,10 +491,10 @@ test("closes the panel when another change is still being confirmed", async () =
   send
     .mockResolvedValueOnce(Response.json({ error: words }, { status: 409 }))
     .mockResolvedValueOnce(list(gift));
-  press("Confirm pause");
+  press("Pause giving");
 
   await screen.findByText(words);
-  expect(screen.queryByRole("button", { name: "Confirm pause" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pause giving" })).toBeNull();
   expect(screen.queryByText(/Pause requested/)).toBeNull();
   expect(send).toHaveBeenCalledTimes(4);
 });
@@ -406,16 +508,16 @@ test("repeats the same request after a lost answer, and a new one after another 
   send
     .mockRejectedValueOnce(new Error("offline"))
     .mockRejectedValueOnce(new Error("offline"));
-  press("Confirm pause");
+  press("Pause giving");
   await screen.findByRole("alert");
-  press("Confirm pause");
+  press("Pause giving");
   await waitFor(() => {
     expect(send).toHaveBeenCalledTimes(4);
   });
   expect(send.mock.calls[3]?.[1]?.body).toBe(send.mock.calls[2]?.[1]?.body);
 
   await waitFor(() => {
-    expect(confirmButton("Confirm pause").hasAttribute("disabled")).toBe(false);
+    expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
   });
   choose("Resume on a date");
   send.mockResolvedValueOnce(Response.json(plan));
@@ -424,8 +526,8 @@ test("repeats the same request after a lost answer, and a new one after another 
   send
     .mockResolvedValueOnce(Response.json({ revision: 5 }, { status: 202 }))
     .mockResolvedValueOnce(list(pausedGift()));
-  press("Confirm pause");
-  await screen.findByText(/^Paused\. Resumes/);
+  press("Pause giving");
+  await screen.findByText(/^Paused — Resumes/);
 
   const key = z.object({ key: z.uuid() });
   expect(key.parse(await sentBody(5)).key).not.toBe(
@@ -450,12 +552,16 @@ test("starts a change from the present pause and sends nothing that is already s
   ).toBeTruthy();
   await screen.findByText("This is how your pause is set now.");
   await screen.findByText(/^These gifts will not be taken/);
-  expect(confirmButton("Confirm change").hasAttribute("disabled")).toBe(true);
+  expect(confirmButton("Save pause changes").hasAttribute("disabled")).toBe(
+    true,
+  );
 
   send.mockResolvedValueOnce(Response.json(indefinite));
   choose("I’ll resume it myself");
   await screen.findByText("Your gift stays paused until you resume it here.");
-  expect(confirmButton("Confirm change").hasAttribute("disabled")).toBe(false);
+  expect(confirmButton("Save pause changes").hasAttribute("disabled")).toBe(
+    false,
+  );
 });
 
 test("reviews a resume with the next gift, the card and that nothing is charged now", async () => {
@@ -500,9 +606,53 @@ test("reviews a resume with the next gift, the card and that nothing is charged 
   });
 });
 
+test("says that today's gift goes through when a resume lets it", async () => {
+  await open(pausedGift({ resumes_on: null }, { next_date: null }));
+  send.mockResolvedValueOnce(
+    Response.json({ ...resumePlan, today_goes_through: true }),
+  );
+  press("Resume monthly gift");
+
+  await waitFor(() => {
+    expect(review()).toEqual([
+      "Today’s gift of $75.00 goes through.",
+      "Next gift: $75.00 from visa ending in 4242 on Mar 10, 2027, then Apr 10, 2027 and May 10, 2027.",
+      "Destinations: General fund ($40.00) and Ruth Example ($35.00).",
+    ]);
+  });
+});
+
+test.each(["card_missing", "card_expired"])(
+  "names no card in the review of a resume that was refused for %s",
+  async (reason) => {
+    await open(
+      pausedGift({
+        state: "resume_blocked",
+        reason,
+        starts_on: null,
+        resumes_on: null,
+      }),
+    );
+    send.mockResolvedValueOnce(Response.json(resumePlan));
+    press("Resume monthly gift");
+
+    await waitFor(() => {
+      expect(review()).toEqual([
+        "Next gift: $75.00 on Mar 10, 2027, then Apr 10, 2027 and May 10, 2027.",
+        "Destinations: General fund ($40.00) and Ruth Example ($35.00).",
+        "When we last checked, this gift had no card we can charge. Change the card first, or your next gift may fail.",
+        "Nothing is charged now.",
+      ]);
+    });
+  },
+);
+
 test.each([
-  [paused(), "Paused. Resumes on Sep 1, 2027. Next gift Sep 10, 2027."],
-  [paused({ resumes_on: null }), "Paused until you resume it."],
+  [paused(), "Paused — Resumes on Sep 1, 2027. Next gift Sep 10, 2027."],
+  [
+    paused({ resumes_on: null }),
+    "Paused indefinitely. Your gift stays paused until you resume it.",
+  ],
   [
     paused({ starts_on: "2027-02-16" }),
     "Your pause starts on Feb 16, 2027. Resumes on Sep 1, 2027. Next gift Sep 10, 2027.",
@@ -511,25 +661,47 @@ test.each([
     paused({ starts_on: "2027-02-16", resumes_on: null }),
     "Your pause starts on Feb 16, 2027 and lasts until you resume it.",
   ],
-  [paused({ state: "requested" }), "Pause requested, being confirmed."],
+  [paused({ state: "requested" }), "Pause requested — being confirmed."],
   [
     paused({ state: "uncertain" }),
     "We couldn’t confirm that your gift is paused. It may still be charged. Contact the organization before trying again.",
   ],
   [
     paused({ state: "failed", first_date: "2027-03-10" }),
-    "We couldn’t pause your gift in time. Your gift on Mar 10, 2027 may be charged.",
+    "We couldn’t pause your gift, so it is not paused. Your gift on Mar 10, 2027 may be charged.",
   ],
   [
     paused({ state: "resume_uncertain" }),
     "We couldn’t confirm that your gift has started again. Contact the organization before trying again.",
   ],
   [
+    paused({ state: "requested", first_date: "2027-02-10" }),
+    "Pause requested — being confirmed. Your gift on Feb 10, 2027 may be charged.",
+  ],
+  [
+    paused({ state: "requested", first_date: "2027-03-10" }),
+    "Pause requested — being confirmed.",
+  ],
+  [
     paused({ state: "resume_blocked", reason: "card_expired" }),
+    "Paused — Resumes on Sep 1, 2027. Your gift is still paused because its card has expired. Change the card to start it again.",
+  ],
+  [
+    paused({
+      state: "resume_blocked",
+      reason: "card_expired",
+      starts_on: null,
+      resumes_on: null,
+    }),
     "Your gift is still paused because its card has expired. Change the card to start it again.",
   ],
   [
-    paused({ state: "resume_blocked", reason: "subscription_inactive" }),
+    paused({
+      state: "resume_blocked",
+      reason: "subscription_inactive",
+      starts_on: null,
+      resumes_on: null,
+    }),
     "Your gift is still paused because we couldn’t start it again. Contact the organization.",
   ],
   [
@@ -600,6 +772,34 @@ test.each([
   expect(screen.queryByRole("button", { name: /pause/i })).toBeNull();
 });
 
+test("shows staff the gifts that were not taken while paused", async () => {
+  send.mockResolvedValueOnce(
+    Response.json({
+      commitments: [
+        {
+          ...pausedGift(),
+          paused_dates: ["2027-01-10"],
+          donor_id: null,
+          needs_proof: false,
+          cases: [],
+        },
+      ],
+      canCancel: true,
+      canAdopt: false,
+    }),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecurringCommitmentsPanel />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+  await expect(
+    screen.findByText("Not taken while paused · January 10, 2027"),
+  ).resolves.toBeTruthy();
+});
+
 test.each([
   [
     paused({ state: "requested" }),
@@ -631,6 +831,15 @@ test.each([
   ],
   [
     paused({ state: "resume_blocked", reason: "card_missing" }),
+    "Paused by the donor. Resumes on September 1, 2027, but it cannot start again yet: the subscription has no card.",
+  ],
+  [
+    paused({
+      state: "resume_blocked",
+      reason: "card_missing",
+      starts_on: null,
+      resumes_on: null,
+    }),
     "The pause is over, but the gift is still paused: the subscription has no card.",
   ],
   [

@@ -406,7 +406,7 @@ for (const { width, theme, text } of [
       exact: true,
     });
 
-    const confirmPause = page.getByRole("button", { name: "Confirm pause" });
+    const confirmPause = page.getByRole("button", { name: "Pause giving" });
     const onDate = page.getByRole("radio", { name: "Resume on a date" });
     const myself = page.getByRole("radio", { name: "I’ll resume it myself" });
 
@@ -484,7 +484,7 @@ for (const { width, theme, text } of [
 
     await expect(
       page.getByText(
-        "Paused. Resumes on Apr 20, 2027. Next gift May 10, 2027.",
+        "Paused — Resumes on Apr 20, 2027. Next gift May 10, 2027.",
       ),
     ).toBeVisible();
     await expect(heading).toBeFocused();
