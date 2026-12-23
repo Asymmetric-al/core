@@ -369,6 +369,42 @@ test.describe("AL-2147: staff offer a starting guide and a missionary reads it",
     await reader.context().close();
   });
 
+  test("a link and the browser's Back button each ask once before unsaved text is lost", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, administrator);
+    await page.goto(`/${DEMO}/settings`);
+
+    const main = page.getByRole("main");
+    await main.getByRole("link", { name: /Starting guide/ }).click();
+
+    const field = main.getByLabel("Title", { exact: true });
+    const question = page.getByRole("alertdialog");
+    await expect(field).toHaveValue(`${title} changed`);
+    await field.fill(`${title} unsaved`);
+
+    await page
+      .getByRole("link", { name: "Contributions", exact: true })
+      .first()
+      .click();
+    await expect(question).toHaveCount(1);
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/starting-guide$/);
+    await expect(field).toHaveValue(`${title} unsaved`);
+
+    await page.evaluate(() => history.back());
+    await expect(question).toHaveCount(1);
+    await expect(field).toHaveValue(`${title} unsaved`);
+    await question.getByRole("button", { name: "Discard changes" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(question).toHaveCount(0);
+
+    await main.getByRole("link", { name: /Starting guide/ }).click();
+    await expect(field).toHaveValue(`${title} changed`);
+  });
+
   test("a disabled guide leaves the missionary's menu and page, and its text stays with staff", async ({
     browser,
     page,
