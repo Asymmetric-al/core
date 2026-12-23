@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import type {
   ImportProfile,
-  ImportProfileEntry,
   SelfImportProfile,
 } from "@asym/lib/import/profiles";
 import type { ImportTargetField } from "@asym/lib/import/text";
@@ -48,11 +47,6 @@ export const selfImportVersion: SelfImportProfile = {
       limitOperator: "D17",
     },
   },
-};
-
-export const selfImport: ImportProfileEntry = {
-  id: selfImportVersion.id,
-  versions: [selfImportVersion],
 };
 
 const settingTree = z.record(z.string(), z.json());

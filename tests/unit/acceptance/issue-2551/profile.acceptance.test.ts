@@ -11,13 +11,7 @@ import { readText } from "@asym/lib/import/text";
 import type { ImportTextSource } from "@asym/lib/import/text";
 
 import { comma, sourceOf } from "../issue-2083/fixtures";
-import {
-  fields,
-  selfImport,
-  selfImportVersion,
-  settingsIn,
-  withSetting,
-} from "./fixtures";
+import { fields, selfImportVersion, settingsIn, withSetting } from "./fixtures";
 
 const staff = importProfiles.current("staff-import");
 
@@ -83,9 +77,14 @@ describe("#2551 staff-import version 1", () => {
   });
 
   it("makes a second heavy job wait in every version", () => {
-    expect(
-      importProfiles.versions.map(({ secondHeavyJob }) => secondHeavyJob),
-    ).toEqual(importProfiles.versions.map(() => "waiting_to_start"));
+    const versions = importProfiles.versions.filter(
+      ({ id }) => id === "staff-import",
+    );
+
+    expect(versions.length).toBeGreaterThan(0);
+    expect(versions.map(({ secondHeavyJob }) => secondHeavyJob)).toEqual(
+      versions.map(() => "waiting_to_start"),
+    );
   });
 });
 
@@ -221,13 +220,39 @@ describe("#2551 asking for a profile", () => {
     200,
   );
 
-  const both = createImportProfiles([
-    { id: "staff-import", versions: [staff, second] },
-  ]);
+  const both = createImportProfiles([staff, second]);
 
   it("gives the newest version for a new file and keeps the old one", () => {
     expect(both.current("staff-import")).toEqual(second);
     expect(both.exact("staff-import", "1")).toEqual(staff);
+  });
+
+  it("finds every version by the id and version that a check records", () => {
+    const list = createImportProfiles([
+      staff,
+      withSetting(staff, "id", "switch-import"),
+    ]);
+
+    for (const profile of list.versions) {
+      const check = checkImportFile(
+        profile,
+        { type: "csv", sizeBytes: 1 },
+        fields,
+      );
+
+      expect(list.exact(check.profileId, check.profileVersion)).toBe(profile);
+    }
+
+    expect(list.current("switch-import").id).toBe("switch-import");
+  });
+
+  it("finds a later version that is listed after another profile", () => {
+    const list = createImportProfiles([staff, selfImportVersion, second]);
+
+    expect(list.current("staff-import")).toEqual(second);
+    expect(list.exact("staff-import", "1")).toEqual(staff);
+    expect(list.exact("staff-import", "2")).toEqual(second);
+    expect(list.current(selfImportVersion.id)).toEqual(selfImportVersion);
   });
 
   it.each(["", "staff", "toString"])("has no profile %j", (id) => {
@@ -251,9 +276,7 @@ describe("#2551 asking for a profile", () => {
 
     const source = structuredClone(staff);
 
-    const list = createImportProfiles([
-      { id: "staff-import", versions: [source] },
-    ]);
+    const list = createImportProfiles([source]);
 
     Reflect.set(source.bounds, "maxRows", 1);
 
@@ -263,10 +286,7 @@ describe("#2551 asking for a profile", () => {
 
 describe("#2551 profiles stand alone", () => {
   const withBoth = (staffImport: ImportProfile, self: ImportProfile) =>
-    createImportProfiles([
-      { id: "staff-import", versions: [staffImport] },
-      { id: selfImport.id, versions: [self] },
-    ]);
+    createImportProfiles([staffImport, self]);
 
   const settings = (profile: ImportProfile) =>
     [...settingsIn(profile).keys()].filter(
@@ -276,7 +296,7 @@ describe("#2551 profiles stand alone", () => {
   it("registers the self-import values on the same mechanism", () => {
     const list = withBoth(staff, selfImportVersion);
 
-    expect(list.current(selfImport.id)).toEqual(selfImportVersion);
+    expect(list.current(selfImportVersion.id)).toEqual(selfImportVersion);
     expect(list.current("staff-import")).toEqual(staff);
     expect(list.current("staff-import")).toMatchObject({
       chunkRows: 100,
@@ -292,7 +312,7 @@ describe("#2551 profiles stand alone", () => {
         withSetting(selfImportVersion, setting, "changed"),
       );
 
-      expect(list.current(selfImport.id)).not.toEqual(selfImportVersion);
+      expect(list.current(selfImportVersion.id)).not.toEqual(selfImportVersion);
       expect(list.current("staff-import")).toEqual(staff);
     },
   );
@@ -306,7 +326,7 @@ describe("#2551 profiles stand alone", () => {
       );
 
       expect(list.current("staff-import")).not.toEqual(staff);
-      expect(list.current(selfImport.id)).toEqual(selfImportVersion);
+      expect(list.current(selfImportVersion.id)).toEqual(selfImportVersion);
     },
   );
 });

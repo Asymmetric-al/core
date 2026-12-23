@@ -3,7 +3,9 @@
 `@asym/lib/import/profiles` holds the limits and settings of each kind of import
 (issue #2551, Phase 30 decisions 22 and 45), and checks the size of a file before
 anything reads it. The [shared text reader](import-text-reader.md) has no limits
-of its own: it takes them from the profile that this check hands out.
+of its own. A caller must take the reader's profile from this check, because the
+reader cannot tell whether the check has run. A static test in
+`tests/unit/acceptance/issue-2551` holds callers to it.
 
 The module is pure. It has no storage, database, network or clock. One profile
 is registered: `staff-import`, for People imports and Gift files.
@@ -38,30 +40,30 @@ setting that skips it.
 
 ## `staff-import`, version 1
 
-| Setting          | Value                            | Source                     |
-| ---------------- | -------------------------------- | -------------------------- |
-| CSV and TSV file | 2,000,000,000 bytes each         | Q15 clause 13              |
-| TXT file         | 2,000,000,000 bytes              | Same reader as CSV and TSV |
-| XLSX file        | 50,000,000 bytes                 | Q15 clause 13              |
-| `maxRows`        | 20,000,000                       | Starting value             |
-| `maxSlots`       | 2,000,000,000                    | Starting value             |
-| `maxCellBytes`   | 98,301                           | Excel: 32,767 characters   |
-| `maxColumns`     | 16,384                           | Excel: columns in a sheet  |
-| Chunk            | 100 rows                         | Starting value             |
-| Lease            | 120 seconds                      | Starting value             |
-| Second heavy job | Waits as Waiting to start        | Q15 clause 13 and Q21      |
-| Limit operator   | `phase_30_product_owner`, a role | Q21                        |
+| Setting          | Value                            | Source                                                                                    |
+| ---------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
+| CSV and TSV file | 2,000,000,000 bytes each         | Q15 clause 13                                                                             |
+| TXT file         | 2,000,000,000 bytes              | Same reader as CSV and TSV                                                                |
+| XLSX file        | 50,000,000 bytes                 | Q15 clause 13                                                                             |
+| `maxRows`        | 20,000,000                       | Starting value                                                                            |
+| `maxSlots`       | 2,000,000,000                    | Starting value                                                                            |
+| `maxCellBytes`   | 98,301                           | Excel: 32,767 characters                                                                  |
+| `maxColumns`     | 16,384                           | Excel: columns in a sheet                                                                 |
+| Chunk            | 100 rows                         | Starting value                                                                            |
+| Lease            | 120 seconds                      | Starting value                                                                            |
+| Second heavy job | Waits as Waiting to start        | Q15 clause 13 and Q21                                                                     |
+| Limit operator   | `phase_30_product_owner`, a role | #2551 asks for a role. Our choice: story 459 gives the Size profile signals to this role. |
 
 GB and MB are decimal, the tighter reading. The reason for each value that Q15
 does not set is in the entry itself,
 `packages/lib/import/profiles/staff-import.ts`.
 
-The rows, cells, cell size, columns, chunk and lease are not measured. #2619
-measures them.
+The rows, cells, cell size, columns, chunk and lease are not measured. The
+specification leaves the chunk and lease to be measured against the Size profile.
 
 ## Changing a limit
 
-Add a new version at the end of the profile's list, with the reason, the
+Add a new version after the profile's other versions, with the reason, the
 evidence and each changed value (`setting`, `from`, `to`). Never edit or remove
 an old version: files that were accepted under it are read with it later. The
 reviewed pull request records who made and who approved the change.
@@ -73,8 +75,8 @@ Each profile stands alone. A change to one never changes another.
 - **Large text files.** The reader still takes the whole file at once, so it
   cannot read every file that `staff-import` accepts. See
   [Limits](import-text-reader.md#limits) and #3649.
-- **XLSX.** The limit on expanded bytes and the 100:1 ratio come in a later
-  version, with the reader that can count them (#2087).
+- **XLSX.** The limits on expanded bytes and the 100:1 ratio come in a later
+  version. #2087 makes the reader's field for the expanded bytes.
 - **ZIP files, and the Switch profile** with its totals of 10 GB and 20 million
   rows for each Switch (#2574).
 - **The self-import profile.** #2369 registers its own values here.

@@ -51,11 +51,6 @@ export interface SelfImportProfile extends SharedSettings {
 
 export type ImportProfile = QueuedImportProfile | SelfImportProfile;
 
-export interface ImportProfileEntry {
-  readonly id: string;
-  readonly versions: readonly [ImportProfile, ...ImportProfile[]];
-}
-
 export interface ImportProfiles {
   readonly versions: readonly ImportProfile[];
   readonly current: (id: string) => ImportProfile;

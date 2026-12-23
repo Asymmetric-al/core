@@ -5,7 +5,7 @@ export { checkImportFile, importFileTooLargeText } from "./check";
 
 export { createImportProfiles } from "./profiles";
 
-export const importProfiles = createImportProfiles([staffImport]);
+export const importProfiles = createImportProfiles(staffImport);
 
 export type {
   ImportFileAccepted,
@@ -18,7 +18,6 @@ export type {
   ImportProfile,
   ImportProfileChange,
   ImportProfileChangedValue,
-  ImportProfileEntry,
   ImportProfiles,
   ImportValueWithReason,
   QueuedImportProfile,

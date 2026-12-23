@@ -1,4 +1,4 @@
-import type { ImportProfileEntry, ImportProfiles } from "./types";
+import type { ImportProfile, ImportProfiles } from "./types";
 
 function deepFreeze<Value>(value: Value): Value {
   if (value instanceof Object) {
@@ -13,37 +13,35 @@ function deepFreeze<Value>(value: Value): Value {
 }
 
 export function createImportProfiles(
-  entries: readonly ImportProfileEntry[],
+  profiles: readonly ImportProfile[],
 ): ImportProfiles {
-  const registered = deepFreeze(structuredClone(entries));
+  const versions = deepFreeze(structuredClone(profiles));
 
-  const versionsOf = (id: string) => {
-    const entry = registered.find((candidate) => candidate.id === id);
+  const newestById = new Map(versions.map((profile) => [profile.id, profile]));
 
-    if (entry === undefined) {
+  const current = (id: string) => {
+    const newest = newestById.get(id);
+
+    if (newest === undefined) {
       throw new TypeError("This import profile is not registered");
     }
 
-    return entry.versions;
+    return newest;
   };
 
-  return Object.freeze({
-    versions: Object.freeze(registered.flatMap(({ versions }) => versions)),
-    current: (id: string) => {
-      const versions = versionsOf(id);
+  const exact = (id: string, version: string) => {
+    const { id: known } = current(id);
 
-      return versions.at(-1) ?? versions[0];
-    },
-    exact: (id: string, version: string) => {
-      const found = versionsOf(id).find(
-        (candidate) => candidate.version === version,
-      );
+    const found = versions.find(
+      (profile) => profile.id === known && profile.version === version,
+    );
 
-      if (found === undefined) {
-        throw new TypeError("This import profile version is not registered");
-      }
+    if (found === undefined) {
+      throw new TypeError("This import profile version is not registered");
+    }
 
-      return found;
-    },
-  });
+    return found;
+  };
+
+  return Object.freeze({ versions, current, exact });
 }

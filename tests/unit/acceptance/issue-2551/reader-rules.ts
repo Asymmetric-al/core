@@ -2,11 +2,30 @@ import ts from "typescript";
 
 import type { ImportProfile } from "@asym/lib/import/profiles";
 
-import { importsOf, parse, phase30Files } from "../shared/phase-30-sources";
+import {
+  calledName,
+  importsOf,
+  parse,
+  phase30Files,
+  resolve,
+} from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 
 const READER = "packages/lib/import/text/";
 const PROFILES = "packages/lib/import/profiles/";
+
+const SEAM = "packages/lib/import/";
+
+const LIMIT_NAMES = new Set([
+  "bounds",
+  "maxCellBytes",
+  "maxColumns",
+  "maxFileBytes",
+  "maxRows",
+  "maxSlots",
+]);
+
+const CHECK_RESULTS = new Set(["ImportFileAccepted", "ImportFileCheck"]);
 
 const OWN_CODE = /^(?:\.|@asym\/|@\/)/;
 
@@ -103,5 +122,142 @@ export function libraryProblems(sources: Sources): string[] {
         ? [`${file}: imports ${specifier}`]
         : [],
     ),
+  );
+}
+
+function localNames(tree: ts.SourceFile, exported: string): Set<string> {
+  const names = new Set([exported]);
+
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isImportSpecifier(node) || ts.isBindingElement(node)) &&
+      node.propertyName?.getText() === exported
+    ) {
+      names.add(node.name.getText());
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(tree);
+
+  return names;
+}
+
+function holdsCheckResult(
+  node: ts.ParameterDeclaration | ts.VariableDeclaration,
+  checks: ReadonlySet<string>,
+): boolean {
+  if (ts.isVariableDeclaration(node)) {
+    return (
+      node.initializer !== undefined &&
+      ts.isCallExpression(node.initializer) &&
+      checks.has(calledName(node.initializer.expression))
+    );
+  }
+
+  return (
+    node.type !== undefined &&
+    ts.isTypeReferenceNode(node.type) &&
+    CHECK_RESULTS.has(node.type.typeName.getText())
+  );
+}
+
+function checkResults(tree: ts.SourceFile): Set<string> {
+  const checks = localNames(tree, "checkImportFile");
+  const held = new Set<string>();
+  const others = new Set<string>();
+
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
+      ts.isIdentifier(node.name)
+    ) {
+      (holdsCheckResult(node, checks) ? held : others).add(node.name.text);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(tree);
+
+  return new Set([...held].filter((name) => !others.has(name)));
+}
+
+function limitSet(node: ts.Node): string | undefined {
+  if (!(
+    ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)
+  )) {
+    return undefined;
+  }
+
+  const name = ts.isComputedPropertyName(node.name)
+    ? node.name.expression
+    : node.name;
+
+  return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) &&
+    LIMIT_NAMES.has(name.text)
+    ? name.text
+    : undefined;
+}
+
+function callerFileProblems(file: string, text: string): string[] {
+  const tree = parse(file, text);
+  const readers = localNames(tree, "readText");
+  const lists = localNames(tree, "createImportProfiles");
+  const results = checkResults(tree);
+  const problems = new Set<string>();
+
+  const isChecked = (given: readonly ts.Expression[]) => {
+    const target = given[2];
+
+    return (
+      target !== undefined &&
+      ts.isPropertyAccessExpression(target) &&
+      target.name.text === "target" &&
+      ts.isIdentifier(target.expression) &&
+      results.has(target.expression.text)
+    );
+  };
+
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const called = calledName(node.expression);
+
+      if (readers.has(called) && !isChecked(node.arguments)) {
+        problems.add("reads a file with a profile that no check handed out");
+      }
+
+      if (lists.has(called)) {
+        problems.add("makes its own list of profiles");
+      }
+    }
+
+    const limit = limitSet(node);
+
+    if (limit !== undefined) {
+      problems.add(`sets ${limit}`);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(tree);
+
+  return [...problems].map((problem) => `${file}: ${problem}`);
+}
+
+export function callerProblems(sources: Sources): string[] {
+  const { modules } = phase30Files(sources);
+
+  const usesSeam = (file: string, text: string) =>
+    importsOf(text).some((specifier) =>
+      resolve(sources, file, specifier)?.startsWith(SEAM),
+    );
+
+  return [...sources].flatMap(([file, text]) =>
+    !file.startsWith(SEAM) && (modules.has(file) || usesSeam(file, text))
+      ? callerFileProblems(file, text)
+      : [],
   );
 }
