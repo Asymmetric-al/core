@@ -222,7 +222,7 @@ describe("AL-575: what the donor received, on a gift", () => {
         ?.textContent,
     ).toContain("$60.50");
     expect(panel.queryByText(/differs from the current one/)).toBeNull();
-    expect(panel.queryByText(/is not in this receipt/)).toBeNull();
+    expect(panel.queryByText(/does not fully apply/)).toBeNull();
     expect(panel.queryByText(/doesn’t use these answers/)).toBeNull();
   });
 
@@ -242,7 +242,7 @@ describe("AL-575: what the donor received, on a gift", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("says when an answer for one line is not in the receipt", async () => {
+  it("says when an answer for one line does not fully apply to the receipt", async () => {
     stub({
       read: () =>
         Response.json({
@@ -253,7 +253,7 @@ describe("AL-575: what the donor received, on a gift", () => {
     const panel = within(await region());
     await expect(
       panel.findByText(
-        "An answer given for one line of this gift is not in this receipt, because the line was changed before posting.",
+        "An answer given for one line of this gift does not fully apply to this receipt, because the line was changed before posting.",
       ),
     ).resolves.toBeTruthy();
   });

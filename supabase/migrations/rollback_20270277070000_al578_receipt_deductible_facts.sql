@@ -9,13 +9,16 @@
 --
 -- The earlier private.current_receipt_source() can call three kinds of receipt
 -- inconsistent, which holds them back: a split gift with answers after a refund
--- or a correction; a gift whose line was corrected to a fund with another
--- answer; and a gift with one line whose receipt stated 0 deductible and whose
--- amount was then corrected upward.
+-- or a correction; a gift whose receipt took another answer when its fund was
+-- corrected, from the new fund or from the line itself; and a gift with one line
+-- whose receipt stated 0 deductible and whose amount was then corrected upward.
 --
--- A version written while the migration is rolled back keeps the previous
--- version's line amounts under deductibility. Its stated total is right, and the
--- next version after the migration is applied again is right in full.
+-- A version written while the migration is rolled back is worked out by the old
+-- rule. For the three kinds of gift above its deductible amount can be wrong, and
+-- the old check can release it. After the migration is applied again, a gift that
+-- was moved to another fund meanwhile keeps the first fund's answer, and the other
+-- two kinds stay held back. Check by hand the gifts of these kinds that changed
+-- while it was rolled back.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

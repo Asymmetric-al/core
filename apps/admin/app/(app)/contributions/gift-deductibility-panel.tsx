@@ -151,8 +151,8 @@ function StatedReceipt({
       ) : null}
       {receipt.leaves_out_an_answer ? (
         <p className="text-muted-foreground">
-          An answer given for one line of this gift is not in this receipt,
-          because the line was changed before posting.
+          An answer given for one line of this gift does not fully apply to this
+          receipt, because the line was changed before posting.
         </p>
       ) : null}
       {receipt.uses_answers ? null : (

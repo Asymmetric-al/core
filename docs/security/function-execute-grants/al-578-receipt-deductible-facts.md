@@ -27,7 +27,7 @@ is arithmetic on its arguments, reads no table, and only its owner may run it.
 `gift_deductibility_inputs` still needs `contributions.apply_corrections`. It
 now also returns the number, version, date, total and deductible amount of the
 gift's current receipt, whether the receipt used the answers, whether an answer
-differs now, and whether an answer for one line is not in the receipt.
+differs now, and whether an answer for one line does not fully apply to it.
 
 The migration takes `SELECT (lines_snapshot)` on `public.gift_receipt_facts`
 from `authenticated`. The line snapshot is now read by the server only, because

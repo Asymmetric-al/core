@@ -84,96 +84,98 @@ AS $$
 $$;
 
 -- The line the donor gave behind each line of the staged gift, and staff's own
--- answer for it. In this order: the same number, fund and worker; of the lines
--- left, the same fund and worker when only one on each side has them; of the
--- lines left, the same amount when only one on each side has it. Never by number
--- alone, because a review reuses numbers. A row without a line number is an
--- answer that no line has. is_confirmed is false for an answer given for another
--- amount, and for every changed line once an answered line was changed or lost.
+-- answer for it. Each step looks at the lines still left, and two lines match
+-- when only one on each side has the same: 1. number, fund, worker and amount;
+-- 2. fund, worker and amount; 3. number, fund and worker; 4. fund and worker;
+-- 5. amount. Never by number alone, because a review reuses numbers. A row
+-- without a line number is an answer that no line has. is_confirmed is false for
+-- an answer given for another amount, and for every changed line once an
+-- answered line was changed or lost.
 CREATE FUNCTION private.gift_line_answers(
   p_tenant_id UUID,
   p_staged_gift_id UUID,
   p_donation_id UUID
 )
 RETURNS TABLE(line_number INTEGER, answer JSONB, is_confirmed BOOLEAN)
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH staged AS (
-    SELECT a.line_number, a.fund_id, a.missionary_id, a.is_fee_cover, a.amount
-      FROM public.staged_gift_allocations AS a
-     WHERE a.tenant_id = p_tenant_id
-       AND a.staged_gift_id = p_staged_gift_id
-  ), given AS (
-    SELECT i.line_number, i.fund_id, i.missionary_id, i.is_fee_cover, i.amount,
+#variable_conflict use_column
+DECLARE
+  v_staged INTEGER[] := '{}';
+  v_given INTEGER[] := '{}';
+  v_found RECORD;
+  v_step INTEGER;
+BEGIN
+  FOR v_step IN 1..5 LOOP
+    SELECT pg_catalog.array_agg(s.line_number ORDER BY s.line_number) AS staged,
+           pg_catalog.array_agg(g.line_number ORDER BY s.line_number) AS given
+      INTO v_found
+      FROM (
+        SELECT k.match_key, pg_catalog.min(a.line_number) AS line_number
+          FROM public.staged_gift_allocations AS a
+         CROSS JOIN LATERAL (
+           SELECT pg_catalog.jsonb_build_array(
+                    a.is_fee_cover,
+                    CASE WHEN v_step IN (1, 3) THEN a.line_number END,
+                    CASE WHEN v_step < 5 THEN a.fund_id END,
+                    CASE WHEN v_step < 5 THEN a.missionary_id END,
+                    CASE WHEN v_step IN (1, 2, 5) THEN a.amount END) AS match_key
+         ) AS k
+         WHERE a.tenant_id = p_tenant_id
+           AND a.staged_gift_id = p_staged_gift_id
+           AND a.line_number <> ALL (v_staged)
+         GROUP BY k.match_key
+        HAVING pg_catalog.count(*) = 1
+      ) AS s
+      JOIN (
+        SELECT k.match_key, pg_catalog.min(i.line_number) AS line_number
+          FROM public.donation_intake_lines AS i
+         CROSS JOIN LATERAL (
+           SELECT pg_catalog.jsonb_build_array(
+                    i.is_fee_cover,
+                    CASE WHEN v_step IN (1, 3) THEN i.line_number END,
+                    CASE WHEN v_step < 5 THEN i.fund_id END,
+                    CASE WHEN v_step < 5 THEN i.missionary_id END,
+                    CASE WHEN v_step IN (1, 2, 5) THEN i.amount END) AS match_key
+         ) AS k
+         WHERE i.tenant_id = p_tenant_id
+           AND i.donation_id = p_donation_id
+           AND i.line_number <> ALL (v_given)
+         GROUP BY k.match_key
+        HAVING pg_catalog.count(*) = 1
+      ) AS g ON g.match_key = s.match_key;
+
+    v_staged := v_staged || v_found.staged;
+    v_given := v_given || v_found.given;
+  END LOOP;
+
+  RETURN QUERY
+  WITH given AS (
+    SELECT i.line_number, i.fund_id, i.missionary_id, i.amount,
            private.deductibility_answer(
              i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description) AS answer
       FROM public.donation_intake_lines AS i
      WHERE i.tenant_id = p_tenant_id
        AND i.donation_id = p_donation_id
-  ), same_line AS (
-    SELECT s.line_number AS staged_line, g.line_number AS given_line
-      FROM staged AS s
-      JOIN given AS g
-        ON g.line_number = s.line_number
-       AND g.is_fee_cover = s.is_fee_cover
-       AND g.fund_id IS NOT DISTINCT FROM s.fund_id
-       AND g.missionary_id IS NOT DISTINCT FROM s.missionary_id
-  ), staged_by_target AS (
-    SELECT s.*, pg_catalog.count(*) OVER (PARTITION BY s.is_fee_cover, s.fund_id, s.missionary_id) AS alike
-      FROM staged AS s
-     WHERE NOT EXISTS (SELECT 1 FROM same_line AS m WHERE m.staged_line = s.line_number)
-  ), given_by_target AS (
-    SELECT g.*, pg_catalog.count(*) OVER (PARTITION BY g.is_fee_cover, g.fund_id, g.missionary_id) AS alike
-      FROM given AS g
-     WHERE NOT EXISTS (SELECT 1 FROM same_line AS m WHERE m.given_line = g.line_number)
-  ), by_target AS (
-    SELECT m.staged_line, m.given_line FROM same_line AS m
-    UNION ALL
-    SELECT s.line_number, g.line_number
-      FROM staged_by_target AS s
-      JOIN given_by_target AS g
-        ON g.is_fee_cover = s.is_fee_cover
-       AND g.fund_id IS NOT DISTINCT FROM s.fund_id
-       AND g.missionary_id IS NOT DISTINCT FROM s.missionary_id
-     WHERE s.alike = 1
-       AND g.alike = 1
-  ), staged_by_amount AS (
-    SELECT s.*, pg_catalog.count(*) OVER (PARTITION BY s.is_fee_cover, s.amount) AS alike
-      FROM staged AS s
-     WHERE NOT EXISTS (SELECT 1 FROM by_target AS m WHERE m.staged_line = s.line_number)
-  ), given_by_amount AS (
-    SELECT g.*, pg_catalog.count(*) OVER (PARTITION BY g.is_fee_cover, g.amount) AS alike
-      FROM given AS g
-     WHERE NOT EXISTS (SELECT 1 FROM by_target AS m WHERE m.given_line = g.line_number)
-  ), matched AS (
-    SELECT m.staged_line, m.given_line FROM by_target AS m
-    UNION ALL
-    SELECT s.line_number, g.line_number
-      FROM staged_by_amount AS s
-      JOIN given_by_amount AS g
-        ON g.is_fee_cover = s.is_fee_cover
-       AND g.amount = s.amount
-     WHERE s.alike = 1
-       AND g.alike = 1
   ), pair AS (
-    SELECT s.line_number,
-           g.line_number AS given_line,
-           g.answer,
-           g.amount IS NOT DISTINCT FROM s.amount AS same_amount,
+    SELECT a.line_number, g.answer,
+           g.amount IS NOT DISTINCT FROM a.amount AS same_amount,
            g.line_number IS NOT NULL
-             AND g.fund_id IS NOT DISTINCT FROM s.fund_id
-             AND g.missionary_id IS NOT DISTINCT FROM s.missionary_id AS same_target
-      FROM staged AS s
-      LEFT JOIN matched AS m ON m.staged_line = s.line_number
-      LEFT JOIN given AS g ON g.line_number = m.given_line
+             AND g.fund_id IS NOT DISTINCT FROM a.fund_id
+             AND g.missionary_id IS NOT DISTINCT FROM a.missionary_id AS same_target
+      FROM public.staged_gift_allocations AS a
+      LEFT JOIN given AS g
+        ON g.line_number = v_given[pg_catalog.array_position(v_staged, a.line_number)]
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id
   ), lost AS (
     SELECT g.answer
       FROM given AS g
      WHERE g.answer IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM matched AS m WHERE m.given_line = g.line_number)
+       AND g.line_number <> ALL (v_given)
   ), disturbed AS (
     SELECT EXISTS (SELECT 1 FROM lost)
            OR EXISTS (SELECT 1 FROM pair AS p WHERE p.answer IS NOT NULL AND NOT p.same_amount) AS is_true
@@ -184,6 +186,7 @@ AS $$
   UNION ALL
   SELECT NULL::INTEGER, l.answer, false
     FROM lost AS l;
+END;
 $$;
 
 -- The arithmetic of packages/api/src/receipts/deductibility.ts, from the answers
@@ -786,10 +789,13 @@ BEGIN
                           OR (c.frozen ->> 'source' = 'built_in' AND c.current_answer ->> 'source' <> 'built_in')
                           -- The lines of a fund share one benefit. A line with its
                           -- own answer does not share it.
-                          OR (c.frozen #>> '{answer,deductibility_policy}' = 'has_goods_services'
+                          OR (c.shares_fund
+                              AND c.frozen #>> '{answer,deductibility_policy}' = 'has_goods_services'
                               AND (c.frozen ->> 'source' = 'line') <> (c.current_answer ->> 'source' = 'line')))
                    FROM (
                      SELECT x.line -> 'deductibility' AS frozen,
+                            pg_catalog.count(*) FILTER (WHERE NOT pl.is_fee_cover)
+                              OVER (PARTITION BY x.line ->> 'fund_id') > 1 AS shares_fund,
                             CASE
                               WHEN own.answer IS NOT NULL THEN pg_catalog.jsonb_build_object(
                                 'source', 'line', 'answer', own.answer)
@@ -809,7 +815,8 @@ BEGIN
                EXISTS (
                  SELECT 1
                    FROM private.gift_line_answers(g.tenant_id, g.staged_gift_id, g.donation_id) AS own
-                  WHERE own.line_number IS NULL
+                  WHERE own.answer IS NOT NULL
+                    AND NOT own.is_confirmed
                ) AS leaves_out
           FROM public.posted_gifts AS g
           JOIN public.gift_receipt_facts AS f
