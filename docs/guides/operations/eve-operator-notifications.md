@@ -9,20 +9,25 @@ disabled and paused, and Eve's global release switch remains authoritative.
 1. Apply the Supabase migrations and verify the `notification_record`
    retention category, service-only RLS, and the guarded notification
    commands (`20261218020150`).
-2. Configure tenant Resend settings through the existing server-side email
-   connection flow. Never put a Resend key in browser configuration.
+2. Email is closed for now. Core has no mail sender of its own, and an
+   organization's Resend connection is never used for Eve, so every email
+   notice that comes due ends as a terminal failure with the reason
+   `platform_sender_unavailable`, before the policy is asked, so it uses none of
+   the hourly limit below. The platform's sender arrives with task 2.1a of the
+   change `add-eve-email-discord-notifications`.
 3. Add `EVE_DISCORD_WEBHOOK_URL` only to the Eve runtime environment. Use an
    `https://discord.com/api/webhooks/...` URL; it is never persisted.
-4. In Mission Control, enable eligible tenant administrator recipients, then
-   enable and resume only the intended channel.
+4. In Mission Control, enable the recipients who should be told, then enable
+   and resume only the intended channel.
 5. Keep the global release switch off until the #437 launch checklist passes.
 
 ## Safety and operations
 
-- Only enabled recipients who have not opted out, with a live flagged staff membership in this tenant and a nonblank profile email, receive mail. A confirmed operator manages recipient settings; operator status alone does not make someone eligible.
+- Only a platform operator can be a recipient, and only while they hold a live administrator row in the organization, have a nonblank profile email, and have notices enabled without opting out (`20270312004000`, an interim rule until task 2.1b moves recipients out of the organization's settings). The settings screen lists nobody else, and neither the command nor a direct write stores anyone else. The delivery worker asks again when it takes up a notice: one whose recipient no longer qualifies ends `cancelled` with the class `recipient_ineligible`, and the audit event `notification.delivery_suppressed` gives that reason.
 - Discord receives high/critical events by default, with rich details off.
 - Pause or disable a channel before rotating provider credentials.
-- Inspect delivery state and #419 audit events in Mission Control. Stored
+- Inspect delivery state and #419 audit events in Mission Control. The delivery
+  list shows whether a notice failed; the audit history gives the reason. Stored
   provider outcomes are classifications only; no response body is retained.
 - Retryable failures use exponential backoff and stop after three attempts or
   envelope expiry. A one-minute static Eve schedule lists the due records of
@@ -38,8 +43,7 @@ disabled and paused, and Eve's global release switch remains authoritative.
   `EVE_GITHUB_TENANT_ID` names, and of no other. Another organization's
   Discord record is never posted: it ends as a terminal failure with the
   reason `discord_channel_of_another_organization`, which names no content,
-  is audited in that organization, and is not listed again. Email is served
-  for every organization with its own sender and recipients.
+  is audited in that organization, and is not listed again.
 - Organizations take turns. The due list takes every organization's most
   severe due record first (the oldest among equals), then each one's second,
   and so on; the expired list takes each one's oldest first. One
@@ -71,10 +75,6 @@ disabled and paused, and Eve's global release switch remains authoritative.
   retry is never due before the database's clock has passed. A worker whose
   wall clock is wrong lists, claims, sends and retries the same records at
   the same times.
-- One time is still the worker's: an email's request to the mail gateway
-  carries the worker's clock as its requested time (`requested_at` in
-  `email_send_logs`), which the mail log stores and orders by. A wrong wall
-  clock moves only that stored time.
 - The retention run (`20261223010000`) serves replay artifacts, audit events,
   run summaries and notification records one per call, each under its own
   organization, and records of no organization in one step of their own; one

@@ -122,6 +122,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
           serviceId: "eve-notification-delivery",
           tenantId,
         }),
+        recipientEligible: null,
         record: deliveryWindow ? { ...record, deliveryWindow } : record,
         supabaseAdmin: createFakeSupabaseClient(async (input, init) => {
           const { pathname, searchParams } = postgrestRequestUrl(input);
@@ -184,6 +185,30 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     return { consultPolicy, deliver, fetchDiscord, insertAudit, rpc };
   }
+
+  it("AL-2910: a post the provider refuses is audited as failed with its reason", async () => {
+    const run = discordDelivery({
+      secondsLeft: 3600,
+      measuredFromMs: performance.now(),
+      answeredAtMs: performance.now(),
+    });
+
+    run.fetchDiscord.mockResolvedValue(new Response(null, { status: 404 }));
+
+    await run.deliver();
+
+    const namesTheReason: unknown = expect.stringContaining(
+      '"errorCode":"discord_http_404"',
+    );
+
+    expect(run.insertAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: "notification.delivery_failed",
+        evidence_summary: namesTheReason,
+        result: "failed",
+      }),
+    );
+  });
 
   it("item 5: a record claimed one second before its deadline whose delivery starts two seconds later is not sent: the database's answer and a monotonic clock decide, and it ends as today's deadline-passed outcome", async () => {
     const run = discordDelivery({
