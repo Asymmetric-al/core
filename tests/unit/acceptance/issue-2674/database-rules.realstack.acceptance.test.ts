@@ -299,10 +299,15 @@ describe.skipIf(!ADMIN_URL)(
           [
             [
               "contribution_adjustments",
+              "contribution_approval_notification_preferences",
+              "contribution_approval_notification_settings",
+              "contribution_approval_notifications",
               "contribution_approval_policies",
               "contribution_correction_requests",
+              "contribution_corrections",
               "contribution_notification_events",
               "contribution_notification_settings",
+              "contribution_operation_audit_events",
               "contribution_receipt_delivery_policies",
               "contribution_receipt_snapshots",
               "contribution_refund_attempts",

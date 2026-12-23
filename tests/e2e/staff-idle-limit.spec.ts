@@ -271,7 +271,9 @@ test("protected content and an open draft disappear from screen and print until 
 
   const [signal] = await Promise.all([
     page.waitForResponse((response) => isActivitySignal(response.request())),
-    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+    page
+      .getByRole("button", { name: "Search pages in Mission Control" })
+      .click(),
   ]);
 
   const deadlines = deadlinesPayloadSchema.parse(await signal.json());
@@ -346,7 +348,9 @@ async function openDraft(page: Page) {
 
   const [signal] = await Promise.all([
     page.waitForResponse((response) => isActivitySignal(response.request())),
-    page.getByRole("button", { name: "Open Mission Control search" }).click(),
+    page
+      .getByRole("button", { name: "Search pages in Mission Control" })
+      .click(),
   ]);
 
   const deadlines = deadlinesPayloadSchema.parse(await signal.json());
