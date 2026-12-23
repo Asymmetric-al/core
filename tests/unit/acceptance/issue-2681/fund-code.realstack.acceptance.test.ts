@@ -593,6 +593,17 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         const later = await newFund(A);
         await expect(codeOf(later)).resolves.toBe(defaultCode(later));
 
+        const grants = await db.query(
+          `select has_column_privilege('tenant_guard','public.funds','fund_code','SELECT') as read,
+                  has_column_privilege('tenant_guard','public.funds','fund_code','UPDATE') as write`,
+        );
+
+        expect(grants.rows).toEqual([{ read: true, write: false }]);
+        const finance = await staff(db, A, "finance");
+        const corrected = await correctFund(A, finance, later);
+        expect(corrected.ok, corrected.message).toBe(true);
+        await role(db, null);
+
         await db.query(
           `drop trigger funds_default_fund_code on public.funds;
            drop function private.funds_default_fund_code();

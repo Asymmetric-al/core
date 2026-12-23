@@ -27,4 +27,6 @@ them because it cannot read corrections of posted gifts or withheld names.
 `authenticated` gets no direct write.
 
 The rollback file drops the command, the reader and the two helpers. It keeps
-the column, the codes and the trigger, so every new fund can still be saved.
+the column, the codes, the trigger, the `field_policies` rows and the guard's
+`SELECT`, and takes back the guard's `UPDATE`, so every new fund can still be
+saved and no code can change.
