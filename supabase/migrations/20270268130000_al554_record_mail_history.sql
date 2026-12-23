@@ -1,18 +1,23 @@
 -- AL-554. A mail record and its communication history commit together. When the
 -- gateway opens a record in email_send_logs, this trigger writes the one header
--- and its relations in the same transaction, so no caller can forget it. An
--- error here refuses the open, and no mail goes out without its row.
+-- and its gift relation, when the record names a gift, in the same transaction, so
+-- no caller can forget it. An error here refuses the open, and no mail goes out
+-- without its row. The receipt version is reachable through the mail record until
+-- #558 adds that relation. The status stays at its first value until #556.
 --
--- The history names the donor's Party, or the login's Party in the organization,
--- or the login itself while it is a live member. It never holds an address.
+-- The history names the donor's Party. For account-access mail it names the
+-- login's Party in the organization, or the login itself while it is a live
+-- member. A staff alert always names the login, never its Party, because it must
+-- not show on a CRM person (Phase 8 A4). No address is held.
 --
 -- These mails leave no row, and are sent as before:
 --   test_send: a test is not history (ADR-0218).
 --   auth_registration, auth_invitation, auth_account_claim: the record names no
 --     recipient that the history accepts.
---   A mail to a login with neither a Party nor a live membership here: possible
---     for auth_recovery, the auth_address_* mails, operator_notification and
---     approval_notice.
+--   auth_recovery and the auth_address_* mails to a login with neither a Party
+--     nor a live membership here.
+--   operator_notification and approval_notice to a login without a live
+--     membership here, whatever its Party.
 -- A purpose in neither list raises case_not_found.
 --
 -- The gateway opens a record as pending, suppressed or not_sent. The trigger
@@ -77,10 +82,12 @@ BEGIN
       SELECT p.user_id INTO v_login FROM public.profiles AS p WHERE p.id = NEW.recipient_id;
     END IF;
 
-    SELECT a.party_id INTO v_party
-      FROM public.account_links AS a
-     WHERE a.tenant_id = NEW.tenant_id AND a.user_id = v_login
-       FOR KEY SHARE;
+    IF v_kind = 'account_access' THEN
+      SELECT a.party_id INTO v_party
+        FROM public.account_links AS a
+       WHERE a.tenant_id = NEW.tenant_id AND a.user_id = v_login
+         FOR KEY SHARE;
+    END IF;
     IF v_party IS NULL THEN
       PERFORM FROM authz.memberships AS m
         WHERE m.tenant_id = NEW.tenant_id AND m.user_id = v_login AND m.is_active
@@ -109,13 +116,10 @@ BEGIN
   )
   RETURNING id INTO v_event;
 
-  INSERT INTO public.communication_event_relations (tenant_id, event_id, related_type, related_id)
-  SELECT NEW.tenant_id, v_event, named.related_type, named.related_id
-    FROM (VALUES
-      ('gift', NEW.staged_gift_id),
-      ('receipt', CASE WHEN NEW.source_kind = 'receipt_snapshot' THEN NEW.source_id END)
-    ) AS named(related_type, related_id)
-   WHERE named.related_id IS NOT NULL;
+  IF NEW.staged_gift_id IS NOT NULL THEN
+    INSERT INTO public.communication_event_relations (tenant_id, event_id, related_type, related_id)
+    VALUES (NEW.tenant_id, v_event, 'gift', NEW.staged_gift_id);
+  END IF;
 
   RETURN NULL;
 END;

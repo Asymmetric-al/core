@@ -183,14 +183,14 @@ const cases: Case[] = [
     scope: "provider mail sender (packages)",
     rule: imports,
     fail: "packages/api/src/giving/sender.ts",
-    count: 6,
+    count: 9,
     clean: "packages/api/src/email/gateway-core.ts",
   },
   {
     scope: "provider mail sender (route handlers)",
     rule: imports,
     fail: "apps/admin/app/api/sender/route.ts",
-    count: 6,
+    count: 9,
     clean: "packages/email/resend/sdk.ts",
   },
   ...[

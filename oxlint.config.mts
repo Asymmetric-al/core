@@ -357,8 +357,15 @@ const mailSender = {
         "@asym/email/resend",
         "**/packages/email",
         "**/packages/email/**",
+        "../**/email",
+        "../**/email/**",
       ],
-      importNames: ["sendEmail", "sendTestEmail", "createResendClient"],
+      importNames: [
+        "sendEmail",
+        "sendTestEmail",
+        "createResendClient",
+        "createResendClientInstance",
+      ],
     },
   ],
   paths: [

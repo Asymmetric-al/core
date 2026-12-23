@@ -647,14 +647,25 @@ to the record only when the call returns. Each send carries one constant tag,
 `asym_record` with the value `1`, and no organization tag.
 
 The transaction that opens a delivery record also writes one row to
-`communication_events`, with the gift and receipt it concerns in
-`communication_event_relations`. The row names the donor's Party, or the login
-when no Party is linked, and holds no address. Test sends, registration,
-invitation and account-claim mail leave no row. A new mail purpose must be added
-to `private.record_mail_communication`; until then, opening its record fails.
-Business code cannot import the provider's send functions: the lint
-configuration (`oxlint.config.mts`) allows only the gateway and the two modules
-that hand it a send.
+`communication_events`, and to `communication_event_relations` the gift, when
+the delivery record names one. The receipt version is reachable through the
+delivery record until #558 adds the relation. The row names the donor's Party.
+For password recovery and address-change mail it names the login's Party, or the
+login when no Party is linked. For staff alerts it always names the login. It
+holds no address, and its status stays at the first value until #556. These
+mails leave no row:
+
+- test sends;
+- registration, invitation and account-claim mail;
+- password recovery and address-change mail to a login with neither a Party nor
+  a live membership in the organization;
+- staff alerts to a login without a live membership in the organization, whatever
+  its Party.
+
+A new mail purpose must be added to `private.record_mail_communication`; until
+then, opening its record fails. Business code cannot import the provider's send
+functions: the lint configuration (`oxlint.config.mts`) allows only the gateway
+and the two modules that hand it a send.
 
 - An outbound event whose message has a delivery record is governed by that
   record, marked or not: `mail_delivery_apply_event` writes the event and moves

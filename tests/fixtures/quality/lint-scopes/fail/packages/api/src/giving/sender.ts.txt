@@ -2,12 +2,22 @@ import { sendEmail } from "@asym/email";
 import { createResendClient } from "@asym/email/resend";
 import { Resend } from "resend";
 
+import { sendEmail as relativeSend } from "../../../email/resend/send";
+import { sendEmail as relativeIndex } from "../../../email";
+import { createResendClientInstance } from "../../../email/resend/sdk";
 import type { sendTestEmail } from "../../../../packages/email/resend";
 
 export { sendEmail as deliver } from "@asym/email";
 
 export type Test = typeof sendTestEmail;
 
-export const senders = [sendEmail, createResendClient, Resend];
+export const senders = [
+  sendEmail,
+  createResendClient,
+  Resend,
+  relativeSend,
+  relativeIndex,
+  createResendClientInstance,
+];
 
 export const load = () => import("resend");

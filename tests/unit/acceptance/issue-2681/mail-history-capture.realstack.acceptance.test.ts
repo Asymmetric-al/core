@@ -265,19 +265,15 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         await expect(relations(a)).resolves.toEqual(
-          {
-            receipt: [{ related_type: "gift", related_id: a.gift }],
-            updated_receipt: [
-              { related_type: "gift", related_id: a.gift },
-              { related_type: "receipt", related_id: body.source_id },
-            ],
-          }[purpose] ?? [],
+          purpose === "correction_notice"
+            ? []
+            : [{ related_type: "gift", related_id: a.gift }],
         );
         await expect(history(b)).resolves.toEqual([]);
       },
     );
 
-    it.each(TO_A_LOGIN)(
+    it.each(ACCOUNT_ACCESS)(
       "records %s for the login's Party in this organization",
       async (purpose) => {
         const user = await login();
@@ -291,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
             recipient_kind: "party",
             recipient_party_id: await partyOf(a),
             recipient_user_id: null,
-            kind: ALERTS.includes(purpose) ? "crm_alert" : "account_access",
+            kind: "account_access",
             reason: purpose,
             retention_class: "operational",
             actor_kind: "system",
@@ -299,6 +295,42 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await expect(relations(a)).resolves.toEqual([]);
         await expect(history(b)).resolves.toEqual([]);
+      },
+    );
+
+    it.each(ALERTS)(
+      "records %s for the login even though a Party is linked",
+      async (purpose) => {
+        const user = await login();
+        await join(user, a);
+        await link(user, a);
+        await open(a, await request(a, purpose, { recipient_id: user }));
+
+        await expect(history(a)).resolves.toEqual([
+          expect.objectContaining({
+            recipient_kind: "login",
+            recipient_party_id: null,
+            recipient_user_id: user,
+            kind: "crm_alert",
+            reason: purpose,
+            retention_class: "operational",
+            actor_kind: "system",
+          }),
+        ]);
+        await expect(relations(a)).resolves.toEqual([]);
+      },
+    );
+
+    it.each(ALERTS)(
+      "opens %s without history for a login with a Party but no live membership",
+      async (purpose) => {
+        const user = await login();
+        await link(user, a);
+
+        await expect(
+          open(a, await request(a, purpose, { recipient_id: user })),
+        ).resolves.toMatchObject({ created: true, status: "pending" });
+        await expect(history(a)).resolves.toEqual([]);
       },
     );
 
