@@ -54,7 +54,7 @@
 -- to_regprocedure('public.set_gift_line_deductibility(uuid,uuid,jsonb,text)')
 -- IS NOT NULL. Then follow docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270268184000.
+-- version, 20270271060000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -75,7 +75,7 @@ BEGIN
       IF v_try >= 40 THEN
         RAISE EXCEPTION 'al575_deductibility_busy'
           USING ERRCODE = '55P03',
-                DETAIL = 'A live transaction held a table 20270268184000 needs on each of 40 tries; it holds no lock and changed nothing.',
+                DETAIL = 'A live transaction held a table 20270271060000 needs on each of 40 tries; it holds no lock and changed nothing.',
                 HINT = 'Run the migration again.';
       END IF;
       RAISE NOTICE 'al575_lock_retry try=%', v_try;

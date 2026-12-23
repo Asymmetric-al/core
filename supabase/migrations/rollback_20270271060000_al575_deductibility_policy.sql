@@ -1,4 +1,4 @@
--- Rollback of 20270268184000_al575_deductibility_policy.sql (AL-575).
+-- Rollback of 20270271060000_al575_deductibility_policy.sql (AL-575).
 -- The three commands, the two readers and their helpers are dropped, and
 -- private.donation_intake_lines_sealed() refuses every update again. The
 -- columns, their checks, the answers people gave, the tenant_guard column
