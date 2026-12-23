@@ -42,7 +42,7 @@
 -- to_regprocedure('public.set_organization_fund_code(uuid,uuid,text)') IS NOT
 -- NULL. Then follow docs/ops/release-job.md, "If the migration committed but
 -- its ledger row is missing", with this check and this file's version,
--- 20270276200000.
+-- 20270312060000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -60,7 +60,7 @@ BEGIN
       IF v_try >= 40 THEN
         RAISE EXCEPTION 'al696_fund_code_busy'
           USING ERRCODE = '55P03',
-                DETAIL = 'A live transaction held public.funds on each of 40 tries; 20270276200000 holds no lock and changed nothing.',
+                DETAIL = 'A live transaction held public.funds on each of 40 tries; 20270312060000 holds no lock and changed nothing.',
                 HINT = 'Run the migration again.';
       END IF;
       RAISE NOTICE 'al696_lock_retry try=%', v_try;

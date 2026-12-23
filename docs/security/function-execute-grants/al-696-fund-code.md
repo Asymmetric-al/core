@@ -10,7 +10,7 @@
 | `tenant_guard.organization_fund_fixed_codes(uuid)`          | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.set_organization_fund_code(uuid, uuid, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270276200000_al696_fund_code.sql` adds `public.funds.fund_code` and
+Migration `20270312060000_al696_fund_code.sql` adds `public.funds.fund_code` and
 the one command that changes it. The trigger gives every new fund a code made
 from its own ID, whoever inserts it. `set_organization_fund_code` and
 `organization_fund_fixed_codes` need `contributions.manage_settings`, like every

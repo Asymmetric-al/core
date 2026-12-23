@@ -24,7 +24,7 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
-const MIGRATION = "20270276200000_al696_fund_code.sql";
+const MIGRATION = "20270312060000_al696_fund_code.sql";
 
 const SET_SQL = "select public.set_organization_fund_code($1,$2,$3) as r";
 const FIXED_SQL = "select public.organization_fund_fixed_codes($1) as r";

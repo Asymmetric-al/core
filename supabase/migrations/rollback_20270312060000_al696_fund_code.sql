@@ -1,4 +1,4 @@
--- Rollback of 20270276200000_al696_fund_code.sql (AL-696).
+-- Rollback of 20270312060000_al696_fund_code.sql (AL-696).
 -- The command, the reader and their helpers are dropped, so no code can change.
 -- The column, its checks, the trigger that gives a new fund its code, the
 -- tenant_guard column grants and the field_policies rows stay, so no code is
