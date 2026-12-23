@@ -11,6 +11,11 @@ export type OrganizationFundRestrictionClass =
 
 export const ORGANIZATION_FUND_SHORTCUT_LIMIT = 6;
 
+export const FUND_CODE_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
+
+export const FUND_CODE_RULE =
+  "Use 1 to 64 lowercase letters, numbers, dots, underscores, colons or hyphens. Start with a letter or number.";
+
 export interface OrganizationFundSummary {
   id: string;
   name: string;
