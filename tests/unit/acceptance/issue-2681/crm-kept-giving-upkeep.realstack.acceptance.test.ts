@@ -24,7 +24,7 @@ import {
 import type { Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION =
-  "supabase/migrations/20270275010000_al2671_crm_kept_giving_list.sql";
+  "supabase/migrations/20270276230000_al2671_crm_kept_giving_list.sql";
 
 const TABLES = [
   "private.crm_donor_giving",

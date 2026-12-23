@@ -1290,7 +1290,7 @@ describe("the runbook section", () => {
       section,
       "AL-2671: until the job records an organization, its CRM list keeps the slower path, and the runbook says so",
     ).toMatch(
-      /`20270275010000_al2671_crm_kept_giving_list\.sql`[\s\S]*run\s+the\s+job\s+once\s+more[\s\S]*keeps\s+the\s+slower\s+path/,
+      /`20270276230000_al2671_crm_kept_giving_list\.sql`[\s\S]*run\s+the\s+job\s+once\s+more[\s\S]*keeps\s+the\s+slower\s+path/,
     );
     expect(section).toContain("coverage: complete");
     expect(section).toMatch(/exit(s)? (status )?`?0`?/);
