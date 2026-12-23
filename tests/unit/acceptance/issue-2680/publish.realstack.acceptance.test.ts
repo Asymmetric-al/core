@@ -603,8 +603,8 @@ describe.skipIf(!ADMIN_URL)(
             order by n.nspname, p.pronargs`,
         ),
       ).resolves.toEqual([
-        { schema: "public", args: 16, granted: false },
-        { schema: "tenant_guard", args: 17, granted: false },
+        { schema: "public", args: 17, granted: false },
+        { schema: "tenant_guard", args: 18, granted: false },
       ]);
 
       const fulfilled = await runService(

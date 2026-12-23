@@ -51,9 +51,16 @@ export const ACCOUNTING = words(
   "accounting.view accounting.manage_setup accounting.confirm_policy",
 );
 
+export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
+export const FIELD_ACCOUNTS = ["field_accounts.view"];
+
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
-export const HELD_BY_NO_BUNDLE = ["eve.manage"];
+
+export const DATA_TOOLS = words(`imports.view imports.prepare imports.run
+  imports.replace_values imports.clear_values imports.reverse imports.switch`);
+
+export const HELD_BY_NO_BUNDLE = ["eve.manage", ...DATA_TOOLS];
 
 export const ALL = [
   ...CONTRIB,
@@ -61,6 +68,8 @@ export const ALL = [
   ...PERMS,
   ...NEW,
   ...ACCOUNTING,
+  ...WORKSPACE_GUIDE,
+  ...FIELD_ACCOUNTS,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
 ];
@@ -83,7 +92,12 @@ export const BUNDLES = {
   finance_staff: CONTRIB.slice(0, 5),
   finance_approver: CONTRIB.slice(0, 8),
   contribution_admin: CONTRIB,
-  staff_finance: [...STAFF_CONTENT, ...CONTRIB.slice(0, 5), ...ACCOUNTING],
+  staff_finance: [
+    ...STAFF_CONTENT,
+    ...CONTRIB.slice(0, 5),
+    ...ACCOUNTING,
+    ...FIELD_ACCOUNTS,
+  ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_development: [
     ...STAFF_CONTENT,
@@ -92,7 +106,12 @@ export const BUNDLES = {
   ],
   staff_hr: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_member_care: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3), "care.access"],
-  tenant_administration: [...TENANT_ADMINISTRATION, ...ACCOUNTING],
+  tenant_administration: [
+    ...TENANT_ADMINISTRATION,
+    ...ACCOUNTING,
+    ...WORKSPACE_GUIDE,
+    ...FIELD_ACCOUNTS,
+  ],
   permissions_viewer: [VIEW],
   permissions_proposer: [VIEW, PROPOSE],
   permissions_approver: PERMS,

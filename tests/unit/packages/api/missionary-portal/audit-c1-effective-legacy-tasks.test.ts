@@ -74,8 +74,9 @@ function createFakeClient(
       }
 
       if (
-        name === "missionary_posted_effective_lines" ||
-        name === "posted_gift_effective_lines_for_staff"
+        name === "missionary_posted_gift_history" ||
+        name === "posted_gift_effective_lines_for_staff" ||
+        name === "missionary_own_pledge_rows"
       ) {
         return answer(name, []);
       }
@@ -333,7 +334,6 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       funds: [{ id: "fund-1", tenant_id: TENANT, name: "Sam Support" }],
       donations: legacyDonations,
       contribution_adjustments: adjustments,
-      donor_pledges: [],
       posts: [],
       missionary_tasks: [],
     });
@@ -343,6 +343,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const homeGifts = recentGifts(homeSnapshot(snapshot), 10);
@@ -469,7 +470,6 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
           created_at: "2026-08-12T00:00:00.000Z",
         },
       ],
-      donor_pledges: [],
       posts: [],
       missionary_tasks: [],
     });
@@ -479,6 +479,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const home = new Map(
@@ -634,7 +635,6 @@ describe("Audit 3 M11: Missionary Home overdue task count and oldest task includ
       ],
       donors: [],
       donations: [],
-      donor_pledges: [],
       posts: [],
       missionary_tasks: [...closedTasks, ...overdueTasks],
     });
@@ -644,6 +644,7 @@ describe("Audit 3 M11: Missionary Home overdue task count and oldest task includ
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const needsYou = buildNeedsYou({

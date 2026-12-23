@@ -611,12 +611,17 @@ describe.skipIf(!ADMIN_URL)(
       await expect(otherFile()).resolves.toEqual([
         { status: "pending", attempts: 0, claim_token: null },
       ]);
+      const due: unknown = expect.any(Number);
+      const oldestDueSeconds: unknown = expect.any(Number);
+
       expect(job).toEqual({
         outcome: "ran",
         claimed: 1,
         ready: 1,
         failed: 0,
         skipped: 0,
+        due,
+        oldestDueSeconds,
       });
 
       const issued = await receiptRows();

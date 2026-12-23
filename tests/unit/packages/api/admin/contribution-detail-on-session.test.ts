@@ -145,6 +145,7 @@ function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
 
       return Response.json(rpcAnswers[fn]);
     },
+    TENANT,
   );
 
   const client = createFakeSupabaseClient(read);
@@ -193,7 +194,6 @@ function tablesFor(stagedStatus: string, posted: boolean) {
     audit_logs: [],
     contribution_corrections: [],
     contribution_correction_requests: [],
-    donation_crm_links: [],
     donor_pledges: [],
     posted_gifts: posted
       ? [{ id: "posted-1", tenant_id: TENANT, donation_id: GIFT }]
@@ -753,9 +753,10 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(session.selects).toContain(
       "contribution_correction_requests:id,action_type,status,reason,requested_by_profile_id,created_at",
     );
-    expect(session.selects).toContain(
-      "email_send_logs:id,status,purpose,recipient_id,resend_of,error_code",
-    );
+    expect(
+      session.selects.filter((select) => select.startsWith("email_send_logs:")),
+      "the gated receipt attempt function answers the six columns",
+    ).toEqual([]);
     expect(
       session.selects.filter((select) =>
         /idempotency_key|metadata|payload|receipt_delivery_proposal|reminder_hours|profiles/.test(

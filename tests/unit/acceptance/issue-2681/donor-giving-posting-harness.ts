@@ -185,6 +185,7 @@ export function postingKit(db: pg.Client, eventTime?: () => number) {
     status: string,
     amount: number,
     id = (kind === "refund" ? "re_" : "dp_") + randomUUID().replaceAll("-", ""),
+    currency = "usd",
   ) {
     const refundType = status === "failed" ? "refund.failed" : "refund.updated";
     const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
@@ -200,7 +201,7 @@ export function postingKit(db: pg.Client, eventTime?: () => number) {
             id,
             status,
             amount,
-            currency: "usd",
+            currency,
             livemode: false,
             payment_intent: s.pi,
           },

@@ -905,7 +905,13 @@ describe.skipIf(!ADMIN_URL)(
           },
         ];
 
-        expect(marksOnly(await claimCatalog(db))).toEqual(expectedMarks);
+        expect(marksOnly(await claimCatalog(db))).toEqual([
+          ...expectedMarks,
+          {
+            ...at(expectedMarks, 1),
+            sig: "public.gift_receipt_file_claim(p_limit integer, p_max_template integer, p_claimed uuid[])",
+          },
+        ]);
         expect(existsSync(MIGRATION_PATH)).toBe(true);
         expect(marksOnly(beforeCatalog)).toEqual(expectedMarks);
         expect(marksOnly(afterCatalog)).toEqual(marksOnly(beforeCatalog));

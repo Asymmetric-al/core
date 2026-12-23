@@ -498,14 +498,14 @@ describe.skipIf(!ready)(
       }
     });
 
-    it("every other person reads exactly their rows through each kind of policy", async () => {
+    it("every other person reads exactly their rows through each kind of policy (AL-2671: donations answers a donor and a missionary no row; the next case reads theirs)", async () => {
       const expected = {
         funds: { DEV: ["fA"], ADM: ["fA"], DON: [], MIS: [], B: ["fB"] },
         donations: {
           DEV: ["gDON", "gOther", "gOtherMis"],
           ADM: ["gDON", "gOther", "gOtherMis"],
-          DON: ["gDON"],
-          MIS: ["gDON", "gOther"],
+          DON: [],
+          MIS: [],
           B: ["gB"],
         },
         support_saved_views: {
@@ -554,6 +554,34 @@ describe.skipIf(!ready)(
         ).resolves.toEqual(read([]));
       }
     });
+
+    it.each([
+      ["donor_own_donations", "DON", ["gDON"]],
+      ["missionary_own_legacy_gifts", "MIS", ["gDON", "gOther"]],
+    ] satisfies [string, Person, string[]][])(
+      "%s gives %s exactly the gifts the donations policy gave them before (AL-2671)",
+      async (reader, who, keys) => {
+        const response = await fetch(`${url}/rest/v1/rpc/${reader}`, {
+          method: "POST",
+          headers: {
+            apikey: readText(anon),
+            Authorization: `Bearer ${token[who]}`,
+            "Content-Type": "application/json",
+            ...under(who),
+          },
+          body: "{}",
+        });
+
+        const body: unknown = await response.json();
+        expect(response.status, JSON.stringify(body)).toBe(200);
+        assert(Array.isArray(body));
+        expect(
+          readRows(body)
+            .map((row) => keyOf(row.id))
+            .sort(),
+        ).toEqual(keys);
+      },
+    );
 
     it("a donor's insert into crm_notes through PostgREST is refused with 403 and 42501", async () => {
       const response = await fetch(`${url}/rest/v1/crm_notes`, {

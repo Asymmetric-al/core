@@ -895,6 +895,115 @@ describe("attachment persistence after listing", () => {
     },
   );
 
+  async function failRun(data: typeof event.data, message: string) {
+    const { onFailure, id } = createInboundEmailProcessing().opts;
+    assert(onFailure);
+
+    const callback = inngest.createFunction(
+      {
+        id: "inbound-test-failure",
+        triggers: [{ event: EMAIL_INBOUND_PROCESS_EVENT }],
+      },
+      async (context) =>
+        await onFailure({
+          ...context,
+          error: new Error(message),
+          event: {
+            name: "inngest/function.failed",
+            data: {
+              function_id: id,
+              run_id: "run",
+              error: { name: "Error", message },
+              event: context.event,
+            },
+          },
+        }),
+    );
+
+    return await new InngestTestEngine({ function: callback }).execute({
+      events: [{ ...event, data }],
+    });
+  }
+
+  it.each([
+    "inbound_attachments_persist_unconfirmed",
+    "inbound_routing_failed",
+    "inbound_email_run_claim_failed",
+    "Unexpected provider failure: private details",
+  ])(
+    "ends a staff attachment retry as failed, so it can be tried again, when its run fails with %s",
+    async (message) => {
+      const mock = createInboundClientMock(retryRow, { retryAttempt: 2 });
+      vi.stubGlobal("fetch", mock.handler);
+
+      const { error } = await failRun(retryEvent.data, message);
+
+      expect(error).toBeUndefined();
+      expect(mock.rpc).toHaveBeenCalledWith(
+        "inbound_email_record_attachments",
+        {
+          p_expected_tenant_id: TENANT_ID,
+          p_inbound_email_id: ROW_ID,
+          p_status: "failed",
+          p_attempts: 3,
+          p_count: null,
+          p_error: "inbound_attachments_retry_failed",
+        },
+      );
+    },
+  );
+
+  it.each([
+    ["a run that is not an attachment retry", event.data, retryRow, 2],
+    ["an earlier retry", retryEvent.data, retryRow, 1],
+    [
+      "a retry whose listing was saved",
+      retryEvent.data,
+      {
+        ...retryRow,
+        attachment_retrieval_status: "available",
+        attachment_retrieval_attempts: 3,
+        attachments_retrieved_at: retrievedAt,
+      },
+      2,
+    ],
+  ] as const)(
+    "leaves the attachments alone when %s fails",
+    async (_label, data, row, retryAttempt) => {
+      const mock = createInboundClientMock(row, { retryAttempt });
+      vi.stubGlobal("fetch", mock.handler);
+
+      const { error } = await failRun(
+        data,
+        "inbound_attachments_persist_unconfirmed",
+      );
+
+      expect(error).toBeUndefined();
+      expect(mock.rpc).not.toHaveBeenCalledWith(
+        "inbound_email_record_attachments",
+        expect.anything(),
+      );
+    },
+  );
+
+  it("fails the failure handler, so it runs again, when the failed retry can't be saved", async () => {
+    const mock = createInboundClientMock(retryRow, {
+      retryAttempt: 2,
+      updateError: { message: "unavailable" },
+    });
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    const { error } = await failRun(
+      retryEvent.data,
+      "inbound_attachments_persist_unconfirmed",
+    );
+
+    expect(error).toMatchObject({
+      message: "inbound_attachment_retry_failure_record_failed",
+    });
+  });
+
   const unconfirmedSteps = () => [
     ...completedSteps.slice(0, 2),
     {

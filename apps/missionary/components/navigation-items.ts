@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookOpen,
   CreditCard,
   FileText,
   Heart,
@@ -92,15 +93,30 @@ const missionaryNavGroups: NavGroup[] = [
   },
 ];
 
-export function getNavGroups(role: UserRole): NavGroup[] {
-  return role === "missionary"
-    ? missionaryNavGroups
-    : [{ items: donorNavItems }];
+const resourcesNavGroup: NavGroup = {
+  label: "Help",
+  items: [{ title: "Resources", href: "/resources", icon: BookOpen }],
+};
+
+export function getNavGroups(
+  role: UserRole,
+  { resources = false }: { resources?: boolean } = {},
+): NavGroup[] {
+  if (role !== "missionary") {
+    return [{ items: donorNavItems }];
+  }
+
+  return resources
+    ? [...missionaryNavGroups, resourcesNavGroup]
+    : missionaryNavGroups;
 }
 
 /** Every destination, flat (search and the current-section label). */
-export function getNavItems(role: UserRole): NavItem[] {
-  const items = getNavGroups(role).flatMap((group) => group.items);
+export function getNavItems(
+  role: UserRole,
+  offer: { resources?: boolean } = {},
+): NavItem[] {
+  const items = getNavGroups(role, offer).flatMap((group) => group.items);
 
   return role === "missionary"
     ? [

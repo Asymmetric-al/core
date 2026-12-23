@@ -42,6 +42,10 @@ beforeEach(() => {
       return Response.json({ requests: [] });
     }
 
+    if (route === "/api/missionary/starting-guide/entry") {
+      return Response.json({ state: "not_offered" });
+    }
+
     if (route === "/api/missionary/portal") {
       return Response.json({ error: "Portal unavailable" }, { status: 503 });
     }

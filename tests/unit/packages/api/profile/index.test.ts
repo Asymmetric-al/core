@@ -284,7 +284,7 @@ vi.mock("@supabase/ssr", () => ({
 
         return Promise.resolve({
           data: {
-            profile: { ...state.profileRow },
+            profile: { ...state.profileRow, email: state.auth?.email ?? null },
             missionary: state.missionaryRow ? { ...state.missionaryRow } : null,
           },
           error: null,
@@ -338,7 +338,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       user_id: USER_ID,
       tenant_id: TENANT_ID,
       role: "missionary",
-      email: "worker@example.test",
+      email: "worker.before@example.test",
       first_name: "Ada",
       last_name: "Lovelace",
       full_name: "Ada Lovelace",
@@ -393,7 +393,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
 
     expect(response.status).toBe(200);
     expect(state.profileSelects).toEqual([
-      "id, email, first_name, last_name, avatar_url",
+      "id, first_name, last_name, avatar_url",
     ]);
     expect(state.missionarySelects).toEqual([
       "id, bio, tagline, location, phone, cover_url, social_links",
@@ -560,11 +560,36 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       youtube: null,
       website: "https://updated.example.test",
     });
+    expect(body.profile).toHaveProperty("email", "worker@example.test");
     expect(missionary).not.toHaveProperty("mission_field");
     expect(missionary).not.toHaveProperty("health_status");
     expect(missionary).not.toHaveProperty("last_check_in");
     expect(missionary).not.toHaveProperty("manual_attention");
     expect(missionary).not.toHaveProperty("health_signals");
+  });
+
+  it("PATCH that saves only the public profile answers with the login's current address, not the stored copy", async () => {
+    const { PATCH } =
+      await import("../../../../../packages/api/src/profile/index");
+
+    const response = await PATCH(
+      new NextRequest("http://localhost/api/profile", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer test-token",
+          "x-asym-role-class": actorRole(),
+        },
+        body: JSON.stringify({ submitPublicProfile: true }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(missionaryPatches).toEqual([]);
+    await expect(response.json()).resolves.toHaveProperty(
+      "profile.email",
+      "worker@example.test",
+    );
   });
 
   it.each(["missionary", "donor"] as const)(

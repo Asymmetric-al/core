@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { executeEvePolicyTracerAsIdentity } from "@asym/api/eve/approval-budget";
+import type { EvePolicyConsultResult } from "@asym/api/eve/approval-budget";
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import {
@@ -10,6 +12,7 @@ import {
 import type { EveGithubOperatorInput } from "@asym/api/eve/github-operator";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
+import { eveRpcClient } from "./eve-rpc-client";
 
 const identity = createGithubBotEveAuditIdentity({
   actorProfileId: "11111111-1111-4111-8111-111111111111",
@@ -199,6 +202,154 @@ describe("Eve GitHub operator guardrails", () => {
 });
 
 describe("Eve GitHub operator control", () => {
+  const approvalId = "aaaa4444-4444-4444-8444-444444444444";
+
+  const allow = {
+    actionId: "engineering.github_operation.write",
+    decision: "allow",
+    reason: "operational_policy_allowed",
+    trustZone: "engineering",
+    writeClass: "operational",
+  } as const;
+
+  async function safeFix(
+    response: EvePolicyConsultResult,
+    path = ".github/workflows/ci.yml",
+    snapshot = governance(),
+  ) {
+    const { client, rpc } = eveRpcClient({ data: response, error: null });
+    const audit: EveAuditEventRecord[] = [];
+    const performOperation = vi.fn(async () => ({ resourceId: "fix" }));
+
+    const result = await executeEveGithubOperation(
+      input({
+        operation: "push_safe_fix",
+        issueNumber: 431,
+        branch: "eve/issue-431-safe-fix",
+        commitMessage: "fix: update checks",
+        productDirection: false,
+        approvalId,
+        changedFiles: [{ path, status: "modified", content: "name: CI" }],
+      }),
+      {
+        auditStore: {
+          append: async (record) => {
+            audit.push(record);
+          },
+        },
+        consultPolicy: (params) =>
+          executeEvePolicyTracerAsIdentity({
+            ...params,
+            actionId: allow.actionId,
+            supabaseAdmin: client,
+          }),
+        governanceStore: {
+          loadSnapshot: async () => snapshot,
+          recordDecision: async () => undefined,
+        },
+        performOperation,
+      },
+    );
+
+    return { audit, performOperation, result, rpc };
+  }
+
+  it.each([
+    ["ordinary allowance", allow],
+    [
+      "different approval",
+      { ...allow, consumedApprovalId: "55555555-5555-4555-8555-555555555555" },
+    ],
+    [
+      "different action",
+      {
+        ...allow,
+        actionId: "engineering.review_artifact.write",
+        consumedApprovalId: approvalId,
+      },
+    ],
+  ] as const)("withholds a protected fix on %s", async (_, response) => {
+    const { audit, performOperation, result } = await safeFix(response);
+
+    expect(result).toMatchObject({
+      executed: false,
+      reason: "approval_required",
+    });
+    expect(performOperation).not.toHaveBeenCalled();
+    expect(audit).toMatchObject([{ result: "blocked", policyStatus: "deny" }]);
+    expect(audit[0]?.decisionSummary).toContain("approval_required");
+  });
+
+  it("accepts a protected fix only with the supplied approval consumed by its policy consult", async () => {
+    const { audit, performOperation, result, rpc } = await safeFix({
+      ...allow,
+      consumedApprovalId: approvalId,
+    });
+
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "consult_eve_approval_budget_policy",
+      expect.objectContaining({
+        p_action_id: allow.actionId,
+        p_approval_id: approvalId,
+        p_target_key: "github_operation:35cc1d0f3c69fb3e44ea8ad906539ab5",
+        p_tenant_id: identity.tenantId,
+      }),
+    );
+    expect(result.executed).toBe(true);
+    expect(performOperation).toHaveBeenCalledOnce();
+    expect(audit.map((record) => record.result)).toEqual([
+      "started",
+      "succeeded",
+    ]);
+  });
+
+  it("keeps ordinary safe fixes subject to the general policy", async () => {
+    const { result } = await safeFix(allow, "docs/guide.md");
+
+    expect(result.executed).toBe(true);
+  });
+
+  it.each([
+    ["pause", "budget_exhausted"],
+    ["deny", "policy_denied"],
+  ] as const)(
+    "preserves a protected fix's %s decision",
+    async (decision, reason) => {
+      const { audit, performOperation, result } = await safeFix({
+        ...allow,
+        decision,
+        reason,
+      });
+
+      expect(result).toMatchObject({ executed: false, reason });
+      expect(performOperation).not.toHaveBeenCalled();
+      expect(audit).toMatchObject([
+        { result: "blocked", policyStatus: decision },
+      ]);
+    },
+  );
+
+  it.each([
+    ["github_actions", "kill_switch_active"],
+    ["force_approval", "approval_required"],
+  ] as const)(
+    "respects %s before consulting policy for a protected fix",
+    async (key, reason) => {
+      const snapshot = governance();
+      snapshot.killSwitchState[key] = true;
+
+      const { performOperation, result, rpc } = await safeFix(
+        { ...allow, consumedApprovalId: approvalId },
+        undefined,
+        snapshot,
+      );
+
+      expect(result).toMatchObject({ executed: false, reason });
+      expect(performOperation).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
+
   it("gates, performs, and audits one accountable operation", async () => {
     const audit: EveAuditEventRecord[] = [];
     const performOperation = vi.fn(async () => ({ resourceId: "431" }));
@@ -215,13 +366,7 @@ describe("Eve GitHub operator control", () => {
             audit.push(record);
           },
         },
-        consultPolicy: vi.fn(async () => ({
-          actionId: "engineering.github_operation.write",
-          decision: "allow" as const,
-          reason: "operational_policy_allowed" as const,
-          trustZone: "engineering" as const,
-          writeClass: "operational" as const,
-        })),
+        consultPolicy: vi.fn(async () => allow),
         governanceStore: {
           loadSnapshot: async () => governance(),
           recordDecision: async () => undefined,

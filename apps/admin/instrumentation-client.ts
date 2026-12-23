@@ -16,7 +16,11 @@ import {
   replayIntegration,
 } from "@sentry/nextjs";
 
+import { listenForBack } from "@/components/studio/back-listener";
+
 captureAndStripInviteFragment();
+
+listenForBack();
 
 const REPLAY_SESSION_RATE = process.env.NODE_ENV === "production" ? 0.1 : 1;
 

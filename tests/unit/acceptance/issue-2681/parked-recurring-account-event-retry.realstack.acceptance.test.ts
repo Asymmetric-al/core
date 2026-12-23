@@ -54,6 +54,26 @@ describe.skipIf(!ADMIN_URL)(
         }),
       });
 
+    const card = (side: Side, type: string) =>
+      storeEvent(db, side, {
+        type,
+        payload: (event) => ({
+          ...event,
+          data: {
+            object: {
+              id: "pm_ism02retry",
+              object: "payment_method",
+              card: {
+                brand: "visa",
+                last4: "4242",
+                exp_month: 12,
+                exp_year: 2030,
+              },
+            },
+          },
+        }),
+      });
+
     const invoice = (side: Side, type: string) =>
       storeEvent(db, side, {
         type,
@@ -259,6 +279,7 @@ describe.skipIf(!ADMIN_URL)(
           setPaymentMethod: denied,
           cancelSubscription: denied,
           disableInvoiceAutoAdvance: denied,
+          skipOccurrence: denied,
           retrieveInvoiceWithPayments: denied,
           retrieveInvoiceClientSecret: denied,
         }),
@@ -321,14 +342,24 @@ describe.skipIf(!ADMIN_URL)(
       return generation + 1;
     }
 
-    it.each(["customer.subscription.updated", "customer.subscription.deleted"])(
+    it.each([
+      "customer.subscription.updated",
+      "customer.subscription.deleted",
+      "payment_method.updated",
+      "payment_method.automatically_updated",
+    ])(
       "requeues a dead-lettered %s for the recurring worker, which applies it once",
       (type) =>
         inTx(db, async () => {
           const { A, B } = await seedTwoTenants(db);
           const who = await staff(db, A, "admin");
           const foreign = await staff(db, B, "admin");
-          const e = await subscription(A, type);
+
+          const store = type.startsWith("payment_method.")
+            ? card
+            : subscription;
+
+          const e = await store(A, type);
 
           await deadLetter(e.id, 3);
           await expect(refusal(foreign, e.id, 3)).resolves.toBe("P0002");
@@ -509,9 +540,23 @@ describe.skipIf(!ADMIN_URL)(
         const closed = await account(A, "v2.core.account.closed");
         const paid = await paidInvoice(A);
         const updated = await subscription(A, "customer.subscription.updated");
+        const cardUpdate = await card(A, "payment_method.updated");
+
+        const cardRefresh = await card(
+          A,
+          "payment_method.automatically_updated",
+        );
+
         const foreign = await account(B);
 
-        for (const e of [closed, paid, updated, foreign]) {
+        for (const e of [
+          closed,
+          paid,
+          updated,
+          cardUpdate,
+          cardRefresh,
+          foreign,
+        ]) {
           await deadLetter(e.id, 8);
         }
 
@@ -520,12 +565,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         const items = await listed(who);
         const createdAt: unknown = expect.any(String);
-        expect(items).toHaveLength(3);
+        expect(items).toHaveLength(5);
 
         for (const [id, eventType] of [
           [closed.id, "v2.core.account.closed"],
           [paid.id, "invoice.paid"],
           [updated.id, "customer.subscription.updated"],
+          [cardUpdate.id, "payment_method.updated"],
+          [cardRefresh.id, "payment_method.automatically_updated"],
         ]) {
           expect(items).toContainEqual({
             id,

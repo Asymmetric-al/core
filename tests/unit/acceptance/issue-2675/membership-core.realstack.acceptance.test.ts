@@ -678,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     it("names its columns, the email among them, and shows a two-tenant member only by that tenant's row (D-18: AL-2676, D-16 ruling on caller_assignment Q3: member directory call sends x-asym-tenant matching TB)", () =>
       tx(async () => {
         await db.query(
-          "update public.profiles set email = 'drew@example.org' where user_id = $1",
+          "update auth.users set email = 'drew@example.org' where id = $1",
           [id.UDON],
         );
 
