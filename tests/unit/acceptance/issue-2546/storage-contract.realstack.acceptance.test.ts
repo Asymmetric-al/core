@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { Client } from "pg";
+import * as pg from "pg";
 import {
   afterAll,
   afterEach,
@@ -307,11 +308,22 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
-  const db = new Client({ connectionString: ADMIN_URL });
+  const database = `acc2546_${randomUUID().replaceAll("-", "")}`;
+  const url = new URL(ADMIN_URL || "postgresql://localhost");
+  url.pathname = `/${database}`;
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new pg.Client({ connectionString: url.toString() });
 
   beforeAll(async () => {
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+    execFileSync(process.execPath, ["scripts/verify/supabase-migrations.mjs"], {
+      env: { ...process.env, DATABASE_URL: url.toString() },
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: "pipe",
+    });
     await db.connect();
-  });
+  }, 600_000);
 
   beforeEach(async () => {
     await db.query("begin");
@@ -326,8 +338,13 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
   });
 
   afterAll(async () => {
-    await db.end();
-  });
+    try {
+      await db.end();
+    } finally {
+      await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      await admin.end();
+    }
+  }, 60_000);
 
   async function attempt(
     role: string,
