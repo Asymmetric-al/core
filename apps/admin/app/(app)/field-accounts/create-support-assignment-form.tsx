@@ -232,7 +232,7 @@ function CurrencyField({
 
   if (confirmedCurrency) {
     return (
-      <p className="text-sm text-muted-foreground wrap-anywhere">
+      <p className="text-sm text-muted-foreground">
         Its field account will use {confirmedCurrency.currency.toUpperCase()},
         the currency confirmed for {entity.name} on{" "}
         <Moment at={confirmedCurrency.confirmedAt} />.
@@ -253,8 +253,8 @@ function CurrencyField({
         }
         expandTouchTarget
       />
-      <FieldContent>
-        <FieldLabel htmlFor={id} className="wrap-anywhere">
+      <FieldContent className="min-w-0">
+        <FieldLabel htmlFor={id}>
           Use {entity.currency.toUpperCase()} for the Field Accounts of{" "}
           {entity.name}
         </FieldLabel>

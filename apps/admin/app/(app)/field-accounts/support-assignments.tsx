@@ -42,10 +42,8 @@ function SupportAssignmentItem({ item }: { item: SupportAssignment }) {
   return (
     <Item variant="outline" size="sm" tabIndex={-1}>
       <ItemContent className="min-w-0">
-        <ItemTitle className="wrap-anywhere">{item.label}</ItemTitle>
-        <p className="wrap-anywhere text-muted-foreground">
-          {item.legalEntity.name}
-        </p>
+        <ItemTitle>{item.label}</ItemTitle>
+        <p className="text-muted-foreground">{item.legalEntity.name}</p>
         {item.fieldAccounts.map(({ fieldAccountId, currency }) => (
           <p key={fieldAccountId} className="text-muted-foreground">
             Field account in {currency.toUpperCase()}
@@ -175,7 +173,7 @@ export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
     <section
       aria-labelledby={headingId}
       aria-busy={query.isPending}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-4 wrap-anywhere"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
