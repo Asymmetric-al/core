@@ -130,6 +130,13 @@ export function toCrmLabel(value: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+export function crmRecordTypeLabel(
+  recordType: string | null | undefined,
+  missing = "Type not known",
+): string {
+  return recordType?.trim() ? toCrmLabel(recordType) : missing;
+}
+
 /** Two-letter initials for avatar fallbacks. */
 export function crmInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);

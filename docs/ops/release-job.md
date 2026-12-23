@@ -3483,6 +3483,49 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
+### How each gift's date was decided (AL-573: `20270271020000`)
+
+`20270271020000_al573_gift_dating_facts.sql` adds
+`public.contribution_dating_facts` and an insert trigger on
+`public.posted_gifts`. From then on a gift that Asym took in itself gets one
+row, in its own transaction, with the basis of its date, the evidence, the rule
+set, the time zone and the tax year.
+
+Two things that look like a fault are not:
+
+- **An imported gift** (`posted_gifts.recorded_outside_asym`) gets a row with
+  the basis `source_recorded`, whatever its issuer's country. Its rule set, time
+  zone, settlement time and method are empty on purpose: the date is the old
+  system's own.
+- **No row at all.** Gifts posted before this file have none. Neither has a gift
+  without a recorded payment time, a gift posted while its time zone was not
+  resolved, or a gift for an issuer outside the U.S., which has no dating rules
+  yet. No such issuer can be created today, and the posting guard above refuses
+  the other two while it is in place.
+
+Read a gift without a row as follows:
+
+- posted, no row: the basis was **not recorded**. The gift's date stands.
+- not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
+  reasons in the section above.
+
+This read-only check after the release answers no rows. Set `release_time` to
+the time this migration was applied:
+
+```sql
+SELECT p.tenant_id, p.id
+  FROM public.posted_gifts AS p
+  LEFT JOIN public.contribution_dating_facts AS f
+    ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
+ WHERE p.created_at > :'release_time'::timestamptz
+   AND (p.gift_date_time_zone IS NOT NULL OR p.recorded_outside_asym)
+   AND f.id IS NULL;
+```
+
+Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
+recording. Posting goes on as before, the table and its rows stay, and gifts
+posted meanwhile read as not recorded.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
@@ -3529,9 +3572,11 @@ starts no further call. Resume one organization with
 command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
-At the end the script calls `private.check_donor_giving_coverage` for each
-organization under `--check-timeout` milliseconds (300000). It prints counts
-and IDs only, never a name or an amount. A complete organization prints
+At the end the script calls `private.record_crm_donor_giving` for each
+organization under `--check-timeout` milliseconds (300000). That function runs
+`private.check_donor_giving_coverage` and then checks the CRM list's own rows
+(see below); a row of either table that differs counts as mismatched. The
+script prints counts and IDs only, never a name or an amount. A complete organization prints
 `complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
 is `coverage: complete` and the script exits `0`. Anything else, including a
 check that runs past its timeout ("not verified"), exits non-zero. A stop
@@ -3560,15 +3605,60 @@ again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
 
+The CRM people list: `20270276230000_al2671_crm_kept_giving_list.sql` adds
+`private.crm_donor_giving`, one row a person with the lifetime given and last
+gift the list shows, kept by triggers on `private.donor_giving` and
+`public.donors`. The migration lists every organization that already has people
+in `private.crm_donor_giving_pending` and fills nothing. After the release that
+applies it, run the job once more for every organization **without**
+`--verify-only`, even when `private.donor_giving` is already complete: the full
+pass rebuilds in committed batches of 200 people so the trigger fills
+`private.crm_donor_giving` incrementally without blocking concurrent postings,
+and then its check compares every row and takes the organization off the
+pending list when both tables agree. Do not use `--verify-only` for the first
+fill on a large organization: its check creates and locks every missing row in
+one transaction, which can block concurrent gift postings and hit the check
+timeout. Until the full run completes, the list shows the same people and
+figures but keeps the slower path that reads every posted gift. A later
+`--verify-only` check that finds a difference puts the organization back on the
+pending list so the list returns to that path at once, but `--verify-only` does
+not repair mismatched rows; run a full pass without `--verify-only` to repair
+them or after a Down and a second apply of `20270276230000`.
+
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and
 shard, kept from the release on by the same ledger triggers, with the
 owner-only rebuild `private.rebuild_giving_month` and the bucket law
 `private.check_giving_month_coverage`. The migration creates the table empty.
-No reader may use `private.giving_month` until the months backfill has
-printed `coverage: complete` for every organization after the release. A
-ledger write after the release touches only its own bucket (one currency, one
-month, one of the 16 shards). A bucket that is missing or not ready is filled
+No reader uses an organization's months in `private.giving_month` until the
+months backfill has printed its counts line with `complete=true` after the
+release: that check runs through `private.record_giving_month_coverage`
+(`20270270010000`), which writes the organization's row in
+`private.giving_month_coverage` when the bucket law answers complete and
+removes it when it does not. Until an organization has that row, the Mission
+Control home trend and the Contributions summary read its posted lines as
+before (`public.staff_giving_months` answers `ready = false`), so a partial
+total is never shown as the total; from then on they read its kept months.
+Both screens count the gifts whose designated part is above zero, which
+`20270270008000` keeps in each bucket as `designated_gift_count` beside the
+gross `gift_count`. It adds that count as null in every bucket it finds, a
+null count is filled only by a rebuild of its bucket from the ledger, and the
+bucket law counts a bucket whose count is null as not ready. After the release
+that applies `20270270008000` and `20270270010000`, run
+`node scripts/db/backfill-donor-giving.mjs --months --all-tenants` once, even
+where an earlier run printed `coverage: complete`: that earlier run neither
+filled the count nor recorded anything, and `--verify-only` alone answers
+`complete=false` until every bucket of the organization was rebuilt. Until
+this run every existing organization keeps the posted-line reads; organizations
+created after `20270270010000` receive their coverage row automatically via the
+`tenants_giving_month_coverage` trigger on `public.tenants` and start on the
+kept-months path immediately. Run the same full
+command again after a Down and second apply of `20270270008000`, which adds
+the count as null again; after a Down and second apply of `20270270010000`
+alone, which drops only the recorded rows, `--verify-only` is enough. While `private.giving_month`
+is missing, after a Down of `20270211010000`, no row counts and both screens
+read the posted lines. A ledger write after the release touches only its own
+bucket (one currency, one month, one of the 16 shards). A bucket that is missing or not ready is filled
 from the whole ledger at that write. A bucket that is ready moves by the
 amounts of the write from then on; the upkeep computes it again from the
 ledger only for a change it marks inexact. A write therefore does not repair a
@@ -3606,7 +3696,11 @@ no-password rules as the donor run. On a database that keeps meeting
 - `organization <uuid>: rebuilt in 12 batches.`: no bucket of that
   organization is left to rebuild.
 - `organization <uuid>: complete=true expected=12 stored=12 missing=0 extra=0 unready=0 mismatched=0`:
-  the counts of `private.check_giving_month_coverage`, in buckets.
+  the counts of `private.check_giving_month_coverage`, in buckets, as
+  `private.record_giving_month_coverage` returns them after recording the
+  answer: with `complete=true` the screens read that organization's kept
+  months from then on; with `complete=false` they keep reading its posted
+  lines.
 - `coverage: complete` and exit `0`: every organization of the run is
   complete. `coverage: NOT complete` and exit `1`: at least one is not, and
   its counts line names it.

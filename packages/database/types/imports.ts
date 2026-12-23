@@ -6,6 +6,12 @@ export type ImportWorkerSecurityLevel =
 
 export type ImportFundRestrictionClass = "unrestricted" | "purpose_restricted";
 
+export type ImportDonorType =
+  | "individual"
+  | "church"
+  | "foundation"
+  | "organization";
+
 export type ImportGiftLineKind = "worker" | "fund";
 
 export interface ImportGiftLine {
@@ -39,6 +45,7 @@ export interface ImportDonorFileRow {
   external_id: string;
   name: string;
   email?: string | null;
+  type?: ImportDonorType | null;
 }
 
 export interface ImportGiftFileRow {

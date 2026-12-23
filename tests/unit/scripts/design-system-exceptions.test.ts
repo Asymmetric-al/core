@@ -230,7 +230,6 @@ describe("scoped design-system runtime boundaries", () => {
       "apps/admin",
       "apps/donor",
       "apps/missionary",
-      "apps/factory-console",
       "packages/ui",
       "packages/missionary",
     ]) {

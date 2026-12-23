@@ -42,6 +42,7 @@ import {
   crmInitials,
   crmPanelError,
   crmRecordOwner,
+  crmRecordTypeLabel,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
   toCrmLabel,
@@ -251,9 +252,7 @@ function KanbanCard({
       : null;
 
   const subline =
-    organization ??
-    record.title ??
-    (record.recordType ? toCrmLabel(record.recordType) : null);
+    organization ?? record.title ?? crmRecordTypeLabel(record.recordType);
 
   return (
     // The name button stretches over the card, so the whole card opens it.

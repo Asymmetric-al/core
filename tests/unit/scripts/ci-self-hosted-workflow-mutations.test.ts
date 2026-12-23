@@ -417,6 +417,7 @@ const ciGateRun = (jobs: WorkflowJobs, overrides: Record<string, string>) =>
       lint: "success",
       typecheck: "success",
       build: "success",
+      "affected-tests": "success",
       "test-unit": "success",
       "acceptance-tests": "success",
       ...overrides,
@@ -485,7 +486,7 @@ describe("hosted-only CI routing", () => {
   const expectedNeeds = new Map<string, readonly string[]>(
     Object.entries({
       build: ["compilation-plan"],
-      "test-unit": [],
+      "test-unit": ["typecheck"],
       ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, []])),
       smoke: ["migrate"],
       "test-e2e-smoke": [],

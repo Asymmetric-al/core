@@ -562,7 +562,7 @@ describe("Partner detail header", () => {
     );
     fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
     expect(screen.getByText("past_due")).toBeTruthy();
-    expect(screen.getAllByText("Active").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Active")).toHaveLength(1);
     expect(screen.queryByText("cancelled")).toBeNull();
   });
 

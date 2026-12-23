@@ -1790,7 +1790,7 @@ describe.skipIf(!ADMIN_URL)(
             `INSERT INTO public.email_send_logs
                (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                 staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, requested_at)
-             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+             VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, repeat('a', 64), clock_timestamp() - interval '5 minutes')`,
             [fx.A.tenant, `ordinary-${randomUUID()}`, giftId, donorId],
           );
@@ -1883,7 +1883,7 @@ describe.skipIf(!ADMIN_URL)(
                 `INSERT INTO public.email_send_logs
                  (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
                   staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, claimed_at)
-               VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
+               VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
                        '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
                RETURNING id`,
                 [fx.A.tenant, `in-flight-${randomUUID()}`, giftId, donorId],

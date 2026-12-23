@@ -1,5 +1,4 @@
 {
-  "apps/factory-console/tests/e2e/*.spec.ts": "The factory Console's own Playwright config, run on the factory VM: bun run --cwd apps/factory-console test:e2e",
   "tests/e2e/accessibility.spec.ts": "Accessibility sweep of public and signed-in pages: bun run test:a11y",
   "tests/e2e/admin-crm-owner.spec.ts": "CRM paging, owner filters and touch layout against stubbed answers: run it by path when those screens change",
   "tests/e2e/admin-email-studio.spec.ts": "Email Studio editor round trip: run it by path when the studio changes",

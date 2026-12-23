@@ -40,12 +40,7 @@ function finding(
 
 // A raw report with category data for every expected application.
 function report() {
-  const apps = [
-    "apps/admin",
-    "apps/donor",
-    "apps/factory-console",
-    "apps/missionary",
-  ];
+  const apps = ["apps/admin", "apps/donor", "apps/missionary"];
 
   return {
     engineVersion: "0.17.0",
@@ -215,7 +210,7 @@ describe("Shadscan advisory reporting", () => {
     expect(body).toContain(
       "| apps/admin | 60 | 0 | n/a | n/a | 50 | 100 | n/a |",
     );
-    expect(body).toContain("| apps/missionary | 63 |");
+    expect(body).toContain("| apps/missionary | 62 |");
     expect(body).toContain("`icon-button-has-label`");
     expect(body).toContain("`theme-hotkey-present`");
     expect(body).not.toMatch(/floor|classification|gate/i);
