@@ -462,8 +462,8 @@ describe("a session that expires while a person is typing", () => {
     const written = JSON.stringify([
       stored.mock.calls,
       logs.map((log) => log.mock.calls),
-      { ...window.localStorage },
-      { ...window.sessionStorage },
+      Object.entries(window.localStorage),
+      Object.entries(window.sessionStorage),
       document.cookie,
       window.location.href,
       heldDialog()?.getAttribute("href"),

@@ -711,6 +711,10 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
   }) => {
     await halfTypeANote(page);
     await page.route("**/api/assignment", (route) => route.abort());
+    await page.waitForEvent(
+      "requestfailed",
+      (request) => new URL(request.url()).pathname === "/api/assignment",
+    );
     await expireTheSession();
 
     const [refused] = await Promise.all([
