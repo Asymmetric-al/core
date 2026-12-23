@@ -18,6 +18,7 @@ import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
 } from "../../../../apps/missionary/app/donors/use-donors-page-view";
+import { buildMissionaryDonorRows } from "../../../../packages/api/src/missionary-portal/donors";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
@@ -27,6 +28,39 @@ const fixture = vi.hoisted<{ rows: Donor[] }>(() => ({ rows: [] }));
 // into view in real browsers.
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
+}
+
+function projectedGiftActivities(donorId: string) {
+  const [projected] = buildMissionaryDonorRows({
+    workerId: "giving-fixture-missionary",
+    donors: [
+      {
+        id: donorId,
+        named_to_worker: true,
+        donor_is_restricted_party: false,
+      },
+    ],
+    pledges: [],
+    activities: [
+      { title: "Null details", gift_type: null, status: null },
+      { title: "Empty details", gift_type: "", status: "" },
+      { title: "Blank details", gift_type: "  ", status: "  " },
+      { title: "Imported gift", gift_type: "recurring", status: "done" },
+      { title: "Reversed gift", gift_type: "unknown", status: "reversed" },
+      { title: "Confirmed gift", gift_type: "online", status: "Succeeded" },
+    ].map((activity) => ({
+      ...activity,
+      id: activity.title,
+      donor_id: donorId,
+      type: "gift",
+      created_at: "2026-02-01T12:00:00Z",
+      amount: 1234,
+    })),
+  });
+
+  assert.isDefined(projected);
+
+  return projected.activities;
 }
 
 function SelectPartner() {
@@ -77,6 +111,16 @@ beforeEach(() => {
       score: 0,
       activities: [
         {
+          id: "giving-fixture-euro",
+          type: "gift",
+          title: "Euro gift fixture",
+          date: "2026-04-09T12:00:00Z",
+          gift_type: "Check",
+          amount: 8125,
+          currency: "EUR",
+          status: "Refunded",
+        },
+        {
           id: "giving-fixture-bank",
           type: "gift",
           title: "Bank gift fixture",
@@ -87,9 +131,10 @@ beforeEach(() => {
           status: "Failed",
         },
         {
-          id: "giving-fixture-online",
+          id: "giving-fixture-missing",
           type: "gift",
-          title: "Online gift fixture",
+          title: "Gift without details",
+          gift_type: "  ",
           date: "2026-02-05T12:00:00Z",
           amount: 7500,
           currency: "USD",
@@ -101,6 +146,7 @@ beforeEach(() => {
           currency: null,
           date: "2026-01-02T12:00:00Z",
         },
+        ...projectedGiftActivities("giving-fixture-partner"),
       ],
       recurring_donations: [],
       has_active_pledge: false,
@@ -127,42 +173,129 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function selectPartner(rows: Donor[]) {
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("giving-fixture-missionary", rows)}
+      >
+        <DonorsPageViewProvider>
+          <SelectPartner />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Select giving fixture partner" }),
+  );
+}
+
+test.each([
+  [null, "Unavailable", 0],
+  ["", "Unavailable", 0],
+  ["  ", "Unavailable", 0],
+  ["ach", "ach", 0],
+  ["card", "card", 2],
+  ["Bank Transfer", "Bank Transfer", 0],
+  ["Online", "Online", 2],
+] as const)(
+  "shows only the projected payment method for a recurring pledge with %j",
+  async (paymentMethod, expected, cardIcons) => {
+    const donorId = "giving-fixture-partner";
+    const workerId = "giving-fixture-missionary";
+
+    const rows = buildMissionaryDonorRows({
+      workerId,
+      donors: [
+        {
+          id: donorId,
+          ministry_assignment_id: workerId,
+          named_to_worker: true,
+          donor_is_restricted_party: false,
+          name: "Giving Fixture Partner",
+        },
+      ],
+      activities: [],
+      pledges: [
+        {
+          id: "monthly-pledge",
+          donor_id: donorId,
+          missionary_id: workerId,
+          amount: 5075,
+          currency: "usd",
+          frequency: "monthly",
+          status: "active",
+          created_at: "2026-01-01T12:00:00Z",
+          total_paid: 5075,
+          total_expected: 10_150,
+          payments_completed: 1,
+          payments_remaining: 1,
+          payment_method: paymentMethod,
+        },
+      ],
+    });
+
+    await selectPartner(rows);
+    fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+
+    const panel = screen.getByRole("tabpanel", { name: "Recurring" });
+    const recurring = within(panel);
+
+    await expect(
+      recurring.findByRole("heading", { name: "$50.75" }),
+    ).resolves.toBeTruthy();
+    const method = recurring.getByText("Payment Method").parentElement;
+
+    assert.isNotNull(method);
+    expect(within(method).getByText(expected)).toBeTruthy();
+    expect(panel.querySelectorAll("svg.lucide-credit-card")).toHaveLength(
+      cardIcons,
+    );
+  },
+);
+
 test.each([1440, 390])(
   "keeps actual selected-partner gift records and actions visible at %ipx",
   async (width) => {
     vi.stubGlobal("innerWidth", width);
-    await act(async () => {
-      render(
-        <QueryClientProvider
-          client={servePartners("giving-fixture-missionary", fixture.rows)}
-        >
-          <DonorsPageViewProvider>
-            <SelectPartner />
-            <DonorsPageDetail />
-          </DonorsPageViewProvider>
-        </QueryClientProvider>,
-      );
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select giving fixture partner" }),
-    );
+    await selectPartner(fixture.rows);
     fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
     await expect(giving.findByText("Bank gift fixture")).resolves.toBeTruthy();
     expect(giving.getByText("Mar 11, 2026")).toBeTruthy();
-    expect(giving.getByText("Bank Transfer")).toBeTruthy();
-    expect(giving.getByText("$125.50")).toBeTruthy();
-    expect(giving.getByText("Failed")).toBeTruthy();
-    expect(giving.getByText("Online gift fixture")).toBeTruthy();
     expect(giving.getByText("Feb 5, 2026")).toBeTruthy();
-    expect(giving.getByText("Online")).toBeTruthy();
+
     // Exact amounts keep their cents, as the donor app shows them.
-    expect(giving.getByText("$75.00")).toBeTruthy();
-    expect(giving.getByText("Succeeded")).toBeTruthy();
+    for (const [name, method, amount, status] of [
+      [/Bank gift fixture/, "Bank Transfer", "$125.50", "Failed"],
+      [/Gift without details/, "Unavailable", "$75.00", "Unavailable"],
+      [/Null details/, "Unavailable", "Unavailable", "Unavailable"],
+      [/Empty details/, "Unavailable", "Unavailable", "Unavailable"],
+      [/Blank details/, "Unavailable", "Unavailable", "Unavailable"],
+      [/Imported gift/, "Unavailable", "Unavailable", "Completed"],
+      [/Reversed gift/, "Unavailable", "Unavailable", "reversed"],
+      [/Confirmed gift/, "Online", "Unavailable", "Succeeded"],
+    ] as const) {
+      const gift = giving.getByRole(width === 390 ? "article" : "row", {
+        name,
+      });
+
+      const cells = within(gift).getAllByRole(
+        width === 390 ? "definition" : "gridcell",
+      );
+
+      expect(
+        cells.slice(2).map((cell) => cell.textContent),
+        name.source,
+      ).toEqual([method, amount, status]);
+    }
+
     expect(
       giving.queryByText("Non-gift fixture must stay outside giving"),
     ).toBeNull();
+    expect(giving.getByText("€81.25")).toBeTruthy();
 
     await waitFor(() =>
       expect(screen.queryByRole("tabpanel", { name: "Overview" })).toBeNull(),
@@ -184,27 +317,17 @@ test.each([1440, 390])(
 
 test("names the partner's gift table instead of leaving a generic label", async () => {
   vi.stubGlobal("innerWidth", 1440);
-  await act(async () => {
-    render(
-      <QueryClientProvider
-        client={servePartners("giving-fixture-missionary", fixture.rows)}
-      >
-        <DonorsPageViewProvider>
-          <SelectPartner />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Select giving fixture partner" }),
-  );
+  await selectPartner(fixture.rows);
   fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
   const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
   const table = await giving.findByRole("grid", { name: "Giving history" });
   expect(within(table).getByText("Bank gift fixture")).toBeTruthy();
-  expect(giving.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
+  expect(
+    giving.getByText(
+      /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+    ),
+  ).toBeTruthy();
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 
@@ -212,21 +335,7 @@ test("reveals keyboard-focused detail tabs within their horizontal rail without 
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("scrollY", 240);
   const pageScroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  await act(async () => {
-    render(
-      <QueryClientProvider
-        client={servePartners("giving-fixture-missionary", fixture.rows)}
-      >
-        <DonorsPageViewProvider>
-          <SelectPartner />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Select giving fixture partner" }),
-  );
+  await selectPartner(fixture.rows);
   const giving = screen.getByRole("tab", { name: "Giving" });
   const recurring = screen.getByRole("tab", { name: "Recurring" });
   const overview = screen.getByRole("tab", { name: "Overview" });

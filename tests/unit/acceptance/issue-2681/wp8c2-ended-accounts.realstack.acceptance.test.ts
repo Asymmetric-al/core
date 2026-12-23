@@ -6,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  endClean,
   enqueue,
   enterAs,
   expireLease,
@@ -40,7 +41,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function end(side: Side, age: string) {
     await role(db, null);

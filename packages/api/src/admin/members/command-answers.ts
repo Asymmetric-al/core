@@ -40,6 +40,18 @@ export type MembershipRevokeAnswer = z.infer<
   typeof membershipRevokeAnswerSchema
 >;
 
+export const ownMemberCareAnswerSchema = z.object({
+  result: z.object({
+    changed: z.boolean(),
+    enabled: z.boolean(),
+    tenant_id: z.string(),
+    user_id: z.string(),
+    membership_id: z.string().nullable(),
+  }),
+});
+
+export type OwnMemberCareAnswer = z.infer<typeof ownMemberCareAnswerSchema>;
+
 export const invitationRevokeAnswerSchema = z.object({
   result: z.object({
     invitation_id: z.string(),
@@ -73,6 +85,14 @@ export function invitationRevokeReceiptSchema(invitationId: string) {
   return invitationRevokeAnswerSchema.extend({
     result: invitationRevokeAnswerSchema.shape.result.extend({
       invitation_id: z.literal(invitationId),
+    }),
+  });
+}
+
+export function ownMemberCareReceiptSchema(enabled: boolean) {
+  return ownMemberCareAnswerSchema.extend({
+    result: ownMemberCareAnswerSchema.shape.result.extend({
+      enabled: z.literal(enabled),
     }),
   });
 }

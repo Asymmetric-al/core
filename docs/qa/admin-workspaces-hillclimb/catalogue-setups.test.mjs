@@ -331,7 +331,7 @@ const supportedHooks = [
   [
     "home-search",
     "button",
-    "Open Mission Control search",
+    "Search pages in Mission Control",
     () =>
       role("dialog", "Mission Control navigation", {
         children: [role("combobox", "Search Mission Control pages")],

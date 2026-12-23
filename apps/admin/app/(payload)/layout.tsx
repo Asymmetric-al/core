@@ -1,3 +1,4 @@
+import { AssignmentWatch } from "@asym/database/assignment-watch";
 import { AgentBridge } from "@asym/ui/components/primitives/agent-bridge";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -263,6 +264,7 @@ async function PayloadEmbeddedShell({ children }: Props) {
           scope={access.scope}
           organization={access.organization}
         >
+          <AssignmentWatch />
           <StaffIdleLimitFromRequest appName="Mission Control" />
           {renderPayloadProviders({
             children,

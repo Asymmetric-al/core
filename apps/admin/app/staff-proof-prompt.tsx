@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import { readRoute } from "@/features/mission-control/route-answer";
@@ -22,6 +22,7 @@ import { isString } from "@/lib/value-guards";
 const PROOF_UNREAD = "Could not verify your password. Try again.";
 
 export function StaffProofPrompt() {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +38,12 @@ export function StaffProofPrompt() {
 
     return () => window.removeEventListener(STAFF_PROOF_EVENT, show);
   }, []);
+
+  useEffect(() => {
+    if (open && complete) {
+      dialogRef.current?.focus();
+    }
+  }, [open, complete]);
 
   async function confirm(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,7 +82,7 @@ export function StaffProofPrompt() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent data-sentry-block>
+      <DialogContent ref={dialogRef} data-sentry-block>
         <DialogHeader>
           <DialogTitle>
             {complete ? "Identity confirmed" : "Confirm your identity"}

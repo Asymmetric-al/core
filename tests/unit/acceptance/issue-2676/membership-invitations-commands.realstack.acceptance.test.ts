@@ -582,6 +582,86 @@ describe.skipIf(!ADMIN_URL)(
         await expect(read()).resolves.toMatchObject({ host_remapped: false });
       }));
 
+    it("reports only this invitation dispatch's mail outcome in workflow summaries", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+        const dispatchId = readText(queued.dispatch_id);
+
+        const summary = async () => {
+          const answer = await runAs(
+            db,
+            "authenticated",
+            i.adminA,
+            "select state, last_error_code from public.admin_workflow_run_summaries() where dispatch_request_id=$1",
+            {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": i.mAdminA },
+              params: [dispatchId],
+            },
+          );
+
+          return readRequiredRow(answer.rows[0]);
+        };
+
+        await db.query(
+          "update public.workflow_dispatch_requests set status='dispatched' where id=$1",
+          [dispatchId],
+        );
+
+        const log = (id: string, status: string) =>
+          db.query(
+            `insert into public.email_send_logs
+               (tenant_id,idempotency_key,correlation_id,status,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest)
+             values ($1,$2,$3,$4,'auth_invitation','auth_request',$5,'typed',$6,'{}',repeat('a',64))`,
+            [
+              i.tenantA,
+              `auth/${i.tenantA}/${id}/auth_invitation`,
+              randomUUID(),
+              status,
+              queued.invitation_id,
+              i.adminA,
+            ],
+          );
+
+        await log(randomUUID(), "sent");
+        await expect(summary()).resolves.toMatchObject({ state: "processing" });
+
+        for (const code of [
+          "invitation_sender_unready",
+          "invitation_reissue_required",
+        ]) {
+          await db.query(
+            "update public.workflow_dispatch_requests set last_error_code=$2 where id=$1",
+            [dispatchId, code],
+          );
+          await expect(summary()).resolves.toEqual({
+            state: "failed",
+            last_error_code: code,
+          });
+        }
+
+        await log(dispatchId, "unknown");
+        await expect(summary()).resolves.toMatchObject({ state: "processing" });
+        await db.query(
+          "update public.email_send_logs set status='sent' where tenant_id=$1 and idempotency_key=$2",
+          [i.tenantA, `auth/${i.tenantA}/${dispatchId}/auth_invitation`],
+        );
+        await expect(summary()).resolves.toEqual({
+          state: "completed",
+          last_error_code: null,
+        });
+        await db.query(
+          "update public.workflow_dispatch_requests set last_error_code=null where id=$1",
+          [dispatchId],
+        );
+        await db.query(
+          "update public.email_send_logs set status='bounced' where tenant_id=$1 and idempotency_key=$2",
+          [i.tenantA, `auth/${i.tenantA}/${dispatchId}/auth_invitation`],
+        );
+        await expect(summary()).resolves.toMatchObject({ state: "failed" });
+      }));
+
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>
       tx(async (i) => {
         await sender(i);
@@ -908,6 +988,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       ["revoked", "pending", false],
+      ["revoked", "submitting", false],
       ["expired", "pending", false],
       ["revoked", "failed", true],
       ["expired", "not_sent", true],

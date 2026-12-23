@@ -2156,7 +2156,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }, 30_000);
 
-    it("preserves old-build service_role reads and all six service_role writes plus CRM non-care query behavior and adds tenant-first indexes", () =>
+    it("refuses the server role every direct right on the four care tables, keeps its worker directory read and attention write, and keeps the tenant-first indexes (AL-2899; red: service_role still reads and writes them)", () =>
       tx(async () => {
         const indexes = await db.query(
           `select tablename, indexname, indexdef from pg_indexes
@@ -2176,18 +2176,38 @@ describe.skipIf(!ADMIN_URL)(
         expect(oldReadDir.code).toBeNull();
         expect(oldReadDir.rows).toHaveLength(3);
 
-        const oldCareTableWrites = [
-          `insert into public.member_care_activities (tenant_id, missionary_id, author_user_id, author_name_snapshot, type, title, description) values ('${id.TA}', '${extra.mA1}', '${id.UFC}', 'Old Build', 'pastoral_note', 'Care thread update', 'old thread') returning id`,
-          `insert into public.member_care_private_notes (tenant_id, missionary_id, author_user_id, author_name_snapshot, content) values ('${id.TA}', '${extra.mA1}', '${id.UFC}', 'Old Build', 'old note') returning id`,
-          `insert into public.member_care_goals (tenant_id, missionary_id, title, status, updated_by) values ('${id.TA}', '${extra.mA1}', 'old goal', 'active', '${id.UFC}') returning id`,
-          `insert into public.member_care_activities (tenant_id, missionary_id, author_user_id, author_name_snapshot, type, title, description) values ('${id.TA}', '${extra.mA1}', '${id.UFC}', 'Old Build', 'check_in', 'Check-in', 'old activity') returning id`,
-          `insert into public.member_care_requirements (tenant_id, missionary_id, activity_type, interval_days, notes, updated_by) values ('${id.TA}', '${extra.mA1}', 'check_in', 30, 'old req', '${id.UFC}') returning id`,
+        const heldRights = await db.query(
+          `select c.relname, array_agg(a.privilege_type order by a.privilege_type) as rights
+             from pg_class c, aclexplode(c.relacl) a
+            where c.oid = any (array['public.member_care_activities', 'public.member_care_goals', 'public.member_care_private_notes', 'public.member_care_requirements']::regclass[])
+              and a.grantee in (0, 'service_role'::regrole)
+              and a.privilege_type in ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
+            group by c.relname order by c.relname`,
+        );
+
+        expect(heldRights.rows).toEqual([]);
+
+        const directUses = [
+          `insert into public.member_care_activities (tenant_id, missionary_id, author_user_id, author_name_snapshot, type, title, description) values ('${id.TA}', '${extra.mA1}', '${id.UFC}', 'Server', 'check_in', 'Check-in', 'activity') returning id`,
+          `insert into public.member_care_private_notes (tenant_id, missionary_id, author_user_id, author_name_snapshot, content) values ('${id.TA}', '${extra.mA1}', '${id.UFC}', 'Server', 'note') returning id`,
+          `insert into public.member_care_goals (tenant_id, missionary_id, title, status, updated_by) values ('${id.TA}', '${extra.mA1}', 'goal', 'active', '${id.UFC}') returning id`,
+          `insert into public.member_care_requirements (tenant_id, missionary_id, activity_type, interval_days, notes, updated_by) values ('${id.TA}', '${extra.mA1}', 'check_in', 30, 'req', '${id.UFC}') returning id`,
+          ...[
+            "member_care_activities",
+            "member_care_goals",
+            "member_care_private_notes",
+            "member_care_requirements",
+          ].flatMap((table) => [
+            `select id from public.${table}`,
+            `select count(*) from public.${table}`,
+            `update public.${table} set tenant_id = tenant_id`,
+            `delete from public.${table}`,
+          ]),
         ];
 
-        for (const sql of oldCareTableWrites) {
+        for (const sql of directUses) {
           const r = await as("service_role", { sub: null }, sql);
-          expect(r.code, `${sql}: ${r.message}`).toBeNull();
-          expect(r.rows).toHaveLength(1);
+          expect(r.code, sql).toBe("42501");
         }
 
         const hasServiceMissionaryUpdate = readBoolean(

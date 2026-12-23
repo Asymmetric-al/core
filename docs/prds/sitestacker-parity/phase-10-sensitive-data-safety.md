@@ -1016,4 +1016,8 @@ and withdraws; a change to restricted or high risk withdraws, and a new release
 about that worker is made under the alias and may be link-only, never listed,
 until WP14's reach ceilings exist; standard and sensitive change nothing yet.
 That is the plan section 15.1 default taken under the implementation record
-(D-08), not a fresh owner ruling.
+(D-08), not a fresh owner ruling. _(amended 2026-12-22, ADR-0242 decision 1 and
+AL-2911): a level now also decides whether a missionary's update or profile
+revision may publish without staff review. Only a worker staff have reviewed as
+standard may, where the publication policy allows it; for a sensitive or not yet
+reviewed worker it always waits for staff._

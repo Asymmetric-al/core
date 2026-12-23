@@ -13,6 +13,7 @@ import {
 import {
   ADMIN_URL,
   blockedBy,
+  endClean,
   pidOf,
   IN_MIGRATE_JOB,
   inTx,
@@ -72,7 +73,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   afterEach(verifyTransport);
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function command(c: Client, sql: string, args: unknown[]) {
     await role(c, null);

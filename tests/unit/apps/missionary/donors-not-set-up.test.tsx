@@ -253,6 +253,14 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     fireEvent.change(screen.getByLabelText("Location"), {
       target: { value: "Fixture City" },
     });
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Expected giving frequency" }),
+    );
+
+    const frequency = await screen.findByRole("option", { name: "Annually" });
+
+    fireEvent.pointerDown(frequency, { pointerType: "mouse" });
+    fireEvent.click(frequency);
 
     const add = screen.getByRole("button", {
       name: "Add Partner",

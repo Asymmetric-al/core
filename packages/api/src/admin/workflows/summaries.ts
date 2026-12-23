@@ -39,6 +39,21 @@ const summaryRowSchema = z.object({
   dispatched_at: z.string().nullable(),
 });
 
+const unconfirmedAttachmentReasons = new Map([
+  [
+    "attachment_retry_unconfirmed_available",
+    "Retry outcome unknown. Attachments are available now.",
+  ],
+  [
+    "attachment_retry_unconfirmed_none",
+    "Retry outcome unknown. The latest check found no attachments.",
+  ],
+  [
+    "attachment_retry_unconfirmed",
+    "No result was recorded for this attachment retry.",
+  ],
+]);
+
 const workflowNotificationOverridesSchema = z.object({
   urgentOnRetry: z.array(z.string()).optional(),
   muteFailed: z.array(z.string()).optional(),
@@ -118,10 +133,30 @@ export async function readWorkflowSummaries({
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
   const summaries = await loadSummaries(sessionClient, auth.tenantId);
 
-  const withNotifications = summaries.map((summary) => ({
-    ...summary,
-    notification: evaluateWorkflowNotification(summary, overrides),
-  }));
+  const withNotifications = summaries.map((summary) => {
+    const reason =
+      summary.state === "processing" &&
+      summary.productArea === "email" &&
+      summary.subjectType === "email_inbound_message" &&
+      summary.workflowName === "email/inbound-email.process.requested" &&
+      summary.lastErrorCode
+        ? unconfirmedAttachmentReasons.get(summary.lastErrorCode)
+        : undefined;
+
+    if (reason) {
+      return {
+        ...summary,
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: { level: "visible" as const, reason },
+      };
+    }
+
+    return {
+      ...summary,
+      notification: evaluateWorkflowNotification(summary, overrides),
+    };
+  });
 
   return NextResponse.json({
     summaries: withNotifications,

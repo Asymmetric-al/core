@@ -235,6 +235,9 @@ export function DonorsPageDetailRecurring() {
           className="flex flex-col gap-4"
         >
           {selectedDonor.recurring_donations.map((recurring, i) => {
+            const paymentMethod = recurring.payment_method?.trim();
+            const paymentIcon = getPaymentMethodIcon(paymentMethod);
+
             const progress = moneyProgress(
               recurring.total_paid,
               recurring.currency,
@@ -264,7 +267,9 @@ export function DonorsPageDetailRecurring() {
                           : "bg-muted",
                       )}
                     >
-                      {getPaymentMethodIcon(recurring.payment_method)}
+                      {paymentIcon ?? (
+                        <Repeat className="size-4 text-muted-foreground" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -331,8 +336,8 @@ export function DonorsPageDetailRecurring() {
                   {[
                     {
                       label: "Payment Method",
-                      value: recurring.payment_method || "Online",
-                      icon: true,
+                      value: paymentMethod || "Unavailable",
+                      icon: paymentIcon,
                     },
                     {
                       label: "Total Paid",
@@ -366,9 +371,7 @@ export function DonorsPageDetailRecurring() {
                         {item.label}
                       </p>
                       <div className="flex items-center gap-1.5">
-                        {item.icon
-                          ? getPaymentMethodIcon(recurring.payment_method)
-                          : null}
+                        {item.icon}
                         <p
                           className={cn(
                             "text-sm font-semibold",

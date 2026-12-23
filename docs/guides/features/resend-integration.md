@@ -310,23 +310,41 @@ relationship" carve-out and this schema's own `EmailMessageType` +
 `bypassListManagement` design. A donation receipt or a contribution-correction
 notice is _transactional_; a campaign or appeal is _marketing_.
 
-| Signal (per recipient)                         | Blocks marketing | Blocks transactional |
-| ---------------------------------------------- | :--------------: | :------------------: |
-| donor `do_not_contact` (all channels)          |        ✔         |          ✔           |
-| suppression `bounce` (dead address)            |        ✔         |          ✔           |
-| suppression `spam` (complaint)                 |        ✔         |          ✔           |
-| suppression `manual` (admin/provider block)    |        ✔         |          ✔           |
-| donor `do_not_email` (email opt-out)           |        ✔         |          ✘           |
-| suppression `unsubscribe` (marketing list-out) |        ✔         |          ✘           |
+| Signal (per recipient)                      | Blocks marketing | Blocks transactional |
+| ------------------------------------------- | :--------------: | :------------------: |
+| donor `do_not_contact` (all channels)       |        ✔         |          ✔           |
+| suppression `bounce` (dead address)         |        ✔         |          ✔           |
+| suppression `spam` (complaint)              |        ✔         |          ✔           |
+| suppression `manual` (admin/provider block) |        ✔         |          ✔           |
+| donor `do_not_email` (email opt-out)        |        ✔         |          ✘           |
+| suppression `unsubscribe` with no list      |        ✔         |          ✘           |
+| suppression `unsubscribe` from one list     |  that list only  |          ✘           |
+
+A list is an `email_suppression_groups` row, named by `email_suppressions.group_id`.
+A marketing message says which list it is sent to in `suppressionGroupId`. An
+opt-out from another list lets it through only when both lists exist in the
+organization. A message that names no list, or a list the organization does not
+have, is stopped by every opt-out of the address. "Stop all marketing" is an
+opt-out with no list, and so is an older or imported opt-out whose list is not
+known. Deleting a list clears it from its opt-outs, which then stop all
+marketing; the delete is refused while an address on that list already holds an
+opt-out with no list. Two lists that one address left cannot both be deleted,
+because each delete would leave it an opt-out with no list. No application code
+writes a list opt-out yet, and no marketing sender exists.
 
 Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
 (`do_not_email` / `unsubscribe`), but a global `do_not_contact`, a hard bounce,
 or a spam complaint always stops it — the last two also protect deliverability
 and honor Resend's terms. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
-just one. PostgreSQL derives the suppression key from the original recipient field with
+just one. An address with more than 150 rows stops every send, because the gate
+cannot tell what it did not read; `private.member_invitation_handoff_allowed`
+and `public.staff_receipt_delivery_states` use the same limit. PostgreSQL derives the suppression key from the original recipient field with
 `public.mail_suppression_key`. The webhook, row trigger, migration and consent
-lookup use that same function. A missing key stops the send before the provider call.
+lookup use that same function. The key folds case with the database's ICU `en-US` collation: ASCII and
+non-ASCII letters lowercase by ICU `en-US` rules (for example, `É` matches `é`,
+whereas Turkish `İ` lowers to `i` plus a combining dot above so `İ@…` does not
+match `i@…`). A missing key stops the send before the provider call.
 
 Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
 
@@ -436,8 +454,8 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   **no email consumer/worker yet**. Any future consumer must call
   `evaluateEmailConsent()` before sending.
 - Campaign/marketing sends do not exist yet. When added they must pass
-  `messageType: "marketing"` (which honors every opt-out) and additionally
-  respect campaign suppression groups.
+  `messageType: "marketing"` and the list they are sent to as
+  `suppressionGroupId`. Without a list, every opt-out stops them.
 
 ## Error Codes
 
@@ -645,6 +663,42 @@ Receipts and updated receipts go through the mail gateway
 to the record only when the call returns. Each send carries one constant tag,
 `asym_record` with the value `1`, and no organization tag.
 
+The transaction that opens a delivery record also writes one row to
+`communication_events`, and to `communication_event_relations` the gift, when
+the delivery record names one. The receipt version is reachable through the
+delivery record until #558 adds the relation. The row names the donor's Party.
+For password recovery and address-change mail it names the login's Party, or the
+login when no Party is linked. For staff alerts it always names the login. It
+holds no address. These mails leave no row:
+
+- test sends;
+- registration, invitation and account-claim mail;
+- password recovery and address-change mail to a login with neither a Party nor
+  a live membership in the organization;
+- staff alerts to a login without a live membership in the organization, whatever
+  its Party.
+
+The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
+delivery record's `consent`, the consent gate's own answer, with
+`snapshot_version` and the donor's `preferred_language`, which is `null` unless
+it reads as a language tag such as `es` or `es-MX`. The gate reads
+hard suppressions only for account mail and staff alerts, so there
+`donor_found: false` and the two false flags mean "not read". Text that is not
+code-like becomes `null`, or `other` for a suppression type, so that a snapshot
+never stops a mail. When a later attempt gets another answer while the record is
+still `pending`, the delivery record and the snapshot both take it and keep the
+first one under `at_open`; a refusal also turns the history row `suppressed`.
+When a record already claimed is taken up again, only the delivery record takes
+the new answer, because the first call may have reached Resend. When the claim
+ends a mail for another reason first (withheld, or a changed request), the later
+answer is not stored. Every other status change waits for #556. A later change
+to a donor or a suppression changes no snapshot.
+
+A new mail purpose must be added to `private.record_mail_communication`; until
+then, opening its record fails. Business code cannot import the provider's send
+functions: the lint configuration (`oxlint.config.mts`) allows only the gateway
+and the two modules that hand it a send.
+
 - An outbound event whose message has a delivery record is governed by that
   record, marked or not: `mail_delivery_apply_event` writes the event and moves
   the record and its gift in one transaction, in the record's organization,
@@ -844,8 +898,10 @@ tables:
   `mail_delivery_apply_event`. The event id is the verified `svix-id`, which
   Resend keeps across the retries of one event, so a retry stays one event and
   two events with equal bodies stay two.
-- `email_suppressions`: one row per `(tenant_id, email, suppression_type)`, the
-  address in its normal form, written by `mail_delivery_apply_event`.
+- `email_suppressions`: one row per
+  `(tenant_id, email, suppression_type, group_id)`, where two rows with no list
+  count as equal; the address in its normal form, written by
+  `mail_delivery_apply_event`.
 - `private.mail_event_holds`: one row per event id.
 - `email_inbound_messages`: one row per `resend_email_id`, stored by
   `mail_inbound_store`; the first organization keeps it.

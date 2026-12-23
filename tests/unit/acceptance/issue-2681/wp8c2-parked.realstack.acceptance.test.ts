@@ -13,6 +13,7 @@ import {
   ADMIN_URL,
   ageIntake,
   attempt,
+  endClean,
   existingDonor,
   setThreshold,
   worker,
@@ -68,7 +69,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   async function operation(side: Side, unknown = false) {
     const gift = await giftIntake(db, side);

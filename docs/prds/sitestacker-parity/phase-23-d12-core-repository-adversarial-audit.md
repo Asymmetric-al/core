@@ -73,7 +73,7 @@ Core exposes the provider REST methods through [`app/(payload)/api/[...slug]/rou
 - [`collection-contracts.test.ts`](../../../tests/unit/cms/collection-contracts.test.ts#L113) asserts the 300 ms intervals and that navigation is versionless at lines 122–138. Its local type does not even model `readVersions`, `maxPerDoc`, or `lockDocuments` at lines 13–30.
 - [`web-studio-editor-state.test.ts`](../../../tests/unit/cms/web-studio-editor-state.test.ts#L23) verifies label priority and generic autosave/publish/preview copy at lines 23–97; it cannot prove concurrency or tenant isolation.
 - [`cms-web-studio-native.spec.ts`](../../../tests/e2e/cms-web-studio-native.spec.ts#L46) proves only that authenticated staff can reach native collection shells at lines 46–82.
-- [`cms-tenant-isolation.spec.ts`](../../../tests/e2e/cms-tenant-isolation.spec.ts#L5) checks one unknown public route and may skip on database failure at lines 5–23. It does not exercise authenticated cross-tenant versions or locks.
+- [`cms-tenant-isolation.spec.ts`](../../../tests/e2e/cms-unknown-address.spec.ts#L5) checks one unknown public route and may skip on database failure at lines 5–23. It does not exercise authenticated cross-tenant versions or locks.
 - [`cms-publish-flow.spec.ts`](../../../tests/e2e/cms-publish-flow.spec.ts#L6) checks unauthenticated redirects only at lines 6–25.
 - There are no current tests referencing `readVersions`, `payload-locked-documents`, `overrideLock`, Payload version list/detail, or Payload page restore. That is a direct coverage gap, not evidence that those paths are safe.
 

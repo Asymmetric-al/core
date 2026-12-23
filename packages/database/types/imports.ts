@@ -6,6 +6,12 @@ export type ImportWorkerSecurityLevel =
 
 export type ImportFundRestrictionClass = "unrestricted" | "purpose_restricted";
 
+export type ImportDonorType =
+  | "individual"
+  | "church"
+  | "foundation"
+  | "organization";
+
 export type ImportGiftLineKind = "worker" | "fund";
 
 export interface ImportGiftLine {
@@ -39,6 +45,7 @@ export interface ImportDonorFileRow {
   external_id: string;
   name: string;
   email?: string | null;
+  type?: ImportDonorType | null;
 }
 
 export interface ImportGiftFileRow {
@@ -105,7 +112,10 @@ export interface Status {
   rejected: number;
   errors: ImportRowError[];
   problem: string | null;
+  purge_problem: string | null;
   reverse_until: string | null;
+  discard_at: string | null;
+  discarded: boolean;
 }
 
 export interface Upload {
@@ -132,6 +142,20 @@ export interface Parsed {
   raw_hash: string;
   row: FileRow | null;
   code: string | null;
+}
+
+export interface PurgeDue {
+  batch_id: string;
+  tenant_id: string;
+  state: ImportBatchState;
+  purge_at: string;
+  problem: string | null;
+}
+
+export interface PurgeReport {
+  deletes: boolean;
+  total: number;
+  due: PurgeDue[];
 }
 
 export interface Tick {
@@ -194,6 +218,12 @@ export interface ApplyImportChunkArgs {
 export interface ReverseImportChunkArgs {
   p_batch_id: string;
   p_attempt: number;
+}
+
+export interface PurgeImportChunkArgs {
+  p_batch_id: string;
+  p_attempt: number;
+  p_problem: string | null;
 }
 
 export interface ImportApi {

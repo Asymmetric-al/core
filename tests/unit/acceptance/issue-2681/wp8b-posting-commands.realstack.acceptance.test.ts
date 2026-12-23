@@ -1167,6 +1167,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await expect(
+          db.query(
+            `SELECT f.id AS dating_fact_id FROM public.posted_gifts AS p
+               LEFT JOIN public.contribution_dating_facts AS f ON f.posted_gift_id = p.id
+              WHERE p.staged_gift_id = $1`,
+            [giftGb.id],
+          ),
+        ).resolves.toMatchObject({ rows: [{ dating_fact_id: null }] });
         await db.query(
           "UPDATE public.legal_entities SET country_code = 'US', tax_id = '55-6677889' WHERE id = $1",
           [fx.A.entity],
