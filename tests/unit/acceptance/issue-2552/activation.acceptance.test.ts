@@ -119,6 +119,27 @@ const DECIDED = {
   outside_helpers: ["o27", "o105"],
 };
 
+const ONE_OFF_PROOFS = [
+  "people_import performance_targets",
+  "people_import zero_effect_proof",
+  "people_import switch_off_rehearsal",
+  "people_import import_reversal_row",
+  "gift_file zero_effect_proof",
+  "gift_file switch_off_rehearsal",
+  "gift_file import_reversal_row",
+  "switch_scheduling import_reversal_row_parties_and_households",
+  "switch_scheduling import_reversal_row_contact_points",
+  "switch_scheduling import_reversal_row_giving_history",
+  "switch_scheduling import_reversal_row_recurring_evidence",
+  "switch_history_money import_reversal_row",
+  "backfill_money import_reversal_row",
+  "notes_and_interactions import_reversal_row",
+  "missionary_notes import_reversal_row",
+  "files_and_photos import_reversal_row",
+  "applications import_reversal_row",
+  "care import_reversal_row",
+];
+
 describe("#2552 gate lists", () => {
   it("covers exactly the kinds and unlocks of decision 43", () => {
     expect([...ACTIVATION_REGISTRY.targets.keys()]).toEqual(
@@ -143,8 +164,21 @@ describe("#2552 gate lists", () => {
     },
   );
 
+  it("asks for each one-off proof of the ticket once, for every ministry", () => {
+    const proofs = [...ACTIVATION_REGISTRY.targets.values()]
+      .flatMap(({ gates, recurringGates }) => [...gates, ...recurringGates])
+      .filter(({ source }) => /L0[456]/.test(source));
+
+    expect(proofs.map(({ target, id }) => `${target} ${id}`)).toEqual(
+      ONE_OFF_PROOFS,
+    );
+    expect(new Set(proofs.map(({ scope }) => scope))).toEqual(
+      new Set(["global"]),
+    );
+  });
+
   it.each(
-    ["switch", "switch_scheduling"].flatMap((target) =>
+    Object.keys(DECIDED).flatMap((target) =>
       gatesOfTarget(target).map((gate) => [target, gate.id] as const),
     ),
   )("%s is refused with only %s missing", async (target, id) => {

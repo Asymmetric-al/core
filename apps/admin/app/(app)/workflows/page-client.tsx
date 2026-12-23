@@ -237,6 +237,11 @@ export default function WorkflowsPageClient() {
             tone={counts.waitingOnStaff > 0 ? "attention" : "default"}
           />
           <MetricCard
+            label="Handed off"
+            value={counts.handedOff}
+            detail="Started; no outcome is recorded here"
+          />
+          <MetricCard
             label="Completed"
             value={counts.completed}
             detail="Finished without errors"
@@ -247,6 +252,14 @@ export default function WorkflowsPageClient() {
             detail="Did not finish"
             tone={counts.failedOrStopped > 0 ? "critical" : "default"}
           />
+          {counts.notConfirmed > 0 ? (
+            <MetricCard
+              label="Not confirmed"
+              value={counts.notConfirmed}
+              detail="The outcome could not be confirmed"
+              tone="attention"
+            />
+          ) : null}
           {counts.stateNotKnown > 0 ? (
             <MetricCard
               label="State not known"

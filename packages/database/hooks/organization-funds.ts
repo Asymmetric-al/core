@@ -49,11 +49,13 @@ const summarySchema = z.looseObject({
       publicVisibility: z.enum(["listed", "direct_link_only", "hidden"]),
       shortcutRank: z.number().nullable(),
       donorCount: z.number(),
-      awaitingReview: z.looseObject({
-        giftCount: z.number(),
-        amountCents: z.number().nullable(),
-        currencies: z.array(z.string()),
-      }),
+      awaitingReview: z
+        .looseObject({
+          giftCount: z.number(),
+          amountCents: z.number().nullable(),
+          currencies: z.array(z.string()),
+        })
+        .nullable(),
     }),
   ),
   requestId: z.string().optional(),

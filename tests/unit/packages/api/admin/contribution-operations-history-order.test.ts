@@ -49,7 +49,6 @@ async function loadHistory(
     staged_gift_allocations: [],
     contribution_corrections: [],
     contribution_correction_requests: [],
-    donation_crm_links: [],
     contribution_operation_audit_events: [
       ...operationRows.map((row) => ({
         tenant_id: TENANT,
