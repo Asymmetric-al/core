@@ -2,7 +2,7 @@
 -- LOCK-REVIEWED: issue=AL-2553 The DO block reads the stored insert rule of workflow_dispatch_requests and runs one ALTER POLICY on it, which adds an OR branch. That locks the table until this file commits, waits at most five seconds for it, scans no row and rewrites none.
 -- AL-2553: a long job acts only for the person its stored request names.
 --
--- 1. public.workflow_chunk_leases.acting_person_id: the person a completed
+-- 1. public.workflow_chunk_leases.actor_id: the person a completed
 --    chunk was written for, as an identifier only. NULL means "not recorded":
 --    a chunk that is not complete, a job that acts for nobody, or a completion
 --    from before this file. No row is rewritten.
@@ -27,7 +27,7 @@
 -- file has committed when this read-only check is true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_attribute
 --     WHERE attrelid = 'public.workflow_chunk_leases'::regclass
---       AND attname = 'acting_person_id');
+--       AND attname = 'actor_id');
 -- Down: rollback_20270350120000_al2553_chunk_acting_person.sql, only while no
 -- chunk records a person. After the first, repair forward.
 
@@ -36,16 +36,16 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 ALTER TABLE public.workflow_chunk_leases
-  ADD COLUMN acting_person_id uuid,
-  ADD CONSTRAINT workflow_chunk_leases_acting_person_check
-    CHECK (acting_person_id IS NULL OR status = 'completed');
+  ADD COLUMN actor_id uuid,
+  ADD CONSTRAINT workflow_chunk_leases_actor_check
+    CHECK (actor_id IS NULL OR status = 'completed');
 
-COMMENT ON COLUMN public.workflow_chunk_leases.acting_person_id IS
+COMMENT ON COLUMN public.workflow_chunk_leases.actor_id IS
   'The person this completed chunk was written for, from its stored request (AL-2553). NULL: not recorded.';
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT 'workflow_chunk_leases', 'acting_person_id', surfaces.surface, false, false, false,
+SELECT 'workflow_chunk_leases', 'actor_id', surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
   FROM pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
@@ -149,7 +149,7 @@ BEGIN
            lease_expires_at = NULL,
            result = p_result,
            completed_at = v_now,
-           acting_person_id = (v_request.context ->> 'actorId')::uuid
+           actor_id = (v_request.context ->> 'actorId')::uuid
      WHERE l.tenant_id = p_tenant_id
        AND l.subject_type = v_lease.subject_type
        AND l.subject_id = v_lease.subject_id

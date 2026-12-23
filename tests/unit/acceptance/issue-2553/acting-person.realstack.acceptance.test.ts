@@ -137,7 +137,7 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
         await world.rpc("complete_workflow_chunk", completeArgs(A, resumed, 2)),
       );
       await expect(s.leases()).resolves.toMatchObject([
-        { status: "completed", acting_person_id: s.resumer },
+        { status: "completed", actor_id: s.resumer },
       ]);
     });
 
@@ -152,7 +152,7 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
       expect(first).toMatchObject({ outcome: "completed" });
       expect(second).toMatchObject({ data: { outcome: "completed" } });
       await expect(s.leases()).resolves.toMatchObject([
-        { status: "completed", acting_person_id: s.confirmer },
+        { status: "completed", actor_id: s.confirmer },
       ]);
     });
   });
@@ -164,7 +164,7 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
       await world.rpc("claim_workflow_chunk", claimArgs(A, id));
       await expect(
         db.query(
-          `update ${TABLE} set acting_person_id = $1 where dispatch_request_id = $2`,
+          `update ${TABLE} set actor_id = $1 where dispatch_request_id = $2`,
           [s.confirmer, id],
         ),
       ).rejects.toMatchObject({ code: "23514" });

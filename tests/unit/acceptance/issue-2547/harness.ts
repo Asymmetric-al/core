@@ -37,7 +37,7 @@ export const leaseRowSchema = z.object({
   status: z.enum(["leased", "completed"]),
   lease_expires_at: z.string().nullable(),
   result: z.record(z.string(), z.json()).nullable(),
-  acting_person_id: z.string().nullish(),
+  actor_id: z.string().nullish(),
 });
 
 export type LeaseRow = z.output<typeof leaseRowSchema>;

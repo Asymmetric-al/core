@@ -259,9 +259,7 @@ describe("#2553 migration and CI", () => {
 
     const refusal = rollback.indexOf("RAISE EXCEPTION 'Chunks record");
     expect(refusal).toBeGreaterThan(0);
-    expect(refusal).toBeLessThan(
-      rollback.indexOf("DROP COLUMN acting_person_id"),
-    );
+    expect(refusal).toBeLessThan(rollback.indexOf("DROP COLUMN actor_id"));
   });
 
   it("runs the real-database suite in the integration job", () => {

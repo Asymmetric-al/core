@@ -12237,7 +12237,7 @@
         "public": "---",
         "export": "---"
       },
-      "acting_person_id": {
+      "actor_id": {
         "type": "uuid",
         "nullable": true,
         "category": "internal",

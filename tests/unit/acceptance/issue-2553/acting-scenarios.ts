@@ -174,12 +174,9 @@ export function describeActingPerson(label: string, open: () => World) {
 
       const leases = await s.leases();
 
-      expect(
-        leases.map(({ status, acting_person_id }) => [
-          status,
-          acting_person_id,
-        ]),
-      ).toEqual(Array.from({ length: 3 }, () => ["completed", s.confirmer]));
+      expect(leases.map(({ status, actor_id }) => [status, actor_id])).toEqual(
+        Array.from({ length: 3 }, () => ["completed", s.confirmer]),
+      );
     });
 
     it.each(["run", "replace", "clearance"] as const)(
@@ -302,7 +299,7 @@ export function describeActingPerson(label: string, open: () => World) {
         reason: "authority_lost",
       });
       await expect(s.leases()).resolves.toMatchObject([
-        { status: "leased", acting_person_id: null },
+        { status: "leased", actor_id: null },
       ]);
     });
 
@@ -562,9 +559,7 @@ export function describeActingPerson(label: string, open: () => World) {
 
       const leases = await s.leases();
 
-      expect(
-        leases.map((row) => [row.idempotency_key, row.acting_person_id]),
-      ).toEqual([
+      expect(leases.map((row) => [row.idempotency_key, row.actor_id])).toEqual([
         [`import/${s.importId}/1/1`, s.confirmer],
         [`import/${s.importId}/1/2`, s.confirmer],
         [`import/${s.importId}/1/3`, s.resumer],
@@ -651,7 +646,7 @@ export function describeActingPerson(label: string, open: () => World) {
       await drain(world, s.job, s.box);
       const leases = await s.leases();
 
-      expect(leases.map((row) => [row.status, row.acting_person_id])).toEqual([
+      expect(leases.map((row) => [row.status, row.actor_id])).toEqual([
         ["completed", s.confirmer],
         ["completed", s.resumer],
         ["completed", s.resumer],
@@ -690,7 +685,7 @@ export function describeActingPerson(label: string, open: () => World) {
       }
 
       await expect(s.leases()).resolves.toEqual(before);
-      expect(before).toMatchObject([{ acting_person_id: s.confirmer }]);
+      expect(before).toMatchObject([{ actor_id: s.confirmer }]);
     });
 
     it("names the same person in the one request it queues for the next chunk", async () => {
@@ -736,7 +731,7 @@ export function describeActingPerson(label: string, open: () => World) {
         ),
       );
       await expect(s.leases()).resolves.toMatchObject([
-        { status: "completed", acting_person_id: null },
+        { status: "completed", actor_id: null },
       ]);
       const requests = await s.requests();
       expect(requests.at(-1)?.context).toEqual({ planRevision: 1, chunk: 2 });

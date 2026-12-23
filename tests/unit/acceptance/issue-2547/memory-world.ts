@@ -304,7 +304,7 @@ export function memoryWorld(): World {
       status: "leased",
       lease_expires_at: null,
       result: null,
-      acting_person_id: null,
+      actor_id: null,
     };
 
     if (!lease) {
@@ -445,7 +445,7 @@ export function memoryWorld(): World {
       status: "completed",
       lease_expires_at: null,
       result: structuredClone(input.p_result),
-      acting_person_id: placeSchema.parse(request.context).actorId ?? null,
+      actor_id: placeSchema.parse(request.context).actorId ?? null,
     });
     request.lease_expires_at = null;
     const next = `workflow-chunk/${keyOf(request, 1)}`;

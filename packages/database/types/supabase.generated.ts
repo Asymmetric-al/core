@@ -16821,7 +16821,7 @@ export type Database = {
       };
       workflow_chunk_leases: {
         Row: {
-          acting_person_id: string | null;
+          actor_id: string | null;
           chunk_key: number;
           chunk_size: number | null;
           completed_at: string | null;
@@ -16839,7 +16839,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          acting_person_id?: string | null;
+          actor_id?: string | null;
           chunk_key: number;
           chunk_size?: number | null;
           completed_at?: string | null;
@@ -16856,7 +16856,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
-          acting_person_id?: string | null;
+          actor_id?: string | null;
           chunk_key?: number;
           chunk_size?: number | null;
           completed_at?: string | null;

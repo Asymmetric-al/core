@@ -10,7 +10,7 @@ SET LOCAL search_path = '';
 LOCK TABLE public.workflow_chunk_leases IN ACCESS EXCLUSIVE MODE;
 DO $empty$
 BEGIN
-  IF EXISTS (SELECT FROM public.workflow_chunk_leases AS l WHERE l.acting_person_id IS NOT NULL) THEN
+  IF EXISTS (SELECT FROM public.workflow_chunk_leases AS l WHERE l.actor_id IS NOT NULL) THEN
     RAISE EXCEPTION 'Chunks record an acting person. Keep the column and repair forward.';
   END IF;
 END;
@@ -159,9 +159,9 @@ $allowlist$;
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND record_type = 'workflow_chunk_leases'
-   AND field_key = 'acting_person_id';
+   AND field_key = 'actor_id';
 
-ALTER TABLE public.workflow_chunk_leases DROP COLUMN acting_person_id;
+ALTER TABLE public.workflow_chunk_leases DROP COLUMN actor_id;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
