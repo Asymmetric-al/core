@@ -243,12 +243,12 @@ describe("the LOCK-REVIEWED header", () => {
 
   it("prints every finding a valid header excuses, marked as reviewed, and counts them", () => {
     const { dir, paths } = migrationsRepo({
-      "20270301010000_city_index.sql": `${
+      "20270311170000_city_index.sql": `${
         VALID
       }CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n`,
     });
 
-    const file = paths["20270301010000_city_index.sql"];
+    const file = paths["20270311170000_city_index.sql"];
     assert.isDefined(file);
     const logs: string[] = [];
     const errors: string[] = [];
@@ -319,7 +319,7 @@ describe("the lock check in the migration lint", () => {
   it("fails a new migration and names the file, the line, the kind, the table and both ways out", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "migration-lock-cli-"));
     tempDirs.push(dir);
-    const file = path.join(dir, "20270301010000_city_index.sql");
+    const file = path.join(dir, "20270311170000_city_index.sql");
     writeFileSync(
       file,
       "-- Adds a city index.\nCREATE INDEX donors_city_idx ON public.donors (city);\n",
@@ -363,7 +363,7 @@ describe("the lock check in the migration lint", () => {
       lockViolations
         .parse(result.lockViolations)
         .map((v) => [path.basename(v.file), v.line, v.kind, v.table]),
-    ).toEqual([["20270301010000_new.sql", 3, "UPDATE_IN_MIGRATION", DONORS]]);
+    ).toEqual([["20270311170000_new.sql", 3, "UPDATE_IN_MIGRATION", DONORS]]);
     expect(output).toContain("[DROP_COLUMN]");
     expect(output).toContain("[UPDATE_IN_MIGRATION] public.donors");
   });
@@ -372,7 +372,7 @@ describe("the lock check in the migration lint", () => {
     const logs: string[] = [];
 
     const { dir, paths } = migrationsRepo({
-      "20270301010000_city_index.sql":
+      "20270311170000_city_index.sql":
         "DROP INDEX CONCURRENTLY IF EXISTS public.donors_city_idx;\nCREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\n",
     });
 

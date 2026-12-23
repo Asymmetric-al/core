@@ -199,12 +199,15 @@ function fakeDatabase(
     calls.push({ fn, args });
 
     if (fn === "claim_provider_event") {
-      return Response.json({
-        claimed: true,
-        terminal: false,
-        outcome: "claimed",
-        attempt: 3,
-      });
+      return Response.json(
+        answers[fn]?.data ?? {
+          provider_read_account: "acct_alpha1",
+          claimed: true,
+          terminal: false,
+          outcome: "claimed",
+          attempt: 3,
+        },
+      );
     }
 
     const answer = answers[fn];
@@ -491,6 +494,30 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
     expect(res.status).toBe(200);
     expect(h.sendOperation).toHaveBeenCalledOnce();
   });
+
+  it.each([null, "acct_other"])(
+    "keeps a paid invoice unresolved if its lease does not allow this account read (%s)",
+    async (permitted) => {
+      const db = fakeDatabase({
+        claim_provider_event: {
+          data: { claimed: true, attempt: 3, provider_read_account: permitted },
+        },
+      });
+
+      const h = handler(db);
+
+      const res = await h.post(
+        request(eventBody("invoice.paid", invoiceObject())),
+      );
+
+      expect(h.reader).not.toHaveBeenCalled();
+      expect(res.status).toBe(503);
+      expect(db.calls.map((call) => call.fn)).toEqual([
+        "claim_provider_event",
+        "record_provider_event_failure",
+      ]);
+    },
+  );
 
   it("an invoice that cannot be read is recorded as a retryable failure and never applied", async () => {
     const db = fakeDatabase();

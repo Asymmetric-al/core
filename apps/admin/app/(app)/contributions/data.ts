@@ -166,12 +166,15 @@ export const boneyardContributionsFixture: Contribution[] = [
 
 export const contributionStatusOptions = [
   { label: "Completed", value: "completed" },
+  { label: "Needs review", value: "needs_review" },
+  { label: "Ready to post", value: "ready_to_post" },
   { label: "Pending", value: "pending" },
   // Delayed-notification rails (e.g. ACH) sit in "processing" until Stripe
   // confirms finality; without this option those rows match no filter chip.
   { label: "Processing", value: "processing" },
   { label: "Failed", value: "failed" },
   { label: "Refunded", value: "refunded" },
+  { label: "Reversed", value: "reversed" },
 ];
 
 export const contributionTypeOptions = [

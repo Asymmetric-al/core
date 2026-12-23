@@ -511,6 +511,65 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("identifies an outstanding invitation after a suspended tenant refuses minting", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+
+        const dispatched = await worker(
+          "select public.record_workflow_dispatch_outcome($1,true,'{}',null,null,null) r",
+          [queued.dispatch_id],
+        );
+
+        expect(dispatched.rows[0]?.r).toMatchObject({ outcome: "recorded" });
+        await db.query(
+          "update public.tenants set status='suspended' where id=$1",
+          [i.tenantA],
+        );
+
+        const read = async () => {
+          const result = await worker(
+            "select public.read_member_invitation_dispatch($1,$2,$3) r",
+            [i.tenantA, queued.dispatch_id, queued.invitation_id],
+          );
+
+          expect(result.code).toBeNull();
+
+          return readRow(readColumn(result.rows[0], "r"));
+        };
+
+        expect((await worker(mintSql, [queued.dispatch_id, 1])).code).toBe(
+          "42501",
+        );
+        const work = await read();
+        expect(work.live_unminted).toBe(true);
+        expect(work.host_remapped).toBe(false);
+
+        for (const mutation of [
+          "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1",
+          "update public.membership_invitations set created_at=now()-interval '2 days', expires_at=now()-interval '1 day' where id=$1",
+          "update public.membership_invitations set email='another@example.org' where id=$1",
+          "update public.tenants set status='closed' where id=(select tenant_id from public.membership_invitations where id=$1)",
+        ]) {
+          await db.query("savepoint inactive");
+          expect(
+            (await db.query(mutation, [queued.invitation_id])).rowCount,
+          ).toBe(1);
+          expect((await read()).live_unminted).toBe(false);
+          await db.query("rollback to savepoint inactive");
+        }
+
+        await db.query(
+          "update public.tenants set status='active' where id=$1",
+          [i.tenantA],
+        );
+        expect((await read()).live_unminted).toBe(true);
+        expect(
+          (await worker(mintSql, [queued.dispatch_id, 1])).code,
+        ).toBeNull();
+        expect((await read()).live_unminted).toBe(false);
+      }));
+
     it("distinguishes a live unminted Core host remap from revoked, expired, suspended, or already-minted invitations", () =>
       tx(async (i) => {
         await sender(i);
@@ -580,6 +639,86 @@ describe.skipIf(!ADMIN_URL)(
           "42501",
         );
         await expect(read()).resolves.toMatchObject({ host_remapped: false });
+      }));
+
+    it("reports only this invitation dispatch's mail outcome in workflow summaries", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+        const dispatchId = readText(queued.dispatch_id);
+
+        const summary = async () => {
+          const answer = await runAs(
+            db,
+            "authenticated",
+            i.adminA,
+            "select state, last_error_code from public.admin_workflow_run_summaries() where dispatch_request_id=$1",
+            {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": i.mAdminA },
+              params: [dispatchId],
+            },
+          );
+
+          return readRequiredRow(answer.rows[0]);
+        };
+
+        await db.query(
+          "update public.workflow_dispatch_requests set status='dispatched' where id=$1",
+          [dispatchId],
+        );
+
+        const log = (id: string, status: string) =>
+          db.query(
+            `insert into public.email_send_logs
+               (tenant_id,idempotency_key,correlation_id,status,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest)
+             values ($1,$2,$3,$4,'auth_invitation','auth_request',$5,'typed',$6,'{}',repeat('a',64))`,
+            [
+              i.tenantA,
+              `auth/${i.tenantA}/${id}/auth_invitation`,
+              randomUUID(),
+              status,
+              queued.invitation_id,
+              i.adminA,
+            ],
+          );
+
+        await log(randomUUID(), "sent");
+        await expect(summary()).resolves.toMatchObject({ state: "processing" });
+
+        for (const code of [
+          "invitation_sender_unready",
+          "invitation_reissue_required",
+        ]) {
+          await db.query(
+            "update public.workflow_dispatch_requests set last_error_code=$2 where id=$1",
+            [dispatchId, code],
+          );
+          await expect(summary()).resolves.toEqual({
+            state: "failed",
+            last_error_code: code,
+          });
+        }
+
+        await log(dispatchId, "unknown");
+        await expect(summary()).resolves.toMatchObject({ state: "processing" });
+        await db.query(
+          "update public.email_send_logs set status='sent' where tenant_id=$1 and idempotency_key=$2",
+          [i.tenantA, `auth/${i.tenantA}/${dispatchId}/auth_invitation`],
+        );
+        await expect(summary()).resolves.toEqual({
+          state: "completed",
+          last_error_code: null,
+        });
+        await db.query(
+          "update public.workflow_dispatch_requests set last_error_code=null where id=$1",
+          [dispatchId],
+        );
+        await db.query(
+          "update public.email_send_logs set status='bounced' where tenant_id=$1 and idempotency_key=$2",
+          [i.tenantA, `auth/${i.tenantA}/${dispatchId}/auth_invitation`],
+        );
+        await expect(summary()).resolves.toMatchObject({ state: "failed" });
       }));
 
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>

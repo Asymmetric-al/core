@@ -108,8 +108,11 @@ starts hours late or not at all in this repository. So a failure is reported at
 the first landing or timer start after the failed run ends, if that is within
 three days. It opens or reopens the issue and adds one comment that mentions
 the owner and lists those the bot has not listed there yet. Close the issue
-when `develop` is green. It is silent about a cancelled run, and GitHub also
-reports a run whose job reached its time limit as cancelled.
+when `develop` is green. A listed run that someone reruns and that fails again
+is listed once more. GitHub also calls a run cancelled when a job reached its
+time limit, so the alert lists each cancelled run that had started a job, even
+one that a person stopped. It is silent about a run that a newer run replaced
+while it waited.
 
 `ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
 trigger, rather than jobs that skip there, because GitHub counts a skipped job
@@ -759,7 +762,7 @@ Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:uni
 - _Gate:_ `ci-gate` needs this job and requires `"acceptance": "success"` in `CI_RESULTS`. Any other result fails `ci-gate`, except `skipped` for both this job and `test-unit` on a pull request that leaves them to the merge queue.
 - _Why it exists:_ Acceptance criteria get a named check that runs before every merge, and on fork PRs, where `test-unit` is skipped. It is the only job in `ci.yml` that runs these files. The integration workflow also runs real-database acceptance suites in `migrate`.
 - _Debug locally:_ Run one issue's suite with `bunx vitest run tests/unit/acceptance/issue-<number>`, or one file with `bunx vitest run <file>`. For a focused issue-2680 PostgREST run, select the running local stack with `AUTH_MAIL_SUPABASE_WORKDIR` if it uses a separate workdir, then run `ASYM_LOCAL_STACK_SUITE_PROFILE=identity node --import ./tests/fixtures/load-local-stack-suite.mjs node_modules/vitest/vitest.mjs run tests/unit/acceptance/issue-2680/{anon-closed,public-admission}.postgrest.acceptance.test.ts`. The loader supplies both the publishable and legacy anon keys. The whole suite, `bun run test:acceptance`, is CI's: run it locally only on a machine you do not share.
-- _Oracle laws:_ A second step runs `bun run test:oracles` (`scripts/oracles/run.mjs`): for each workspace that has a `vitest.oracle.config.mjs`, Vitest over `tests/oracles/**/*.oracle.ts` with `ORACLE_SEED` set to the repository's seed, so two runs of one commit draw the same histories. It takes seconds and has no `if:`. A workspace with that configuration and no oracle file fails the step. A failing law prints the shrunk history and a `Core replay:` line; run that line from the repository root to reproduce it. Run one workspace with `bun run test:oracles <workspace>`.
+- _Oracle laws:_ A second step runs `bun run test:oracles` (`scripts/oracles/run.mjs`): for each workspace that has a `vitest.oracle.config.mjs`, Vitest over `tests/oracles/**/*.oracle.ts` with `ORACLE_SEED` set to the repository's seed, so two runs of one commit draw the same histories. It takes seconds and has no `if:`. A workspace with that configuration and no oracle file fails the step. A failing law prints the shrunk history and a `Replay:` or `Rerun:` line; run that line as printed, from the repository root, to reproduce it. Run one workspace with `bun run test:oracles <workspace>`.
 
 ### `ci-gate-comment`
 
@@ -1019,7 +1022,8 @@ run cannot.
   one, run `ORACLE_SEED=<seed> ORACLE_RUNS_MULTIPLIER=10 bun run test:oracles <workspace> -- -t <property id>`:
   the multiplier repeats the whole ten-times campaign, where the default
   count would stop before a history found late in it. A failure also prints
-  a `Core replay:` line that reruns its one failing history.
+  a `Replay:` line that runs its one failing history. A `Rerun:` line needs
+  the same multiplier before it.
 
 A red `gaps` job is read before it is fixed. An unlisted gap is closed by a
 history, an observation or a law that accepted text supports, and listed only
@@ -1032,8 +1036,7 @@ The job becomes a required check only by an owner ruling, as `api-contract`
 did. The proposed condition is 30 consecutive completed runs on `develop`
 with no failure caused by the tool.
 
-Locally, the gap check runs on Linux (CI or WSL): the upstream tool does not
-supervise its child processes on native Windows. `bun run oracles:gaps
+Locally, the gap check runs on Linux (CI or WSL), not on native Windows. `bun run oracles:gaps
 <workspace>` runs one workspace; `bun run oracles:gaps <workspace> -- --only
 <id>` reruns single changes and is not a gate result.
 
