@@ -211,9 +211,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/mission-control/automations`                       | Node.js (no `runtime` segment export) | Mission Control automations, admin client                               |
 | admin      | `/api/admin/mission-control/needs-attention`                   | Node.js (no `runtime` segment export) | Caller-token Mission Control task attention dashboard (`withOperation`) |
 | admin      | `/api/admin/missionaries`                                      | Node.js (no `runtime` segment export) | Caller-token non-care missionary directory (`withOperation`)            |
-| admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token organization funds list and create (`withOperation`)       |
+| admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token list of every fund, and create (`withOperation`)           |
 | admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
-| admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
+| admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token close of any kind of fund (`withOperation`)                |
 | admin      | `/api/admin/organization-funds/[fundId]/deductibility`         | Node.js (no `runtime` segment export) | Caller-token fund deductibility answer (`withOperation`)                |
 | admin      | `/api/admin/organization-funds/[fundId]/visibility`            | Node.js (no `runtime` segment export) | Caller-token organization fund visibility (`withOperation`)             |
 | admin      | `/api/admin/organization-funds/deductibility-defaults`         | Node.js (no `runtime` segment export) | Caller-token deductibility defaults (`withOperation`)                   |
