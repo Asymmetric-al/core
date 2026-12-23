@@ -1567,6 +1567,7 @@ function GiveForm(props: {
 
       const sentTerms = termsKey;
       const previouslyUnresolved = pageGifts.mayHavePayment(shared, key);
+      const previouslyMayBePaid = pageGifts.mayBePaid(shared, key, []);
 
       const sending = await pageGifts.beginSending(
         shared,
@@ -1682,7 +1683,7 @@ function GiveForm(props: {
         }
 
         if (
-          !previouslyUnresolved &&
+          !previouslyMayBePaid &&
           answer.error !== "payment_unconfirmed" &&
           response.status < 500 &&
           isCheckoutString(answer.error)

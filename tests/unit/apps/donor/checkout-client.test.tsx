@@ -1536,6 +1536,44 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       },
     );
 
+    it.each([
+      [
+        "refused because a payment may exist",
+        { status: 409, body: { error: "payment_unconfirmed" } },
+      ],
+      ["lost", { status: 502, body: {} }],
+    ])(
+      "warns again, also for another amount, when the next request with the declined gift was %s",
+      async (_what, answer) => {
+        withTerms([WATER]);
+        stripe.outcomes = ["decline"];
+        donateAnswers = [created(), answer];
+        const first = await openAsGail();
+        await giveNow();
+        await screen.findByText(CHECKOUT_WORDS.declined);
+        window.sessionStorage.clear();
+        const second = await comeBackWith(first, [WATER]);
+        await giveNow();
+        await alerted();
+        expect(sent()).toHaveLength(2);
+        window.sessionStorage.clear();
+        await comeBackWith(second, [SCHOOLS]);
+        await giveNow();
+        await expect(
+          screen.findByText(
+            `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+          ),
+        ).resolves.toBeTruthy();
+        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+          target: { value: "40" },
+        });
+        await screen.findByRole("button", { name: "Give $40.00" });
+        expect((await alerted()).textContent).toBe(
+          CHECKOUT_WORDS.earlierUnconfirmed,
+        );
+      },
+    );
+
     it("warns again when a later try with the declined gift is lost", async () => {
       withTerms([WATER]);
       stripe.outcomes = ["decline", "lost"];

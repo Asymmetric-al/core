@@ -1607,7 +1607,7 @@ export function createGiftBook(
     return listed.entries.some(
       ([, entry]) =>
         unsettled(entry) &&
-        !entry.unpaid &&
+        (entry.sending || !entry.unpaid) &&
         (entry.key === key ||
           (entry.target !== null && scopes.includes(entry.target))),
     );
