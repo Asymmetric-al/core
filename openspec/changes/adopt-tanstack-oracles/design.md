@@ -623,7 +623,8 @@ replaces what D1, D5, D7 and D16 say about the following.
 - **Outcome names (D7).** `unowned` is now `uncovered`. Upstream also uses it
   for a missed change in a function that owned code calls and `owns` does not
   list, and reports that as a warning. The gate keeps such a change as an open
-  gap with the outcome the tool detected. Alternative rejected: list every
+  gap with the outcome the tool detected. As before, only files that an `owns`
+  entry names are changed. Alternative rejected: list every
   helper in `owns`. It gives the same result today, and a helper added later
   would drop out of the gate without a failure.
 - **Stored results (D7).** The tool now reuses results between runs. The gate
@@ -633,8 +634,11 @@ replaces what D1, D5, D7 and D16 say about the following.
   them without a kill is a `timeout`, which the gate already reads as an open
   gap.
 - **Lint (D3).** The plugin's new `oracle/owns` rule is on. Its new
-  `oracle/law-block` rule requires a comment above each law, so it is off
-  while the comment ban stands in oracle files (#2995, question 1).
+  `oracle/law-block` rule requires an opening comment in each oracle file, so
+  it is off while the comment ban stands there (#2995, question 1).
+- **Windows (D16).** The tool now ends its child processes on native Windows
+  itself. Core has not run the gap check there, so the gate still asks for
+  Linux.
 
 ## Risks / Trade-offs
 

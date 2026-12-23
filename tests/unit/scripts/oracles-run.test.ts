@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -189,6 +196,44 @@ describe("the run's exit status", () => {
     ).resolves.toBe(1);
     expect(runs.map((one) => one.dir)).toEqual(["packages/a", "packages/b"]);
   });
+
+  it.each([
+    ["process.exit(3)", 1],
+    ['process.kill(process.pid, "SIGKILL")', 1],
+    ["process.exit(0)", 0],
+  ])(
+    "starts Vitest in the workspace with the seed and the arguments, and reads its end (%s) as %i",
+    async (ending, status) => {
+      quietConsole();
+      const root = repository({ "packages/a": ["a.oracle.ts"] });
+      const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
+      const seen = path.join(root, "seen.json");
+      mkdirSync(path.dirname(vitest), { recursive: true });
+      writeFileSync(
+        vitest,
+        `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.cwd(), process.env.ORACLE_SEED, ...process.argv.slice(2)]));
+${ending};
+`,
+      );
+
+      await expect(
+        main(["--", "-t", "money"], {
+          root,
+          env: { ...process.env, ORACLE_SEED: "7" },
+        }),
+      ).resolves.toBe(status);
+      expect(JSON.parse(readFileSync(seen, "utf-8"))).toEqual([
+        realpathSync(path.join(root, "packages/a")),
+        "7",
+        "run",
+        "--config",
+        "vitest.oracle.config.mjs",
+        "-t",
+        "money",
+      ]);
+    },
+  );
 
   it("runs only the workspace that was named and hands Vitest what follows --", async () => {
     quietConsole();

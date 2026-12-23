@@ -1019,7 +1019,8 @@ run cannot.
   one, run `ORACLE_SEED=<seed> ORACLE_RUNS_MULTIPLIER=10 bun run test:oracles <workspace> -- -t <property id>`:
   the multiplier repeats the whole ten-times campaign, where the default
   count would stop before a history found late in it. A failure also prints
-  a `Replay:` or `Rerun:` line that runs its one failing history.
+  a `Replay:` line that runs its one failing history. A `Rerun:` line needs
+  the same multiplier before it.
 
 A red `gaps` job is read before it is fixed. An unlisted gap is closed by a
 history, an observation or a law that accepted text supports, and listed only

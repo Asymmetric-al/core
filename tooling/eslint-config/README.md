@@ -21,7 +21,7 @@ Oxlint JS plugins and the narrow ESLint bridges:
 - `oracles.mjs` — loaded by the residual ESLint bridge
   (`tooling/quality/eslint-residual.config.mjs`, run via `bun run lint:residual`).
   It enforces the plugin's recommended rules except `oracle/law-block`, which
-  requires a comment above each law; the reason is in
+  requires an opening comment in each oracle file; the reason is in
   [the oracles rulebook](../../docs/ai/rules/oracles.md).
 - `no-comments.mjs` and `comment-baseline.json` — `core/no-comments` rule and
   ratchet baseline loaded by `oxlint.config.mts` (via

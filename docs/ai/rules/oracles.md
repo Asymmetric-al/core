@@ -135,7 +135,7 @@ text, not from the implementation.
   authority and the limits are strings; the reasoning is in the companion.
   Where the installed skills say "law block" or "a note beside each part",
   read "the companion file", and change both files in one commit. The plugin's
-  `oracle/law-block` rule requires that comment, so it is the one recommended
+  `oracle/law-block` rule requires an opening comment in the file, so it is the one recommended
   rule that `tooling/eslint-config/oracles.mjs` turns off; `verify:oracles`
   checks the companion instead. Whether the ban holds in oracle files is
   question 1 of [#2995](https://github.com/Asymmetric-al/core/issues/2995).
@@ -168,8 +168,13 @@ requirement an active change modifies, so that someone reads the law again
 --only <id>` reruns single changes and is not a gate result.
 
 A failing law prints the shrunk history and a `Replay:` or `Rerun:` line. Run
-that line as printed, from the repository root. It reproduces the failure, and
-it exits 0 only when that law ran in that file and passed.
+that line as printed, from the repository root. It exits 0 only when that law
+ran in that file and passed. After an exploring run, use the `Replay:` line. A
+`Rerun:` line does not carry the multiplier, so put
+`ORACLE_RUNS_MULTIPLIER=10` before it, or it can stop before the failing
+history and pass. Where `npx --no --` finds no local command, `bunx
+--no-install` runs the same one; Core has not tried the line on native
+Windows.
 
 Use Core's commands, not the tool's own. `oracle-gaps` **exits 0 whenever a
 run completes**: with gaps open, with a law failing on unchanged code, and
@@ -185,7 +190,9 @@ on native Windows. `test:oracles` and `verify:oracles` run anywhere.
 An `owns` entry names a function, and the gap check also follows the functions
 it calls. For a missed change in one of those the tool only prints an
 "uncovered" warning. The gate counts it as an open gap like any other, so a
-helper split out of owned code stays judged.
+helper split out of owned code stays judged while it is in a file that some
+`owns` entry names. The gap check changes no other file: when owned code moves
+to a new file, add that file's functions to `owns`.
 
 ## Open gaps
 

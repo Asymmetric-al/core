@@ -365,11 +365,24 @@ describe("the gap gate decides from the recorded results, never from the exit st
     expect(verdict.listed).toBe(1);
   });
 
-  it("counts a change that ran out of time as a gap, never as a kill", () => {
-    const late = report({ results: [result({ outcome: "timeout" })] });
-    expect(judge({ report: late }).problems).toEqual([
-      "unlisted gap timeout at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+  it("counts the changes that ran out of time, which are gaps and never kills", () => {
+    const late = report({
+      results: [
+        result(),
+        result({
+          id: "money/index.ts:M2",
+          key: "src/money/index.ts#parse:drop-not:if ( ! c )",
+          outcome: "timeout",
+        }),
+      ],
+    });
+
+    const verdict = judge({ report: late });
+    expect(verdict.problems).toEqual([
+      "unlisted gap timeout at src/money/index.ts:10 (money/index.ts:M2): < -> <=",
     ]);
+    expect(verdict.timeouts).toBe(1);
+    expect(verdict.noticed).toBe(1);
   });
 
   it("fails on a change no law notices that the ledger does not list", () => {
@@ -384,11 +397,23 @@ describe("the gap gate decides from the recorded results, never from the exit st
     expect(verdict.unlisted).toHaveLength(1);
   });
 
-  it("counts a crash as a gap, never as a kill", () => {
-    const crashed = report({ results: [result({ outcome: "crashed" })] });
-    expect(judge({ report: crashed }).problems).toEqual([
-      "unlisted gap crashed at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+  it.each([
+    "crashed",
+    "framework-error",
+    "setup-error",
+    "unreached",
+    "agreement-only-kill",
+    "random-only-kill",
+    "unregistered-kill",
+  ])("counts %s as a gap, never as a kill", (outcome) => {
+    const verdict = judge({
+      report: report({ results: [result({ outcome })] }),
+    });
+
+    expect(verdict.problems).toEqual([
+      `unlisted gap ${outcome} at src/money/index.ts:10 (money/index.ts:M1): < -> <=`,
     ]);
+    expect(verdict.noticed).toBe(0);
   });
 
   it("passes when every open gap is listed with the outcome observed", () => {
@@ -444,6 +469,19 @@ describe("the gap gate decides from the recorded results, never from the exit st
       judge({ report: partial, ledger: [entry(), other], exploratory: true })
         .problems,
     ).toEqual([]);
+  });
+
+  it("fails an exploratory run that names a change the run does not have, by its id or its key", () => {
+    const { id, key } = result();
+
+    const verdict = judge({
+      report: report({ options: { only: [id, key, "money/index.ts:M9"] } }),
+      exploratory: true,
+    });
+
+    expect(verdict.problems).toEqual([
+      "money/index.ts:M9 names no change of this run, so nothing judged it",
+    ]);
   });
 
   it("does not count probe-only code as a gap", () => {

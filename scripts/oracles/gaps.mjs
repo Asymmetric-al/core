@@ -31,6 +31,7 @@ const CLOSING_OUTCOMES = new Set(["killed", "uncovered"]);
 const COMPARED_FIELDS = ["operator", "original", "replacement"];
 const WORK_LIMIT_LAW = "bounded work";
 const WORK_BUDGET_OUTCOME = "work-budget";
+const TIMEOUT_OUTCOME = "timeout";
 
 const folded = (text) => String(text).replaceAll(/\s+/g, " ").trim();
 
@@ -203,6 +204,7 @@ export function judgeGapRun({
     judged: 0,
     noticed: 0,
     budgetCuts: 0,
+    timeouts: 0,
   };
 
   const problems = [];
@@ -254,6 +256,16 @@ export function judgeGapRun({
   );
   const results = resultsWithBudgetCuts(report, spun).map(asDetected);
 
+  if (exploratory) {
+    for (const name of options.only ?? []) {
+      if (!results.some(({ id, key }) => name === id || name === key)) {
+        problems.push(
+          `${name} names no change of this run, so nothing judged it`,
+        );
+      }
+    }
+  }
+
   const owned = results.filter(
     (result) => result.outcome !== "uncovered" && result.probeGuard !== true,
   );
@@ -275,6 +287,8 @@ export function judgeGapRun({
     judged: owned.length,
     noticed: owned.filter((result) => result.outcome === "killed").length,
     budgetCuts: owned.filter((result) => result.outcome === WORK_BUDGET_OUTCOME)
+      .length,
+    timeouts: owned.filter((result) => result.outcome === TIMEOUT_OUTCOME)
       .length,
   };
 }
@@ -458,6 +472,12 @@ async function gateWorkspace(root, workspace, only) {
   if (verdict.budgetCuts > 0) {
     console.log(
       `oracle gaps ${workspace.dir}: the gap check stopped ${verdict.budgetCuts} change${verdict.budgetCuts === 1 ? "" : "s"} at its work budget, so no law judged ${verdict.budgetCuts === 1 ? "it" : "them"}; lower the oracle file's generated run count until none is stopped, then rerun for each change's own outcome`,
+    );
+  }
+
+  if (verdict.timeouts > 0) {
+    console.log(
+      `oracle gaps ${workspace.dir}: ${verdict.timeouts} change${verdict.timeouts === 1 ? "" : "s"} ran out of time before a law noticed; on a busy machine that says nothing about the oracle, so rerun with --only when it is quiet or read the CI run`,
     );
   }
 

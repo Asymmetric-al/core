@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import oraclesPlugin from "@tanstack/eslint-plugin-oracles";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { oracleWorkspaces } from "../../../scripts/oracles/lib/oracle-source.mjs";
 import { validateSuppressions } from "../../../tooling/eslint-config/lint.mjs";
+import { oraclesConfig } from "../../../tooling/eslint-config/oracles.mjs";
 
 const root = process.cwd();
 
@@ -122,15 +122,26 @@ describe("the oracle lint preset", () => {
       })
       .map(([rule]) => rule);
 
-    const plugin = z
-      .object({
-        configs: z.object({
-          recommended: z.object({ rules: z.record(z.string(), z.unknown()) }),
+    const blocks = z
+      .array(
+        z.object({
+          plugins: z.object({
+            oracle: z.object({
+              configs: z.object({
+                recommended: z.object({
+                  rules: z.record(z.string(), z.unknown()),
+                }),
+              }),
+            }),
+          }),
         }),
-      })
-      .parse(oraclesPlugin);
+      )
+      .parse(oraclesConfig);
 
-    const recommended = Object.keys(plugin.configs.recommended.rules);
+    const recommended = blocks.flatMap(({ plugins }) =>
+      Object.keys(plugins.oracle.configs.recommended.rules),
+    );
+
     expect(recommended).toContain(RULE_THAT_DEMANDS_A_COMMENT);
     expect(enforced.sort()).toEqual(
       recommended.filter((rule) => rule !== RULE_THAT_DEMANDS_A_COMMENT).sort(),
