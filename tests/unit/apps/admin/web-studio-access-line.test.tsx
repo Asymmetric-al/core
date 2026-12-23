@@ -36,6 +36,9 @@ const PAYLOAD_PUBLISH_FLAG = { media: false, navigation: false, pages: true };
 const fixture = vi.hoisted(() => ({
   info: {},
   user: {},
+  form: { getData: () => ({}), setModified: () => undefined },
+  formFields: [{}, () => undefined],
+  router: { push: () => undefined },
   getPreference: async () => undefined,
   serverFunction: async () => ({ items: [], page: 1, totalDocs: 0 }),
   setPreference: async () => undefined,
@@ -54,6 +57,7 @@ vi.mock(
     Link: ({ children, ...props }: ComponentProps<"a">) => (
       <a {...props}>{children}</a>
     ),
+    useAllFormFields: () => fixture.formFields,
     useAuth: () => ({ user: fixture.user }),
     useConfig: () => ({
       config: {
@@ -63,8 +67,10 @@ vi.mock(
     }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
-    useForm: () => ({ isValid: true }),
+    useForm: () => fixture.form,
     useFormBackgroundProcessing: () => false,
+    useFormFields: (select: (context: typeof fixture.formFields) => boolean) =>
+      select(fixture.formFields),
     useFormInitializing: () => false,
     useFormModified: () => false,
     useFormProcessing: () => false,
@@ -79,7 +85,12 @@ vi.mock(
       getPreference: fixture.getPreference,
       setPreference: fixture.setPreference,
     }),
+    useRouter: () => fixture.router,
+    useRouteTransition: () => ({
+      startRouteTransition: (move: () => void) => move(),
+    }),
     useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
+    useTranslation: () => ({ t: (key: string) => key }),
   }),
 );
 
