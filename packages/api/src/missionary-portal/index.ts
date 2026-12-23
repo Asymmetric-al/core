@@ -12,6 +12,7 @@ export function createPortalGet(readAuth = getAuthContext) {
         sessionClient,
         ...missionaryScope(auth),
         assignment: auth.assignment,
+        loginEmail: auth.email,
       });
 
       return NextResponse.json({ portal });

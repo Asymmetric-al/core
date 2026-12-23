@@ -67,15 +67,20 @@ describe("e2e flake guards", () => {
   });
 
   it("checks the address after a sign-out in a way that survives a cancelled page load", () => {
+    const untilNextAction =
+      /name: "(?:Sign|Log) out"[\s\S]*?\.click\([\s\S]*?(?=name: "(?:Sign|Log) out"|\.click\(|\.goto\(|\bsignIn\w*\(|\n(?:test|\}\);)|$)/g;
+
     const stopsAtFirstCancelledLoad =
-      /name: "(?:Sign|Log) out"[^;]*\.click\(\);\s*await (?:\w+\.waitForURL\(|expect\(\w+\)\.toHaveURL\(\s*(?:async )?(?:\(\w*\)|\w+) =>)/g;
+      /\.waitForURL\(|\.toHaveURL\((?!\s*(?:["'`/]|new (?:RegExp|URL)\())/g;
 
     const offenders = listE2eTypeScriptFiles(E2E_ROOT).flatMap((filePath) => {
       const source = readFileSync(filePath, "utf-8");
 
-      return [...source.matchAll(stopsAtFirstCancelledLoad)].map(
-        ({ index }) =>
-          `${path.relative(process.cwd(), filePath)}:${source.slice(0, index).split("\n").length}`,
+      return [...source.matchAll(untilNextAction)].flatMap((signOut) =>
+        [...signOut[0].matchAll(stopsAtFirstCancelledLoad)].map(
+          ({ index }) =>
+            `${path.relative(process.cwd(), filePath)}:${source.slice(0, signOut.index + index).split("\n").length}`,
+        ),
       );
     });
 

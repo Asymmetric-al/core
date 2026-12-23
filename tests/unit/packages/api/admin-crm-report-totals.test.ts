@@ -4,6 +4,7 @@ import {
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { standardWorker } from "../../../../packages/api/tests/fixtures/worker-names";
+import type { CrmReportSlice } from "../../../../packages/database/types";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -15,8 +16,6 @@ import {
 import { parseAdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 import { ownRows } from "./admin/organization-funds-fixture";
 import { staffReportAnswer } from "./admin/staff-report-document";
-
-import type { GivingReportSlice } from "../../../../packages/api/src/admin/crm/reports/snapshot";
 
 type Row = JsonObject;
 
@@ -43,7 +42,7 @@ function reportSession(tables: Record<string, Row[]>) {
   return { client, requests };
 }
 
-function params(slice: GivingReportSlice, search: string | null = null) {
+function params(slice: CrmReportSlice, search: string | null = null) {
   return { filters: { dateFrom: null, dateTo: null, search }, slice };
 }
 
@@ -79,7 +78,7 @@ const missionaries = [
 ];
 
 async function report(
-  slice: GivingReportSlice,
+  slice: CrmReportSlice,
   tables: Record<string, Row[]>,
   options: { search?: string | null; maxDonations?: number } = {},
 ) {

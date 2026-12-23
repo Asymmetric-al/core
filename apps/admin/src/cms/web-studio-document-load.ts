@@ -16,6 +16,8 @@
  */
 
 import { loadCrossing } from "@asym/auth/tenant-navigation";
+import { reloadDocument } from "@asym/database/document-reload";
+import { isDocumentSessionAuthorityWithheld } from "@asym/database/document-scope";
 
 const GUARD = Symbol.for("asym.webStudio.leaveGuard");
 
@@ -33,7 +35,7 @@ type GuardedWindow = Window & { [GUARD]?: true };
 let leaving = false;
 
 function stopSecondPrompt(event: Event) {
-  if (!leaving) {
+  if (!leaving && !isDocumentSessionAuthorityWithheld()) {
     return;
   }
 
@@ -66,15 +68,24 @@ export function installWebStudioLeaveGuard(
   target[GUARD] = true;
 }
 
-export function loadDocument(
-  href: string,
-  { replace }: { replace: boolean },
-): void {
+function chooseToLeave() {
   installWebStudioLeaveGuard();
   leaving = true;
   setTimeout(() => {
     leaving = false;
   }, 0);
+}
+
+export function reloadWebStudioDocument(): void {
+  chooseToLeave();
+  reloadDocument();
+}
+
+export function loadDocument(
+  href: string,
+  { replace }: { replace: boolean },
+): void {
+  chooseToLeave();
   // The shared document load (slice B), which the tenant navigation rule
   // requires for every write of the address, through slice A's crossing.
   loadCrossing(href, replace);

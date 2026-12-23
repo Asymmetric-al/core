@@ -43,6 +43,7 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
+import type { inferParserType } from "nuqs";
 import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 
@@ -93,6 +94,8 @@ const TOO_MUCH_GIVING =
 
 const GROUPS = ["funds", "missionaries", "donors"] as const;
 
+const REMOVED_REPORT = "sync-failures";
+
 const FUNDS_SHOWN = ["all", "organization"] as const;
 
 type FundsShown = (typeof FUNDS_SHOWN)[number];
@@ -103,7 +106,10 @@ type FundsShown = (typeof FUNDS_SHOWN)[number];
  * the defaults leave the URL clean.
  */
 const reportSearchParams = {
-  group: parseAsStringEnum<CrmReportGroup>([...GROUPS]).withDefault("funds"),
+  group: parseAsStringEnum<CrmReportGroup | typeof REMOVED_REPORT>([
+    ...GROUPS,
+    REMOVED_REPORT,
+  ]).withDefault("funds"),
   period: parseAsStringEnum<CrmReportPeriodKey>([...PERIOD_KEYS]).withDefault(
     "all",
   ),
@@ -201,10 +207,12 @@ export function ReportsPageView({
   report,
   isUpdating = false,
   controls,
+  notice,
   givingTrend,
   shortcuts,
 }: {
   controls?: ReactNode;
+  notice?: ReactNode;
   shortcuts?: ReactNode;
   /** Net giving by month: its own fixed period, read on the server. */
   givingTrend?: ReactNode;
@@ -355,6 +363,7 @@ export function ReportsPageView({
       }
     >
       <div className="flex flex-col gap-6" aria-busy={isUpdating || undefined}>
+        {notice}
         {isUpdating ? (
           <p role="status" className="text-sm text-muted-foreground">
             Updating report… The figures below are from the previous selection.
@@ -417,8 +426,18 @@ export default function MissionControlReports({
 }: {
   givingTrend?: ReactNode;
 }) {
-  const [{ group, period: periodKey, funds: fundsShown }, setSelection] =
-    useQueryStates(reportSearchParams);
+  const [
+    { group: linkedGroup, period: periodKey, funds: fundsShown },
+    setSelection,
+  ] = useQueryStates(reportSearchParams);
+
+  const isRemovedReport = linkedGroup === REMOVED_REPORT;
+  const group: CrmReportGroup = isRemovedReport ? "funds" : linkedGroup;
+
+  const choose = (
+    choice: Partial<inferParserType<typeof reportSearchParams>>,
+  ) =>
+    runDetached(setSelection(isRemovedReport ? { group, ...choice } : choice));
 
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
 
@@ -443,6 +462,13 @@ export default function MissionControlReports({
 
   return (
     <ReportsPageView
+      notice={
+        isRemovedReport ? (
+          <Alert role="note">
+            <AlertDescription>That report no longer exists.</AlertDescription>
+          </Alert>
+        ) : null
+      }
       givingTrend={givingTrend}
       shortcuts={
         <OrganizationFundShortcuts
@@ -462,7 +488,7 @@ export default function MissionControlReports({
               const matched = GROUPS.find((candidate) => candidate === value);
 
               if (matched) {
-                runDetached(setSelection({ group: matched }));
+                choose({ group: matched });
               }
             }}
           >
@@ -484,7 +510,7 @@ export default function MissionControlReports({
                 );
 
                 if (matched) {
-                  runDetached(setSelection({ funds: matched }));
+                  choose({ funds: matched });
                 }
               }}
             >
@@ -500,7 +526,7 @@ export default function MissionControlReports({
             items={PERIOD_LABELS}
             onValueChange={(value) => {
               if (value) {
-                runDetached(setSelection({ period: value }));
+                choose({ period: value });
               }
             }}
           >

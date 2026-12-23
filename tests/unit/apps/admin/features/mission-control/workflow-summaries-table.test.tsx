@@ -252,6 +252,44 @@ describe("WorkflowSummariesTable (#298)", () => {
     expect(within(grid).getByText("provider_rejected")).toBeTruthy();
   });
 
+  it("shows unconfirmed retries with the current attachment facts outside the In progress filter", () => {
+    const reason = "Retry outcome unknown. Attachments are available now.";
+
+    const runs = [
+      summary({
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: { level: "visible", reason },
+      }),
+      summary({
+        dispatchRequestId: "req-2",
+        state: "processing",
+        lastErrorCode: null,
+      }),
+    ];
+
+    const view = render(<WorkflowSummariesTable summaries={runs} />);
+    expect(screen.getByText("Unconfirmed")).toBeTruthy();
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(summarizeWorkflowRuns(runs)).toMatchObject({
+      notConfirmed: 1,
+      stateNotKnown: 0,
+      inProgress: 1,
+      completed: 0,
+      failedOrStopped: 0,
+    });
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="inProgress" />,
+    );
+    expect(screen.queryByText("Unconfirmed")).toBeNull();
+    expect(screen.getByText("Running")).toBeTruthy();
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="notConfirmed" />,
+    );
+    expect(screen.getByText("Unconfirmed")).toBeTruthy();
+    expect(screen.queryByText("Running")).toBeNull();
+  });
+
   it("takes its status filter from the page, so a link or callout can set it", () => {
     const onStatusChange = vi.fn<() => void>();
     render(
@@ -500,10 +538,88 @@ describe("WorkflowSummariesTable on phones", () => {
   });
 });
 
+describe("WorkflowSummariesTable, runs Core only handed off", () => {
+  const invitation = summary({
+    dispatchRequestId: "req-invitation",
+    productArea: "identity",
+    workflowName: "membership/invitation.requested",
+    subjectType: "membership_invitation",
+    subjectId: "invitation-1",
+    state: "handed_off",
+    attempts: 1,
+    lastErrorCode: null,
+  });
+
+  const resend = summary({
+    dispatchRequestId: "req-resend",
+    productArea: "contributions",
+    workflowName: "contributions/receipt-resend.requested",
+    subjectType: "staged_gift",
+    subjectId: "gift-1",
+    state: "handed_off",
+    attempts: 1,
+    lastErrorCode: null,
+  });
+
+  const recovery = summary({ state: "processing" });
+
+  it.each([
+    ["invitation", invitation, "Member invitation", "Members", "Invitation"],
+    ["receipt resend", resend, "Receipt resend", "Contributions", "Gift"],
+  ])(
+    "says a dispatched %s was handed off, in plain words, and never that it is running",
+    (_label, run, workflow, area, record) => {
+      render(<WorkflowSummariesTable summaries={[run]} />);
+      const row = within(screen.getByRole("table"));
+
+      expect(row.getByText("Handed off")).toBeTruthy();
+      expect(row.queryByText("Running")).toBeNull();
+      expect(row.getByText(workflow)).toBeTruthy();
+      expect(row.getByText(area)).toBeTruthy();
+      expect(row.getByText(record)).toBeTruthy();
+    },
+  );
+
+  it("lists handed-off runs under their own filter and only running work under In progress", () => {
+    const runs = [invitation, resend, recovery];
+
+    const names = () =>
+      Array.from(
+        screen.getByRole("table").querySelectorAll("tbody tr"),
+        (row) => row.querySelector("[title]")?.getAttribute("title"),
+      );
+
+    const view = render(
+      <WorkflowSummariesTable summaries={runs} status="handedOff" />,
+    );
+
+    expect(names()).toHaveLength(2);
+    expect(new Set(names())).toEqual(
+      new Set([
+        "contributions/receipt-resend.requested",
+        "membership/invitation.requested",
+      ]),
+    );
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="inProgress" />,
+    );
+    expect(names()).toEqual(["donations/saga.recovery.requested"]);
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="completed" />,
+    );
+    expect(screen.getByText("No runs match")).toBeTruthy();
+  });
+
+  it("offers Handed off as a filter a link can open", () => {
+    expect(parseWorkflowStatusFilter("handedOff")).toBe("handedOff");
+  });
+});
+
 describe("workflowStateRank", () => {
   it("sorts statuses by how much they need staff, not by their raw keys", () => {
     const states = [
       "completed",
+      "handed_off",
       "dispatching",
       "processing",
       "retrying",
@@ -521,6 +637,7 @@ describe("workflowStateRank", () => {
       "retrying",
       "processing",
       "dispatching",
+      "handed_off",
       "completed",
     ]);
     // A state the client does not know sorts after the known ones.
@@ -537,16 +654,20 @@ describe("summarizeWorkflowRuns", () => {
       summary({ state: "processing" }),
       summary({ state: "retrying" }),
       summary({ state: "action_required" }),
+      summary({ state: "handed_off" }),
       summary({ state: "completed" }),
       summary({ state: "failed" }),
       summary({ state: "dead_letter" }),
+      summary({ state: "unconfirmed" }),
     ]);
 
     expect(counts).toEqual({
       inProgress: 3,
       waitingOnStaff: 1,
+      handedOff: 1,
       completed: 1,
       failedOrStopped: 2,
+      notConfirmed: 1,
       stateNotKnown: 0,
     });
   });
@@ -561,8 +682,10 @@ describe("summarizeWorkflowRuns", () => {
     ).toEqual({
       inProgress: 0,
       waitingOnStaff: 0,
+      handedOff: 0,
       completed: 1,
       failedOrStopped: 0,
+      notConfirmed: 0,
       stateNotKnown: 2,
     });
   });

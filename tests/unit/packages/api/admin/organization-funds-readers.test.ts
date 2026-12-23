@@ -207,7 +207,10 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
 
     const body = summaryFunds.parse(await response.json());
 
-    expect(client.rpcCalls).toEqual(["staff_giving_report_snapshot"]);
+    expect(client.rpcCalls.toSorted()).toEqual([
+      "staff_giving_report_snapshot",
+      "staff_organization_funds_awaiting_review",
+    ]);
     expect(serviceClient).not.toHaveBeenCalled();
     expect(client.fromCalls).not.toContain("dashboard_stats");
 
@@ -251,6 +254,50 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     expect(JSON.stringify(body)).not.toContain("Internal care notes");
     expect(JSON.stringify(body)).not.toContain("donor-");
   });
+
+  it.each([
+    [
+      "is refused",
+      () =>
+        Response.json(
+          { code: "42501", message: "permission denied for function" },
+          { status: 403 },
+        ),
+      "42501",
+    ],
+    [
+      "answers a shape this release doesn't know",
+      () => Response.json([{ fund_id: ORG_GENERAL, gift_count: "one" }]),
+      null,
+    ],
+  ])(
+    "answers every fund with its giving when only the awaiting-review read %s, marks those figures missing, and reports it",
+    async (_label, awaitingReview, code) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      funds.select("staff", TENANT, givingTables(), false, awaitingReview);
+
+      const response = await getSummary(summaryRequest());
+      expect(response.status).toBe(200);
+      const body = summaryFunds.parse(await response.json());
+
+      expect(
+        body.funds.map(({ id, netGivingCents, awaitingReview: review }) => ({
+          id,
+          netGivingCents,
+          review,
+        })),
+      ).toEqual([
+        { id: ORG_GENERAL, netGivingCents: 8500, review: null },
+        { id: ORG_BUILDING, netGivingCents: 10_000, review: null },
+        { id: ORG_MERCY, netGivingCents: null, review: null },
+      ]);
+      expect(logged).toHaveBeenCalledWith(
+        "[admin.organization_funds.awaiting_review] Request failed",
+        expect.objectContaining({ status: 200, code }),
+      );
+      logged.mockRestore();
+    },
+  );
 
   it("gives another organization's staff only their own funds", async () => {
     funds.select("staff", OTHER_TENANT);

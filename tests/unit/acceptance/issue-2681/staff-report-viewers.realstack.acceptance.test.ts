@@ -123,9 +123,19 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       async function viewers(side: Side) {
+        const finance = await staff(db, side, "finance");
+        const admin = await staff(db, side, "admin");
+
+        const outsideFinance = await db.query(
+          "UPDATE authz.memberships SET staff_role = 'development' WHERE id = $1 AND is_tenant_admin",
+          [admin.assignment],
+        );
+
+        expect(outsideFinance.rowCount).toBe(1);
+
         return {
-          finance: await staff(db, side, "finance"),
-          admin: await staff(db, side, "admin"),
+          finance,
+          admin,
           development: await staff(db, side, "development"),
           memberCare: await staff(db, side, "member_care"),
         };
@@ -161,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("names every giver to finance and to an administrator, and marks the anonymous ones in the file", () =>
+      it("names every giver to finance and to an administrator outside finance, and marks the anonymous ones in the file", () =>
         inTx(db, async () => {
           const { A } = await seedTwoTenants(db);
           const { admin, finance } = await viewers(A);
@@ -518,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("say when the worker cannot be read, and an export of it is refused", () =>
+      it("say when the worker cannot be read, and an export is refused even when a search hides that row", () =>
         inTx(db, async () => {
           const { A } = await seedTwoTenants(db);
           const finance = await staff(db, A, "finance");
@@ -543,11 +553,18 @@ describe.skipIf(!ADMIN_URL)(
               within_limit: true,
               unresolved_reference_count: 1,
             });
-            expect(
-              refusal(
-                await askReport(db, finance, { slice, purpose: "export" }),
-              ),
-            ).toBe("55000 report_reference_unresolved");
+
+            for (const filter of [{}, { search: "another name" }]) {
+              expect(
+                refusal(
+                  await askReport(db, finance, {
+                    slice,
+                    purpose: "export",
+                    ...filter,
+                  }),
+                ),
+              ).toBe("55000 report_reference_unresolved");
+            }
           }
         }));
     });

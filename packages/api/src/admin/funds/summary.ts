@@ -6,9 +6,12 @@ import {
   noStoreJson,
 } from "./contract";
 import { requireCrmAccess } from "../../crm/auth/access";
-import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
+import {
+  ApiHttpError,
+  reportOperationFailure,
+  toErrorResponse,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { CRM_LOOKUP_CHUNK_SIZE } from "../crm/member-labels";
 import { parseAdminCrmReportParams } from "../crm/reports/query";
 import { buildAdminCrmReport } from "../crm/reports/service";
 
@@ -23,10 +26,6 @@ import type {
   OrganizationFundsSummaryResponse,
 } from "@asym/database/types";
 
-const PAGE_SIZE = 1000;
-
-const AWAITING_REVIEW_STATUSES = ["received", "needs_review", "ready_to_post"];
-
 const activeFundRowSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -37,11 +36,27 @@ const activeFundRowSchema = z.object({
 
 type ActiveFundRow = z.infer<typeof activeFundRowSchema>;
 
-interface AwaitingTotals {
-  giftIds: Set<string>;
-  amountCents: number;
-  currencies: Set<string>;
-}
+const awaitingReviewRowSchema = z
+  .object({
+    fund_id: z.string(),
+    gift_count: z.number().int().positive(),
+    amount_cents: z.number().int().nullable(),
+    currencies: z.array(z.string()),
+  })
+  .transform((row) => ({
+    fundId: row.fund_id,
+    giftCount: row.gift_count,
+    amountCents: row.amount_cents,
+    currencies: row.currencies,
+  }));
+
+type AwaitingReview = NonNullable<OrganizationFundSummary["awaitingReview"]>;
+
+const NOTHING_AWAITING: AwaitingReview = {
+  amountCents: 0,
+  currencies: [],
+  giftCount: 0,
+};
 
 function assertRead(error: { message?: string } | null, message: string) {
   if (error) {
@@ -70,91 +85,26 @@ async function readActiveOrganizationFunds(
 
 async function readAwaitingReview(
   sessionClient: RequestSessionClient,
-  tenantId: string,
-  fundIds: ReadonlySet<string>,
-): Promise<Map<string, AwaitingTotals>> {
-  const currencyByGift = new Map<string, string | null>();
+  requestId: string,
+): Promise<Map<string, AwaitingReview> | null> {
+  const { data, error } = await sessionClient.rpc(
+    "staff_organization_funds_awaiting_review",
+  );
 
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await sessionClient
-      .from("staged_gifts")
-      .select("id, currency")
-      .eq("tenant_id", tenantId)
-      .eq("intake_format", "line_based")
-      .in("status", AWAITING_REVIEW_STATUSES)
-      .order("id", { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
+  const rows = awaitingReviewRowSchema.array().safeParse(data);
 
-    assertRead(error, "Failed to load gifts awaiting review.");
-    const page = data ?? [];
+  if (error || !rows.success) {
+    await reportOperationFailure(
+      "admin.organization_funds.awaiting_review",
+      error ?? rows.error,
+      requestId,
+      200,
+    );
 
-    for (const gift of page) {
-      currencyByGift.set(gift.id, gift.currency?.toLowerCase() ?? null);
-    }
-
-    if (page.length === 0) {
-      break;
-    }
+    return null;
   }
 
-  const byFund = new Map<string, AwaitingTotals>();
-  const giftIds = [...currencyByGift.keys()];
-
-  for (let start = 0; start < giftIds.length; start += CRM_LOOKUP_CHUNK_SIZE) {
-    const chunk = giftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE);
-
-    for (let from = 0; ; from += PAGE_SIZE) {
-      const { data, error } = await sessionClient
-        .from("staged_gift_allocations")
-        .select("id, staged_gift_id, fund_id, amount")
-        .eq("tenant_id", tenantId)
-        .in("staged_gift_id", chunk)
-        .order("id", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1);
-
-      assertRead(error, "Failed to load allocations awaiting review.");
-
-      const page: {
-        staged_gift_id: string;
-        fund_id: string | null;
-        amount: number | string | null;
-      }[] = data ?? [];
-
-      for (const allocation of page) {
-        const cents = Number(allocation.amount ?? 0);
-
-        if (!allocation.fund_id || !fundIds.has(allocation.fund_id)) {
-          continue;
-        }
-
-        if (!(cents > 0)) {
-          continue;
-        }
-
-        const totals = byFund.get(allocation.fund_id) ?? {
-          amountCents: 0,
-          currencies: new Set<string>(),
-          giftIds: new Set<string>(),
-        };
-
-        totals.amountCents += cents;
-        totals.giftIds.add(allocation.staged_gift_id);
-        const currency = currencyByGift.get(allocation.staged_gift_id);
-
-        if (currency) {
-          totals.currencies.add(currency);
-        }
-
-        byFund.set(allocation.fund_id, totals);
-      }
-
-      if (page.length === 0) {
-        break;
-      }
-    }
-  }
-
-  return byFund;
+  return new Map(rows.data.map(({ fundId, ...review }) => [fundId, review]));
 }
 
 export function currenciesOf(metadata: CrmReportRow["metadata"] | undefined) {
@@ -170,8 +120,9 @@ export async function buildOrganizationFundsSummary(input: {
   tenantId: string;
   dateFrom: string | null;
   dateTo: string | null;
+  requestId: string;
 }): Promise<Omit<OrganizationFundsSummaryResponse, "requestId">> {
-  const [funds, report] = await Promise.all([
+  const [funds, report, awaiting] = await Promise.all([
     readActiveOrganizationFunds(input.sessionClient, input.tenantId),
     buildAdminCrmReport({
       params: {
@@ -186,13 +137,8 @@ export async function buildOrganizationFundsSummary(input: {
       sessionClient: input.sessionClient,
       tenantId: input.tenantId,
     }),
+    readAwaitingReview(input.sessionClient, input.requestId),
   ]);
-
-  const awaiting = await readAwaitingReview(
-    input.sessionClient,
-    input.tenantId,
-    new Set(funds.map((fund) => fund.id)),
-  );
 
   const rows = new Map(report.rows.map((row) => [row.id, row]));
 
@@ -202,16 +148,9 @@ export async function buildOrganizationFundsSummary(input: {
     funds: funds.map((fund): OrganizationFundSummary => {
       const row = rows.get(fund.id);
       const currencies = currenciesOf(row?.metadata);
-      const review = awaiting.get(fund.id);
-      const reviewCurrencies = [...(review?.currencies ?? [])].sort();
 
       return {
-        awaitingReview: {
-          amountCents:
-            reviewCurrencies.length > 1 ? null : (review?.amountCents ?? 0),
-          currencies: reviewCurrencies,
-          giftCount: review?.giftIds.size ?? 0,
-        },
+        awaitingReview: awaiting && (awaiting.get(fund.id) ?? NOTHING_AWAITING),
         currencies,
         donorCount: row?.donorCount ?? 0,
         giftCount: row?.giftCount ?? 0,
@@ -249,6 +188,7 @@ export async function readFundSummary({
     const summary = await buildOrganizationFundsSummary({
       dateFrom: filters.dateFrom,
       dateTo: filters.dateTo,
+      requestId,
       sessionClient,
       tenantId: actor.tenantId,
     });

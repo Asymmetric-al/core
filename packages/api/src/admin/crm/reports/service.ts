@@ -1,14 +1,9 @@
 import { singleCurrencyAmount, summarizeCurrencies } from "./currency-policy";
 import { reportGroupRevision } from "./report-revision";
 import { readStaffReportSnapshot } from "./snapshot";
-import { ApiHttpError } from "../../../shared/http-errors";
 
 import type { AdminCrmReportParams } from "./query";
-import type {
-  GivingReportSlice,
-  StaffReportSnapshot,
-  StaffReportSnapshotRow,
-} from "./snapshot";
+import type { StaffReportSnapshot, StaffReportSnapshotRow } from "./snapshot";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   AdminCrmReportCompleteness,
@@ -25,53 +20,8 @@ interface ReportInput {
 }
 
 type GivingReportInput = Omit<ReportInput, "tenantId"> & {
-  slice: GivingReportSlice;
   purpose: "view" | "export";
 };
-
-function assertNoError(
-  error: { message?: string } | null,
-  fallback: string,
-): void {
-  if (error) {
-    throw new ApiHttpError(500, error.message ?? fallback);
-  }
-}
-
-function matchesSearch(label: string, search: string | null) {
-  return !search || label.toLowerCase().includes(search.toLowerCase());
-}
-
-async function buildSyncFailureRows(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  params: AdminCrmReportParams,
-): Promise<CrmReportRow[]> {
-  const linksResult = await sessionClient
-    .from("donation_crm_links")
-    .select("id, link_status, updated_at")
-    .eq("tenant_id", tenantId)
-    .eq("scope", "parent")
-    .in("link_status", ["queued", "failed"])
-    .limit(250);
-
-  assertNoError(linksResult.error, "Failed to load leftover CRM gift links.");
-
-  const linkRows = (linksResult.data ?? []).map((row) => ({
-    amountCents: 0,
-    donorCount: 0,
-    giftCount: 0,
-    id: row.id,
-    label: "Donation CRM link requires reconciliation",
-    lastGiftAt: row.updated_at,
-    metadata: { source: "donation_crm_links" },
-    status: row.link_status,
-  }));
-
-  return linkRows.filter((row) =>
-    matchesSearch(row.label, params.filters.search),
-  );
-}
 
 export function toAmount(amount: {
   currency: string | null;
@@ -156,37 +106,13 @@ function respond(
   };
 }
 
-async function buildSyncFailureReport(
-  input: ReportInput,
-): Promise<AdminCrmReportResponse> {
-  const rows = await buildSyncFailureRows(
-    input.sessionClient,
-    input.tenantId,
-    input.params,
-  );
-
-  return respond(
-    input.params,
-    rows,
-    { complete: true, donationLimit: null, includedGiftCount: 0 },
-    {
-      amountCents: 0,
-      amounts: [],
-      donorCount: 0,
-      giftCount: 0,
-      rowCount: rows.length,
-      ...summarizeCurrencies([]),
-    },
-  );
-}
-
 async function readGivingReport(input: GivingReportInput) {
   const snapshot = await readStaffReportSnapshot({
     filters: input.params.filters,
     giftLimit: input.maxDonations,
     purpose: input.purpose,
     sessionClient: input.sessionClient,
-    slice: input.slice,
+    slice: input.params.slice,
   });
 
   const amounts = snapshot.totals.amounts.map(toAmount);
@@ -207,32 +133,20 @@ async function readGivingReport(input: GivingReportInput) {
 export async function buildAdminCrmReport(
   input: ReportInput,
 ): Promise<AdminCrmReportResponse> {
-  const { slice } = input.params;
-
-  if (slice === "sync-failures") {
-    return await buildSyncFailureReport(input);
-  }
-
   const { report } = await readGivingReport({
     ...input,
     purpose: "view",
-    slice,
   });
 
   return report;
 }
 
-export async function buildAdminCrmExportGroups(
-  input: Omit<ReportInput, "params"> & {
-    params: AdminCrmReportParams & { slice: GivingReportSlice };
-  },
-) {
+export async function buildAdminCrmExportGroups(input: ReportInput) {
   const { slice } = input.params;
 
   const { report, rows, snapshot } = await readGivingReport({
     ...input,
     purpose: "export",
-    slice,
   });
 
   const anonymousIds = new Set(

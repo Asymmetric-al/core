@@ -137,6 +137,29 @@ describe("Workflow runs page", () => {
     ).toContain("Completed1");
   });
 
+  it("counts handed-off runs apart: In progress holds only work that is still going, and Completed claims nothing Core did not see finish", async () => {
+    respond(
+      [
+        run("a", "handed_off", "visible"),
+        run("b", "handed_off", "visible"),
+        run("c", "processing", "visible"),
+        run("d", "completed", "visible"),
+      ],
+      0,
+    );
+    render(<WorkflowsRoute />);
+    await screen.findByText(/Showing the latest 4 runs, up to 50/);
+
+    const figures =
+      screen.getByRole("region", { name: "Workflow summary" }).textContent ??
+      "";
+
+    expect(figures).toContain("In progress1");
+    expect(figures).toContain("Handed off2");
+    expect(figures).toContain("Completed1");
+    expect(figures).not.toContain("State not known");
+  });
+
   it("counts urgent runs once and lists only them from the callout", async () => {
     respond(
       [
@@ -480,6 +503,22 @@ describe("The workflow runs page reads the summaries through the route's schema"
     expect(
       screen.getByRole("region", { name: "Workflow summary" }).textContent,
     ).toContain("State not known1");
+  });
+
+  it("counts an unconfirmed run as not confirmed, not as a state it doesn't know", async () => {
+    answer({
+      summaries: [run("a", "unconfirmed", "visible", "Outcome unknown")],
+      counts: { urgent: 0, visible: 1 },
+    });
+    render(<WorkflowsRoute />);
+    await screen.findAllByText("Unconfirmed");
+
+    const { textContent } = screen.getByRole("region", {
+      name: "Workflow summary",
+    });
+
+    expect(textContent).toContain("Not confirmed1");
+    expect(textContent).not.toContain("State not known");
   });
 
   it("shows a state named like an object's own property as itself too", async () => {

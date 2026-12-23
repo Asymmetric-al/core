@@ -41,6 +41,61 @@ export const OUTCOMES = {
     reason: "Something here changed after you opened this page.",
     nextStep: "Refresh the page to see the latest version.",
   },
+  not_switched_on: {
+    status: 409,
+    reason: "This isn't switched on for your ministry.",
+    nextStep: "Ask Asym about switching this on.",
+  },
+  switch_unknown: {
+    status: 400,
+    reason: "This isn't something we can switch on.",
+    nextStep: "Go back to the Imports list.",
+  },
+  switch_unreadable: {
+    status: 503,
+    reason: "We couldn't check whether this is switched on.",
+    nextStep: "Try again in a few minutes.",
+  },
+  import_reversal_off: {
+    status: 409,
+    reason: "Import reversal isn't available for your ministry right now.",
+    nextStep: "Ask Asym when it will be available again.",
+  },
+  gates_missing: {
+    status: 409,
+    reason: "Some gates have no recorded evidence.",
+    nextStep: "Record the evidence for each gate named here.",
+  },
+  import_reversal_needed: {
+    status: 409,
+    reason: "Import reversal is switched off for this ministry.",
+    nextStep: "Switch import reversal on first.",
+  },
+  operator_needed: {
+    status: 403,
+    reason: "Only a named Asym operator can change this.",
+    nextStep: "Sign in as an Asym operator with your second factor.",
+  },
+  organization_unknown: {
+    status: 404,
+    reason: "No organization has this ID.",
+    nextStep: "Check the ID.",
+  },
+  monitor_refused: {
+    status: 403,
+    reason: "This monitor isn't allowed to make this change.",
+    nextStep: "Ask an Asym operator to make the change.",
+  },
+  binding_target_conflict: {
+    status: 409,
+    reason: "This source record is already linked to a different record.",
+    nextStep: "Check which record it belongs to.",
+  },
+  no_real_carrier: {
+    status: 409,
+    reason: "Links to source records can't be used yet.",
+    nextStep: "Ask Asym when this will be available.",
+  },
   unexpected_failure: {
     status: 500,
     reason: "We couldn't finish this because of a problem on our side.",

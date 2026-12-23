@@ -20,7 +20,7 @@ const reportAmountSchema = z.looseObject({
 });
 
 const reportSchema = z.looseObject({
-  slice: z.enum(["funds", "missionaries", "donors", "sync-failures"]),
+  slice: z.enum(["funds", "missionaries", "donors"]),
   filters: z.looseObject({
     dateFrom: z.string().nullable(),
     dateTo: z.string().nullable(),

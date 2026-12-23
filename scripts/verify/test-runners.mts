@@ -2,17 +2,40 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import { inRootVitest, isTestFile } from "./tests-naming-changes.mjs";
 import {
-  inRootVitest,
-  isOracleFile,
-  isTestFile,
-} from "./tests-naming-changes.mjs";
+  ROOT as LOCAL_STACK_ROOT,
+  SUITE_GLOBS,
+} from "../github/run-local-stack-suites.mjs";
+import {
+  ORACLE_DIRECTORY,
+  ORACLE_SUFFIX,
+  WORKSPACE_PARENTS,
+} from "../oracles/lib/oracle-source.mjs";
 
 export const manualTestsFile = "tooling/quality/manual-tests.json";
 
+export const REAL_DATABASE_TEST =
+  /^tests\/unit\/.*\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
+
+const SKIPS_WITHOUT_A_SERVICE =
+  /\.(?:realstack|integration|postgrest|localstack|stripe-live)\./;
+
+const LOCAL_STACK_TESTS = SUITE_GLOBS.map(
+  (glob) => `${LOCAL_STACK_ROOT}/${glob}`,
+);
+
+const ORACLES = WORKSPACE_PARENTS.map(
+  (parent) => `${parent}/*/${ORACLE_DIRECTORY}/**/*${ORACLE_SUFFIX}`,
+);
+
 type ReadFile = (file: string) => string;
 
-type Filter = { tag?: string | undefined; leftOut?: string | undefined };
+type Filter = {
+  tag?: string | undefined;
+  leftOut?: string | undefined;
+  project?: string | undefined;
+};
 
 type Collector = Filter & { glob: string };
 
@@ -20,7 +43,17 @@ const SHARED_SPECS = "tests/e2e";
 
 const CHECKS_THAT_ONLY_NAME_TESTS = "scripts/verify/";
 
-const DEFAULT_CONFIGS = new Set(["playwright.config.ts", "vitest.config.mts"]);
+const DEFAULT_PLAYWRIGHT_CONFIG = "playwright.config.ts";
+
+const DEFAULT_CONFIGS = new Set([
+  DEFAULT_PLAYWRIGHT_CONFIG,
+  "vitest.config.mts",
+]);
+
+const DEFAULT_PROJECTS = new Set(["chromium", "mobile-chrome"]);
+
+const IGNORED_BY_DEFAULT_PROJECTS =
+  /DEFAULT_PROJECT_TEST_IGNORE = Object\.freeze\(\[([^\]]*)\]/;
 
 const START_OF_A_JOB = /^(?= {2}[\w-]+:)/m;
 
@@ -43,13 +76,15 @@ const TEST_GLOB = /[\w*{},./-]*\.(?:test|spec)\.[cm]?[jt]sx?\b/g;
 
 const TEMPLATE_VALUE = /\$\{\w+\}/g;
 
-const TAG = /--grep[= ]["']?(@[\w-]+)/;
+const IGNORED_SPECS = /\btestIgnore: \[[^\]]*\]/g;
 
-const LEFT_OUT = /--grep-invert[= ]["']([^"']+)/;
+const OPTION_VALUE = `[= ](?:"([^"]+)"|'([^']+)'|(\\S+))`;
+const TAG = new RegExp(`--grep${OPTION_VALUE}`);
+const LEFT_OUT = new RegExp(`--grep-invert${OPTION_VALUE}`);
+const PROJECT = new RegExp(`--project${OPTION_VALUE}`);
 
-const CASE = /^\s*(?:test|it)\(/;
-
-const SUITE = /\bdescribe\(/;
+const CASE_OR_SUITE =
+  /^( *)(?:(?:test|it)(\.describe(?:\.\w+)*)?|(describe)(?:\.\w+)*)\((.*?)(?==>|\n *(?:test|it|describe)\b|$(?![^]))/gms;
 
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
 
@@ -60,6 +95,30 @@ const reasonsSchema = z.record(
 
 const found = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
+
+const option = (command: string, pattern: RegExp) =>
+  pattern.exec(command)?.slice(1).find(Boolean);
+
+function fullTitles(text: string) {
+  const suites: { indent: number; title: string }[] = [];
+  const titles: string[] = [];
+
+  for (const [, space = "", testSuite, suite, title = ""] of text.matchAll(
+    CASE_OR_SUITE,
+  )) {
+    while ((suites.at(-1)?.indent ?? -1) >= space.length) {
+      suites.pop();
+    }
+
+    if (testSuite ?? suite) {
+      suites.push({ indent: space.length, title });
+    } else {
+      titles.push([...suites.map((outer) => outer.title), title].join(" "));
+    }
+  }
+
+  return titles;
+}
 
 function ciCollectors(files: readonly string[], read: ReadFile) {
   const { scripts } = scriptsSchema.parse(JSON.parse(read("package.json")));
@@ -79,11 +138,12 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
       .replaceAll("\\\n", " ")
       .replaceAll(COMMENT_LINE, "")
       .split(/\n|&&|;/)) {
-      const own = TAG.exec(command)?.[1];
+      const own = option(command, TAG);
 
       const filter = {
         tag: own ?? inherited.tag,
-        leftOut: LEFT_OUT.exec(command)?.[1] ?? inherited.leftOut,
+        leftOut: option(command, LEFT_OUT) ?? inherited.leftOut,
+        project: option(command, PROJECT) ?? inherited.project,
       };
 
       const globs = found(command, TEST_GLOB);
@@ -105,7 +165,10 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
           !DEFAULT_CONFIGS.has(file) &&
           !file.startsWith(CHECKS_THAT_ONLY_NAME_TESTS)
         ) {
-          const config = read(file).replaceAll(COMMENT_LINE, "");
+          const config = read(file)
+            .replaceAll(COMMENT_LINE, "")
+            .replaceAll(IGNORED_SPECS, "");
+
           const testDir = /\btestDir: "(.+)"/.exec(config)?.[1];
           const directory = path.posix.join(file, "..", testDir ?? "");
 
@@ -148,60 +211,69 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
 
 export function testRunnerProblems(files: readonly string[], read: ReadFile) {
   const tests = files.filter(
-    (file) => isTestFile(file) || file.endsWith(".oracle.ts"),
+    (file) => isTestFile(file) || file.endsWith(ORACLE_SUFFIX),
   );
 
   const collectors = ciCollectors(files, read);
+
+  const ignoredByDefault = found(
+    IGNORED_BY_DEFAULT_PROJECTS.exec(read(DEFAULT_PLAYWRIGHT_CONFIG))?.[1] ??
+      "",
+    TEST_GLOB,
+  );
 
   const manual = Object.keys(
     reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
   );
 
-  const selected = (file: string, { tag, leftOut }: Filter) => {
-    if (tag === undefined && leftOut === undefined) {
+  const selected = (file: string, filters: readonly Filter[]) => {
+    if (filters.some(({ tag, leftOut }) => !(tag ?? leftOut))) {
       return "all";
     }
 
-    const lines = read(file)
-      .replaceAll(COMMENT_LINE, "")
-      .split("\n")
-      .filter(
-        (line) => !(leftOut && new RegExp(leftOut).test(`${file} ${line}`)),
-      );
+    const cases = fullTitles(read(file).replaceAll(COMMENT_LINE, "")).map(
+      (title) => `${file} ${title}`,
+    );
 
-    const cases = lines.filter((line) => CASE.test(line));
-
-    const chosen =
-      tag === undefined ? cases : lines.filter((line) => line.includes(tag));
+    const chosen = cases.filter((title) =>
+      filters.some(
+        ({ tag = "", leftOut }) =>
+          new RegExp(tag).test(title) &&
+          !(leftOut && new RegExp(leftOut).test(title)),
+      ),
+    );
 
     if (chosen.length === 0) {
       return "none";
     }
 
-    return chosen.length >= cases.length ||
-      chosen.some((line) => SUITE.test(line))
-      ? "all"
-      : "some";
+    return chosen.length === cases.length ? "all" : "some";
   };
 
   const inCi = (file: string) => {
-    if (inRootVitest(file) || isOracleFile(file)) {
+    if (inRootVitest(file)) {
+      return !SKIPS_WITHOUT_A_SERVICE.test(file) ||
+        REAL_DATABASE_TEST.test(file) ||
+        LOCAL_STACK_TESTS.some((glob) => path.matchesGlob(file, glob))
+        ? "all"
+        : "none";
+    }
+
+    if (ORACLES.some((glob) => path.matchesGlob(file, glob))) {
       return "all";
     }
 
-    const answers = new Set(
-      collectors
-        .filter(({ glob }) =>
-          path.matchesGlob(file, path.posix.join("**", glob)),
-        )
-        .map((collector) => selected(file, collector)),
+    return selected(
+      file,
+      collectors.filter(
+        ({ glob, project }) =>
+          path.matchesGlob(file, path.posix.join("**", glob)) &&
+          !(
+            DEFAULT_PROJECTS.has(project ?? "") &&
+            ignoredByDefault.some((ignored) => path.matchesGlob(file, ignored))
+          ),
+      ),
     );
-
-    if (answers.has("all")) {
-      return "all";
-    }
-
-    return answers.has("some") ? "some" : "none";
   };
 
   const unlisted = tests.filter(
@@ -218,7 +290,7 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
 
       return [
         answer === "some"
-          ? `${file}: CI runs only the tests with the tag its step asks for. Tag the others too, or list the file in ${manualTestsFile} and say how to run them`
+          ? `${file}: CI runs only some of these tests, because of the tags its steps ask for or leave out. Change the tags, or list the file in ${manualTestsFile} and say how to run them`
           : `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
       ];
     }),

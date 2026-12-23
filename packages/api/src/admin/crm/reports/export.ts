@@ -79,13 +79,6 @@ export function createAdminCrmReportExportHandler(deps?: {
 
       const { filters, slice } = parseAdminCrmReportParams(query);
 
-      if (slice === "sync-failures") {
-        return NextResponse.json(
-          { error: "Sync failures have no classified export reference." },
-          { status: 422 },
-        );
-      }
-
       try {
         const policies = await readPolicy({
           sessionClient,

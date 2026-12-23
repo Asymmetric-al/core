@@ -49,6 +49,7 @@ type Manifest = {
   categories: string[];
   processor_identifiers: string[];
   reserved_record_types: Record<string, { physically_absent: boolean }>;
+  internal_unprojected_tables: Record<string, string>;
   pinned_sources: { path: string; sha256: string }[];
   record_types: Record<string, Record<string, Field>>;
 };
@@ -63,6 +64,7 @@ type Catalog = {
     generated: unknown;
     default: unknown;
   }[];
+  base_tables?: unknown;
   reserved_present: string[];
   rows: PolicyRow[];
   anon_readable?: unknown;
@@ -152,6 +154,11 @@ function readCensus() {
 
 const manifest = (): Manifest => structuredClone(gate.loadManifest());
 
+const EXISTING_RESERVED = [
+  "gift_receipt_records",
+  "contribution_receipt_snapshots",
+];
+
 /** The catalog a database migrated from this tree would return. */
 function catalogOf(m: Manifest): Catalog {
   return {
@@ -164,6 +171,11 @@ function catalogOf(m: Manifest): Catalog {
       generated: c.generated ?? null,
       default: "default" in c ? c.default : null,
     })),
+    base_tables: [
+      ...Object.keys(m.record_types),
+      ...Object.keys(m.internal_unprojected_tables),
+      ...EXISTING_RESERVED,
+    ],
     reserved_present: [],
     rows: gate.expectedFieldPolicyRows(m),
     anon_readable: [],
@@ -782,6 +794,187 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
   });
 });
 
+describe("AL-2671 FR-61: every public base table is accounted for", () => {
+  const PROGRAM_TABLES = {
+    classified: [
+      "donation_intake_contacts",
+      "donation_intake_lines",
+      "donation_intake_requests",
+      "gift_receipt_files",
+      "payment_event_cases",
+      "payment_observations",
+      "payment_repair_cases",
+      "staged_gift_holds",
+    ],
+    internal: [
+      "donor_avatar_clears",
+      "legal_entity_receipt_sequences",
+      "signed_in_repeat_checks",
+      "stripe_connect_events",
+    ],
+  };
+
+  const WP5_COLUMNS = [
+    ["posts", "ministry_assignment_id"],
+    ["follows", "ministry_assignment_id"],
+    ["follower_requests", "ministry_assignment_id"],
+    ["missionary_tasks", "ministry_assignment_id"],
+    ["account_claim_requests", "donor_email_revision_at_issue"],
+  ] as const;
+
+  const READ_OFF_MISSION_CONTROL = [
+    "contribution_adjustments",
+    "donor_activities",
+    "donor_feed_preferences",
+    "post_comments",
+    "post_fires",
+    "post_likes",
+    "post_prayers",
+    "staged_gift_allocations",
+    "staged_gifts",
+  ];
+
+  const FR61_RECORD_TYPES = [
+    ...PROGRAM_TABLES.classified,
+    ...WP5_COLUMNS.map(([table]) => table),
+    ...READ_OFF_MISSION_CONTROL,
+  ];
+
+  it("fails a public base table that is neither classified nor listed", () => {
+    const m = manifest();
+    const c = catalogOf(m);
+    c.base_tables = [...z.array(z.string()).parse(c.base_tables), "tracer_new"];
+    expect(gate.catalogProblems(m, c)).toEqual([
+      expect.stringMatching(/^UNLISTED_TABLE tracer_new: /),
+    ]);
+    m.internal_unprojected_tables.tracer_new = "Test table.";
+    expect(gate.manifestProblems(m)).toEqual([]);
+    expect(gate.catalogProblems(m, c)).toEqual([]);
+  });
+
+  it("fails a listed table once it is taken off the list, and a classified one once its record type goes", () => {
+    const m = manifest();
+    const c = catalogOf(m);
+    delete m.internal_unprojected_tables.legal_entity_receipt_sequences;
+    delete m.record_types.donation_intake_contacts;
+    expect(
+      gate
+        .catalogProblems(m, c)
+        .filter((problem) => problem.startsWith("UNLISTED_TABLE ")),
+    ).toEqual([
+      expect.stringMatching(/^UNLISTED_TABLE donation_intake_contacts: /),
+      expect.stringMatching(/^UNLISTED_TABLE legal_entity_receipt_sequences: /),
+    ]);
+  });
+
+  it("fails a listed table that no longer exists", () => {
+    const m = manifest();
+    const c = catalogOf(m);
+    m.internal_unprojected_tables.dropped_ledger = "Dropped last release.";
+    expect(gate.manifestProblems(m)).toEqual([]);
+    expect(gate.catalogProblems(m, c)).toEqual([
+      expect.stringMatching(/^STALE_TABLE dropped_ledger: /),
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["null", null],
+    ["a string", "donors"],
+    ["a list that holds another value", ["donors", 1]],
+  ])("fails a catalog read whose base_tables is %s", (_name, value) => {
+    const m = manifest();
+    const c: Catalog = { ...catalogOf(m), base_tables: value };
+
+    if (value === undefined) {
+      delete c.base_tables;
+    }
+
+    expect(gate.catalogProblems(m, c)).toEqual([
+      expect.stringMatching(
+        /^UNLISTED_TABLE the catalog read gives no base_tables list /,
+      ),
+    ]);
+  });
+
+  it.each([
+    ["a record type", "donors"],
+    ["a derived record type", "crm_report_groups"],
+    ["a reserved record type", "gift_receipt_records"],
+  ])("fails a listed table that is also %s", (_name, table) => {
+    const m = manifest();
+    m.internal_unprojected_tables[table] = "Listed twice.";
+    expect(gate.manifestProblems(m)).toEqual([
+      expect.stringMatching(new RegExp(`^INTERNAL_TABLE ${table} is also `)),
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["empty", ""],
+    ["blank", " \n\t"],
+    ["null", null],
+    ["not text", { reason: "Internal." }],
+  ])("fails a listed table whose reason is %s", (_name, reason) => {
+    const m = manifest();
+    Object.assign(m.internal_unprojected_tables, { tenants: reason });
+    expect(gate.manifestProblems(m)).toEqual([
+      "INTERNAL_TABLE tenants needs a reason",
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["a list", ["tenants"]],
+  ])("fails a manifest whose list is %s", (_name, value) => {
+    const m = manifest();
+    Object.assign(m, { internal_unprojected_tables: value });
+    expect(gate.manifestProblems(m)).toContainEqual(
+      expect.stringMatching(/^INTERNAL_TABLE internal_unprojected_tables /),
+    );
+  });
+
+  it("fails a listed name that is no table name", () => {
+    const m = manifest();
+    m.internal_unprojected_tables["public.tenants"] = "Qualified name.";
+    expect(gate.manifestProblems(m)).toEqual([
+      'NAME internal table "public.tenants"',
+    ]);
+  });
+
+  it("decides each of the twelve tables the program added, and classifies the columns WP5 added", () => {
+    const m = manifest();
+
+    for (const table of PROGRAM_TABLES.classified) {
+      expect(m.record_types, table).toHaveProperty(table);
+    }
+
+    for (const table of PROGRAM_TABLES.internal) {
+      expect(m.internal_unprojected_tables, table).toHaveProperty(table);
+    }
+
+    for (const [table, column] of WP5_COLUMNS) {
+      expect(m.record_types[table], table).toHaveProperty(column);
+    }
+
+    expect(m.internal_unprojected_tables.tenants).toContain("D-110");
+  });
+
+  it("opens no field of the tables it classifies on any surface", () => {
+    const m = manifest();
+
+    const rows = gate
+      .expectedFieldPolicyRows(m)
+      .filter((row) => FR61_RECORD_TYPES.includes(row.record_type));
+
+    expect(new Set(rows.map((row) => row.record_type))).toEqual(
+      new Set(FR61_RECORD_TYPES),
+    );
+    expect(
+      rows.filter((row) => row.visible || row.editable || row.exportable),
+    ).toEqual([]);
+  });
+});
+
 describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
   const anonProblems = (m: Manifest, c: Catalog) =>
     gate.catalogProblems(m, c).filter((p) => p.startsWith("ANON_READ "));
@@ -857,6 +1050,8 @@ describe("AL-2674 manifest: documentation", () => {
       "Dropping a column",
       "field_policies",
       "UNCLASSIFIED",
+      "UNLISTED_TABLE",
+      "internal_unprojected_tables",
       "STALE",
       "historical",
     ]) {

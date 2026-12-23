@@ -7,6 +7,7 @@ import {
 } from "@asym/api/receipts/deductibility-answers";
 import type { GiftDeductibilityView } from "@asym/api/receipts/deductibility-answers";
 import { ownApiFetch } from "@asym/database/own-api";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -14,9 +15,11 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
+import { ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY } from "./contribution-detail-query";
+
 import {
   DeductibilityDialog,
-  NOT_ON_RECEIPTS_YET,
+  ON_NEW_RECEIPTS,
   deductibilityText,
 } from "@/features/mission-control/deductibility-dialog";
 import {
@@ -107,35 +110,104 @@ function LineItem({
   );
 }
 
+function StatedReceipt({
+  receipt,
+  currency,
+}: {
+  receipt: NonNullable<GiftDeductibilityView["receipt"]>;
+  currency: string;
+}) {
+  const { formatDate } = useLocaleFormat();
+  const money = (amount: number) => formatMoney(amount, currency, "en-US");
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+      <div>
+        <p className="font-medium text-foreground">
+          Receipt {receipt.receipt_number}, version {receipt.version}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Issued{" "}
+          {formatDate(receipt.issued_at, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          })}
+        </p>
+      </div>
+      <p className="flex justify-between gap-3 text-foreground">
+        <span>Receipt total</span>
+        <span className="tabular-nums">{money(receipt.total_amount)}</span>
+      </p>
+      <p className="flex justify-between gap-3 text-foreground">
+        <span>Tax-deductible on the receipt</span>
+        <span className="tabular-nums">{money(receipt.deductible_amount)}</span>
+      </p>
+      {receipt.is_before_current_answer ? (
+        <p className="text-muted-foreground">
+          This receipt uses an answer that differs from the current one. A new
+          version after a refund keeps the answer it was issued with.
+        </p>
+      ) : null}
+      {receipt.leaves_out_an_answer ? (
+        <p className="text-muted-foreground">
+          An answer given for one line of this gift does not fully apply to this
+          receipt, because the line was changed before posting.
+        </p>
+      ) : null}
+      {receipt.uses_answers ? null : (
+        <p className="text-muted-foreground">
+          This receipt doesn’t use these answers. Its later versions won’t
+          either.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
   const headingId = useId();
   const queryClient = useQueryClient();
   const [lineId, setLineId] = useState<string | null>(null);
-  const queryKey = ["admin", "gift-deductibility", donationId];
+  const queryKey = [...ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY, donationId];
 
   const query = useQuery({
     queryKey,
     retry: false,
-    queryFn: ({ signal }) =>
-      readRoute(
-        () =>
-          ownApiFetch(
-            `/api/admin/contributions/${encodeURIComponent(donationId)}/deductibility`,
-            { signal },
-          ),
-        giftDeductibilitySchema,
-        {
-          refused: "What the donor received couldn’t be read.",
-          unread: unreadAnswer("What the donor received"),
-        },
-      ),
+    queryFn: async ({ signal }) => {
+      try {
+        return await readRoute(
+          () =>
+            ownApiFetch(
+              `/api/admin/contributions/${encodeURIComponent(donationId)}/deductibility`,
+              { signal },
+            ),
+          giftDeductibilitySchema,
+          {
+            refused: "What the donor received couldn’t be read.",
+            unread: unreadAnswer("What the donor received"),
+          },
+        );
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "status" in error &&
+          error.status === 404
+        ) {
+          return null;
+        }
+
+        throw error;
+      }
+    },
   });
 
-  if (query.error && "status" in query.error && query.error.status === 404) {
+  const gift = query.data;
+
+  if (gift === null) {
     return null;
   }
 
-  const gift = query.data;
   const editing = gift?.lines.find((line) => line.line_id === lineId);
 
   return (
@@ -146,7 +218,7 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
       <h3 id={headingId} className="text-sm font-medium text-foreground">
         What the donor received
       </h3>
-      <p className="text-sm text-muted-foreground">{NOT_ON_RECEIPTS_YET}</p>
+      <p className="text-sm text-muted-foreground">{ON_NEW_RECEIPTS}</p>
       <p className="text-sm text-muted-foreground">
         These amounts are for the gift as first given. Refunds and corrections
         are not counted.
@@ -189,6 +261,14 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
               <span className="tabular-nums">
                 {formatMoney(gift.deductible_total, gift.currency, "en-US")}
               </span>
+            </p>
+          ) : null}
+          {gift.receipt ? (
+            <StatedReceipt receipt={gift.receipt} currency={gift.currency} />
+          ) : null}
+          {gift.receipt === null ? (
+            <p className="text-sm text-muted-foreground">
+              This gift has no receipt yet.
             </p>
           ) : null}
           {editing ? (

@@ -6,11 +6,8 @@ import {
 } from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site-client";
 import { crossAppHref } from "@asym/database/document-reload";
-import {
-  useMissionaryPortalSnapshot,
-  usePendingFollowRequestCount,
-} from "@asym/database/hooks";
-import { buildMissionaryDashboardView } from "@asym/missionary/components/dashboard-view";
+import { usePendingFollowRequestCount } from "@asym/database/hooks";
+import { useTaskCounts } from "@asym/lib/hooks";
 import {
   Avatar,
   AvatarFallback,
@@ -35,6 +32,7 @@ import {
 import { getNavGroups } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
+import { useResourcesOffered } from "./starting-guide-data";
 
 interface AppSidebarProps {
   role?: UserRole;
@@ -48,29 +46,17 @@ export function isActivePath(pathname: string, href: string) {
     : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Overdue open tasks, from the portal snapshot the dashboard already loads. */
-function useOverdueTaskCount(enabled: boolean) {
-  const portal = useMissionaryPortalSnapshot();
-
-  if (!enabled || !portal.data) {
-    return 0;
-  }
-
-  return buildMissionaryDashboardView(portal.data).pendingTasks.filter(
-    (task) => task.overdue,
-  ).length;
-}
-
 export function AppSidebar({
   role = "donor",
   tenantLogo,
   tenantName = siteConfig.name,
 }: AppSidebarProps) {
   const pathname = usePathname();
-  const groups = getNavGroups(role);
   const { isMobile, setOpenMobile } = useSidebar();
   const isMissionary = role === "missionary";
-  const overdueTasks = useOverdueTaskCount(isMissionary);
+  const resources = useResourcesOffered({ enabled: isMissionary });
+  const groups = getNavGroups(role, { resources });
+  const taskCounts = useTaskCounts({ enabled: isMissionary });
 
   const followRequests =
     usePendingFollowRequestCount({ enabled: isMissionary }).data ?? 0;
@@ -79,11 +65,13 @@ export function AppSidebar({
   // updates. The spoken name says it in full and contains the visible words.
   const cues = new Map<string, { shown: string; spoken: string }>();
 
-  if (overdueTasks > 0) {
-    cues.set("/tasks", {
-      shown: `${overdueTasks} overdue`,
-      spoken: `${overdueTasks} overdue`,
-    });
+  if (
+    taskCounts !== "loading" &&
+    taskCounts !== "unavailable" &&
+    taskCounts.overdue > 0
+  ) {
+    const overdue = `${taskCounts.overdue} overdue`;
+    cues.set("/tasks", { shown: overdue, spoken: overdue });
   }
 
   if (isMissionary && followRequests > 0) {

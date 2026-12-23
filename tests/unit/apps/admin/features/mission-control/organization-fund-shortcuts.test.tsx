@@ -119,6 +119,37 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
     expect(card.queryAllByRole("button")).toHaveLength(0);
   });
 
+  it("keeps the pinned cards and their giving when the awaiting-review figures couldn't be read, and says so once instead of leaving a silent zero", () => {
+    const view = render(
+      <OrganizationFundShortcutsView
+        funds={[
+          fund("a", {
+            name: "General Fund",
+            shortcutRank: 1,
+            netGivingCents: 850_000,
+            awaitingReview: null,
+          }),
+          fund("b", {
+            name: "Mercy Fund",
+            shortcutRank: 2,
+            awaitingReview: null,
+          }),
+        ]}
+        periodLabel="All time"
+      />,
+    );
+
+    const cards = view.container.querySelectorAll('[data-slot="metric-card"]');
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.textContent).toContain("$8,500.00");
+    expect(cards[0]?.textContent).not.toContain("Awaiting review");
+    expect(
+      view.getAllByText(
+        /Gifts awaiting review are not counted, and their figures couldn’t be loaded/,
+      ),
+    ).toHaveLength(1);
+  });
+
   it("never adds up gifts in different currencies", () => {
     const view = render(
       <OrganizationFundShortcutsView

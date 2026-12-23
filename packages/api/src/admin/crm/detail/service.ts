@@ -16,6 +16,9 @@ import {
   SHARED_NO_FUND_LABEL,
   SHARED_UNNAMED_FUND_NAME,
 } from "../../contribution-shared/fund-display";
+import { loadSharedGiftDisputes } from "../../contribution-shared/gift-disputes";
+import { sharedGiftStatus } from "../../contribution-shared/gift-state";
+import type { SharedGiftStatus } from "../../contribution-shared/gift-state";
 import { loadStaffReceiptDeliveryStates } from "../../contribution-shared/receipt-delivery-state";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
@@ -23,7 +26,6 @@ import { loadCrmMissionaryLabels } from "../member-labels";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   CrmDonorDetailResponse,
-  SharedContributionPaymentStatus,
   SharedContributionRefundState,
 } from "@asym/database/types";
 
@@ -67,18 +69,9 @@ interface DonationRow {
   gift_date: string | null;
   refund_amount: number | string | null;
   refunded_at: string | null;
-  stripe_payment_intent_id: string | null;
-  stripe_charge_id: string | null;
+  has_provider_charge: boolean;
   created_at: string | null;
   updated_at: string | null;
-}
-
-interface DonationCrmLinkRow {
-  id: string;
-  donation_id: string | null;
-  staged_gift_id: string | null;
-  link_status: string | null;
-  twenty_record_id: string | null;
 }
 
 interface PledgeRow {
@@ -127,12 +120,19 @@ function assertNoError(
   }
 }
 
-/** Only a settled gift reads as received; the others say what happened. */
 function giftTimelineTitle(
-  paymentStatus: SharedContributionPaymentStatus,
+  status: SharedGiftStatus,
   refundState: SharedContributionRefundState,
 ): string {
-  switch (paymentStatus) {
+  switch (status) {
+    case "needs_review": {
+      return "Gift waiting for review";
+    }
+
+    case "ready_to_post": {
+      return "Gift ready to post";
+    }
+
     case "completed": {
       return refundState === "partial_refund"
         ? "Gift received, partly refunded"
@@ -227,21 +227,6 @@ type HistoryCandidate =
       sequence: string;
       donation: DonationRow;
     };
-
-function selectDonations(client: RequestSessionClient, tenantId: string) {
-  return client
-    .from("donations")
-    .select(
-      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at, posted_gifts!left(id)",
-    )
-    .eq("tenant_id", tenantId);
-}
-
-function withoutPostedLink<Row extends { posted_gifts: unknown }>(
-  rows: Row[] | null,
-): Omit<Row, "posted_gifts">[] {
-  return (rows ?? []).map(({ posted_gifts: _posted, ...donation }) => donation);
-}
 
 function dayOf(value: string | null | undefined): string {
   return (value ?? "").slice(0, 10);
@@ -487,21 +472,16 @@ export async function getAdminCrmDonorDetail(input: {
   };
 
   const [donationsResult, giving] = await Promise.all([
-    selectDonations(input.sessionClient, input.tenantId)
-      .eq("donor_id", donor.id)
-      .is("posted_gifts", null)
-      .order("gift_date", { ascending: false })
-      .order("created_at", { ascending: false, nullsFirst: false })
-      .order("id", { ascending: false })
-      .limit(GIFT_HISTORY_LIMIT + 1),
+    input.sessionClient.rpc("staff_donor_intake_gifts", {
+      p_donor_id: donor.id,
+      p_limit: GIFT_HISTORY_LIMIT + 1,
+    }),
     loadPersonGivingRecord(input.sessionClient, input.tenantId, donor.id),
   ]);
 
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
 
-  const fetchedIntakeRows: DonationRow[] = withoutPostedLink(
-    donationsResult.data,
-  );
+  const fetchedIntakeRows: DonationRow[] = donationsResult.data ?? [];
 
   const postedDonationIds = new Set(
     giving.postedGifts.flatMap((gift) =>
@@ -546,14 +526,14 @@ export async function getAdminCrmDonorDetail(input: {
   );
 
   if (missingIntakeIds.length > 0) {
-    const missingResult = await selectDonations(
-      input.sessionClient,
-      input.tenantId,
-    ).in("id", missingIntakeIds);
+    const missingResult = await input.sessionClient.rpc(
+      "staff_donor_intake_gifts",
+      { p_donation_ids: missingIntakeIds },
+    );
 
     assertNoError(missingResult.error, "Failed to load donor gifts.");
 
-    for (const donation of withoutPostedLink(missingResult.data)) {
+    for (const donation of missingResult.data ?? []) {
       intakeById.set(donation.id, donation);
     }
   }
@@ -660,19 +640,7 @@ export async function getAdminCrmDonorDetail(input: {
   const stagedGifts = stagedGiftResult.data ?? [];
   const pledges = pledgeResult.data ?? [];
 
-  const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
-
-  const [linkResult, sharedInputs, receiptStates] = await Promise.all([
-    stagedGiftIds.length > 0
-      ? input.sessionClient
-          .from("donation_crm_links")
-          .select(
-            "id, donation_id, staged_gift_id, link_status, twenty_record_id",
-          )
-          .eq("tenant_id", input.tenantId)
-          .eq("scope", "parent")
-          .in("staged_gift_id", stagedGiftIds)
-      : Promise.resolve({ data: [], error: null }),
+  const [sharedInputs, receiptStates, disputes] = await Promise.all([
     loadSharedContributionRowInputs(input.sessionClient, {
       readMissionaryLabels: (ids) =>
         loadCrmMissionaryLabels(input.sessionClient, input.tenantId, ids),
@@ -692,10 +660,14 @@ export async function getAdminCrmDonorDetail(input: {
       ],
     }),
     loadStaffReceiptDeliveryStates(input.sessionClient, donationIds),
+    loadSharedGiftDisputes(
+      input.sessionClient,
+      input.tenantId,
+      donations.flatMap((donation) =>
+        donation.intake_format === "line_based" ? [donation.id] : [],
+      ),
+    ),
   ]);
-
-  assertNoError(linkResult.error, "Failed to load donation CRM links.");
-  const links = linkResult.data ?? [];
 
   const {
     correctionsByDonationId,
@@ -715,19 +687,10 @@ export async function getAdminCrmDonorDetail(input: {
     stagedGifts.map((gift) => [gift.donation_id, gift]),
   );
 
-  const linkByStagedGiftId = new Map<string, DonationCrmLinkRow>();
-
-  for (const link of links) {
-    if (link.staged_gift_id) {
-      linkByStagedGiftId.set(link.staged_gift_id, link);
-    }
-  }
-
   const giftDonor = { id: donor.id, name: donor.name, email: donor.email };
 
   const buildIntakeRow = (donation: DonationRow) => {
     const stagedGift = stagedByDonationId.get(donation.id) ?? null;
-    const link = stagedGift ? linkByStagedGiftId.get(stagedGift.id) : null;
     const effectiveResult = effectiveByDonationId.get(donation.id);
 
     const effective = effectiveResult?.effective ?? {
@@ -776,17 +739,13 @@ export async function getAdminCrmDonorDetail(input: {
             status: stagedGift.status,
             receipt_status: stagedGift.receipt_status,
             crm_post_status: stagedGift.crm_post_status,
-            twenty_record_id:
-              stagedGift.twenty_record_id ?? link?.twenty_record_id ?? null,
+            twenty_record_id: stagedGift.twenty_record_id,
             gift_date: stagedGift.gift_date,
             paid_at: stagedGift.paid_at,
           }
         : null,
       corrections: correctionsByDonationId.get(donation.id),
-      provider: {
-        stripePaymentIntentId: donation.stripe_payment_intent_id,
-        stripeChargeId: donation.stripe_charge_id,
-      },
+      hasProviderCharge: donation.has_provider_charge,
       // The donation input above carries EFFECTIVE values for display; the
       // refund basis must stay the raw original charged amount (#265).
       refundBasis: {
@@ -795,6 +754,7 @@ export async function getAdminCrmDonorDetail(input: {
       viewerCapabilities: input.viewerCapabilities ?? [],
       approvalPolicy,
       currentReceipt: receiptStates.get(donation.id),
+      dispute: disputes.get(donation.id),
       isLineBasedGift: donation.intake_format === "line_based",
       isPostedLineBasedGift:
         sharedInputs.postedDonationIds.has(donation.id) ||
@@ -817,10 +777,15 @@ export async function getAdminCrmDonorDetail(input: {
 
   const timeline = [
     ...giftHistory.map((gift) => {
-      const paymentStatus =
+      const status =
         gift.shared.refundState === "refunded"
           ? ("refunded" as const)
-          : gift.shared.paymentStatus;
+          : sharedGiftStatus(gift.shared);
+
+      const paymentStatus =
+        status === "needs_review" || status === "ready_to_post"
+          ? ("pending" as const)
+          : status;
 
       return {
         amountCents: gift.amountCents,
@@ -830,10 +795,14 @@ export async function getAdminCrmDonorDetail(input: {
         ),
         id: `gift:${gift.id}`,
         kind: "gift" as const,
-        occurredAt: gift.giftDate || new Date(0).toISOString(),
+        occurredAt: gift.shared.giftDate,
+        dateKind:
+          gift.shared.giftDatePending && gift.shared.giftDate
+            ? ("started" as const)
+            : undefined,
         paymentStatus,
         source: "platform" as const,
-        title: giftTimelineTitle(paymentStatus, gift.shared.refundState),
+        title: giftTimelineTitle(status, gift.shared.refundState),
         visibility: "standard" as const,
       };
     }),
@@ -852,8 +821,8 @@ export async function getAdminCrmDonorDetail(input: {
     })),
   ].sort(
     (left, right) =>
-      new Date(right.occurredAt).getTime() -
-      new Date(left.occurredAt).getTime(),
+      new Date(right.occurredAt || 0).getTime() -
+      new Date(left.occurredAt || 0).getTime(),
   );
 
   const parsedDuplicates = duplicateCandidateRowsSchema.safeParse(

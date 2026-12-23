@@ -63,7 +63,6 @@ export function reportGroupLabels(report: LoadedReport | null) {
     }
 
     case "funds":
-    case "sync-failures":
     case undefined: {
       return { singular: "fund", plural: "funds", title: "Funds" };
     }

@@ -352,6 +352,28 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual({ Building: [8000, 1], General: [4000, 1] });
         }));
 
+      it("lets the higher id win between two corrections made at the same instant", () =>
+        inTx(db, async () => {
+          const { A, finance, giver } = await world();
+          const gift = await kit.legacyGift(A, giver, 10_000);
+          await role(db, null);
+          await db.query(
+            `INSERT INTO public.contribution_adjustments (id, tenant_id, donation_id, adjustment_type, status,
+               effective_values, reason, source_surface, created_at)
+             SELECT c.id, $1, $2, 'correction', 'applied', jsonb_build_object('amountCents', c.cents),
+               'Staff report fixture', 'api', now()
+               FROM (VALUES ('ffffffff-ffff-4fff-8fff-fffffffffff2'::uuid, 7000),
+                            ('ffffffff-ffff-4fff-8fff-fffffffffff1'::uuid, 6000)) AS c(id, cents)`,
+            [A.tenant, gift],
+          );
+
+          const { totals } = await readReport(db, finance, { slice: "funds" });
+
+          expect(totals.amounts).toEqual([
+            { currency: "usd", amount_cents: 7000 },
+          ]);
+        }));
+
       it("lets a corrected payment state decide whether the gift settled", () =>
         inTx(db, async () => {
           const { A, finance, giver } = await world();

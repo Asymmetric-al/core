@@ -65,8 +65,6 @@ export type StaffReportSnapshot = z.infer<typeof snapshotSchema>;
 
 export type StaffReportSnapshotRow = StaffReportSnapshot["rows"][number];
 
-export type GivingReportSlice = Exclude<CrmReportSlice, "sync-failures">;
-
 function dayAfter(date: string): string | null {
   const day = new Date(`${date}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + 1);
@@ -76,7 +74,7 @@ function dayAfter(date: string): string | null {
 
 export async function readStaffReportSnapshot(input: {
   sessionClient: RequestSessionClient;
-  slice: GivingReportSlice;
+  slice: CrmReportSlice;
   filters: AdminCrmReportParams["filters"];
   purpose: "view" | "export" | "members";
   fundId?: string | null;

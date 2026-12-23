@@ -206,7 +206,7 @@ describe("admin/contribution-operations GET payload projections", () => {
     createdAt: "2026-05-02T00:00:00.000Z",
   };
 
-  it("projects each correction request as its id, action, status, reason, requester id and time, and keeps the concurrency revision the detail had before the legacy request fields were retired", () => {
+  it("projects each correction request as its id, action, status, reason, requester id and time, and pins the concurrency revision, which no longer counts the old CRM links", () => {
     const detail = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
@@ -216,7 +216,7 @@ describe("admin/contribution-operations GET payload projections", () => {
     ]);
 
     expect(projected.correctionRequests).toEqual([pendingRequest]);
-    expect(detail.revision).toBe("2026-05-01T00:00:00.000Z#0#8e94943a6dcbb7a6");
+    expect(detail.revision).toBe("2026-05-01T00:00:00.000Z#0#e526712b80c5cf9f");
 
     const materialChange = buildContributionDetail(
       detailInputWithCorrectionRequests([

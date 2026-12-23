@@ -1998,8 +1998,6 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   await enter(page, DEMO);
   const stamp = `wsleave-${Date.now()}`;
 
-  // Navigation keeps no versions, so its editor does not autosave and
-  // Payload guards an unsaved change (pages autosave and never ask).
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
@@ -2614,7 +2612,9 @@ test("@cms Log out in Web Studio ends the session as Mission Control's sign-out 
 
   // The login page, as a new document, and it stays there: a signed-in
   // person who opens /login is sent on.
-  await page.waitForURL((url) => url.pathname === "/login");
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+    timeout: 60_000,
+  });
   await page.waitForLoadState("load");
   expect(new URL(page.url()).pathname).toBe("/login");
 

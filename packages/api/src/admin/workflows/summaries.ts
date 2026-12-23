@@ -39,6 +39,29 @@ const summaryRowSchema = z.object({
   dispatched_at: z.string().nullable(),
 });
 
+const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
+  "donation_saga_outbox",
+  "stripe_raw_event",
+  "email_inbound_message",
+  "membership_invitation",
+  "staged_gift",
+]);
+
+const unconfirmedAttachmentReasons = new Map([
+  [
+    "attachment_retry_unconfirmed_available",
+    "Retry outcome unknown. Attachments are available now.",
+  ],
+  [
+    "attachment_retry_unconfirmed_none",
+    "Retry outcome unknown. The latest check found no attachments.",
+  ],
+  [
+    "attachment_retry_unconfirmed",
+    "No result was recorded for this attachment retry.",
+  ],
+]);
+
 const workflowNotificationOverridesSchema = z.object({
   urgentOnRetry: z.array(z.string()).optional(),
   muteFailed: z.array(z.string()).optional(),
@@ -86,7 +109,12 @@ async function loadSummaries(
       workflowName: row.workflow_name,
       subjectType: row.subject_type,
       subjectId: row.subject_id,
-      state: row.state,
+      state:
+        row.state === "processing" &&
+        row.dispatched_at !== null &&
+        !SUBJECTS_WITH_A_RECORDED_OUTCOME.has(row.subject_type)
+          ? ("handed_off" as const)
+          : row.state,
       attempts: row.attempts,
       lastErrorCode: row.last_error_code,
       createdAt: row.created_at,
@@ -118,10 +146,30 @@ export async function readWorkflowSummaries({
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
   const summaries = await loadSummaries(sessionClient, auth.tenantId);
 
-  const withNotifications = summaries.map((summary) => ({
-    ...summary,
-    notification: evaluateWorkflowNotification(summary, overrides),
-  }));
+  const withNotifications = summaries.map((summary) => {
+    const reason =
+      summary.state === "processing" &&
+      summary.productArea === "email" &&
+      summary.subjectType === "email_inbound_message" &&
+      summary.workflowName === "email/inbound-email.process.requested" &&
+      summary.lastErrorCode
+        ? unconfirmedAttachmentReasons.get(summary.lastErrorCode)
+        : undefined;
+
+    if (reason) {
+      return {
+        ...summary,
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: { level: "visible" as const, reason },
+      };
+    }
+
+    return {
+      ...summary,
+      notification: evaluateWorkflowNotification(summary, overrides),
+    };
+  });
 
   return NextResponse.json({
     summaries: withNotifications,

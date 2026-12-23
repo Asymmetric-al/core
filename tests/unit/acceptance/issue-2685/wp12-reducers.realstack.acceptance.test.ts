@@ -147,6 +147,16 @@ describe.skipIf(!ADMIN_URL)(
       return readRows((await db.query(sql, params)).rows);
     }
 
+    async function closeFundBeforeGuard(fund: string) {
+      await role(db, null);
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE public.funds SET is_active = false WHERE id = $1",
+        [fund],
+      );
+      await db.query("SET LOCAL session_replication_role = origin");
+    }
+
     async function secondFund(side: Side) {
       const [fund] = await rows(
         `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
@@ -712,6 +722,24 @@ describe.skipIf(!ADMIN_URL)(
             staged_amount: "7000",
             allocations: allocations(c, [4000, 3000]),
           });
+
+          const lines = await rows(
+            `SELECT fund_id, amount::int AS amount, purpose_snapshot AS purpose
+               FROM public.donation_intake_lines WHERE donation_id = $1 ORDER BY line_number`,
+            [g.id],
+          );
+
+          expect(lines.map(({ amount }) => amount)).toEqual([4000, 3000]);
+          expect(lines.map(({ purpose }) => purpose)).toMatchObject(
+            lines.map(({ fund_id, amount }) => ({
+              version: 1,
+              identity: { fund_id },
+              identity_as_of: "giving",
+              coverage: { amount, currency: "usd" },
+              donor_terms: { state: "not_captured" },
+              monthly_signup_terms: "not_recorded",
+            })),
+          );
         }
 
         await expect(
@@ -1452,6 +1480,77 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    describe("AL-3339 ISM-28: a covered renewal with more lines than its event lists", () => {
+      const gifts = Array.from({ length: 11 }, (_, i) => 500 + i);
+      const fee = 180;
+      const total = gifts.reduce((a, b) => a + b, fee);
+
+      type LineItems = ReturnType<typeof invoiceObject>["lines"]["data"];
+
+      type LineList = { has_more?: boolean; data: LineItems } | undefined;
+
+      async function cutShort(complete: (data: LineItems) => LineList) {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { amounts: gifts, fee });
+        const invoice = invoiceObject(c, { paid: total });
+        const all = invoice.lines.data;
+        const pi = sid("pi");
+
+        const outcome = await invoiceEvent(
+          A,
+          "invoice.paid",
+          {
+            ...invoice,
+            lines: { ...invoice.lines, has_more: true, data: all.slice(0, 10) },
+          },
+          { ...paymentsOf(invoice.id, pi), lines: complete(all) },
+        );
+
+        return { A, c, outcome, pi };
+      }
+
+      it("applies one gift with its verified fee from the provider's complete line list", () =>
+        inTx(db, async () => {
+          const { A, c, outcome, pi } = await cutShort((data) => ({
+            has_more: false,
+            data,
+          }));
+
+          expect(outcome).toMatchObject({
+            outcome: "applied",
+            fee_cover: {
+              line_id: requiredFixture(c.lines.at(-1)).id,
+              amount_cents: fee,
+            },
+          });
+          await expect(casesOf(A)).resolves.toEqual([]);
+          const [gift] = await giftsOf(A);
+          expect(gift).toMatchObject({ amount: String(total), pi });
+          expect(gift?.allocations).toHaveLength(c.lines.length);
+        }));
+
+      it.each([
+        ["still incomplete", (data: LineItems) => ({ has_more: true, data })],
+        ["missing", () => undefined],
+        [
+          "short of a line",
+          (data: LineItems) => ({ has_more: false, data: data.slice(1) }),
+        ],
+      ] as const)(
+        "keeps the invoice in review when the provider's list is %s",
+        (_problem, complete) =>
+          inTx(db, async () => {
+            const { A, outcome } = await cutShort(complete);
+
+            expect(outcome.outcome).toBe("reconciliation");
+            await expect(casesOf(A)).resolves.toMatchObject([
+              { kind: "amount_mismatch", res_outcome: null },
+            ]);
+            await expect(giftsOf(A)).resolves.toEqual([]);
+          }),
+      );
+    });
+
     it.each([
       "changed",
       "missing",
@@ -1548,10 +1647,7 @@ describe.skipIf(!ADMIN_URL)(
           const alternate = lineAt(c, 1);
 
           if (problem === "closed") {
-            await rows(
-              "UPDATE public.funds SET is_active = false WHERE id = $1",
-              [target.fund],
-            );
+            await closeFundBeforeGuard(target.fund);
           } else if (problem === "hidden") {
             await rows(
               "UPDATE public.funds SET public_visibility = 'hidden' WHERE id = $1",
@@ -1617,9 +1713,7 @@ describe.skipIf(!ADMIN_URL)(
         const c = await commitment(A, { status: "active" });
         const renewal = invoiceObject(c, { cycle: 1 });
         await invoiceEvent(A, "invoice.finalized", renewal);
-        await rows("UPDATE public.funds SET is_active = false WHERE id = $1", [
-          A.fund,
-        ]);
+        await closeFundBeforeGuard(A.fund);
         const result = await paid(c, { cycle: 1, id: renewal.id });
         expect(result.outcome).toBe("applied");
         const recordedGifts = await giftsOf(A);
@@ -1893,7 +1987,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(renewal.outcome).toBe("applied");
 
         const due = await asService(
-          "SELECT d.id FROM public.money_due_work(500) AS d WHERE d.kind = 'auto_post'",
+          "SELECT d.id FROM public.money_due_work(NULL) AS d WHERE d.kind = 'auto_post'",
         );
 
         expect(due.rows.map((r) => r.id)).toContain(renewal.staged_gift_id);

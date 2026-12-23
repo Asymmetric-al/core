@@ -1,7 +1,7 @@
-import { buildMissionaryDashboardView } from "../dashboard-view";
 import { formatCents } from "../money-units";
 
 import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
+import type { TaskCounts } from "@asym/database/missionary-tasks";
 
 /** Something on the home page that needs the missionary, with how to act. */
 export type NeedsYouItem = {
@@ -18,6 +18,8 @@ export type NeedsYouItem = {
 
 /** Gifts newer than this count as "recent" and worth a thank-you. */
 const THANK_WINDOW_DAYS = 14;
+
+const PORTAL_GIFT_LIMIT = 250;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -100,11 +102,16 @@ export function recentGifts(
 
 export function buildNeedsYou({
   snapshot,
+  tasks,
   followRequestCount,
   now = new Date(),
   formatDay = defaultFormatDay,
 }: {
   snapshot: MissionaryPortalSnapshot | undefined | null;
+  tasks:
+    | Pick<TaskCounts, "overdue" | "oldest_overdue">
+    | "loading"
+    | "unavailable";
   /** Null when the count couldn't be checked. */
   followRequestCount: number | null;
   now?: Date;
@@ -117,19 +124,25 @@ export function buildNeedsYou({
 
   const items: NeedsYouItem[] = [];
 
-  const overdue = buildMissionaryDashboardView(snapshot, now)
-    .pendingTasks.filter((task) => task.overdue)
-    .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
-
-  const oldestOverdue = overdue[0];
-
-  if (oldestOverdue) {
+  if (tasks === "unavailable") {
+    items.push({
+      id: "overdue-tasks",
+      kind: "overdue-tasks",
+      tone: "info",
+      title: "Couldn’t check for overdue tasks",
+      detail: "Open Tasks to see what’s due.",
+      href: "/tasks",
+      action: "Open tasks",
+    });
+  } else if (tasks !== "loading" && tasks.overdue > 0) {
     items.push({
       id: "overdue-tasks",
       kind: "overdue-tasks",
       tone: "urgent",
-      title: `${overdue.length} overdue ${overdue.length === 1 ? "task" : "tasks"}`,
-      detail: `Oldest: ${oldestOverdue.title}`,
+      title: `${tasks.overdue} overdue ${tasks.overdue === 1 ? "task" : "tasks"}`,
+      detail: tasks.oldest_overdue
+        ? `Oldest: ${tasks.oldest_overdue.title}`
+        : undefined,
       href: "/tasks",
       action: "Open tasks",
     });
@@ -140,6 +153,7 @@ export function buildNeedsYou({
   // every routine monthly charge). Anonymous gifts can't be thanked by name.
   const since = now.getTime() - THANK_WINDOW_DAYS * DAY_MS;
   const gifts = recentGifts(snapshot, Number.POSITIVE_INFINITY);
+  const historyMayBeCut = gifts.length >= PORTAL_GIFT_LIMIT;
   const thanked = new Set<string>();
 
   for (const [index, gift] of gifts.entries()) {
@@ -168,7 +182,7 @@ export function buildNeedsYou({
       kind: "thank",
       tone: "info",
       title: firstMonthly
-        ? `Thank ${gift.name} for their first monthly gift${amount === "Unavailable" ? "" : ` of ${amount}`}`
+        ? `Thank ${gift.name} for their ${historyMayBeCut ? "" : "first "}monthly gift${amount === "Unavailable" ? "" : ` of ${amount}`}`
         : `Thank ${gift.name} for ${amount === "Unavailable" ? "their gift" : amount}`,
       detail: `Gave on ${formatDay(gift.date)}`,
       href: partnerHref(gift.partnerId),

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  DEDUCTIBILITY_CASES,
+  caseInput,
+  expectedFacts,
+} from "./deductibility-cases";
 import { resolveDeductibility } from "../../../../../packages/api/src/receipts/deductibility";
 import type {
   DeductibilityAnswer,
@@ -342,5 +347,13 @@ describe("the processing fee that the donor covered", () => {
       deductible_total: 0,
       is_confirmed: false,
     });
+  });
+});
+
+describe("the cases a receipt is worked out by in the database too", () => {
+  it.each(DEDUCTIBILITY_CASES)("$name", (item) => {
+    const result = resolveDeductibility(caseInput(item));
+    expect(result.deductible_total).toBe(item.total);
+    expect(result.lines).toMatchObject(expectedFacts(item));
   });
 });

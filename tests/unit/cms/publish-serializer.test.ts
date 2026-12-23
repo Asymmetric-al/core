@@ -16,6 +16,8 @@ import {
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "../../../apps/admin/src/cms/publish-serializer";
+import { findPageStarter } from "../../../apps/admin/src/cms/starters";
+import { serializePublishedPageLike } from "../../../apps/admin/src/cms/preview/serialize-published-page";
 
 const MEDIA_HERO = "11111111-1111-4111-8111-111111111111";
 const MEDIA_FEATURE = "22222222-2222-4222-8222-222222222222";
@@ -35,10 +37,11 @@ describe("AL-2680 publish serializer", () => {
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
   });
 
-  it("normalizes bare home to / and single slugs to /<slug>, give and donate included, refusing reserved and non-normalized slugs", () => {
+  it("normalizes bare home to / and single slugs to /<slug>, give, missionaries and donate included, refusing reserved and non-normalized slugs", () => {
     expect(normalizeSitePagePath("home")).toBe("/");
     expect(normalizeSitePagePath("about-us")).toBe("/about-us");
     expect(normalizeSitePagePath("give")).toBe("/give");
+    expect(normalizeSitePagePath("missionaries")).toBe("/missionaries");
     expect(normalizeSitePagePath("donate")).toBe("/donate");
 
     for (const bad of [
@@ -47,7 +50,7 @@ describe("AL-2680 publish serializer", () => {
       "About",
       "a/b",
       "lang",
-      "missionaries",
+      "missionaries/x",
       "give/monthly",
       "admin",
       "index",
@@ -58,6 +61,72 @@ describe("AL-2680 publish serializer", () => {
     ]) {
       expect(() => normalizeSitePagePath(bad), bad).toThrow(/^Page slug /);
     }
+  });
+
+  it("binds both project starter placements as preview does, preserving separately labelled general giving and standard template links", () => {
+    const project = findPageStarter("project");
+    const standard = findPageStarter("standard");
+    assert.isNotNull(project);
+    assert.isNotNull(standard);
+
+    const doc = {
+      title: "Building a school",
+      slug: "school",
+      family: project.family,
+      fundId: FUND_REF,
+      layout: project.layout(),
+    };
+
+    const options = {
+      mediaAltById: new Map<string, string>(),
+      sitePagePaths: new Map<string, string>(),
+    };
+
+    const target = `/checkout?fund_id=${FUND_REF}`;
+
+    const placements = [
+      { primaryCtaHref: target },
+      { blockType: "rich-text" },
+      { buttonHref: target },
+    ];
+
+    expect(serializePublishedPageLike(doc).layout).toMatchObject(placements);
+
+    const published = serializePageForPublish(
+      {
+        ...doc,
+        layout: [
+          ...doc.layout,
+          {
+            blockType: "call-to-action",
+            headline: "Other ways",
+            buttonLabel: "General giving",
+            buttonHref: "/give",
+          },
+        ],
+      },
+      options,
+    );
+
+    expect(published.body.blocks).toMatchObject([
+      ...placements,
+      { buttonHref: "/give" },
+    ]);
+    expect(published.referencedFundIds).toEqual([FUND_REF]);
+    expect(
+      serializePageForPublish(
+        {
+          ...doc,
+          family: standard.family,
+          layout: standard.layout(),
+        },
+        options,
+      ).body.blocks,
+    ).toMatchObject([
+      { primaryCtaHref: "/give" },
+      { blockType: "rich-text" },
+      { buttonHref: "/give" },
+    ]);
   });
 
   it("serializes all 7 frozen blocks, drops unknown blocks, extracts media and worker/fund refs, and sanitizes links", () => {

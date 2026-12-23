@@ -16,6 +16,7 @@ import type { DeductibilityAnswer } from "@asym/api/receipts/deductibility";
 import type { GiftDeductibilityView } from "@asym/api/receipts/deductibility-answers";
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
+import { invalidateContributionOperationQueries } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
@@ -30,6 +31,17 @@ const DINNER = {
   goods_services_fmv: 5000,
   quid_pro_quo: "A dinner",
 } as const;
+
+const RECEIPT = {
+  receipt_number: 1042,
+  version: 2,
+  issued_at: "2026-12-20T15:04:05.123456+00:00",
+  total_amount: 11_050,
+  deductible_amount: 6050,
+  uses_answers: true,
+  is_before_current_answer: false,
+  leaves_out_an_answer: false,
+};
 
 function view(override: DeductibilityAnswer | null): GiftDeductibilityView {
   const facts = {
@@ -173,13 +185,13 @@ describe("AL-575: what the donor received, on a gift", () => {
     expect(second.textContent).toContain("Not confirmed");
   });
 
-  it("says that receipts do not use the answers yet, and that refunds and corrections are not counted", async () => {
+  it("says what new receipts do with the answers, and that refunds and corrections are not counted", async () => {
     stub({ read: () => Response.json(view(null)) });
     const panel = within(await region());
     await panel.findByText("Banquet");
     expect(
       panel.getByText(
-        "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.",
+        "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.",
       ),
     ).toBeTruthy();
     expect(
@@ -193,6 +205,120 @@ describe("AL-575: what the donor received, on a gift", () => {
     ).toContain("$170.50");
     expect(panel.queryByText("Deductible total")).toBeNull();
     expect(panel.queryByText(/Kept for later receipts/)).toBeNull();
+  });
+
+  it("shows what the current receipt states", async () => {
+    stub({
+      read: () => Response.json({ ...view(DINNER), receipt: RECEIPT }),
+    });
+    const panel = within(await region());
+    await panel.findByText("Receipt 1042, version 2");
+    expect(panel.getByText("Issued Dec 20, 2026")).toBeTruthy();
+    expect(
+      panel.getByText("Receipt total").parentElement?.textContent,
+    ).toContain("$110.50");
+    expect(
+      panel.getByText("Tax-deductible on the receipt").parentElement
+        ?.textContent,
+    ).toContain("$60.50");
+    expect(panel.queryByText(/differs from the current one/)).toBeNull();
+    expect(panel.queryByText(/does not fully apply/)).toBeNull();
+    expect(panel.queryByText(/doesn’t use these answers/)).toBeNull();
+  });
+
+  it("says when the receipt uses an answer that differs from the current one", async () => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(DINNER),
+          receipt: { ...RECEIPT, is_before_current_answer: true },
+        }),
+    });
+    const panel = within(await region());
+    await expect(
+      panel.findByText(
+        "This receipt uses an answer that differs from the current one. A new version after a refund keeps the answer it was issued with.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("says when an answer for one line does not fully apply to the receipt", async () => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(DINNER),
+          receipt: { ...RECEIPT, leaves_out_an_answer: true },
+        }),
+    });
+    const panel = within(await region());
+    await expect(
+      panel.findByText(
+        "An answer given for one line of this gift does not fully apply to this receipt, because the line was changed before posting.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows the next version of the receipt after the gift's shared refresh", async () => {
+    let version = 1;
+
+    stub({
+      read: () =>
+        Response.json({ ...view(DINNER), receipt: { ...RECEIPT, version } }),
+    });
+    const panel = within(await region());
+    await panel.findByText("Receipt 1042, version 1");
+    version = 2;
+    await invalidateContributionOperationQueries(getQueryClient());
+    await expect(
+      panel.findByText("Receipt 1042, version 2"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("lets the shared refresh succeed for a gift without lines, and fail when the answers cannot be read", async () => {
+    let status = 404;
+
+    const { reads } = stub({
+      read: () => Response.json({ error: "Not read" }, { status }),
+    });
+
+    const refresh = () =>
+      invalidateContributionOperationQueries(getQueryClient(), {
+        throwOnError: true,
+      });
+
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "What the donor received" }),
+      ).toBeNull(),
+    );
+    await expect(refresh()).resolves.toBeUndefined();
+    expect(reads).toHaveLength(2);
+    status = 500;
+    await expect(refresh()).rejects.toThrow("Not read");
+  });
+
+  it("says when the receipt was issued without the answers, and when there is no receipt", async () => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(DINNER),
+          receipt: { ...RECEIPT, uses_answers: false },
+        }),
+    });
+    await expect(
+      within(await region()).findByText(
+        "This receipt doesn’t use these answers. Its later versions won’t either.",
+      ),
+    ).resolves.toBeTruthy();
+    cleanup();
+    getQueryClient().clear();
+    stub({ read: () => Response.json({ ...view(DINNER), receipt: null }) });
+    const panel = within(await region());
+    await expect(
+      panel.findByText("This gift has no receipt yet."),
+    ).resolves.toBeTruthy();
+    expect(panel.queryByText("Receipt total")).toBeNull();
   });
 
   it("explains a covered fee by the gift it follows, and never as something received", async () => {

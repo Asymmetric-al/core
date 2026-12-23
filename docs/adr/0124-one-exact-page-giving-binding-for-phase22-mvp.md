@@ -102,6 +102,18 @@ fresh explicit navigation and inherits no Designation or Giving context.
   publish/bind refusal and public Give hiding for closed or hidden funds ship in
   WP8d PR 2 on WP7 PR 3's subject/safety functions.
 
+### 2026-12-23: A closed fund of any kind fails closed (AL-696)
+
+- Staff can close missionary, project, campaign and other funds, not only
+  organization-level funds. Web Studio then refuses to bind or publish a gift to
+  that fund, and a published page loses its Give links to it.
+- In Web Studio (binding, publishing and live Give links) `hidden` still stops
+  only an organization-level fund. Checkout, monthly sign-up and corrections
+  refuse a hidden fund of any kind, as before. Staff cannot change the
+  visibility of the other kinds.
+- A gift made on a worker's own page names the ministry assignment, so closing a
+  missionary fund does not stop it.
+
 ## Related decisions
 
 - [ADR-0026 - Public website surface in the donor app](./0026-public-website-surface-in-donor-app.md)

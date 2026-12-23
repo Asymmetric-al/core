@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
@@ -12,6 +13,7 @@ const root = process.cwd();
 const bundleState = {
   directory: "",
   javascript: "",
+  monthlyGift: "",
   css: "",
 };
 
@@ -26,6 +28,18 @@ test.beforeAll(async () => {
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
   bundleState.javascript = await readFile(bundle, "utf-8");
+  const monthlyGift = path.join(bundleState.directory, "monthly-gift.js");
+  execFileSync(
+    "bun",
+    [
+      "--no-env-file",
+      "tests/e2e/fixtures/build-donor-wallet.mjs",
+      monthlyGift,
+      "tests/e2e/fixtures/donor-monthly-gift.tsx",
+    ],
+    { cwd: root, stdio: "pipe", timeout: 30_000 },
+  );
+  bundleState.monthlyGift = await readFile(monthlyGift, "utf-8");
   bundleState.css = await compileTailwindCss(
     path.join(root, "packages/ui/styles/globals.css"),
   );
@@ -111,4 +125,163 @@ for (const theme of ["light", "dark"]) {
       });
     }
   }
+}
+
+const GIFT_PAGE = "http://127.0.0.1:9/donor-dashboard/pledges";
+const GIFT_ID = "6f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a10";
+
+const monthlyGift = {
+  group_id: GIFT_ID,
+  status: "active",
+  revision: 4,
+  ctrl_state: "managed",
+  amount_cents: 7500,
+  currency: "usd",
+  lines: [
+    {
+      line_id: "0b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d5e",
+      label: "The Okonkwo-Hernandez Family Literacy and Teacher Training Fund",
+      amount_cents: 4000,
+      is_fee_cover: false,
+    },
+    {
+      line_id: "1b7c5d1e-2f3a-4b6c-8d9e-0f1a2b3c4d5e",
+      label: "Ruth Example",
+      amount_cents: 3500,
+      is_fee_cover: false,
+    },
+  ],
+  giving_tz: "America/New_York",
+  anchor_date: "2026-11-10",
+  next_date: "2027-02-10",
+  following_date: "2027-03-10",
+  skip: null,
+  skipped_dates: [],
+  can_skip: true,
+  invoice_status: "paid",
+  cover_fees: false,
+  pm_brand: "visa",
+  pm_last4: "4242",
+  pm_exp_month: 5,
+  pm_exp_year: 2031,
+};
+
+const skippedGift = {
+  ...monthlyGift,
+  revision: 5,
+  can_skip: false,
+  next_date: "2027-03-10",
+  following_date: "2027-04-10",
+  skip: { date: "2027-02-10", state: "confirmed" },
+};
+
+for (const { width, theme } of [
+  { width: 320, theme: "light" },
+  { width: 375, theme: "dark" },
+  { width: 1280, theme: "light" },
+]) {
+  test(`a donor skips the next monthly gift by keyboard at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    const sent: unknown[] = [];
+
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) => {
+      const { pathname } = new URL(route.request().url());
+
+      if (pathname === "/donor-dashboard/pledges") {
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Recurring gifts</title></head><body><div id="root"></div></body></html>`,
+        });
+      }
+
+      if (pathname === "/api/donor/recurring") {
+        return route.fulfill({
+          json: {
+            commitments: [sent.length > 0 ? skippedGift : monthlyGift],
+            nextCursor: null,
+          },
+        });
+      }
+
+      if (pathname === `/api/donor/recurring/${GIFT_ID}/skip`) {
+        sent.push(route.request().postDataJSON());
+
+        return route.fulfill({
+          status: 202,
+          json: { revision: 5, status: "active" },
+        });
+      }
+
+      return route.abort();
+    });
+    await page.setViewportSize({ width, height: width === 1280 ? 900 : 640 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(GIFT_PAGE);
+    await page.addStyleTag({ content: bundleState.css });
+    await page.addScriptTag({ content: bundleState.monthlyGift });
+
+    const skip = page.getByRole("button", { name: "Skip next gift" });
+    const confirm = page.getByRole("button", { name: "Confirm skip" });
+
+    async function checkLayout(step: string) {
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+
+      const { violations } = await new AxeBuilder({ page })
+        .include("#root")
+        .analyze();
+
+      expect(violations.map((entry) => entry.id)).toEqual([]);
+      await testInfo.attach(step, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    }
+
+    await expect(skip).toBeVisible();
+    await checkLayout("before");
+    await skip.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(confirm).toHaveAccessibleDescription(
+      /^Skip your \$75\.00 gift on Feb 10, 2027 to The Okonkwo-Hernandez .* and Ruth Example\. You won’t owe it later\. Your next gift would then be on Mar 10, 2027\./,
+    );
+    await checkLayout("preview");
+
+    const explained = page
+      .locator("[tabindex='-1']")
+      .filter({ hasText: "You won’t owe it later." });
+
+    await expect(explained).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Back" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(skip).toBeFocused();
+    expect(sent).toEqual([]);
+
+    await page.keyboard.press("Enter");
+    await expect(explained).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+
+    await expect(
+      page.getByText("Your gift on Feb 10, 2027 will be skipped."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "$75.00 a month" }),
+    ).toBeFocused();
+    await expect(skip).toHaveCount(0);
+    await expect(page.getByText(/Next gifts in .*Mar 10, 2027/)).toBeVisible();
+    expect(sent).toEqual([
+      expect.objectContaining({ revision: 4, date: "2027-02-10" }),
+    ]);
+    await checkLayout("skipped");
+    expect(errors).toEqual([]);
+  });
 }

@@ -49,7 +49,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`. Of the tests, those include only the unit tests that name a changed file or scan the source (`affected-tests`) and, for a change to the database, the real-stack suites it edits and the ones that read the whole schema (`affected-database`), so any other test runs before the queue only if you run it here. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -119,6 +119,10 @@ Two examples of reading a green check correctly:
   payment. Only `bun run proof:giving:stripe-test` runs Level 2
   (`GIVING_STRIPE_TEST_PROOF=1`, Stripe test accounts): a Stripe test-mode
   payment and a readback of the paid row.
+  `bun run proof:recurring-controls:stripe-test`
+  (`RECURRING_CONTROLS_STRIPE_TEST_PROOF=1`, one connected account marked
+  `core_proof`) runs the monthly gift controls' own Stripe adapter on test
+  clocks and checks what Stripe does with a skipped date.
   No browser journey follows a gift across surfaces: gift, refund and posting
   continuity rest on the API unit suites and the `issue-2681/wp8b-*`
   real-stack suites.
@@ -519,7 +523,12 @@ npx playwright show-report
   `toHaveURL` message then quotes the full timeout as if it had waited. Give
   `expect(page).toHaveURL` text or a regular expression there, which keeps
   checking until the timeout. `tests/unit/e2e/e2e-flake-guards.test.ts` fails if
-  the check right after a click on Sign out or Log out can stop early.
+  a check that can stop early follows a click on Sign out or Log out, before the
+  next click, page load or sign-in.
+- An open page loads itself again within about three seconds once the signed-in
+  person stops being an administrator or loses their place in the organization.
+  A `page.reload()` or `page.goto()` at that moment can fail with
+  `net::ERR_ABORTED`. Wait for what the new page shows instead.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
   idempotent so retries remain meaningful. A Playwright run whose config
   attaches the shared summary reporter

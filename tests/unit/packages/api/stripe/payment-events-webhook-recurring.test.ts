@@ -3,7 +3,15 @@ import { createHash } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { NextRequest } from "next/server";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { createStripeClient } from "../../../../../packages/api/src/stripe/client";
@@ -199,12 +207,15 @@ function fakeDatabase(
     calls.push({ fn, args });
 
     if (fn === "claim_provider_event") {
-      return Response.json({
-        claimed: true,
-        terminal: false,
-        outcome: "claimed",
-        attempt: 3,
-      });
+      return Response.json(
+        answers[fn]?.data ?? {
+          provider_read_account: "acct_alpha1",
+          claimed: true,
+          terminal: false,
+          outcome: "claimed",
+          attempt: 3,
+        },
+      );
     }
 
     const answer = answers[fn];
@@ -492,6 +503,30 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
     expect(h.sendOperation).toHaveBeenCalledOnce();
   });
 
+  it.each([null, "acct_other"])(
+    "keeps a paid invoice unresolved if its lease does not allow this account read (%s)",
+    async (permitted) => {
+      const db = fakeDatabase({
+        claim_provider_event: {
+          data: { claimed: true, attempt: 3, provider_read_account: permitted },
+        },
+      });
+
+      const h = handler(db);
+
+      const res = await h.post(
+        request(eventBody("invoice.paid", invoiceObject())),
+      );
+
+      expect(h.reader).not.toHaveBeenCalled();
+      expect(res.status).toBe(503);
+      expect(db.calls.map((call) => call.fn)).toEqual([
+        "claim_provider_event",
+        "record_provider_event_failure",
+      ]);
+    },
+  );
+
   it("an invoice that cannot be read is recorded as a retryable failure and never applied", async () => {
     const db = fakeDatabase();
 
@@ -700,9 +735,21 @@ describe("the inline monthly dispatch budget", () => {
 });
 
 describe("AL-2685 WP12: the default invoice reader", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it("passes the connected account as a request option, never as a parameter", async () => {
     const retrieve = vi.fn(async () => ({ id: "in_alpha1" }));
-    const reader = createInvoiceReader({ invoices: { retrieve } });
+
+    const reader = createInvoiceReader({
+      invoices: { retrieve, listLineItems: vi.fn() },
+    });
 
     await expect(
       reader.retrieveInvoiceWithPayments({
@@ -724,9 +771,135 @@ describe("AL-2685 WP12: the default invoice reader", () => {
     );
   });
 
+  it("reads the rest of an invoice's lines when its own list is cut short (AL-3339 ISM-28)", async () => {
+    const first = { id: "il_1", amount: 100 };
+    const all = [first, { id: "il_2", amount: 200 }];
+
+    const retrieve = vi.fn(async () => ({
+      id: "in_alpha1",
+      lines: { object: "list", has_more: true, data: [first] },
+    }));
+
+    const listLineItems = vi.fn(async () => ({
+      object: "list",
+      has_more: false,
+      data: all,
+    }));
+
+    const reader = createInvoiceReader({
+      invoices: { retrieve, listLineItems },
+    });
+
+    await expect(
+      reader.retrieveInvoiceWithPayments({
+        account: "acct_alpha1",
+        invoiceId: "in_alpha1",
+        timeoutMs: 5000,
+      }),
+    ).resolves.toEqual({
+      id: "in_alpha1",
+      lines: { object: "list", has_more: false, data: all },
+    });
+
+    const sent: unknown = expect.objectContaining({
+      stripeAccount: "acct_alpha1",
+    });
+
+    expect(listLineItems).toHaveBeenCalledWith(
+      "in_alpha1",
+      { limit: 100 },
+      sent,
+    );
+  });
+
+  it("leaves lines that need more than one page incomplete, and lets a failed page read fail the read", async () => {
+    const invoice = {
+      id: "in_alpha1",
+      lines: { object: "list", has_more: true, data: [{ id: "il_1" }] },
+    };
+
+    const asked = {
+      account: "acct_alpha1",
+      invoiceId: "in_alpha1",
+      timeoutMs: 5000,
+    };
+
+    await expect(
+      createInvoiceReader({
+        invoices: {
+          retrieve: vi.fn(async () => invoice),
+          listLineItems: vi.fn(async () => ({ has_more: true, data: [] })),
+        },
+      }).retrieveInvoiceWithPayments(asked),
+    ).resolves.toEqual(invoice);
+
+    await expect(
+      createInvoiceReader({
+        invoices: {
+          retrieve: vi.fn(async () => invoice),
+          listLineItems: vi.fn(async () => {
+            throw new Error("timeout");
+          }),
+        },
+      }).retrieveInvoiceWithPayments(asked),
+    ).rejects.toThrow("timeout");
+  });
+
+  it("gives a second invoice read only the time the first one left", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const refusedAfter = (elapsed: number) =>
+      vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          vi.setSystemTime(Date.now() + elapsed);
+
+          throw Object.assign(new Error("refused"), {
+            type: "StripePermissionError",
+            statusCode: 403,
+          });
+        })
+        .mockResolvedValue({ id: "in_alpha1" });
+
+    const asked = {
+      account: "acct_alpha1",
+      invoiceId: "in_alpha1",
+      timeoutMs: 5000,
+    };
+
+    const inTime = refusedAfter(3000);
+
+    await expect(
+      createInvoiceReader({
+        invoices: { retrieve: inTime, listLineItems: vi.fn() },
+      }).retrieveInvoiceWithPayments(asked),
+    ).resolves.toEqual({ id: "in_alpha1" });
+    const params: unknown = expect.objectContaining({});
+    expect(inTime).toHaveBeenCalledTimes(2);
+
+    for (const [index, timeout] of [5000, 2000].entries()) {
+      expect(inTime).toHaveBeenNthCalledWith(index + 1, "in_alpha1", params, {
+        stripeAccount: "acct_alpha1",
+        timeout,
+      });
+    }
+
+    const late = refusedAfter(5000);
+
+    await expect(
+      createInvoiceReader({
+        invoices: { retrieve: late, listLineItems: vi.fn() },
+      }).retrieveInvoiceWithPayments(asked),
+    ).rejects.toThrow("invoice_read_deadline_passed");
+    expect(late).toHaveBeenCalledOnce();
+  });
+
   it("refuses an invoice other than the one asked for", async () => {
     const reader = createInvoiceReader({
-      invoices: { retrieve: vi.fn(async () => ({ id: "in_other" })) },
+      invoices: {
+        retrieve: vi.fn(async () => ({ id: "in_other" })),
+        listLineItems: vi.fn(),
+      },
     });
 
     await expect(

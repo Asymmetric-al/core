@@ -17,6 +17,10 @@ import {
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
+import {
   standardWorker,
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
@@ -239,7 +243,6 @@ const NO_ROWS = new Set([
   "contribution_corrections",
   "contribution_operation_audit_events",
   "contribution_receipt_delivery_policies",
-  "donation_crm_links",
   "donor_activities",
   "donor_merge_candidates",
   "donor_pledges",
@@ -279,6 +282,8 @@ function loginLabels(args: unknown) {
   );
 }
 
+const linkTableReads: string[] = [];
+
 async function answer(url: URL, request: Request): Promise<Response> {
   const asked = z.string().parse(url.pathname.split("/").at(-1));
   const giftList = asked === "staff_contribution_list";
@@ -289,6 +294,8 @@ async function answer(url: URL, request: Request): Promise<Response> {
       return Response.json(loginLabels(await request.json()));
     }
 
+    const args = await request.json();
+
     if (name === "staff_giving_report_snapshot") {
       return staffReportAnswer(
         {
@@ -297,8 +304,19 @@ async function answer(url: URL, request: Request): Promise<Response> {
             worker.tenant_id === TENANT ? [worker] : [],
           ),
         },
-        await request.json(),
+        args,
       );
+    }
+
+    const gifts = staffGiftReaderRows(
+      name,
+      args,
+      Object.fromEntries(tables),
+      TENANT,
+    );
+
+    if (gifts) {
+      return staffGiftReaderResponse(gifts, request.headers);
     }
 
     if (!NO_ANSWER.has(name)) {
@@ -306,6 +324,15 @@ async function answer(url: URL, request: Request): Promise<Response> {
     }
 
     return Response.json([]);
+  }
+
+  if (name === "donation_crm_links") {
+    linkTableReads.push(url.href);
+
+    return Response.json(
+      { code: "42501", message: "permission denied" },
+      { status: 403 },
+    );
   }
 
   if (name === "missionaries") {
@@ -628,6 +655,12 @@ afterAll(() => {
 });
 
 describe.each(SURFACES)("worker names in %s", (_surface, read) => {
+  it("loads without asking for the old CRM link table", async () => {
+    linkTableReads.length = 0;
+    await expect(read()).resolves.toBeDefined();
+    expect(linkTableReads).toEqual([]);
+  });
+
   it("names every worker by their Party, and a hidden or unread one by the alias or as withheld", async () => {
     const { names } = await read();
 

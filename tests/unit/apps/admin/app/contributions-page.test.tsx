@@ -203,14 +203,6 @@ function makeDetailPayload(donationId: string, donorName: string) {
         providerRecurrenceWithoutAgreement: false,
       },
       stagedGift: null,
-      crm: {
-        postStatus: null,
-        twentyRecordId: null,
-        parent: { status: null, twentyRecordId: null, lastError: null },
-        designationRecords: [],
-        failedScopes: [],
-        adapterLimitation: null,
-      },
       auditEvents: [],
       corrections: [],
       // Original donation truth — the refund shell derives its figures from
@@ -416,7 +408,10 @@ function mockQuery<T extends object>(partial: T) {
 }
 
 function renderContributionsPage(
-  props: { canChooseOrganizationFunds?: boolean } = {},
+  props: {
+    canChooseOrganizationFunds?: boolean;
+    canUseProviderActions?: boolean;
+  } = {},
 ) {
   return render(
     <ContributionsRoute>
@@ -575,6 +570,27 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ).toBeNull();
     expect(view.queryByRole("button", { name: "Export" })).toBeNull();
   });
+
+  it.each([
+    { canUseProviderActions: true, offered: ["Transaction ID"] },
+    { canUseProviderActions: false, offered: [] },
+  ])(
+    "offers the Transaction ID column on the page when provider actions are $canUseProviderActions: $offered",
+    async ({ canUseProviderActions, offered }) => {
+      contributions.mockReturnValue(
+        mockQuery({ data: boneyardContributionsFixture }),
+      );
+
+      const view = renderContributionsPage({ canUseProviderActions });
+      fireEvent.click(await view.findByRole("button", { name: "View" }));
+      await view.findByRole("menuitemcheckbox", { name: "Entry method" });
+      expect(
+        view
+          .queryAllByRole("menuitemcheckbox", { name: "Transaction ID" })
+          .map((item) => item.textContent),
+      ).toEqual(offered);
+    },
+  );
 
   it("says Needs attention could not load instead of hiding the panel", async () => {
     const refetch = vi.fn().mockResolvedValue({});
@@ -1029,18 +1045,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
-          crm: {
-            postStatus: "failed",
-            twentyRecordId: null,
-            parent: {
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the gift record.",
-            },
-            designationRecords: [],
-            failedScopes: [{ scope: "parent" }],
-            adapterLimitation: null,
-          },
           auditEvents: [],
           corrections: [],
           tasks: [],
@@ -1169,14 +1173,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
-          crm: {
-            postStatus: null,
-            twentyRecordId: null,
-            parent: { status: null, twentyRecordId: null, lastError: null },
-            designationRecords: [],
-            failedScopes: [],
-            adapterLimitation: null,
-          },
           auditEvents: [],
           corrections: [],
           tasks: [],
@@ -1404,7 +1400,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.queryByText("Anonymous donor")).toBeNull();
   });
 
-  it("keeps historical designation failures visible", async () => {
+  it("opens a gift with a recorded CRM post failure without a CRM post section", async () => {
     const donationId = "00000000-0000-4000-8000-000000000131";
     mockSearch = `gift=${donationId}`;
     const baseDetail = makeDetailPayload(donationId, "Scoped Retry Donor");
@@ -1422,25 +1418,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           twentyRecordId: null,
         },
         actionAvailability: [],
-        crm: {
-          postStatus: "failed",
-          twentyRecordId: null,
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-9",
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        },
       },
     };
 
@@ -1473,9 +1450,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const view = renderContributionsPage();
 
     await expect(
-      view.findByText("Historical CRM posting"),
+      view.findByRole("region", { name: "Details" }),
     ).resolves.toBeTruthy();
-    expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
+    expect(
+      view.queryByRole("region", { name: "Historical CRM posting" }),
+    ).toBeNull();
+    expect(view.queryByText("CRM post status")).toBeNull();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
     ).toBe(false);
@@ -1761,6 +1741,10 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       { queryKey: ADMIN_CRM_RECORDS_QUERY_KEY_VALUE },
       { throwOnError: false },
     );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["admin", "gift-deductibility"] },
+      { throwOnError: false },
+    );
   });
 
   it("propagates throwOnError so refresh failures can surface to callers", async () => {
@@ -1771,7 +1755,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       throwOnError: true,
     });
 
-    expect(invalidate).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledTimes(6);
 
     for (const call of invalidate.mock.calls) {
       expect(call[1]).toEqual({ throwOnError: true });

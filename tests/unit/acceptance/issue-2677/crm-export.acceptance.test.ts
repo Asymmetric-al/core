@@ -316,9 +316,14 @@ function run(
 }
 
 describe("governed CRM report export", () => {
-  it("refuses sync failures without a classified export reference", async () => {
+  it("refuses the removed sync-failures slice as it refuses any unknown slice", async () => {
     vi.clearAllMocks();
-    expect((await run("slice=sync-failures")).status).toBe(422);
+
+    const removed = await run("slice=sync-failures");
+    const unknown = await run("slice=regions");
+
+    expect(removed.status).toBe(400);
+    expect(unknown.status).toBe(removed.status);
 
     for (const call of [readPolicy, policy, read, auditRpc]) {
       expect(call).not.toHaveBeenCalled();

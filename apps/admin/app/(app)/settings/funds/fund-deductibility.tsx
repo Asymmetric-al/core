@@ -19,6 +19,7 @@ import { runDetached } from "../../_lib/route-guards";
 import {
   ORGANIZATION_FUNDS_QUERY_PREFIX,
   fundAnswer,
+  fundLabel,
   loadDeductibilityDefaults,
   setDeductibilityDefault,
   setFundDeductibility,
@@ -28,7 +29,7 @@ import type { OrganizationFund } from "./funds-api";
 import {
   DEDUCTIBILITY_DEFAULT_CHOICES,
   DeductibilityDialog,
-  NOT_ON_RECEIPTS_YET,
+  ON_NEW_RECEIPTS,
   deductibilityText,
 } from "@/features/mission-control/deductibility-dialog";
 
@@ -60,7 +61,7 @@ export function FundDeductibilityDialog({
 }) {
   return (
     <DeductibilityDialog
-      title={`What donors receive: ${fund.name}`}
+      title={`What donors receive: ${fundLabel(fund)}`}
       description="This answer is for every gift to this fund, unless a gift has its own."
       legend="In return for a gift, donors receive"
       noneLabel="No answer for this fund"
@@ -114,7 +115,7 @@ export function DeductibilityDefaultsSection({
           organization&apos;s. With no default, a gift counts as fully
           deductible and is marked as not confirmed.
         </p>
-        <p className="text-sm text-muted-foreground">{NOT_ON_RECEIPTS_YET}</p>
+        <p className="text-sm text-muted-foreground">{ON_NEW_RECEIPTS}</p>
       </div>
       {query.isPending ? (
         <div role="status" aria-label="Loading defaults">

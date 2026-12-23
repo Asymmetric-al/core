@@ -11,7 +11,10 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 import { readCommand } from "../issue-2681/postgres-result";
-import { MissionarySupportLine } from "../../../../packages/api/src/donate/recurring-contract";
+import {
+  MissionarySupportLine,
+  VerifiedDonorCommitment,
+} from "../../../../packages/api/src/donate/recurring-contract";
 import {
   adoptInvoiceCase,
   cancelCommitmentAsStaff,
@@ -973,17 +976,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       });
 
       const [mine] = await portal.list();
-      expect(mine).toMatchObject({
+      const gift = VerifiedDonorCommitment.parse(mine);
+      expect(gift).toMatchObject({
         group_id: first.gift.group,
         status: "active",
         amount_cents: 2500,
       });
-      const gift = requiredFixture(mine);
+      const lineId = requiredFixture(gift.lines[0]).line_id;
 
       const raised = await portal.amount(first.gift.group, {
         revision: gift.revision,
         key: randomUUID(),
-        lineId: requiredFixture(gift.lines[0]).line_id,
+        lineId,
         cents: 3000,
         fee: 0,
       });
@@ -993,7 +997,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         providerObjectId: first.gift.sub,
         items: [
           {
-            lineId: requiredFixture(gift.lines[0]).line_id,
+            lineId,
             itemId: first.gift.item,
             priceId: sid("price"),
           },
@@ -1092,8 +1096,52 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
       const finance = await staff(db, A, "finance");
       const admin = await staff(db, A, "admin");
+
+      const revision = await db.query(
+        "SELECT updated_at::text FROM public.staged_gifts WHERE id = $1",
+        [paid.staged_gift_id],
+      );
+
+      const approved = await asCaller(
+        db,
+        finance,
+        "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS r",
+        [
+          A.tenant,
+          paid.staged_gift_id,
+          readRow(revision.rows[0]).updated_at,
+          randomUUID(),
+          "Post the paid monthly invoice",
+        ],
+      );
+
+      expect(approved.ok, approved.message).toBe(true);
+
+      const postedGiftId = readText(
+        readCommand(approved.rows[0]).posted_gift_id,
+      );
+
       const second = await checkout(A, donor, worker, provider);
       await invoicePaid(A, second.gift, 0, 2500);
+
+      const history = "SELECT * FROM public.missionary_posted_gift_history()";
+      const gifts = await asCaller(db, msn, history);
+      expect(gifts.ok, gifts.message).toBe(true);
+      expect(gifts.rows).toMatchObject([
+        {
+          posted_gift_id: postedGiftId,
+          effective_amount_cents: "2500",
+          is_recurring: true,
+        },
+      ]);
+      await expect(asCaller(db, finance, history)).resolves.toMatchObject({
+        ok: false,
+        code: "42501",
+      });
+      await expect(asCaller(db, donorCaller, history)).resolves.toMatchObject({
+        ok: false,
+        code: "42501",
+      });
 
       const seen = await listStaffCommitments(session(finance), A.tenant, {});
       expect(seen.map((r) => r.group_id).sort()).toEqual(

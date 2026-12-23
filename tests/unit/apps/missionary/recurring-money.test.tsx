@@ -31,12 +31,14 @@ const fixture = vi.hoisted<{
   onlyMonthly: boolean;
   failedRead: boolean;
   expected: number;
+  support: Record<string, string | string[] | null>;
 }>(() => ({
   currency: "USD",
   amount: 70_667,
   onlyMonthly: false,
   failedRead: false,
   expected: 141_334,
+  support: {},
 }));
 
 function SelectedPartner() {
@@ -68,6 +70,7 @@ function monthlySupport(path: string, init: RequestInit) {
             status: "stop_pending",
             next_date: null,
             invoice_status: "paid",
+            ...fixture.support,
           },
         ],
       });
@@ -185,6 +188,39 @@ describe("recurring gift currency", () => {
     expect(screen.getByText(/payments may continue/i)).toBeTruthy();
     expect(screen.queryByText("No upcoming gift")).toBeNull();
   });
+
+  it.each([
+    [
+      "is skipping",
+      { skipped_next: "2027-02-10", skipped_dates: [] },
+      "This partner is skipping the gift on Feb 10, 2027.",
+    ],
+    [
+      "skipped",
+      { skipped_next: null, skipped_dates: ["2027-02-10", "2026-12-10"] },
+      "This partner skipped the gift on Feb 10, 2027.",
+    ],
+  ])(
+    "says in plain words that a partner %s a gift, without a warning or an action",
+    async (_name, dates, words) => {
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fixture.support = {
+        ...dates,
+        status: "active",
+        next_date: "2027-03-10",
+        invoice_status: "void",
+      };
+      await renderRecurring();
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+      await expect(screen.findByText(words)).resolves.toBeTruthy();
+      expect(screen.getByText("Next scheduled date Mar 10, 2027")).toBeTruthy();
+      expect(screen.queryByText(/failed|past due|lapsed/i)).toBeNull();
+      expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
+    },
+  );
 
   it.each([
     ["USD", 70_667, "$706.67"],

@@ -73,12 +73,12 @@ function currencyNotice(currencies: readonly string[]) {
   );
 }
 
-function awaitingReviewText(fund: OrganizationFundSummary) {
-  const { giftCount, amountCents, currencies } = fund.awaitingReview;
-
-  if (giftCount === 0) {
+function awaitingReviewText({ awaitingReview }: OrganizationFundSummary) {
+  if (!awaitingReview || awaitingReview.giftCount === 0) {
     return null;
   }
+
+  const { giftCount, amountCents, currencies } = awaitingReview;
 
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
@@ -154,8 +154,10 @@ export function OrganizationFundShortcutsView({
           Organization funds
         </h2>
         <p className="text-sm text-muted-foreground">
-          Period net giving, {periodLabel.toLowerCase()}. Gifts awaiting review
-          are not counted yet.
+          Period net giving, {periodLabel.toLowerCase()}.{" "}
+          {pinned.some((fund) => fund.awaitingReview === null)
+            ? "Gifts awaiting review are not counted, and their figures couldn’t be loaded."
+            : "Gifts awaiting review are not counted yet."}
           {complete
             ? null
             : " This period has more giving than these figures cover, so they are incomplete."}
@@ -187,7 +189,10 @@ export function OrganizationFundShortcuts({
     enabled,
   });
 
-  if (!enabled) {
+  const nothingPinned =
+    summary !== null && pinnedOrganizationFunds(summary.funds).length === 0;
+
+  if (!enabled || nothingPinned) {
     return null;
   }
 

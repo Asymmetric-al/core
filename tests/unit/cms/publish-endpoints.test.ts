@@ -79,6 +79,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
         "request_site_publish",
         "withdraw_site_release",
         "web_studio_site_live_host",
+        "web_studio_release_fund_unavailable",
       ].includes(command)
     ) {
       const { data, error } = await mocks.rpc(command, args);
@@ -130,6 +131,7 @@ const USER = randomUUID();
 const ASSIGNMENT = randomUUID();
 const PAGE_DOC = randomUUID();
 const PAGE_VER = randomUUID();
+const PAGE_SAVED_AT = "2026-12-01T07:30:00.000Z";
 const NAV_DOC = randomUUID();
 const INTENT = randomUUID();
 const PAGE_REL = randomUUID();
@@ -253,6 +255,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ok: true as const,
       pageVersion: {
         id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
         parent: PAGE_DOC,
         version: {
           id: PAGE_DOC,
@@ -302,6 +305,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         ok: true,
         pageVersion: {
           id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
           parent: PAGE_DOC,
           version: {
             id: PAGE_DOC,
@@ -373,6 +377,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ok: true as const,
       pageVersion: {
         id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
         parent: PAGE_DOC,
         version: {
           id: PAGE_DOC,
@@ -437,6 +442,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         p_site_id: SITE,
         p_page_doc_id: PAGE_DOC,
         p_page_version_id: PAGE_VER,
+        p_page_version_updated_at: PAGE_SAVED_AT,
         p_page_slug: "home",
         p_navigation_doc_id: NAV_DOC,
         p_navigation_updated_at: navUpdatedAt,
@@ -448,6 +454,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         intentId: INTENT,
         pageDocId: PAGE_DOC,
         pageVersionId: PAGE_VER,
+        pageVersionUpdatedAt: PAGE_SAVED_AT,
         navigationDocId: NAV_DOC,
         navigationUpdatedAt: navUpdatedAt,
       }),
@@ -575,13 +582,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it("heads endpoint returns live head, org default reach, canPublish flag, the Site's live name and same-site navigations", async () => {
+  it.each([true, null])("reports live fund state %s", async (unavailable) => {
+    const fundCheck =
+      unavailable === null
+        ? { data: null, error: { message: "down" } }
+        : { data: true, error: null };
+
     const headId = randomUUID();
     const selects: Record<string, string> = {};
-    mocks.rpc.mockImplementationOnce(async (name: string) =>
+    mocks.rpc.mockImplementation(async (name: string) =>
       name === "web_studio_site_live_host"
         ? { data: [{ host: "site-a.example.org" }], error: null }
-        : { data: null, error: null },
+        : fundCheck,
     );
     mocks.from.mockImplementation(async (table, cols) => {
       selects[table] = cols.replaceAll(",", ", ");
@@ -630,7 +642,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     ]);
 
     const findVersions = vi.fn().mockResolvedValue({
-      docs: [{ id: PAGE_VER }],
+      docs: [
+        {
+          id: PAGE_VER,
+          updatedAt: "2026-12-01T07:35:00.000Z",
+          version: { updatedAt: "2026-12-01T07:30:00.000Z" },
+        },
+      ],
     });
 
     const req = await makeReq(
@@ -667,10 +685,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_tenant_id: TENANT,
       p_site_id: SITE,
     });
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "web_studio_release_fund_unavailable",
+      {
+        p_tenant_id: TENANT,
+        p_release_id: PAGE_REL,
+      },
+    );
     await expect(res.json()).resolves.toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
       latestVersionId: PAGE_VER,
+      latestVersionUpdatedAt: "2026-12-01T07:30:00.000Z",
       siteHost: "site-a.example.org",
       head: {
         id: headId,
@@ -678,6 +704,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         path: "/about",
         releaseId: PAGE_REL,
         headRevision: 3,
+        hasUnavailableFund: unavailable,
         reach: "link_only",
         sourceVersionId: PAGE_VER,
         sourceUpdatedAt: null,
@@ -722,7 +749,9 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 
   it("heads endpoint returns 503 when reading the live site_releases row fails", async () => {
-    mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+    mocks.rpc
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({ data: false, error: null });
     mocks.from.mockImplementation(async (table) => {
       if (table === "site_release_heads") {
         return {

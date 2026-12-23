@@ -83,6 +83,10 @@ belongs to the pre-push workstream (#2710), which owns
 
 ### 2. Every unit test on every event, in three shards
 
+§9 and §10 changed three things below: which events run `test-unit` and
+`acceptance-tests`, `fail-fast` in the merge queue, and the shards' wait.
+`docs/ci.md` describes the current workflow.
+
 `test-unit` runs every file `test:unit` selects (everything Vitest's
 configuration includes except `tests/unit/acceptance/`) on every event,
 whatever a pull request changes. It is a matrix job of three shards: shard
@@ -476,9 +480,37 @@ good changes queued behind a broken one.
   for the shards. The shards now wait for `typecheck` (median 1.6 minutes). They
   still end before the slowest database job (median 19 minutes), so a passing
   group takes no longer.
+- **Lint errors report early too.** The first version left `lint` out of that
+  wait. On 23 December a queue group failed `lint` after 1.3 minutes and
+  reported it after 12.7, because the shards still ran
+  (run 51284098902). `lint` takes about a minute longer than `typecheck`, and
+  in 27 passing groups after the change `ci.yml` never finished last.
 - **The first red shard ends the others in the queue.** This reported unit
   failures 0.5 to 6 minutes sooner. No group had failures in two shards, so
   nothing was hidden in that period; a later group could hide one.
+
+- **A change to the database is checked early.** In the week to 23 December 2026
+  the queue ran `ci-integration.yml` 389 times. All 29 failures were in a
+  database job, which a pull request no longer ran. Six broken changes, behind
+  18 of the 29, failed either a suite they had edited or one that reads the
+  whole schema. `affected-database` runs those two kinds.
+- **Rejected: every database suite that names a changed file.** The search
+  `affected-tests` uses selects 33 to 41 database suites for three of the four
+  changes tried, 7 to 10 minutes of tests, because many suites share a helper.
+  Of the changes that the two kinds above miss, it caught neither of the two
+  tried.
+- **Rejected: reading the migration's SQL without a database.** It would have
+  caught four of the nine broken changes. `docs/ai/rules/testing.md` forbids it,
+  because the text does not show what the catalog ends up holding.
+- **What it misses.** Three broken changes failed only because an earlier suite
+  had left rows in the shared database. For two of them the cause was a shared
+  cleanup with a table list written by hand, which is repaired separately. Six
+  failures were timing, network or Postgres errors that no early check stops.
+- **It uses runners the queue also needs.** GitHub ran at most 60 jobs at once.
+  On 22 December at the busiest time, queue jobs waited up to 12 minutes for a
+  runner. About 16 pull requests a day change the database, at about four
+  runner-minutes a run. One failed queue group uses more than 75
+  runner-minutes, and three groups often fail together.
 
 ## Risks and trade-offs
 

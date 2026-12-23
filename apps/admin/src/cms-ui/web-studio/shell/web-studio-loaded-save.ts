@@ -1,0 +1,178 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+import { readInstant } from "../../../cms/stale-document";
+import { resetSaveStatus } from "./web-studio-save-status";
+
+import type {
+  SaveCheckedCollection,
+  StaleDocument,
+} from "../../../cms/stale-document";
+
+export type LoadedSave = {
+  readonly conflict: StaleDocument | null;
+  readonly loadedAt: string | null;
+  readonly owner: symbol | null;
+  readonly seen: ReadonlySet<number>;
+};
+
+const loadedSaves = new Map<string, LoadedSave>();
+
+const pendingSaves = new Map<
+  string,
+  Promise<PromiseSettledResult<unknown>[]>
+>();
+
+const listeners = new Set<() => void>();
+
+function publish(key: string, next: LoadedSave | null) {
+  if (next) {
+    loadedSaves.set(key, next);
+  } else {
+    loadedSaves.delete(key);
+  }
+
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function loadedSaveKey(
+  collection: SaveCheckedCollection,
+  id: string,
+): string {
+  return `${collection}/${id.toLowerCase()}`;
+}
+
+export function readLoadedSave(key: string): LoadedSave | null {
+  return loadedSaves.get(key) ?? null;
+}
+
+function openLoadedSave(key: string, owner: symbol, savedAt: string) {
+  const instant = readInstant(savedAt);
+
+  if (instant === null) {
+    return;
+  }
+
+  const current = readLoadedSave(key);
+  const isSameForm = current?.owner === owner;
+
+  if (isSameForm && current.seen.has(instant)) {
+    return;
+  }
+
+  publish(key, {
+    conflict: null,
+    loadedAt: savedAt,
+    owner,
+    seen: new Set([...(isSameForm ? current.seen : []), instant]),
+  });
+  resetSaveStatus(key);
+}
+
+function closeLoadedSave(key: string, owner: symbol) {
+  const current = readLoadedSave(key);
+
+  if (current && (current.owner === owner || current.owner === null)) {
+    publish(key, null);
+  }
+}
+
+export function advanceLoadedSave(
+  key: string,
+  sentFrom: LoadedSave | null,
+  savedAt: string,
+): void {
+  const current = readLoadedSave(key);
+  const instant = readInstant(savedAt);
+
+  if (!current || current.owner !== sentFrom?.owner || instant === null) {
+    return;
+  }
+
+  publish(key, {
+    ...current,
+    loadedAt: savedAt,
+    seen: new Set([...current.seen, instant]),
+  });
+}
+
+export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
+  const current = readLoadedSave(key);
+
+  publish(key, {
+    conflict,
+    loadedAt: current?.loadedAt ?? null,
+    owner: current?.owner ?? null,
+    seen: current?.seen ?? new Set(),
+  });
+}
+
+export function afterPendingSave<Result>(
+  key: string,
+  save: () => Promise<Result>,
+): Promise<Result> {
+  const previous = pendingSaves.get(key);
+
+  const answer = (async () => {
+    await previous;
+
+    return await save();
+  })();
+
+  pendingSaves.set(key, Promise.allSettled([answer]));
+
+  return answer;
+}
+
+export function useLoadedSave(
+  collection: SaveCheckedCollection | null,
+  id: string | null,
+  savedAt: string | null,
+): LoadedSave | null {
+  const [owner] = useState(() => Symbol("loaded save"));
+  const key = collection && id ? loadedSaveKey(collection, id) : null;
+
+  useEffect(() => {
+    if (key && savedAt) {
+      openLoadedSave(key, owner, savedAt);
+    }
+  }, [key, owner, savedAt]);
+
+  useEffect(
+    () => () => {
+      if (key) {
+        closeLoadedSave(key, owner);
+      }
+    },
+    [key, owner],
+  );
+
+  return useSyncExternalStore(
+    subscribe,
+    () => (key ? readLoadedSave(key) : null),
+    () => null,
+  );
+}
+
+function firstConflict(): StaleDocument | null {
+  for (const { conflict } of loadedSaves.values()) {
+    if (conflict) {
+      return conflict;
+    }
+  }
+
+  return null;
+}
+
+export function useStaleDocument(): StaleDocument | null {
+  return useSyncExternalStore(subscribe, firstConflict, () => null);
+}

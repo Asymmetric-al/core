@@ -56,6 +56,8 @@ function filterRows(query: QueryBuilder, params: URLSearchParams) {
   }
 }
 
+const AWAITING_REVIEW = "staff_organization_funds_awaiting_review";
+
 export function fundRequests() {
   let read: (url: URL, request: Request) => Promise<Response>;
 
@@ -71,6 +73,7 @@ export function fundRequests() {
       tenantId = TENANT,
       tables: Record<string, JsonObject[]> = givingTables(),
       isTenantAdmin = false,
+      awaitingReview?: () => Response,
     ) {
       const rpcCalls: string[] = [];
       const fromCalls: string[] = [];
@@ -83,6 +86,15 @@ export function fundRequests() {
       });
       read = async ({ pathname, searchParams }, request) => {
         if (
+          pathname === "/rest/v1/rpc/organization_fund_fixed_codes" &&
+          request.method === "POST"
+        ) {
+          rpcCalls.push("organization_fund_fixed_codes");
+
+          return Response.json([]);
+        }
+
+        if (
           pathname === "/rest/v1/rpc/staff_giving_report_snapshot" &&
           request.method === "POST"
         ) {
@@ -94,7 +106,17 @@ export function fundRequests() {
           );
         }
 
-        if (
+        const awaitsReview =
+          pathname === `/rest/v1/rpc/${AWAITING_REVIEW}` &&
+          request.method === "POST";
+
+        if (awaitsReview) {
+          rpcCalls.push(AWAITING_REVIEW);
+
+          if (awaitingReview) {
+            return awaitingReview();
+          }
+        } else if (
           request.method !== "GET" ||
           !pathname.startsWith("/rest/v1/") ||
           !searchParams.has("select")
@@ -102,7 +124,10 @@ export function fundRequests() {
           throw new Error(`Unexpected fund request ${pathname}`);
         }
 
-        const table = pathname.slice("/rest/v1/".length);
+        const table = awaitsReview
+          ? AWAITING_REVIEW
+          : pathname.slice("/rest/v1/".length);
+
         fromCalls.push(table);
         const rows = tables[table];
 

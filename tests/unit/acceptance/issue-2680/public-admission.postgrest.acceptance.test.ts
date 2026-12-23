@@ -1,4 +1,5 @@
 import { readInteger, readText } from "../../../fixtures/pg-results";
+import { admitPublicRequest } from "@asym/auth/release-admission";
 import { rpcArgs } from "@asym/database/types";
 import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
@@ -126,6 +127,44 @@ describe.skipIf(!required && !(url && anon && database))(
           rpcArgs("admit_public_request", { p_host: host, p_path: path }),
         );
 
+      it.each(["/p-closed", "/f-hidden"])(
+        "keeps %s refused on old readers before and after the current reader call on the same client",
+        async (path) => {
+          const shared = client();
+
+          const expectPreviousRefusal = async () => {
+            const previous = await shared.rpc(
+              "admit_public_request_v2",
+              rpcArgs("admit_public_request_v2", {
+                p_host: id.hosts.a,
+                p_path: path,
+              }),
+            );
+
+            expect(previous.error).toBeNull();
+            expect(previous.data).toEqual([
+              {
+                tenant_id: null,
+                release_id: null,
+                listed: null,
+                site_id: id.sites.a,
+                generation: hostAGeneration,
+              },
+            ]);
+          };
+
+          await expectPreviousRefusal();
+          await expect(
+            admitPublicRequest(id.hosts.a, path, shared),
+          ).resolves.toMatchObject({
+            kind: "admitted",
+            tenantId: id.TA,
+            releaseId: seeded.releases[path],
+          });
+          await expectPreviousRefusal();
+        },
+      );
+
       it("admits a live page with its release and its listing, and status alone with neither", async () => {
         const page = await admit(id.hosts.a, "/about-us");
         expect(page.error).toBeNull();
@@ -173,6 +212,23 @@ describe.skipIf(!required && !(url && anon && database))(
         expect(hostA3Generation).not.toBe(hostAGeneration);
       });
 
+      it.each(["/p-closed", "/f-hidden"])(
+        "keeps the release of %s when giving becomes unavailable",
+        async (path) => {
+          const result = await admit(id.hosts.a, path);
+          expect(result.error).toBeNull();
+          expect(result.data).toEqual([
+            {
+              tenant_id: id.TA,
+              release_id: seeded.releases[path],
+              listed: true,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
+            },
+          ]);
+        },
+      );
+
       it.each<[string, () => string | null, string | null]>([
         ["an unknown name", () => id.hosts.unknown, "/"],
         ["a ready name", () => id.hosts.ready, "/"],
@@ -200,11 +256,16 @@ describe.skipIf(!required && !(url && anon && database))(
         ],
         ["a worker marked do not publish", () => id.hosts.a, "/w-dnp"],
         ["a worker not yet reviewed", () => id.hosts.a, "/w-unreviewed"],
-        ["a closed project", () => id.hosts.a, "/p-closed"],
-        ["a hidden fund", () => id.hosts.a, "/f-hidden"],
+        ["a foreign fund", () => id.hosts.a, "/f-foreign"],
+        ["a missing fund", () => id.hosts.a, "/f-missing"],
+        ["a reserved fund", () => id.hosts.a, "/f-fee"],
         ["no name", () => null, "/"],
       ])("answers %s with the same empty list", async (_label, host, path) => {
-        const answer = await admit(host(), path);
+        const name = host();
+        const answer = await admit(name, path);
+        await expect(
+          admitPublicRequest(name ?? "", path, client()),
+        ).resolves.toMatchObject({ kind: "refused" });
         expect(answer.error).toBeNull();
         expect(answer.status).toBe(200);
         expect(answer.data).toEqual([]);

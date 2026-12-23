@@ -7,6 +7,7 @@ import { decryptResendApiKey } from "../../email/crypto";
 import { readSystemTenantSender } from "../../email/sender-secrets";
 import {
   claimInboundRun,
+  confirmInboundAttachmentListing,
   holdInboundForInactiveTenant,
   INBOUND_ROUTING_FAILED,
   isInboundLifecycleFailure,
@@ -31,10 +32,23 @@ const failureEnvelopeSchema = z.object({
   tenantId: z.string().optional(),
   subject: z.object({ id: z.string().optional() }).optional(),
   dispatchRequestId: z.string().optional(),
+  context: z.object({ retryKind: z.string().optional() }).optional(),
 });
 
 function getWorkflowAdminClient() {
   return requireWorkflowAdminClient("inbound_email");
+}
+
+async function captureStepFailure<T>(operation: Promise<T>) {
+  try {
+    return await operation;
+  } catch (error) {
+    if (error instanceof Error) {
+      return error;
+    }
+
+    throw error;
+  }
 }
 
 function getProviderClient(apiKey: string | undefined): InboundProviderClient {
@@ -107,6 +121,7 @@ export function createInboundEmailProcessing(deps?: {
             tenantId: original?.tenantId,
             inboundEmailRowId,
             dispatchRequestId: original?.dispatchRequestId,
+            attachmentRetry: original?.context?.retryKind === "attachments",
           },
           error?.message,
         );
@@ -119,6 +134,7 @@ export function createInboundEmailProcessing(deps?: {
         tenantId: envelope.tenantId,
         inboundEmailRowId: envelope.subject.id,
         dispatchRequestId: envelope.dispatchRequestId,
+        attachmentRetry: envelope.context?.retryKind === "attachments",
       };
 
       const placeholder = await step.run(
@@ -198,6 +214,10 @@ export function createInboundEmailProcessing(deps?: {
             target,
           );
 
+          if (result.status === "superseded") {
+            return { superseded: true as const };
+          }
+
           return result.status === "held" ? { held: true as const } : result;
         },
       );
@@ -206,7 +226,7 @@ export function createInboundEmailProcessing(deps?: {
         return attachments;
       }
 
-      const routing = await step.run("route-to-support-hub", async () => {
+      const route = step.run("route-to-support-hub", async () => {
         const client = getWorkflowAdminClient();
 
         if (!(await claimInboundRun(client, target))) {
@@ -239,14 +259,45 @@ export function createInboundEmailProcessing(deps?: {
         }
       });
 
+      const routing = await captureStepFailure(route);
+
       if ("superseded" in routing || "held" in routing) {
         return routing;
+      }
+
+      const recorded =
+        attachments.status === "unconfirmed"
+          ? await captureStepFailure(
+              step.run("confirm-inbound-attachments", () =>
+                confirmInboundAttachmentListing(
+                  getWorkflowAdminClient(),
+                  target,
+                  attachments.listing,
+                ),
+              ),
+            )
+          : attachments;
+
+      if (routing instanceof Error) {
+        if (recorded instanceof Error) {
+          throw new NonRetriableError(routing.message, { cause: recorded });
+        }
+
+        throw routing;
+      }
+
+      if (recorded instanceof Error) {
+        throw recorded;
+      }
+
+      if ("superseded" in recorded || "held" in recorded) {
+        return recorded;
       }
 
       return {
         alreadyRouted: Boolean(placeholder.supportMessageId),
         body,
-        attachments,
+        attachments: recorded,
         routing,
       };
     },
