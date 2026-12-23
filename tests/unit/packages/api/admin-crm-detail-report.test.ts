@@ -284,6 +284,22 @@ function createSupabaseFixture(
 
       if (columns !== null) {
         selects.set(reader, [...(selects.get(reader) ?? []), columns]);
+        const selected = new Set(columns.split(",").map((name) => name.trim()));
+
+        const missing = (searchParams.get("order") ?? "")
+          .split(",")
+          .map((sort) => sort.split(".")[0] ?? "")
+          .find((column) => column !== "" && !selected.has(column));
+
+        if (missing !== undefined) {
+          return Response.json(
+            {
+              code: "42703",
+              message: `column record.${missing} does not exist`,
+            },
+            { status: 400 },
+          );
+        }
       }
 
       return Response.json(readRows(new QueryBuilder(rows), searchParams));

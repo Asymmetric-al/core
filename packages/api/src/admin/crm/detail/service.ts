@@ -297,7 +297,7 @@ async function loadDonorPledges(
 ): Promise<PledgeRow[]> {
   const givers = await client
     .rpc("staff_pledge_givers", { p_donor_id: donorId })
-    .select("pledge_id")
+    .select("pledge_id, updated_at")
     .order("updated_at", { ascending: false })
     .limit(DONOR_PLEDGE_LIMIT);
 
