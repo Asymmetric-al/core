@@ -79,6 +79,10 @@ export function isOracleFile(file) {
   return ORACLE_FILE.test(file);
 }
 
+export function isTestFile(file) {
+  return TEST_FILE.test(file) || isOracleFile(file);
+}
+
 export function oracleWorkspaces(files) {
   return [
     ...new Set(
@@ -671,9 +675,7 @@ function main(argv) {
     changed,
     tracked,
     testFiles: tracked.filter(
-      (file) =>
-        (TEST_FILE.test(file) || isOracleFile(file)) &&
-        existsSync(path.join(root, file)),
+      (file) => isTestFile(file) && existsSync(path.join(root, file)),
     ),
     read,
     changedScripts: changed.includes("package.json")
@@ -719,7 +721,7 @@ function main(argv) {
 
   if (elsewhere.length > 0) {
     process.stderr.write(
-      `not run here, each has a runner of its own (a browser spec runs by the script its CI step runs):\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
+      `not run here. Run each with its own runner: the script its CI step runs, or for a test no CI job runs, the command in tooling/quality/manual-tests.json:\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
     );
   }
 
