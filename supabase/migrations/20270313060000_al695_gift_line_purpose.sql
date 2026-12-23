@@ -79,7 +79,7 @@
 -- check is true: SELECT to_regprocedure('private.purpose_donation_intake_line()')
 -- IS NOT NULL. Then follow docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270312070000.
+-- version, 20270313060000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

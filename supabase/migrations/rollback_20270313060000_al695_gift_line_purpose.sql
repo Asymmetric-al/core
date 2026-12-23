@@ -1,4 +1,4 @@
--- Rollback of 20270312070000_al695_gift_line_purpose.sql (AL-695).
+-- Rollback of 20270313060000_al695_gift_line_purpose.sql (AL-695).
 -- Run it before rollback_20270268052000_al695_void_order_line_names.sql: that
 -- file drops private.posted_line_name, which the trigger removed here calls on
 -- every new intake line.

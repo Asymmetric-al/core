@@ -26,7 +26,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 
-const MIGRATION = "20270312070000_al695_gift_line_purpose.sql";
+const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
 const LEGAL_NAME = "Rest1 worker";
 
