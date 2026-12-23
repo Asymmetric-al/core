@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { coreSurfaceOrigin } from "../shared/core-surface-origin";
 import type { CoreSurfaceEnvironment } from "../shared/core-surface-origin";
+import { ACCOUNT_READ_DEADLINE_MS } from "./payment-event-types";
 
 import type Stripe from "stripe";
 
@@ -287,12 +288,26 @@ export async function fetchConnectedAccountSnapshot(
   stripe: StripeConnectClient,
   accountId: string,
 ): Promise<ConnectedAccountSnapshot> {
-  const account = await stripe.v2.core.accounts.retrieve(
-    assertConnectedAccountId(accountId),
-    { include: [...CONNECTED_ACCOUNT_INCLUDE] },
-  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  return normalizeConnectedAccount(account);
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("account_read_deadline_passed"));
+    }, ACCOUNT_READ_DEADLINE_MS);
+  });
+
+  try {
+    const account = await Promise.race([
+      stripe.v2.core.accounts.retrieve(assertConnectedAccountId(accountId), {
+        include: [...CONNECTED_ACCOUNT_INCLUDE],
+      }),
+      late,
+    ]);
+
+    return normalizeConnectedAccount(account);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function resolveAdminConfiguredOrigin(
