@@ -291,10 +291,7 @@ export async function laneOperatorCaller(
   tenant: string,
   profile: string,
 ): Promise<Caller & { assignment: string }> {
-  const who = await laneAdminCaller(db, tenant, profile);
-  await onOperatorList(db, who);
-
-  return { ...who, aal: "aal2" };
+  return { ...(await laneAdminCaller(db, tenant, profile)), aal: "aal2" };
 }
 
 export async function endSessions(db: pg.Client, who: Caller) {

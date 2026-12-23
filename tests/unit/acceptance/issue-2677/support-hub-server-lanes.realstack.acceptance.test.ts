@@ -334,6 +334,48 @@ describe.skipIf(!ADMIN_URL)(
         expect(forgedAssigner.code).toBe("42501");
       }));
 
+    it("saving a draft or recording a local reply leaves the customer waiting and preserves a snooze", () =>
+      inTx(async () => {
+        const snooze = new Date("2030-02-15T12:00:00Z");
+        await db.query(
+          `update public.support_conversations
+              set status = 'snoozed', snoozed_until = $3,
+                  last_customer_message_at = first_message_at, message_count = 1
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1, snooze],
+        );
+
+        for (const mode of ["draft", "send"]) {
+          const reply = await asKeep(
+            "authenticated",
+            { sub: "UDEV", headers: scope("TA", "mDev") },
+            `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', '${mode}', null, '<p>Local</p>', 'Local', '[]'::jsonb) as res`,
+          );
+
+          expect(reply.code, reply.message).toBeNull();
+          expect(readColumn(reply.rows[0], "res", "message")).toMatchObject({
+            delivery_state: mode === "draft" ? "draft" : "queued",
+            outbound_send_log_id: null,
+          });
+
+          const conversation = await db.query(
+            `select status, snoozed_until, first_responded_at, last_message_direction, message_count
+               from public.support_conversations where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A1],
+          );
+
+          expect(conversation.rows).toEqual([
+            {
+              status: "snoozed",
+              snoozed_until: snooze,
+              first_responded_at: null,
+              last_message_direction: "inbound",
+              message_count: mode === "draft" ? 1 : 2,
+            },
+          ]);
+        }
+      }));
+
     it("enforces P12 active support agent authorship on reply, private note, and macro; refuses non-active callers with 42501 and writes nothing", () =>
       inTx(async () => {
         const reply = await as(
@@ -1012,7 +1054,81 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze reset, and atomic support_audit_log entries", () =>
+    it.each(["pending", "snoozed"])(
+      "opens a %s thread once for a new inbound reply and preserves a later snooze on replay",
+      (status) =>
+        inTx(async () => {
+          await db.query(
+            `update public.support_conversations
+                set status = $3, snoozed_until = case when $3 = 'snoozed' then now() + interval '2 hours' end
+              where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A2, status],
+          );
+
+          const route = () =>
+            asKeep(
+              "service_role",
+              { sub: null },
+              `select public.inbound_email_route_to_support_hub(
+                '${allIds.TA}', '${allIds.inboundA2}', '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2',
+                array['care-a1@example.org'], '{}', '{}', 'Re: Resolved item', '<reply@example.org>',
+                null, '{}', 'Reply', null, now() - interval '1 day') as res`,
+            );
+
+          const state = async () => {
+            const result = await db.query(
+              `select status, snoozed_until, unread_count, message_count
+                 from public.support_conversations where tenant_id = $1 and id = $2`,
+              [allIds.TA, CONV_A2],
+            );
+
+            return readRow(result.rows[0]);
+          };
+
+          const first = await route();
+
+          expect(first.code, first.message).toBeNull();
+          expect(first.rows[0]?.res).toMatchObject({
+            conversation_id: CONV_A2,
+            created: false,
+          });
+          await expect(state()).resolves.toEqual({
+            status: "open",
+            snoozed_until: null,
+            unread_count: 1,
+            message_count: 1,
+          });
+
+          await db.query(
+            `update public.support_conversations
+                set status = 'snoozed', snoozed_until = now() + interval '1 day'
+              where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A2],
+          );
+          const rescheduled = await state();
+          const replay = await route();
+
+          expect(replay.code, replay.message).toBeNull();
+          await expect(state()).resolves.toEqual(rescheduled);
+        }),
+    );
+
+    it.each(["null", "'infinity'", "now() - interval '1 hour'"])(
+      "refuses a staff snooze with deadline %s",
+      (deadline) =>
+        inTx(async () => {
+          const write = await asKeep(
+            "authenticated",
+            { sub: "UDEV", headers: scope("TA", "mDev") },
+            `update public.support_conversations set status = 'snoozed', snoozed_until = ${deadline}
+              where tenant_id = '${allIds.TA}' and id = '${CONV_A1}'`,
+          );
+
+          expect(write.code, write.message).toBe("23514");
+        }),
+    );
+
+    it("enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze protection, and atomic support_audit_log entries", () =>
       inTx(async () => {
         const replyOk = await asKeep(
           "authenticated",
@@ -1078,7 +1194,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(
           `insert into public.support_macros (tenant_id, id, owner_agent_id, name, actions)
-           values ($1, 'macro-snooze-status', null, 'Set snoozed status', '[{"kind":"set_status","status":"snoozed"}]'::jsonb)`,
+           values ($1, 'macro-snooze-status', null, 'Set snoozed status', '[{"kind":"set_status","status":"snoozed"},{"kind":"set_priority","priority":"high"}]'::jsonb)`,
           [allIds.TA],
         );
 
@@ -1090,14 +1206,21 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(macroSnooze.code, macroSnooze.message).toBeNull();
 
+        expect(macroSnooze.rows[0]?.res).toMatchObject({
+          ok: false,
+          outcomes: [{ status: "failed" }, { status: "ok" }],
+        });
+
         const snoozeCheck = await db.query(
-          `select status, snoozed_until from public.support_conversations where tenant_id = $1 and id = $2`,
+          `select status, priority, snoozed_until = now() + interval '2 hours' as kept_deadline
+             from public.support_conversations where tenant_id = $1 and id = $2`,
           [allIds.TA, CONV_A1],
         );
 
         expect(snoozeCheck.rows[0]).toEqual({
           status: "snoozed",
-          snoozed_until: null,
+          priority: "high",
+          kept_deadline: true,
         });
 
         const retryOk = await asKeep(

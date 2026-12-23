@@ -1,9 +1,3 @@
-/**
- * Small Zod enums and the macro-action union that type the client mutation
- * inputs in `stores/support-store.ts`. Record schemas live in
- * `packages/database/collections/support-hub.schema.ts`; the server
- * validates requests with `packages/api/src/admin/support-hub/schemas.ts`.
- */
 import {
   SUPPORT_CONVERSATION_STATUSES,
   SUPPORT_PRIORITIES,
@@ -15,27 +9,3 @@ export const supportConversationStatusSchema = z.enum(
 );
 
 export const supportPrioritySchema = z.enum(SUPPORT_PRIORITIES);
-
-export const supportMacroActionSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("set_status"),
-    status: supportConversationStatusSchema,
-  }),
-  z.object({
-    kind: z.literal("set_priority"),
-    priority: supportPrioritySchema,
-  }),
-  z.object({ kind: z.literal("assign_agent"), agentId: z.string().min(1) }),
-  z.object({ kind: z.literal("assign_team"), teamId: z.string().min(1) }),
-  z.object({ kind: z.literal("add_label"), labelId: z.string().min(1) }),
-  z.object({ kind: z.literal("remove_label"), labelId: z.string().min(1) }),
-  z.object({
-    kind: z.literal("send_canned_response"),
-    cannedResponseId: z.string().min(1),
-  }),
-  z.object({ kind: z.literal("snooze"), hours: z.number().int().positive() }),
-  z.object({
-    kind: z.literal("add_private_note"),
-    bodyText: z.string().min(1),
-  }),
-]);
