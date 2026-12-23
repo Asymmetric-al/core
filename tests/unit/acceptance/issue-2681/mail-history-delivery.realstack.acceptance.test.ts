@@ -294,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
       return readRows(rows).map((row) => row.event_type);
     }
 
-    it("answers every status and fact as the accepted reducer table does", async () => {
+    it("answers every status and fact as the reducer table and its two added outcomes do", async () => {
       const facts = FACTS.split(" ");
 
       const expected = REDUCER.trim()
@@ -412,16 +412,47 @@ describe.skipIf(!ADMIN_URL)(
       await expect(evidence(message)).resolves.toHaveLength(1);
     });
 
-    it("keeps the first time a complaint was reported", async () => {
-      const { id, message } = await accepted(a);
-      await apply("email.complained", message, { second: 1 });
-      await apply("email.complained", message, { second: 2 });
+    it.each([
+      [1, 2],
+      [2, 1],
+    ])(
+      "keeps the provider's time of the complaint that Core received first (second %i, then %i)",
+      async (first, next) => {
+        const { id, message } = await accepted(a);
+        await apply("email.complained", message, { second: first });
+        await apply("email.complained", message, { second: next });
 
-      await expect(delivery(a, id)).resolves.toEqual({
-        ...UNTOUCHED,
-        status: "delivered",
-        complained_at: at(1),
-      });
+        await expect(delivery(a, id)).resolves.toEqual({
+          ...UNTOUCHED,
+          status: "delivered",
+          complained_at: at(first),
+        });
+      },
+    );
+
+    it("changes no history row of a mail that has more than one", async () => {
+      const mail = await submitted(a);
+      await db.query(
+        `INSERT INTO public.communication_events
+           (tenant_id, recipient_kind, recipient_party_id, direction, channel, kind, status,
+            email_send_log_id, visibility, retention_class, actor_kind, idempotency_key, occurred_at)
+         SELECT tenant_id, recipient_kind, recipient_party_id, direction, channel, kind, status,
+                email_send_log_id, visibility, retention_class, actor_kind,
+                idempotency_key || '/second', occurred_at
+           FROM public.communication_events WHERE email_send_log_id = $1`,
+        [mail.id],
+      );
+      const before = await history(a, mail.id);
+      expect(before).toHaveLength(2);
+
+      await settle(a, mail.id, "sent", mail);
+      await expect(history(a, mail.id)).resolves.toEqual(before);
+      await apply("email.complained", mail.message);
+
+      await expect(history(a, mail.id)).resolves.toEqual(before);
+      await expect(evidence(mail.message)).resolves.toEqual([
+        "email.complained",
+      ]);
     });
 
     it.each(["complained_at", "delivery_conflict", "delivery_conflict_at"])(
@@ -664,6 +695,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(migrationBody(ROLLBACK));
       const later = await accepted(a);
       await apply("email.delivered", later.message);
+      const failed = await accepted(a, "receipt");
+      await apply("email.failed", failed.message, { second: 1 });
       await expect(history(a, id)).resolves.toEqual(before);
       await expect(delivery(a, later.id)).resolves.toMatchObject({
         status: "queued",
@@ -672,8 +705,16 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(migrationBody(FORWARD));
       await expect(history(a, id)).resolves.toEqual(before);
       await apply("email.bounced", later.message);
-      await expect(delivery(a, later.id)).resolves.toMatchObject({
+      await expect(delivery(a, later.id)).resolves.toEqual({
+        ...UNTOUCHED,
         status: "bounced",
+      });
+
+      await apply("email.opened", failed.message, { second: 2 });
+      await expect(recordStatus(failed.id)).resolves.toBe("sent");
+      await expect(delivery(a, failed.id)).resolves.toEqual({
+        ...UNTOUCHED,
+        status: "queued",
       });
     });
 

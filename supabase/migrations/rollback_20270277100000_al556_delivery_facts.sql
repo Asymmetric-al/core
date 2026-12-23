@@ -1,6 +1,9 @@
 -- Down for 20270277100000_al556_delivery_facts.sql. The history stops moving.
 -- The statuses, complaints and conflicts already recorded stay, with their
 -- columns and the trigger that protects them. The forward file can run again.
+-- Facts recorded while the triggers are absent stay in email_events and
+-- email_send_logs. Applying the forward file again does not carry them to the
+-- history, and a later contradiction then opens no case.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

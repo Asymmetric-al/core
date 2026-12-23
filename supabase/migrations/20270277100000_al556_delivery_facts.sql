@@ -3,9 +3,14 @@
 -- migration carries them to communication_events in the same transaction.
 -- It replaces no gateway function and never writes a new history row.
 --
---   1. private.communication_delivery_step is the accepted rule (ADR-0219 and
---      the Phase 17 reducer table). From the present status and a new fact it
+--   1. private.communication_delivery_step follows the accepted reducer table
+--      (ADR-0219 and Phase 17). From the present status and a new fact it
 --      answers the next status, 'keep' or 'conflict'. It knows no provider.
+--      The rows and columns for unknown and not_sent are added here, for
+--      outcomes Core sets itself; the Phase 17 table has only provider events.
+--      unknown gives way to any other fact and replaces only queued. not_sent
+--      replaces only queued and unknown; with any other fact it is a conflict,
+--      in either order.
 --   2. private.advance_mail_communication applies it, from two triggers:
 --      email_events, after insert: what the provider reported. That table
 --        admits each event once. Opens, clicks and unknown types are no
@@ -15,7 +20,8 @@
 --        The record has no provider message id until Core knows the answer.
 --        Every later change follows an event, which the first trigger took.
 --   3. communication_events keeps the facts that are not the status:
---      complained_at: the provider's time of the first complaint.
+--      complained_at: the provider's time of the complaint that Core received
+--        first.
 --      delivery_conflict: the first fact that contradicts the status. The status
 --        keeps the fact that came first. This is the one repair case of the
 --        message, opened at delivery_conflict_at. #898 owns the work on it.
@@ -24,7 +30,12 @@
 -- The history says failed, with delivered as its conflict. Both are meant.
 --
 -- A mail with no history row changes nothing here. Its evidence stays in
--- email_events. Mail records already settled are not read or changed.
+-- email_events. A mail with more than one history row changes none of them: the
+-- evidence does not say which person it is about (ADR-0219).
+--
+-- Facts recorded before this migration are not applied to rows that #554 wrote.
+-- Such a row can stay queued, and a later fact is judged without the earlier
+-- ones, so a contradiction across the gap opens no case. #563 owns the backfill.
 --
 -- The second trigger must run after refresh_mail_communication, which writes the
 -- consent snapshot while the status is still queued. Triggers run by name.
@@ -32,9 +43,11 @@
 -- Rights: nobody may call the two functions, and no role gains a right on the
 -- history tables.
 --
--- Locks: SHARE ROW EXCLUSIVE on email_send_logs and email_events, then ACCESS
--- EXCLUSIVE on communication_events, until COMMIT. The new checks scan
--- communication_events once. Wait at most five seconds for each lock.
+-- Locks: SHARE ROW EXCLUSIVE on email_events, then on email_send_logs, then
+-- ACCESS EXCLUSIVE on communication_events, until COMMIT. A live webhook writes
+-- the first two in that order, so the other order could deadlock with it. The
+-- new checks scan communication_events once. Wait at most five seconds for each
+-- lock.
 --
 -- Read-only check:
 -- Check begins
@@ -107,6 +120,9 @@ BEGIN
       FROM public.communication_events AS e
      WHERE e.tenant_id = NEW.tenant_id AND e.email_send_log_id = v_mail
        AND e.channel = 'email' AND e.direction = 'outbound'
+       AND NOT EXISTS (SELECT FROM public.communication_events AS o
+         WHERE o.tenant_id = e.tenant_id AND o.email_send_log_id = e.email_send_log_id
+           AND o.id <> e.id)
      ORDER BY e.id
        FOR NO KEY UPDATE OF e
   LOOP
@@ -132,16 +148,16 @@ REVOKE ALL ON FUNCTION private.communication_delivery_step(text, text),
   private.advance_mail_communication()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+CREATE TRIGGER advance_mail_communication
+  AFTER INSERT ON public.email_events
+  FOR EACH ROW EXECUTE FUNCTION private.advance_mail_communication();
+
 CREATE TRIGGER settle_mail_communication
   AFTER UPDATE OF status ON public.email_send_logs
   FOR EACH ROW WHEN (NEW.status IS DISTINCT FROM OLD.status
     AND NEW.status IN ('sent', 'failed', 'unknown', 'not_sent', 'suppressed')
     AND NEW.purpose IS NOT NULL AND OLD.resend_message_id IS NULL)
   EXECUTE FUNCTION private.advance_mail_communication();
-
-CREATE TRIGGER advance_mail_communication
-  AFTER INSERT ON public.email_events
-  FOR EACH ROW EXECUTE FUNCTION private.advance_mail_communication();
 
 ALTER TABLE public.communication_events
   ADD COLUMN IF NOT EXISTS complained_at timestamptz,
