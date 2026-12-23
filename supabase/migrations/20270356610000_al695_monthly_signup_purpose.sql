@@ -108,7 +108,7 @@
 -- check is true: SELECT to_regprocedure('private.purpose_recurring_line_term()')
 -- IS NOT NULL. Then follow docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270349610000.
+-- version, 20270356610000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

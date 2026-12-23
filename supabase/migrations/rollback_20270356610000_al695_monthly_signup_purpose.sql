@@ -1,4 +1,4 @@
--- Rollback of 20270349610000_al695_monthly_signup_purpose.sql (AL-695).
+-- Rollback of 20270356610000_al695_monthly_signup_purpose.sql (AL-695).
 -- Run it before rollback_20270313060000_al695_gift_line_purpose.sql: that file
 -- drops the helpers that the functions removed here call.
 -- private.recurring_gift() returns to the definition in force before. The four
