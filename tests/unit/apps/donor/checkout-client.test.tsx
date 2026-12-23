@@ -630,6 +630,7 @@ function props(
     siteId: null,
     accountOrigin: null,
     websiteHost: null,
+    websiteHome: null,
     accountLinks: true,
     turnstileSiteKey: "1x00000000000000000000AA",
     ...over,
@@ -1373,6 +1374,8 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
     "after a %s answer the next Give carries a new challenge token, never the spent one",
     async (status, body) => {
       donateAnswers = [{ status, body }, created()];
+      const refresh = Promise.withResolvers<() => void>();
+      turnstile.onRefresh = refresh.resolve;
       render(
         <CheckoutPageClient
           {...props(
@@ -1392,7 +1395,9 @@ describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a se
       }
 
       await waitFor(() => expect(donates()).toHaveLength(1));
-      await waitFor(() => expect(turnstile.resets).toBe(1));
+      const deliverChallenge = await refresh.promise;
+      await waitFor(() => expect(inert(giveButton())).toBe(false));
+      await act(async () => deliverChallenge());
       fireEvent.click(giveButton());
       await waitFor(() => expect(donates()).toHaveLength(2));
       expect(donates().map((c) => c.body.challengeToken)).toEqual([
@@ -1464,13 +1469,17 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
   it("a decline, then a corrected e-mail, then a second card: the card is tried under a new key", async () => {
     stripe.outcomes = ["decline", "succeed"];
     donateAnswers = [created(SECRET), created("pi_2_secret_def")];
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive("gail@exmaple.test");
     await screen.findByText(/Your card was declined/);
     fireEvent.change(screen.getByLabelText("Email"), {
       target: { value: "gail@example.test" },
     });
-    await waitFor(() => expect(turnstile.resets).toBe(1));
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await screen.findByText("Your gift was received.");
     expect(donates()).toHaveLength(2);
@@ -1831,26 +1840,37 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
     expect(screen.queryByLabelText("Email")).toBeNull();
   });
 
-  it("the website thank-you offers the neutral giving-history invitation through its own entry Site", async () => {
-    render(
-      <CheckoutPageClient
-        {...props({
-          siteId: SITE,
-          accountOrigin: "https://give.asymmetric.al",
-        })}
-      />,
-    );
-    await fillAndGive();
-    await screen.findByText("Your gift was received.");
+  it.each([
+    [
+      "with the way back to the website, so that the claim page can link to giving (plan 5.2; FR-111)",
+      "https://www.hope-mission.org/",
+      `&return=${encodeURIComponent("https://www.hope-mission.org/")}`,
+    ],
+    ["alone when the website has no public address to go back to", null, ""],
+  ])(
+    "the website thank-you offers the neutral giving-history invitation through its own entry Site, %s",
+    async (_label, websiteHome, back) => {
+      render(
+        <CheckoutPageClient
+          {...props({
+            siteId: SITE,
+            accountOrigin: "https://give.asymmetric.al",
+            websiteHome,
+          })}
+        />,
+      );
+      await fillAndGive();
+      await screen.findByText("Your gift was received.");
 
-    const link = screen.getByRole("link", {
-      name: "Verify your email to claim your giving history.",
-    });
+      const link = screen.getByRole("link", {
+        name: "Verify your email to claim your giving history.",
+      });
 
-    expect(link.getAttribute("href")).toBe(
-      `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=claim`,
-    );
-  });
+      expect(link.getAttribute("href")).toBe(
+        `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=claim${back}`,
+      );
+    },
+  );
 
   it("a cancelled card check says so, though Stripe reports it as a card error", async () => {
     stripe.outcomes = ["authentication_failure"];
@@ -2697,13 +2717,15 @@ describe("AL-2681 part C item 52: the cautious sentence only where a payment may
   const notStarted = { status: 400, body: { error: "challenge_failed" } };
 
   it("this tab's own Give did not start; Give again with the same details does not start either: it says so again, never 'could not confirm'", async () => {
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     donateAnswers = [notStarted, notStarted];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
     expect((await alerted()).textContent).toBe(NOT_STARTED);
-    await waitFor(() =>
-      expect(giveButton()).not.toHaveProperty("disabled", true),
-    );
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await waitFor(() => expect(donates()).toHaveLength(2));
     const entry18 = donates()[1];
@@ -4834,6 +4856,45 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     ]);
   });
 
+  it("beside 'Give signed in', says before anyone leaves that it is for people who already have a donor account here, and that others give on this page as a guest (FR-102)", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+        })}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "Give signed in" });
+    const id = link.getAttribute("aria-describedby");
+    assert.isNotNull(id);
+    const words = document.querySelector(`#${id}`);
+    assert.isNotNull(words);
+    expect(words.textContent).toBe(
+      "For people who already have a donor account with this ministry. New here? Give as a guest on this page: you don't need an account.",
+    );
+    expect(words.className).not.toContain("invisible");
+  });
+
+  it("beside 'Sign in to give from your account' on Core, says the same before anyone signs in, and points others to the ministry's website (FR-102)", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({ surface: "donor_account", accountLinks: true })}
+      />,
+    );
+
+    const link = await screen.findByRole("link", {
+      name: "Sign in to give from your account",
+    });
+
+    const id = link.getAttribute("aria-describedby");
+    assert.isNotNull(id);
+    expect(document.querySelector(`#${id}`)?.textContent).toBe(
+      "For people who already have a donor account with this ministry. New here? Go back to the ministry's website and give as a guest: you don't need an account.",
+    );
+  });
+
   it("on the website with a monthly link, the monthly notice offers 'Give signed in', and it keeps monthly", async () => {
     render(
       <CheckoutPageClient
@@ -5016,6 +5077,25 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     ).resolves.toBeTruthy();
     expect(screen.queryByText(UNAVAILABLE)).toBeNull();
     expect(screen.queryByTestId("payment-element")).toBeNull();
+  });
+
+  it("signed in on Core with giving off, says giving is unavailable and never offers to sign in", async () => {
+    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "dana@example.test",
+        })}
+      />,
+    );
+    await expect(screen.findByText(UNAVAILABLE)).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Sign in to give from your account" }),
+    ).toBeNull();
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(donates()).toEqual([]);
   });
 });
 
@@ -5365,6 +5445,10 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     expect(standIn.getAttribute("aria-hidden")).toBe("true");
     expect(standIn.className).toContain("invisible");
     expect(standIn.closest("a")).toBeNull();
+    expect(
+      screen.getByText(/^For people who already have a donor account/)
+        .className,
+    ).toContain("invisible");
   });
 
   it("N17: on the website, 'Give signed in' keeps the page's public return on the website, and falls back to the website's checkout for a return elsewhere", async () => {
@@ -6489,6 +6573,8 @@ describe("AL-2681: signed-in checkout collects legal name only when needsLegalNa
     };
     stripe.outcomes = ["decline", "succeed"];
     donateAnswers = [created(SECRET), created("pi_2_secret_def")];
+    const refresh = Promise.withResolvers<() => void>();
+    turnstile.onRefresh = refresh.resolve;
     render(<CheckoutPageClient {...signedInProps()} />);
     fireEvent.change(await screen.findByLabelText("First name"), {
       target: { value: "Ada" },
@@ -6506,7 +6592,9 @@ describe("AL-2681: signed-in checkout collects legal name only when needsLegalNa
     fireEvent.change(screen.getByLabelText("Last name"), {
       target: { value: "Lovelace" },
     });
-    await waitFor(() => expect(turnstile.resets).toBe(1));
+    const deliverChallenge = await refresh.promise;
+    await waitFor(() => expect(inert(giveButton())).toBe(false));
+    await act(async () => deliverChallenge());
     fireEvent.click(giveButton());
     await screen.findByText("Your gift was received.");
     expect(donates()).toHaveLength(2);

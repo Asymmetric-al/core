@@ -100,6 +100,10 @@
       "types": "./load-failure.ts",
       "default": "./load-failure.ts"
     },
+    "./assignment-watch": {
+      "types": "./assignment-watch.tsx",
+      "default": "./assignment-watch.tsx"
+    },
     "./own-api": {
       "types": "./own-api.ts",
       "default": "./own-api.ts"

@@ -23,8 +23,6 @@ export interface ClientAuthState {
   loading: boolean;
 }
 
-export type ReadSessionUser = () => Promise<SessionUser | null>;
-
 export interface SubscribeToClientAuthStateOptions {
   includeProfile?: boolean;
   logger?: Pick<Console, "warn">;

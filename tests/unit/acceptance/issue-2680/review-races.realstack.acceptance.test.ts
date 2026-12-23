@@ -25,6 +25,12 @@ const APPROVE = "select public.approve_ministry_update($1, $2, 1)";
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
 
+const SUBMIT_PROFILE =
+  "select public.submit_profile_revision($1, 'Race story', 'Serving locally', 'Race worker', null) as id";
+
+const MARK_SENSITIVE =
+  "select public.restrict_worker_publication($1, $2, 'sensitive', null, null, 'Sensitive field')";
+
 type Fixture = {
   tenant: string;
   author: string;
@@ -161,6 +167,7 @@ describe.skipIf(!ADMIN_URL)(
             "delete from public.audit_logs where tenant_id = $1",
             "delete from public.posts where tenant_id = $1",
             "delete from public.publication_policies where tenant_id = $1",
+            "delete from public.ministry_profile_revisions where tenant_id = $1",
             "delete from public.account_links where tenant_id = $1",
             "delete from private.party_restricted where tenant_id = $1",
             "delete from public.missionaries where tenant_id = $1",
@@ -212,11 +219,16 @@ describe.skipIf(!ADMIN_URL)(
 
     const ANON_REFUSED = "42501 permission denied for table posts";
 
-    const automatic = (f: Fixture, client: Client) =>
-      client.query(
-        "insert into public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id) values ($1, $2, 'update', 'automatic', 'Trusted writer', $3, $4)",
+    const automatic = async (f: Fixture, client: Client) => {
+      await client.query(
+        "update public.parties set security_level_source = 'manual' where id = $1",
+        [f.party],
+      );
+      await client.query(
+        "insert into public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id) select $1, $2, path, 'automatic', 'Trusted writer', $3, $4 from unnest(array['update', 'profile']) as path",
         [f.tenant, f.ministry, f.admin, f.adminAssignment],
       );
+    };
 
     it("S2: a submit under automatic waiting on a restriction of its worker ends withheld, absent from a donor, and anon is refused every post (42501, WP7 part 4b)", () =>
       withFixture(async (f, _post, [restrictor, submitter, observer]) => {
@@ -237,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submission;
         await submitter.query("commit");
         await expect(reviewState(observer, post)).resolves.toEqual({
-          review_state: "approved",
+          review_state: "submitted",
           worker_withheld: true,
         });
         await expect(readers(f, observer, post)).resolves.toEqual({
@@ -245,6 +257,39 @@ describe.skipIf(!ADMIN_URL)(
           donorSees: false,
         });
       }));
+
+    it.each([
+      ["update", SUBMIT, "select review_state from public.posts where id = $1"],
+      [
+        "profile revision",
+        SUBMIT_PROFILE,
+        "select review_state from public.ministry_profile_revisions where id = $1",
+      ],
+    ])(
+      "AL-2911: a new %s under automatic waiting on staff marking its worker sensitive waits for review",
+      (_name, submit, stored) =>
+        withFixture(async (f, _post, [staff, submitter, observer]) => {
+          await automatic(f, observer);
+          const staffPid = await backendPid(staff);
+          const submitterPid = await backendPid(submitter);
+          await signIn(staff, f.admin, f.tenant, f.adminAssignment);
+          await staff.query(MARK_SENSITIVE, [f.tenant, f.party]);
+          await signIn(submitter, f.author, f.tenant, f.authorAssignment);
+
+          const submission = submitter
+            .query(submit, [f.tenant])
+            .then((r) => readRowId(r.rows[0]));
+
+          submission.catch(() => undefined);
+          await waitsOn(observer, submitterPid, staffPid);
+          await staff.query("commit");
+          const id = await submission;
+          await submitter.query("commit");
+          expect(readRows((await observer.query(stored, [id])).rows)).toEqual([
+            { review_state: "submitted" },
+          ]);
+        }),
+    );
 
     it("S2: a restriction waiting on a submit under automatic runs after it, so the update ends withheld, absent from a donor, and anon is refused every post (42501, WP7 part 4b)", () =>
       withFixture(async (f, _post, [submitter, restrictor, observer]) => {

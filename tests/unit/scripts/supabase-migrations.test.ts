@@ -172,6 +172,30 @@ const recordedCall = z.object({
   pg: z.record(z.string(), z.string()),
 });
 
+function readRecordedCall(record: string) {
+  if (record.startsWith("{")) {
+    return recordedCall.parse(JSON.parse(record));
+  }
+
+  const [args = "", ...environment] = record.split("\u001D");
+
+  return recordedCall.parse({
+    args: args.split("\0").slice(0, -1),
+    stdinSql: null,
+    pg: Object.fromEntries(
+      environment
+        .join("\u001D")
+        .split("\0")
+        .filter((entry) => entry.startsWith("PG"))
+        .map((entry) => {
+          const equals = entry.indexOf("=");
+
+          return [entry.slice(0, equals), entry.slice(equals + 1)];
+        }),
+    ),
+  });
+}
+
 const roots: string[] = [];
 const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 const VERIFIER_CHILD_LIMIT_MS = 150_000;
@@ -561,7 +585,8 @@ function runVerifier(
   };
 
   const psql = path.join(temporary, "psql.cjs");
-  const calls = path.join(temporary, "calls.jsonl");
+  const psqlFront = path.join(temporary, "psql.sh");
+  const calls = path.join(temporary, "calls");
   const snapshot = path.join(temporary, "catalog.json");
   writeFileSync(snapshot, JSON.stringify({ catalog, gate }));
   writeFileSync(
@@ -571,7 +596,7 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const stdinSql = args.includes("-f") || args.includes("-c") ? null : fs.readFileSync(0, "utf8");
 const pg = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("PG")));
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\n");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\u001e");
 const mode = ${JSON.stringify(mode)};
 const hangMarker = ${JSON.stringify(path.join(temporary, "hung"))};
 if (mode === "hang" && !fs.existsSync(hangMarker)) {
@@ -613,6 +638,21 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
 `,
   );
   chmodSync(psql, 0o755);
+  writeFileSync(
+    psqlFront,
+    `#!/bin/sh
+file=
+for arg in "$@"; do
+  case "$arg" in
+    -c) exec '${psql}' "$@" ;;
+    -f) file=1 ;;
+  esac
+done
+[ -n "$file" ] || exec '${psql}' "$@"
+{ printf '%s\\0' "$@"; printf '\\035'; env -0; printf '\\036'; } >> '${calls}'
+`,
+  );
+  chmodSync(psqlFront, 0o755);
   // #2256 criterion 9: a one-byte forward-file edit runs on a temp repo copy.
   let repo = root;
 
@@ -660,16 +700,16 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
         ...ambient,
         DATABASE_URL: databaseUrl,
         ALLOW_NONLOCAL_MIGRATION_VERIFY: allowNonlocal ? "1" : "",
-        PSQL_BIN: psql,
+        PSQL_BIN: psqlFront,
       },
     },
   );
 
   const capturedCalls = existsSync(calls)
     ? readFileSync(calls, "utf-8")
-        .trim()
-        .split("\n")
-        .map((line) => recordedCall.parse(JSON.parse(line)))
+        .split("\u001E")
+        .slice(0, -1)
+        .map(readRecordedCall)
     : [];
 
   return {

@@ -135,7 +135,12 @@ export async function listStaffCommitments(
 }
 
 const cancelAnswer = z.object({
-  outcome: z.enum(["stop_requested", "already_stopping", "already_ended"]),
+  outcome: z.enum([
+    "stop_requested",
+    "already_stopping",
+    "already_ended",
+    "stop_recorded",
+  ]),
   group_id: z.uuid(),
   status: z.enum(COMMITMENT_STATUSES),
   revision: z.int().nonnegative(),
@@ -166,7 +171,11 @@ export async function cancelCommitmentAsStaff(
     throw new ApiHttpError(500, "Failed to cancel the monthly gift.");
   }
 
-  if (dispatch && parsed.data.op_id) {
+  if (
+    dispatch &&
+    parsed.data.op_id &&
+    parsed.data.outcome !== "stop_recorded"
+  ) {
     try {
       await dispatch.sendOperation(parsed.data.op_id);
     } catch (sendError) {

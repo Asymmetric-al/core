@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-22
 
+## Ultracite 8.4.1 and shadcn lint 0.2.5 — 2026-12-22
+
+Verified the seven [Ultracite skill files](skills/ultracite/references/upstream.md)
+against the 8.4.1 release tag (AL-3582). Only `SKILL.md` changed. It now
+lists the `playwright/js-plugins` preset, which Core uses. The rest of the
+change covers setup commands that Core does not run.
+
+A Core-local edit to `moai-library-shadcn`'s
+[design-system lint reference](skills/moai-library-shadcn/references/design-system-lint.md)
+records that upstream fixed the five defects Core had patched, and that Core
+now runs the official release without a patch.
+
 ## Ultracite 8.4.0 — 2026-12-22
 
 Verified all seven [skill files](skills/ultracite/references/upstream.md)
@@ -1274,3 +1286,7 @@ PR review of the import found three upstream defects, each reproduced with a fix
 ## 2026-12-17 — UI workspace lint in `moai-library-shadcn` (AL-2728)
 
 A Core-local edit to `moai-library-shadcn`'s `references/design-system-lint.md` states what a UI workspace's `lint` script now runs: typed Oxlint over that workspace, then the UI bridge on it, in each of the six workspaces `tooling/eslint-config/ui-workspaces.mjs` names; root `lint` runs the bridge once through `lint:ui` and calls no workspace `lint`. A second edit the same day corrects the wrapper paragraph: the wrapper selects the root or workspace targets and always uses `tooling/quality/eslint-ui.config.mjs`, not a per-workspace config. For that record in [skill-source-audit.json](skill-source-audit.json), only the installed payload `treeHash` was recomputed with `scripts/update-skill-audit-hashes.mjs`; the record has no `adaptedFileHashes`, and the entrypoint and source hashes, statuses and review dates are unchanged.
+
+## 2026-12-23 — The Q21 hold check in `to-spec` and `grill-with-docs` (AL-2545)
+
+A Core overlay in `to-spec` and `grill-with-docs` runs `scripts/github/q21-hold-check.mts` at the start of a spec or discovery session and records what it prints (Phase 30 monitor M-Q21-1). The script only reads #2347 and #2087. For those two records in [skill-source-audit.json](skill-source-audit.json), only the installed payload hashes were recomputed with `scripts/update-skill-audit-hashes.mjs`; raw upstream, lock and source hashes, statuses and review dates are unchanged. As #2154 recorded for `to-spec`, the `immutable-upstream-entrypoint` evidence still names the upstream raw entrypoint, which now also differs from the installed `grill-with-docs` entrypoint.

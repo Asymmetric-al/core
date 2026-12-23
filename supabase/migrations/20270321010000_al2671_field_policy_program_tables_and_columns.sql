@@ -28,8 +28,8 @@
 -- field-policies/README.md, "Classification rationale and conservative
 -- floors").
 --
--- Database objects changed: rows of public.field_policies only (292 columns,
--- 1,460 rows). No table, column, function, view, policy, index or grant.
+-- Database objects changed: rows of public.field_policies only (296 columns,
+-- 1,480 rows). No table, column, function, view, policy, index or grant.
 --
 -- Locks: one INSERT of literal values takes ROW EXCLUSIVE on
 -- public.field_policies. No other table is read or locked. lock_timeout =
@@ -111,6 +111,10 @@ FROM (VALUES
   ('donation_intake_lines', 'is_fee_cover', 'financial'),
   ('donation_intake_lines', 'amount', 'financial'),
   ('donation_intake_lines', 'created_at', 'internal'),
+  ('donation_intake_lines', 'deductibility_policy', 'financial'),
+  ('donation_intake_lines', 'goods_services_fmv', 'financial'),
+  ('donation_intake_lines', 'quid_pro_quo', 'financial'),
+  ('donation_intake_lines', 'in_kind_description', 'financial'),
   ('donation_intake_requests', 'tenant_id', 'internal'),
   ('donation_intake_requests', 'key_digest', 'security'),
   ('donation_intake_requests', 'request_digest', 'security'),
