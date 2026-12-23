@@ -1,7 +1,7 @@
 -- EXPAND-EXCEPTION: Replaces six functions in place with the same signature, owner and grants. For a caller that sends no shown_terms they answer as before; the config step only gains one key, which the running release ignores. checkout_giving_config() stays for the running release. The REVOKEs on the new functions only clear the default PUBLIC grant, and CREATE on the schema tenant_guard is lent and taken back in this file. issue=AL-695
 -- AL-695, Phase 13 PRD section D rule 6: checkout shows the donor what a gift
 -- to a fund is for, and exactly those words are saved on the gift. It extends
--- purpose_snapshot of 20270313060000 (gift lines) and 20270350040000 (monthly
+-- purpose_snapshot of 20270313060000 (gift lines) and 20270326510000 (monthly
 -- sign-up). There is no new table and no new column.
 --
 -- 1. private.checkout_fund_terms() is the only place that builds the words.
@@ -406,7 +406,14 @@ BEGIN
   IF NOT v_is_signup
      AND v_previous.fund_id IS NOT DISTINCT FROM NEW.fund_id
      AND v_previous.missionary_id IS NOT DISTINCT FROM NEW.missionary_id THEN
-    NEW.purpose_snapshot := v_previous.purpose_snapshot || pg_catalog.jsonb_build_object(
+    -- The worker may have been restricted since, so the name is asked again. The
+    -- digest does not cover it.
+    NEW.purpose_snapshot := pg_catalog.jsonb_set(
+      v_previous.purpose_snapshot,
+      '{identity,missionary_display_name}',
+      private.line_purpose_target(NEW.tenant_id, NEW.fund_id, NEW.missionary_id)
+        #> '{identity,missionary_display_name}'
+    ) || pg_catalog.jsonb_build_object(
       'coverage', pg_catalog.jsonb_build_object('amount', NEW.amount_cents, 'currency', v_currency)
     );
 
@@ -528,7 +535,12 @@ BEGIN
     'term_id', v_match.id,
     'term_rev', v_match.term_rev,
     'version_number', v_match.version_num,
-    'identity_as_of', v_match.purpose_snapshot -> 'identity_as_of',
+    -- Without a saved identity the held one is of today, and so is its date.
+    'identity_as_of', CASE
+      WHEN pg_catalog.jsonb_typeof(v_match.purpose_snapshot -> 'identity') = 'object'
+        THEN COALESCE(v_match.purpose_snapshot -> 'identity_as_of', v_held -> 'identity_as_of')
+      ELSE v_held -> 'identity_as_of'
+    END,
     'coverage', v_match.purpose_snapshot -> 'coverage',
     'digest', private.line_purpose_digest((v_held -> 'identity') - 'missionary_display_name'),
     'donor_terms', private.donor_terms_at_posting(v_match.purpose_snapshot -> 'donor_terms', v_present)

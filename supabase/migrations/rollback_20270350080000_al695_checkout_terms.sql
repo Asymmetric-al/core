@@ -1,7 +1,7 @@
 -- Rollback of 20270350080000_al695_checkout_terms.sql (AL-695).
 -- Roll back the donor build first: it reads
 -- public.checkout_shown_terms(). Run this file before
--- rollback_20270350040000_al695_monthly_signup_purpose.sql and before
+-- rollback_20270326510000_al695_monthly_signup_purpose.sql and before
 -- rollback_20270313060000_al695_gift_line_purpose.sql.
 -- The six replaced functions return to the definitions in force before, and the
 -- trigger and the seven new functions are dropped. A page that still sends
@@ -89,7 +89,14 @@ BEGIN
   IF NOT v_is_signup
      AND v_previous.fund_id IS NOT DISTINCT FROM NEW.fund_id
      AND v_previous.missionary_id IS NOT DISTINCT FROM NEW.missionary_id THEN
-    NEW.purpose_snapshot := v_previous.purpose_snapshot || pg_catalog.jsonb_build_object(
+    -- The worker may have been restricted since, so the name is asked again. The
+    -- digest does not cover it.
+    NEW.purpose_snapshot := pg_catalog.jsonb_set(
+      v_previous.purpose_snapshot,
+      '{identity,missionary_display_name}',
+      private.line_purpose_target(NEW.tenant_id, NEW.fund_id, NEW.missionary_id)
+        #> '{identity,missionary_display_name}'
+    ) || pg_catalog.jsonb_build_object(
       'coverage', pg_catalog.jsonb_build_object('amount', NEW.amount_cents, 'currency', v_currency)
     );
 
@@ -212,7 +219,12 @@ BEGIN
     'term_id', v_match.id,
     'term_rev', v_match.term_rev,
     'version_number', v_match.version_num,
-    'identity_as_of', v_match.purpose_snapshot -> 'identity_as_of',
+    -- Without a saved identity the held one is of today, and so is its date.
+    'identity_as_of', CASE
+      WHEN pg_catalog.jsonb_typeof(v_match.purpose_snapshot -> 'identity') = 'object'
+        THEN COALESCE(v_match.purpose_snapshot -> 'identity_as_of', v_held -> 'identity_as_of')
+      ELSE v_held -> 'identity_as_of'
+    END,
     'coverage', v_match.purpose_snapshot -> 'coverage',
     'digest', private.line_purpose_digest((v_held -> 'identity') - 'missionary_display_name')
   );
