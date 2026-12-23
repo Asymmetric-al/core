@@ -25,6 +25,12 @@ lives under `apps/donor/app/(dashboard)/donor-dashboard` and the public site
 under `apps/donor/app/(public)`. A donor of a suspended organization keeps one
 page, `/auth/monthly-gifts`: their live monthly gifts and the stop (plan 5.5).
 
+Data Tools' pages live under `apps/admin/app/(app)/granted/data-tools`. The
+proxy opens them at `/<tenant>/data-tools` only for a person the Data Tools
+decision admits, or to show the no-access page. For everyone else those
+addresses are ordinary unknown routes
+(`packages/auth/docs/adr/0023-an-app-may-choose-the-page-an-admitted-address-opens.md`).
+
 The [December 2 domain decision](../../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) assigns each verified organization domain its public website, including guest checkout when enabled. The public host identifies the Site and organization. Sign-in, callbacks, session cookies, the donor portal, signed-in or repeat checkout, Mission Control, the missionary workspace and Web Studio use Core-controlled origins. A public handoff can return a visitor only to a validated public page on an active website name of the same organization.
 
 Signed-in pages of Mission Control and the missionary workspace are served under the tenant in the page address, `/<tenant>[~<sub-role>]` (plan 5.2;

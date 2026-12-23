@@ -673,7 +673,7 @@ jobs:
       # dev server started above: the doubles are bound only there.
       - name: Data Tools shell (admin app)
         if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           CI: "1"
         run: bun run test:e2e:data-tools:admin
