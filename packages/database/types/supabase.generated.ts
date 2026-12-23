@@ -20901,6 +20901,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_posted_gift_split: {
+        Args: {
+          p_action: string | null;
+          p_amount_cents: number | null;
+          p_gift_id: string | null;
+          p_revision: number | null;
+        };
+        Returns: Json;
+      };
       protected_link_origin: {
         Args: { p_selector: string | null };
         Returns: {
