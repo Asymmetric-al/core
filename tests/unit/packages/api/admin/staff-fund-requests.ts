@@ -83,6 +83,15 @@ export function fundRequests() {
         let table: string;
 
         if (
+          pathname === "/rest/v1/rpc/organization_fund_fixed_codes" &&
+          request.method === "POST"
+        ) {
+          rpcCalls.push("organization_fund_fixed_codes");
+
+          return Response.json([]);
+        }
+
+        if (
           pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
           request.method === "POST"
         ) {
