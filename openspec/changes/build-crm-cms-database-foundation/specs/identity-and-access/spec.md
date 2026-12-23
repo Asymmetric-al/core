@@ -84,3 +84,42 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 - **WHEN** an open page cannot learn whether its assignment is live
 - **THEN** the page stays open
 - **AND** an answer whose last part arrived more than 2 seconds after it was asked for is not shown until the assignment is confirmed
+
+### Requirement: Typed Work Survives An Expired Session For The Same Person Only
+
+When a session expires while a page of Mission Control, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show its content again only after the server confirms that the person now signed in still holds the live assignment the page was rendered for. A change that met the expiry MUST NOT be sent again by itself.
+
+#### Scenario: The same person signs in again
+
+- **GIVEN** a person has typed half a note when their session expires
+- **WHEN** they sign in again in another tab
+- **THEN** the page shows the note as they left it, with the cursor where it was
+- **AND** saving it once records it once
+
+#### Scenario: Another person signs in at the same browser
+
+- **GIVEN** a page is covered with one person's unsaved typing
+- **WHEN** another person signs in
+- **THEN** the page never shows the typing to them
+- **AND** the typing is gone from the page
+
+### Requirement: Kept Typing Is Discarded And Never Stored
+
+Typing kept behind a cover MUST be discarded when another person signs in, when a person signs out in any tab, when the person chooses to discard it, and after 12 hours. It MUST NOT be written to browser storage, a cookie, an address or a log.
+
+#### Scenario: A person signs out in another tab
+
+- **GIVEN** a page holds unsaved typing
+- **WHEN** the person signs out in another tab
+- **THEN** the page is wiped at once
+
+### Requirement: Sign-In Says Why The Session Ended
+
+The sign-in page MUST say whether the session expired or the person signed out, and MUST ignore any other reason.
+
+#### Scenario: A session expired
+
+- **GIVEN** a person's session has expired
+- **WHEN** they open a page that needs a session
+- **THEN** the sign-in page says that the session expired
+- **AND** signing in returns them to the page they asked for
