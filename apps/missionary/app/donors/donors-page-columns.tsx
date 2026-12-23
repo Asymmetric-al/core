@@ -1,5 +1,6 @@
 "use client";
 
+import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import {
   Avatar,
   AvatarFallback,
@@ -160,9 +161,11 @@ export function createDonorColumns(): ColumnDef<Donor>[] {
     },
     {
       accessorKey: "frequency",
+      meta: { label: "Expected giving" },
       header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Frequency" />
+        <DataTableColumnHeader column={column} title="Expected giving" />
       ),
+      cell: ({ row }) => expectedGivingLabel(row.original.frequency),
     },
   ];
 }
