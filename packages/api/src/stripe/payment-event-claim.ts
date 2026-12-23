@@ -78,19 +78,55 @@ export async function readPaidInvoice(
   }
 }
 
-async function accountLeaseHeld(db: AdminClient, accountId: string) {
-  const { data } = await db
-    .from("payment_provider_accounts")
-    .select("sync_lease_event_id, sync_lease_expires_at")
-    .eq("provider_account_id", accountId)
-    .eq("livemode", false)
-    .maybeSingle();
+async function accountLooksFree(
+  db: AdminClient,
+  accountId: string,
+  deadline: number,
+) {
+  const late = new AbortController();
 
-  return (
-    data !== null &&
-    data.sync_lease_event_id !== null &&
-    isLater(data.sync_lease_expires_at)
-  );
+  const timer = setTimeout(() => {
+    late.abort();
+  }, deadline - Date.now());
+
+  try {
+    const { data, error } = await db
+      .from("payment_provider_accounts")
+      .select("sync_lease_event_id, sync_lease_expires_at")
+      .eq("provider_account_id", accountId)
+      .eq("livemode", false)
+      .abortSignal(late.signal)
+      .maybeSingle();
+
+    return (
+      error === null &&
+      (data === null ||
+        data.sync_lease_event_id === null ||
+        !isLater(data.sync_lease_expires_at))
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function accountFreeBefore(
+  db: AdminClient,
+  accountId: string,
+  deadline: number,
+) {
+  for (;;) {
+    const wait = 50 + Math.random() * 100;
+
+    if (Date.now() + wait >= deadline) {
+      return false;
+    }
+
+    await pause(wait);
+
+    if (await accountLooksFree(db, accountId, deadline)) {
+      return Date.now() < deadline;
+    }
+  }
 }
 
 export async function claimWhenAccountFree(
@@ -110,18 +146,12 @@ export async function claimWhenAccountFree(
       p_lease_seconds: PAYMENT_EVENT_LEASE_SECONDS,
     });
 
-    if (accountId === null || !accountBusy.safeParse(claim.data).success) {
+    if (
+      accountId === null ||
+      !accountBusy.safeParse(claim.data).success ||
+      !(await accountFreeBefore(db, accountId, deadline))
+    ) {
       return claim;
     }
-
-    do {
-      const wait = 50 + Math.random() * 100;
-
-      if (Date.now() + wait >= deadline) {
-        return claim;
-      }
-
-      await pause(wait);
-    } while (await accountLeaseHeld(db, accountId));
   }
 }

@@ -152,7 +152,17 @@ type World = {
   claims?: JsonObject[];
   leaseEndsAt?: number;
   leaseNeverReleased?: boolean;
+  look?: { takesMs: number; cancels: boolean } | "fails";
+  laterClaimsTakeMs?: number;
 };
+
+const answersAfter = (ms: number, signal?: AbortSignal | null) =>
+  new Promise<void>((resolve, reject) => {
+    setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      reject(new DOMException("The request was aborted.", "AbortError"));
+    });
+  });
 
 const BUSY = { claimed: false, terminal: false, outcome: "account_busy" };
 
@@ -255,6 +265,17 @@ function fakeDatabase(
     ) {
       steps.push("lease");
 
+      if (world.look === "fails") {
+        return Response.json({ message: "unavailable" }, { status: 500 });
+      }
+
+      if (world.look) {
+        await answersAfter(
+          world.look.takesMs,
+          world.look.cancels ? init.signal : null,
+        );
+      }
+
       if (world.leaseNeverReleased) {
         return Response.json([
           {
@@ -328,6 +349,10 @@ function fakeDatabase(
     steps.push(fn);
 
     if (fn === "claim_provider_event") {
+      if (world.laterClaimsTakeMs !== undefined && calls.length > 1) {
+        await answersAfter(world.laterClaimsTakeMs, init.signal);
+      }
+
       return Response.json(claims.shift() ?? answers[fn]?.data ?? CLAIMED);
     }
 
@@ -893,6 +918,39 @@ describe("AL-2671 FR-54: the account lease covers database work only", () => {
     expect(answer.took).toBeGreaterThan(4500);
     expect(answer.took).toBeLessThanOrEqual(5100);
     expect(db.calls.map(({ fn }) => fn)).toEqual(["claim_provider_event"]);
+  });
+
+  it.each([
+    ["answers after the limit", { takesMs: 7000, cancels: true }, 5100],
+    ["never answers", { takesMs: 3_600_000, cancels: true }, 5100],
+    ["answers too late to cancel it", { takesMs: 5200, cancels: false }, 5500],
+    ["fails", "fails" as const, 5100],
+  ])(
+    "stops waiting on time and does not claim again when a look at the lease %s",
+    async (_name, look, longest) => {
+      const db = fakeDatabase({}, { claims: [BUSY], look });
+      const answer = await answered(handler(db));
+
+      expect(answer).toMatchObject({
+        status: 503,
+        body: { outcome: "account_busy", retry: true },
+      });
+      expect(answer.took).toBeGreaterThan(4500);
+      expect(answer.took).toBeLessThanOrEqual(longest);
+      expect(db.calls.map(({ fn }) => fn)).toEqual(["claim_provider_event"]);
+    },
+  );
+
+  it("waits for the answer of a claim it has sent, because a claim it abandoned would hold the account until the lease ends", async () => {
+    const db = fakeDatabase({}, { claims: [BUSY], laterClaimsTakeMs: 6000 });
+    const answer = await answered(handler(db));
+
+    expect(answer).toMatchObject({ status: 200, body: { received: true } });
+    expect(db.calls.map(({ fn }) => fn)).toEqual([
+      "claim_provider_event",
+      "claim_provider_event",
+      "apply_invoice",
+    ]);
   });
 
   it("answers within ten seconds of the request when a slow read is followed by a busy account", async () => {
