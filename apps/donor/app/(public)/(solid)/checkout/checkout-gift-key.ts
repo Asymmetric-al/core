@@ -1,3 +1,6 @@
+import { fundTermsFrom } from "./checkout-fund-terms";
+import type { FundTerms } from "./checkout-fund-terms";
+
 export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
 
@@ -15,6 +18,7 @@ export type GiftKeyInputs = {
 type StoredKey = {
   key: string;
   anchorDate?: string;
+  fundTerms?: FundTerms[];
   at: number;
   handedOut: boolean;
   known: boolean;
@@ -66,6 +70,7 @@ export type GiftClaim =
       reused: boolean;
       digest: string;
       anchorDate?: string;
+      fundTerms?: FundTerms[];
     }
   | { state: "busy" }
   | { state: "unsupported" }
@@ -74,6 +79,7 @@ export type GiftClaim =
 export type StoredPayment = {
   key: string;
   anchorDate?: string;
+  fundTerms?: FundTerms[];
   digest?: string;
   clientSecret: string;
   account: string;
@@ -234,6 +240,16 @@ export function isMonthlyDate(value: unknown): value is string {
   );
 }
 
+function storedTerms(value: StoredJsonValue): FundTerms[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+
+  const terms = fundTermsFrom(value);
+
+  return terms.length === value.length ? terms : undefined;
+}
+
 export function rememberedPayment(
   tab: StorageLike | null,
 ): StoredPayment | null {
@@ -263,6 +279,12 @@ export function rememberedPayment(
 
   if (isMonthlyDate(held.anchorDate)) {
     payment.anchorDate = held.anchorDate;
+  }
+
+  const fundTerms = storedTerms(held.fundTerms);
+
+  if (fundTerms) {
+    payment.fundTerms = fundTerms;
   }
 
   if (isStoredString(held.checkoutOwner)) {
@@ -371,6 +393,12 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
 
   if (isMonthlyDate(value.anchorDate)) {
     entry.anchorDate = value.anchorDate;
+  }
+
+  const fundTerms = storedTerms(value.fundTerms);
+
+  if (fundTerms) {
+    entry.fundTerms = fundTerms;
   }
 
   if (value.mode === "guest" || value.mode === "signed_in") {
@@ -845,6 +873,7 @@ export function createGiftBook(
       now?: number;
       newKey?: () => string;
       anchorDate?: string;
+      fundTerms?: FundTerms[];
     },
     mode: "guest" | "signed_in",
     owner?: string,
@@ -937,6 +966,7 @@ export function createGiftBook(
           reused: true,
           digest,
           anchorDate: found.entry.anchorDate ?? tabPayment?.anchorDate,
+          fundTerms: found.entry.fundTerms ?? tabPayment?.fundTerms,
         };
       }
 
@@ -982,6 +1012,7 @@ export function createGiftBook(
       at: given.now ?? Date.now(),
       handedOut: Boolean(kept),
       anchorDate: tabPayment?.anchorDate ?? given.anchorDate,
+      fundTerms: kept ? tabPayment?.fundTerms : given.fundTerms,
       known: false,
       sending: false,
       target,
@@ -1015,6 +1046,7 @@ export function createGiftBook(
       reused: Boolean(kept),
       digest,
       anchorDate: entry.anchorDate,
+      fundTerms: entry.fundTerms,
     };
   }
 
@@ -1026,6 +1058,7 @@ export function createGiftBook(
       target?: string | null;
       owner?: string | null;
       anchorDate?: string;
+      fundTerms?: FundTerms[];
       now?: number;
       newKey?: () => string;
       signal?: AbortSignal;
@@ -1419,6 +1452,24 @@ export function createGiftBook(
     await underLock(name, () => markKnownAt(shared, name ?? "", key));
   }
 
+  function replaceTerms(
+    shared: StorageLike | null,
+    key: string,
+    fundTerms: FundTerms[],
+  ) {
+    const held = byKey(key);
+
+    if (!held || held.released) {
+      return;
+    }
+
+    const found = readKey(shared, held.name);
+
+    if (found.state === "found" && found.entry.key === key) {
+      write(shared, held.name, { ...found.entry, fundTerms });
+    }
+  }
+
   function release(key: string) {
     byKey(key)?.release();
   }
@@ -1541,6 +1592,7 @@ export function createGiftBook(
     verifyOwner,
     markAnswered,
     markKnown,
+    replaceTerms,
     release,
     mayHavePayment,
     paymentMayExistFor,

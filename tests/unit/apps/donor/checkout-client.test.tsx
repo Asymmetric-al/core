@@ -544,6 +544,29 @@ async function plantOtherGiftKey(): Promise<string> {
   ).key;
 }
 
+async function setupCheckoutSessionSignal() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+
+  const { browserSessionCookiePolicy } =
+    await import("../../../../packages/database/session-cookie");
+
+  const policy = browserSessionCookiePolicy();
+  assert.isNotNull(policy);
+  const { signalName } = policy;
+  jsdom.cookieJar.setCookieSync(
+    `${signalName}=checkout-session-a; Path=/`,
+    document.URL,
+  );
+
+  return () => {
+    jsdom.cookieJar.setCookieSync(
+      `${signalName}=; Path=/; Max-Age=0`,
+      document.URL,
+    );
+    vi.unstubAllEnvs();
+  };
+}
+
 const FUND = "11111111-1111-4111-8111-111111111111";
 const OTHER_FUND = "22222222-2222-4222-8222-222222222222";
 const SITE = "33333333-3333-4333-8333-333333333333";
@@ -1031,15 +1054,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       digest: digest.repeat(64),
     });
 
-    const WATER = terms(
-      "Clean water",
-      "Clean water\nWells in the north\nRestricted to this purpose",
-      "a",
-    );
+    const WATER = terms("Clean water", "Clean water\nWells in the north", "a");
 
     const SCHOOLS = terms(
       "Clean water and schools",
-      "Clean water and schools\nSchools in the south\nRestricted to this purpose",
+      "Clean water and schools\nSchools in the south",
       "b",
     );
 
@@ -1148,6 +1167,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         await giveNow(monthly);
         const notice = await alerted();
         expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
+        expect(notice.textContent).not.toContain(
+          CHECKOUT_WORDS.earlierUnconfirmed,
+        );
         expect(notice.textContent).toContain(SCHOOLS.text);
         expect(purpose().textContent).toContain(SCHOOLS.text);
         expect(purpose().textContent).not.toContain("Wells");
@@ -1199,6 +1221,260 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       await giveNow();
       await screen.findByText("Your gift was received.");
       expect(sent()[1]).not.toHaveProperty("fundTerms");
+    });
+
+    it("still warns about an earlier unconfirmed gift when the words change for another amount", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["lost"];
+      donateAnswers = [
+        created(),
+        { status: 409, body: { error: "terms_changed", fundTerms: [SCHOOLS] } },
+      ];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      await alerted();
+      expect(stripe.confirms).toHaveLength(1);
+      fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+        target: { value: "40" },
+      });
+
+      const other = await screen.findByRole("button", { name: "Give $40.00" });
+
+      await waitFor(() => expect(other).toHaveProperty("disabled", false));
+      fireEvent.click(other);
+      const notice = await screen.findByText(/has changed/);
+      expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
+      expect(notice.textContent).toContain(CHECKOUT_WORDS.earlierUnconfirmed);
+      expect(sent()).toHaveLength(2);
+      expect(stripe.confirms).toHaveLength(1);
+    });
+
+    describe.each([
+      ["a guest", "one-time", "the same tab", false, false, false],
+      ["a guest", "one-time", "a new tab", false, false, true],
+      ["a guest", "monthly", "the same tab", false, true, false],
+      ["a guest", "monthly", "a new tab", false, true, true],
+      ["a signed-in giver", "one-time", "the same tab", true, false, false],
+      ["a signed-in giver", "one-time", "a new tab", true, false, true],
+      ["a signed-in giver", "monthly", "the same tab", true, true, false],
+      ["a signed-in giver", "monthly", "a new tab", true, true, true],
+    ])(
+      "%s who comes back to an unpaid %s gift in %s",
+      (_who, _kind, _where, signedIn, monthly, newTab) => {
+        beforeEach(setupCheckoutSessionSignal);
+
+        const open = async () => {
+          const client = props(
+            signedIn
+              ? { surface: "donor_account", signedInEmail: "dana@example.test" }
+              : {},
+          );
+
+          const page = render(
+            <CheckoutPageClient
+              {...client}
+              link={{ ...client.link, monthly }}
+            />,
+          );
+
+          await screen.findByTestId("payment-element");
+
+          if (!signedIn) {
+            fireEvent.change(screen.getByLabelText("Email"), {
+              target: { value: "gail@example.test" },
+            });
+          }
+
+          return page;
+        };
+
+        const startedAndDeclined = async (first: unknown) => {
+          withTerms(first);
+          stripe.outcomes = ["decline"];
+          donateAnswers = [
+            created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+            created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+          ];
+          const page = await open();
+          await giveNow(monthly);
+          await alerted();
+          expect(stripe.confirms).toHaveLength(1);
+          page.unmount();
+          newPage();
+
+          if (newTab) {
+            window.sessionStorage.clear();
+          }
+        };
+
+        const paidOnce = async () => {
+          await screen.findByText("Your gift was received.");
+          expect(new Set(sent().map(({ key }) => key)).size).toBe(1);
+          expect(sent()).toHaveLength(newTab ? 2 : 1);
+          expect(
+            stripe.confirms.map(({ clientSecret }) => clientSecret),
+          ).toEqual([SECRET, SECRET]);
+        };
+
+        it("reads the words that gift keeps before the second Give pays it", async () => {
+          await startedAndDeclined([WATER]);
+          withTerms([SCHOOLS]);
+          await open();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          await giveNow(monthly);
+          const notice = await screen.findByText(CHECKOUT_WORDS.earlierTerms);
+          expect(notice.closest("[role=alert]")?.textContent).toContain(
+            WATER.text,
+          );
+          expect(purpose().textContent).toContain(WATER.text);
+          expect(purpose().textContent).not.toContain("Schools");
+          expect(
+            screen.getByText("Your gift goes to Clean water."),
+          ).toBeTruthy();
+          expect(stripe.confirms).toHaveLength(1);
+          expect(sent()).toHaveLength(1);
+          await giveNow(monthly);
+          await paidOnce();
+          expect(sent().at(-1)).toMatchObject({
+            fundTerms: [{ fundId: FUND, digest: WATER.digest }],
+          });
+          fireEvent.click(
+            await screen.findByRole("button", { name: "Give again" }),
+          );
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+        });
+
+        it("hears that the gift was started without a description", async () => {
+          await startedAndDeclined([]);
+          withTerms([WATER]);
+          await open();
+          await giveNow(monthly);
+          await screen.findByText(CHECKOUT_WORDS.earlierNoTerms);
+          expect(
+            screen.queryByRole("group", { name: /gift is for/ }),
+          ).toBeNull();
+          expect(stripe.confirms).toHaveLength(1);
+          await giveNow(monthly);
+          await paidOnce();
+        });
+
+        it("pays at once when the words are still the same", async () => {
+          await startedAndDeclined([WATER]);
+          await open();
+          await giveNow(monthly);
+          await paidOnce();
+          expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+        });
+
+        it("pays as before when the browser's entry is from before the words", async () => {
+          await startedAndDeclined([WATER]);
+          let entries = 0;
+
+          for (const store of [window.localStorage, window.sessionStorage]) {
+            for (let index = 0; index < store.length; index += 1) {
+              const name = store.key(index) ?? "";
+
+              const { fundTerms, ...older } = z
+                .looseObject({ fundTerms: z.unknown().optional() })
+                .parse(JSON.parse(store.getItem(name) ?? "{}"));
+
+              expect(fundTerms).toEqual([WATER]);
+              store.setItem(name, JSON.stringify(older));
+              entries += 1;
+            }
+          }
+
+          expect(entries).toBe(newTab ? 1 : 2);
+
+          withTerms([SCHOOLS]);
+          await open();
+          await giveNow(monthly);
+          await paidOnce();
+          expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+        });
+      },
+    );
+
+    it("goes back to the words of now when the donor makes it another gift", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["decline"];
+      donateAnswers = [created(), created("pi_2_secret_def")];
+      const first = render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      await alerted();
+      first.unmount();
+      newPage();
+      withTerms([SCHOOLS]);
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.earlierTerms);
+      fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+        target: { value: "40" },
+      });
+
+      const other = await screen.findByRole("button", { name: "Give $40.00" });
+
+      expect(purpose().textContent).toContain(SCHOOLS.text);
+      expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+      await waitFor(() => expect(other).toHaveProperty("disabled", false));
+      fireEvent.click(other);
+      await screen.findByText("Your gift was received.");
+      expect(sent()[1]).toMatchObject({
+        fundTerms: [{ fundId: FUND, digest: SCHOOLS.digest }],
+      });
+      expect(sent()[1]?.key).not.toBe(sent()[0]?.key);
+    });
+
+    it("keeps the new words with the gift once Core says the earlier ones were never saved", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["decline"];
+      donateAnswers = [
+        { status: 429, body: { error: "too_many_attempts" } },
+        { status: 409, body: { error: "terms_changed", fundTerms: [SCHOOLS] } },
+        created(),
+      ];
+
+      const open = async () => {
+        const page = render(<CheckoutPageClient {...props()} />);
+        fireEvent.change(await screen.findByLabelText("Email"), {
+          target: { value: "gail@example.test" },
+        });
+
+        return page;
+      };
+
+      const first = await open();
+      await giveNow();
+      await alerted();
+      first.unmount();
+      newPage();
+      withTerms([SCHOOLS]);
+      const second = await open();
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.earlierTerms);
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.termsChanged);
+      expect(purpose().textContent).toContain(SCHOOLS.text);
+      await giveNow();
+      await waitFor(() => expect(stripe.confirms).toHaveLength(1));
+      await screen.findByText(CHECKOUT_WORDS.declined);
+      second.unmount();
+      newPage();
+      await open();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+      expect(new Set(sent().map(({ key }) => key)).size).toBe(1);
+      expect(stripe.confirms).toHaveLength(2);
     });
   });
 
@@ -5277,29 +5553,6 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     expect(donates()).toEqual([]);
   });
 });
-
-async function setupCheckoutSessionSignal() {
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
-
-  const { browserSessionCookiePolicy } =
-    await import("../../../../packages/database/session-cookie");
-
-  const policy = browserSessionCookiePolicy();
-  assert.isNotNull(policy);
-  const { signalName } = policy;
-  jsdom.cookieJar.setCookieSync(
-    `${signalName}=checkout-session-a; Path=/`,
-    document.URL,
-  );
-
-  return () => {
-    jsdom.cookieJar.setCookieSync(
-      `${signalName}=; Path=/; Max-Age=0`,
-      document.URL,
-    );
-    vi.unstubAllEnvs();
-  };
-}
 
 describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's, and is read or confirmed only while that login may still give (H3, H4, A1, A2, N2, N17)", () => {
   const ORIGIN = "https://give.asymmetric.al";

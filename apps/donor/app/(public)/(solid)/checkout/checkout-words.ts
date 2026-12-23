@@ -88,6 +88,10 @@ export const CHECKOUT_WORDS = {
     "The description of what this gift is for has changed, so this attempt took no payment. Read the new description, then choose Give to continue.",
   termsGone:
     "The description of what this gift is for has changed, so this attempt took no payment. This page can't show the new description. Choose Give to continue.",
+  earlierTerms:
+    "You started this gift earlier, when the description of what it is for was different, so this attempt took no payment. Read the earlier description, then choose Give to continue.",
+  earlierNoTerms:
+    "You started this gift earlier, when this page had no description of what it is for, so this attempt took no payment. Choose Give to continue without the description.",
   monthlyUnavailable:
     "Monthly giving isn't available online yet. You can give once now instead.",
   chooseDesignation:

@@ -36,6 +36,11 @@ export function fundTermsFrom(value: CheckoutJsonValue): FundTerms[] {
 export const shownDigests = (terms: readonly FundTerms[]) =>
   terms.map(({ fundId, digest }) => ({ fundId, digest }));
 
+export const sameTerms = (
+  left: readonly FundTerms[],
+  right: readonly FundTerms[],
+) => JSON.stringify(shownDigests(left)) === JSON.stringify(shownDigests(right));
+
 export function FundTermsList(props: { terms: readonly FundTerms[] }) {
   if (props.terms.length === 0) {
     return null;

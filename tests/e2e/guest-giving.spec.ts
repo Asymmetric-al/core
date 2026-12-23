@@ -620,7 +620,7 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   await expect(page.getByText(`Your gift goes to ${name}.`)).toBeVisible();
   await expect(purpose.getByRole("listitem")).toBeVisible();
   expect(await textOnPage(purpose.getByRole("listitem"))).toBe(
-    `${name}\n${first}\nRestricted to this purpose`,
+    `${name}\n${first}`,
   );
   await expect(page.getByText(JOURNEY_INTERNAL_FUND_NOTE)).toHaveCount(0);
   await expectInsideThePage(page, purpose);
@@ -674,7 +674,7 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   expect(await savedTermsOf(fund)).toEqual([
     { state: "captured", text: shown },
   ]);
-  expect(shown).toBe(`${name}\n${second}\nRestricted to this purpose`);
+  expect(shown).toBe(`${name}\n${second}`);
 
   const after = await givingCounts(db, world.tenants.A);
   expect(after.gifts - before.gifts).toBe(1);
