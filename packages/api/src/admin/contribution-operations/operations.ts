@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import { isCompletedContributionPaymentStatus } from "./catalog";
@@ -20,6 +21,11 @@ import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
+import {
+  CONTRIBUTION_GIVER_COLUMNS,
+  contributionGiverColumnsSchema,
+  contributionGiverFromColumns,
+} from "../contribution-shared/giver-visibility";
 import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
@@ -35,7 +41,10 @@ import type {
   ContributionAdjustmentEffectiveValues,
   ContributionAdjustmentRecord,
 } from "../contribution-shared/effective-values";
-import type { SharedContributionCorrectionState } from "../contribution-shared/row-contract";
+import type {
+  SharedContributionCorrectionState,
+  SharedContributionGiverInput,
+} from "../contribution-shared/row-contract";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Json, JsonObject, Tables } from "@asym/database/types";
 
@@ -523,19 +532,57 @@ async function loadContributionHolds(
   return await loadGiftHolds(input.supabaseAdmin, input.tenantId, stagedGiftId);
 }
 
+const DETAIL_DONATION_COLUMNS =
+  "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode";
+
+async function readDetailDonation(
+  input: ContributionDetailReadInput,
+  reader: TableReader,
+) {
+  if (input.sessionClient) {
+    return await input.sessionClient
+      .rpc("staff_contribution_list", {
+        p_donation_ids: [input.contributionId],
+      })
+      .select(`${DETAIL_DONATION_COLUMNS}, ${CONTRIBUTION_GIVER_COLUMNS}`)
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.contributionId)
+      .single();
+  }
+
+  return await reader
+    .from("donations")
+    .select(`${DETAIL_DONATION_COLUMNS}, is_anonymous`)
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.contributionId)
+    .single();
+}
+
+const detailGiverColumnsSchema = contributionGiverColumnsSchema.extend({
+  pledge_id: z.string().nullish(),
+});
+
+function detailGiverOf(
+  input: ContributionDetailReadInput,
+  row: z.infer<typeof detailGiverColumnsSchema>,
+): SharedContributionGiverInput {
+  if (input.sessionClient) {
+    return contributionGiverFromColumns(row);
+  }
+
+  return {
+    isAnonymous: row.is_anonymous === true,
+    withheld: false,
+    pledgeLinked: (row.pledge_id ?? null) !== null,
+    intakeContact: null,
+  };
+}
+
 async function loadContributionOperationDetail(
   input: ContributionDetailReadInput,
 ): Promise<ContributionDetail> {
   const reader = tableReaderOf(input);
-
-  const donationResult = await reader
-    .from("donations")
-    .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.contributionId)
-    .single();
+  const donationResult = await readDetailDonation(input, reader);
 
   if (
     donationResult.error ||
@@ -549,6 +596,11 @@ async function loadContributionOperationDetail(
   }
 
   const donation = normalizeDonation(donationResult.data);
+
+  const giver = detailGiverOf(
+    input,
+    detailGiverColumnsSchema.parse(donationResult.data),
+  );
 
   const adjustments = await loadContributionAdjustments({
     reader,
@@ -863,6 +915,7 @@ async function loadContributionOperationDetail(
     postedLines,
     postedCorrectionState,
     donation,
+    giver,
     donor:
       donorRow || donation.donorId
         ? {

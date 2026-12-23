@@ -35,21 +35,24 @@ export function isContributionLoadCapped(rowCount: number): boolean {
   return rowCount >= ADMIN_CONTRIBUTIONS_LOAD_CEILING;
 }
 
-/** Display name for a gift's donor; anonymous gifts never show a name. */
 export function contributionDonorLabel(contribution: Contribution): string {
-  if (contribution.isAnonymous) {
+  if (contribution.giverWithheld) {
     return "Anonymous";
   }
 
   return contribution.donorName || contribution.donorEmail || "Unknown donor";
 }
 
-/**
- * Secondary donor line. Anonymous gifts withhold contact details on the hub
- * exactly as the detail sheet does.
- */
+export const ASKED_TO_BE_ANONYMOUS = "Asked to be anonymous";
+
+export function contributionAskedForAnonymity(
+  contribution: Contribution,
+): boolean {
+  return contribution.isAnonymous && !contribution.giverWithheld;
+}
+
 export function contributionDonorDetail(contribution: Contribution): string {
-  if (contribution.isAnonymous) {
+  if (contribution.giverWithheld) {
     return "Donor details hidden";
   }
 
@@ -74,7 +77,7 @@ export function contributionDesignation(contribution: Contribution) {
 function searchableValues(contribution: Contribution): (string | null)[] {
   const designation = contributionDesignation(contribution);
 
-  const donorValues = contribution.isAnonymous
+  const donorValues = contribution.giverWithheld
     ? ["Anonymous"]
     : [
         contribution.donorName,

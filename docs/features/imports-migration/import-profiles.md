@@ -1,0 +1,82 @@
+# Import profiles
+
+`@asym/lib/import/profiles` holds the limits and settings of each kind of import
+(issue #2551, Phase 30 decisions 22 and 45), and checks the size of a file before
+anything reads it. The [shared text reader](import-text-reader.md) has no limits
+of its own. A caller must take the reader's profile from this check, because the
+reader cannot tell whether the check has run. A static test in
+`tests/unit/acceptance/issue-2551` holds callers to it.
+
+The module is pure. It has no storage, database, network or clock. One profile
+is registered: `staff-import`, for People imports and Gift files.
+
+## How a caller asks
+
+1. Name the profile. `importProfiles.current(id)` gives the newest version, for a
+   new file. `importProfiles.exact(id, version)` gives one version, for a file
+   that was accepted earlier. There is no default and no fallback: an unknown id
+   or version throws a `TypeError`.
+2. Call `checkImportFile(profile, { type, sizeBytes }, fields)`. The caller
+   supplies the target fields, because one profile serves several kinds of file.
+3. When it accepts, pass `target` to `readText`. Record `profileId` and
+   `profileVersion` with the file, so that a later read uses the same version.
+
+`sizeBytes` is the size that custody measured, never the size that the browser
+states. Run the check before `proposeSeparator` too: that function reads the
+start of the file and takes no profile.
+
+| Result                | Meaning                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| `ok: true`            | The file is within its limit. `target` is the reader's profile                                 |
+| `file_too_large`      | The file is over its limit. `importFileTooLargeText` gives the sentence for the person         |
+| `format_not_readable` | An XLSX file within its limit. Nothing can read this format yet (#2087), so there is no target |
+
+A result holds only the profile id and version, the type, the size, the limit and
+the code, with the target when the file is accepted. The check takes no file
+name, header or cell. The caller maps a code to its own outcome.
+
+The size check does not replace the File safety check, and no profile has a
+setting that skips it.
+
+## `staff-import`, version 1
+
+| Setting          | Value                            | Source                                                                                    |
+| ---------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
+| CSV and TSV file | 2,000,000,000 bytes each         | Q15 clause 13                                                                             |
+| TXT file         | 2,000,000,000 bytes              | Same reader as CSV and TSV                                                                |
+| XLSX file        | 50,000,000 bytes                 | Q15 clause 13                                                                             |
+| `maxRows`        | 20,000,000                       | Starting value                                                                            |
+| `maxSlots`       | 2,000,000,000                    | Starting value                                                                            |
+| `maxCellBytes`   | 98,301                           | Excel: 32,767 characters                                                                  |
+| `maxColumns`     | 16,384                           | Excel: columns in a sheet                                                                 |
+| Chunk            | 100 rows                         | Starting value                                                                            |
+| Lease            | 120 seconds                      | Starting value                                                                            |
+| Second heavy job | Waits as Waiting to start        | Q15 clause 13 and Q21                                                                     |
+| Limit operator   | `phase_30_product_owner`, a role | #2551 asks for a role. Our choice: story 459 gives the Size profile signals to this role. |
+
+GB and MB are decimal, the tighter reading. The reason for each value that Q15
+does not set is in the entry itself,
+`packages/lib/import/profiles/staff-import.ts`.
+
+The rows, cells, cell size, columns, chunk and lease are not measured. The
+specification leaves the chunk and lease to be measured against the Size profile.
+
+## Changing a limit
+
+Add a new version after the profile's other versions, with the reason, the
+evidence and each changed value (`setting`, `from`, `to`). Never edit or remove
+an old version: files that were accepted under it are read with it later. The
+reviewed pull request records who made and who approved the change.
+
+Each profile stands alone. A change to one never changes another.
+
+## Not here yet
+
+- **Large text files.** The reader still takes the whole file at once, so it
+  cannot read every file that `staff-import` accepts. See
+  [Limits](import-text-reader.md#limits) and #3649.
+- **XLSX.** The limits on expanded bytes and the 100:1 ratio come in a later
+  version. #2087 makes the reader's field for the expanded bytes.
+- **ZIP files, and the Switch profile** with its totals of 10 GB and 20 million
+  rows for each Switch (#2574).
+- **The self-import profile.** #2369 registers its own values here.

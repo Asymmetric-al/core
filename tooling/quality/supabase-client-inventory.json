@@ -238,7 +238,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 54,
+    "line": 63,
     "column": 1,
     "kind": "wrapper",
     "name": "detailReaderOf",
@@ -247,7 +247,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 742,
+    "line": 793,
     "column": 10,
     "kind": "call",
     "name": "detailReaderOf",
@@ -4691,6 +4691,132 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 155,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 175,
+    "column": 36,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 387,
+    "column": 22,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 388,
+    "column": 20,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 389,
+    "column": 18,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 390,
+    "column": 21,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 54,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 55,
+    "column": 7,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 85,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 97,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 177,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 178,
+    "column": 7,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 181,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 196,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/crm-person-record-gifts.live.test.ts",
     "scope": "test",
     "line": 271,
@@ -6450,6 +6576,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/crm-list-client.ts",
+    "scope": "test",
+    "line": 197,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 70,
@@ -7471,7 +7606,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 884,
+    "line": 923,
     "column": 1,
     "kind": "wrapper",
     "name": "receiptClient",
@@ -7480,7 +7615,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 885,
+    "line": 924,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -7489,7 +7624,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1351,
+    "line": 1390,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -9524,34 +9659,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1412,
-    "column": 24,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1432,
-    "column": 24,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1454,
-    "column": 24,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1506,
+    "line": 1376,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9560,7 +9668,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1588,
+    "line": 1458,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9569,7 +9677,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1730,
+    "line": 1600,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9578,7 +9686,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1763,
+    "line": 1633,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9587,7 +9695,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1779,
+    "line": 1649,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9596,7 +9704,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1791,
+    "line": 1661,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9903,15 +10011,6 @@
     "database": "generated"
   },
   {
-    "file": "tests/unit/packages/api/admin/contribution-fund-system-purpose.test.ts",
-    "scope": "test",
-    "line": 121,
-    "column": 19,
-    "kind": "call",
-    "name": "fakeAdmin",
-    "database": "generated"
-  },
-  {
     "file": "tests/unit/packages/api/admin/contribution-operations-history-order.test.ts",
     "scope": "test",
     "line": 96,
@@ -9923,7 +10022,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 269,
     "column": 32,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9968,7 +10067,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 73,
+    "line": 74,
     "column": 1,
     "kind": "wrapper",
     "name": "createSupabaseStub",
@@ -9977,7 +10076,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 77,
+    "line": 78,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9986,7 +10085,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 156,
+    "line": 171,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -9995,7 +10094,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 261,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -10004,7 +10103,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 354,
+    "line": 369,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -10013,7 +10112,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 721,
+    "line": 736,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -10022,7 +10121,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 827,
+    "line": 842,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -10031,7 +10130,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 938,
+    "line": 953,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -10040,7 +10139,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 444,
+    "line": 453,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10049,7 +10148,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 452,
+    "line": 461,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10663,7 +10762,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 452,
+    "line": 453,
     "column": 26,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10672,7 +10771,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 547,
+    "line": 548,
     "column": 30,
     "kind": "wrapper",
     "name": "createLoaderStub",
@@ -10681,7 +10780,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 558,
+    "line": 559,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10690,7 +10789,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 573,
+    "line": 574,
     "column": 26,
     "kind": "call",
     "name": "createLoaderStub",
@@ -10699,7 +10798,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 628,
+    "line": 629,
     "column": 29,
     "kind": "call",
     "name": "createLoaderStub",
@@ -10708,7 +10807,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 663,
+    "line": 664,
     "column": 37,
     "kind": "wrapper",
     "name": "sessionWithoutSystemFunds",
@@ -10717,7 +10816,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 739,
+    "line": 740,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10726,19 +10825,10 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 773,
+    "line": 774,
     "column": 21,
     "kind": "call",
     "name": "sessionWithoutSystemFunds",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
-    "scope": "test",
-    "line": 1142,
-    "column": 20,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
     "database": "generated"
   },
   {
@@ -10762,7 +10852,7 @@
   {
     "file": "tests/unit/packages/api/admin/contributions-refund-basis.test.ts",
     "scope": "test",
-    "line": 62,
+    "line": 63,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10771,7 +10861,7 @@
   {
     "file": "tests/unit/packages/api/admin/contributions-search-cap.test.ts",
     "scope": "test",
-    "line": 20,
+    "line": 27,
     "column": 19,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10789,7 +10879,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 21,
+    "line": 25,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10798,34 +10888,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 108,
-    "column": 31,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 121,
-    "column": 31,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 149,
-    "column": 33,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 160,
+    "line": 118,
     "column": 40,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10834,7 +10897,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 134,
+    "column": 31,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 162,
     "column": 33,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10843,8 +10915,17 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 246,
-    "column": 35,
+    "line": 173,
+    "column": 40,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 189,
+    "column": 33,
     "kind": "call",
     "name": "createRecordingSupabase",
     "database": "generated"
@@ -10853,6 +10934,15 @@
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
     "line": 259,
+    "column": 35,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 272,
     "column": 31,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10861,8 +10951,8 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 319,
-    "column": 40,
+    "line": 339,
+    "column": 42,
     "kind": "call",
     "name": "createRecordingSupabase",
     "database": "generated"
@@ -10870,7 +10960,43 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 352,
+    "line": 386,
+    "column": 31,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 430,
+    "column": 42,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 481,
+    "column": 49,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 509,
+    "column": 42,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 559,
     "column": 43,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10879,16 +11005,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 399,
-    "column": 40,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 417,
+    "line": 606,
     "column": 24,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10897,7 +11014,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 431,
+    "line": 620,
     "column": 24,
     "kind": "call",
     "name": "createRecordingSupabase",

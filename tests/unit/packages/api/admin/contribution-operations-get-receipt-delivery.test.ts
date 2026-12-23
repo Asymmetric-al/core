@@ -1155,7 +1155,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         .map(({ searchParams }) => searchParams);
 
     expect(
-      params("donations").map((query) => [
+      params("rpc/staff_contribution_list").map((query) => [
         query.get("tenant_id"),
         query.get("id"),
       ]),

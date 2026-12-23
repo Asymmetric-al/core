@@ -11,7 +11,7 @@
   "apps/admin/app/(app)/contributions/contribution-status.tsx": 2,
   "apps/admin/app/(app)/contributions/data.ts": 6,
   "apps/admin/app/(app)/contributions/freshness-indicator.tsx": 3,
-  "apps/admin/app/(app)/contributions/hub-model.ts": 20,
+  "apps/admin/app/(app)/contributions/hub-model.ts": 18,
   "apps/admin/app/(app)/contributions/main-body.tsx": 88,
   "apps/admin/app/(app)/contributions/needs-attention-panel.tsx": 23,
   "apps/admin/app/(app)/contributions/operation-shell.tsx": 91,

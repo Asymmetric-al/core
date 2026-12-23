@@ -10,6 +10,7 @@ import {
   toContributionCents,
 } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 import {
   createFakeSupabaseClient,
@@ -1005,6 +1006,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
     );
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: hubDonation,
       donor: {
         ...donor,
