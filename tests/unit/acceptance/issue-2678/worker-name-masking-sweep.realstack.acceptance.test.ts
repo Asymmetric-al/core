@@ -536,6 +536,20 @@ const READERS = {
       (o) => [names(o, "restricted").staff],
     ),
   },
+  "public.staff_gift_commitment(uuid)": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select public.staff_gift_commitment('${ids[o].stagedDonation}') as r`,
+      { capability: "admin.gifts.manage" },
+      maskedPublic,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.staff_gift_commitment('${ids[x].stagedDonation}') as r`,
+    ),
+  },
   "public.staff_recurring_commitments(uuid,uuid,text,integer)": {
     audience: "staff",
     calls: asStaff(

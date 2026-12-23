@@ -22188,6 +22188,10 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      staff_gift_commitment: {
+        Args: { p_donation_id: string | null };
+        Returns: Json;
+      };
       staff_giving_months: {
         Args: { p_from_month?: string | null; p_to_month?: string | null };
         Returns: {

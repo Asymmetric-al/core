@@ -42,6 +42,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { ASKED_TO_BE_ANONYMOUS } from "./hub-model";
 
 import {
   isUnknownOutcome,
@@ -695,6 +696,9 @@ function CommitmentCard({
               ) : null}
               {commitment.needs_proof ? (
                 <Badge variant="warning">Needs proof</Badge>
+              ) : null}
+              {commitment.is_anonymous ? (
+                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
               ) : null}
               {commitment.ctrl_state === "managed" ? null : (
                 <Badge variant="warning">

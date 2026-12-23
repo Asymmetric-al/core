@@ -122,7 +122,11 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
 type Row = JsonObject;
 
-function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
+function sessionOver(
+  tables: Record<string, Row[]>,
+  rpcOwnAnswers: Row,
+  rpcFailures: Record<string, number> = {},
+) {
   const rpcAnswers: Row = {
     staff_receipt_delivery_states: [],
     ...rpcOwnAnswers,
@@ -143,7 +147,9 @@ function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
         throw new Error(`unexpected rpc ${fn}`);
       }
 
-      return Response.json(rpcAnswers[fn]);
+      const failure = rpcFailures[fn];
+
+      return Response.json(rpcAnswers[fn], { status: failure ?? 200 });
     },
   );
 
@@ -802,6 +808,167 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       "staff_posted_contribution_rows",
       "staff_receipt_delivery_states",
     ]);
+  });
+
+  const COMMITMENT = {
+    group_id: "80000000-0000-4000-8000-000000000001",
+    status: "stop_pending",
+    cadence: "monthly",
+    amount_cents: 5175,
+    currency: "usd",
+    labels: ["Mission General", "Field partner"],
+    next_date: null,
+    gift_count: 3,
+    last_gift_date: "2026-12-01",
+  };
+
+  function monthlySession(
+    answer: Row,
+    { gift = {}, failure }: { gift?: Row; failure?: number } = {},
+  ) {
+    const tables = tablesFor("needs_review", false);
+
+    return sessionOver(
+      { ...tables, donations: [donation({ is_recurring: true, ...gift })] },
+      { staff_staged_gift_holds: [], staff_gift_commitment: answer },
+      failure === undefined ? {} : { staff_gift_commitment: failure },
+    );
+  }
+
+  const commitmentReads = (session: ReturnType<typeof sessionOver>) =>
+    session.rpcs.filter(({ fn }) => fn === "staff_gift_commitment");
+
+  it.each([
+    [
+      "its commitment",
+      { linked: true, commitment: COMMITMENT },
+      {
+        agreement: {
+          id: COMMITMENT.group_id,
+          status: "stop_pending",
+          frequency: "monthly",
+          amountCents: 5175,
+          currencyCode: "USD",
+          fundId: null,
+          fundName: "Mission General, Field partner",
+          missionaryId: null,
+          missionaryName: null,
+          nextExpectedGiftAt: null,
+          stripeSubscriptionId: null,
+          linkedGiftCount: 3,
+          lastLinkedGiftAt: "2026-12-01",
+        },
+        alert: false,
+      },
+    ],
+    [
+      "a link without details when the reader withholds them",
+      { linked: true, commitment: null },
+      { agreement: null, alert: false },
+    ],
+    [
+      "the missing link when no commitment is recorded",
+      { linked: false, commitment: null },
+      { agreement: null, alert: true },
+    ],
+  ])("shows a monthly gift with %s", async (_label, answer, expected) => {
+    activeSession = monthlySession(answer);
+
+    const { status, body } = await detailOf(GIFT);
+    expect(status).toBe(200);
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.recurring).toEqual({
+      isRecurring: true,
+      interval: null,
+      pledgeId: null,
+      agreement: expected.agreement,
+      providerRecurrenceWithoutAgreement: expected.alert,
+    });
+    expect(contribution.shared.recurringLinkState).toBe(
+      expected.alert ? "provider_only" : "agreement_linked",
+    );
+    expect(commitmentReads(activeSession)).toEqual([
+      { fn: "staff_gift_commitment", args: { p_donation_id: GIFT } },
+    ]);
+    expect(state.adminClients).toBe(0);
+  });
+
+  it("keeps a monthly gift linked without details on a database that does not have the reader yet", async () => {
+    activeSession = monthlySession(
+      { code: "PGRST202", message: "Could not find the function" },
+      { failure: 404 },
+    );
+
+    const { status, body } = await detailOf(GIFT);
+    expect(status).toBe(200);
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.recurring).toMatchObject({
+      agreement: null,
+      providerRecurrenceWithoutAgreement: false,
+    });
+  });
+
+  it.each([
+    [
+      "the reader fails",
+      { code: "57014", message: "canceling statement" },
+      500,
+    ],
+    ["the answer has another shape", { linked: true }, undefined],
+  ])(
+    "fails the gift detail, and does not report a missing commitment, when %s",
+    async (_label, answer, failure) => {
+      activeSession = monthlySession(answer, { failure });
+
+      const { status, body } = await detailOf(GIFT);
+
+      expect(status).toBe(500);
+      expect(body).not.toHaveProperty("contribution");
+    },
+  );
+
+  it.each([
+    ["a one-time gift", { is_recurring: false }],
+    ["a gift with a legacy header", { intake_format: "legacy_header" }],
+  ])("does not ask for the commitment of %s", async (_label, gift) => {
+    activeSession = monthlySession(
+      { linked: false, commitment: null },
+      { gift },
+    );
+
+    expect((await detailOf(GIFT)).status).toBe(200);
+    expect(commitmentReads(activeSession)).toEqual([]);
+  });
+
+  it("does not ask for the commitment when a gift action loads the detail with the service client", async () => {
+    const admin = monthlySession({ linked: false, commitment: null });
+
+    const detail = await loadContributionDetailFromSupabase({
+      supabaseAdmin: admin,
+      tenantId: TENANT,
+      contributionId: GIFT,
+      withHolds: false,
+    });
+
+    expect(detail.recurring.providerRecurrenceWithoutAgreement).toBe(false);
+    expect(commitmentReads(admin)).toEqual([]);
+  });
+
+  it("does not change the revision when only the commitment changed", async () => {
+    const read = async (commitment: Row) =>
+      (
+        await loadContributionDetailFromSupabase({
+          sessionClient: monthlySession({ linked: true, commitment }),
+          tenantId: TENANT,
+          contributionId: GIFT,
+        })
+      ).revision;
+
+    await expect(
+      read({ ...COMMITMENT, status: "cancelled", gift_count: 9 }),
+    ).resolves.toBe(await read(COMMITMENT));
   });
 
   it("answers a posted gift's current receipt state and version from the caller's own read once money went back, while the staged status still says the first receipt was sent", async () => {

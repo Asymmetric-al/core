@@ -52,6 +52,7 @@ export interface SharedContributionDonationInput {
   updated_at: string | null;
   /** Recurrence signals for the shared recurring link state (ADR-CD-007). */
   is_recurring?: boolean | null;
+  commitment_linked?: boolean | null;
   recurring_interval?: string | null;
   pledge_id?: string | null;
   intake_format?: string | null;
@@ -359,7 +360,11 @@ export function deriveSharedRefundState(
 export function deriveSharedRecurringLinkState(
   donation: Pick<
     SharedContributionDonationInput,
-    "is_recurring" | "recurring_interval" | "pledge_id" | "intake_format"
+    | "is_recurring"
+    | "commitment_linked"
+    | "recurring_interval"
+    | "pledge_id"
+    | "intake_format"
   >,
   pledgeLinked = false,
 ): "agreement_linked" | "provider_only" | "none" {
@@ -367,7 +372,10 @@ export function deriveSharedRecurringLinkState(
     return "agreement_linked";
   }
 
-  if (donation.is_recurring && donation.intake_format === "line_based") {
+  if (
+    donation.is_recurring &&
+    (donation.commitment_linked ?? donation.intake_format === "line_based")
+  ) {
     return "agreement_linked";
   }
 

@@ -296,6 +296,8 @@ export function recurringSql(o: OrgIds) {
        values (${q(o.tenant)}, ${q(o.cohort)}, 1, 'monthly', 'UTC', date '${SWEEP_YEAR}-03-05', 5, date '${SWEEP_YEAR}-03-05')`,
     `insert into public.recurring_execution_legs (tenant_id, id, cohort_id, leg_index, binding_epoch, provider_account_id, livemode, sub_id, is_current)
        values (${q(o.tenant)}, ${q(o.leg)}, ${q(o.cohort)}, 1, 1, ${q(o.account)}, false, 'sub_Sweep', true)`,
+    `insert into public.recurring_invoices (tenant_id, group_id, leg_id, provider_account_id, livemode, invoice_id, due_cents, paid_cents, currency, invoice_status, donation_id)
+       values (${q(o.tenant)}, ${q(o.group)}, ${q(o.leg)}, ${q(o.account)}, false, ${q(`in_${o.group.replaceAll("-", "")}`)}, 500, 500, 'usd', 'paid', ${q(o.stagedDonation)})`,
     ...workers.flatMap((w, i) => [
       `insert into public.recurring_lines (tenant_id, id, group_id, legal_entity_id, line_num, missionary_id, is_fee_cover, status)
          values (${q(o.tenant)}, ${q(w.recurringLine)}, ${q(o.group)}, ${q(o.entity)}, ${i + 1}, ${q(w.worker)}, false, 'active')`,

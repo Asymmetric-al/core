@@ -224,6 +224,7 @@ export const StaffCommitment = commitment.extend({
   donor_label: z.string().trim().min(1).nullish(),
   has_failed_invoice: z.boolean().optional(),
   needs_proof: z.boolean(),
+  is_anonymous: z.boolean().nullish(),
   cases: z.array(
     z.object({
       case_id: z.uuid(),

@@ -322,6 +322,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_contributions_summary", "", STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
+  read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
