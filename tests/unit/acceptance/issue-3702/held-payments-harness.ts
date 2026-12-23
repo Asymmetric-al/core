@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 
 import { readRowId } from "../issue-2681/postgres-result";
+import type { readRow } from "../issue-2681/postgres-result";
 import {
   claim,
   enqueue,
@@ -140,7 +141,12 @@ export async function eventCase(
   );
 }
 
-export async function comparisonCase(db: Client, side: Side, kind: string) {
+export async function comparisonCase(
+  db: Client,
+  side: Side,
+  kind: string,
+  paidAt: string | null = null,
+) {
   const intake = await giftIntake(db, side);
   const unmatched = kind === "unmatched_payment";
   const pi = paymentIntent();
@@ -150,7 +156,8 @@ export async function comparisonCase(db: Client, side: Side, kind: string) {
     `INSERT INTO public.payment_event_cases
        (tenant_id, kind, payment_object_id, donation_id, legal_entity_id,
         provenance, provider_account_ref, livemode, provider_object)
-     VALUES ($1, $2, $3, $4, $5, 'reconciliation', $6, false, jsonb_build_object('id', $3::text))`,
+     VALUES ($1, $2, $3, $4, $5, 'reconciliation', $6, false,
+             jsonb_build_object('id', $3::text, 'paid_at', extract(epoch FROM $7::timestamptz)::bigint))`,
     [
       side.tenant,
       kind,
@@ -158,6 +165,7 @@ export async function comparisonCase(db: Client, side: Side, kind: string) {
       unmatched ? null : intake.donationId,
       unmatched ? null : side.entity,
       side.account,
+      paidAt,
     ],
   );
 }
@@ -186,7 +194,40 @@ export async function processedEvent(
   );
 }
 
-export async function recurringCase(db: Client, side: Side, paid: number) {
+const paidInvoice =
+  (paidAt: string) => (event: ReturnType<typeof readRow>) => ({
+    ...event,
+    data: {
+      object: {
+        object: "invoice",
+        status_transitions: { paid_at: Date.parse(paidAt) / 1000 },
+      },
+    },
+  });
+
+export async function processedWithoutGift(
+  db: Client,
+  side: Side,
+  donation: string | null,
+) {
+  await giftIntake(db, side);
+  const event = await storeEvent(db, side, { amount: 5000 });
+  await role(db, null);
+  await db.query(
+    `UPDATE public.stripe_connect_events
+        SET processing_status = 'processed',
+            processing_outcome = jsonb_build_object('effect', 'succeeded', 'donation_id', $2::text)
+      WHERE id = $1`,
+    [event.id, donation],
+  );
+}
+
+export async function recurringCase(
+  db: Client,
+  side: Side,
+  paid: number,
+  dates?: { paidAt: string; received: string },
+) {
   const [group, cohort, leg, invoice] = [
     randomUUID(),
     randomUUID(),
@@ -194,7 +235,14 @@ export async function recurringCase(db: Client, side: Side, paid: number) {
     randomUUID(),
   ];
 
-  const event = await storeEvent(db, side, { type: "invoice.paid" });
+  const event = await storeEvent(db, side, {
+    type: "invoice.paid",
+    ...(dates && {
+      created: Date.parse(dates.received) / 1000,
+      payload: paidInvoice(dates.paidAt),
+    }),
+  });
+
   await role(db, null);
   await db.query(
     `INSERT INTO public.recurring_groups

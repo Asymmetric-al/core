@@ -312,10 +312,15 @@ export function BooksForm({
   const summary = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [firstMonth, setFirstMonth] = useState<number | null>(null);
-  const [openingDate, setOpeningDate] = useState<string>();
+  const [chosenDate, setChosenDate] = useState<string>();
   const [ticked, setTicked] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const attested = ticked === books.attestation.sha256;
+
+  const offeredDates =
+    firstMonth === null ? [] : openingDates(books.today, firstMonth);
+
+  const openingDate = offeredDates.find((date) => date === chosenDate);
 
   const now = problemsOf(answers, firstMonth, openingDate, attested);
   const problems = checked ? now : [];
@@ -393,7 +398,7 @@ export function BooksForm({
         value={firstMonth}
         onChange={(month) => {
           setFirstMonth(month);
-          setOpeningDate(undefined);
+          setChosenDate(undefined);
           setTicked(null);
         }}
         problem={messageOf("firstMonth")}
@@ -403,13 +408,13 @@ export function BooksForm({
           id={`${id}-openingDate`}
           question="On which day should the books open?"
           description="Books open on the first day of a fiscal year."
-          options={openingDates(books.today, firstMonth).map((date) => ({
+          options={offeredDates.map((date) => ({
             value: date,
             title: <Day on={date} />,
           }))}
           value={openingDate}
           onChange={(date) => {
-            setOpeningDate(date);
+            setChosenDate(date);
             setTicked(null);
           }}
           problem={messageOf("openingDate")}

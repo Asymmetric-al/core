@@ -507,6 +507,62 @@ export async function startedSide(
   };
 }
 
+export async function payOnline(
+  db: Client,
+  side: Side,
+  at: string,
+  contact?: { email: string; first: string; last: string },
+) {
+  const intake = await giftIntake(db, side, { contact });
+
+  const { pi, outcome } = await pay(
+    db,
+    intake,
+    paymentIntent(),
+    Date.parse(at) / 1000,
+  );
+
+  expect(outcome).toMatchObject({ outcome: "applied" });
+
+  return { donation: intake.donationId, pi };
+}
+
+export async function postOnline(db: Client, side: Side, at: string) {
+  const poster = await staff(db, side, "admin");
+  await role(db, null);
+  await db.query(
+    "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
+    [side.entity],
+  );
+  const email = `${randomUUID()}@example.test`;
+  const donor = await existingDonor(db, side, { name: "Ada Giver", email });
+
+  const { donation, pi } = await payOnline(db, side, at, {
+    email,
+    first: "Ada",
+    last: "Giver",
+  });
+
+  const staged = readStagedGift(await giftOf(db, donation));
+  await postingKit(db).approve({
+    side,
+    who: poster,
+    giver: { id: donor, email, last: "Giver" },
+    pi,
+    donation,
+    stageId: staged.id,
+  });
+  await role(db, null);
+}
+
+export async function setTaxTimeZone(db: Client, entity: string, zone: string) {
+  await role(db, null);
+  await db.query(
+    "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
+    [entity, zone],
+  );
+}
+
 export async function withGiftOnItsWay(
   db: Client,
   committed: CommittedFixtures,

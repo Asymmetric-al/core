@@ -692,6 +692,28 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     });
   });
 
+  it("asks for the opening date again when the fiscal year turned meanwhile", async () => {
+    const view = await section();
+    await fill(view);
+    answers.books = json(found({ today: "2027-01-01" }));
+    await reread();
+    await view.findByRole("radio", { name: "January 1, 2028" });
+    click(view, "Save preparation");
+    await expect(
+      view.findByRole("link", { name: /Choose an answer/u }),
+    ).resolves.toBeTruthy();
+    expect(sent).not.toHaveBeenCalled();
+    choose(view, QUESTION.opening, "January 1, 2027");
+    fireEvent.click(view.getByRole("checkbox", { name: STATEMENT }));
+    click(view, "Save preparation");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      answers: { openingDate: "2027-01-01" },
+    });
+  });
+
   it("asks the approver again when the content changed after the tick", async () => {
     const view = await approving();
 

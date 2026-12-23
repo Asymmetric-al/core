@@ -25,7 +25,13 @@
 --    with the rule for a paid gift in private.compare_bound_payment. One that
 --    names no entity counts for every entity. Each case and event read uses an
 --    index that starts with the tenant. The events are read last, only when
---    nothing else was found, and only for successful and cancelled payments.
+--    nothing else was found, and only for successful payments that Core did not
+--    apply: an applied one always has its gift, which is read before it, with
+--    the date and the entity Core gave it (index: 20270357105000). A payment is
+--    dated as private.staged_gift_paid_at dates it: by its event, or by the
+--    invoice's own payment time when that is earlier. A case found by comparing
+--    with the provider is dated by the payment time the provider reported, and
+--    by the day the case was opened when it reported none.
 --    Core has no table yet for deposits, Field Accounts or accounting releases.
 --    The slice that adds one adds it here.
 -- 6. private.native_books_opening(...): checks the answers against a closed
@@ -374,7 +380,14 @@ BEGIN
                     WHEN 'event' THEN e.event_type = 'payment_intent.succeeded'
                     ELSE c.kind <> 'effect_missing_at_provider'
                   END
-              AND (COALESCE(e.event_created_at, c.created_at) AT TIME ZONE v_zone)::DATE < v_before
+              AND (COALESCE(
+                    e.event_created_at,
+                    CASE
+                      WHEN pg_catalog.jsonb_typeof(c.provider_object -> 'paid_at') = 'number'
+                       AND (c.provider_object ->> 'paid_at') ~ '^[1-9][0-9]{0,10}$'
+                      THEN pg_catalog.to_timestamp((c.provider_object ->> 'paid_at')::DOUBLE PRECISION)
+                    END,
+                    c.created_at) AT TIME ZONE v_zone)::DATE < v_before
          ) OR EXISTS (
            SELECT 1
              FROM public.recurring_invoice_cases AS c
@@ -387,17 +400,22 @@ BEGIN
             WHERE c.tenant_id = p_tenant_id
               AND c.paid_cents > 0
               AND r.legal_entity_id = p_legal_entity_id
-              AND (e.event_created_at AT TIME ZONE v_zone)::DATE < v_before
+              AND (private.staged_gift_paid_at(e.tenant_id, NULL, e.stripe_event_id, NULL)
+                    AT TIME ZONE v_zone)::DATE < v_before
          ) OR EXISTS (
            SELECT 1
              FROM public.stripe_connect_events AS e
              LEFT JOIN public.donations AS d
                ON d.tenant_id = e.tenant_id
-              AND d.id = (e.processing_outcome ->> 'donation_id')::UUID
+              AND d.id = CASE
+                    WHEN pg_catalog.pg_input_is_valid(e.processing_outcome ->> 'donation_id', 'uuid')
+                    THEN (e.processing_outcome ->> 'donation_id')::UUID
+                  END
             WHERE e.tenant_id = p_tenant_id
               AND e.event_type = 'payment_intent.succeeded'
               AND e.processing_status = 'processed'
               AND e.processing_outcome ->> 'effect' = 'succeeded'
+              AND e.processing_outcome ->> 'outcome' IS DISTINCT FROM 'applied'
               AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
               AND (e.event_created_at AT TIME ZONE v_zone)::DATE < v_before
          )),
