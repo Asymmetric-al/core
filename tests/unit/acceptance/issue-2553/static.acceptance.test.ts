@@ -121,6 +121,107 @@ const jobProblems = (files: Sources) =>
     (node) => DECISION_NAMES.has(nameOf(node)) || readsATable(node),
   );
 
+const CARRIER_FACTORY = "createActingPersonCarrier";
+
+function eachNode(node: ts.Node, visit: (node: ts.Node) => void): void {
+  visit(node);
+  ts.forEachChild(node, (child) => {
+    eachNode(child, visit);
+  });
+}
+
+function skipsTheCarrier(source: ts.SourceFile): boolean {
+  const factories = new Set<string>();
+  const carriers = new Set<string>();
+  const taken = new Map<string, string>();
+
+  const callsFactory = (node: ts.Expression | undefined) =>
+    node !== undefined &&
+    ts.isCallExpression(node) &&
+    factories.has(nameOf(node.expression));
+
+  eachNode(source, (node) => {
+    if (
+      ts.isImportSpecifier(node) &&
+      nameOf(node.propertyName ?? node.name) === CARRIER_FACTORY
+    ) {
+      factories.add(node.name.text);
+    }
+  });
+
+  eachNode(source, (node) => {
+    if (!ts.isVariableDeclaration(node)) {
+      return;
+    }
+
+    if (ts.isIdentifier(node.name) && callsFactory(node.initializer)) {
+      carriers.add(node.name.text);
+    }
+
+    if (
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer !== undefined &&
+      (callsFactory(node.initializer) || carriers.has(nameOf(node.initializer)))
+    ) {
+      for (const { name, propertyName } of node.name.elements) {
+        taken.set(nameOf(name), nameOf(propertyName ?? name));
+      }
+    }
+  });
+
+  const isCarriers = (node: ts.Node, member: string) =>
+    ts.isPropertyAccessExpression(node)
+      ? node.name.text === member && carriers.has(nameOf(node.expression))
+      : ts.isIdentifier(node) && taken.get(node.text) === member;
+
+  const asksTheCarrier = (property: ts.ObjectLiteralElement) => {
+    let asks = false;
+
+    let answer: ts.Node | undefined = property;
+
+    if (ts.isPropertyAssignment(property)) {
+      answer = property.initializer;
+    } else if (ts.isMethodDeclaration(property)) {
+      answer = property.body;
+    }
+
+    if (answer !== undefined) {
+      eachNode(answer, (node) => {
+        asks ||= isCarriers(node, "boundaryCheck");
+      });
+    }
+
+    return asks;
+  };
+
+  let skips = false;
+
+  eachNode(source, (node) => {
+    if (!ts.isObjectLiteralElement(node) || node.name === undefined) {
+      return;
+    }
+
+    if (nameOf(node.name) === "processChunk") {
+      skips ||= !(
+        ts.isPropertyAssignment(node) &&
+        ts.isCallExpression(node.initializer) &&
+        isCarriers(node.initializer.expression, "actingStep")
+      );
+    }
+
+    if (nameOf(node.name) === "boundaryCheck") {
+      skips ||= !asksTheCarrier(node);
+    }
+  });
+
+  return skips;
+}
+
+const carrierProblems = (files: Sources) =>
+  [...jobModules(files)].filter((file) =>
+    skipsTheCarrier(parse(file, files.get(file) ?? "")),
+  );
+
 const CACHE_CALLS = new Set([
   "cache",
   "memoize",
@@ -199,6 +300,85 @@ describe("#2553 job steps", () => {
     ]);
 
     expect(jobProblems(files)).toEqual([helper]);
+  });
+
+  it("take their check and their step from the carrier", () => {
+    expect(carrierProblems(sources)).toEqual([]);
+  });
+
+  const registered = (text: string): Sources =>
+    new Map([
+      ...sources,
+      [
+        REGISTER,
+        'import { job } from "../admin/imports-migration/people-job";',
+      ],
+      [JOB, text],
+    ]);
+
+  const withCarrier = `
+    import { createActingPersonCarrier as open } from "./acting-person";
+    const carrier = open({ readAuthority });
+  `;
+
+  it.each([
+    [
+      "its own check and the client in its step",
+      `export const job = {
+         boundaryCheck: async () => ({ proceed: true }),
+         processChunk: async ({ client }) => { await client.rpc("create_crm_person", {}); },
+       };`,
+    ],
+    [
+      "the carrier's step and its own check",
+      `${withCarrier} export const job = {
+         boundaryCheck: async () => ({ proceed: true }),
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
+    [
+      "the carrier's check and its own step",
+      `${withCarrier} export const job = {
+         boundaryCheck: carrier.boundaryCheck,
+         async processChunk({ client }) { await client.rpc("create_crm_person", {}); },
+       };`,
+    ],
+    [
+      "a step of the same name from elsewhere",
+      `${withCarrier} export const job = {
+         boundaryCheck: carrier.boundaryCheck,
+         processChunk: other.actingStep(step),
+       };`,
+    ],
+  ])("would be found with %s", (_name, text) => {
+    expect(carrierProblems(registered(text))).toEqual([JOB]);
+  });
+
+  it.each([
+    [
+      "the carrier's check as it is",
+      `${withCarrier} export const job = {
+         boundaryCheck: carrier.boundaryCheck,
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
+    [
+      "the switch check and then the carrier's check",
+      `${withCarrier} export const job = {
+         boundaryCheck: async (ref, client) =>
+           (await isSwitchedOn(ref))
+             ? await carrier.boundaryCheck(ref, client)
+             : { proceed: false, reason: "kind_off" },
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
+    [
+      "parts taken out of the carrier",
+      `${withCarrier} const { actingStep, boundaryCheck } = carrier;
+       export const job = { boundaryCheck, processChunk: actingStep(step) };`,
+    ],
+  ])("may use %s", (_name, text) => {
+    expect(carrierProblems(registered(text))).toEqual([]);
   });
 
   it("may build arrays and read their own record by a command", () => {

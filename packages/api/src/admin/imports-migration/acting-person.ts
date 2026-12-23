@@ -62,7 +62,10 @@ export interface HandOver {
   readonly to: AccessSubject;
   readonly needs: JobAuthority["needs"];
   readonly resumeId: Identifier;
-  readonly save: (actingPerson: AccessSubject) => Promise<void>;
+  readonly save: (
+    actingPerson: AccessSubject,
+    request: ChunkRequest,
+  ) => Promise<void>;
 }
 
 export type HandOverAnswer =
@@ -239,7 +242,7 @@ export function createActingPersonCarrier({
         resumeId,
       });
 
-      await save(to);
+      await save(to, request);
 
       return { handedOver: true, endsAt: answer.endsAt, request };
     },

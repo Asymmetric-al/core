@@ -213,7 +213,9 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
     );
 
     it("lets the guard queue a chunk request that names one person by identifier", async () => {
-      const insert = async (extra: JsonObject) => {
+      const plain = "workflow-chunk/import/7/1/2";
+
+      const insert = async (extra: JsonObject, key = plain) => {
         await db.query("begin");
 
         try {
@@ -225,8 +227,8 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
           await db.query(
             `insert into ${LEDGER}
                (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context)
-             values ($1, 'fixtures', 'workflows/chunk.requested', 'import', '7', 'workflow-chunk/import/7/1/2', $2)`,
-            [A, { planRevision: 1, chunk: 2, ...extra }],
+             values ($1, 'fixtures', 'workflows/chunk.requested', 'import', '7', $3, $2)`,
+            [A, { planRevision: 1, chunk: 2, ...extra }, key],
           );
 
           return "";
@@ -248,6 +250,19 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
         { personName: "Ruth Baker" },
       ]) {
         await expect(insert(refused)).resolves.toBe("42501");
+      }
+
+      const resumed = `${plain}/${randomUUID()}`;
+      await expect(insert({ actorId }, resumed)).resolves.toBe("");
+      await expect(insert({}, resumed)).resolves.toBe("42501");
+
+      for (const key of [
+        `${plain}/again`,
+        `${plain}/`,
+        `${resumed}/${randomUUID()}`,
+        `workflow-chunk/import/7/1/3/${randomUUID()}`,
+      ]) {
+        await expect(insert({ actorId }, key)).resolves.toBe("42501");
       }
     });
   });

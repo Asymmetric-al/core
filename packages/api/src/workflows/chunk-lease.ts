@@ -297,3 +297,6 @@ export async function completeChunk(
 
   return { replayed: answer.outcome === "replayed", ...finished(answer) };
 }
+
+export const isWaiting = (request: WorkflowDispatchRequest): boolean =>
+  request.status === "pending" || request.status === "failed";

@@ -188,23 +188,67 @@ export function memoryWorld(): World {
     };
   };
 
+  const byKey = (tenantId: string, idempotencyKey: string) =>
+    requests.find(
+      (row) =>
+        row.tenant_id === tenantId && row.idempotency_key === idempotencyKey,
+    );
+
   const finished = (
     outcome: string,
     request: RequestRow,
     lease: LeaseRow,
+    next = byKey(request.tenant_id, `workflow-chunk/${keyOf(request, 1)}`),
   ): Answer => ({
     data: structuredClone({
       outcome,
       tenant_id: request.tenant_id,
       result: lease.result,
-      next_request:
-        requests.find(
-          (row) =>
-            row.tenant_id === request.tenant_id &&
-            row.idempotency_key === `workflow-chunk/${keyOf(request, 1)}`,
-        ) ?? null,
+      next_request: next ?? null,
     }),
   });
+
+  const queueNext = (request: RequestRow, idempotencyKey: string) => {
+    const { chunk, ...rest } = placeSchema.parse(request.context);
+
+    return (
+      byKey(request.tenant_id, idempotencyKey) ??
+      add({
+        tenant_id: request.tenant_id,
+        product_area: request.product_area,
+        workflow_name: request.workflow_name,
+        subject_type: request.subject_type,
+        subject_id: request.subject_id,
+        idempotency_key: idempotencyKey,
+        context: { ...rest, chunk: chunk + 1 },
+      })
+    );
+  };
+
+  const nextForResume = (request: RequestRow) => {
+    const next = byKey(
+      request.tenant_id,
+      `workflow-chunk/${keyOf(request, 1)}`,
+    );
+
+    const { actorId } = placeSchema.parse(request.context);
+
+    const [suffix, ...more] = request.idempotency_key
+      .replace(`workflow-chunk/${keyOf(request)}/`, "")
+      .split("/");
+
+    const isResume =
+      actorId !== undefined &&
+      more.length === 0 &&
+      z.guid().safeParse(suffix).success;
+
+    return next &&
+      isResume &&
+      (next.lease_expires_at === null ||
+        placeSchema.parse(next.context).actorId !== actorId)
+      ? queueNext(request, `${next.idempotency_key}/${request.id}`)
+      : next;
+  };
 
   const claim = (args: JsonObject): Answer => {
     const input = claimSchema.parse(args);
@@ -242,7 +286,7 @@ export function memoryWorld(): World {
     if (lease?.status === "completed") {
       request.lease_expires_at = null;
 
-      return finished("completed", request, lease);
+      return finished("completed", request, lease, nextForResume(request));
     }
 
     const abandoned = {
@@ -365,8 +409,10 @@ export function memoryWorld(): World {
         lease.lease_expires_at = after(0);
       }
 
-      request.lease_expires_at = after(input.p_pause_seconds);
-      request.dispatch_attempts = Math.max(request.dispatch_attempts - 1, 0);
+      if (request.lease_expires_at !== null) {
+        request.lease_expires_at = after(input.p_pause_seconds);
+        request.dispatch_attempts = Math.max(request.dispatch_attempts - 1, 0);
+      }
     }
 
     return { data: { outcome: "paused", tenant_id: request.tenant_id } };
@@ -436,6 +482,7 @@ export function memoryWorld(): World {
     if (
       !lease ||
       !isLive(lease) ||
+      lease.dispatch_request_id !== request.id ||
       lease.fencing_token !== input.p_fencing_token
     ) {
       return LEASE_LOST;
@@ -448,26 +495,9 @@ export function memoryWorld(): World {
       actor_id: placeSchema.parse(request.context).actorId ?? null,
     });
     request.lease_expires_at = null;
-    const next = `workflow-chunk/${keyOf(request, 1)}`;
 
-    if (
-      input.p_has_next &&
-      !requests.some(
-        (row) =>
-          row.tenant_id === request.tenant_id && row.idempotency_key === next,
-      )
-    ) {
-      const { chunk, ...rest } = placeSchema.parse(request.context);
-
-      add({
-        tenant_id: request.tenant_id,
-        product_area: request.product_area,
-        workflow_name: request.workflow_name,
-        subject_type: request.subject_type,
-        subject_id: request.subject_id,
-        idempotency_key: next,
-        context: { ...rest, chunk: chunk + 1 },
-      });
+    if (input.p_has_next) {
+      queueNext(request, `workflow-chunk/${keyOf(request, 1)}`);
     }
 
     return finished("completed", request, lease);

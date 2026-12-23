@@ -10,7 +10,7 @@ import { identifier } from "../../../../packages/api/src/admin/imports-migration
 import type { ChunkJob } from "../../../../packages/api/src/workflows/chunk-job";
 import type { CreateDispatchRequestInput } from "../../../../packages/api/src/workflows/ledger";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
-import { deliver, outbox, send } from "../issue-2547/harness";
+import { deliver, drain, outbox, recover, send } from "../issue-2547/harness";
 import type { SentEvent, World } from "../issue-2547/harness";
 
 export const NOW = new Date("2027-04-01T09:00:00.000Z");
@@ -18,6 +18,7 @@ export const SOON = new Date("2027-04-01T10:00:00.000Z");
 export const LATER = new Date("2027-05-01T09:00:00.000Z");
 export const LAST_ATTEMPT = 4;
 const ROWS_PER_CHUNK = 2;
+const SETTLE_ROUNDS = 6;
 
 export const NEEDS: JobAuthority["needs"] = [
   { key: "imports.run" },
@@ -123,6 +124,42 @@ export function stage(world: World, { chunks = 5 }: { chunks?: number } = {}) {
     return row.id;
   };
 
+  const resume = async (
+    personId: JobAuthority["actingPerson"]["personId"],
+    chunk: number,
+  ) => {
+    const saved: CreateDispatchRequestInput[] = [];
+
+    const answer = await carrier.handOver({
+      place: { ...place, chunk },
+      to: { tenantId, personId },
+      needs: NEEDS,
+      resumeId: identifier(randomUUID()),
+      save: async (actingPerson, request) => {
+        record.current = { actingPerson, needs: NEEDS };
+        await Promise.resolve(saved.push(request));
+      },
+    });
+
+    const [request] = saved;
+
+    if (!answer.handedOver || request === undefined) {
+      throw new Error("The hand-over was refused");
+    }
+
+    return await queue(request);
+  };
+
+  const settle = async () => {
+    for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
+      await drain(world, job, box);
+      await world.expireLeases();
+      await recover(world, box);
+    }
+
+    await drain(world, job, box);
+  };
+
   const nextEvent = (): SentEvent => {
     const event = box.events.shift();
 
@@ -147,7 +184,9 @@ export function stage(world: World, { chunks = 5 }: { chunks?: number } = {}) {
     place,
     queue,
     record,
+    resume,
     resumer,
+    settle,
     steps,
     begin: async () =>
       await queue(

@@ -6,6 +6,7 @@ import {
   ChunkLeaseError,
   claimChunk,
   completeChunk,
+  isWaiting,
   pauseChunk,
   renewChunk,
   stopChunk,
@@ -14,14 +15,12 @@ import type { ChunkRequestRef, FinishedChunk } from "./chunk-lease";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import { WORKFLOW_CHUNK_EVENT, workflowChunkEvent } from "./events";
 import {
-  createOrReuseDispatchRequest,
   dispatchLedgerRequest,
   workflowDispatchRequestRowSchema,
 } from "./ledger";
 import type {
   CreateDispatchRequestInput,
   RequestWorkflowDispatchDeps,
-  WorkflowDispatchRequest,
 } from "./ledger";
 
 import type { WorkflowReader } from "./ledger-client";
@@ -164,46 +163,15 @@ async function readStoredChunk(
   };
 }
 
-async function requestForSamePerson<Reason extends string>(
-  { client }: ChunkJobDeps<Reason>,
-  ref: ChunkRef & ChunkRequestRef,
-  next: WorkflowDispatchRequest,
-): Promise<WorkflowDispatchRequest> {
-  if (ref.actorId === undefined || next.context.actorId === ref.actorId) {
-    return next;
-  }
-
-  const { request } = await createOrReuseDispatchRequest(
-    client,
-    chunkDispatchRequest({
-      ...ref,
-      productArea: next.productArea,
-      chunk: ref.chunk + 1,
-      resumeId: ref.dispatchRequestId,
-    }),
-  );
-
-  return request;
-}
-
 async function dispatchNext<Reason extends string>(
-  deps: ChunkJobDeps<Reason>,
-  ref: ChunkRef & ChunkRequestRef,
-  finished: FinishedChunk,
+  { client, dispatcher }: ChunkJobDeps<Reason>,
+  { nextRequest }: FinishedChunk,
 ): Promise<"none" | "dispatched" | "failed"> {
-  if (finished.nextRequest === null) {
+  if (nextRequest === null) {
     return "none";
   }
 
-  const { client, dispatcher } = deps;
-
-  const nextRequest = await requestForSamePerson(
-    deps,
-    ref,
-    finished.nextRequest,
-  );
-
-  if (nextRequest.status !== "pending" && nextRequest.status !== "failed") {
+  if (!isWaiting(nextRequest)) {
     return nextRequest.status === "dispatched" ? "dispatched" : "failed";
   }
 
@@ -258,7 +226,7 @@ async function runChunk<Reason extends string>(
       outcome: "completed",
       replayed: true,
       result: claim.result,
-      next: await dispatchNext(deps, ref, claim),
+      next: await dispatchNext(deps, claim),
     };
   }
 
@@ -302,7 +270,7 @@ async function runChunk<Reason extends string>(
       outcome: "completed",
       replayed: completion.replayed,
       result: completion.result,
-      next: await dispatchNext(deps, ref, completion),
+      next: await dispatchNext(deps, completion),
     };
   } catch (error) {
     if (error instanceof ChunkLeaseError && error.reason === "lease_lost") {

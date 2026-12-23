@@ -222,14 +222,15 @@ export interface WorkflowReader<Table extends keyof RecoveryTables> {
   from: <Name extends Table>(table: Name) => RecoveryTables[Name];
 }
 
-export interface ChunkRecoveryClient
-  extends ChunkClaimClient, WorkflowReader<Ledger> {}
-
 export interface WorkflowLedgerClient extends WorkflowReader<
   keyof LedgerTables
 > {
   rpc: WorkflowClaimsClient["rpc"] &
     Command<"record_workflow_dispatch_outcome">;
+}
+
+export interface ChunkRecoveryClient extends WorkflowLedgerClient {
+  rpc: WorkflowLedgerClient["rpc"] & ChunkClaimClient["rpc"];
 }
 
 export interface InboundReplyClient extends WorkflowLedgerClient {

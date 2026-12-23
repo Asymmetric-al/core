@@ -79,7 +79,7 @@ export const OUTCOMES = {
   },
   job_request_refused: {
     status: 409,
-    reason: "Someone else has taken over this import.",
+    reason: "This import can't continue with this request.",
     nextStep: "Refresh the page to see the latest version.",
   },
   operator_needed: {

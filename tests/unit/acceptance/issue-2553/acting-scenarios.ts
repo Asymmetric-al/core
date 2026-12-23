@@ -7,11 +7,13 @@ import { createActingPersonCarrier } from "../../../../packages/api/src/admin/im
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import {
+  LEASE_LOST,
   claimArgs,
   completeArgs,
   dataOf,
   drain,
   recover,
+  requestRowSchema,
 } from "../issue-2547/harness";
 import type { SentEvent, World } from "../issue-2547/harness";
 import {
@@ -384,6 +386,12 @@ export function describeActingPerson(label: string, open: () => World) {
         }
 
         expect(s.owner.writes).toHaveLength(2);
+        const reserved = await s.leases();
+        expect(reserved.at(-1)).toMatchObject({
+          chunk_key: 2,
+          status: "leased",
+          actor_id: null,
+        });
         const waiting = await s.requests();
         expect(waiting.at(-1)).toMatchObject({
           status: "dispatched",
@@ -466,6 +474,29 @@ export function describeActingPerson(label: string, open: () => World) {
         { dispatch_attempts: 0 },
       ]);
       await expect(claim()).resolves.toMatchObject({ fencing_token: 2 });
+    });
+
+    it("does not wake a request that was stopped", async () => {
+      const world = open();
+      const s = stage(world);
+      const grants = s.holdAll(s.confirmer);
+      await s.begin();
+      const event = s.nextEvent();
+      grants.run.revoke();
+      await expect(s.run(event)).resolves.toMatchObject({
+        reason: "authority_lost",
+      });
+
+      s.phase12.setState("unavailable");
+      await expect(s.run(event, LAST_ATTEMPT)).resolves.toEqual({
+        outcome: "paused",
+      });
+      s.phase12.setState("present");
+      s.holdAll(s.confirmer);
+
+      await s.settle();
+      expect(s.owner.writes).toEqual([]);
+      await expect(s.leases()).resolves.toEqual([]);
     });
 
     it("never reaches a request of another organization", async () => {
@@ -655,6 +686,268 @@ export function describeActingPerson(label: string, open: () => World) {
     });
   });
 
+  describe(`#2553 a hand-over goes on to the end of the job, ${label}`, () => {
+    const begun = async (chunks = 3) => {
+      const s = stage(open(), { chunks });
+      const grants = s.holdAll(s.confirmer);
+      s.holdAll(s.resumer);
+      await s.begin();
+
+      return { s, grants };
+    };
+
+    const duringFirst = (
+      s: ReturnType<typeof stage>,
+      act: () => Promise<void>,
+    ) => {
+      let done = false;
+
+      s.steps.during = async () => {
+        if (!done) {
+          done = true;
+          await act();
+        }
+      };
+    };
+
+    const expectFinished = async (
+      s: ReturnType<typeof stage>,
+      people: readonly string[],
+    ) => {
+      const leases = await s.leases();
+
+      expect(leases.map((row) => [row.status, row.actor_id])).toEqual(
+        people.map((person) => ["completed", person]),
+      );
+      expect(
+        s.owner.writes.map(({ row, personId }) => [row, personId]),
+      ).toEqual(
+        people.flatMap((person, index) => [
+          [index * 2, person],
+          [index * 2 + 1, person],
+        ]),
+      );
+
+      const requests = await s.requests();
+      expect(
+        requests.filter(
+          (row) => row.status !== "dispatched" || row.lease_expires_at !== null,
+        ),
+      ).toEqual([]);
+    };
+
+    it("when the resumer's event arrives while the confirmer's chunk runs", async () => {
+      const { s } = await begun();
+
+      duringFirst(s, async () => {
+        await s.resume(s.resumer, 1);
+        await expect(s.run(s.nextEvent())).resolves.toEqual({
+          outcome: "not_acquired",
+        });
+      });
+
+      await s.settle();
+      await expectFinished(s, [s.confirmer, s.resumer, s.resumer]);
+    });
+
+    it("when the resumer's event is lost", async () => {
+      const { s } = await begun();
+
+      duringFirst(s, async () => {
+        await s.resume(s.resumer, 1);
+        s.nextEvent();
+      });
+
+      await s.settle();
+      await expectFinished(s, [s.confirmer, s.resumer, s.resumer]);
+    });
+
+    it("when a second delivery reports the lost authority while the first still runs", async () => {
+      const { s, grants } = await begun();
+      const event = s.nextEvent();
+
+      duringFirst(s, async () => {
+        grants.run.revoke();
+        await expect(s.run(event)).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        await s.resume(s.resumer, 1);
+        await expect(s.run(s.nextEvent())).resolves.toEqual({
+          outcome: "not_acquired",
+        });
+      });
+
+      await expect(s.run(event)).resolves.toMatchObject({
+        outcome: "completed",
+      });
+      await s.settle();
+      await expectFinished(s, [s.confirmer, s.resumer, s.resumer]);
+    });
+
+    it("when permissions cannot be read as the resumer's event arrives", async () => {
+      const { s } = await begun();
+      const held: SentEvent[] = [];
+
+      duringFirst(s, async () => {
+        await s.resume(s.resumer, 1);
+        held.push(s.nextEvent());
+      });
+
+      await s.run(s.nextEvent());
+      s.phase12.setState("unavailable");
+
+      for (const event of held) {
+        await expect(s.run(event, LAST_ATTEMPT)).resolves.toEqual({
+          outcome: "paused",
+        });
+      }
+
+      s.phase12.setState("present");
+      await s.settle();
+      await expectFinished(s, [s.confirmer, s.resumer, s.resumer]);
+    });
+
+    it("when the job goes to the resumer and back at a completed chunk", async () => {
+      const { s } = await begun();
+      await s.run(s.nextEvent());
+      const second = s.nextEvent();
+      await s.resume(s.resumer, 1);
+      s.nextEvent();
+      await expect(s.run(second)).resolves.toMatchObject({
+        reason: "job_request_refused",
+      });
+      await s.resume(s.confirmer, 1);
+
+      await s.settle();
+      await expectFinished(s, [s.confirmer, s.confirmer, s.confirmer]);
+    });
+
+    it("when the same person resumes two chunks before the one that stopped", async () => {
+      const { s, grants } = await begun();
+
+      s.steps.during = async ({ chunk }) => {
+        if (chunk === 2) {
+          grants.run.revoke();
+        }
+
+        await Promise.resolve();
+      };
+
+      await s.settle();
+      await expect(s.leases()).resolves.toHaveLength(2);
+      s.holdAll(s.confirmer);
+      await s.resume(s.confirmer, 1);
+
+      await s.settle();
+      await expectFinished(s, [s.confirmer, s.confirmer, s.confirmer]);
+    });
+
+    it("without a new chain for the confirmer's own request in a later scan", async () => {
+      const { s } = await begun();
+      s.nextEvent();
+      await s.resume(s.resumer, 1);
+
+      await s.settle();
+      await expectFinished(s, [s.resumer, s.resumer, s.resumer]);
+      const requests = await s.requests();
+      expect(
+        requests.filter(({ context }) => context.actorId === s.confirmer),
+      ).toHaveLength(1);
+      expect(requests).toHaveLength(4);
+    });
+
+    it("by one stored request, made in the claim itself, however often it is asked", async () => {
+      const world = open();
+      const s = stage(world);
+      const first = await s.begin();
+      await world.rpc("claim_workflow_chunk", claimArgs(world.A, first));
+      s.holdAll(s.resumer);
+      const resumed = await s.resume(s.resumer, 1);
+      await world.rpc(
+        "complete_workflow_chunk",
+        completeArgs(world.A, first, 1, { saved: 1 }, true),
+      );
+
+      const askNext = async (requestId: string) =>
+        dataOf(
+          await world.rpc(
+            "claim_workflow_chunk",
+            claimArgs(world.A, requestId),
+          ),
+        ).next_request;
+
+      const answer = await askNext(resumed);
+      expect(answer).toMatchObject({
+        status: "pending",
+        idempotency_key: `workflow-chunk/import/${s.importId}/1/2/${resumed}`,
+        context: { planRevision: 1, chunk: 2, actorId: s.resumer },
+      });
+      await expect(askNext(resumed)).resolves.toEqual(answer);
+      await expect(askNext(first)).resolves.toMatchObject({
+        idempotency_key: `workflow-chunk/import/${s.importId}/1/2`,
+      });
+      await expect(s.requests()).resolves.toHaveLength(4);
+    });
+
+    it("on the request the completion queued, while it waits for the same person or the claim is no resume", async () => {
+      const world = open();
+      const s = stage(world);
+      s.holdAll(s.confirmer);
+      const first = await s.begin();
+      await world.rpc("claim_workflow_chunk", claimArgs(world.A, first));
+
+      const done = dataOf(
+        await world.rpc(
+          "complete_workflow_chunk",
+          completeArgs(world.A, first, 1, { saved: 1 }, true),
+        ),
+      );
+
+      const queued = requestRowSchema.parse(done.next_request);
+
+      const nextOf = async (requestId: string) =>
+        requestRowSchema.parse(
+          dataOf(
+            await world.rpc(
+              "claim_workflow_chunk",
+              claimArgs(world.A, requestId),
+            ),
+          ).next_request,
+        ).id;
+
+      await expect(nextOf(await s.resume(s.confirmer, 1))).resolves.toBe(
+        queued.id,
+      );
+
+      await world.rpc("claim_workflow_chunk", {
+        ...claimArgs(world.A, queued.id),
+        p_stop: true,
+      });
+
+      const plain = s.carrier.chunkRequest({
+        ...s.place,
+        chunk: 1,
+        personId: s.confirmer,
+      });
+
+      const before = await s.requests();
+
+      for (const other of [
+        { idempotencyKey: `${plain.idempotencyKey}/again` },
+        {
+          idempotencyKey: `${plain.idempotencyKey}/${randomUUID()}`,
+          context: { planRevision: 1, chunk: 1 },
+        },
+      ]) {
+        const id = await s.queue({ ...plain, ...other });
+        await expect(nextOf(id)).resolves.toBe(queued.id);
+      }
+
+      await expect(s.requests()).resolves.toHaveLength(before.length + 2);
+    });
+  });
+
   describe(`#2553 attribution, ${label}`, () => {
     it("never changes the person of a completed chunk", async () => {
       const world = open();
@@ -705,6 +998,22 @@ export function describeActingPerson(label: string, open: () => World) {
       expect(requests.map(({ context }) => context)).toEqual([
         { planRevision: 1, chunk: 1, actorId: s.confirmer },
         { planRevision: 1, chunk: 2, actorId: s.confirmer },
+      ]);
+    });
+
+    it("refuses a completion under a request that does not hold the chunk", async () => {
+      const world = open();
+      const s = stage(world);
+      s.holdAll(s.resumer);
+      const first = await s.begin();
+      await world.rpc("claim_workflow_chunk", claimArgs(world.A, first));
+      const resumed = await s.resume(s.resumer, 1);
+
+      await expect(
+        world.rpc("complete_workflow_chunk", completeArgs(world.A, resumed, 1)),
+      ).resolves.toMatchObject(LEASE_LOST);
+      await expect(s.leases()).resolves.toMatchObject([
+        { status: "leased", dispatch_request_id: first, actor_id: null },
       ]);
     });
 
