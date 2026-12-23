@@ -95,11 +95,6 @@ export function SubjectCell({ row }: { row: SupportConversation }) {
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {row.unreadCount > 0 ? (
-        <span className="size-1.5 shrink-0 rounded-full bg-primary">
-          <span className="sr-only">Unread</span>
-        </span>
-      ) : null}
       <span className="line-clamp-2 text-sm font-medium break-words text-foreground">
         {row.subject}
       </span>

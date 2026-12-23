@@ -10,7 +10,7 @@ but it does not yet have one product that can prove processor settlement
 coverage, help staff compare expected deposits with bank evidence, compile
 immutable balanced accounting releases, deliver them safely, recover uncertain
 provider outcomes, and preserve evidence without becoming a second general
-ledger.
+ledger beside those books.
 
 Phase 20 adds that accounting handoff. It serves many-fund missions
 organizations while preserving tenant control over their existing books. It
@@ -27,15 +27,17 @@ plus an artifact-always recovery and audit path.
   Accounting Posting Intent with one balanced provider-neutral Canonical
   Accounting Effect.
 - Always retain a machine-verifiable Accounting Evidence Artifact and require
-  each release to use exactly one delivery lane: direct provider delivery or a
-  staff-mediated Accounting Delivery Package.
+  each release for External books to use exactly one delivery lane: direct
+  provider delivery or a staff-mediated Accounting Delivery Package. A release for
+  Native books is posted to Core's ledger and has none.
 - Add prospective, tenant-owned Posting Profiles, Designation Mapping
   Versions, Accounting Reporting Targets, and capability-certified QBO and
   Xero Carrier Plans.
 - Add mode-honest Stripe settlement evidence, Expected Bank Arrivals, and
   bounded Bank Match through statement import, optional certified read-only
-  bank evidence, or explicit staff-confirmed evidence. QBO or Xero remains the
-  final reconciliation authority.
+  bank evidence, or explicit staff-confirmed evidence. Final reconciliation
+  belongs to the Legal Entity's books of record: QBO or Xero for External books,
+  and Core's ledger for Native books.
 - Add policy-bounded compensating releases, tenant-controlled release cadence,
   cause-owned Accounting Exception Cases, and shared Mission Control follow-up
   that never becomes accounting truth.
@@ -62,6 +64,12 @@ or accounting-provider authority.
 
 ## Dependencies
 
+- `add-native-fund-accounting-ledger` ([ADR-0246](../../../docs/adr/0246-native-nonprofit-fund-accounting-ledger.md),
+  2026-12-22) adds Core's own ledger as a third kind of Accounting Destination
+  beside a QBO company and a Xero organization. It uses this change's accounting
+  root, accounting policy, release fence, release cadence, posting ownership and
+  bank evidence. It adds no condition to connecting, delivering to or replacing a
+  QBO company or Xero organization.
 - Phase 7 and Phase 13 supply immutable legal-issuer, contribution,
   allocation, correction, currency, and ledger facts, including the original
   noncash Contribution, legal donor, accepted purpose, gift date, valuation,
@@ -155,7 +163,7 @@ or accounting-provider authority.
   Phase 15 disposition and derivative D21 Field Account effect cannot both post
   for the same coverage. Brokerage, liquidation, appraisal, valuation,
   custody, transfer, sale, and other noncash-disposition costs remain outside
-  Phase 20 D19 and Phase 21 D20. QBO/Xero and the tenant's accountant retain
+  Phase 20 D19 and Phase 21 D20. The Legal Entity's books of record and its accountant retain
   asset derecognition, gain/loss, cash, fee, period, books, and final-
   reconciliation authority.
 - Phase 21 D22 prospective-authorization postures, requests, private evidence
@@ -204,7 +212,9 @@ or accounting-provider authority.
 
 - A general ledger, bank register, bank-reconciliation engine, close process,
   accounts-payable subledger, payroll system, tax engine, or financial-
-  statement restatement product.
+  statement restatement product. For a Legal Entity that chooses Native books,
+  `add-native-fund-accounting-ledger` adds the ledger, bank reconciliation, close,
+  payables, and restated statements. This change adds none of them.
 - Tenant-authored accounting code, arbitrary posting recipes, an unrestricted
   mapping DSL, custom provider API calls, or a generic integration marketplace.
 - Automatic provider-object creation without explicit proof and review,

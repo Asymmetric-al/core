@@ -6,7 +6,7 @@ import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { KeyRound, Mail } from "lucide-react";
 import * as React from "react";
 
-import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { hasCodeText, hasErrorText, hasMessageText } from "../../lib/api-body";
 import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
@@ -37,7 +37,12 @@ export function ForgotPasswordScreen({
   loginHref = "/login",
 }: ForgotPasswordScreenProps) {
   const [email, setEmail] = React.useState("");
-  const [sentTo, setSentTo] = React.useState<string | null>(null);
+
+  const [sent, setSent] = React.useState<{
+    address: string;
+    message: string;
+  } | null>(null);
+
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submissionInFlight = React.useRef(false);
@@ -48,17 +53,17 @@ export function ForgotPasswordScreen({
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const submitRef = React.useRef<HTMLButtonElement>(null);
-  const previousReceipt = React.useRef<string | null>(null);
+  const previousReceipt = React.useRef<typeof sent>(null);
 
   React.useLayoutEffect(() => {
-    if (sentTo && document.activeElement === document.body) {
+    if (sent && document.activeElement === document.body) {
       headingRef.current?.focus();
-    } else if (!sentTo && previousReceipt.current) {
+    } else if (!sent && previousReceipt.current) {
       inputRef.current?.focus();
     }
 
-    previousReceipt.current = sentTo;
-  }, [sentTo]);
+    previousReceipt.current = sent;
+  }, [sent]);
 
   const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -75,7 +80,7 @@ export function ForgotPasswordScreen({
 
     setIsSubmitting(true);
     setError(null);
-    setSentTo(null);
+    setSent(null);
 
     try {
       const address = email.trim().toLowerCase();
@@ -86,17 +91,17 @@ export function ForgotPasswordScreen({
         body: JSON.stringify({ email: address }),
       });
 
-      if (response.ok) {
-        setSentTo(address);
+      const { body } = await readJsonBody(response);
+
+      if (response.ok && hasMessageText(body)) {
+        setSent({ address, message: body.message });
 
         return;
       }
 
-      const { body } = await readJsonBody(response);
-
       setError(
         hasCodeText(body) &&
-          body.code === "RECOVERY_MAIL_UNAVAILABLE" &&
+          body.code === "RECOVERY_UNAVAILABLE" &&
           hasErrorText(body)
           ? body.error
           : REQUEST_FAILED_MESSAGE,
@@ -113,32 +118,27 @@ export function ForgotPasswordScreen({
     <AuthShell>
       <AuthCard>
         <AuthCardHeader>
-          <AuthMark icon={sentTo ? <Mail /> : <KeyRound />} />
+          <AuthMark icon={sent ? <Mail /> : <KeyRound />} />
           <AuthCardTitle
             ref={headingRef}
-            tabIndex={sentTo ? -1 : undefined}
+            tabIndex={sent ? -1 : undefined}
             className="max-w-full self-center rounded-sm"
           >
-            {sentTo ? "Check your email" : title}
+            {sent ? "Check your email" : title}
           </AuthCardTitle>
-          {sentTo ? null : (
-            <AuthCardDescription>{subtitle}</AuthCardDescription>
-          )}
+          {sent ? null : <AuthCardDescription>{subtitle}</AuthCardDescription>}
         </AuthCardHeader>
         <AuthCardContent>
-          {sentTo ? (
+          {sent ? (
             <>
               <AuthMessage tone="success">
+                <p>{sent.message}</p>
                 <p>
-                  If an account uses {sentTo}, we’ve sent it a link to reset the
-                  password.
-                </p>
-                <p>
-                  It works once, in whichever browser you open it in. If nothing
-                  arrives, ask for a new link in a few minutes.
+                  Any link goes to {sent.address}. It works once, in whichever
+                  browser you open it in.
                 </p>
               </AuthMessage>
-              <AuthButton variant="secondary" onClick={() => setSentTo(null)}>
+              <AuthButton variant="secondary" onClick={() => setSent(null)}>
                 Request another link
               </AuthButton>
             </>
