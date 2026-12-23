@@ -69,6 +69,7 @@ async function show(
           tax_time_zone: null,
           currentBinding,
           bindings: [binding],
+          openIntent: null,
         },
       ],
     }),

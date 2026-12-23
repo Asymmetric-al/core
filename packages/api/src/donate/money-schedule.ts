@@ -1490,6 +1490,7 @@ async function runDueRows(
 
   let adapter: PaymentProviderAdapter | null = null;
   const parts: PartResult[] = [];
+  const disconnectedAccounts = new Set<string>();
 
   async function sendQueuedCancel(operationId: string) {
     if (!withinBudget(operationReserve)) {
@@ -1519,7 +1520,10 @@ async function runDueRows(
 
   async function settleEvent(
     row: Due,
-    apply: (attempt: number) => Promise<{
+    apply: (
+      attempt: number,
+      readAccount: string | null,
+    ) => Promise<{
       data?: unknown;
       error: { code?: string; message: string } | null;
     }>,
@@ -1557,10 +1561,29 @@ async function runDueRows(
         "attempt" in claim.data ? claim.data.attempt : undefined,
       );
 
-      const applied = await apply(attempt);
+      const readAccount =
+        "provider_read_account" in claim.data &&
+        isText(claim.data.provider_read_account)
+          ? claim.data.provider_read_account
+          : null;
+
+      const applied = await apply(attempt, readAccount);
 
       if (!applied.error) {
         committed = applied.data;
+
+        if (
+          row.kind === "account_event" &&
+          "livemode" in claim.data &&
+          claim.data.livemode === false &&
+          "provider_account_id" in claim.data &&
+          isText(claim.data.provider_account_id) &&
+          isObjectValue(committed) &&
+          "status" in committed &&
+          committed.status === "disconnected"
+        ) {
+          disconnectedAccounts.add(claim.data.provider_account_id);
+        }
 
         return !nothingFound.safeParse(committed).success;
       }
@@ -1713,7 +1736,7 @@ async function runDueRows(
       ],
       () => async (row) => {
         if (row.kind === "subscription_event" || row.kind === "invoice_event") {
-          return await settleEvent(row, async (attempt) => {
+          return await settleEvent(row, async (attempt, readAccount) => {
             if (row.kind === "subscription_event") {
               return await bounded(
                 "apply_subscription_state",
@@ -1729,6 +1752,16 @@ async function runDueRows(
               }
 
               if (row.invoice) {
+                if (readAccount !== row.invoice.account) {
+                  return {
+                    error: {
+                      code: "invoice_read_unavailable",
+                      message:
+                        "Invoice payments require access to the original account.",
+                    },
+                  };
+                }
+
                 payments = await monthly().retrieveInvoiceWithPayments({
                   ...row.invoice,
                   timeoutMs: readerReserve,
@@ -1806,30 +1839,25 @@ async function runDueRows(
         }
 
         const [type = "", account = ""] = (row.detail ?? "").split("|");
-        let eventReader: AccountReader | null = null;
 
-        try {
-          eventReader = accountReader();
-        } catch (error) {
-          if (type !== CLOSED_ACCOUNT_EVENT) {
-            throw error;
-          }
-        }
+        const eventReader =
+          type === CLOSED_ACCOUNT_EVENT ? null : accountReader();
 
-        return await settleEvent(row, async (attempt) => {
+        return await settleEvent(row, async (attempt, readAccount) => {
           let snapshot: JsonObject | null = null;
 
           try {
-            snapshot = eventReader ? await eventReader.retrieve(account) : null;
+            snapshot =
+              eventReader && readAccount === account
+                ? await eventReader.retrieve(account)
+                : null;
           } catch (error) {
-            if (type !== CLOSED_ACCOUNT_EVENT) {
-              return {
-                error: {
-                  code: "account_fetch_failed",
-                  message: failureMessage.parse(error),
-                },
-              };
-            }
+            return {
+              error: {
+                code: "account_fetch_failed",
+                message: failureMessage.parse(error),
+              },
+            };
           }
 
           return await bounded("apply_account_event", {
@@ -1848,6 +1876,10 @@ async function runDueRows(
       () => async (row) => {
         if (row.kind === "ended_account") {
           return await compareEndedBinding(row.id);
+        }
+
+        if (row.detail && disconnectedAccounts.has(row.detail)) {
+          return "deferred";
         }
 
         let snapshot: JsonObject;

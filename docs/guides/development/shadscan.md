@@ -13,7 +13,8 @@ locked in `bun.lock`. The owner retired the former blocking gate on
 ## Where it runs
 
 - **CI:** the non-required `shadscan-report` job (`.github/workflows/shadscan.yml`,
-  called from `ci.yml`) scans the submitted head commit once per CI event,
+  called from `ci.yml`, or from `develop-landed.yml` on a push to `develop`)
+  scans the submitted head commit once per CI event,
   uploads the raw report and its JSON summary as the `shadscan-audit`
   artifact, and publishes the summary from a separate job. The scan has
   read-only repository access. `ci-gate` does not depend on either job.
@@ -36,10 +37,8 @@ nine-minute limit, or its output is not JSON in the installed report schema.
 
 ## Reading the report
 
-The summary lists every expected application: `apps/admin`, `apps/donor`,
-`apps/missionary` and the private operator Console `apps/factory-console`.
-The scanner discovers every Next.js workspace as an application, so the
-Console appears beside the three product apps. For each one it shows:
+The summary lists every expected application: `apps/admin`, `apps/donor`
+and `apps/missionary`. For each one it shows:
 
 - the raw overall score,
 - the percentage for each of the six categories (foundation, interaction,
@@ -144,12 +143,6 @@ These choices outrank a finding that asks for something else:
   signed-in workspace, compose the shared Base UI/base-maia command widget
   and use the existing permitted destinations. Public giving, checkout and
   login flows keep their existing navigation.
-- The Factory Console (`apps/factory-console`) is one owner's private control
-  surface on the factory VM, reached only through that owner's SSH tunnel; it
-  is not a product application. It has a visible light and dark switch and no
-  toast channel, command menu, theme shortcut or social preview. The reasons
-  are recorded under "Deliberate omissions" in `apps/factory-console/README.md`.
-  They were proposed on 2026-11-12 and await the owner's ratification.
 - Authenticated CMS preview keeps its blocking dynamic boundary.
 
 ## Updating the scanner

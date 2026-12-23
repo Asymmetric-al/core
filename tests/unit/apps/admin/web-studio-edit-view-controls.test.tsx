@@ -20,6 +20,7 @@ import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useState } from "react";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
@@ -52,6 +53,7 @@ function documentInfo() {
 const fixture = {
   info: documentInfo(),
   user: { id: ME },
+  previewURL: "/web-studio/preview/pages/42",
 };
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload supplies lock ownership, publish permissions and form controls from its live document store. These cases hold those inputs fixed for the Studio refusal checks.
@@ -95,11 +97,11 @@ vi.mock(
     useFormModified: () => false,
     useFormProcessing: () => false,
     useFormSubmitted: () => false,
-    useLivePreviewContext: () => ({
-      isLivePreviewEnabled: false,
-      previewURL: "/web-studio/preview/pages/42",
-      setPreviewURL: vi.fn(),
-    }),
+    useLivePreviewContext: () => {
+      const [previewURL, setPreviewURL] = useState(fixture.previewURL);
+
+      return { isLivePreviewEnabled: false, previewURL, setPreviewURL };
+    },
     usePreferences: () => ({
       getPreference: vi.fn(async () => undefined),
       setPreference: vi.fn(async () => undefined),
@@ -130,6 +132,7 @@ beforeEach(() => {
   });
   fixture.user = { id: ME };
   fixture.info = documentInfo();
+  fixture.previewURL = "/web-studio/preview/pages/42";
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (
       (init?.method ?? "GET") === "GET" &&
@@ -180,6 +183,29 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     editor();
     expect(screen.queryAllByRole("button", { name: /publish/i })).toEqual([]);
     expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
+  });
+
+  it("tells only a person without save permission that they can view but not save", () => {
+    const view = editor();
+    expect(screen.queryByText("View only")).toBeNull();
+    expect(screen.queryByText("You can view but not save changes.")).toBeNull();
+    view.unmount();
+    fixture.info.hasSavePermission = false;
+    editor();
+    expect(screen.getByText("View only")).toBeTruthy();
+    expect(screen.getByText("You can view but not save changes.")).toBeTruthy();
+  });
+
+  it("points the preview at the open document when it still holds another document's address", () => {
+    fixture.previewURL = "/web-studio/preview/pages/41";
+    editor();
+    expect(
+      new Set(
+        screen
+          .getAllByRole("link", { name: /preview/i })
+          .map((link) => link.getAttribute("href")),
+      ),
+    ).toEqual(new Set(["/web-studio/preview/pages/42"]));
   });
 
   it("never says another editor is active on the person's own lock", () => {

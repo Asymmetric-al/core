@@ -142,6 +142,7 @@ const contribution: ContributionGridRow = {
   notes: null,
   notesPreview: null,
   isAnonymous: false,
+  giverWithheld: false,
 };
 
 describe("record action menu groups", () => {

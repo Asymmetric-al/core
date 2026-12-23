@@ -188,6 +188,44 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     },
   );
 
+  it("takes a cared-for worker's id out of a failed care request and out of the database address it read (AL-2899 criterion 3)", async () => {
+    const worker = randomUUID();
+    Sentry.captureRequestError(
+      new Error("local care request fixture"),
+      {
+        method: "GET",
+        path: `/api/admin/member-care/directory/${worker}?section=goals`,
+        headers: { "content-type": "application/json" },
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/api/admin/member-care/directory/[id]",
+        routeType: "route",
+      },
+    );
+    Sentry.captureEvent({
+      message: "local care read fixture",
+      sdkProcessingMetadata: {
+        normalizedRequest: {
+          method: "GET",
+          url: `https://core.example.test/rest/v1/member_care_goals?select=title&missionary_id=eq.${worker}`,
+          query_string: `select=title&missionary_id=eq.${worker}`,
+          headers: {},
+        },
+      },
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain(
+      "/api/admin/member-care/directory/[Filtered]?section=goals",
+    );
+    expect(delivered).toContain("/api/admin/member-care/directory/[id]");
+    expect(delivered).toContain("select=title&missionary_id=[Filtered]");
+    expect(delivered).not.toContain(worker);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {
     const request = await captureRequest({
       "x-asym-front-stamp": stampSecret,

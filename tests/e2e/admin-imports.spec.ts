@@ -37,6 +37,9 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
     ...overrides,
   };
 }
@@ -220,6 +223,29 @@ test("A batch in progress is shown as in progress until its counts match", async
   }
 });
 
+for (const batch of ["", "bad", "11111111-1111-1111-1111-111111111111"]) {
+  test(`An invalid batch link (?batch=${batch}) offers a fresh start without a lookup`, async ({
+    page,
+  }) => {
+    const seen = await serveImports(page, [{ refused: 400 }]);
+    const start = new URL("?from=crm", imports);
+
+    await page.goto(`${start}&batch=${batch}`);
+
+    await expect(page.getByText("This import was not found")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+      0,
+    );
+    expect(seen).toEqual([]);
+
+    await page
+      .getByRole("button", { name: "Start another import" })
+      .press("Enter");
+    await expect(page).toHaveURL(start.toString());
+    await expect(page.getByLabel("Source system")).toBeVisible();
+  });
+}
+
 for (const refused of [403, 404]) {
   test(`Another organization's batch shows nothing of it (${refused})`, async ({
     page,
@@ -288,12 +314,21 @@ test("The file goes straight to storage and its rejected rows block the import",
   await page.goto(imports.toString());
   await expect(
     page.getByText(
-      "Use demo data only. Uploaded files are not deleted automatically.",
+      "Use demo data only. An uploaded file and its checked rows can be deleted from 24 hours after the last upload attempt if the file is never checked, from 14 days after the check last changed if it is never fully imported, or from 30 days after it is imported. Deletion may come later, and never happens while an import is on hold or paused partway through importing or reversing.",
     ),
   ).toBeVisible();
 
+  const file = page.getByLabel("Import file");
+  await expect(file).toHaveAccessibleDescription(
+    /UTF-8.*\.ndjson.*\.jsonl.*one JSON record per line/i,
+  );
+  await expect(file).toHaveAccessibleDescription(
+    /16,384 bytes, excluding the line break/i,
+  );
+  await expect(page.getByText(/last record.*line break/i)).toBeVisible();
+
   await page.getByLabel("Source system").fill("old-crm");
-  await page.getByLabel("Import file").setInputFiles({
+  await file.setInputFiles({
     name: "history.ndjson",
     mimeType: "application/x-ndjson",
     buffer: Buffer.from(

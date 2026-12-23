@@ -13,6 +13,8 @@ import { createPaymentAccountsHandlers } from "../../src/admin/payment-accounts/
 const OTHER_TENANT = "7e694d2e-e4b0-4438-9fa9-5f6e2564561e";
 const ENTITY = "22222222-2222-4222-8222-222222222222";
 const SECOND_ENTITY = "33333333-3333-4333-8333-333333333333";
+const OLDER_BINDING = "55555555-5555-4555-8555-555555555555";
+const SECOND_BINDING = "66666666-6666-4666-8666-666666666666";
 const COMPARED = "2026-12-23T10:30:00+00:00";
 const EARLIER = "2026-12-20T08:00:00+00:00";
 const READ_LAST = "2026-12-23T12:00:00+00:00";
@@ -87,8 +89,13 @@ function read(
 ) {
   const requests = offlineCaller(
     async (url, request) => {
-      const own = (rows: Rows) =>
-        Response.json(rows.filter((row) => row.tenant_id === organization));
+      const own = (rows: Rows) => {
+        const kept = rows.filter((row) => row.tenant_id === organization);
+
+        return Response.json(kept, {
+          headers: { "content-range": `*/${kept.length}` },
+        });
+      };
 
       switch (url.pathname) {
         case "/rest/v1/rpc/check_staff_session": {
@@ -226,10 +233,10 @@ test.each(["disconnected", "pending"])(
     const { answer } = read({
       entities: [entity(ENTITY), entity(SECOND_ENTITY)],
       bindings: [
-        binding({ id: "a", version: 2 }),
-        binding({ id: "b", status }),
+        binding({ version: 2 }),
+        binding({ id: OLDER_BINDING, status }),
         binding({
-          id: "c",
+          id: SECOND_BINDING,
           legal_entity_id: SECOND_ENTITY,
           provider_account_ref: "acct_second",
         }),
@@ -244,8 +251,8 @@ test.each(["disconnected", "pending"])(
     });
 
     await expect(bindings(answer)).resolves.toMatchObject([
-      { id: "a", comparable: false, payments_compared_at: COMPARED },
-      { id: "c", comparable: true, payments_compared_at: EARLIER },
+      { id: bindingRow.id, comparable: false, payments_compared_at: COMPARED },
+      { id: SECOND_BINDING, comparable: true, payments_compared_at: EARLIER },
     ]);
   },
 );

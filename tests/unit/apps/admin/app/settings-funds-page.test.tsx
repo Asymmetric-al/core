@@ -29,6 +29,17 @@ import { MCProvider } from "@asym/lib/mission-control/context";
 
 const h = {
   capabilities: ["contributions.manage_settings"],
+  defaults: {
+    tenant_default: null as string | null,
+    legal_entities: [
+      {
+        id: "eeeeeeee-0000-4000-8000-00000000000a",
+        name: "Example Mission Inc.",
+        currency: "usd",
+        deductibility_policy: "fully_deductible" as string | null,
+      },
+    ],
+  },
   fetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
   listStatus: 200,
 };
@@ -37,6 +48,9 @@ const GENERAL = "aaaaaaaa-0000-4000-8000-00000000000a";
 const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
 const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
 const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
+
+const ON_NEW_RECEIPTS =
+  "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.";
 
 function fund(
   id: string,
@@ -47,6 +61,9 @@ function fund(
     shortcut_rank?: number;
     restriction_class?: "purpose_restricted";
     is_active?: boolean;
+    deductibility_policy?: string;
+    goods_services_fmv?: number;
+    quid_pro_quo?: string;
   },
 ) {
   return {
@@ -61,6 +78,10 @@ function fund(
     public_note: null,
     is_active: true,
     shortcut_rank: null,
+    deductibility_policy: null,
+    goods_services_fmv: null,
+    quid_pro_quo: null,
+    in_kind_description: null,
     created_at: "2026-12-01T00:00:00.000Z",
     updated_at: "2026-12-01T00:00:00.000Z",
     ...overrides,
@@ -117,6 +138,16 @@ beforeEach(() => {
         return h.listStatus === 200
           ? Response.json({ funds })
           : Response.json({ error: "Forbidden" }, { status: h.listStatus });
+      }
+
+      if (url === "/api/admin/organization-funds/deductibility-defaults") {
+        return Response.json(
+          method === "GET" ? h.defaults : { deductibility_policy: null },
+        );
+      }
+
+      if (url.endsWith("/deductibility")) {
+        return Response.json({ answer: null });
       }
 
       return Response.json(
@@ -190,6 +221,18 @@ function itemOf(view: ReturnType<typeof show>, name: string) {
   return match;
 }
 
+function expectWebStudioWarning(dialog: HTMLElement) {
+  expect(dialog.textContent).toContain(
+    "Web Studio can’t publish pages that give to a closed or hidden fund.",
+  );
+  expect(dialog.textContent).toContain(
+    "Give links to this fund stop working on published pages.",
+  );
+  expect(dialog.textContent).toContain(
+    "Republish those pages without this fund",
+  );
+}
+
 describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrator", () => {
   it("shows the no-access note and asks nothing without contributions.manage_settings", async () => {
     h.capabilities = ["admin.reports.view", "admin.gifts.manage"];
@@ -241,6 +284,18 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     ]);
   });
 
+  it("FR-75 (e): makes each fund one item of the list, with no list item outside a list", async () => {
+    const view = await loaded();
+    const list = view.getByRole("list", { name: "Organization funds" });
+    const items = within(list).getAllByRole("listitem");
+
+    expect(items).toHaveLength(funds.length);
+    expect(items.map((item) => item.parentElement)).toEqual(
+      funds.map(() => list),
+    );
+    expect(items.map((item) => item.tagName)).toEqual(funds.map(() => "LI"));
+  });
+
   it("pins, reorders and unpins with the whole order each time", async () => {
     const view = await loaded();
     const path = "/api/admin/organization-funds/shortcuts";
@@ -285,15 +340,24 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
 
   it("needs a reason to hide a listed fund, and warns about Web Studio", async () => {
     const view = await loaded();
-    fireEvent.click(
-      view.getByRole("button", { name: "Change visibility of General Fund" }),
-    );
-    const dialog = await view.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Hidden" }));
-    expect(dialog.textContent).toMatch(/Web Studio/);
-    expect(dialog.textContent).toMatch(
-      /Pages already public that give to this fund stay public, and\s+their Give link stops working until the page is published\s+again without it\./,
-    );
+
+    const change = view.getByRole("button", {
+      name: "Change visibility of General Fund",
+    });
+
+    expect(change.textContent).toBe("Change visibility");
+    fireEvent.click(change);
+
+    const dialog = await view.findByRole("dialog", {
+      description: /hidden fund stays open for staff/i,
+    });
+
+    const visibility = within(dialog).getByRole("group", {
+      name: "Donor visibility",
+    });
+
+    fireEvent.click(within(visibility).getByRole("radio", { name: "Hidden" }));
+    expectWebStudioWarning(dialog);
 
     const save = within(dialog).getByRole("button", {
       name: "Save visibility",
@@ -315,18 +379,51 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     });
   });
 
-  it("needs a reason to close a fund, and warns about public giving, shortcuts and Web Studio", async () => {
+  it("explains closure before taking a reason and lets staff cancel without closing", async () => {
+    const view = await loaded();
+    const trigger = view.getByRole("button", { name: "Close Building Fund" });
+    expect(trigger.getAttribute("data-variant")).toBe("ghost");
+    expect(view.queryByRole("button", { name: "Close Old Appeal" })).toBeNull();
+    fireEvent.click(trigger);
+
+    const dialog = await view.findByRole("alertdialog", {
+      name: "Close Building Fund?",
+      description:
+        /^You can’t reopen this fund here.*hides it from donors and stops new gifts/i,
+    });
+
+    const effects = within(dialog).getAllByRole("listitem");
+    expect(effects.map((item) => item.textContent)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/in progress.*Past gifts stay in Reports/),
+        expect.stringMatching(/shortcut.*Home, Reports and search/),
+        expect.stringMatching(/monthly gifts.*payments.*block closure/),
+        expect.stringMatching(/Web Studio/),
+      ]),
+    );
+    expectWebStudioWarning(dialog);
+    expect(writes("POST")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Building finished" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    expect(writes("POST")).toHaveLength(0);
+  });
+
+  it("needs a reason of at least three characters to close a fund", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Close Building Fund" }));
     const dialog = await view.findByRole("alertdialog");
-    expect(dialog.textContent).toMatch(/Web Studio/);
-    expect(dialog.textContent).toMatch(/shortcut/i);
-    expect(dialog.textContent).toMatch(
-      /Pages already public that give to this fund stay public,\s+and their Give link stops working until the page is published\s+again without it\./,
-    );
-
     const close = within(dialog).getByRole("button", { name: "Close fund" });
+    expect(close.getAttribute("data-variant")).toBe("destructive");
     fireEvent.click(close);
+    expect(writes("POST")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: " xy " },
+    });
+    fireEvent.click(close);
+    expect(within(dialog).getByText(/Give a reason/)).toBeTruthy();
     expect(writes("POST")).toHaveLength(0);
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
@@ -337,6 +434,42 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
     expect(bodyOf(writes("POST", path)[0])).toEqual({
       reason: "Building finished",
+    });
+  });
+
+  it("opens a fund for staff but defaults to hidden from donors", async () => {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "New fund" }));
+
+    const dialog = await view.findByRole("dialog", {
+      name: "New fund",
+      description: /open.*staff.*hidden from donors by default/i,
+    });
+
+    const visibility = within(dialog).getByRole("group", {
+      name: "Donor visibility",
+    });
+
+    expect(
+      within(visibility).getByRole("radio", {
+        name: "Hidden",
+        checked: true,
+        description: /can’t start new gifts, even with a direct link/i,
+      }),
+    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
+      target: { value: "Relief Fund" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create fund" }),
+    );
+    const path = "/api/admin/organization-funds";
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      name: "Relief Fund",
+      restrictionClass: "unrestricted",
+      publicVisibility: "hidden",
+      publicNote: null,
     });
   });
 
@@ -423,4 +556,137 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       publicNote: "Where the need is greatest",
     });
   });
+
+  it("AL-575: shows what donors to each fund receive, and says so when nobody has answered", async () => {
+    funds = [
+      fund(GENERAL, "General Fund", {}),
+      fund(BUILDING, "Banquet", {
+        deductibility_policy: "has_goods_services",
+        goods_services_fmv: 5000,
+        quid_pro_quo: "A dinner",
+      }),
+    ];
+    const view = await loaded();
+    expect(itemOf(view, "General Fund").textContent).toContain(
+      "Nobody has said what donors receive.",
+    );
+    expect(itemOf(view, "Banquet").textContent).toContain(
+      "Donors receive: A dinner, worth $50.00",
+    );
+  });
+
+  it("AL-575: sends a fund's answer with its reason and reads the funds again", async () => {
+    const view = await loaded();
+    fireEvent.click(
+      view.getByRole("button", { name: "What donors receive: General Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Nothing in return" }),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Reviewed the appeal" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save answer" }),
+    );
+    const path = `/api/admin/organization-funds/${GENERAL}/deductibility`;
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      answer: { deductibility_policy: "fully_deductible" },
+      reason: "Reviewed the appeal",
+    });
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(
+      h.fetch.mock.calls.filter(
+        ([url]) => url === "/api/admin/organization-funds",
+      ).length,
+    ).toBeGreaterThan(1);
+  });
+
+  it("AL-575: keeps a default for each legal entity and for the organization", async () => {
+    const view = await loaded();
+
+    const section = within(
+      await view.findByRole("region", { name: "When a fund has no answer" }),
+    );
+
+    const path = "/api/admin/organization-funds/deductibility-defaults";
+
+    expect(
+      (await section.findByText("Example Mission Inc.")).closest("li")
+        ?.textContent,
+    ).toContain("Nothing in return");
+    expect(
+      section.getByText("Your organization").closest("li")?.textContent,
+    ).toContain("No default");
+
+    fireEvent.click(
+      section.getByRole("button", { name: "Change: Your organization" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    expect(
+      within(dialog).queryByRole("radio", { name: "Goods or services" }),
+    ).toBeNull();
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Not deductible" }),
+    );
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Board decision" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save answer" }),
+    );
+    await waitFor(() => expect(writes("PUT", path)).toHaveLength(1));
+    expect(bodyOf(writes("PUT", path)[0])).toEqual({
+      legalEntityId: null,
+      policy: "non_deductible",
+      reason: "Board decision",
+    });
+  });
+
+  it("AL-575: says beside the defaults and in the dialog what new receipts do with the answers", async () => {
+    const view = await loaded();
+
+    const section = await view.findByRole("region", {
+      name: "When a fund has no answer",
+    });
+
+    expect(section.textContent).toContain(ON_NEW_RECEIPTS);
+    fireEvent.click(
+      view.getByRole("button", { name: "What donors receive: General Fund" }),
+    );
+    const dialog = await view.findByRole("dialog");
+    expect(dialog.textContent).toContain(ON_NEW_RECEIPTS);
+    expect(dialog.textContent).not.toContain("Core uses this answer");
+  });
+
+  it.each([
+    ["New fund", "Unrestricted"],
+    ["Edit Building Fund", "Purpose-restricted"],
+  ])(
+    "explains which fields financial activity locks in %s",
+    async (action, selected) => {
+      const view = await loaded();
+      fireEvent.click(view.getByRole("button", { name: action }));
+      const dialog = within(await view.findByRole("dialog"));
+
+      expect(
+        dialog.getByRole("radio", {
+          name: "Unrestricted",
+          checked: selected === "Unrestricted",
+          description:
+            /general use.*financial activity locks the restriction.*still rename/i,
+        }),
+      ).toBeTruthy();
+      expect(
+        dialog.getByRole("radio", {
+          name: "Purpose-restricted",
+          checked: selected === "Purpose-restricted",
+          description:
+            /specific purpose.*financial activity locks the restriction and the fund name/i,
+        }),
+      ).toBeTruthy();
+    },
+  );
 });

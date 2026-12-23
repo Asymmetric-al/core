@@ -1,14 +1,21 @@
 import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
 
-import { buildCrmGiftHistoryRow } from "./gift-history";
-import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
+import {
+  buildCrmGiftHistoryRow,
+  buildCrmPostedGiftHistoryRow,
+} from "./gift-history";
+import { loadPersonGivingRecord } from "./giving-record";
+import type { PersonGivingRecord, PersonPostedGift } from "./giving-record";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { isText } from "../../../shared/json-coerce";
-import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
-import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
+import {
+  resolveSharedDesignationLabel,
+  SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_FUND_NAME,
+} from "../../contribution-shared/fund-display";
 import { loadStaffReceiptDeliveryStates } from "../../contribution-shared/receipt-delivery-state";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
@@ -37,7 +44,6 @@ interface DonorRow {
   title: string | null;
   type: string | null;
   status: string | null;
-  total_given: number | string | null;
   last_gift_date: string | null;
   tags: string[] | null;
   notes: string | null;
@@ -193,14 +199,75 @@ function getLabel(
   return id ? (map.get(id) ?? fallback) : fallback;
 }
 
+function getFundLabel(
+  fundsById: Map<string, string | null>,
+  fundId: string | null,
+) {
+  return fundId
+    ? (fundsById.get(fundId) ?? SHARED_UNNAMED_FUND_NAME)
+    : SHARED_NO_FUND_LABEL;
+}
+
 function mergeUniqueIds(ids: (string | null | undefined)[]): string[] {
   return [...new Set(ids.filter((id): id is string => Boolean(id)))];
 }
 
+type HistoryCandidate =
+  | {
+      kind: "posted";
+      id: string;
+      date: string;
+      sequence: string;
+      gift: PersonPostedGift;
+    }
+  | {
+      kind: "intake";
+      id: string;
+      date: string;
+      sequence: string;
+      donation: DonationRow;
+    };
+
+function selectDonations(client: RequestSessionClient, tenantId: string) {
+  return client
+    .from("donations")
+    .select(
+      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at, posted_gifts!left(id)",
+    )
+    .eq("tenant_id", tenantId);
+}
+
+function withoutPostedLink<Row extends { posted_gifts: unknown }>(
+  rows: Row[] | null,
+): Omit<Row, "posted_gifts">[] {
+  return (rows ?? []).map(({ posted_gifts: _posted, ...donation }) => donation);
+}
+
+function dayOf(value: string | null | undefined): string {
+  return (value ?? "").slice(0, 10);
+}
+
+function compareCandidates(left: HistoryCandidate, right: HistoryCandidate) {
+  if (left.date !== right.date) {
+    return left.date < right.date ? 1 : -1;
+  }
+
+  if (left.sequence !== right.sequence) {
+    return left.sequence < right.sequence ? 1 : -1;
+  }
+
+  if (left.id === right.id) {
+    return 0;
+  }
+
+  return left.id < right.id ? 1 : -1;
+}
+
 function buildSupportSummary(input: {
   donor: DonorRow;
-  donations: DonationRow[];
-  postedLines: PostedEffectiveLineForStaff[];
+  giving: PersonGivingRecord;
+  listedPostedGiftIds: ReadonlySet<string>;
+  listedDonationIds: ReadonlySet<string>;
   fundsById: Map<string, string | null>;
   missionariesById: Map<string, string | null>;
   pledges: PledgeRow[];
@@ -212,56 +279,68 @@ function buildSupportSummary(input: {
     { label: string; amountCents: number }
   >();
 
-  for (const donation of input.donations) {
-    if (donation.intake_format === "line_based") {
-      continue;
+  let lifetimeGivingCents = 0;
+  let unlistedGivingCents = 0;
+  let unlistedHasNonUsd = false;
+
+  for (const gift of input.giving.legacyGifts) {
+    lifetimeGivingCents += gift.netCents;
+
+    if (!input.listedDonationIds.has(gift.id)) {
+      if (gift.currency === "usd") {
+        unlistedGivingCents += gift.netCents;
+      } else {
+        unlistedHasNonUsd = true;
+      }
     }
 
-    if (
-      !SETTLED_DONATION_STATUS_SET.has(
-        donation.status?.trim().toLowerCase() ?? "",
-      )
-    ) {
-      continue;
+    for (const line of gift.lines) {
+      const fundKey = line.fundId ?? "unassigned";
+
+      const fund = byFund.get(fundKey) ?? {
+        amountCents: 0,
+        label: getFundLabel(input.fundsById, line.fundId),
+      };
+
+      fund.amountCents += line.amountCents;
+      byFund.set(fundKey, fund);
+
+      const missionaryKey = line.missionaryId ?? "unassigned";
+
+      const missionary = byMissionary.get(missionaryKey) ?? {
+        amountCents: 0,
+        label: getLabel(
+          input.missionariesById,
+          line.missionaryId,
+          "Unassigned missionary",
+        ),
+      };
+
+      missionary.amountCents += line.amountCents;
+      byMissionary.set(missionaryKey, missionary);
     }
-
-    const amountCents = toCents(donation.amount);
-    const fundKey = donation.fund_id ?? "unassigned";
-
-    const fund = byFund.get(fundKey) ?? {
-      amountCents: 0,
-      label: getLabel(input.fundsById, donation.fund_id, "Unassigned fund"),
-    };
-
-    fund.amountCents += amountCents;
-    byFund.set(fundKey, fund);
-
-    const missionaryKey = donation.missionary_id ?? "unassigned";
-
-    const missionary = byMissionary.get(missionaryKey) ?? {
-      amountCents: 0,
-      label: getLabel(
-        input.missionariesById,
-        donation.missionary_id,
-        "Unassigned missionary",
-      ),
-    };
-
-    missionary.amountCents += amountCents;
-    byMissionary.set(missionaryKey, missionary);
   }
 
-  let postedTotalCents = 0;
   let latestPostedGiftDate: string | null = null;
 
-  for (const line of input.postedLines) {
+  for (const gift of input.giving.postedGifts) {
+    lifetimeGivingCents += gift.currentCents;
+
+    if (!input.listedPostedGiftIds.has(gift.id)) {
+      if ((gift.currency || "usd").toLowerCase() === "usd") {
+        unlistedGivingCents += gift.currentCents;
+      } else {
+        unlistedHasNonUsd = true;
+      }
+    }
+  }
+
+  for (const line of input.giving.postedGifts.flatMap((gift) => gift.lines)) {
     const amountCents = Math.max(0, line.effective_amount_cents);
 
     if (amountCents <= 0) {
       continue;
     }
-
-    postedTotalCents += amountCents;
 
     if (
       line.gift_date &&
@@ -275,7 +354,7 @@ function buildSupportSummary(input: {
 
       const fund = byFund.get(fundKey) ?? {
         amountCents: 0,
-        label: getLabel(input.fundsById, line.fund_id, "Unassigned fund"),
+        label: getFundLabel(input.fundsById, line.fund_id),
       };
 
       fund.amountCents += amountCents;
@@ -360,7 +439,8 @@ function buildSupportSummary(input: {
     })),
     lapsedCommitments,
     lastGiftAt,
-    lifetimeGivingCents: toCents(input.donor.total_given) + postedTotalCents,
+    lifetimeGivingCents,
+    unlistedGivingCents: unlistedHasNonUsd ? 0 : unlistedGivingCents,
   };
 }
 
@@ -377,7 +457,7 @@ export async function getAdminCrmDonorDetail(input: {
   const donorResult = await input.sessionClient
     .from("donors")
     .select(
-      "id, party_id, ministry_assignment_id, name, email, phone, avatar_url, location, organization, title, type, status, total_given, last_gift_date, tags, notes, created_at, updated_at",
+      "id, party_id, ministry_assignment_id, name, email, phone, avatar_url, location, organization, title, type, status, last_gift_date, tags, notes, created_at, updated_at",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.donorId)
@@ -406,20 +486,120 @@ export async function getAdminCrmDonorDetail(input: {
     profile_id: linkedProfileId,
   };
 
-  const donationsResult = await input.sessionClient
-    .from("donations")
-    .select(
-      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("donor_id", donor.id)
-    .order("created_at", { ascending: false })
-    .limit(GIFT_HISTORY_LIMIT + 1);
+  const [donationsResult, giving] = await Promise.all([
+    selectDonations(input.sessionClient, input.tenantId)
+      .eq("donor_id", donor.id)
+      .is("posted_gifts", null)
+      .order("gift_date", { ascending: false })
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false })
+      .limit(GIFT_HISTORY_LIMIT + 1),
+    loadPersonGivingRecord(input.sessionClient, input.tenantId, donor.id),
+  ]);
 
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
-  const donationRows = donationsResult.data ?? [];
-  const giftHistoryTruncated = donationRows.length > GIFT_HISTORY_LIMIT;
-  const donations = donationRows.slice(0, GIFT_HISTORY_LIMIT);
+
+  const fetchedIntakeRows: DonationRow[] = withoutPostedLink(
+    donationsResult.data,
+  );
+
+  const postedDonationIds = new Set(
+    giving.postedGifts.flatMap((gift) =>
+      gift.donationId ? [gift.donationId] : [],
+    ),
+  );
+
+  const unpostedIntakeRows = fetchedIntakeRows.filter(
+    (donation) => !postedDonationIds.has(donation.id),
+  );
+
+  const candidates: HistoryCandidate[] = [
+    ...giving.postedGifts.map((gift) => ({
+      kind: "posted" as const,
+      id: gift.id,
+      date: dayOf(gift.giftDate),
+      sequence: gift.postedAt ?? "",
+      gift,
+    })),
+    ...unpostedIntakeRows.map((donation) => ({
+      kind: "intake" as const,
+      id: donation.id,
+      date: dayOf(donation.gift_date ?? donation.created_at),
+      sequence: donation.created_at ?? "",
+      donation,
+    })),
+  ].sort(compareCandidates);
+
+  const listedCandidates = candidates.slice(0, GIFT_HISTORY_LIMIT);
+  const giftHistoryTruncated = candidates.length > GIFT_HISTORY_LIMIT;
+
+  const intakeById = new Map(
+    fetchedIntakeRows.map((donation) => [donation.id, donation]),
+  );
+
+  const missingIntakeIds = listedCandidates.flatMap((candidate) =>
+    candidate.kind === "posted" &&
+    candidate.gift.donationId &&
+    !intakeById.has(candidate.gift.donationId)
+      ? [candidate.gift.donationId]
+      : [],
+  );
+
+  if (missingIntakeIds.length > 0) {
+    const missingResult = await selectDonations(
+      input.sessionClient,
+      input.tenantId,
+    ).in("id", missingIntakeIds);
+
+    assertNoError(missingResult.error, "Failed to load donor gifts.");
+
+    for (const donation of withoutPostedLink(missingResult.data)) {
+      intakeById.set(donation.id, donation);
+    }
+  }
+
+  type ListedEntry =
+    | { kind: "intake"; donation: DonationRow }
+    | { kind: "postedOnly"; gift: PersonPostedGift };
+
+  const listedEntries: ListedEntry[] = listedCandidates.map((candidate) => {
+    if (candidate.kind === "intake") {
+      return { kind: "intake", donation: candidate.donation };
+    }
+
+    const { donationId } = candidate.gift;
+
+    if (!donationId) {
+      return { kind: "postedOnly", gift: candidate.gift };
+    }
+
+    const donation = intakeById.get(donationId);
+
+    if (!donation) {
+      throw new ApiHttpError(500, "A posted gift's intake row is missing.");
+    }
+
+    return { kind: "intake", donation };
+  });
+
+  const listedPostedGiftIds = new Set(
+    listedCandidates.flatMap((candidate) =>
+      candidate.kind === "posted" ? [candidate.id] : [],
+    ),
+  );
+
+  const listedDonationIds = new Set(
+    listedCandidates.flatMap((candidate) =>
+      candidate.kind === "intake" ? [candidate.id] : [],
+    ),
+  );
+
+  const donations = listedEntries.flatMap((entry) =>
+    entry.kind === "intake" ? [entry.donation] : [],
+  );
+
+  const postedLines = giving.postedGifts.flatMap((gift) => gift.lines);
+  const legacyLines = giving.legacyGifts.flatMap((gift) => gift.lines);
 
   const donationIds = mergeUniqueIds(donations.map((donation) => donation.id));
 
@@ -429,7 +609,6 @@ export async function getAdminCrmDonorDetail(input: {
     pledgeResult,
     duplicateResult,
     approvalPolicy,
-    postedLines,
   ] = await Promise.all([
     donationIds.length > 0
       ? input.sessionClient
@@ -467,9 +646,6 @@ export async function getAdminCrmDonorDetail(input: {
       .order("id")
       .limit(10),
     loadCorrectionApprovalPolicy(input.sessionClient, input.tenantId, "crm"),
-    loadPostedEffectiveLinesForStaff(input.sessionClient, {
-      donorId: donor.id,
-    }),
   ]);
 
   assertNoError(stagedGiftResult.error, "Failed to load staged gift links.");
@@ -506,10 +682,12 @@ export async function getAdminCrmDonorDetail(input: {
       extraFundIds: [
         ...pledges.map((pledge) => pledge.fund_id),
         ...postedLines.map((line) => line.fund_id),
+        ...legacyLines.map((line) => line.fundId),
       ],
       extraMissionaryIds: [
         ...pledges.map((pledge) => pledge.missionary_id),
         ...postedLines.map((line) => line.missionary_id),
+        ...legacyLines.map((line) => line.missionaryId),
         donor.ministry_assignment_id,
       ],
     }),
@@ -523,6 +701,7 @@ export async function getAdminCrmDonorDetail(input: {
     correctionsByDonationId,
     effectiveByDonationId,
     designationSetByDonationId,
+    fundsById: designationFundsById,
     fundNamesById: fundsById,
     missionaryLabelsById: missionariesById,
   } = sharedInputs;
@@ -544,7 +723,9 @@ export async function getAdminCrmDonorDetail(input: {
     }
   }
 
-  const giftHistory = donations.map((donation) => {
+  const giftDonor = { id: donor.id, name: donor.name, email: donor.email };
+
+  const buildIntakeRow = (donation: DonationRow) => {
     const stagedGift = stagedByDonationId.get(donation.id) ?? null;
     const link = stagedGift ? linkByStagedGiftId.get(stagedGift.id) : null;
     const effectiveResult = effectiveByDonationId.get(donation.id);
@@ -574,12 +755,9 @@ export async function getAdminCrmDonorDetail(input: {
         is_recurring: donation.is_recurring,
         recurring_interval: donation.recurring_interval,
         pledge_id: donation.pledge_id,
+        intake_format: donation.intake_format,
       },
-      donor: {
-        id: donor.id,
-        name: donor.name,
-        email: donor.email,
-      },
+      donor: giftDonor,
       fund: effective.fundId
         ? {
             id: effective.fundId,
@@ -623,7 +801,19 @@ export async function getAdminCrmDonorDetail(input: {
         (donation.intake_format === "line_based" &&
           stagedGift?.status === "posted"),
     });
-  });
+  };
+
+  const giftHistory = listedEntries.map((entry) =>
+    entry.kind === "intake"
+      ? buildIntakeRow(entry.donation)
+      : buildCrmPostedGiftHistoryRow({
+          gift: entry.gift,
+          donor: giftDonor,
+          funds: designationFundsById,
+          fundNames: fundsById,
+          missionaries: missionariesById,
+        }),
+  );
 
   const timeline = [
     ...giftHistory.map((gift) => {
@@ -635,7 +825,9 @@ export async function getAdminCrmDonorDetail(input: {
       return {
         amountCents: gift.amountCents,
         currencyCode: gift.currencyCode,
-        description: gift.fundName,
+        description: resolveSharedDesignationLabel(
+          gift.shared.designationSummary,
+        ),
         id: `gift:${gift.id}`,
         kind: "gift" as const,
         occurredAt: gift.giftDate || new Date(0).toISOString(),
@@ -735,8 +927,9 @@ export async function getAdminCrmDonorDetail(input: {
     },
     support: buildSupportSummary({
       donor,
-      donations,
-      postedLines,
+      giving,
+      listedPostedGiftIds,
+      listedDonationIds,
       fundsById,
       missionariesById,
       pledges,

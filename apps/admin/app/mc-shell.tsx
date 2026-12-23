@@ -165,7 +165,7 @@ function NavEntry({
 }) {
   const { state, isMobile } = useSidebar();
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const inModule = current?.item.id === item.id;
+  const inModule = [current?.item.id, current?.sub?.id].includes(item.id);
   const open = userOpen ?? inModule;
   const subItems = item.items ?? [];
   const closeMobileSidebar = useCloseMobileSidebar();
@@ -357,6 +357,27 @@ const UNLISTED_PAGES: { href: string; title: string }[] = [
   { href: "/sign", title: "Sign Studio" },
 ];
 
+function ModuleCrumb({ item, isPage }: { item: NavItem; isPage: boolean }) {
+  const { role, capabilities } = useMC();
+  const title = <span className="block truncate">{item.title}</span>;
+
+  if (isPage) {
+    return <BreadcrumbPage>{title}</BreadcrumbPage>;
+  }
+
+  const canOpen = getNavItemsByRole(role, capabilities).some(
+    (offered) => offered.href === item.href,
+  );
+
+  return canOpen ? (
+    <BreadcrumbLink truncate render={<Link href={item.href} />}>
+      {title}
+    </BreadcrumbLink>
+  ) : (
+    title
+  );
+}
+
 function HeaderBreadcrumbs() {
   const pathname = usePathname();
   const current = findNavDestination(pathname);
@@ -396,15 +417,7 @@ function HeaderBreadcrumbs() {
       <Breadcrumb>
         <BreadcrumbList className="flex-nowrap">
           <BreadcrumbItem className={cn("min-w-0", showSub && "max-sm:hidden")}>
-            {moduleIsPage ? (
-              <BreadcrumbPage>
-                <span className="block truncate">{item.title}</span>
-              </BreadcrumbPage>
-            ) : (
-              <BreadcrumbLink truncate render={<Link href={item.href} />}>
-                <span className="block truncate">{item.title}</span>
-              </BreadcrumbLink>
-            )}
+            <ModuleCrumb item={item} isPage={moduleIsPage} />
           </BreadcrumbItem>
           {showSub ? (
             <>
@@ -430,6 +443,7 @@ function HeaderBreadcrumbs() {
 
 function AppHeader() {
   const { user, signOut, role, tenant, capabilities } = useMC();
+  const account = user && { ...user, email: user.signInEmail ?? "" };
   const router = useRouter();
   const roleLabel = ROLE_LABELS[role];
   const { requestAction } = useShellNavigation();
@@ -448,26 +462,23 @@ function AppHeader() {
           />
           <ProfileDropdown
             trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Open profile menu"
-              >
+              <Button variant="ghost" size="icon-sm">
                 <Avatar size="sm">
-                  {user?.avatarUrl ? (
-                    <AvatarImage src={user.avatarUrl} />
+                  {account?.avatarUrl ? (
+                    <AvatarImage src={account.avatarUrl} alt="" />
                   ) : null}
                   <AvatarFallback>
-                    {user?.name || user?.email ? (
-                      initialsOf(user.name || user.email)
+                    {account?.name || account?.email ? (
+                      initialsOf(account.name || account.email)
                     ) : (
                       <UserRound aria-hidden="true" />
                     )}
                   </AvatarFallback>
-                </Avatar>
+                </Avatar>{" "}
+                <span className="sr-only">Open profile menu</span>
               </Button>
             }
-            user={user}
+            user={account}
             detail={[roleLabel, tenant?.name].filter(Boolean).join(" · ")}
             menuItems={profileMenuItems(role, capabilities)}
             onSignOut={() => {

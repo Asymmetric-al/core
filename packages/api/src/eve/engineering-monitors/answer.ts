@@ -3,10 +3,16 @@ import { z } from "zod";
 import {
   EVE_ENGINEERING_FINDING_SEVERITIES,
   EVE_ENGINEERING_FINDING_STATUSES,
+  EVE_ENGINEERING_MONITOR_RUN_STATUSES,
   EVE_ENGINEERING_MONITOR_TYPES,
 } from "./types";
 
 const severity = z.enum(EVE_ENGINEERING_FINDING_SEVERITIES);
+
+const runSummary = z.object({
+  status: z.enum(EVE_ENGINEERING_MONITOR_RUN_STATUSES),
+  findingCount: z.number().int().nonnegative(),
+});
 
 const config = z.object({
   id: z.string(),
@@ -34,6 +40,7 @@ const config = z.object({
   checkpoint: z.string().optional(),
   nextRunAt: z.string(),
   leaseToken: z.string().optional(),
+  lastRun: runSummary.nullable(),
 });
 
 const finding = z.object({
@@ -55,12 +62,10 @@ const finding = z.object({
   observationCount: z.number(),
 });
 
-const run = z.object({
+const run = runSummary.extend({
   id: z.string(),
   monitorId: z.string(),
-  status: z.enum(["blocked", "failed", "running", "succeeded", "suppressed"]),
   reason: z.string().optional(),
-  findingCount: z.number(),
   startedAt: z.string(),
   completedAt: z.string().optional(),
 });

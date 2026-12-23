@@ -645,7 +645,6 @@ describe.skipIf(!ADMIN_URL)(
           updated_at: updatedAt,
           tenant_id: null,
           worker_public_profile: null,
-          mission_field: null,
           funding_goal: null,
           current_funding: null,
           profile: null,
@@ -667,7 +666,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the function, called as the donor, keeps every field a publishable worker shows today: tenant, public name, field of service, funding goal and current funding, the approved profile and the worker's login", async () => {
+    it("the function, called as the donor, keeps every field a publishable worker shows today: tenant, public name, funding goal and current funding, the approved profile and the worker's login, and returns no field of service (AL-3632)", async () => {
       const gifts = await giftListAsDonor("self");
 
       for (const key of PUBLISHABLE_A) {
@@ -677,7 +676,6 @@ describe.skipIf(!ADMIN_URL)(
           id: w.id,
           tenant_id: tenant.A,
           worker_public_name: w.approvedName,
-          mission_field: w.missionField,
           funding_goal: w.fundingGoal,
           current_funding: w.currentFunding,
           worker_public_profile: {
@@ -687,6 +685,18 @@ describe.skipIf(!ADMIN_URL)(
           },
           profile: { id: w.login },
         });
+        expect(Object.keys(missionary).sort(), key).toEqual([
+          "created_at",
+          "current_funding",
+          "funding_goal",
+          "id",
+          "profile",
+          "tenant_id",
+          "updated_at",
+          "worker_public_name",
+          "worker_public_profile",
+        ]);
+        expect(JSON.stringify(gifts), key).not.toContain(w.missionField);
         expect(Date.parse(String(missionary.created_at))).toBe(
           Date.parse(w.createdAt),
         );
@@ -719,7 +729,6 @@ describe.skipIf(!ADMIN_URL)(
           updated_at: updatedAt,
           tenant_id: null,
           bio: null,
-          mission_field: null,
           funding_goal: null,
           current_funding: null,
           profile: null,
@@ -734,23 +743,37 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the donations route's JSON body keeps every field a publishable worker shows today: field of service, funding goal and current funding, the approved story as bio, and the worker's login with the approved photo", async () => {
-      const { donations } = await giftListThroughRoute("self");
+    it("the donations route's JSON body keeps every field a publishable worker shows today: funding goal and current funding, the approved story as bio, and the worker's login with the approved photo, and returns no field of service (AL-3632)", async () => {
+      const { text, donations } = await giftListThroughRoute("self");
 
       for (const key of PUBLISHABLE_A) {
         const w = worker[key];
-        expect(giftTo(donations, gift.self[key]).missionary, key).toMatchObject(
-          {
-            id: w.id,
-            tenant_id: tenant.A,
-            worker_public_name: w.approvedName,
-            mission_field: w.missionField,
-            funding_goal: w.fundingGoal,
-            current_funding: w.currentFunding,
-            bio: w.story,
-            profile: { id: w.login, avatar_url: `/api/media/${w.photo}` },
-          },
+
+        const missionary = readRow(
+          giftTo(donations, gift.self[key]).missionary,
         );
+
+        expect(Object.keys(missionary).sort(), key).toEqual([
+          "bio",
+          "created_at",
+          "current_funding",
+          "funding_goal",
+          "id",
+          "profile",
+          "tenant_id",
+          "updated_at",
+          "worker_public_name",
+        ]);
+        expect(text, key).not.toContain(w.missionField);
+        expect(missionary, key).toMatchObject({
+          id: w.id,
+          tenant_id: tenant.A,
+          worker_public_name: w.approvedName,
+          funding_goal: w.fundingGoal,
+          current_funding: w.currentFunding,
+          bio: w.story,
+          profile: { id: w.login, avatar_url: `/api/media/${w.photo}` },
+        });
       }
     });
 
@@ -775,7 +798,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(readRequiredRow(otherOrganization[0]).missionary).toMatchObject({
         id: w.id,
         tenant_id: tenant.B,
-        mission_field: w.missionField,
         funding_goal: w.fundingGoal,
         current_funding: w.currentFunding,
         profile: { id: w.login },

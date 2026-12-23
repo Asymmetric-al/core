@@ -36,6 +36,7 @@ import {
   restoreContributionTestDom,
 } from "./contribution-test-dom";
 import type { ContributionTestDom } from "./contribution-test-dom";
+import { buildContributionCrmPostState } from "../../../../../packages/api/src/admin/contribution-operations/crm-post-state";
 
 type ContributionDetailOverlayComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay").ContributionDetailOverlay;
@@ -1484,6 +1485,9 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     expect(
       view.queryByText(/no internal recurring agreement is linked/i),
     ).toBeNull();
+    expect(
+      view.queryByText("This gift is linked to a recurring agreement."),
+    ).toBeNull();
   });
 
   function renderAgreement(overrides: {
@@ -1567,6 +1571,34 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     expect(
       view.getByText(/no internal recurring agreement is linked/i),
     ).toBeTruthy();
+    expect(
+      view.queryByText("This gift is linked to a recurring agreement."),
+    ).toBeNull();
+    expect(view.queryByText(/Gifts under this agreement/)).toBeNull();
+  });
+
+  it("says a monthly gift is linked when its commitment details are not loaded", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={firstContribution}
+        onClose={vi.fn<() => void>()}
+        recurring={{
+          isRecurring: true,
+          interval: null,
+          pledgeId: null,
+          agreement: null,
+          providerRecurrenceWithoutAgreement: false,
+        }}
+      />,
+    );
+
+    expect(view.getByText("Recurring giving")).toBeTruthy();
+    expect(
+      view.getByText("This gift is linked to a recurring agreement."),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/no internal recurring agreement is linked/i),
+    ).toBeNull();
     expect(view.queryByText(/Gifts under this agreement/)).toBeNull();
   });
 
@@ -2097,10 +2129,37 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(view.getByText("Not required")).toBeTruthy();
   });
 
-  it("renders no CRM section when the post state carries no signal", () => {
+  it.each([1, 2])(
+    "shows no CRM history for the staging default (designation count %i)",
+    (designationLineCount) => {
+      const contribution = {
+        ...contributionWithStagedGift(),
+        crmPostStatus: "not_required" as const,
+      };
+
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn<() => void>()}
+          crmPostState={buildContributionCrmPostState({
+            stagedGiftCrmPostStatus: contribution.crmPostStatus,
+            stagedGiftTwentyRecordId: null,
+            links: [],
+            designationLineCount,
+          })}
+        />,
+      );
+
+      expect(view.queryByText("Historical CRM posting")).toBeNull();
+      expect(view.queryByText("CRM post status")).toBeNull();
+      expect(view.getByText("Posted")).toBeTruthy();
+    },
+  );
+
+  it("keeps a recorded failure without a section when detailed history is empty", () => {
     const view = render(
       <ContributionDetailSheet
-        contribution={firstContribution}
+        contribution={contributionWithStagedGift()}
         onClose={vi.fn<() => void>()}
         crmPostState={{
           parent: { status: null, twentyRecordId: null, lastError: null },
@@ -2113,6 +2172,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
     expect(view.queryByText("Historical CRM posting")).toBeNull();
     expect(view.queryByText("Parent gift record")).toBeNull();
+    expect(detailFieldValue(view, "CRM post status")).toBe("Failed");
   });
 });
 

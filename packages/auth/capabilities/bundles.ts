@@ -22,6 +22,12 @@ const FINANCE_APPROVER = [
   "contributions.use_provider_actions",
 ] as const;
 
+const ACCOUNTING = [
+  "accounting.view",
+  "accounting.manage_setup",
+  "accounting.confirm_policy",
+] as const;
+
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
 
 const PERMISSIONS_PROPOSER = [
@@ -46,7 +52,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "contributions.manage_settings",
     "crm.gift_history.manage_view_defaults",
   ],
-  staff_finance: [...STAFF_CONTENT, ...FINANCE_STAFF],
+  staff_finance: [...STAFF_CONTENT, ...FINANCE_STAFF, ...ACCOUNTING],
   staff_mobilizer: [...STAFF_CONTENT, ...DONOR_CARE],
   staff_development: [...STAFF_CONTENT, ...DONOR_CARE, "web_studio.publish"],
   staff_hr: [...STAFF_CONTENT, ...DONOR_CARE],
@@ -59,6 +65,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "web_studio.publish",
     "safety.restrict_publication",
     "imports.commit",
+    ...ACCOUNTING,
   ],
   permissions_viewer: PERMISSIONS_VIEWER,
   permissions_proposer: PERMISSIONS_PROPOSER,

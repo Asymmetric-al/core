@@ -852,7 +852,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fns = (
           await db.query(
-            `select p.oid::regprocedure::text sig, p.prosecdef definer, p.provolatile v,
+            `select p.oid::regprocedure::text collate "C" sig, p.prosecdef definer, p.provolatile v,
                     p.proconfig config, pg_get_userbyid(p.proowner) owner,
                     array(select r from unnest(array['anon','authenticated','service_role','tenant_guard']) r
                            where has_function_privilege(r, p.oid, 'EXECUTE') order by r) callers,

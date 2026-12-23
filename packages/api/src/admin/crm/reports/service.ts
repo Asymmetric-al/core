@@ -21,6 +21,10 @@ import {
 } from "../../../shared/line-based-gifts";
 import { mapContributionAdjustmentRow } from "../../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
+import {
+  SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_FUND_NAME,
+} from "../../contribution-shared/fund-display";
 
 import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";
@@ -806,7 +810,9 @@ async function buildReport(
     return respond(
       aggregateGifts({
         getLabel: (id) =>
-          id ? (labels.get(id)?.name ?? "Unnamed fund") : "Unassigned fund",
+          id
+            ? (labels.get(id)?.name ?? SHARED_UNNAMED_FUND_NAME)
+            : SHARED_NO_FUND_LABEL,
         getLineGroupId: (line) => line.fundId,
         getLineMetadata: (id) => {
           const fund = id ? labels.get(id) : undefined;
