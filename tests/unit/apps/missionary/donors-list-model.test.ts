@@ -6,8 +6,6 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const defaultFilters = {
   searchTerm: "",
-  statusFilter: "All",
-  tagFilter: [],
   pledgeFilter: "All",
   sortBy: "last_gift" as const,
   sortAsc: false,
@@ -97,60 +95,22 @@ describe("filterAndSortDonors", () => {
     ).toEqual(["alpha", "zulu"]);
   });
 
-  it("applies status, tag, and pledge filters together", () => {
+  it("applies the search and monthly giving filters together", () => {
     const donors = [
-      createDonor({
-        id: "included",
-        status: "Active",
-        tags: ["monthly-partner"],
-        has_active_pledge: true,
-      }),
-      createDonor({
-        id: "wrong-status",
-        status: "Lapsed",
-        tags: ["monthly-partner"],
-        has_active_pledge: true,
-      }),
-      createDonor({
-        id: "wrong-tag",
-        status: "Active",
-        tags: ["family"],
-        has_active_pledge: true,
-      }),
-      createDonor({
-        id: "wrong-pledge",
-        status: "Active",
-        tags: ["monthly-partner"],
-        has_active_pledge: false,
-      }),
+      createDonor({ id: "included", name: "Ada One", has_active_pledge: true }),
+      createDonor({ id: "wrong-name", name: "Bo", has_active_pledge: true }),
+      createDonor({ id: "wrong-pledge", name: "Ada Two" }),
     ];
 
-    const result = filterAndSortDonors(donors, {
-      ...defaultFilters,
-      statusFilter: "Active",
-      tagFilter: ["monthly-partner"],
-      pledgeFilter: "Active",
-    });
-
-    expect(result.map((donor) => donor.id)).toEqual(["included"]);
-  });
-
-  it("treats Needs Attention as the union of At Risk and Lapsed partners", () => {
-    const donors = [
-      createDonor({ id: "active", status: "Active" }),
-      createDonor({ id: "at-risk", status: "At Risk" }),
-      createDonor({ id: "lapsed", status: "Lapsed" }),
-      createDonor({ id: "new", status: "New" }),
-    ];
-
-    expect(
+    const matching = (pledgeFilter: string) =>
       filterAndSortDonors(donors, {
         ...defaultFilters,
-        statusFilter: "Needs Attention",
-        sortBy: "name",
-        sortAsc: true,
-      }).map((donor) => donor.id),
-    ).toEqual(["at-risk", "lapsed"]);
+        searchTerm: "ada",
+        pledgeFilter,
+      }).map((donor) => donor.id);
+
+    expect(matching("Active")).toEqual(["included"]);
+    expect(matching("Inactive")).toEqual(["wrong-pledge"]);
   });
 
   it("does not match a redacted anonymous partner on the original email", () => {

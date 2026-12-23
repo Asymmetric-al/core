@@ -144,7 +144,7 @@ async function expectRetiredPublicCms404(
         const body = await response.text();
         expect(() => {
           JSON.parse(body);
-        }, `${label} ${method} ${path} not JSON`).toThrow();
+        }, `${label} ${method} ${path} not JSON`).toThrow(SyntaxError);
 
         for (const forbidden of [
           "Local CMS Home",

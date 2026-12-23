@@ -1,5 +1,6 @@
 import type {
   ImportTextBounds,
+  ImportTextErrorCode,
   ImportTextResult,
   ImportTextRow,
   ImportTextSeparator,
@@ -37,47 +38,6 @@ function closingQuote(content: string, start: number): number {
   return quote;
 }
 
-function openingQuote(content: string, start: number): number {
-  let position = start;
-
-  while (content[position] === " ") {
-    position += 1;
-  }
-
-  return content[position] === '"' ? position : -1;
-}
-
-function readCell(
-  content: string,
-  start: number,
-  separator: ImportTextSeparator,
-) {
-  const open = openingQuote(content, start);
-
-  if (open === -1) {
-    const end = cellEnd(content, start, separator);
-
-    return { value: content.slice(start, end), end, malformed: false };
-  }
-
-  const leading = content.slice(start, open);
-  const quote = closingQuote(content, open + 1);
-  const close = quote === -1 ? content.length : quote;
-
-  const end =
-    quote === -1 ? content.length : cellEnd(content, close + 1, separator);
-
-  const trailing = content.slice(close + 1, end);
-
-  const quoted = content.slice(open + 1, close).replaceAll('""', '"');
-
-  return {
-    value: leading + quoted + trailing,
-    end,
-    malformed: quote === -1 || leading !== "" || trailing !== "",
-  };
-}
-
 function exceedsBytes(value: string, limit: number): boolean {
   if (value.length * 3 <= limit) {
     return false;
@@ -86,8 +46,108 @@ function exceedsBytes(value: string, limit: number): boolean {
   return value.length > limit || encoder.encode(value).length > limit;
 }
 
-function afterLineEnd(content: string, position: number): number {
-  return content.startsWith("\r\n", position) ? position + 2 : position + 1;
+type CellPhase = "opening" | "plain" | "quoted" | "closing" | "trailing";
+
+function createCellReader(separator: ImportTextSeparator) {
+  let phase: CellPhase = "opening";
+  let value = "";
+  let malformed = false;
+
+  const open = (content: string, start: number): number => {
+    let position = start;
+
+    while (content[position] === " ") {
+      position += 1;
+    }
+
+    value += content.slice(start, position);
+
+    if (position === content.length) {
+      return position;
+    }
+
+    if (content[position] !== '"') {
+      phase = "plain";
+
+      return position;
+    }
+
+    phase = "quoted";
+    malformed = value !== "";
+
+    return position + 1;
+  };
+
+  const resolveQuote = (content: string, position: number): number => {
+    if (position === content.length) {
+      return position;
+    }
+
+    if (content[position] !== '"') {
+      phase = "trailing";
+
+      return position;
+    }
+
+    phase = "quoted";
+    value += '"';
+
+    return position + 1;
+  };
+
+  const readQuoted = (content: string, start: number): number => {
+    const quote = closingQuote(content, start);
+    const close = quote === -1 ? content.length : quote;
+
+    value += content.slice(start, close).replaceAll('""', '"');
+
+    if (quote === -1) {
+      return close;
+    }
+
+    phase = "closing";
+
+    return resolveQuote(content, close + 1);
+  };
+
+  const readToEnd = (content: string, start: number): number => {
+    const end = cellEnd(content, start, separator);
+
+    value += content.slice(start, end);
+    malformed ||= phase === "trailing" && end > start;
+
+    return end;
+  };
+
+  return {
+    read(content: string, start: number): number {
+      let position = start;
+
+      if (phase === "opening") {
+        position = open(content, position);
+      } else if (phase === "closing") {
+        position = resolveQuote(content, position);
+      }
+
+      if (phase === "quoted") {
+        position = readQuoted(content, position);
+      }
+
+      return phase === "plain" || phase === "trailing"
+        ? readToEnd(content, position)
+        : position;
+    },
+    exceeds: (limit: number) => exceedsBytes(value, limit),
+    take() {
+      const cell = { value, malformed: malformed || phase === "quoted" };
+
+      phase = "opening";
+      value = "";
+      malformed = false;
+
+      return cell;
+    },
+  };
 }
 
 function isLineEnd(character: string | undefined): boolean {
@@ -98,60 +158,107 @@ export function isBlank(value: string): boolean {
   return value.trim() === "";
 }
 
-export function* readRecords(
-  content: string,
+export function createRecordReader(
   separator: ImportTextSeparator,
   bounds: CellBounds,
-): Generator<ImportTextResult<ImportTextRow>, void> {
-  let position = 0;
+) {
+  const cell = createCellReader(separator);
+  let cells: string[] | null = null;
+  let malformedColumns: number[] = [];
   let ordinal = 0;
   let slots = 0;
+  let afterReturn = false;
 
-  while (position < content.length) {
-    ordinal += 1;
+  const startCell = (index: number): ImportTextErrorCode | null => {
+    slots += 1;
 
-    if (isLineEnd(content[position])) {
-      position = afterLineEnd(content, position);
-      continue;
+    if (index === bounds.maxColumns) {
+      return "columns_exceeded";
     }
 
-    const cells: string[] = [];
-    const malformedColumns: number[] = [];
-    let open = true;
+    return slots > bounds.maxSlots ? "slots_exceeded" : null;
+  };
 
-    while (open) {
-      const cell = readCell(content, position, separator);
+  const skipLineFeed = (content: string, position: number): number => {
+    if (!afterReturn || position === content.length) {
+      return position;
+    }
 
-      slots += 1;
+    afterReturn = false;
 
-      if (cells.length === bounds.maxColumns) {
-        yield { ok: false, code: "columns_exceeded" };
+    return content[position] === "\n" ? position + 1 : position;
+  };
 
-        return;
+  const afterLineEnd = (content: string, position: number): number => {
+    afterReturn = content[position] === "\r";
+
+    return skipLineFeed(content, Math.min(position + 1, content.length));
+  };
+
+  return function* read(
+    content: string,
+    last: boolean,
+  ): Generator<ImportTextResult<ImportTextRow>, void> {
+    const cutOff = () => last && cells !== null;
+    let position = skipLineFeed(content, 0);
+
+    while (position < content.length || cutOff()) {
+      if (cells === null) {
+        ordinal += 1;
+
+        if (isLineEnd(content[position])) {
+          position = afterLineEnd(content, position);
+          continue;
+        }
+
+        cells = [];
+        malformedColumns = [];
+
+        const refused = startCell(0);
+
+        if (refused !== null) {
+          yield { ok: false, code: refused };
+
+          return;
+        }
       }
 
-      if (slots > bounds.maxSlots) {
-        yield { ok: false, code: "slots_exceeded" };
+      const end = cell.read(content, position);
 
-        return;
-      }
-
-      if (exceedsBytes(cell.value, bounds.maxCellBytes)) {
+      if (cell.exceeds(bounds.maxCellBytes)) {
         yield { ok: false, code: "cell_exceeded" };
 
         return;
       }
 
-      cells.push(cell.value);
+      if (end === content.length && !last) {
+        return;
+      }
 
-      if (cell.malformed) {
+      const { value, malformed } = cell.take();
+
+      cells.push(value);
+
+      if (malformed) {
         malformedColumns.push(cells.length);
       }
 
-      open = content[cell.end] === separator;
-      position = open ? cell.end + 1 : afterLineEnd(content, cell.end);
-    }
+      if (content[end] === separator) {
+        const refused = startCell(cells.length);
 
-    yield { ok: true, value: { ordinal, cells, malformedColumns } };
-  }
+        if (refused !== null) {
+          yield { ok: false, code: refused };
+
+          return;
+        }
+
+        position = end + 1;
+      } else {
+        yield { ok: true, value: { ordinal, cells, malformedColumns } };
+
+        cells = null;
+        position = afterLineEnd(content, end);
+      }
+    }
+  };
 }
