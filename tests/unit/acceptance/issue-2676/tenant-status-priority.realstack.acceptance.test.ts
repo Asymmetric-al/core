@@ -545,13 +545,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("never deadlocks or times out while checkouts, membership work and money work meet repeated suspensions", async () => {
       const world = await organization();
-      const donor = await donorOf(world);
+      const donors = [await donorOf(world), await donorOf(world)];
       const operatorClient = await session();
       const answers = new Set<string>();
       const changed = new AbortController();
       await operatorClient.query("set deadlock_timeout = '50ms'");
 
-      const steps = [
+      const lanesOf = (donor: Donor) => [
         async (client: Client) => {
           answers.add(`gift ${await gift(client, world, 20)}`);
         },
@@ -570,6 +570,7 @@ describe.skipIf(!ADMIN_URL)(
           await client.query("select pg_sleep(0.01)");
           answers.add(`money ${await shareLock(client, world.tenant)}`);
           await client.query("rollback");
+          await sleep(20);
         },
         async (client: Client) => {
           const saved = await asDonor(
@@ -583,7 +584,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      const running = [...steps, ...steps].map(async (step) => {
+      const running = donors.flatMap(lanesOf).map(async (step) => {
         const client = await session();
         await client.query("set deadlock_timeout = '50ms'");
 
