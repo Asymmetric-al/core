@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: Replaces nine functions in place, each from its text in force, with the same signature, owner and grants. The running release keeps working: it claims layouts 1 and 2 only, and a receipt with the new layouts 3 and 4 waits in the queue for the new release. ALTER POLICY narrows one new kind of work only. The REVOKE CREATE statement removes only this transaction's temporary CREATE grant on the tenant_guard schema, and the REVOKEs on the new functions only clear default grants. issue=AL-578
+-- EXPAND-EXCEPTION: Replaces ten functions in place, each from its text in force, with the same signature, owner and grants. The running release keeps working: it claims layouts 1 and 2 only, and a receipt with the new layouts 3 and 4 waits in the queue for the new release. ALTER POLICY narrows one new kind of work only. The REVOKE CREATE statement removes only this transaction's temporary CREATE grant on the tenant_guard schema, and the REVOKEs on the new functions only clear default grants. issue=AL-578
 -- AL-578, second half: a U.S. receipt says what the donor received, and a gift
 -- of 250 US dollars or more that nobody has answered for waits for Finance.
 --
@@ -10,16 +10,23 @@
 --    private.receipt_disclosure() decides it for every version and writer.
 --    The 250 dollars are counted on the eligible part of the one gift, after
 --    the value of what the donor received (#938). A line without a confirmed
---    answer counts in full.
+--    answer counts in full. A gift of any amount waits when staff said what the
+--    donor received and no line carries that answer, because lines were changed
+--    before posting.
 -- 2. A waiting version has no layout, so it has no file, and a receipt mail
 --    needs a file. The gift, its posting and its balance never wait.
 -- 3. A task tells Finance. When staff answer, private.release_answered_receipt()
 --    adds the next version with the answer, and the task closes. An answer
 --    given to a fund, a legal entity or the organization is taken up by the
---    next run of the receipt job. Until a file is ready, a changed answer gives
---    one more version, so that the one document has the final answer.
+--    next run of the receipt job. A receipt that waited takes a changed answer on
+--    the gift line until its document exists. The answer of a fund, a legal
+--    entity or the organization is taken only while it waits. Every other receipt
+--    keeps the answer it had when it was written, also while it has no document
+--    yet.
 -- 4. Layouts 3 and 4 are layouts 1 and 2 with the statement. The claim hands
---    out, line by line, the answer that the version keeps.
+--    out, line by line, the answer that the version keeps. Lines that share one
+--    benefit have deductibility.is_shared, so that its value is taken off once
+--    and named once, in private.receipt_deductibility() and in the claim.
 -- 5. Every new version pins the current row of
 --    public.contribution_dating_facts (AL-573). NULL means not recorded.
 -- 6. tenant_guard.gift_deductibility_inputs() also says that the receipt waits,
@@ -36,7 +43,7 @@
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
 -- run at its first CREATE FUNCTION (42723). This file has committed when this
 -- read-only check is true: SELECT
--- to_regprocedure('private.receipt_disclosure(text,text,text,bigint,jsonb)') IS NOT NULL.
+-- to_regprocedure('private.receipt_disclosure(text,text,text,bigint,jsonb,boolean)') IS NOT NULL.
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20270350090000.
@@ -44,12 +51,132 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- The rule of 20270311047000, with one more key: lines with is_shared hold one
+-- answer between them, so its value is taken off once over their sum. A gift has
+-- at most one such group, and each later version keeps the key.
+CREATE OR REPLACE FUNCTION private.receipt_deductibility(
+  p_lines JSONB,
+  p_total_cents BIGINT,
+  OUT lines JSONB,
+  OUT deductible_cents BIGINT
+)
+RETURNS RECORD
+LANGUAGE plpgsql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_usable BOOLEAN;
+BEGIN
+  SELECT pg_catalog.bool_and(COALESCE(
+           (x.line ->> 'amount_cents') ~ '^[0-9]{1,15}$'
+           AND CASE x.line -> 'deductibility' ->> 'source'
+                 WHEN 'fee_cover' THEN true
+                 ELSE x.line -> 'deductibility' ->> 'source' IN ('line', 'fund', 'legal_entity', 'tenant', 'built_in')
+                      AND CASE x.line #>> '{deductibility,answer,deductibility_policy}'
+                            WHEN 'has_goods_services' THEN
+                              (x.line #>> '{deductibility,answer,goods_services_fmv}') ~ '^[1-9][0-9]{0,7}$'
+                            ELSE x.line #>> '{deductibility,answer,deductibility_policy}'
+                                 IN ('fully_deductible', 'non_deductible', 'in_kind')
+                          END
+               END, false))
+    INTO v_usable
+    FROM pg_catalog.jsonb_array_elements(p_lines) AS x(line);
+  IF v_usable IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  WITH item AS (
+    SELECT x.n,
+           x.line,
+           (x.line ->> 'amount_cents')::BIGINT AS amount,
+           x.line -> 'deductibility' AS d,
+           x.line #>> '{deductibility,answer,deductibility_policy}' AS policy,
+           CASE
+             WHEN x.line #> '{deductibility,is_shared}' = 'true'::JSONB THEN 'shared'
+             WHEN x.line -> 'deductibility' ->> 'source' = 'line' THEN 'line:' || x.n
+             WHEN x.line -> 'deductibility' ->> 'source' = 'fund' THEN 'fund:' || (x.line ->> 'fund_id')
+             ELSE x.line -> 'deductibility' ->> 'source'
+           END AS holder
+      FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS x(line, n)
+  ), shared AS (
+    -- What is left of one answer's value once the lines before took theirs.
+    SELECT i.*,
+           GREATEST(0, (i.d #>> '{answer,goods_services_fmv}')::BIGINT - COALESCE(
+             pg_catalog.sum(i.amount) OVER (
+               PARTITION BY i.holder ORDER BY i.n ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))::BIGINT AS value_left,
+           i.n = pg_catalog.max(i.n) OVER (PARTITION BY i.holder) AS is_last
+      FROM item AS i
+  ), valued AS (
+    SELECT s.*,
+           CASE WHEN s.policy = 'has_goods_services' THEN
+             CASE WHEN s.is_last THEN s.value_left ELSE LEAST(s.value_left, s.amount) END
+           END AS value
+      FROM shared AS s
+  ), answered AS (
+    SELECT v.*,
+           CASE v.policy
+             WHEN 'fully_deductible' THEN v.amount
+             WHEN 'has_goods_services' THEN GREATEST(0, v.amount - v.value)
+             WHEN 'non_deductible' THEN 0
+           END AS deductible
+      FROM valued AS v
+  ), gift AS (
+    -- A covered fee counts when something else in the gift does, and also when
+    -- nothing else is left of a gift that counted in full.
+    SELECT COALESCE(pg_catalog.bool_or(a.deductible > 0) FILTER (WHERE a.holder <> 'fee_cover')
+                    OR pg_catalog.bool_and(a.policy = 'fully_deductible') FILTER (WHERE a.holder <> 'fee_cover'), false) AS is_deductible,
+           COALESCE(pg_catalog.bool_and(a.d -> 'is_confirmed' = 'true'::JSONB) FILTER (WHERE a.holder <> 'fee_cover'), false) AS is_confirmed
+      FROM answered AS a
+  ), stated AS (
+    SELECT a.n,
+           a.line,
+           a.amount,
+           f.deductible,
+           pg_catalog.jsonb_build_object(
+             'source', a.d -> 'source',
+             'answer', a.d -> 'answer',
+             'deductibility_policy', f.policy,
+             'deductible_amount', f.deductible,
+             'goods_services_fmv', a.value,
+             'quid_pro_quo', a.d #> '{answer,quid_pro_quo}',
+             'in_kind_description', a.d #> '{answer,in_kind_description}',
+             'is_deductible', CASE f.policy
+                                WHEN 'fully_deductible' THEN true
+                                WHEN 'has_goods_services' THEN f.deductible > 0
+                                ELSE false
+                              END,
+             'is_confirmed', CASE WHEN a.holder = 'fee_cover' THEN g.is_confirmed
+                                  ELSE COALESCE(a.d -> 'is_confirmed' = 'true'::JSONB, false) END
+           ) || CASE WHEN a.holder = 'shared' THEN '{"is_shared": true}'::JSONB ELSE '{}'::JSONB END AS facts
+      FROM answered AS a
+     CROSS JOIN gift AS g
+     CROSS JOIN LATERAL (
+       SELECT CASE WHEN a.holder <> 'fee_cover' THEN a.policy
+                   WHEN g.is_deductible THEN 'fully_deductible'
+                   ELSE 'non_deductible' END AS policy,
+              CASE WHEN a.holder <> 'fee_cover' THEN a.deductible
+                   WHEN g.is_deductible THEN a.amount
+                   ELSE 0 END AS deductible
+     ) AS f
+  )
+  SELECT pg_catalog.jsonb_agg(
+           s.line || pg_catalog.jsonb_build_object('deductibility', s.facts) ORDER BY s.n),
+         COALESCE(pg_catalog.sum(s.deductible), 0)
+    INTO lines, deductible_cents
+    FROM stated AS s
+  HAVING pg_catalog.sum(s.amount) = p_total_cents;
+END;
+$$;
+
 CREATE FUNCTION private.receipt_disclosure(
   p_country_code TEXT,
   p_currency TEXT,
   p_reason TEXT,
   p_total_cents BIGINT,
-  p_lines JSONB
+  p_lines JSONB,
+  p_leaves_out_an_answer BOOLEAN
 )
 RETURNS TEXT
 LANGUAGE sql
@@ -58,12 +185,13 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   -- Core cannot compare another currency with 250 US dollars, so there every
-  -- unanswered gift of a U.S. issuer waits.
+  -- unanswered gift of a U.S. issuer waits. A gift of any amount waits when staff
+  -- said what the donor received and that answer has no line.
   SELECT CASE
            WHEN p_reason = 'void' OR p_country_code IS DISTINCT FROM 'US' THEN 'none'
            WHEN d.deductible_cents IS NULL THEN
              CASE WHEN p_currency = 'usd' AND p_total_cents < 25000 THEN 'none' ELSE 'waiting' END
-           WHEN a.is_open AND (p_currency <> 'usd' OR a.eligible_cents >= 25000) THEN 'waiting'
+           WHEN a.is_open AND (p_leaves_out_an_answer OR p_currency <> 'usd' OR a.eligible_cents >= 25000) THEN 'waiting'
            ELSE 'stated'
          END
     FROM private.receipt_deductibility(p_lines, p_total_cents) AS d
@@ -145,11 +273,39 @@ AS $$
          END;
 $$;
 
+-- Whether staff gave an answer other than "nothing in return" that no line of
+-- the gift carries as it was given, because lines were changed before posting.
+CREATE FUNCTION private.receipt_leaves_out_an_answer(p_tenant_id UUID, p_posted_gift_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.posted_gifts AS g
+     CROSS JOIN LATERAL private.gift_line_answers(g.tenant_id, g.staged_gift_id, g.donation_id) AS a
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = p_posted_gift_id
+       AND NOT a.is_confirmed
+       AND a.answer ->> 'deductibility_policy' <> 'fully_deductible'
+  );
+$$;
+
 -- The lines of a version that has no document yet, with the answers in force
 -- now. Staff's own answer for a line comes first, then the answer the version
--- keeps when somebody confirmed it, then the fund's and the defaults. When staff
--- answer a gift whose lines were changed before posting, and every line the
--- donor gave has an answer, those answers speak for the whole gift.
+-- keeps when somebody confirmed it, then the fund's and the defaults.
+--
+-- When staff save an answer and every line the donor gave has one, the answers
+-- of the lines that were changed before posting speak for the changed lines:
+--   one answer without a benefit    every changed line takes it;
+--   one benefit, and "nothing in return" for the rest
+--                                   the changed lines share that one benefit;
+--   anything else                   those lines stay open.
+-- A new line, which no line the donor gave stands behind, keeps its own fund's
+-- answer. Only "nothing in return" from a fund does not keep a line out of a
+-- shared benefit.
 CREATE FUNCTION private.answered_receipt_lines(
   p_facts public.gift_receipt_facts,
   p_by_staff BOOLEAN
@@ -166,68 +322,84 @@ AS $$
      WHERE g.tenant_id = p_facts.tenant_id
        AND g.id = p_facts.posted_gift_id
   ), own AS (
-    SELECT a.line_number, a.answer, a.is_confirmed
+    SELECT a.line_number, a.answer, a.is_confirmed, a.answer ->> 'deductibility_policy' AS policy
       FROM gift AS g
      CROSS JOIN LATERAL private.gift_line_answers(p_facts.tenant_id, g.staged_gift_id, g.donation_id) AS a
   ), given AS (
-    SELECT private.deductibility_answer(
-             i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description) AS answer
+    SELECT COALESCE(pg_catalog.bool_and(i.deductibility_policy IS NOT NULL), false) AS is_complete
       FROM gift AS g
       JOIN public.donation_intake_lines AS i
         ON i.tenant_id = p_facts.tenant_id
        AND i.donation_id = g.donation_id
      WHERE NOT i.is_fee_cover
   ), said AS (
-    SELECT COALESCE(pg_catalog.bool_and(g.answer IS NOT NULL), false) AS is_complete,
-           CASE WHEN pg_catalog.count(DISTINCT g.answer) = 1
-                 AND pg_catalog.min(g.answer ->> 'deductibility_policy') <> 'has_goods_services'
-                THEN (pg_catalog.array_agg(g.answer))[1] END AS same_answer,
-           COALESCE(pg_catalog.bool_or(
-             g.answer ->> 'deductibility_policy' IN ('non_deductible', 'in_kind')), false) AS has_other
-      FROM given AS g
-  ), changed AS (
-    SELECT EXISTS (SELECT 1 FROM own AS o WHERE NOT o.is_confirmed) AS is_true,
-           EXISTS (
-             SELECT 1 FROM own AS o
-              WHERE o.line_number IS NULL
-                AND o.answer ->> 'deductibility_policy' <> 'fully_deductible') AS lost_answer,
-           EXISTS (
-             SELECT 1
-               FROM pg_catalog.jsonb_array_elements(p_facts.lines_snapshot) AS x(line)
-               JOIN own AS o ON o.line_number = (x.line ->> 'line_number')::INTEGER
-              WHERE o.answer IS NULL
-                AND x.line -> 'is_fee_cover' IS DISTINCT FROM 'true'::JSONB) AS has_new_line
-  ), whole AS (
-    SELECT p_by_staff AND c.is_true AND s.is_complete
-           AND (s.same_answer IS NOT NULL OR NOT (c.lost_answer OR (c.has_new_line AND s.has_other))) AS is_true,
-           s.same_answer
-      FROM said AS s
-     CROSS JOIN changed AS c
+    SELECT CASE
+             WHEN NOT p_by_staff OR NOT (SELECT g.is_complete FROM given AS g) THEN NULL
+             WHEN pg_catalog.count(*) FILTER (WHERE o.policy = 'has_goods_services') = 0
+                  AND pg_catalog.count(DISTINCT o.answer) = 1 THEN
+               (pg_catalog.array_agg(o.answer))[1]
+             WHEN pg_catalog.count(*) FILTER (WHERE o.policy = 'has_goods_services') = 1
+                  AND pg_catalog.bool_and(o.policy IN ('has_goods_services', 'fully_deductible')) THEN
+               (pg_catalog.array_agg(o.answer) FILTER (WHERE o.policy = 'has_goods_services'))[1]
+           END AS answer
+      FROM own AS o
+     WHERE o.answer IS NOT NULL
+       AND NOT o.is_confirmed
+  ), item AS (
+    SELECT x.line, x.n, o.answer, o.is_confirmed, f.answer AS fund_answer,
+           s.answer AS said,
+           s.answer ->> 'deductibility_policy' = 'has_goods_services' AS is_benefit,
+           x.line -> 'is_fee_cover' IS NOT DISTINCT FROM 'true'::JSONB AS is_fee_cover
+      FROM pg_catalog.jsonb_array_elements(p_facts.lines_snapshot) WITH ORDINALITY AS x(line, n)
+     CROSS JOIN said AS s
+      LEFT JOIN own AS o ON o.line_number = (x.line ->> 'line_number')::INTEGER
+      LEFT JOIN LATERAL (
+        SELECT CASE
+                 WHEN x.line #> '{deductibility,is_confirmed}' = 'true'::JSONB
+                      AND x.line #>> '{deductibility,source}' = 'fund' THEN x.line #> '{deductibility,answer}'
+                 ELSE private.deductibility_answer(
+                        d.deductibility_policy, d.goods_services_fmv, d.quid_pro_quo, d.in_kind_description)
+               END AS answer
+          FROM public.funds AS d
+         WHERE d.tenant_id = p_facts.tenant_id
+           AND d.id = (x.line ->> 'fund_id')::UUID
+      ) AS f ON true
+  ), placed AS (
+    SELECT i.*,
+           CASE
+             WHEN i.said IS NULL OR i.is_fee_cover OR i.is_confirmed THEN NULL
+             WHEN i.answer IS NULL AND i.fund_answer IS NOT NULL
+                  AND NOT (i.is_benefit AND i.fund_answer ->> 'deductibility_policy' = 'fully_deductible') THEN 'fund'
+             ELSE 'line'
+           END AS takes
+      FROM item AS i
+  ), ruled AS (
+    SELECT p.*,
+           -- A benefit that no line is left to carry is never dropped.
+           CASE WHEN NOT p.is_benefit OR pg_catalog.bool_or(p.takes = 'line') OVER () THEN p.takes END AS rule
+      FROM placed AS p
   )
   SELECT pg_catalog.jsonb_agg(
-           x.line || pg_catalog.jsonb_build_object('deductibility',
+           r.line || pg_catalog.jsonb_build_object('deductibility',
              CASE
-               WHEN w.is_true AND x.line -> 'is_fee_cover' IS DISTINCT FROM 'true'::JSONB THEN
-                 pg_catalog.jsonb_build_object(
-                   'source', 'line',
-                   'answer', COALESCE(
-                     w.same_answer, o.answer, private.deductibility_answer('fully_deductible', NULL, NULL, NULL)),
-                   'is_confirmed', true)
-               WHEN o.answer IS NOT NULL THEN
-                 pg_catalog.jsonb_build_object('source', 'line', 'answer', o.answer, 'is_confirmed', o.is_confirmed)
-               WHEN x.line -> 'is_fee_cover' = 'true'::JSONB THEN
+               WHEN r.rule = 'line' THEN
+                 pg_catalog.jsonb_build_object('source', 'line', 'answer', r.said, 'is_confirmed', true)
+                 || CASE WHEN r.is_benefit THEN '{"is_shared": true}'::JSONB ELSE '{}'::JSONB END
+               WHEN r.rule = 'fund' THEN
+                 pg_catalog.jsonb_build_object('source', 'fund', 'answer', r.fund_answer, 'is_confirmed', true)
+               WHEN r.answer IS NOT NULL THEN
+                 pg_catalog.jsonb_build_object('source', 'line', 'answer', r.answer, 'is_confirmed', r.is_confirmed)
+               WHEN r.is_fee_cover THEN
                  pg_catalog.jsonb_build_object('source', 'fee_cover', 'answer', NULL)
-               WHEN x.line #> '{deductibility,is_confirmed}' = 'true'::JSONB
-                    AND x.line #>> '{deductibility,source}' <> 'line' THEN
-                 x.line -> 'deductibility'
+               WHEN r.line #> '{deductibility,is_confirmed}' = 'true'::JSONB
+                    AND r.line #>> '{deductibility,source}' <> 'line' THEN
+                 r.line -> 'deductibility'
                ELSE private.deductibility_in_force(
-                      p_facts.tenant_id, p_facts.legal_entity_id, (x.line ->> 'fund_id')::UUID)
-                    || CASE WHEN o.is_confirmed IS FALSE THEN '{"is_confirmed": false}'::JSONB ELSE '{}'::JSONB END
+                      p_facts.tenant_id, p_facts.legal_entity_id, (r.line ->> 'fund_id')::UUID)
+                    || CASE WHEN r.is_confirmed IS FALSE THEN '{"is_confirmed": false}'::JSONB ELSE '{}'::JSONB END
              END)
-           ORDER BY x.n)
-    FROM pg_catalog.jsonb_array_elements(p_facts.lines_snapshot) WITH ORDINALITY AS x(line, n)
-   CROSS JOIN whole AS w
-    LEFT JOIN own AS o ON o.line_number = (x.line ->> 'line_number')::INTEGER;
+           ORDER BY r.n)
+    FROM ruled AS r;
 $$;
 
 -- Adds the next version of a receipt that waited, once its answer is there. It
@@ -302,7 +474,8 @@ BEGIN
      OR v_stated.lines = v_head.lines_snapshot
      OR (v_head.disclosure = 'waiting' AND private.receipt_disclosure(
            v_head.issuer_country_code, v_head.currency, 'correction',
-           v_head.total_amount_cents, v_stated.lines) = 'waiting') THEN
+           v_head.total_amount_cents, v_stated.lines,
+           private.receipt_leaves_out_an_answer(p_tenant_id, p_posted_gift_id)) = 'waiting') THEN
     RETURN false;
   END IF;
 
@@ -335,7 +508,10 @@ END;
 $$;
 
 -- For the receipt job: receipts that wait although an answer is there now. It
--- looks only at open Finance work, and skips a gift that somebody else holds.
+-- goes through open Finance work one organization at a time, because an
+-- organization's own default is readable only for the current tenant. It visits a
+-- gift only when its line, a fund, its legal entity or the organization has an
+-- answer, and skips a gift that somebody else holds.
 CREATE FUNCTION private.release_answered_receipts(p_limit INTEGER)
 RETURNS INTEGER
 LANGUAGE plpgsql
@@ -344,58 +520,99 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
+  v_tenant_id UUID;
+  v_has_default BOOLEAN;
   v_gift RECORD;
   v_released INTEGER := 0;
   v_tenant TEXT := COALESCE(pg_catalog.current_setting('app.current_tenant_id', true), '');
 BEGIN
-  FOR v_gift IN
-    SELECT f.tenant_id, f.posted_gift_id, f.legal_entity_id, f.lines_snapshot, g.donation_id
+  FOR v_tenant_id IN
+    SELECT a.tenant_id
       FROM public.mission_control_attention_items AS a
-      JOIN public.posted_gifts AS g
-        ON g.tenant_id = a.tenant_id
-       AND g.donation_id = (a.details ->> 'contributionId')::UUID
-      JOIN public.gift_receipt_facts AS f
-        ON f.tenant_id = g.tenant_id
-       AND f.posted_gift_id = g.id
-       AND f.disclosure = 'waiting'
      WHERE a.issue_type = 'receipt_answer_missing'
        AND a.status <> 'resolved'
-       AND NOT EXISTS (
-             SELECT 1
-               FROM public.gift_receipt_facts AS n
-              WHERE n.tenant_id = f.tenant_id
-                AND n.posted_gift_id = f.posted_gift_id
-                AND n.facts_version > f.facts_version
-           )
-     ORDER BY a.first_seen_at, a.id
+     GROUP BY a.tenant_id
+     ORDER BY pg_catalog.min(a.first_seen_at), a.tenant_id
   LOOP
     EXIT WHEN v_released >= p_limit;
-    -- The organization's own default is readable only for the current tenant.
-    PERFORM pg_catalog.set_config('app.current_tenant_id', v_gift.tenant_id::TEXT, true);
-    CONTINUE WHEN NOT EXISTS (
-      SELECT 1
-        FROM public.donation_intake_lines AS i
-       WHERE i.tenant_id = v_gift.tenant_id
-         AND i.donation_id = v_gift.donation_id
-         AND i.deductibility_policy IS NOT NULL
-    ) AND NOT EXISTS (
-      SELECT 1
-        FROM pg_catalog.jsonb_array_elements(v_gift.lines_snapshot) AS x(line)
-       WHERE x.line #> '{deductibility,is_confirmed}' = 'false'::JSONB
-         AND x.line #>> '{deductibility,source}' <> 'fee_cover'
-         AND private.deductibility_in_force(
-               v_gift.tenant_id, v_gift.legal_entity_id, (x.line ->> 'fund_id')::UUID) ->> 'source' <> 'built_in'
-    );
-    CONTINUE WHEN NOT pg_catalog.pg_try_advisory_xact_lock(
-      pg_catalog.hashtextextended(v_gift.posted_gift_id::TEXT, 2681));
-    BEGIN
-      IF private.release_answered_receipt(v_gift.tenant_id, v_gift.posted_gift_id, false) THEN
-        v_released := v_released + 1;
-      END IF;
-    EXCEPTION WHEN OTHERS THEN
-      RAISE WARNING 'release_answered_receipts skipped gift % (%): the next run tries it again',
-        v_gift.posted_gift_id, SQLSTATE;
-    END;
+    PERFORM pg_catalog.set_config('app.current_tenant_id', v_tenant_id::TEXT, true);
+    v_has_default := private.tenant_deductibility_default(v_tenant_id) IS NOT NULL;
+
+    FOR v_gift IN
+      SELECT f.posted_gift_id, f.legal_entity_id, f.lines_snapshot, g.donation_id
+        FROM public.mission_control_attention_items AS a
+        JOIN public.posted_gifts AS g
+          ON g.tenant_id = a.tenant_id
+         AND g.donation_id = (a.details ->> 'contributionId')::UUID
+        JOIN public.gift_receipt_facts AS f
+          ON f.tenant_id = g.tenant_id
+         AND f.posted_gift_id = g.id
+         AND f.disclosure = 'waiting'
+       WHERE a.tenant_id = v_tenant_id
+         AND a.issue_type = 'receipt_answer_missing'
+         AND a.status <> 'resolved'
+         AND NOT EXISTS (
+               SELECT 1
+                 FROM public.gift_receipt_facts AS n
+                WHERE n.tenant_id = f.tenant_id
+                  AND n.posted_gift_id = f.posted_gift_id
+                  AND n.facts_version > f.facts_version
+             )
+         AND (
+               v_has_default
+               OR EXISTS (
+                    SELECT 1
+                      FROM public.legal_entities AS le
+                     WHERE le.tenant_id = f.tenant_id
+                       AND le.id = f.legal_entity_id
+                       AND le.deductibility_policy IS NOT NULL
+                  )
+               OR EXISTS (
+                    SELECT 1
+                      FROM public.donation_intake_lines AS i
+                     WHERE i.tenant_id = g.tenant_id
+                       AND i.donation_id = g.donation_id
+                       AND i.deductibility_policy IS NOT NULL
+                  )
+               OR EXISTS (
+                    SELECT 1
+                      FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) AS x(line)
+                      JOIN public.funds AS d
+                        ON d.tenant_id = f.tenant_id
+                       AND d.id = (x.line ->> 'fund_id')::UUID
+                     WHERE x.line #> '{deductibility,is_confirmed}' = 'false'::JSONB
+                       AND x.line #>> '{deductibility,source}' <> 'fee_cover'
+                       AND d.deductibility_policy IS NOT NULL
+                  )
+             )
+       ORDER BY a.first_seen_at, a.id
+    LOOP
+      EXIT WHEN v_released >= p_limit;
+      CONTINUE WHEN NOT EXISTS (
+        SELECT 1
+          FROM public.donation_intake_lines AS i
+         WHERE i.tenant_id = v_tenant_id
+           AND i.donation_id = v_gift.donation_id
+           AND i.deductibility_policy IS NOT NULL
+      ) AND NOT EXISTS (
+        SELECT 1
+          FROM pg_catalog.jsonb_array_elements(v_gift.lines_snapshot) AS x(line)
+         WHERE x.line #> '{deductibility,is_confirmed}' = 'false'::JSONB
+           AND x.line #>> '{deductibility,source}' <> 'fee_cover'
+           AND private.deductibility_in_force(
+                 v_tenant_id, v_gift.legal_entity_id, (x.line ->> 'fund_id')::UUID) ->> 'source' <> 'built_in'
+      );
+      CONTINUE WHEN NOT pg_catalog.pg_try_advisory_xact_lock(
+        pg_catalog.hashtextextended(v_gift.posted_gift_id::TEXT, 2681));
+      BEGIN
+        IF private.release_answered_receipt(v_tenant_id, v_gift.posted_gift_id, false) THEN
+          v_released := v_released + 1;
+        END IF;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'release_answered_receipts skipped gift % (%): the next run tries it again',
+          v_gift.posted_gift_id, SQLSTATE;
+      END;
+    END LOOP;
   END LOOP;
   PERFORM pg_catalog.set_config('app.current_tenant_id', v_tenant, true);
 
@@ -487,16 +704,19 @@ CREATE TRIGGER gift_receipt_facts_answer_task
   FOR EACH ROW
   EXECUTE FUNCTION private.receipt_answer_task();
 
-ALTER FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB) OWNER TO postgres;
+ALTER FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB, BOOLEAN) OWNER TO postgres;
 ALTER FUNCTION private.receipt_file_template(public.gift_receipt_facts) OWNER TO postgres;
+ALTER FUNCTION private.receipt_leaves_out_an_answer(UUID, UUID) OWNER TO postgres;
 ALTER FUNCTION private.answered_receipt_lines(public.gift_receipt_facts, BOOLEAN) OWNER TO postgres;
 ALTER FUNCTION private.release_answered_receipt(UUID, UUID, BOOLEAN) OWNER TO postgres;
 ALTER FUNCTION private.release_receipt_of_answer(UUID, UUID) OWNER TO postgres;
 ALTER FUNCTION private.release_answered_receipts(INTEGER) OWNER TO postgres;
 ALTER FUNCTION private.receipt_answer_task() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB)
+REVOKE ALL ON FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.receipt_file_template(public.gift_receipt_facts)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.receipt_leaves_out_an_answer(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.answered_receipt_lines(public.gift_receipt_facts, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -509,6 +729,7 @@ REVOKE ALL ON FUNCTION private.release_answered_receipts(INTEGER)
 REVOKE ALL ON FUNCTION private.receipt_answer_task()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.release_receipt_of_answer(UUID, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.answered_receipt_lines(public.gift_receipt_facts, BOOLEAN) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.serialize_receipt_fact_version()
  RETURNS trigger
@@ -599,9 +820,15 @@ BEGIN
       NEW.tax_deductible_amount_cents := stated.deductible_cents;
     END IF;
   END IF;
-  -- A gift that had a receipt before the statement existed keeps its layout.
+  -- A gift that had a receipt before the statement existed keeps its layout. An
+  -- answer without a line makes a first version wait, and a later one only when
+  -- the gift waited before.
   NEW.disclosure := CASE WHEN prior.disclosure='older' THEN 'older'
-    ELSE private.receipt_disclosure(NEW.issuer_country_code,NEW.currency,NEW.fact_reason,NEW.total_amount_cents,NEW.lines_snapshot) END;
+    ELSE private.receipt_disclosure(NEW.issuer_country_code,NEW.currency,NEW.fact_reason,NEW.total_amount_cents,NEW.lines_snapshot,
+      (prior.id IS NULL OR EXISTS (
+        SELECT 1 FROM public.gift_receipt_facts w
+         WHERE w.tenant_id=NEW.tenant_id AND w.posted_gift_id=NEW.posted_gift_id AND w.disclosure='waiting'))
+      AND private.receipt_leaves_out_an_answer(NEW.tenant_id,NEW.posted_gift_id)) END;
   NEW.dating_fact_id := NULL;
   NEW.dating_fact_revision := NULL;
   NEW.dating_fact_source_digest := NULL;
@@ -1234,8 +1461,10 @@ BEGIN
                                    WHEN c.template_version >= 3 THEN pg_catalog.jsonb_build_object(
                                      'statement', pg_catalog.jsonb_build_object(
                                        'source', e.line #> '{deductibility,source}',
-                                       'holder', CASE e.line #>> '{deductibility,source}'
-                                                   WHEN 'fund' THEN 'fund:' || (e.line ->> 'fund_id')
+                                       'holder', CASE
+                                                   WHEN e.line #> '{deductibility,is_shared}' = 'true'::JSONB THEN 'shared'
+                                                   WHEN e.line #>> '{deductibility,source}' = 'fund'
+                                                     THEN 'fund:' || (e.line ->> 'fund_id')
                                                    ELSE 'line:' || (e.line ->> 'line_number')
                                                  END,
                                        'policy', e.line #> '{deductibility,deductibility_policy}',
@@ -1467,17 +1696,19 @@ BEGIN
                             pg_catalog.count(*) FILTER (WHERE NOT pl.is_fee_cover)
                               OVER (PARTITION BY x.line ->> 'fund_id') > 1 AS shares_fund,
                             CASE
+                              -- The answers of the changed lines spoke for this
+                              -- one: what they say now.
+                              WHEN own.is_confirmed IS FALSE
+                                   AND x.line #>> '{deductibility,source}' = 'line'
+                                   AND x.line #> '{deductibility,is_confirmed}' = 'true'::JSONB
+                                THEN private.answered_receipt_lines(f, true) -> (x.n - 1)::INTEGER -> 'deductibility'
                               WHEN own.answer IS NOT NULL THEN pg_catalog.jsonb_build_object(
                                 'source', 'line', 'answer', own.answer)
-                              -- Staff answered every line the donor gave, and
-                              -- this one came out of a split.
-                              WHEN own.is_confirmed IS FALSE AND x.line #>> '{deductibility,source}' = 'line'
-                                THEN x.line -> 'deductibility'
                               WHEN pl.is_fee_cover THEN '{"source": "fee_cover", "answer": null}'::JSONB
                               ELSE private.deductibility_in_force(
                                 g.tenant_id, g.legal_entity_id, (x.line ->> 'fund_id')::UUID)
                             END AS current_answer
-                       FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) AS x(line)
+                       FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) WITH ORDINALITY AS x(line, n)
                        LEFT JOIN public.posted_gift_lines AS pl
                          ON pl.tenant_id = g.tenant_id
                         AND pl.posted_gift_id = g.id

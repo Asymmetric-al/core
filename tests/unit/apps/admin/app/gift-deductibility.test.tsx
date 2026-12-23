@@ -283,6 +283,48 @@ describe("AL-575: what the donor received, on a gift", () => {
     expect(panel.getByText("Tax-deductible on the receipt")).toBeTruthy();
   });
 
+  it.each([
+    [
+      "a large gift with an open line",
+      { total_amount: 25_000 },
+      null,
+      "This receipt waits for your answer. A gift of $250 or more needs a receipt that says what the donor received. Answer each line marked “Not confirmed”, and the receipt is made by itself.",
+    ],
+    [
+      "a small gift with an open line",
+      { total_amount: 24_999, leaves_out_an_answer: true },
+      null,
+      "This receipt waits for your answer. Answer each line marked “Not confirmed”, and the receipt is made by itself.",
+    ],
+    [
+      "answered lines that were changed before posting",
+      { leaves_out_an_answer: true },
+      DINNER,
+      "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the receipt still waits, put everything the donor received on one line and answer the other lines “Nothing in return”.",
+    ],
+    [
+      "an answer the receipt has not taken yet",
+      { leaves_out_an_answer: false },
+      DINNER,
+      "Every line has an answer, but this receipt has not taken it yet. A fund’s answer is taken within 30 minutes. If the receipt still waits after that, the gift was moved to another fund: choose Change and save the answer on the line.",
+    ],
+  ])("says what to do about %s", async (_name, receipt, answer, text) => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(answer),
+          receipt: {
+            ...RECEIPT,
+            is_waiting: true,
+            states_answers: false,
+            ...receipt,
+          },
+        }),
+    });
+    const panel = within(await region());
+    await expect(panel.findByText(text)).resolves.toBeTruthy();
+  });
+
   it("says when the receipt is from before receipts said what the donor received", async () => {
     stub({
       read: () =>

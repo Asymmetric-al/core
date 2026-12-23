@@ -30,6 +30,7 @@ interface CaseLine {
   fund?: FundName;
   fee?: true;
   own?: DeductibilityAnswer;
+  shared?: true;
 }
 
 interface Expected {
@@ -233,6 +234,45 @@ export const DEDUCTIBILITY_CASES: DeductibilityCase[] = [
       { deductible: 0, source: "line", isDeductible: false },
     ],
   },
+  {
+    name: "one answer that several lines share has its value taken off once over their sum",
+    lines: [
+      { amount: 1500, own: DINNER, shared: true },
+      { amount: 45_000, own: DINNER, shared: true },
+    ],
+    total: 42_500,
+    expected: [
+      { deductible: 0, source: "line", value: 1500, isDeductible: false },
+      { deductible: 42_500, source: "line", value: 2500 },
+    ],
+  },
+  {
+    name: "a line with the same answer of its own does not join the lines that share one",
+    lines: [
+      { amount: 5000, own: DINNER },
+      { amount: 3000, own: DINNER, shared: true },
+      { amount: 5000, own: DINNER, shared: true },
+    ],
+    total: 5000,
+    expected: [
+      { deductible: 1000, source: "line", value: 4000 },
+      { deductible: 0, source: "line", value: 3000, isDeductible: false },
+      { deductible: 4000, source: "line", value: 1000 },
+    ],
+  },
+  {
+    name: "a refund of one line leaves the shared value on the others",
+    lines: [
+      { amount: 5000, own: DINNER, shared: true },
+      { amount: 9000, own: DINNER, shared: true },
+    ],
+    left: [0, 9000],
+    total: 5000,
+    expected: [
+      { deductible: 0, source: "line", value: 0, isDeductible: false },
+      { deductible: 5000, source: "line", value: 4000 },
+    ],
+  },
 ];
 
 export function caseInput(item: DeductibilityCase) {
@@ -244,6 +284,7 @@ export function caseInput(item: DeductibilityCase) {
       amount: item.left?.[index] ?? line.amount,
       is_fee_cover: line.fee ?? false,
       override: line.own ?? null,
+      is_shared: line.shared ?? false,
       designation: null,
       fund: line.fund
         ? { id: line.fund, answer: item.funds?.[line.fund] ?? null }

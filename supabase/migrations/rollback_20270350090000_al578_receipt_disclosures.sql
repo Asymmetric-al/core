@@ -1,6 +1,6 @@
 -- Rollback of 20270350090000_al578_receipt_disclosures.sql (AL-578).
--- The nine replaced functions get their earlier text back, the trigger and the
--- seven new functions are dropped, and the read policy of the attention items
+-- The ten replaced functions get their earlier text back, the trigger and the
+-- eight new functions are dropped, and the read policy of the attention items
 -- gets its earlier text. The four columns of public.gift_receipt_facts stay with
 -- their constraints and field policy rows, because issued versions never change
 -- and they hold what each version stated and which gift date it used. A version
@@ -11,11 +11,130 @@
 -- statement. So keep RECEIPT_FILE_RENDERING_ENABLED off until the migration is
 -- applied again. A stored file with layout 3 or 4 is not offered or mailed. The
 -- Finance work for waiting receipts stays open and nothing closes it: the
--- migration does that again after it is applied again.
+-- migration does that again after it is applied again. A gift that got a new
+-- receipt version during the rollback stays as before this change. Its receipt
+-- states nothing, and its open Finance work must be closed by hand. When the lines
+-- of such a gift shared one benefit (deductibility.is_shared), that new version
+-- takes the value off each line and loses the mark: check its amount by hand.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DROP TRIGGER gift_receipt_facts_answer_task ON public.gift_receipt_facts;
+
+CREATE OR REPLACE FUNCTION private.receipt_deductibility(
+  p_lines JSONB,
+  p_total_cents BIGINT,
+  OUT lines JSONB,
+  OUT deductible_cents BIGINT
+)
+RETURNS RECORD
+LANGUAGE plpgsql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_usable BOOLEAN;
+BEGIN
+  SELECT pg_catalog.bool_and(COALESCE(
+           (x.line ->> 'amount_cents') ~ '^[0-9]{1,15}$'
+           AND CASE x.line -> 'deductibility' ->> 'source'
+                 WHEN 'fee_cover' THEN true
+                 ELSE x.line -> 'deductibility' ->> 'source' IN ('line', 'fund', 'legal_entity', 'tenant', 'built_in')
+                      AND CASE x.line #>> '{deductibility,answer,deductibility_policy}'
+                            WHEN 'has_goods_services' THEN
+                              (x.line #>> '{deductibility,answer,goods_services_fmv}') ~ '^[1-9][0-9]{0,7}$'
+                            ELSE x.line #>> '{deductibility,answer,deductibility_policy}'
+                                 IN ('fully_deductible', 'non_deductible', 'in_kind')
+                          END
+               END, false))
+    INTO v_usable
+    FROM pg_catalog.jsonb_array_elements(p_lines) AS x(line);
+  IF v_usable IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  WITH item AS (
+    SELECT x.n,
+           x.line,
+           (x.line ->> 'amount_cents')::BIGINT AS amount,
+           x.line -> 'deductibility' AS d,
+           x.line #>> '{deductibility,answer,deductibility_policy}' AS policy,
+           CASE x.line -> 'deductibility' ->> 'source'
+             WHEN 'line' THEN 'line:' || x.n
+             WHEN 'fund' THEN 'fund:' || (x.line ->> 'fund_id')
+             ELSE x.line -> 'deductibility' ->> 'source'
+           END AS holder
+      FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS x(line, n)
+  ), shared AS (
+    -- What is left of one answer's value once the lines before took theirs.
+    SELECT i.*,
+           GREATEST(0, (i.d #>> '{answer,goods_services_fmv}')::BIGINT - COALESCE(
+             pg_catalog.sum(i.amount) OVER (
+               PARTITION BY i.holder ORDER BY i.n ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))::BIGINT AS value_left,
+           i.n = pg_catalog.max(i.n) OVER (PARTITION BY i.holder) AS is_last
+      FROM item AS i
+  ), valued AS (
+    SELECT s.*,
+           CASE WHEN s.policy = 'has_goods_services' THEN
+             CASE WHEN s.is_last THEN s.value_left ELSE LEAST(s.value_left, s.amount) END
+           END AS value
+      FROM shared AS s
+  ), answered AS (
+    SELECT v.*,
+           CASE v.policy
+             WHEN 'fully_deductible' THEN v.amount
+             WHEN 'has_goods_services' THEN GREATEST(0, v.amount - v.value)
+             WHEN 'non_deductible' THEN 0
+           END AS deductible
+      FROM valued AS v
+  ), gift AS (
+    -- A covered fee counts when something else in the gift does, and also when
+    -- nothing else is left of a gift that counted in full.
+    SELECT COALESCE(pg_catalog.bool_or(a.deductible > 0) FILTER (WHERE a.holder <> 'fee_cover')
+                    OR pg_catalog.bool_and(a.policy = 'fully_deductible') FILTER (WHERE a.holder <> 'fee_cover'), false) AS is_deductible,
+           COALESCE(pg_catalog.bool_and(a.d -> 'is_confirmed' = 'true'::JSONB) FILTER (WHERE a.holder <> 'fee_cover'), false) AS is_confirmed
+      FROM answered AS a
+  ), stated AS (
+    SELECT a.n,
+           a.line,
+           a.amount,
+           f.deductible,
+           pg_catalog.jsonb_build_object(
+             'source', a.d -> 'source',
+             'answer', a.d -> 'answer',
+             'deductibility_policy', f.policy,
+             'deductible_amount', f.deductible,
+             'goods_services_fmv', a.value,
+             'quid_pro_quo', a.d #> '{answer,quid_pro_quo}',
+             'in_kind_description', a.d #> '{answer,in_kind_description}',
+             'is_deductible', CASE f.policy
+                                WHEN 'fully_deductible' THEN true
+                                WHEN 'has_goods_services' THEN f.deductible > 0
+                                ELSE false
+                              END,
+             'is_confirmed', CASE WHEN a.holder = 'fee_cover' THEN g.is_confirmed
+                                  ELSE COALESCE(a.d -> 'is_confirmed' = 'true'::JSONB, false) END
+           ) AS facts
+      FROM answered AS a
+     CROSS JOIN gift AS g
+     CROSS JOIN LATERAL (
+       SELECT CASE WHEN a.holder <> 'fee_cover' THEN a.policy
+                   WHEN g.is_deductible THEN 'fully_deductible'
+                   ELSE 'non_deductible' END AS policy,
+              CASE WHEN a.holder <> 'fee_cover' THEN a.deductible
+                   WHEN g.is_deductible THEN a.amount
+                   ELSE 0 END AS deductible
+     ) AS f
+  )
+  SELECT pg_catalog.jsonb_agg(
+           s.line || pg_catalog.jsonb_build_object('deductibility', s.facts) ORDER BY s.n),
+         COALESCE(pg_catalog.sum(s.deductible), 0)
+    INTO lines, deductible_cents
+    FROM stated AS s
+  HAVING pg_catalog.sum(s.amount) = p_total_cents;
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION private.serialize_receipt_fact_version()
  RETURNS trigger
@@ -960,8 +1079,9 @@ DROP FUNCTION private.release_answered_receipts(INTEGER);
 DROP FUNCTION private.release_receipt_of_answer(UUID, UUID);
 DROP FUNCTION private.release_answered_receipt(UUID, UUID, BOOLEAN);
 DROP FUNCTION private.answered_receipt_lines(public.gift_receipt_facts, BOOLEAN);
+DROP FUNCTION private.receipt_leaves_out_an_answer(UUID, UUID);
 DROP FUNCTION private.receipt_file_template(public.gift_receipt_facts);
-DROP FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB);
+DROP FUNCTION private.receipt_disclosure(TEXT, TEXT, TEXT, BIGINT, JSONB, BOOLEAN);
 
 ALTER POLICY "mission control attention items staff select" ON public.mission_control_attention_items
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read())

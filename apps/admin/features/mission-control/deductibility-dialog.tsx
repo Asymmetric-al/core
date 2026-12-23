@@ -61,7 +61,7 @@ const CHOICES = {
   },
   in_kind: {
     label: "The gift is an item, not money",
-    hint: "The item is described and no amount is stated.",
+    hint: "The item is described and no amount is stated. The receipt does not say whether the donor received something in return.",
   },
 } satisfies Record<Policy, { label: string; hint: string }>;
 

@@ -86,16 +86,31 @@ function followUps(
     }
 
     if (pathname === "/rest/v1/mission_control_attention_items") {
+      const kind = searchParams.get("issue_type") ?? "";
+      const isOldestFirst = searchParams.get("order") === "first_seen_at.asc";
+
       return Response.json(
-        attention.map(({ contributionId, ...row }) => ({
-          task_id: null,
-          urgency: "high",
-          status: "open",
-          dedupe_key: row.id,
-          first_seen_at: row.last_seen_at,
-          details: contributionId ? { contributionId } : {},
-          ...row,
-        })),
+        attention
+          .filter((row) =>
+            kind.startsWith("not.in.")
+              ? !kind.includes(row.issue_type)
+              : kind === `eq.${row.issue_type}`,
+          )
+          .toSorted(
+            (left, right) =>
+              (isOldestFirst ? 1 : -1) *
+              left.last_seen_at.localeCompare(right.last_seen_at),
+          )
+          .slice(0, Number(searchParams.get("limit") ?? "1000"))
+          .map(({ contributionId, ...row }) => ({
+            task_id: null,
+            urgency: "high",
+            status: "open",
+            dedupe_key: row.id,
+            first_seen_at: row.last_seen_at,
+            details: contributionId ? { contributionId } : {},
+            ...row,
+          })),
       );
     }
 
@@ -331,6 +346,37 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(items).toMatchObject([
       { issueLabel: "Receipt waiting", contributionId: "gift-waiting" },
     ]);
+  });
+
+  it("lists the oldest hundred waiting receipts, and they push out no money work", async () => {
+    const { items } = await followUps(
+      [staged("review", { updated_at: hour(1) })],
+      [
+        ...Array.from({ length: 120 }, (_, index) => ({
+          id: `receipt${String(index).padStart(3, "0")}`,
+          issue_type: "receipt_answer_missing",
+          summary: "A receipt waits until you say what the donor received.",
+          last_seen_at: `2026-12-22T09:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.000Z`,
+          contributionId: `gift-receipt${index}`,
+        })),
+        {
+          id: "dispute",
+          issue_type: "payment_dispute",
+          urgency: "critical",
+          summary: "Payment dispute",
+          last_seen_at: hour(1),
+        },
+      ],
+    ).read();
+
+    const ids = items.map((item) => item.id);
+
+    expect(ids).toHaveLength(102);
+    expect(ids).toContain("dispute");
+    expect(ids).toContain("staged:review");
+    expect(ids).toContain("receipt000");
+    expect(ids).toContain("receipt099");
+    expect(ids).not.toContain("receipt100");
   });
 
   it("a hundred open tasks all stay when gifts also wait", async () => {
