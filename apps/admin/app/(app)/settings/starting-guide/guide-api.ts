@@ -1,5 +1,6 @@
 import {
   guideChangedSchema,
+  guideStandingSchema,
   staffGuideAnswerSchema,
 } from "@asym/api/starting-guide/answer";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -11,13 +12,19 @@ import {
   writeRoute,
 } from "@/features/mission-control/route-answer";
 
-import type { GuideContent } from "@asym/api/starting-guide/answer";
+import type {
+  GuideContent,
+  GuideStanding,
+} from "@asym/api/starting-guide/answer";
 
 export const STARTING_GUIDE_QUERY_KEY = ["admin", "starting-guide"] as const;
 
 const ROUTE = "/api/admin/starting-guide";
 
-const staleSchema = z.object({ code: z.literal("stale") });
+const staleSchema = z.object({
+  code: z.literal("stale"),
+  standing: guideStandingSchema,
+});
 
 export type GuideCommand =
   | {
@@ -64,11 +71,12 @@ export function sendGuideCommand(
   );
 }
 
-export function isChangedElsewhere(error: Error | null) {
-  return (
-    error instanceof RefusedWriteError &&
-    staleSchema.safeParse(error.payload).success
-  );
+export function staleStanding(error: Error | null): GuideStanding | null {
+  if (!(error instanceof RefusedWriteError)) {
+    return null;
+  }
+
+  return staleSchema.safeParse(error.payload).data?.standing ?? null;
 }
 
 export function isNoAccess(error: Error | null) {

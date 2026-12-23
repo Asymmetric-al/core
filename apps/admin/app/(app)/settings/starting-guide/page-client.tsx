@@ -26,7 +26,7 @@ import {
   useFocusHandoff,
   useLoadRetry,
 } from "@asym/ui/hooks";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -34,14 +34,11 @@ import type { ReactNode } from "react";
 import { runDetached } from "../../_lib/route-guards";
 import {
   STARTING_GUIDE_QUERY_KEY,
-  isChangedElsewhere,
   isNoAccess,
   loadStartingGuide,
-  sendGuideCommand,
+  staleStanding,
 } from "./guide-api";
-import type { GuideCommand } from "./guide-api";
 import {
-  EMPTY_GUIDE,
   contentOf,
   isTooLong,
   missingToOffer,
@@ -49,6 +46,8 @@ import {
   startEditing,
 } from "./guide-draft";
 import { GuideForm } from "./guide-form";
+import { useGuideCommands } from "./use-guide-commands";
+import type { GuideRequest } from "./use-guide-commands";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -79,13 +78,7 @@ const STATES: Record<
   },
 };
 
-const DONE: Record<GuideCommand["kind"], string> = {
-  save: "Draft saved.",
-  publish: "Published. Missionaries can read it now.",
-  disable: "Disabled. Missionaries no longer see it.",
-};
-
-const FAILED: Record<GuideCommand["kind"], string> = {
+const FAILED: Record<GuideRequest["kind"], string> = {
   save: "The draft wasn’t saved",
   publish: "The guide wasn’t published",
   disable: "The guide wasn’t disabled",
@@ -106,7 +99,7 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <PageShell
       title="Starting guide"
-      description="Write one short guide for your missionaries. They find it under Resources, as Getting started."
+      description="Write one short guide for your missionaries. They find it under Resources, as Getting started. Leave out private details and material you may not share."
       density="compact"
     >
       <div className="flex max-w-3xl flex-col gap-6">{children}</div>
@@ -143,31 +136,6 @@ function useWarnBeforeUnload(when: boolean) {
 
     return () => window.removeEventListener("beforeunload", warn);
   }, [when]);
-}
-
-function useGuideCommand(onDone: (command: GuideCommand) => void) {
-  const attempt = useRef<{ request: string; id: string } | null>(null);
-
-  return useMutation({
-    mutationFn: async (command: GuideCommand) => {
-      const request = JSON.stringify(command);
-
-      if (attempt.current?.request !== request) {
-        attempt.current = { request, id: crypto.randomUUID() };
-      }
-
-      return await sendGuideCommand(command, attempt.current.id);
-    },
-    onSuccess: (_, command) => {
-      attempt.current = null;
-      onDone(command);
-    },
-    onError: (error) => {
-      if (!isUnknownOutcome(error)) {
-        attempt.current = null;
-      }
-    },
-  });
 }
 
 function Standing({ standing }: { standing: GuideStanding }) {
@@ -233,9 +201,9 @@ function Preview({ guide }: { guide: GuideContent }) {
 function publishBlock(
   standing: GuideStanding,
   saved: GuideContent,
-  dirty: boolean,
+  unsaved: boolean,
 ) {
-  if (dirty) {
+  if (unsaved) {
     return "Save your draft before you publish.";
   }
 
@@ -246,34 +214,68 @@ function publishBlock(
   return missingToOffer(saved);
 }
 
+function ChangedElsewhere({
+  disableRefused,
+  offered,
+  saveUnconfirmed,
+  busy,
+  onLoadLatest,
+}: {
+  disableRefused: boolean;
+  offered: boolean;
+  saveUnconfirmed: boolean;
+  busy: boolean;
+  onLoadLatest: () => void;
+}) {
+  const refusedDisable = offered
+    ? "A newer version was published since. Press Disable again to stop offering it."
+    : "The guide is already disabled.";
+
+  return (
+    <Alert variant="warning">
+      <AlertCircle aria-hidden="true" />
+      <AlertTitle>
+        {saveUnconfirmed
+          ? "Your last save isn’t confirmed"
+          : "The guide was changed somewhere else"}
+      </AlertTitle>
+      <AlertDescription>
+        {disableRefused ? <p>{refusedDisable}</p> : null}
+        {saveUnconfirmed ? (
+          <p>
+            What you typed is still on this page. Press Save draft to find out
+            whether it was saved.
+          </p>
+        ) : (
+          <>
+            <p>
+              Nothing here was saved over it. What you typed is still on this
+              page: copy anything you want to keep, because loading the newer
+              version replaces it.
+            </p>
+            <Button
+              variant="outline"
+              size="multiline"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={onLoadLatest}
+            >
+              Load the newer version
+            </Button>
+          </>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function CommandProblem({
   error,
   kind,
-  onLoadLatest,
 }: {
   error: Error;
-  kind: GuideCommand["kind"];
-  onLoadLatest: () => void;
+  kind: GuideRequest["kind"];
 }) {
-  if (isChangedElsewhere(error)) {
-    return (
-      <Alert variant="warning">
-        <AlertCircle aria-hidden="true" />
-        <AlertTitle>The guide was changed somewhere else</AlertTitle>
-        <AlertDescription>
-          <p>
-            Nothing here was saved over it. What you typed is still on this
-            page: copy anything you want to keep, because loading the newer
-            version replaces it.
-          </p>
-          <Button variant="outline" size="multiline" onClick={onLoadLatest}>
-            Load the newer version
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
@@ -293,41 +295,35 @@ function GuideEditor({
   onLoadLatest: () => void;
 }) {
   const reasonId = useId();
-  const [standing, setStanding] = useState(answer.standing);
-  const [saved, setSaved] = useState(answer.draft ?? EMPTY_GUIDE);
+
+  const {
+    standing,
+    saved,
+    said,
+    changedElsewhere,
+    saveUnconfirmed,
+    failed,
+    pending,
+    send,
+  } = useGuideCommands(answer);
+
   const [guide, setGuide] = useState(() => startEditing(saved));
-  const [said, setSaid] = useState("");
   const content = contentOf(guide);
-  const dirty = !sameContent(content, saved);
-  const blocked = publishBlock(standing, saved, dirty);
+  const unsaved = saveUnconfirmed || !sameContent(content, saved);
+  const outdated = changedElsewhere && !saveUnconfirmed;
 
-  const command = useGuideCommand((done) => {
-    setSaid(DONE[done.kind]);
+  const blocked = outdated
+    ? "Load the newer version before you save or publish."
+    : publishBlock(standing, saved, unsaved);
 
-    if (done.kind === "save") {
-      setSaved(done.draft);
-    }
-  });
-
-  useWarnBeforeUnload(dirty);
-
-  const send = (next: GuideCommand) => {
-    if (command.isPending) {
-      return;
-    }
-
-    setSaid("");
-    command.mutate(next, {
-      onSuccess: (changed) => setStanding(changed.standing),
-    });
-  };
-
+  const refusedAsStale = staleStanding(failed?.error ?? null) !== null;
   const { releaseNumber } = standing;
-  const pending = command.isPending ? command.variables.kind : null;
+
+  useWarnBeforeUnload(unsaved);
 
   return (
     <>
-      <UnsavedChangesGuard when={dirty} />
+      <UnsavedChangesGuard when={unsaved} />
       <Standing standing={standing} />
       <Tabs defaultValue="write">
         <TabsList>
@@ -342,38 +338,36 @@ function GuideEditor({
         </TabsContent>
       </Tabs>
       <div className="flex flex-col gap-3 border-t border-border pt-6">
-        {command.error ? (
-          <CommandProblem
-            error={command.error}
-            kind={command.variables.kind}
+        {changedElsewhere ? (
+          <ChangedElsewhere
+            disableRefused={refusedAsStale && failed?.kind === "disable"}
+            offered={releaseNumber !== null}
+            saveUnconfirmed={saveUnconfirmed}
+            busy={pending !== null}
             onLoadLatest={onLoadLatest}
           />
         ) : null}
+        {failed && !refusedAsStale ? <CommandProblem {...failed} /> : null}
         <div className="flex flex-wrap gap-2">
           <Button
             size="multiline"
-            variant={dirty ? "default" : "outline"}
-            disabled={!dirty || isTooLong(content) || pending !== null}
-            focusableWhenDisabled
-            onClick={() =>
-              send({
-                kind: "save",
-                draft: content,
-                expectedRevision: standing.revision,
-              })
+            variant={unsaved ? "default" : "outline"}
+            aria-describedby={outdated ? reasonId : undefined}
+            disabled={
+              !unsaved || outdated || isTooLong(content) || pending !== null
             }
+            focusableWhenDisabled
+            onClick={() => send({ kind: "save", draft: content })}
           >
             {pending === "save" ? "Saving…" : "Save draft"}
           </Button>
           <Button
             size="multiline"
-            variant={dirty ? "outline" : "default"}
+            variant={unsaved ? "outline" : "default"}
             aria-describedby={blocked ? reasonId : undefined}
             disabled={blocked !== null || pending !== null}
             focusableWhenDisabled
-            onClick={() =>
-              send({ kind: "publish", expectedRevision: standing.revision })
-            }
+            onClick={() => send({ kind: "publish" })}
           >
             {pending === "publish"
               ? "Publishing…"
