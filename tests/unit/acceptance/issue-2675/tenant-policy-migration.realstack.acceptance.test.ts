@@ -286,6 +286,8 @@ const OVERRIDES = {
   posted_gift_entries: {
     currency: "'usd'",
     entry_kind: "'correction_delta'",
+    posted_gift_line_id: "gen_random_uuid()",
+    entry_number: "1",
   },
   posted_gift_successors: {
     action: "'amount_correction'",
@@ -770,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
       it("the helpers are STABLE and PARALLEL SAFE; the one definer resolves the row and only signed-in users may call the helpers (D-18, AL-2675: the super-admin branch is gone with its function; the staff-read helper the staff-wide reads call in its place must not deny caller-token reads a parallel plan either)", () =>
         tx(async () => {
           const fns = await rows(
-            `select p.oid::regprocedure::text fn, p.provolatile v, p.proparallel par, p.prosecdef def,
+            `select p.oid::regprocedure::text collate "C" fn, p.provolatile v, p.proparallel par, p.prosecdef def,
                     pg_get_userbyid(p.proowner) owner,
                     has_function_privilege('anon', p.oid, 'EXECUTE') anon,
                     has_function_privilege('authenticated', p.oid, 'EXECUTE') auth,

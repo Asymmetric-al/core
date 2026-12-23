@@ -31,7 +31,6 @@ const job = () => requiredJob(ID);
 const gate = () => requiredJob("ci-gate");
 const OUTCOMES = ["success", "failure", "skipped", "cancelled"];
 
-/** ci-gate `needs` and CI_RESULTS keys at 4e31ff33. */
 const BASE_KEYS = {
   plan: "compilation-plan",
   format: "format",
@@ -40,6 +39,7 @@ const BASE_KEYS = {
   typecheck: "typecheck",
   unit: "test-unit",
   build: "build",
+  affected: "affected-tests",
 } satisfies Record<string, string>;
 
 const res = (id: string) => `\${{ needs.${id}.result }}`;
@@ -98,14 +98,18 @@ describe("#2153 criterion 1: a check named exactly acceptance-tests runs the sui
   });
 });
 
-describe("#2153 criterion 2: acceptance-tests never concludes skipped", () => {
-  it("no job-level if:, needs, continue-on-error or reusable-workflow call", () => {
-    for (const key of "if needs continue-on-error uses strategy".split(" ")) {
+describe("#2153 criterion 2: acceptance-tests is skipped only when the merge queue will run it (AL-3450)", () => {
+  it("the queue rule is its only job-level if:; no needs, continue-on-error or reusable-workflow call", () => {
+    expect(W.normalizeWorkflowExpression(W.ifExpression(job()))).toBe(
+      W.QUEUE_TEST_GUARD,
+    );
+
+    for (const key of "needs continue-on-error uses strategy".split(" ")) {
       expect(job()[key], key).toBeUndefined();
     }
   });
 
-  it.each(W.EVENT_SCENARIOS.map((s) => [s.label, s] as const))(
+  it.each(W.TEST_SCENARIOS.map((s) => [s.label, s] as const))(
     "%s: the job and every step (incl. the test step) run; none may error out",
     (_label, s) => {
       const ctx = W.scenarioContext(s, {});

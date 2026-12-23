@@ -211,7 +211,7 @@ const summary = {
     auth: "Asym auth",
     crm: "Asym CRM",
     finance: "Finance",
-    care: "Non-sensitive activity",
+    care: "Member Care records stay in Member Care.",
   },
   domainCounts: {
     people: 0,
@@ -219,7 +219,6 @@ const summary = {
     churches: 0,
     households: 0,
     pledges: 1,
-    activity: 0,
   },
   activeCommitments: {
     pledgeCount: 1,
@@ -227,10 +226,8 @@ const summary = {
     unknownFrequencyCount: 0,
   },
   householdCount: 0,
-  recentActivityCount: 0,
   duplicateCompanyCandidates: 0,
   duplicatePersonCandidates: 0,
-  excludedCareActivityCount: 2,
 } satisfies CrmRelationshipReport;
 
 const giving = {
@@ -437,7 +434,7 @@ describe("CRM HTTP contracts", () => {
     expect(result.current.rollback).toStrictEqual({ existingCrmPath: "/crm" });
   });
 
-  it("preserves zero commitment money, finance scope, excluded care and the raw relationship sort key", async () => {
+  it("preserves zero commitment money, finance scope and the raw relationship sort key", async () => {
     const payload = {
       ...lastPage,
       filters: { search: null, domains: [] },
@@ -591,8 +588,9 @@ describe("CRM HTTP contracts", () => {
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     act(() => result.current.loadMore());
     await waitFor(() =>
-      expect(result.current.tableError).toBeInstanceOf(Error),
+      expect(result.current.refreshError).toBeInstanceOf(Error),
     );
+    expect(result.current.tableError).toBeNull();
     expect(result.current.notes).toStrictEqual([note]);
     expect(result.current.hasIncompleteRows).toBe(false);
   });
@@ -612,9 +610,11 @@ describe("CRM HTTP contracts", () => {
         },
       },
     },
-    { rows: [pledge], report: { ...summary, excludedCareActivityCount: "2" } },
+    { rows: [{ ...pledge, domain: "activity" }], report: summary },
+    { rows: [{ ...pledge, recordKind: "activity" }], report: summary },
+    { rows: [{ ...pledge, authorityScope: "member_care" }], report: summary },
   ])(
-    "rejects an invalid relationship scope, amount or privacy count %#",
+    "rejects an invalid relationship scope or amount, and any Member Care row %#",
     async (invalid) => {
       vi.stubGlobal("fetch", async () =>
         Response.json({

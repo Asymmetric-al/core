@@ -82,13 +82,6 @@ const cases: Case[] = [
     clean: "packages/ui/components/boundary.ts",
   },
   {
-    scope: "tier 2 (app src components)",
-    rule: imports,
-    fail: "apps/factory-console/src/components/boundary.ts",
-    count: 4,
-    clean: "apps/factory-console/src/components/boundary.ts",
-  },
-  {
     scope: "tier 2 table boundary",
     rule: imports,
     fail: "packages/ui/components/shadcn/data-table/tanstack.ts",
@@ -110,11 +103,11 @@ const cases: Case[] = [
     clean: "apps/missionary/app/api/boundary/route.ts",
   },
   {
-    scope: "tier 3 (app src route handlers)",
+    scope: "tier 3 (Supabase SSR in app route handlers)",
     rule: imports,
-    fail: "apps/factory-console/src/app/api/boundary/route.ts",
+    fail: "apps/donor/app/api/boundary/route.ts",
     count: 8,
-    clean: "apps/factory-console/src/app/api/boundary/route.ts",
+    clean: "apps/donor/app/api/boundary/route.ts",
   },
   {
     scope: "tier 3 health probe",
@@ -179,18 +172,15 @@ const cases: Case[] = [
     count: 4,
     clean: "apps/admin/features/publish.test.tsx",
   },
-  ...[
-    "apps/admin/lib",
-    "apps/donor/lib",
-    "apps/missionary/lib",
-    "apps/factory-console/src/lib",
-  ].map((directory) => ({
-    scope: `Next (${directory.split("/")[1]})`,
-    rule: "nextjs/no-assign-module-variable",
-    fail: `${directory}/next-scope.ts`,
-    count: 1,
-    clean: "packages/lib/next-scope.ts",
-  })),
+  ...["apps/admin/lib", "apps/donor/lib", "apps/missionary/lib"].map(
+    (directory) => ({
+      scope: `Next (${directory.split("/")[1]})`,
+      rule: "nextjs/no-assign-module-variable",
+      fail: `${directory}/next-scope.ts`,
+      count: 1,
+      clean: "packages/lib/next-scope.ts",
+    }),
+  ),
   {
     scope: "React JSX",
     rule: "jsx-a11y/alt-text",
@@ -198,30 +188,24 @@ const cases: Case[] = [
     count: 1,
     clean: "scripts/react-scope.tsx",
   },
-  ...[
-    "tests/unit",
-    "packages/api/tests/unit",
-    "packages/auth/src",
-    "apps/factory-console/tests",
-  ].map((directory) => ({
-    scope: `Vitest (${directory})`,
-    rule: "vitest/no-identical-title",
-    fail: `${directory}/vitest-scope.test.ts`,
-    count: 1,
-    clean: "tests/integration/vitest-scope.test.ts",
-  })),
-  ...[
-    "tests/e2e",
-    "tests/perf",
-    "tests/fixtures/base-ui-compliance/specs",
-    "apps/factory-console/tests/e2e",
-  ].map((directory) => ({
-    scope: `Playwright (${directory})`,
-    rule: "playwright/no-wait-for-timeout",
-    fail: `${directory}/playwright-scope.spec.ts`,
-    count: 1,
-    clean: "tests/integration/playwright-scope.spec.ts",
-  })),
+  ...["tests/unit", "packages/api/tests/unit", "packages/auth/src"].map(
+    (directory) => ({
+      scope: `Vitest (${directory})`,
+      rule: "vitest/no-identical-title",
+      fail: `${directory}/vitest-scope.test.ts`,
+      count: 1,
+      clean: "tests/integration/vitest-scope.test.ts",
+    }),
+  ),
+  ...["tests/e2e", "tests/perf", "tests/fixtures/base-ui-compliance/specs"].map(
+    (directory) => ({
+      scope: `Playwright (${directory})`,
+      rule: "playwright/no-wait-for-timeout",
+      fail: `${directory}/playwright-scope.spec.ts`,
+      count: 1,
+      clean: "tests/integration/playwright-scope.spec.ts",
+    }),
+  ),
   {
     scope: "an imported binding exported through a local alias",
     rule: "unicorn/prefer-export-from",
@@ -595,11 +579,27 @@ describe("lint scopes through the real root config", () => {
   });
 
   it(
-    "checks inferred JavaScript promises even when discarded with void",
+    "checks inferred JavaScript promises, arrays and awaited values",
     () => {
       const file = "scripts/promises.mjs";
+      const array = "scripts/array.mjs";
 
       const result = lintRootFiles({
+        [array]: [
+          "export const items = [1, 2];",
+          "",
+          "delete items[0];",
+          "",
+          "for (const key in items) {",
+          "  if (Object.hasOwn(items, key)) {",
+          "    console.log(key);",
+          "  }",
+          "}",
+          "",
+          "const count = items.length;",
+          "",
+          "export const value = await count;",
+        ].join("\n"),
         [file]:
           "void Promise.resolve(1);\n\n[1].forEach(async (n) => { await Promise.resolve(n); });\n",
       });
@@ -608,6 +608,9 @@ describe("lint scopes through the real root config", () => {
         expect.arrayContaining([
           { file, line: 1, rule: "typescript/no-floating-promises" },
           { file, line: 3, rule: "typescript/no-misused-promises" },
+          { file: array, line: 3, rule: "typescript/no-array-delete" },
+          { file: array, line: 5, rule: "typescript/no-for-in-array" },
+          { file: array, line: 13, rule: "typescript/await-thenable" },
         ]),
       );
     },
@@ -1266,7 +1269,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-factory-console enabled (VR-4)",
+    "enforces length matchers in browser specs and memo dependencies in components (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1277,7 +1280,7 @@ describe("lint scopes through the real root config", () => {
       const seeds = [
         {
           rule: "playwright/prefer-to-have-length",
-          file: "apps/factory-console/tests/e2e/have-length.spec.ts",
+          file: "tests/e2e/have-length.spec.ts",
           fail: 'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows.length).toBe(2);\n});\n',
           clean:
             'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows).toHaveLength(2);\n});\n',

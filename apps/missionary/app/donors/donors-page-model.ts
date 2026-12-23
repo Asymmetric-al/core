@@ -13,7 +13,6 @@ export type DonorsPageSummary = {
   atRiskCount: number;
   lapsedCount: number;
   monthlyPledgeTotal: number | null;
-  totalGiven: number | null;
 };
 
 export type DonorsStatFilterType =
@@ -247,7 +246,6 @@ export function createDonorsPageSummary(donors: Donor[]): DonorsPageSummary {
     atRiskCount: 0,
     lapsedCount: 0,
     monthlyPledgeTotal: null,
-    totalGiven: null,
   };
 
   for (const donor of donors) {
@@ -305,4 +303,18 @@ export function getGivingHistoryRows(donor: Donor | null) {
   return (donor?.activities ?? []).filter(
     (activity) => activity.type === "gift",
   );
+}
+
+export function noGiftDateLabel(donor: Donor) {
+  return donor.has_gift_history === false ? "No gifts yet" : "—";
+}
+
+export function emptyGivingTitle(donor: Donor) {
+  if (donor.is_anonymous) {
+    return "Gifts aren’t shown for anonymous partners";
+  }
+
+  return donor.has_gift_history === false
+    ? "No gifts yet"
+    : "No giving history available";
 }

@@ -2,7 +2,9 @@
 
 import { useMediaQuery } from "@asym/lib/hooks";
 import { motion, AnimatePresence } from "@asym/lib/motion";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { AddPartnerDialog } from "@asym/missionary/components/add-partner-dialog";
+import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import {
   Avatar,
@@ -58,23 +60,20 @@ import {
 import * as React from "react";
 
 import { DonorTasks } from "./donor-tasks";
-import {
-  formatCurrency,
-  getStatusBadge,
-  getTagLabel,
-  getTagVariant,
-} from "./donors-model";
+import { getStatusBadge, getTagLabel, getTagVariant } from "./donors-model";
 import { createGivingHistoryColumns } from "./donors-page-columns";
 import { parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
 import {
+  emptyGivingTitle,
   getDonorCallHref,
   getDonorCallUnavailableReason,
   getDonorEmailHref,
   getDonorEmailUnavailableReason,
   getGivingHistoryRows,
+  noGiftDateLabel,
 } from "./donors-page-model";
 import {
   fadeInUp,
@@ -484,19 +483,17 @@ function DonorDetailStats({
       variants={staggerContainer}
       initial="initial"
       animate="animate"
-      className="grid grid-cols-2 gap-3 mt-4 @2xl/partner:grid-cols-4 @sm/partner:mt-6"
+      className="grid grid-cols-2 gap-3 mt-4 *:last:@max-2xl/partner:col-span-2 @2xl/partner:grid-cols-3 @sm/partner:mt-6"
     >
       {[
         {
-          label: "Lifetime",
-          value: formatCurrency(selectedDonor.total_given, null),
-          extra: "Currency is not established for this total.",
-        },
-        {
           label: "Last gift",
           value: selectedDonor.last_gift_date
-            ? formatCurrency(selectedDonor.last_gift_amount, null)
-            : "—",
+            ? format(
+                parseDisplayDate(selectedDonor.last_gift_date),
+                "MMM d, yyyy",
+              )
+            : noGiftDateLabel(selectedDonor),
           extra: selectedDonor.last_gift_date
             ? formatDistanceToNow(
                 parseDisplayDate(selectedDonor.last_gift_date),
@@ -505,8 +502,8 @@ function DonorDetailStats({
             : null,
         },
         {
-          label: "Gives",
-          value: selectedDonor.frequency || "—",
+          label: "Expected giving",
+          value: expectedGivingLabel(selectedDonor.frequency),
         },
         {
           label: "Partner since",
@@ -788,9 +785,7 @@ export function DonorsPageDetail() {
 
                     <TabsContent value="giving" className="mt-0">
                       <p className="mb-3 text-sm text-muted-foreground">
-                        Checks and bank transfers received after the latest
-                        import appear here once your organization records or
-                        imports them.
+                        {OFFLINE_GIFTS_NOT_SHOWN}
                       </p>
                       <DataTableResponsive
                         label="Giving history"
@@ -811,12 +806,8 @@ export function DonorsPageDetail() {
                           <Empty className="py-12">
                             <EmptyHeader>
                               <EmptyTitle>
-                                No giving history available
+                                {emptyGivingTitle(selectedDonor)}
                               </EmptyTitle>
-                              <EmptyDescription>
-                                Gift activity will appear here once donations
-                                are recorded.
-                              </EmptyDescription>
                             </EmptyHeader>
                           </Empty>
                         }

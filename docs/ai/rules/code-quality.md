@@ -25,7 +25,10 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
    `bun run verify:workspace-contract` and
    `node scripts/agent-hooks/verify-checkout.mjs`. The last command checks
    Git's effective hook path, the local launchers and the current `HUSKY`
-   setting. A separate host trust step may still be needed for edit feedback.
+   setting. Checkout verification, pre-commit and pre-push compare installed
+   quality tools with this worktree's package pins. After switching branches
+   or merging a lockfile change, run `bun install --frozen-lockfile` again.
+   A separate host trust step may still be needed for edit feedback.
 3. After a shell write, a Copilot or Antigravity edit, or any edit without
    complete feedback, run `bun run format:check <paths>` and for JS/TS
    `bun run lint:fast -- <paths>`. Quote each path separately. Verify the
@@ -90,15 +93,18 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   2 for tool or configuration failures. `tooling/quality/fix.mts` applies
   only audited mechanical Oxlint fixes followed by Oxfmt to named files or
   subdirectories. It refuses the repository root. Repair other findings by hand.
-- **Three narrow ESLint bridges.** After typed Oxlint passes, Bun runs
-  the three bridges in parallel and reports all failures. Query still checks
-  one workspace at a time to bound memory. Query and residual lint use
+- **Three narrow ESLint bridges.** After typed Oxlint passes, the launcher
+  runs the three bridges in parallel. A tool failure (exit 2) takes precedence
+  over findings (exit 1) from any other bridge. Query checks one workspace
+  at a time to bound memory and continues after failures. Since Turbo also
+  returns 1 for an invalid task graph, the root Query command checks the
+  graph without running tasks again on that exit code. Query and residual lint use
   `tooling/quality/eslint-bridge.mjs`. Keep the root configuration fixed.
   The launcher rejects implicit suppression files and unapproved options.
   Only the UI bridge may use the reviewed shadcn ledger.
   - `bun run lint:ui` (`tooling/quality/eslint-ui.config.mjs`) — the six
     `shadcn/*` design-system rules, theme/component discovery, health probes,
-    and native suppressions across `apps/{admin,donor,missionary,factory-console}`,
+    and native suppressions across `apps/{admin,donor,missionary}`,
     `packages/ui`, and `packages/missionary`. Use `bun run lint:ui <path> --raw`
     to see inherited findings behind the separate shadcn suppression ledger.
   - `bun run lint:query` (`tooling/quality/eslint-query.config.mjs`) — the two
@@ -135,7 +141,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
-uncached (`cache: false`). In the six UI workspaces the script then runs
+uncached (`cache: false`). In the five UI workspaces the script then runs
 `node ../../tooling/eslint-config/lint.mjs`, the UI bridge scoped to that
 workspace, and `bun run verify:eslint` fails when one of them leaves it out.
 Workspace `lint` scripts do not run `lint:residual` or `lint:query`; run root
@@ -186,7 +192,7 @@ from the rules below by hand rather than relying on autofix:
   comments (for narrow `shadcn/*` exceptions with a `TODO(...)` or `AL-###`
   reference); `lint:query` and `lint:residual` run with `--no-inline-config` and
   Oxlint ignores `eslint-disable` comments. An `eslint-disable` or
-  `eslint-enable` comment outside the six UI workspaces, or one that names a
+  `eslint-enable` comment outside the five UI workspaces, or one that names a
   rule other than `shadcn/*`, is read by nothing: `core/no-comments` counts it
   as a banned comment and `bun run verify:eslint` rejects it. The vendored ReUI
   grid files keep their upstream directives.

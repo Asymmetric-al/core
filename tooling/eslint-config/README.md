@@ -15,7 +15,7 @@ Oxlint JS plugins and the narrow ESLint bridges:
 - `design-system.mjs`, `lint.mjs`, `health.mjs`, `suppressions.json`, and
   `reui-data-grid-exceptions.mjs` — loaded by the standalone UI bridge
   (`tooling/quality/eslint-ui.config.mjs`, run via `bun run lint:ui`) across
-  `apps/{admin,donor,missionary,factory-console}`, `packages/ui`, and
+  `apps/{admin,donor,missionary}`, `packages/ui`, and
   `packages/missionary`. See
   [the canonical UI lint workflow](../../docs/ai/skills/moai-library-shadcn/references/design-system-lint.md).
 - `oracles.mjs` — loaded by the residual ESLint bridge

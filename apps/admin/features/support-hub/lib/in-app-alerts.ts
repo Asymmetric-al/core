@@ -21,8 +21,7 @@ export const DEFAULT_IN_APP_PREFERENCES: InAppPreferences = {
 export const SLA_RISK_MINUTES = 60;
 
 export interface InAppAlerts {
-  /** My open or pending conversations with unread donor messages; null when off. */
-  unreadAssigned: number | null;
+  assignedWithMail: number | null;
   /** My open or pending conversations overdue or due within the hour; null when off. */
   slaAtRisk: number | null;
 }
@@ -67,7 +66,7 @@ export function computeInAppAlerts({
   now: string;
 }): InAppAlerts {
   if (!agentId) {
-    return { unreadAssigned: null, slaAtRisk: null };
+    return { assignedWithMail: null, slaAtRisk: null };
   }
 
   const mine = conversations.filter(
@@ -76,8 +75,10 @@ export function computeInAppAlerts({
   );
 
   return {
-    unreadAssigned: preferences.inAppAssignments
-      ? mine.filter((conversation) => conversation.unreadCount > 0).length
+    assignedWithMail: preferences.inAppAssignments
+      ? mine.filter(
+          (conversation) => conversation.lastCustomerMessageAt !== null,
+        ).length
       : null,
     slaAtRisk: preferences.inAppSlaWarnings
       ? mine.filter((conversation) => isSlaAtRisk(conversation, now)).length

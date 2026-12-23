@@ -617,9 +617,14 @@ test("applies the reviewed posted amount from the contribution detail", async ({
   await page.addScriptTag({ content: bundleState.javascript });
   await page.getByRole("button", { name: "Open Hub gift" }).click();
   const panel = page.getByRole("region", { name: "Posted gift requests" });
-  await panel.getByLabel("Amount in cents").fill("1250");
-  await panel.getByLabel("Request reason").fill("Reviewed posted gift");
-  await panel.getByRole("checkbox", { name: "Confirm this request" }).check();
+  await panel.getByLabel("Amount (USD)").fill("12.50");
+  await expect(panel.getByText("Change amount: $12.50")).toBeVisible();
+  await panel
+    .getByLabel("Reason", { exact: true })
+    .fill("Reviewed posted gift");
+  await panel
+    .getByRole("checkbox", { name: "Confirm this correction" })
+    .check();
   await panel.getByRole("button", { name: "Apply correction" }).click();
   await expect(panel.getByRole("status")).toHaveText("Correction applied.");
   expect(commands).toEqual([

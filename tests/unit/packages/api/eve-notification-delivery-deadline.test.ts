@@ -42,6 +42,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       secondsLeft: number;
       measuredFromMs: number;
       answeredAtMs?: number;
+      leaseSeconds?: number;
     },
     tenantId = TENANT_ID,
     lookupFaults = 0,
@@ -49,6 +50,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const deliveryWindow = answered && {
       ...answered,
       answeredAtMs: answered.answeredAtMs ?? answered.measuredFromMs,
+      leaseSeconds: answered.leaseSeconds ?? 120,
     };
 
     let faultsLeft = lookupFaults;
@@ -445,6 +447,102 @@ describe("Eve operator notification delivery: the time left and the budget windo
       p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
+  });
+
+  it("ISM-10: a Discord record claimed 100 s ago on a 120 s lease is not posted: another sweep may reclaim it before the 10 s send and its report finish, so it is deferred unsent, with no attempt counted and no budget spent on a policy consult, for a one-second re-claim", async () => {
+    const spy = vi.spyOn(performance, "now").mockReturnValue(200_000);
+
+    const run = discordDelivery({
+      secondsLeft: 3600,
+      measuredFromMs: 100_000,
+    });
+
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.consultPolicy).not.toHaveBeenCalled();
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledOnce();
+    const deferCall = run.rpc.mock.calls[0];
+    assert.isDefined(deferCall);
+    expect(deferCall[0]).toBe("defer_eve_notification_attempt");
+    expect(deferCall[1]).toMatchObject({
+      p_lease_token: "55555555-5555-4555-8555-555555555555",
+      p_delay_seconds: 1,
+      p_provider_response_class: "lease_unconfirmed",
+    });
+    const lastAudit = run.insertAudit.mock.calls.at(-1);
+    assert.isDefined(lastAudit);
+    expect(lastAudit[0]).toEqual(
+      expect.objectContaining({ action: "notification.delivery_deferred" }),
+    );
+  });
+
+  it("ISM-10: the lease is measured again just before the send: a lease that runs short while the policy is consulted defers the record unsent", async () => {
+    let clock = 80_000;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+
+    const run = discordDelivery({
+      secondsLeft: 3600,
+      measuredFromMs: 0,
+    });
+
+    run.consultPolicy.mockImplementation(async () => {
+      clock += 15_000;
+
+      return {
+        actionId: "engineering.notification.deliver",
+        decision: "allow",
+        reason: "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      };
+    });
+
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.consultPolicy).toHaveBeenCalledOnce();
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledOnce();
+    const deferCall = run.rpc.mock.calls[0];
+    assert.isDefined(deferCall);
+    expect(deferCall[0]).toBe("defer_eve_notification_attempt");
+    expect(deferCall[1]).toMatchObject({
+      p_delay_seconds: 1,
+      p_provider_response_class: "lease_unconfirmed",
+    });
+  });
+
+  it("ISM-10: a Discord record whose lease surely outlasts the 10 s send and a 20 s report margin is posted once and recorded delivered", async () => {
+    const spy = vi.spyOn(performance, "now").mockReturnValue(189_000);
+
+    const run = discordDelivery({
+      secondsLeft: 3600,
+      measuredFromMs: 100_000,
+    });
+
+    run.fetchDiscord.mockResolvedValue(
+      Response.json({ id: "provider-message" }, { status: 200 }),
+    );
+
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.fetchDiscord).toHaveBeenCalledOnce();
+    const lastRpc = run.rpc.mock.calls.at(-1);
+    assert.isDefined(lastRpc);
+    expect(lastRpc[0]).toBe("complete_eve_notification_attempt");
+    expect(lastRpc[1]).toMatchObject({ p_status: "delivered" });
   });
 
   it("AL-2681 late finding 6: a send the provider accepted is recorded delivered once the failed lookup before it succeeds, with no second send; when the record still cannot be written, delivery says the send succeeded unrecorded, and a stale lease is not asked again", async () => {

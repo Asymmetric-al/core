@@ -22,7 +22,8 @@ screens is a demo tenant, not the platform's organization or authoritative data.
 Mission Control's ordinary routes live under `apps/admin/app/(app)`; its
 Payload engine routes live under `apps/admin/app/(payload)`. The donor portal
 lives under `apps/donor/app/(dashboard)/donor-dashboard` and the public site
-under `apps/donor/app/(public)`.
+under `apps/donor/app/(public)`. A donor of a suspended organization keeps one
+page, `/auth/monthly-gifts`: their live monthly gifts and the stop (plan 5.5).
 
 The [December 2 domain decision](../../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) assigns each verified organization domain its public website, including guest checkout when enabled. The public host identifies the Site and organization. Sign-in, callbacks, session cookies, the donor portal, signed-in or repeat checkout, Mission Control, the missionary workspace and Web Studio use Core-controlled origins. A public handoff can return a visitor only to a validated public page on an active website name of the same organization.
 
@@ -46,10 +47,6 @@ removed the shell still stopped there, at the read's own `Date.now()`. The
 same spec shows a prefetched link to Home carries none of its figures. The rules for page code are in
 [`docs/ai/rules/frontend.md`](../../ai/rules/frontend.md) § The tenant in the
 page address.
-
-`apps/factory-console` is the private operator console for the software
-factory (`scripts/archon-factory`). It runs only on the factory VM and is not
-a product surface.
 
 ### Serving Dashboards Under Paths (`CORE_SERVE_UNDER_PATHS`)
 

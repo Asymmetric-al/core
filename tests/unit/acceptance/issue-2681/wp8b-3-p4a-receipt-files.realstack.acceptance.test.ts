@@ -1357,7 +1357,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const exec = (
           await db.query<{ fn: string; role: string; can: boolean }>(
-            `SELECT f AS fn, r AS role, has_function_privilege(r, f, 'EXECUTE') AS can
+            `SELECT f COLLATE "C" AS fn, r COLLATE "C" AS role, has_function_privilege(r, f, 'EXECUTE') AS can
                FROM unnest($1::text[]) AS f, unnest($2::text[]) AS r
               ORDER BY 1, 2`,
             [fns, roles],

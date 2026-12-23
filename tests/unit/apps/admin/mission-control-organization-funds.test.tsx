@@ -220,7 +220,7 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     );
 
     const entry = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -250,6 +250,62 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     assert.isDefined(option1);
     fireEvent.click(option1);
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
+  });
+
+  it("ranks a matching page ahead of a pinned fund prefix and restores pins on clear", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([
+          fund("reports", "Reports Outreach", { shortcutRank: 1 }),
+          fund("general", "General Fund"),
+        ]),
+      ),
+    );
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    await view.findByRole("option", { name: /Reports Outreach/ });
+
+    fireEvent.change(input, { target: { value: "General Fund" } });
+
+    const general = view.getByRole("option", {
+      selected: true,
+      name: /General Fund/,
+    });
+
+    expect(input.getAttribute("aria-activedescendant")).toBe(general.id);
+    fireEvent.change(input, { target: { value: "Reports" } });
+    const page = view.getByRole("option", { name: "Reports", selected: true });
+    expect(view.getAllByRole("option")[0]).toBe(page);
+    expect(input.getAttribute("aria-activedescendant")).toBe(page.id);
+    expect(view.getByRole("option", { name: /Reports Outreach/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(view.getAllByRole("option")[0]?.textContent).toContain(
+      "Reports Outreach",
+    );
+    expect(view.queryByRole("option", { name: /General Fund/ })).toBeNull();
+
+    const pin = view.getByRole("option", {
+      selected: true,
+      name: /Reports Outreach/,
+    });
+
+    expect(input.getAttribute("aria-activedescendant")).toBe(pin.id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      "/contributions?fundId=reports",
+    );
+  });
+
+  it("opens an exact sub-page name before a fund prefix", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([fund("notes", "Notes for Schools", { shortcutRank: 1 })]),
+      ),
+    );
+    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+    await view.findByRole("option", { name: /Notes for Schools/ });
+    fireEvent.change(input, { target: { value: "notes" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/crm/notes");
   });
 
   it("finds an unpinned active fund by name, as 'general fund'", async () => {

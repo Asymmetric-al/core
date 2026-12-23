@@ -120,8 +120,13 @@ export function buildContributionCrmPostState(input: {
       ? parentLinkStatus
       : (aggregateParentStatus ?? parentLinkStatus);
 
+  const hasOnlyStagingDefault =
+    parentStatus === "not_required" &&
+    input.links.length === 0 &&
+    !input.stagedGiftTwentyRecordId;
+
   const parent = {
-    status: parentStatus,
+    status: hasOnlyStagingDefault ? null : parentStatus,
     twentyRecordId:
       parentLink?.twentyRecordId ?? input.stagedGiftTwentyRecordId ?? null,
     lastError: parentLink?.lastError ?? null,
@@ -151,8 +156,13 @@ export function buildContributionCrmPostState(input: {
     }
   }
 
+  const hasParentRecord =
+    parent.status === "posted" ||
+    parentLinkStatus === "posted" ||
+    Boolean(parent.twentyRecordId);
+
   const adapterLimitation =
-    input.designationLineCount > 1 && childLinks.length === 0
+    hasParentRecord && input.designationLineCount > 1 && childLinks.length === 0
       ? CRM_CHILD_RECORDS_UNSUPPORTED_MESSAGE
       : null;
 

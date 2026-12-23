@@ -295,8 +295,8 @@ tool is part of how Core checks behavior, not that every test becomes one.
 
 ## One agent or several
 
-Nothing here needs a second agent, a named role, a factory or a particular
-vendor. One agent does steps 1 to 6 of the workflow and reports the evidence.
+Nothing here needs a second agent, a named role or a particular vendor. One
+agent does steps 1 to 6 of the workflow and reports the evidence.
 
 Where work is divided, by any orchestrator:
 

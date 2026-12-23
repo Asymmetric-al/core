@@ -77,8 +77,8 @@ function delayed() {
 }
 
 async function fillRequest() {
-  const amount = await screen.findByLabelText("Amount in cents");
-  fireEvent.change(amount, { target: { value: "250" } });
+  const amount = await screen.findByLabelText("Amount (USD)");
+  fireEvent.change(amount, { target: { value: "2.50" } });
   fireEvent.change(screen.getByLabelText("Request reason"), {
     target: { value: "Check amount" },
   });
@@ -209,9 +209,9 @@ test.each([
       "value",
       "Check amount",
     );
-    expect(screen.getByLabelText("Amount in cents")).toHaveProperty(
+    expect(screen.getByLabelText("Amount (USD)")).toHaveProperty(
       "value",
-      "250",
+      "2.50",
     );
   },
 );
@@ -228,7 +228,7 @@ test("locks the draft and sends only once until the request settles", async () =
 
   for (const field of [
     reason,
-    screen.getByLabelText("Amount in cents"),
+    screen.getByLabelText("Amount (USD)"),
     screen.getByRole("checkbox", { name: "Confirm this request" }),
     screen.getByRole("combobox", { name: "Proposed change" }),
   ]) {
@@ -390,7 +390,7 @@ test("preserves the newly opened gift's draft when a previous gift's send finish
     ),
   );
   const view = render(panel(nextId));
-  await screen.findByLabelText("Amount in cents");
+  await screen.findByLabelText("Amount (USD)");
   view.rerender(panel(giftId));
   fireEvent.click(await fillRequest());
   await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
@@ -474,8 +474,8 @@ test("keeps the submitted draft and server 503 error while the request is in fli
   vi.stubGlobal("fetch", fetchMock);
   const view = render(panel("10000000-0000-4000-8000-000000000022"));
 
-  const amount = await view.findByLabelText("Amount in cents");
-  fireEvent.change(amount, { target: { value: "150" } });
+  const amount = await view.findByLabelText("Amount (USD)");
+  fireEvent.change(amount, { target: { value: "1.50" } });
   fireEvent.change(view.getByLabelText("Request reason"), {
     target: { value: "Check amount" },
   });
@@ -490,7 +490,7 @@ test("keeps the submitted draft and server 503 error while the request is in fli
     "Please try again",
   );
   assert.instanceOf(amount, HTMLInputElement);
-  expect(amount.value).toBe("150");
+  expect(amount.value).toBe("1.50");
   expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(
     ["GET", "POST", "GET"],
   );
@@ -529,18 +529,20 @@ test("retains the draft and key when a successful execution response is indeterm
   vi.stubGlobal("fetch", fetchMock);
   const view = render(panel(giftId));
 
-  const input = await view.findByLabelText("Amount in cents");
-  fireEvent.change(input, { target: { value: "800" } });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  const input = await view.findByLabelText("Amount (USD)");
+  fireEvent.change(input, { target: { value: "8.00" } });
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed amount" },
   });
-  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this request" }));
+  fireEvent.click(
+    view.getByRole("checkbox", { name: "Confirm this correction" }),
+  );
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   expect((await view.findByRole("alert")).textContent).toMatch(
     /could not confirm/i,
   );
   assert.instanceOf(input, HTMLInputElement);
-  expect(input.value).toBe("800");
+  expect(input.value).toBe("8.00");
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   await waitFor(() =>
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3),
@@ -552,7 +554,11 @@ test("retains the draft and key when a successful execution response is indeterm
 
   expect(posted).toHaveLength(2);
   expect(posted[1]).toEqual(posted[0]);
-  expect(posted[0]).toMatchObject({ execute: true, revision: 0 });
+  expect(posted[0]).toMatchObject({
+    execute: true,
+    revision: 0,
+    proposal: { amountCents: 800 },
+  });
 });
 
 const directGiftId = "10000000-0000-4000-8000-000000000021";
@@ -589,12 +595,12 @@ test.each([false, true])(
     const named = await view.findByRole("option", { name: "Named" });
     fireEvent.pointerDown(named, { pointerType: "mouse", buttons: 1 });
     fireEvent.click(named);
-    fireEvent.change(view.getByLabelText("Request reason"), {
+    fireEvent.change(view.getByLabelText("Reason"), {
       target: { value: "Reviewed donor visibility" },
     });
 
     const checkbox = view.getByRole("checkbox", {
-      name: "Confirm this request",
+      name: "Confirm this correction",
     });
 
     const submit = view.getByRole("button", { name: "Apply correction" });
@@ -678,13 +684,15 @@ test("refreshes the CRM contribution list after applying a posted correction", a
     ),
   );
   const view = render(panel("shared-consumers"));
-  fireEvent.change(await view.findByLabelText("Amount in cents"), {
-    target: { value: "1000" },
+  fireEvent.change(await view.findByLabelText("Amount (USD)"), {
+    target: { value: "10.00" },
   });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed amount" },
   });
-  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this request" }));
+  fireEvent.click(
+    view.getByRole("checkbox", { name: "Confirm this correction" }),
+  );
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   await view.findByText("Correction applied.");
   expect(client.getQueryState(list)?.isInvalidated).toBe(true);
@@ -710,13 +718,13 @@ test("starts on the permitted refund and switches away when the refreshed choice
 
   vi.stubGlobal("fetch", fetchMock);
   const view = render(panel(directGiftId));
-  fireEvent.change(await view.findByLabelText("Amount in cents"), {
-    target: { value: "250" },
+  fireEvent.change(await view.findByLabelText("Amount (USD)"), {
+    target: { value: "2.50" },
   });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed refund" },
   });
-  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this request" }));
+  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this refund" }));
   fireEvent.click(await view.findByRole("button", { name: "Queue refund" }));
   await expect(
     view.findByRole("button", { name: "Apply correction" }),
@@ -749,13 +757,17 @@ test("keeps a posted conflict message, reloads the gift revision and requires a 
 
   vi.stubGlobal("fetch", fetchMock);
   const view = render(panel("10000000-0000-4000-8000-000000000023"));
-  fireEvent.change(await view.findByLabelText("Amount in cents"), {
-    target: { value: "1250" },
+  fireEvent.change(await view.findByLabelText("Amount (USD)"), {
+    target: { value: "12.50" },
   });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed amount" },
   });
-  const confirm = view.getByRole("checkbox", { name: "Confirm this request" });
+
+  const confirm = view.getByRole("checkbox", {
+    name: "Confirm this correction",
+  });
+
   fireEvent.click(confirm);
   const submit = view.getByRole("button", { name: "Apply correction" });
   fireEvent.click(submit);
@@ -777,4 +789,259 @@ test("keeps a posted conflict message, reloads the gift revision and requires a 
         return body.revision;
       }),
   ).toEqual([1, 2]);
+});
+
+function postedBodies(fetchMock: ReturnType<typeof show>) {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([, init]) => postedGiftBody(init));
+}
+
+test.each([
+  {
+    name: "requested amount change",
+    view: { ...gift, revision: 0, requests: [] },
+    action: "amount_correction" as const,
+    button: "Submit for approval",
+    pending: "Submitting request…",
+    typed: "125",
+    cents: 12_500,
+    preview: "Change amount: $125.00",
+    reason: "Request reason",
+    confirm: "Confirm this request",
+    execute: undefined,
+  },
+  {
+    name: "direct amount change",
+    view: { ...directView, directActions: ["amount_correction"] },
+    action: "amount_correction" as const,
+    button: "Apply correction",
+    pending: "Applying correction…",
+    typed: "1250.5",
+    cents: 125_050,
+    preview: "Change amount: $1,250.50",
+    reason: "Reason",
+    confirm: "Confirm this correction",
+    execute: true,
+  },
+  {
+    name: "direct refund",
+    view: { ...directView, directActions: ["refund"] },
+    action: "refund" as const,
+    button: "Queue refund",
+    pending: "Queueing refund…",
+    typed: "2.50",
+    cents: 250,
+    preview: "Refund gift: $2.50",
+    reason: "Reason",
+    confirm: "Confirm this refund",
+    execute: true,
+  },
+])(
+  "takes the $name in dollars and sends minor units",
+  async ({
+    view,
+    action,
+    button,
+    pending,
+    typed,
+    cents,
+    preview,
+    reason,
+    confirm,
+    execute,
+  }) => {
+    const gate = delayed();
+    const fetchMock = show(gate.write, view);
+    const amount = await screen.findByLabelText("Amount (USD)");
+    expect(screen.queryByLabelText("Amount in cents")).toBeNull();
+    expect(amount.getAttribute("inputmode")).toBe("decimal");
+    fireEvent.change(amount, { target: { value: typed } });
+    expect(screen.getByText(preview)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(reason), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: confirm }));
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
+    expect(screen.getByRole("button", { name: pending })).toBeTruthy();
+    const [body] = postedBodies(fetchMock);
+    assert.isDefined(body);
+    expect(body).toMatchObject({ action, proposal: { amountCents: cents } });
+    expect("execute" in body ? body.execute : undefined).toBe(execute);
+    await act(async () =>
+      gate.finish(
+        Response.json({
+          id: requestId,
+          status: execute
+            ? { amount_correction: "applied", refund: "queued" }[action]
+            : "pending",
+        }),
+      ),
+    );
+  },
+);
+
+test.each([
+  {
+    kind: "direct",
+    directActions: ["refund"],
+    option: "Refund gift",
+    reason: "Reason",
+    confirm: "Confirm this refund",
+    button: "Queue refund",
+  },
+  {
+    kind: "requested",
+    directActions: [],
+    option: "Request refund",
+    reason: "Request reason",
+    confirm: "Confirm this request",
+    button: "Submit for approval",
+  },
+])(
+  "words a $kind refund as what it does and leaves a recorded request as a request",
+  async ({ directActions, option, reason, confirm, button }) => {
+    show(vi.fn(), {
+      ...directView,
+      canRequest: true,
+      directActions,
+      requests: [
+        {
+          ...gift.requests[0],
+          action: "refund",
+          proposal: { amountCents: 400 },
+        },
+      ],
+    });
+    expect((await screen.findByRole("listitem")).textContent).toContain(
+      "Request refund · $4.00",
+    );
+    const change = screen.getByLabelText("Proposed change");
+    expect(change.textContent).toContain("Change amount");
+    fireEvent.mouseDown(change);
+    const refund = await screen.findByRole("option", { name: option });
+    fireEvent.pointerDown(refund, { pointerType: "mouse", buttons: 1 });
+    fireEvent.click(refund);
+    await waitFor(() => expect(change.textContent).toContain(option));
+    fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+      target: { value: "2.50" },
+    });
+    expect(screen.getByText(`${option}: $2.50`)).toBeTruthy();
+    expect(screen.getByLabelText(reason)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: confirm })).toBeTruthy();
+    expect(screen.getByRole("button", { name: button })).toBeTruthy();
+  },
+);
+
+test.each(["0", "0.00", "-5", "1.234", "abc", "1e3", "12.", ".5x", "5 5"])(
+  "refuses the invalid dollar amount %j before sending",
+  async (typed) => {
+    const fetchMock = show(vi.fn(), { ...gift, revision: 0, requests: [] });
+    const amount = await screen.findByLabelText("Amount (USD)");
+    fireEvent.change(amount, { target: { value: typed } });
+    fireEvent.change(screen.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Confirm this request" }),
+    );
+    const submit = screen.getByRole("button", { name: "Submit for approval" });
+    expect(submit).toHaveProperty("disabled", true);
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getByText("Enter an amount above zero in USD, like 12.50."),
+    ).toBeTruthy();
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+    expect(postedBodies(fetchMock)).toHaveLength(0);
+  },
+);
+
+test("enforces the posted gift limit after converting to minor units", async () => {
+  const fetchMock = show(vi.fn(), { ...gift, revision: 0, requests: [] });
+  const amount = await screen.findByLabelText("Amount (USD)");
+  fireEvent.change(amount, { target: { value: "9999999999999.99" } });
+  expect(screen.getByText("Change amount: $9,999,999,999,999.99")).toBeTruthy();
+  fireEvent.change(amount, { target: { value: "10000000000000" } });
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Reviewed amount" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+  const submit = screen.getByRole("button", { name: "Submit for approval" });
+  expect(submit).toHaveProperty("disabled", true);
+  expect(
+    screen.getByText("Enter an amount of $9,999,999,999,999.99 or less."),
+  ).toBeTruthy();
+  const form = submit.closest("form");
+  assert.isNotNull(form);
+  fireEvent.submit(form);
+  expect(postedBodies(fetchMock)).toHaveLength(0);
+});
+
+test("uses the gift's own minor unit for a zero-decimal currency", async () => {
+  const fetchMock = show(
+    vi.fn(async () => Response.json({ id: requestId, status: "pending" })),
+    { ...gift, currency: "jpy", revision: 0, requests: [] },
+  );
+
+  const amount = await screen.findByLabelText("Amount (JPY)");
+  fireEvent.change(amount, { target: { value: "1.5" } });
+  expect(
+    screen.getByText("Enter an amount above zero in JPY, like 1250."),
+  ).toBeTruthy();
+  fireEvent.change(amount, { target: { value: "1250" } });
+  expect(screen.getByText(/¥1,250/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Reviewed amount" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Submit for approval" }));
+  await screen.findByText("Request recorded.");
+  expect(postedBodies(fetchMock)[0]).toMatchObject({
+    proposal: { amountCents: 1250 },
+  });
+});
+
+test("offers no decision on a pending request the viewer cannot decide", async () => {
+  show(vi.fn(), {
+    ...gift,
+    requests: [{ ...gift.requests[0], canDecide: false }],
+  });
+  const request = within(await screen.findByRole("listitem"));
+  expect(request.getByRole("status").textContent).toBe("Awaiting a decision.");
+  expect(screen.queryByLabelText("Decision reason")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /approve request|refuse request/i }),
+  ).toBeNull();
+});
+
+test("shows pending amount requests in the gift's currency", async () => {
+  show(vi.fn(), {
+    ...gift,
+    currency: "jpy",
+    requests: [{ ...gift.requests[0], proposal: { amountCents: 250 } }],
+  });
+  expect((await screen.findByRole("listitem")).textContent).toContain(
+    "Change amount · ¥250",
+  );
+});
+
+test("names the unit before an amount is typed and blocks a currency without known minor units", async () => {
+  show(vi.fn(), { ...gift, revision: 0, requests: [] });
+  const amount = await screen.findByLabelText("Amount (USD)");
+  expect(screen.getByText("Enter the amount in USD.")).toBeTruthy();
+  expect(amount.getAttribute("aria-invalid")).toBe("false");
+  cleanup();
+  getQueryClient().clear();
+  show(vi.fn(), { ...gift, currency: "xyz", revision: 0, requests: [] });
+  await screen.findByLabelText("Amount (XYZ)");
+  expect(
+    screen.getByText("Amount changes are not available for XYZ gifts."),
+  ).toBeTruthy();
 });

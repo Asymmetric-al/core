@@ -9,6 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
+import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import type {
   CrmRelationshipRow,
@@ -24,7 +25,6 @@ const domainSchema = z.enum([
   "organizations",
   "households",
   "pledges",
-  "activity",
 ]);
 
 const relationshipSchema = z.looseObject({
@@ -36,7 +36,6 @@ const relationshipSchema = z.looseObject({
     "organization",
     "household",
     "commitment",
-    "activity",
   ]),
   recordId: z.string(),
   donorId: z.string().nullable(),
@@ -46,17 +45,8 @@ const relationshipSchema = z.looseObject({
   relationshipKind: z.string(),
   status: z.string().nullable(),
   location: z.string().nullable(),
-  sourceSystem: z.enum([
-    "Asym CRM",
-    "Asym finance summary",
-    "Asym member care",
-  ]),
-  authorityScope: z.enum([
-    "crm_relationship",
-    "finance_summary",
-    "member_care",
-    "care_excluded",
-  ]),
+  sourceSystem: z.enum(["Asym CRM", "Asym finance summary"]),
+  authorityScope: z.enum(["crm_relationship", "finance_summary"]),
   authorityLabel: z.string(),
   memberCount: z.number().nullable(),
   commitmentAmountCents: z.number().nullable(),
@@ -85,7 +75,6 @@ const summarySchema = z.looseObject({
     organizations: z.number(),
     households: z.number(),
     pledges: z.number(),
-    activity: z.number(),
   }),
   activeCommitments: z.looseObject({
     pledgeCount: z.number(),
@@ -99,10 +88,8 @@ const summarySchema = z.looseObject({
     unknownFrequencyCount: z.number(),
   }),
   householdCount: z.number(),
-  recentActivityCount: z.number(),
   duplicateCompanyCandidates: z.number(),
   duplicatePersonCandidates: z.number(),
-  excludedCareActivityCount: z.number(),
 }) satisfies z.ZodType<CrmRelationshipReport>;
 
 const relationshipsSchema = z.array(relationshipSchema);
@@ -148,7 +135,6 @@ export const CRM_RELATIONSHIP_DOMAIN_OPTIONS = [
   { label: "Churches", value: "churches" },
   { label: "Households", value: "households" },
   { label: "Pledges", value: "pledges" },
-  { label: "Activity", value: "activity" },
 ] as const satisfies readonly {
   label: string;
   value: CrmRelationshipDomain;
@@ -290,6 +276,8 @@ async function fetchCrmRelationships({
   return pageSchema.parse(await response.json());
 }
 
+const NO_RELATIONSHIPS: CrmRelationshipRow[] = [];
+
 export function useAdminCrmRelationshipsGrid() {
   const [search, setSearch] = React.useState("");
   const [domains, setDomains] = React.useState<CrmRelationshipDomain[]>([]);
@@ -309,6 +297,7 @@ export function useAdminCrmRelationshipsGrid() {
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
+    ...useListLoadOptions(CRM_RELATIONSHIPS_QUERY_KEY),
     queryKey: [
       ...CRM_RELATIONSHIPS_QUERY_KEY,
       { domains: selectedDomains, search: debouncedSearch, sorting },
@@ -357,6 +346,14 @@ export function useAdminCrmRelationshipsGrid() {
       : { relationships, hasIncompleteRows: true as const };
   }, [relationshipsQuery.data]);
 
+  const failure = readLoadFailure(relationshipsQuery.error, {
+    hasRows: grid.relationships.length > 0,
+  });
+
+  const shownGrid = failure.blocking
+    ? { relationships: NO_RELATIONSHIPS, hasIncompleteRows: false as const }
+    : grid;
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
   const loadMore = React.useCallback(() => {
@@ -378,16 +375,19 @@ export function useAdminCrmRelationshipsGrid() {
     onDomainToggle: toggleDomain,
     onRefresh: relationshipsQuery.refetch,
     onSearchChange: setSearch,
+    onRetry: relationshipsQuery.isFetchNextPageError
+      ? loadMore
+      : () => runDetached(relationshipsQuery.refetch()),
     onSortingChange: setSorting,
-    ...grid,
-    report: firstPage?.report ?? null,
+    ...shownGrid,
+    refreshError: failure.retained,
+    report: failure.blocking ? null : (firstPage?.report ?? null),
     rollback: firstPage?.rollback,
     search,
     sorting,
-    tableError:
-      relationshipsQuery.error instanceof Error
-        ? relationshipsQuery.error
-        : null,
-    totalCount: relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null,
+    tableError: failure.blocking,
+    totalCount: failure.blocking
+      ? null
+      : (relationshipsQuery.data?.pages.at(-1)?.totalCount ?? null),
   };
 }

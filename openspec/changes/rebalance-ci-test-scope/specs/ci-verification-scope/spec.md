@@ -1,7 +1,7 @@
 ## Purpose
 
 Decide where and how often CI runs each kind of test and verifier, so every
-test that guards `develop` still runs on every event that reaches it while
+test that guards `develop` still runs before a change reaches it while
 pull requests stop paying for duplicate work and wait less for the unit
 tests.
 
@@ -46,21 +46,177 @@ files included, and options SHALL NOT bring the acceptance directory back.
 - **WHEN** the acceptance job collects no files or executes no test
 - **THEN** the job fails
 
-### Requirement: Every unit test runs on every event, in shards
+### Requirement: Each change runs the long tests once before it merges
+
+A same-repository pull request that does not target `production` SHALL run
+only the fast checks, the build its change calls for, the unit tests that name
+a file it changed and the non-required reports. The merge queue SHALL run every long test that a required check
+stands for on the commit that lands, and a failure there SHALL stop the merge. The owner decided this on 2026-12-22 (AL-3450).
+
+#### Scenario: A same-repository pull request into develop
+
+- **WHEN** CI runs for the pull request
+- **THEN** the long test jobs are skipped and `ci-gate` passes only when every
+  fast check passed
+- **AND** `ci-gate` fails when only one of the unit and acceptance jobs was
+  skipped, or either failed
+
+#### Scenario: The pull request joins the merge queue
+
+- **WHEN** GitHub tests the queued commit
+- **THEN** every required check runs its work, and a skipped test job fails
+  `ci-gate`
+
+### Requirement: A pull request passes the tests that name its changes before it joins the queue
+
+A pull request that defers the long tests SHALL run the tests it changed,
+every root unit test and oracle file that names a file it changed, and, when it
+changes app or package source, the tests that scan all of that source.
+`ci-gate` SHALL fail unless they succeeded. The search SHALL be the one authors
+run locally. The merge queue SHALL still run every test.
+
+#### Scenario: A change breaks a test that names it
+
+- **WHEN** a pull request into `develop` changes a file and a unit test that
+  names the file fails
+- **THEN** `ci-gate` fails on the pull request, which cannot join the queue
+
+#### Scenario: The whole suites run anyway
+
+- **WHEN** CI runs in the merge queue, on a push to `production`, by hand or
+  for a pull request into `production`
+- **THEN** the job is skipped and `ci-gate` requires the whole suites instead
+
+### Requirement: Only same-repository pull requests outside production defer the long tests
+
+The deferral SHALL be a job condition, never a trigger filter, so every
+required check still reports. Pushes to `production`, manual runs, pull
+requests into `production` and fork pull requests SHALL NOT defer the long
+tests.
+
+#### Scenario: A pull request into production
+
+- **WHEN** CI runs for the pull request
+- **THEN** every long test job runs, because `production` has no merge queue
+
+#### Scenario: A pull request is moved onto production from another base
+
+- **WHEN** its base changes to `production` with no new commit
+- **THEN** `release-source-gate` does not report, so the pull request stays
+  blocked until it is reopened or updated and its long tests run
+
+### Requirement: A push to develop does not repeat the merge queue
+
+A push to `develop` SHALL NOT start `ci.yml`, `local-supabase.yml` or
+`api-contract.yml`, which the merge queue ran on the same commit. They SHALL
+have no trigger for that push, never a job that skips on it, because GitHub
+counts a skipped check as a pass. The push SHALL still run CI Integration and
+the oracle gap check and update the Shadscan tracking issue. The owner
+approved this on 2026-12-22 (AL-3537).
+
+#### Scenario: A commit lands on develop
+
+- **WHEN** the merge queue pushes a commit to `develop`
+- **THEN** those three workflows report no new check on it, passing or skipped
+
+#### Scenario: Someone is about to turn the merge queue off
+
+- **WHEN** the runbook's steps to turn the queue off are followed
+- **THEN** the push triggers for `develop` are restored before the queue stops
+
+### Requirement: A landed commit without the merge queue's proof is tested
+
+A check on each push to `develop` SHALL pass only when every check `develop`
+requires succeeded in the merge queue on the pushed commit. Otherwise it SHALL
+fail and start the three workflows that the push leaves out on `develop`. The
+check SHALL NOT wait for, or be cancelled by, another push.
+
+#### Scenario: The merge queue lands a commit
+
+- **WHEN** the queue's commit is pushed to `develop` and every required check
+  succeeded on it in the queue
+- **THEN** the check passes and starts no other workflow
+
+#### Scenario: A commit reaches develop without the queue's proof
+
+- **WHEN** a required check is missing, failed, skipped or cancelled in the
+  queue's runs on the pushed commit, or there is no such run
+- **THEN** the check fails, names the checks that are not proved and starts
+  the three workflows on `develop`
+
+#### Scenario: Pushes follow each other closely
+
+- **WHEN** a commit lands while the Shadscan report of an earlier push is
+  still running
+- **THEN** the check runs on it at once, and neither push loses its result
+
+#### Scenario: GitHub does not answer
+
+- **WHEN** the queue's results cannot be read
+- **THEN** the check fails and starts the three workflows on `develop`
+
+### Requirement: A full browser failure on develop is not hidden
+
+The full browser suite runs on `develop` only on a push. Its failure there
+SHALL fail the CI Integration run.
+
+#### Scenario: The full browser suite fails after a merge
+
+- **WHEN** `test-e2e` fails on a push to `develop`
+- **THEN** the CI Integration run of that push fails, and no merge is blocked
+
+### Requirement: A failure on develop reaches a person
+
+On an hourly timer and at each push to `develop`, CI SHALL report, in one
+shared GitHub issue, each run that this repository started on `develop` by a
+push, a schedule or by hand, that failed or could not start, and that is not
+reported yet. It SHALL look back three days. The alert SHALL run no repository
+code, SHALL write nothing but issues, and SHALL say nothing about a cancelled
+run or a pull request.
+
+#### Scenario: The first failure
+
+- **WHEN** a run on `develop` failed and the issue does not exist
+- **THEN** the alert opens it and adds a comment that mentions the owner and
+  names the workflow, the commit and the run
+
+#### Scenario: A later failure
+
+- **WHEN** another run on `develop` failed and the issue exists, open or closed
+- **THEN** the alert leaves it open with one new comment that lists only the
+  failures it did not list before, and opens no second issue
+
+#### Scenario: GitHub does not start the timer
+
+- **WHEN** a run on `develop` failed, the timer has not started since, and
+  another commit lands
+- **THEN** that push starts the alert, which reports the failed run
+
+#### Scenario: Someone outside the repository interferes
+
+- **WHEN** a fork's pull request from a branch named `develop` fails, or a
+  stranger writes a failed run's address in the issue
+- **THEN** the alert does not report the pull request, and still reports the run
+
+#### Scenario: Nothing new failed
+
+- **WHEN** the issue already lists every failed run
+- **THEN** the alert writes nothing, and a closed issue stays closed
+
+### Requirement: Every unit test runs before every merge, in shards
 
 The unit-test job SHALL run every unit test file outside the acceptance
-directory on every event, whatever a pull request changes. It SHALL split them
+directory on every event that runs the long tests, whatever the change is. It SHALL split them
 across parallel shards by the test runner's own shard assignment, so that
-together the shards run each of those files exactly once. A failing shard
-SHALL NOT cancel the others, and the CI gate SHALL pass only when every shard
-succeeded. No required status check SHALL be renamed.
+together the shards run each of those files exactly once. The CI gate SHALL
+pass only when every shard succeeded. No required status check SHALL be renamed.
 
 #### Scenario: A pull request changes only documents
 
-- **WHEN** a same-repository pull request into `develop` changes only
+- **WHEN** the merge queue tests a pull request that changes only
   documentation
 - **THEN** the unit-test job runs every unit test file outside the acceptance
-  directory, as it does for a push to `develop` or a `merge_group` run
+  directory, as it does for a push to `production`
 
 #### Scenario: The shards of one run
 
@@ -69,12 +225,30 @@ succeeded. No required status check SHALL be renamed.
   exactly one shard
 - **AND** no acceptance file runs in any shard
 
-#### Scenario: One shard fails
+### Requirement: The merge queue learns of a failure early
 
-- **WHEN** one shard fails
+The unit-test shards SHALL start only after the type check succeeds. In the
+merge queue a failing shard SHALL cancel the others, so the changes queued
+behind it restart sooner. On every other event it SHALL NOT.
+
+#### Scenario: One shard fails outside the merge queue
+
+- **WHEN** one shard fails on a push to `production`, a manual run or a pull
+  request into `production`
 - **THEN** the other shards still run to completion and report their own
   failures
 - **AND** the CI gate fails
+
+#### Scenario: One shard fails in the merge queue
+
+- **WHEN** one shard fails for a queued commit
+- **THEN** the other shards are cancelled, and the CI gate fails when the other
+  jobs it needs have finished
+
+#### Scenario: The type check fails
+
+- **WHEN** the type check fails for a queued commit
+- **THEN** no shard starts and the CI gate fails without waiting for one
 
 ### Requirement: Required integration checks run in parallel where independent
 
@@ -86,7 +260,7 @@ first non-success in dependency order.
 
 #### Scenario: A pull request runs CI Integration
 
-- **WHEN** CI Integration runs for a same-repository pull request
+- **WHEN** CI Integration runs in the merge queue
 - **THEN** the browser smoke job starts alongside `migrate`
 - **AND** `smoke` still waits for `migrate`
 - **AND** `e2e-smoke-gate` still needs and reads `migrate`, `smoke` and the

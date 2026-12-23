@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   assert,
   afterEach,
@@ -156,43 +162,102 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
     }
   });
 
-  it("renders the Approve button in ContributionDetailSheet when approve_staged_gift is available", () => {
-    const onApprove = vi.fn<() => void>();
-
+  function reviewSheet(
+    onApprove: (stagedGiftId: string, contributionId: string) => void,
+    {
+      id = DONATION_ID,
+      stagedGiftId = STAGED_GIFT_ID,
+      revision = "rev-1",
+      available = true,
+    } = {},
+  ) {
     const [first] = boneyardContributionsFixture;
     assert.isDefined(first);
 
     const contribution = {
       ...first,
-      stagedGiftId: STAGED_GIFT_ID,
+      id,
+      donorName: "Alice Donor",
+      isAnonymous: false,
+      shared: { ...first.shared, amountCents: 10_025, currencyCode: "USD" },
+      stagedGiftId,
       stagedGiftStatus: "needs_review" as const,
       receiptSent: false,
     };
 
-    const view = render(
+    return (
       <QueryProvider>
         <ContributionDetailSheet
           contribution={contribution}
+          detailRevision={revision}
           onClose={vi.fn<() => void>()}
           onApproveStagedGift={onApprove}
           actionAvailability={[
             {
               actionType: "approve_staged_gift",
-              available: true,
+              available,
               blockedReason: null,
               nextStep: null,
               riskLevel: "low",
             },
           ]}
         />
-      </QueryProvider>,
+      </QueryProvider>
     );
+  }
 
-    const approveButton = view.getByRole("button", { name: /approve/i });
-    expect(approveButton).toBeTruthy();
-    fireEvent.click(approveButton);
-    expect(onApprove).toHaveBeenCalledOnce();
+  it("posts the reviewed gift only after explicit confirmation in the detail sheet", async () => {
+    const onApprove =
+      vi.fn<(stagedGiftId: string, contributionId: string) => void>();
+
+    const view = render(reviewSheet(onApprove));
+
+    const openReview = async () => {
+      fireEvent.click(view.getByRole("button", { name: "Approve and post" }));
+      expect(onApprove).not.toHaveBeenCalled();
+
+      return within(
+        await view.findByRole("alertdialog", { name: /approve and post/i }),
+      );
+    };
+
+    const review = await openReview();
+    expect(review.getByText(/Alice Donor/)).toBeTruthy();
+    expect(review.getByText(/\$100\.25/)).toBeTruthy();
+    expect(review.getByText(/ledger/i)).toBeTruthy();
+    expect(review.getByText(/receipt number/i)).toBeTruthy();
+    fireEvent.click(review.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    expect(onApprove).not.toHaveBeenCalled();
+
+    const reopened = await openReview();
+    fireEvent.click(reopened.getByRole("button", { name: "Approve and post" }));
+    expect(onApprove).toHaveBeenCalledExactlyOnceWith(
+      STAGED_GIFT_ID,
+      DONATION_ID,
+    );
   });
+
+  it.each([
+    ["contribution", { id: "00000000-0000-4000-8000-000000000813" }],
+    ["staged gift", { stagedGiftId: "00000000-0000-4000-8000-000000000814" }],
+    ["revision", { revision: "rev-2" }],
+    ["availability", { available: false }],
+  ] as const)(
+    "discards an open confirmation when the %s changes",
+    async (_field, change) => {
+      const onApprove = vi.fn<() => void>();
+      const view = render(reviewSheet(onApprove));
+      fireEvent.click(view.getByRole("button", { name: "Approve and post" }));
+      await view.findByRole("alertdialog");
+
+      view.rerender(reviewSheet(onApprove, change));
+      expect(view.queryByRole("alertdialog")).toBeNull();
+      view.rerender(reviewSheet(onApprove));
+      expect(view.queryByRole("alertdialog")).toBeNull();
+      expect(onApprove).not.toHaveBeenCalled();
+    },
+  );
 
   it("submits approve_staged_gift from ContributionOperationShell instead of blocking it as retired CRM posting", async () => {
     const detail = makeApproveDetail();

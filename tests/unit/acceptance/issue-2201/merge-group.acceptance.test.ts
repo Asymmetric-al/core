@@ -85,9 +85,10 @@ const allJobs = [CI, CII].flatMap((f) => Object.entries(jobs(f)));
 const ids = (pick: (j: Job) => boolean) =>
   allJobs.flatMap(([id, j]) => (pick(j) ? [id] : [])).join(" ");
 
-/** "*" = every need (ci-gate: plan/format/integrity/lint/typecheck/build/unit). */
 const heavyOf = (job: Job, heavy: string) =>
-  heavy === "*" ? W.needsList(job) : heavy.split(" ");
+  heavy === "*"
+    ? W.needsList(job).filter((id) => runs(requiredJob(jobs(CI), id)))
+    : heavy.split(" ");
 
 const usesSecrets = (j: Job) => JSON.stringify(j).includes("secrets");
 
@@ -95,18 +96,21 @@ const runs = (job: Job, res?: Record<string, string>, s = MG) =>
   evalIf(W.ifExpression(job) || undefined, ctxFor(s, job, res));
 
 describe("#2201 criteria 1-3, 13: on: triggers", () => {
-  describe.each([CI, CII])("%s", (file) => {
+  describe.each([
+    [CI, ["production"]],
+    [CII, ["develop", "production"]],
+  ])("%s", (file, pushBranches) => {
     it(`${file}: on: is exactly the four triggers; merge_group unfiltered`, () => {
       const on = triggerMap(doc(file).on);
       expect(Object.keys(on).sort()).toEqual(TRIGGERS);
       expect(on.merge_group).toStrictEqual({ types: ["checks_requested"] });
     });
 
-    it(`${file}: other triggers unfiltered; push runs on develop and production only`, () => {
+    it(`${file}: other triggers unfiltered; push runs on ${pushBranches.join(" and ")} only (AL-3537: ci.yml leaves a landed commit to its queue run)`, () => {
       const on = triggerMap(doc(file).on);
       expect(on.workflow_dispatch).toBeNull();
       expect(on.pull_request).toBeNull();
-      expectPushBranches(on.push, ["develop", "production"]);
+      expectPushBranches(on.push, pushBranches);
     });
   });
 });
@@ -165,7 +169,7 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
     expect(ids((j) => usesSecrets(j) && runs(j))).toBe(MG_SECRET_JOBS);
   });
 
-  it("test-e2e if: matches b17ce79e for every other scenario", () => {
+  it("test-e2e if: matches b17ce79e for every other scenario that runs the long tests, and skips the rest (AL-3450)", () => {
     const job = requiredJob(ci, "test-e2e");
 
     for (const s of W.EVENT_SCENARIOS) {
@@ -175,7 +179,9 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
 
       for (const smoke of ["success", "failure"]) {
         const ctx = ctxFor(s, job, { smoke });
-        expect(runs(job, { smoke }, s), s.label).toBe(evalIf(OLD_E2E_IF, ctx));
+        expect(runs(job, { smoke }, s), s.label).toBe(
+          !W.leavesTestsToQueue(s) && evalIf(OLD_E2E_IF, ctx),
+        );
       }
     }
   });

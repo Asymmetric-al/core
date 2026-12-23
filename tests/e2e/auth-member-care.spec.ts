@@ -1,20 +1,24 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 import { z } from "zod";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
+  countDocumentLoads,
   createPerson,
   deletePerson,
   DEMO,
   documentScopeHeaders,
+  SECOND,
   SEEDED,
   SEEDED_PASSWORD,
   signIn,
   withOwner,
 } from "./helpers/request-scope-reads";
-import type { Person } from "./helpers/request-scope-reads";
+import type { Person, Row } from "./helpers/request-scope-reads";
+import { proveStaffPassword } from "./helpers/staff-proof";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
@@ -42,6 +46,46 @@ function requireBaseURL(): string {
   }
 
   return baseURL;
+}
+
+async function seedHistory(worker: Person, other: Person) {
+  if (!env?.dbUrl) {
+    throw new Error(
+      "Member Care journeys require the local Auth/PostgREST database",
+    );
+  }
+
+  await withOwner(env, async (db) => {
+    const scope = [DEMO, subjectId, worker.userId];
+
+    await db.query(
+      `insert into public.member_care_activities
+           (tenant_id, missionary_id, author_user_id, type, title, description, occurred_at)
+         select $1, $2, $3, 'pastoral_note', title, label || n, '2020-01-01T00:00:00.123456Z'
+           from generate_series(1, 51) n
+           cross join (values (null, 'Archived contact '), ('Care thread update', 'Archived update ')) entries(title, label)`,
+      scope,
+    );
+    await db.query(
+      `insert into public.member_care_private_notes
+           (tenant_id, missionary_id, author_user_id, content, created_at)
+         select $1, $2, case when n = 0 then $4::uuid else $3::uuid end, 'Archived note ' || n, '2020-01-01'
+           from generate_series(0, 51) n`,
+      [...scope, other.userId],
+    );
+    await db.query(
+      `insert into public.member_care_goals
+           (tenant_id, missionary_id, updated_by, title, updated_at)
+         select $1, $2, $3, 'Archived goal ' || n, '2020-01-01' from generate_series(1, 51) n`,
+      scope,
+    );
+    await db.query(
+      `insert into public.member_care_requirements
+           (tenant_id, missionary_id, updated_by, activity_type, interval_days, notes, updated_at)
+         select $1, $2, $3, 'check_in', 30, 'Archived schedule ' || n, '2020-01-01' from generate_series(1, 51) n`,
+      scope,
+    );
+  });
 }
 
 test.describe("Member Care on the caller's session (D-18, AL-2678: the subject missionary names its own Party, its login is linked to it as the migration's backfill links it, and the link and Party are removed before the login)", () => {
@@ -255,7 +299,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}/care/directory`);
 
     const subjectLink = page
-      .getByRole("region", { name: /Member Care personnel/i })
+      .getByRole("region", { name: "Care directory", exact: true })
       .getByRole("link", { name: new RegExp(subjectFullName) })
       .first();
 
@@ -268,6 +312,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(
       page.getByRole("heading", { level: 1, name: subjectFullName }),
     ).toBeVisible();
+
+    const signals = page.getByRole("region", { name: "Health signals" });
+    await expect(signals).toContainText("match the default of 50");
+    await expect(signals.getByRole("meter")).toHaveCount(0);
 
     const [attentionReply] = await Promise.all([
       page.waitForResponse(
@@ -283,6 +331,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(
       page.getByRole("button", { name: "Clear attention flag" }),
     ).toBeVisible();
+    const details = page.getByRole("region", { name: "Details", exact: true });
+    await expect(details.getByText("Flagged")).toBeVisible();
+    await expect(details.getByText("Healthy")).toBeVisible();
+    await expect(signals).toContainText("match the default of 50");
 
     const contactText = `Contact check-in ${runTag}`;
     await page.getByRole("button", { name: "Log contact" }).click();
@@ -395,7 +447,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}~member_care/care/directory`);
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
@@ -437,9 +489,427 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     ).toBeVisible();
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
+  });
+
+  test("opens all older profile rows across matching timestamps and keeps another author's notes private", async ({
+    page,
+  }) => {
+    const worker = requirePerson(careWorker, "member care worker");
+    const other = requirePerson(dualStaff, "second member care worker");
+
+    await seedHistory(worker, other);
+    await signIn(page, worker.email, worker.password);
+    await page.goto(`/${DEMO}/care/directory/${subjectId}`);
+
+    for (const [tab, list, label] of [
+      ["Activity", "activity", "contact"],
+      ["Care thread", "thread updates", "update"],
+      ["Private notes", "private notes", "note"],
+      ["Care plan", "goals", "goal"],
+      ["Care plan", "schedules", "schedule"],
+    ] as const) {
+      await page.getByRole("tab", { name: tab }).click();
+      const more = page.getByRole("button", { name: `Load more ${list}` });
+      await more.press("Enter");
+      await expect(more).toHaveCount(0);
+      await expect(
+        page
+          .getByRole("tabpanel")
+          .getByText(new RegExp(`Archived ${label} [0-9]+$`)),
+      ).toHaveCount(51);
+      await expect(
+        page.getByText("Archived note 0", { exact: true }),
+      ).toHaveCount(0);
+    }
+  });
+
+  test.describe("an open page after its person's role ends (AL-2671, FR-108)", () => {
+    const NOTE_SEEN = "fr-108-note-seen";
+    const people: Person[] = [];
+    let administrator: Page | null = null;
+
+    function requireEnv() {
+      if (!env?.dbUrl) {
+        throw new Error(
+          "Member Care journeys require the local Auth/PostgREST database",
+        );
+      }
+
+      return env;
+    }
+
+    async function createNoteAuthor(
+      label: string,
+      rows: readonly Row[],
+      createdAt?: string,
+    ): Promise<{ worker: Person; note: string }> {
+      const stack = requireEnv();
+      const worker = await createPerson(stack, `mc-${label}-${runTag}`, rows);
+      people.push(worker);
+      const note = `Private note of ${label} ${runTag}`;
+      await withOwner(stack, (db) =>
+        createdAt
+          ? db.query(
+              `insert into public.member_care_private_notes
+                 (tenant_id, missionary_id, author_user_id, content, created_at)
+               values ($1, $2, $3, $4, $5)`,
+              [DEMO, subjectId, worker.userId, note, createdAt],
+            )
+          : db.query(
+              `insert into public.member_care_private_notes
+                 (tenant_id, missionary_id, author_user_id, content)
+               values ($1, $2, $3, $4)`,
+              [DEMO, subjectId, worker.userId, note],
+            ),
+      );
+
+      return { worker, note };
+    }
+
+    async function rememberIfShown(page: Page, text: string) {
+      await page.addInitScript(
+        ({ key, wanted }) => {
+          new MutationObserver(() => {
+            if (document.documentElement.textContent.includes(wanted)) {
+              sessionStorage.setItem(key, "yes");
+            }
+          }).observe(document, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+          });
+        },
+        { key: NOTE_SEEN, wanted: text },
+      );
+    }
+
+    function wasShown(page: Page) {
+      return page.evaluate((key) => sessionStorage.getItem(key), NOTE_SEEN);
+    }
+
+    async function administratorPosts(
+      path: string,
+      data: Record<string, string | boolean>,
+    ) {
+      if (!administrator) {
+        throw new Error("Expected the administrator's page");
+      }
+
+      const reply = await administrator.request.post(path, {
+        headers: {
+          ...(await documentScopeHeaders(administrator)),
+          Origin: new URL(administrator.url()).origin,
+        },
+        data,
+      });
+
+      expect(reply.status(), await reply.text()).toBe(200);
+    }
+
+    async function moveToFinance(worker: Person) {
+      const membershipId = worker.rows[`${DEMO}:staff:member_care`] ?? "";
+
+      const version = await withOwner(requireEnv(), (db) =>
+        db.query<{ updated_at: string }>(
+          "select updated_at::text from authz.memberships where id = $1",
+          [membershipId],
+        ),
+      );
+
+      await administratorPosts("/api/admin/members/role", {
+        membershipId,
+        role: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
+        reason: `Browser role change ${runTag}`,
+        expectedUpdatedAt: version.rows[0]?.updated_at ?? "",
+      });
+    }
+
+    async function revokeInDemo(worker: Person) {
+      await administratorPosts("/api/admin/members/revoke", {
+        membershipId: worker.rows[`${DEMO}:staff`] ?? "",
+        reason: `Browser revocation ${runTag}`,
+      });
+    }
+
+    async function openNote(page: Page, note: string) {
+      await page.goto(`/${DEMO}/care/directory`);
+      await page.goto(`/${DEMO}/care/directory/${subjectId}`);
+      await page.getByRole("tab", { name: "Private notes" }).click();
+      await expect(page.getByText(note)).toBeVisible();
+    }
+
+    function asksForAssignment(url: string) {
+      return new URL(url).pathname === "/api/assignment";
+    }
+
+    function nextLiveAnswer(page: Page) {
+      return page.waitForResponse(
+        (response) =>
+          asksForAssignment(response.url()) && response.status() === 200,
+      );
+    }
+
+    function timeAssignmentAnswers(page: Page) {
+      const askedAt = new Map<Request, number>();
+      const answers = { slowestMs: 0 };
+      page.on("request", (request) => {
+        if (asksForAssignment(request.url())) {
+          askedAt.set(request, Date.now());
+        }
+      });
+      page.on("response", (response) => {
+        const asked = askedAt.get(response.request());
+
+        if (asked !== undefined) {
+          answers.slowestMs = Math.max(answers.slowestMs, Date.now() - asked);
+        }
+      });
+
+      return answers;
+    }
+
+    async function expectGoneWithinThreeSeconds(
+      page: Page,
+      text: string,
+      endRole: () => Promise<void>,
+    ) {
+      const answers = timeAssignmentAnswers(page);
+      await endRole();
+      const endedAt = Date.now();
+      await page.waitForFunction(
+        (wanted) => !document.documentElement.textContent.includes(wanted),
+        text,
+        { polling: "raf", timeout: 15_000 },
+      );
+      const goneAfterMs = Date.now() - endedAt;
+      const slowServerMs = Math.max(0, answers.slowestMs - 500);
+
+      expect(
+        goneAfterMs,
+        `The slowest assignment answer took ${answers.slowestMs} ms`,
+      ).toBeLessThan(3000 + slowServerMs);
+    }
+
+    async function expectNoMemberCare(page: Page) {
+      await expect(page.getByRole("note")).toContainText(
+        /No access to Member Care/i,
+      );
+      await expect(
+        page
+          .locator('[data-slot="sidebar"]')
+          .getByRole("link", { name: "Member Care", exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("tab")).toHaveCount(0);
+      await expect(page.getByText(subjectFullName)).toHaveCount(0);
+    }
+
+    test.beforeAll(async ({ browser }) => {
+      const baseURL = requireBaseURL();
+      await warmUpRoutes(baseURL, [
+        "/api/assignment",
+        "/no-access",
+        `/api/admin/member-care/directory/${subjectId}`,
+        "/api/admin/members/role",
+        "/api/admin/members/revoke",
+        `/${SECOND}/care`,
+      ]);
+
+      const context = await browser.newContext({ baseURL });
+      administrator = await context.newPage();
+      await signIn(administrator, SEEDED.owner.email, SEEDED_PASSWORD);
+      await administrator.goto(`/${DEMO}`);
+      await expect(
+        administrator.locator("[data-tenant-scope]").first(),
+      ).toBeAttached();
+      await proveStaffPassword(administrator, SEEDED_PASSWORD);
+    });
+
+    test.afterAll(async () => {
+      await administrator?.context().close();
+
+      const stack = requireEnv();
+      await withOwner(stack, (db) =>
+        db.query(
+          "delete from public.member_care_private_notes where author_user_id = any($1::uuid[])",
+          [people.map(({ userId }) => userId)],
+        ),
+      );
+
+      for (const person of people.splice(0)) {
+        await deletePerson(stack, person);
+      }
+    });
+
+    test("never shows a private note that was read before the role ended and arrives after it", async ({
+      page,
+    }) => {
+      const { worker, note } = await createNoteAuthor(
+        "late",
+        [
+          {
+            role: "staff",
+            tenantId: DEMO,
+            staffRole: "member_care",
+            admin: false,
+          },
+        ],
+        "2020-01-01",
+      );
+
+      await withOwner(requireEnv(), (db) =>
+        db.query(
+          `insert into public.member_care_private_notes
+             (tenant_id, missionary_id, author_user_id, content, created_at)
+           select $1, $2, $3, 'Page one note ' || n, '2025-01-01'
+             from generate_series(1, 50) n`,
+          [DEMO, subjectId, worker.userId],
+        ),
+      );
+
+      const read = Promise.withResolvers<string>();
+      const release = Promise.withResolvers<null>();
+      await page.route(
+        (url) =>
+          url.pathname === `/api/admin/member-care/directory/${subjectId}` &&
+          url.searchParams.get("section") === "privateNotes",
+        async (route) => {
+          const response = await route.fetch();
+          const body = await response.text();
+          read.resolve(body);
+          await release.promise;
+          await route.fulfill({ response, body }).catch(() => {});
+        },
+      );
+      await rememberIfShown(page, note);
+      await signIn(page, worker.email, worker.password);
+      await page.goto(`/${DEMO}/care/directory/${subjectId}`);
+      await page.getByRole("tab", { name: "Private notes" }).click();
+
+      const loadMore = page.getByRole("button", {
+        name: "Load more private notes",
+      });
+
+      await expect(loadMore).toBeVisible();
+      expect(await wasShown(page)).toBeNull();
+      await loadMore.click();
+      expect(await read.promise).toContain(note);
+      const heldSince = Date.now();
+      await expect
+        .poll(() => Date.now() - heldSince, { timeout: 10_000 })
+        .toBeGreaterThan(2200);
+      await nextLiveAnswer(page);
+
+      await moveToFinance(worker);
+      release.resolve(null);
+
+      await expectNoMemberCare(page);
+      expect(await wasShown(page)).toBeNull();
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("takes a private note off the screen within 3 seconds of the role change, with nobody at the page", async ({
+      page,
+    }) => {
+      const { worker, note } = await createNoteAuthor("open", [
+        {
+          role: "staff",
+          tenantId: DEMO,
+          staffRole: "member_care",
+          admin: false,
+        },
+      ]);
+
+      await rememberIfShown(page, note);
+      await signIn(page, worker.email, worker.password);
+      await openNote(page, note);
+      expect(await wasShown(page)).toBe("yes");
+      await nextLiveAnswer(page);
+
+      await expectGoneWithinThreeSeconds(page, note, () =>
+        moveToFinance(worker),
+      );
+      await expectNoMemberCare(page);
+      await page.goBack();
+      await expectNoMemberCare(page);
+      await expect(page.getByText(note)).toHaveCount(0);
+    });
+
+    test("takes the page away within 3 seconds of the revocation and ends at the refusal page", async ({
+      page,
+    }) => {
+      const { worker, note } = await createNoteAuthor("revoked", [
+        {
+          role: "staff",
+          tenantId: DEMO,
+          staffRole: "member_care",
+          admin: false,
+        },
+      ]);
+
+      await signIn(page, worker.email, worker.password);
+      await openNote(page, note);
+      await nextLiveAnswer(page);
+
+      await expectGoneWithinThreeSeconds(page, note, () =>
+        revokeInDemo(worker),
+      );
+      await expect(page).toHaveURL(/\/no-access$/);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "No access" }),
+      ).toBeVisible();
+    });
+
+    test("leaves the same person's page in another organization at work", async ({
+      page,
+      context,
+    }) => {
+      const { worker, note } = await createNoteAuthor("two", [
+        {
+          role: "staff",
+          tenantId: DEMO,
+          staffRole: "member_care",
+          admin: false,
+        },
+        {
+          role: "staff",
+          tenantId: SECOND,
+          staffRole: "member_care",
+          admin: false,
+        },
+      ]);
+
+      await signIn(page, worker.email, worker.password);
+      const other = await context.newPage();
+      await other.goto(`/${SECOND}/care`);
+
+      const otherCare = other
+        .getByRole("link", { name: "Member Care", exact: true })
+        .first();
+
+      await expect(otherCare).toBeVisible();
+      await openNote(page, note);
+      const otherLoads = countDocumentLoads(other);
+      await nextLiveAnswer(page);
+
+      await expectGoneWithinThreeSeconds(page, note, () =>
+        revokeInDemo(worker),
+      );
+      await nextLiveAnswer(other);
+      await expect(otherCare).toBeVisible();
+
+      const directory = await other.request.get(
+        "/api/admin/member-care/directory",
+        { headers: await documentScopeHeaders(other) },
+      );
+
+      expect(directory.status()).toBe(200);
+      expect(otherLoads.count).toBe(0);
+    });
   });
 });

@@ -45,6 +45,7 @@ import { createRequire } from "node:module";
 
 import { Client } from "pg";
 
+import { HOSTED_LIKE_CREATE_DATABASE } from "../lib/database-locale.mjs";
 import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 import { adminAppDir, cmsScriptsDir, repoRoot } from "./lib/paths.mjs";
 import {
@@ -767,7 +768,9 @@ export async function main(argv = process.argv.slice(2)) {
   await maintenance.connect();
 
   try {
-    await maintenance.query(`CREATE DATABASE "${options.database}"`);
+    await maintenance.query(
+      `CREATE DATABASE "${options.database}" ${HOSTED_LIKE_CREATE_DATABASE}`,
+    );
     process.stdout.write(`==> created ${options.database}\n`);
 
     // 1. Supabase migrations from empty.

@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Calculator,
   CalendarDays,
   CheckSquare,
   DollarSign,
@@ -177,6 +178,16 @@ export const navigation: NavItem[] = [
     ],
   },
   {
+    id: "accounting",
+    title: "Accounting",
+    href: "/accounting",
+    icon: Calculator,
+    roles: ["finance", "admin"],
+    requiredCapability: "accounting.view",
+    section: "modules",
+    keywords: ["books", "ready for accounting", "quickbooks", "xero"],
+  },
+  {
     id: "reports",
     title: "Reports",
     href: "/reports",
@@ -300,7 +311,7 @@ export const navigation: NavItem[] = [
     icon: CheckSquare,
     roles: EVERY_ROLE,
     section: "tools",
-    keywords: ["to-dos", "follow-ups", "calls"],
+    keywords: ["follow-ups", "needs attention"],
   },
   {
     id: "support",

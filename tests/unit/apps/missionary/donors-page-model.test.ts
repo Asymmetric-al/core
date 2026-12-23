@@ -127,7 +127,6 @@ describe("donors page model helpers", () => {
       atRiskCount: 1,
       lapsedCount: 1,
       monthlyPledgeTotal: null,
-      totalGiven: null,
     });
   });
 
@@ -271,6 +270,9 @@ describe("donors page model helpers", () => {
       notes: "Do not share",
       tags: ["vip"],
       spouse: "Hidden Spouse",
+      birthday: "1980-04-02",
+      anniversary: "2005-06-18",
+      activities: [createActivity({ title: "Called Jane at home" })],
       is_anonymous: true,
       recurring_donations: [
         createRecurringDonation({
@@ -300,6 +302,8 @@ describe("donors page model helpers", () => {
     expect(safe.title).toBeUndefined();
     expect(safe.notes).toBeUndefined();
     expect(safe.spouse).toBeUndefined();
+    expect(safe.birthday).toBeUndefined();
+    expect(safe.anniversary).toBeUndefined();
     expect(safe.tags).toEqual([]);
     expect(safe.activities).toEqual([]);
     expect(safe.recurring_donations).toEqual([]);

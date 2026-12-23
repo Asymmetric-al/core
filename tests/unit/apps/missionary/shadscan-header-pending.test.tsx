@@ -36,7 +36,7 @@ beforeEach(() => {
           first_name: "Jordan",
           last_name: "Hale",
           display_name: "Jordan Hale",
-          email: "jordan@example.test",
+          email: "old@example.test",
           avatar_url: null,
         },
       });
@@ -88,7 +88,7 @@ test("keeps sign-out pending until the session operation finishes", async () => 
   render(<AccountMenu />);
 
   const trigger = await screen.findByRole("button", {
-    name: "Account menu for Jordan Hale",
+    name: "Account menu for JH Jordan Hale jordan@example.test",
   });
 
   fireEvent.click(trigger);
@@ -108,10 +108,23 @@ test("keeps sign-out pending until the session operation finishes", async () => 
   });
 });
 
+test("shows the current sign-in email beside the missionary's profile name", async () => {
+  render(<AccountMenu />);
+
+  const trigger = await screen.findByRole("button", {
+    name: "Account menu for JH Jordan Hale jordan@example.test",
+  });
+
+  expect(trigger.textContent).toContain("jordan@example.test");
+  expect(trigger.textContent).not.toContain("old@example.test");
+});
+
 test("offers settings and help from the account menu", async () => {
   render(<AccountMenu />);
   fireEvent.click(
-    await screen.findByRole("button", { name: "Account menu for Jordan Hale" }),
+    await screen.findByRole("button", {
+      name: "Account menu for JH Jordan Hale jordan@example.test",
+    }),
   );
   expect(
     (await screen.findByRole("menuitem", { name: "Settings" })).getAttribute(
@@ -142,7 +155,7 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
   );
 
   const trigger = await screen.findByRole("button", {
-    name: "Account menu for Jordan Hale",
+    name: "Account menu for JH Jordan Hale jordan@example.test",
   });
 
   trigger.focus();

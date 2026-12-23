@@ -431,6 +431,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(mint.code).toBe("42501");
 
+        await inviteViaRpc(
+          i.tenantB,
+          i.adminB,
+          i.mAdminB2,
+          i.emailB,
+          "missionary",
+          null,
+          false,
+          "Another organization's invitation",
+        );
+
         const listed = await runAs(
           db,
           "authenticated",
@@ -698,7 +709,10 @@ describe.skipIf(!ADMIN_URL)(
           "Issued before account deletion",
         );
 
-        await db.query("delete from auth.users where id = $1", [i.adminA]);
+        await db.query(
+          "with gone as (delete from authz.memberships where user_id = $1) delete from auth.users where id = $1",
+          [i.adminA],
+        );
 
         const row = await db.query<{
           status: string;

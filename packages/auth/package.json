@@ -19,6 +19,7 @@
     "./core-names": "./core-names.ts",
     "./organization-name": "./organization-name.ts",
     "./staff-session": "./staff-session.ts",
+    "./suspended-member": "./suspended-member.ts",
     "./mutation-admission": "./mutation-admission.ts",
     "./policy-report": "./policy-report.ts",
     "./policy-pages": "./policy-pages.mjs",

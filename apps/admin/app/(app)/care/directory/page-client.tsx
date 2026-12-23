@@ -13,6 +13,8 @@ import {
 import { CarePersonnelGrid } from "@/features/mission-control/care/components/care-personnel-grid";
 import { useCarePersonnel } from "@/features/mission-control/care/hooks/use-care";
 
+const DIRECTORY_DESCRIPTION = "See each worker’s care status and last contact.";
+
 function CareDirectoryContent() {
   const personnel = useCarePersonnel();
 
@@ -20,7 +22,7 @@ function CareDirectoryContent() {
     return (
       <CareNoAccessState
         title="Care directory"
-        description="Members in care, with their status and last contact."
+        description={DIRECTORY_DESCRIPTION}
       />
     );
   }
@@ -28,7 +30,7 @@ function CareDirectoryContent() {
   return (
     <PageShell
       title="Care directory"
-      description="Members in care, with their status and last contact."
+      description={DIRECTORY_DESCRIPTION}
       density="compact"
     >
       {!personnel.isError && !personnel.isLoading ? (
@@ -64,7 +66,7 @@ export default function CareDirectoryPage() {
     return (
       <CareNoAccessState
         title="Care directory"
-        description="Members in care, with their status and last contact."
+        description={DIRECTORY_DESCRIPTION}
       />
     );
   }

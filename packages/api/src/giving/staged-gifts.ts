@@ -1,11 +1,9 @@
-import { createHash } from "node:crypto";
-
 import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
-import type { Json, JsonObject, TablesUpdate } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -81,14 +79,6 @@ export interface StageGiftInput {
   stripeEventId: string;
   stripePaymentIntentId: string | null;
   stripeChargeId: string | null;
-}
-
-export interface StagedGiftActionInput {
-  supabaseAdmin: SupabaseAdminClient;
-  stagedGiftId: string;
-  tenantId: string;
-  actorProfileId: string | null;
-  note?: string | null;
 }
 
 const RETIRED_CRM_POSTING_MESSAGE =
@@ -508,109 +498,6 @@ export async function stageGiftFromStripeDonation(
   }
 
   return stagedGift;
-}
-
-export async function markStagedGiftRefunded(input: {
-  supabaseAdmin: SupabaseAdminClient;
-  donationId: string;
-  tenantId: string | null;
-  stripeChargeId: string;
-  fullRefund: boolean;
-  refundAmount: number;
-  refundIds: readonly string[];
-}) {
-  if (!input.tenantId) {
-    return null;
-  }
-
-  const existing = await input.supabaseAdmin
-    .from("staged_gifts")
-    .select("*")
-    .eq("tenant_id", input.tenantId)
-    .eq("donation_id", input.donationId)
-    .maybeSingle();
-
-  requireNoError(existing.error, "Failed to read staged gift for refund.");
-
-  if (!isRecord(existing.data)) {
-    return null;
-  }
-
-  const gift = toStagedGiftRow(existing.data);
-
-  const hex = createHash("sha256")
-    .update(
-      JSON.stringify([
-        "staged-gift-refund",
-        input.tenantId,
-        gift.id,
-        input.stripeChargeId,
-        input.fullRefund,
-        input.refundAmount,
-        [...input.refundIds].sort(),
-      ]),
-    )
-    .digest("hex");
-
-  const auditId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-  const latest = rowRecord(gift.metadata, "latestRefund");
-
-  const sameRefund =
-    latest.auditId === auditId &&
-    gift.stripeChargeId === input.stripeChargeId &&
-    (!input.fullRefund || gift.status === "refunded");
-
-  let result = gift;
-
-  if (!sameRefund) {
-    const updatePayload: TablesUpdate<"staged_gifts"> = {
-      stripe_charge_id: input.stripeChargeId,
-      metadata: {
-        ...gift.metadata,
-        latestRefund: {
-          fullRefund: input.fullRefund,
-          stripeChargeId: input.stripeChargeId,
-          refundAmount: input.refundAmount,
-          auditId,
-        },
-      },
-      updated_at: new Date().toISOString(),
-    };
-
-    if (input.fullRefund) {
-      updatePayload.status = "refunded";
-    }
-
-    const { data, error } = await input.supabaseAdmin
-      .from("staged_gifts")
-      .update(updatePayload)
-      .eq("tenant_id", input.tenantId)
-      .eq("id", gift.id)
-      .select("*")
-      .single();
-
-    requireNoError(error, "Failed to update staged gift refund state.");
-    result = toStagedGiftRow(data ?? {});
-  }
-
-  const { error } = await input.supabaseAdmin
-    .from("staged_gift_audit_events")
-    .upsert(
-      {
-        id: auditId,
-        tenant_id: input.tenantId,
-        staged_gift_id: gift.id,
-        action: input.fullRefund
-          ? "staged_gift_refunded"
-          : "staged_gift_partially_refunded",
-        details: { stripeChargeId: input.stripeChargeId },
-      },
-      { onConflict: "id", ignoreDuplicates: true },
-    );
-
-  requireNoError(error, "Failed to write staged gift audit event.");
-
-  return result;
 }
 
 export function rejectRetiredCrmPostingRetry(): never {
