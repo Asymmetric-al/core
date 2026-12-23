@@ -42,11 +42,12 @@ is a different concern. This change is the donor cover-fees opt-in.
 Public **interface**:
 
 - `quoteGiftProcessingFee({ giftAmountCents, coverFees, paymentMethod })`
-- `resolveGiftIntakeCharge({ amount, coverFees, paymentMethod })` — dollars in
-- `toGiftProcessingFeeStripeMetadata(quote)`
 
-Checkout (`checkout-donation.ts`) and Gift intake (`donate/index.ts`) are the
-two **adapters**. One adapter would be a hypothetical seam; two make it real.
+Checkout (`checkout-client.tsx`) and Gift intake
+(`donate/guest/intake-handler.ts`) are the two **adapters**. One adapter would
+be a hypothetical seam; two make it real. The database command that records the
+gift writes the PaymentIntent's fee metadata from the intake lines, so this
+module has no metadata helper.
 
 ### Schedules
 

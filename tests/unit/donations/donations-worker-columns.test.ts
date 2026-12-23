@@ -22,7 +22,6 @@ const RPC_WORKER = {
     tagline: null,
     photo_url: "/api/media/608d64c0-6203-4d4f-8e51-3e26c6410603",
   },
-  mission_field: "Field",
   funding_goal: 100,
   current_funding: 50,
   created_at: "2026-10-24T00:00:00.000Z",
@@ -32,6 +31,7 @@ const RPC_WORKER = {
 };
 
 const PRIVATE_WORKER = {
+  mission_field: "Field",
   phone: "+15555550100",
   birth_date: "1980-01-01",
   location: "Precise place",
@@ -55,7 +55,6 @@ const PUBLIC_WORKER_KEYS = [
   "current_funding",
   "funding_goal",
   "id",
-  "mission_field",
   "profile",
   "tenant_id",
   "updated_at",

@@ -60,6 +60,7 @@ const WP3A_ENTITY_TABLES = new Set(["giving_target_entity_locks"]);
 const WP7_4B_TABLES = new Set(["locations"]);
 const WP8B_3_P3B_2_TABLES = new Set(["email_events", "email_suppressions"]);
 const WP8B_3_P4_TABLES = new Set(["gift_receipt_files"]);
+const AL_2350_TABLES = new Set(["email_suppression_groups"]);
 
 const LEGACY_CORRECTION_NOTIFICATION_TABLES = new Set([
   "contribution_approval_notification_preferences",
@@ -84,6 +85,10 @@ function reviewer(table: string) {
 
   if (WP8B_3_P4_TABLES.has(table)) {
     return /^Coordinator's WP8b part 3 P4 ruling, 2026-12-06$/;
+  }
+
+  if (AL_2350_TABLES.has(table)) {
+    return /^Coordinator's AL-2350 list opt-out ruling, 2026-12-23$/;
   }
 
   if (LEGACY_CORRECTION_NOTIFICATION_TABLES.has(table)) {
