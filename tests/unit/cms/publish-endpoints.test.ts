@@ -29,6 +29,7 @@ const mocks = {
 
 const {
   webStudioHeadsEndpoint,
+  webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
 } = createPublishEndpoints({
@@ -78,6 +79,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
         "request_site_publish",
         "withdraw_site_release",
         "web_studio_site_live_host",
+        "web_studio_release_fund_unavailable",
       ].includes(command)
     ) {
       const { data, error } = await mocks.rpc(command, args);
@@ -101,9 +103,15 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     const columns = url.searchParams.get("select") ?? "";
     const { data, error } = await mocks.from(command, columns);
 
-    return error === null
-      ? Response.json(data === null ? [] : [data])
-      : Response.json(error, { status: 400 });
+    if (error !== null) {
+      return Response.json(error, { status: 400 });
+    }
+
+    if (Array.isArray(data)) {
+      return Response.json(data);
+    }
+
+    return Response.json(data === null ? [] : [data]);
   }
 
   throw new Error("Unexpected publish request");
@@ -123,6 +131,7 @@ const USER = randomUUID();
 const ASSIGNMENT = randomUUID();
 const PAGE_DOC = randomUUID();
 const PAGE_VER = randomUUID();
+const PAGE_SAVED_AT = "2026-12-01T07:30:00.000Z";
 const NAV_DOC = randomUUID();
 const INTENT = randomUUID();
 const PAGE_REL = randomUUID();
@@ -246,6 +255,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ok: true as const,
       pageVersion: {
         id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
         parent: PAGE_DOC,
         version: {
           id: PAGE_DOC,
@@ -295,6 +305,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         ok: true,
         pageVersion: {
           id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
           parent: PAGE_DOC,
           version: {
             id: PAGE_DOC,
@@ -366,6 +377,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ok: true as const,
       pageVersion: {
         id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
         parent: PAGE_DOC,
         version: {
           id: PAGE_DOC,
@@ -430,6 +442,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         p_site_id: SITE,
         p_page_doc_id: PAGE_DOC,
         p_page_version_id: PAGE_VER,
+        p_page_version_updated_at: PAGE_SAVED_AT,
         p_page_slug: "home",
         p_navigation_doc_id: NAV_DOC,
         p_navigation_updated_at: navUpdatedAt,
@@ -441,6 +454,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         intentId: INTENT,
         pageDocId: PAGE_DOC,
         pageVersionId: PAGE_VER,
+        pageVersionUpdatedAt: PAGE_SAVED_AT,
         navigationDocId: NAV_DOC,
         navigationUpdatedAt: navUpdatedAt,
       }),
@@ -556,16 +570,30 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       "withdraw_site_release",
       expect.objectContaining({ p_expected_release_id: PAGE_REL }),
     );
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0002", message: "No live release to withdraw" },
+    });
+    const gone = await send({ ...base, expectedReleaseId: PAGE_REL });
+    expect(gone.status).toBe(404);
+    await expect(gone.json()).resolves.toEqual({
+      error: "No live release to withdraw",
+    });
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it("heads endpoint returns live head, org default reach, canPublish flag, the Site's live name and same-site navigations", async () => {
+  it.each([true, null])("reports live fund state %s", async (unavailable) => {
+    const fundCheck =
+      unavailable === null
+        ? { data: null, error: { message: "down" } }
+        : { data: true, error: null };
+
     const headId = randomUUID();
     const selects: Record<string, string> = {};
-    mocks.rpc.mockImplementationOnce(async (name: string) =>
+    mocks.rpc.mockImplementation(async (name: string) =>
       name === "web_studio_site_live_host"
         ? { data: [{ host: "site-a.example.org" }], error: null }
-        : { data: null, error: null },
+        : fundCheck,
     );
     mocks.from.mockImplementation(async (table, cols) => {
       selects[table] = cols.replaceAll(",", ", ");
@@ -614,7 +642,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     ]);
 
     const findVersions = vi.fn().mockResolvedValue({
-      docs: [{ id: PAGE_VER }],
+      docs: [
+        {
+          id: PAGE_VER,
+          updatedAt: "2026-12-01T07:35:00.000Z",
+          version: { updatedAt: "2026-12-01T07:30:00.000Z" },
+        },
+      ],
     });
 
     const req = await makeReq(
@@ -651,10 +685,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_tenant_id: TENANT,
       p_site_id: SITE,
     });
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "web_studio_release_fund_unavailable",
+      {
+        p_tenant_id: TENANT,
+        p_release_id: PAGE_REL,
+      },
+    );
     await expect(res.json()).resolves.toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
       latestVersionId: PAGE_VER,
+      latestVersionUpdatedAt: "2026-12-01T07:30:00.000Z",
       siteHost: "site-a.example.org",
       head: {
         id: headId,
@@ -662,6 +704,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         path: "/about",
         releaseId: PAGE_REL,
         headRevision: 3,
+        hasUnavailableFund: unavailable,
         reach: "link_only",
         sourceVersionId: PAGE_VER,
         sourceUpdatedAt: null,
@@ -706,7 +749,9 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 
   it("heads endpoint returns 503 when reading the live site_releases row fails", async () => {
-    mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+    mocks.rpc
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({ data: false, error: null });
     mocks.from.mockImplementation(async (table) => {
       if (table === "site_release_heads") {
         return {
@@ -877,5 +922,234 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
     expect(body.head.withdrawalCause).toBe("worker_restriction");
     expect(body.head.sourceUpdatedAt).toBeNull();
+  });
+});
+
+describe("ISM-03: the Pages list reads each page's publication state from Core, not Payload _status", () => {
+  const LIVE = randomUUID();
+  const OLDER = randomUUID();
+  const LINKED = randomUUID();
+  const PULLED = randomUUID();
+  const NEVER = randomUUID();
+  const HIDDEN = randomUUID();
+  const R_LIVE = randomUUID();
+  const R_OLDER = randomUUID();
+  const R_LINKED = randomUUID();
+  const V_LIVE = randomUUID();
+  const V_OLDER_SOURCE = randomUUID();
+  const V_OLDER_LATEST = randomUUID();
+  const V_LINKED = randomUUID();
+
+  const url = (ids: string, locale = "") =>
+    `https://admin.test/web-studio/api/web-studio/page-publication?ids=${ids}${locale}`;
+
+  const publishedAt = "2026-12-16T10:00:00.500+00:00";
+  const savedAt = "2026-12-16T10:00:00.000Z";
+
+  function seedHeads() {
+    const filters: Record<string, string> = {};
+
+    mocks.from.mockImplementation(async (table, cols) => {
+      filters[table] = cols;
+
+      if (table === "site_release_heads") {
+        return {
+          data: [
+            {
+              doc_id: LIVE,
+              status: "live",
+              release_id: R_LIVE,
+              withdrawal_cause: null,
+            },
+            {
+              doc_id: OLDER,
+              status: "live",
+              release_id: R_OLDER,
+              withdrawal_cause: null,
+            },
+            {
+              doc_id: LINKED,
+              status: "live",
+              release_id: R_LINKED,
+              withdrawal_cause: null,
+            },
+            {
+              doc_id: PULLED,
+              status: "withdrawn",
+              release_id: null,
+              withdrawal_cause: "manual",
+            },
+            {
+              doc_id: HIDDEN,
+              status: "live",
+              release_id: R_LIVE,
+              withdrawal_cause: null,
+            },
+          ],
+          error: null,
+        };
+      }
+
+      if (table === "site_releases") {
+        return {
+          data: [
+            { id: R_LIVE, reach: "listed", doc_version_id: V_LIVE },
+            { id: R_OLDER, reach: "listed", doc_version_id: V_OLDER_SOURCE },
+            { id: R_LINKED, reach: "link_only", doc_version_id: V_LINKED },
+          ].map((release) => ({ ...release, published_at: publishedAt })),
+          error: null,
+        };
+      }
+
+      return { data: null, error: null };
+    });
+
+    return filters;
+  }
+
+  const latestVersions = () =>
+    vi.fn().mockResolvedValue({
+      docs: [
+        { id: V_LIVE, parent: LIVE },
+        { id: V_OLDER_LATEST, parent: { id: OLDER } },
+        { id: V_LINKED, parent: LINKED },
+        { id: randomUUID(), parent: PULLED },
+        { id: randomUUID(), parent: NEVER },
+      ].map((version) => ({ ...version, updatedAt: savedAt })),
+    });
+
+  it("shows newer autosaves even when Payload reuses both published version IDs", async () => {
+    seedHeads();
+    const req = await makeReq(url([LIVE, LINKED].join(",")), "GET");
+
+    const versions = [
+      { id: V_LIVE, parent: LIVE },
+      { id: V_LINKED, parent: LINKED },
+    ];
+
+    const findVersions = vi
+      .fn()
+      .mockResolvedValueOnce({
+        docs: versions.map((version) => ({ ...version, updatedAt: savedAt })),
+      })
+      .mockResolvedValueOnce({
+        docs: versions.map((version) => ({
+          ...version,
+          updatedAt: "2026-12-16T10:00:02.000Z",
+        })),
+      });
+
+    req.payload.findVersions = findVersions;
+
+    const published = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(published.json()).resolves.toEqual({
+      states: { [LIVE]: "public", [LINKED]: "shared_by_link" },
+    });
+
+    const edited = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(edited.json()).resolves.toEqual({
+      states: {
+        [LIVE]: "older_version_public",
+        [LINKED]: "older_version_shared_by_link",
+      },
+    });
+    expect(findVersions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: { parent: true, updatedAt: true },
+      }),
+    );
+  });
+
+  it("omits missing and malformed Payload versions instead of assuming a live page is current", async () => {
+    seedHeads();
+    const req = await makeReq(url([LIVE, OLDER, LINKED].join(",")), "GET");
+    req.payload.findVersions = latestVersions().mockResolvedValueOnce({
+      docs: [
+        { id: V_LIVE, parent: LIVE },
+        { id: V_LINKED, parent: LINKED, updatedAt: "invalid" },
+      ],
+    });
+    const response = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(response.json()).resolves.toEqual({ states: {} });
+  });
+
+  it("answers the editor's state for every page the editor may read, and none for a page it may not", async () => {
+    const filters = seedHeads();
+    const findVersions = latestVersions();
+    const ids = [LIVE, OLDER, LINKED, PULLED, NEVER, HIDDEN];
+    const req = await makeReq(url(ids.join(",").toUpperCase()), "GET");
+    req.payload.findVersions = findVersions;
+
+    const res = await webStudioPagePublicationEndpoint.handler(req);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    await expect(res.json()).resolves.toEqual({
+      states: {
+        [LIVE]: "public",
+        [OLDER]: "older_version_public",
+        [LINKED]: "shared_by_link",
+        [PULLED]: "withdrawn",
+        [NEVER]: "editors_only",
+      },
+    });
+    expect(filters.site_release_heads).toBe(
+      "doc_id,status,release_id,withdrawal_cause",
+    );
+    expect(findVersions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        collection: "pages",
+        overrideAccess: false,
+        req,
+        where: {
+          and: [
+            { parent: { in: ids } },
+            { latest: { equals: true } },
+            { "version.tenant": { equals: TENANT } },
+          ],
+        },
+      }),
+    );
+  });
+
+  it("refuses a missing, malformed or oversized ID list before reading anything", async () => {
+    for (const ids of [
+      "",
+      "not-a-uuid",
+      Array.from({ length: 101 }, () => randomUUID()).join(","),
+    ]) {
+      const res = await webStudioPagePublicationEndpoint.handler(
+        await makeReq(url(ids), "GET"),
+      );
+
+      expect(res.status).toBe(400);
+    }
+
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
+
+  it("answers 503, never a guessed state, without a Core session or when either read fails", async () => {
+    mocks.open.mockResolvedValueOnce(null);
+    const noSession = await makeReq(url(LIVE), "GET");
+    expect(
+      (await webStudioPagePublicationEndpoint.handler(noSession)).status,
+    ).toBe(503);
+    expect(readWebStudioRefusal(noSession)).toBeNull();
+
+    seedHeads();
+    const versionsDown = await makeReq(url(LIVE), "GET");
+    vi.spyOn(versionsDown.payload, "findVersions").mockRejectedValue(
+      new Error("down"),
+    );
+    expect(
+      (await webStudioPagePublicationEndpoint.handler(versionsDown)).status,
+    ).toBe(503);
+
+    mocks.from.mockResolvedValue({ data: null, error: { message: "refused" } });
+    const headsDown = await makeReq(url(LIVE), "GET");
+    headsDown.payload.findVersions = latestVersions();
+    expect(
+      (await webStudioPagePublicationEndpoint.handler(headsDown)).status,
+    ).toBe(503);
   });
 });

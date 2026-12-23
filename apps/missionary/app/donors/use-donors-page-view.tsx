@@ -14,19 +14,13 @@ import type { DonorActivityType } from "./donor-mutation-client";
 import { filterAndSortDonors } from "./donors-list-model";
 import type { SortOption } from "./donors-list-model";
 import {
-  applyDonorsStatFilter,
   createDefaultDonorsFilters,
   createDonorsPageSummary,
   formatDonorAddress,
   hasDonorsActiveFilters,
-  removeTagSelection,
   toPartnerSafeDonor,
-  toggleTagSelection,
 } from "./donors-page-model";
-import type {
-  DonorsPageSummary,
-  DonorsStatFilterType,
-} from "./donors-page-model";
+import type { DonorsPageSummary } from "./donors-page-model";
 
 import type { Address, Donor } from "./donor-types";
 import type { SessionProfile } from "@asym/auth/session-profile";
@@ -66,15 +60,10 @@ type DonorsPageViewModel = {
   };
   filters: {
     searchTerm: string;
-    statusFilter: string;
-    tagFilter: string[];
     pledgeFilter: string;
     hasActiveFilters: boolean;
     setSearchTerm: (value: string) => void;
-    setStatusFilter: (value: string) => void;
     setPledgeFilter: (value: string) => void;
-    toggleTag: (tagId: string) => void;
-    removeTag: (tagId: string) => void;
     clearAll: () => void;
   };
   sorting: {
@@ -102,7 +91,7 @@ type DonorsPageViewModel = {
   actions: {
     refreshDonors: () => Promise<void>;
     copyToClipboard: (text: string, label: string) => void;
-    applyStatFilter: (filterType: DonorsStatFilterType) => void;
+    showMonthlyPartners: () => void;
     formatAddress: (address: Address) => string[];
   };
 };
@@ -136,8 +125,6 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const [searchTerm, setSearchTerm] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<string>("All");
-  const [tagFilter, setTagFilter] = React.useState<string[]>([]);
   const [pledgeFilter, setPledgeFilter] = React.useState<string>("All");
   const [sortBy, setSortBy] = React.useState<SortOption>("last_gift");
   const [sortAsc, setSortAsc] = React.useState(false);
@@ -199,21 +186,11 @@ function useDonorsPageView(): DonorsPageViewModel {
     () =>
       filterAndSortDonors(donors, {
         searchTerm,
-        statusFilter,
-        tagFilter,
         pledgeFilter,
         sortBy,
         sortAsc,
       }),
-    [
-      donors,
-      searchTerm,
-      statusFilter,
-      tagFilter,
-      pledgeFilter,
-      sortBy,
-      sortAsc,
-    ],
+    [donors, searchTerm, pledgeFilter, sortBy, sortAsc],
   );
 
   const selectedDonor = React.useMemo(
@@ -257,14 +234,6 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const clearSelectedDonor = React.useCallback(() => {
     setSelectedDonorId(null);
-  }, []);
-
-  const toggleFilterTag = React.useCallback((tagId: string) => {
-    setTagFilter((prev) => toggleTagSelection(prev, tagId));
-  }, []);
-
-  const removeFilterTag = React.useCallback((tagId: string) => {
-    setTagFilter((prev) => removeTagSelection(prev, tagId));
   }, []);
 
   const toggleSortAsc = React.useCallback(() => {
@@ -372,24 +341,15 @@ function useDonorsPageView(): DonorsPageViewModel {
     setEditDialogFor(null);
   }, []);
 
-  const applyStatFilter = React.useCallback(
-    (filterType: DonorsStatFilterType) => {
-      const nextFilterState = applyDonorsStatFilter(filterType);
-
-      setSearchTerm(nextFilterState.searchTerm);
-      setStatusFilter(nextFilterState.statusFilter);
-      setTagFilter(nextFilterState.tagFilter);
-      setPledgeFilter(nextFilterState.pledgeFilter);
-      setSelectedDonorId(nextFilterState.selectedDonorId);
-    },
-    [],
-  );
+  const showMonthlyPartners = React.useCallback(() => {
+    setSearchTerm("");
+    setPledgeFilter("Active");
+    setSelectedDonorId(null);
+  }, []);
 
   const clearAllFilters = React.useCallback(() => {
     const defaultFilters = createDefaultDonorsFilters();
 
-    setStatusFilter(defaultFilters.statusFilter);
-    setTagFilter(defaultFilters.tagFilter);
     setPledgeFilter(defaultFilters.pledgeFilter);
     setSearchTerm(defaultFilters.searchTerm);
   }, []);
@@ -403,8 +363,6 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const hasActiveFilters = hasDonorsActiveFilters({
     searchTerm,
-    statusFilter,
-    tagFilter,
     pledgeFilter,
   });
 
@@ -435,15 +393,10 @@ function useDonorsPageView(): DonorsPageViewModel {
     },
     filters: {
       searchTerm,
-      statusFilter,
-      tagFilter,
       pledgeFilter,
       hasActiveFilters,
       setSearchTerm,
-      setStatusFilter,
       setPledgeFilter,
-      toggleTag: toggleFilterTag,
-      removeTag: removeFilterTag,
       clearAll: clearAllFilters,
     },
     sorting: {
@@ -471,7 +424,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     actions: {
       refreshDonors: handleRefreshDonors,
       copyToClipboard,
-      applyStatFilter,
+      showMonthlyPartners,
       formatAddress: formatDonorAddress,
     },
   };

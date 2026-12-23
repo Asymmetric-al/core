@@ -9,6 +9,7 @@ import {
   paymentIntent,
   recordReference,
   role,
+  seeded,
   storeEvent,
   work,
 } from "./wp8a-p2r2a-harness";
@@ -181,12 +182,14 @@ export async function pay(
   db: pg.Client,
   intake: GiftIntake,
   pi = paymentIntent(),
+  created?: number,
 ) {
   await recordReference(db, intake.donationId, pi);
 
   const event = await storeEvent(db, intake.side, {
     pi,
     amount: intake.amount,
+    created,
   });
 
   const outcome = await work(db, event.id);
@@ -219,6 +222,7 @@ export async function person(
   await role(db, null);
   const user = randomUUID();
   const email = uniqueEmail("login");
+  seeded.users.push(user);
   await db.query(
     `INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, $3)`,
     [user, email, options.confirmed === false ? null : new Date()],
@@ -406,13 +410,14 @@ export async function worker(
   db: pg.Client,
   side: Side,
   level: "standard" | "sensitive" | "restricted" | "high_risk",
+  alias = "Field partner",
 ) {
   await role(db, null);
   const party = randomUUID();
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
-       VALUES ($1, $2, 'Rest1 worker', 'Field partner', $3, 'manual')`,
-    [party, side.tenant, level],
+       VALUES ($1, $2, 'Rest1 worker', $4, $3, 'manual')`,
+    [party, side.tenant, level, alias],
   );
 
   return readRowId(
@@ -429,10 +434,11 @@ export async function worker(
 export async function staff(
   db: pg.Client,
   side: Pick<Side, "tenant">,
-  kind: "finance" | "development" | "member_care" | "admin",
+  kind: "finance" | "development" | "member_care" | "mobilizer" | "admin",
 ) {
   await role(db, null);
   const user = randomUUID();
+  seeded.users.push(user);
   await db.query(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
     [user, uniqueEmail("staff")],

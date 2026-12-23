@@ -1,6 +1,6 @@
 # 0001. Commit the 404 status before streaming the not-found page
 
-**Status:** Accepted, 2026-12-06; amended 2026-12-07 for `/help/site-not-found`.
+**Status:** Accepted, 2026-12-06; amended 2026-12-07 for `/help/site-not-found` and 2026-12-23 for addresses no page may hold.
 
 ## Context
 
@@ -14,6 +14,8 @@ Both `/help/not-found` and `/help/site-not-found` opt out of Instant Navigation 
 - `/help/site-not-found` renders inside `(public)/layout.tsx` through `(public)/(solid)/not-found.tsx`, showing the Site's own header/footer chrome and a link home, and clearing any retained chrome on soft-navigation `notFound()`.
 
 A proxy HTML response or a route handler serving HTML would require maintaining a second copy of the layout and not-found component markup and styling.
+
+Since 2026-12-23 the same rewrite answers an address no page may hold on an admitted organization name: a reserved name such as `/workers`, a child of a code route that no route serves, a sign-in or dashboard address, and any of these in another case. The proxy makes one status read and no session read. `/api`, `/auth`, `/_next`, the two internal not-found routes, the `.rsc` and `.segments` forms and methods other than `GET` and `HEAD` keep the empty 404 with no read. A refused name, or a read that fails, keeps the empty 404 too, never a 503: such an address is a 404 whatever the read would have said.
 
 ## Consequences
 

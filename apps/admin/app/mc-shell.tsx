@@ -83,6 +83,7 @@ import {
   ShellNavigationProvider,
   useShellNavigation,
 } from "@/components/studio/shell-navigation-guard";
+import { useGrantedNavItems } from "@/features/mission-control/components/granted-nav-items";
 import { MissionControlNavigationSearch } from "@/features/mission-control/components/navigation-search";
 import { runDetached } from "@/lib/detached";
 
@@ -165,7 +166,7 @@ function NavEntry({
 }) {
   const { state, isMobile } = useSidebar();
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const inModule = current?.item.id === item.id;
+  const inModule = [current?.item.id, current?.sub?.id].includes(item.id);
   const open = userOpen ?? inModule;
   const subItems = item.items ?? [];
   const closeMobileSidebar = useCloseMobileSidebar();
@@ -289,7 +290,8 @@ function organizationInitial(name: string) {
 function AppSidebar() {
   const pathname = usePathname();
   const { role, tenant, capabilities } = useMC();
-  const current = findNavDestination(pathname);
+  const granted = useGrantedNavItems();
+  const current = findNavDestination(pathname, granted);
   const tenantName = tenant?.name?.trim();
   const organization = tenantName || "Mission Control";
   const closeMobileSidebar = useCloseMobileSidebar();
@@ -327,7 +329,7 @@ function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="px-2">
-        {getNavSectionsByRole(role, capabilities).map((group) => (
+        {getNavSectionsByRole(role, capabilities, granted).map((group) => (
           <SidebarGroup key={group.section} className="p-0">
             {group.label ? (
               <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
@@ -357,9 +359,31 @@ const UNLISTED_PAGES: { href: string; title: string }[] = [
   { href: "/sign", title: "Sign Studio" },
 ];
 
+function ModuleCrumb({ item, isPage }: { item: NavItem; isPage: boolean }) {
+  const { role, capabilities } = useMC();
+  const granted = useGrantedNavItems();
+  const title = <span className="block truncate">{item.title}</span>;
+
+  if (isPage) {
+    return <BreadcrumbPage>{title}</BreadcrumbPage>;
+  }
+
+  const canOpen = getNavItemsByRole(role, capabilities, granted).some(
+    (offered) => offered.href === item.href,
+  );
+
+  return canOpen ? (
+    <BreadcrumbLink truncate render={<Link href={item.href} />}>
+      {title}
+    </BreadcrumbLink>
+  ) : (
+    title
+  );
+}
+
 function HeaderBreadcrumbs() {
   const pathname = usePathname();
-  const current = findNavDestination(pathname);
+  const current = findNavDestination(pathname, useGrantedNavItems());
 
   if (!current) {
     const page = UNLISTED_PAGES.find(
@@ -396,15 +420,7 @@ function HeaderBreadcrumbs() {
       <Breadcrumb>
         <BreadcrumbList className="flex-nowrap">
           <BreadcrumbItem className={cn("min-w-0", showSub && "max-sm:hidden")}>
-            {moduleIsPage ? (
-              <BreadcrumbPage>
-                <span className="block truncate">{item.title}</span>
-              </BreadcrumbPage>
-            ) : (
-              <BreadcrumbLink truncate render={<Link href={item.href} />}>
-                <span className="block truncate">{item.title}</span>
-              </BreadcrumbLink>
-            )}
+            <ModuleCrumb item={item} isPage={moduleIsPage} />
           </BreadcrumbItem>
           {showSub ? (
             <>
@@ -430,6 +446,8 @@ function HeaderBreadcrumbs() {
 
 function AppHeader() {
   const { user, signOut, role, tenant, capabilities } = useMC();
+  const granted = useGrantedNavItems();
+  const account = user && { ...user, email: user.signInEmail ?? "" };
   const router = useRouter();
   const roleLabel = ROLE_LABELS[role];
   const { requestAction } = useShellNavigation();
@@ -444,30 +462,28 @@ function AppHeader() {
           <MissionControlNavigationSearch
             role={role}
             capabilities={capabilities}
+            granted={granted}
             onNavigate={(href) => requestAction(() => router.push(href))}
           />
           <ProfileDropdown
             trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Open profile menu"
-              >
+              <Button variant="ghost" size="icon-sm">
                 <Avatar size="sm">
-                  {user?.avatarUrl ? (
-                    <AvatarImage src={user.avatarUrl} />
+                  {account?.avatarUrl ? (
+                    <AvatarImage src={account.avatarUrl} alt="" />
                   ) : null}
                   <AvatarFallback>
-                    {user?.name || user?.email ? (
-                      initialsOf(user.name || user.email)
+                    {account?.name || account?.email ? (
+                      initialsOf(account.name || account.email)
                     ) : (
                       <UserRound aria-hidden="true" />
                     )}
                   </AvatarFallback>
-                </Avatar>
+                </Avatar>{" "}
+                <span className="sr-only">Open profile menu</span>
               </Button>
             }
-            user={user}
+            user={account}
             detail={[roleLabel, tenant?.name].filter(Boolean).join(" · ")}
             menuItems={profileMenuItems(role, capabilities)}
             onSignOut={() => {

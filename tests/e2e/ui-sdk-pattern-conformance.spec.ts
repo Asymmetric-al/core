@@ -443,14 +443,30 @@ const commandSearchBorder = (page: Page) =>
       throw new Error("Expected the command search wrapper.");
     }
 
+    const runningTransitions = wrapper.getAnimations().length;
     const style = getComputedStyle(wrapper);
 
     return {
       color: style.borderBottomColor,
       ring,
+      runningTransitions,
       width: style.borderBottomWidth,
     };
   });
+
+async function commandSearchBorderAfterTransitions(page: Page) {
+  let border = await commandSearchBorder(page);
+
+  await expect
+    .poll(async () => {
+      border = await commandSearchBorder(page);
+
+      return border.runningTransitions;
+    })
+    .toBe(0);
+
+  return border;
+}
 
 for (const [theme, dark] of [
   ["light", false],
@@ -474,18 +490,19 @@ for (const [theme, dark] of [
 
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Close" })).toBeFocused();
-    const away = await commandSearchBorder(page);
+    const away = await commandSearchBorderAfterTransitions(page);
 
     await page.keyboard.press("Shift+Tab");
     await expect(search).toBeFocused();
     expect(
       await search.evaluate((input) => input.matches(":focus-visible")),
     ).toBe(true);
-    const back = await commandSearchBorder(page);
+    const back = await commandSearchBorderAfterTransitions(page);
 
     expect(back.color).toBe(back.ring);
     expect(back.width).toBe("1px");
     expect(away.color).not.toBe(away.ring);
+    expect(away.width).toBe("1px");
 
     await page.keyboard.press("ArrowDown");
     await expect(search).toHaveAttribute(
@@ -607,10 +624,13 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
   const radio = (name: string) =>
     group.getByRole("radio", { name, exact: true });
 
-  const checked = () =>
-    group.locator('[role="radio"][aria-checked="true"]').count();
+  const checked = () => group.getByRole("radio", { checked: true }).count();
 
-  await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+  const tabStops = group
+    .getByRole("radio", { includeHidden: true })
+    .and(page.locator('[tabindex="0"]'));
+
+  await expect(tabStops).toHaveCount(1);
   await radio("Email").focus();
 
   for (const [key, name] of [
@@ -624,7 +644,7 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
     await expect(radio(name)).toBeFocused();
     await expect(radio(name)).toHaveAttribute("aria-checked", "true");
     expect(await checked()).toBe(1);
-    await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+    await expect(tabStops).toHaveCount(1);
   }
 
   // One Tab leaves the group: it never walks the other radios.

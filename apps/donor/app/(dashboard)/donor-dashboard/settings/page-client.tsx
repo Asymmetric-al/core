@@ -13,6 +13,7 @@ import {
   custodyImageSource,
 } from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
+import { useAuth } from "@asym/lib/hooks/use-auth";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
@@ -91,6 +92,16 @@ function hasNumericStatus(error: unknown): error is Error & { status: number } {
   );
 }
 
+function hasNoEmailAddressCode(
+  error: unknown,
+): error is Error & { code: "no_email_address" } {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "no_email_address"
+  );
+}
+
 function hasStringError(value: unknown): value is { error: string } {
   return (
     typeof value === "object" &&
@@ -135,6 +146,17 @@ type SaveStatus = "idle" | "saved" | "saved_refresh_failed";
 
 const SAVED_REFRESH_FAILED_MESSAGE =
   "Saved, though the page couldn’t refresh your latest details.";
+
+const NEWS_DESCRIPTION =
+  "Stories, newsletters and the occasional appeal from the organization.";
+
+const RECEIPTS_NOT_EMAILED =
+  "Receipts are not emailed to you while your record is marked do-not-email. Turning this on removes that mark. You can still download your receipts.";
+
+const SAVE_FAILED_MESSAGE = "Couldn’t save that change. Try again.";
+
+const NO_EMAIL_ADDRESS_MESSAGE =
+  "We can’t find one email address for your giving record, so this choice can’t be saved.";
 
 type SettingsRetry = ReturnType<typeof useLoadRetry>;
 
@@ -386,6 +408,7 @@ function DetailsCard({
   pending: boolean;
   saveStatus: SaveStatus;
 }) {
+  const { user, loading } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const firstNameRef = useRef<HTMLInputElement>(null);
@@ -532,8 +555,8 @@ function DetailsCard({
             </Field>
             <ReadOnlyField
               label="Sign-in email"
-              value={form.email}
-              description="Receipts go here. Change it under Security."
+              value={user?.email || (loading ? "Loading…" : "Unavailable")}
+              description="Change it under Security."
             />
           </div>
         </FieldGroup>
@@ -780,7 +803,7 @@ function EmailPrivacyTab() {
   const update = useUpdateDonorPortal();
 
   const [status, setStatus] = useState<
-    "idle" | "saved" | "saved_refresh_failed" | "error"
+    "idle" | "saved" | "saved_refresh_failed" | "no_email_address" | "error"
   >("idle");
 
   // Shown optimistically while a save is in flight; the snapshot wins after.
@@ -813,7 +836,8 @@ function EmailPrivacyTab() {
   }
 
   const { givingPreferences } = donor;
-  const news = pending.news ?? !donor.doNotEmail;
+  const news = pending.news ?? !(donor.doNotEmail || donor.newsOptOut);
+  const receiptsNotEmailed = donor.doNotEmail && !news;
 
   // Missionaries see a donor's name only after an explicit choice, or when their
   // missionary added them by hand; otherwise it stays hidden and the switch off.
@@ -844,11 +868,13 @@ function EmailPrivacyTab() {
         if (latest.current[key] === turn) {
           setStatus(refreshFailed ? "saved_refresh_failed" : "saved");
         }
-      } catch {
+      } catch (error) {
         endSaveRefreshGuard();
 
         if (latest.current[key] === turn) {
-          setStatus("error");
+          setStatus(
+            hasNoEmailAddressCode(error) ? "no_email_address" : "error",
+          );
         }
       } finally {
         if (latest.current[key] === turn) {
@@ -861,6 +887,7 @@ function EmailPrivacyTab() {
     await run;
   };
 
+  const failed = status === "error" || status === "no_email_address";
   let emailStatusMessage = "";
 
   switch (status) {
@@ -875,7 +902,12 @@ function EmailPrivacyTab() {
     }
 
     case "error": {
-      emailStatusMessage = "Couldn’t save that change. Try again.";
+      emailStatusMessage = SAVE_FAILED_MESSAGE;
+      break;
+    }
+
+    case "no_email_address": {
+      emailStatusMessage = NO_EMAIL_ADDRESS_MESSAGE;
       break;
     }
 
@@ -897,14 +929,22 @@ function EmailPrivacyTab() {
     >
       <SettingsCard
         title="Email"
-        description="Receipts and account emails always arrive, whatever you choose here."
+        description={
+          receiptsNotEmailed
+            ? "Account emails don’t depend on this choice."
+            : "Receipts and account emails don’t depend on this choice."
+        }
       >
         <PreferenceSwitch
           label="News and appeals"
-          description="Stories, newsletters and the occasional appeal from the organization."
+          description={
+            receiptsNotEmailed
+              ? `${NEWS_DESCRIPTION} ${RECEIPTS_NOT_EMAILED}`
+              : NEWS_DESCRIPTION
+          }
           checked={news}
           onCheckedChange={(checked) => {
-            save("news", checked, { doNotEmail: !checked }).catch(
+            save("news", checked, { newsOptOut: !checked }).catch(
               () => undefined,
             );
           }}
@@ -920,19 +960,16 @@ function EmailPrivacyTab() {
           checked={showName}
           onCheckedChange={(checked) => {
             save("showName", checked, {
-              givingPreferences: {
-                ...givingPreferences,
-                defaultAnonymousToRecipient: !checked,
-              },
+              givingPreferences: { defaultAnonymousToRecipient: !checked },
             }).catch(() => undefined);
           }}
         />
       </SettingsCard>
       <p
-        role={status === "error" ? "alert" : "status"}
+        role={failed ? "alert" : "status"}
         className={cn(
           "text-sm",
-          status === "error" ? "text-destructive" : "text-muted-foreground",
+          failed ? "text-destructive" : "text-muted-foreground",
         )}
       >
         {emailStatusMessage}

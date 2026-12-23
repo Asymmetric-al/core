@@ -1,7 +1,8 @@
 "use client";
 
-import { useTasks } from "@asym/lib/hooks";
+import { useDonorTasks } from "@asym/lib/hooks";
 import { motion } from "@asym/lib/motion";
+import { LoadMoreTasks } from "@asym/missionary/components/load-more-tasks";
 import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import {
@@ -59,8 +60,33 @@ const fadeInUp = {
   exit: { opacity: 0, y: -10 },
 };
 
+const NO_TASKS: Task[] = [];
+
+function sectionTotal(
+  shown: number,
+  hasMore: boolean,
+  counted: number | null,
+): number | null {
+  return hasMore ? counted : shown;
+}
+
+function SectionHeading({
+  title,
+  total,
+}: {
+  title: string;
+  total: number | null;
+}) {
+  return (
+    <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+      {total === null ? title : `${title} (${total})`}
+    </p>
+  );
+}
+
 function ActiveDonorTasks({
   activeTasks,
+  total,
   onComplete,
   setEditingTask,
   setTaskDialogOpen,
@@ -69,6 +95,7 @@ function ActiveDonorTasks({
   onRegisterDeleteAction,
 }: {
   activeTasks: Task[];
+  total: number | null;
   onComplete: (task: Task) => void;
   setEditingTask: React.Dispatch<React.SetStateAction<Task | null>>;
   setTaskDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -78,9 +105,7 @@ function ActiveDonorTasks({
 }) {
   return (
     <div className="space-y-2">
-      <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-        Active ({activeTasks.length})
-      </p>
+      <SectionHeading title="Active" total={total} />
       {activeTasks.map((task, index) => {
         const typeConfig =
           TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
@@ -209,21 +234,21 @@ function ActiveDonorTasks({
 
 function CompletedDonorTasks({
   completedTasks,
+  total,
   onComplete,
   requestDelete,
   onRegisterCheckbox,
 }: {
   completedTasks: Task[];
+  total: number | null;
   onComplete: (task: Task) => void;
   requestDelete: (task: Task, trigger?: HTMLElement) => void;
   onRegisterCheckbox: (taskId: string, element: HTMLElement | null) => void;
 }) {
   return (
     <div className="space-y-2">
-      <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-        Completed ({completedTasks.length})
-      </p>
-      {completedTasks.slice(0, 5).map((task, index) => {
+      <SectionHeading title="Completed" total={total} />
+      {completedTasks.map((task, index) => {
         const typeConfig =
           TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
 
@@ -282,9 +307,9 @@ function CompletedDonorTasks({
           </motion.div>
         );
       })}
-      {completedTasks.length > 5 ? (
+      {total !== null && total > completedTasks.length ? (
         <p className="py-2 text-center text-xs text-muted-foreground">
-          + {completedTasks.length - 5} more completed tasks
+          + {total - completedTasks.length} more completed tasks
         </p>
       ) : null}
     </div>
@@ -304,9 +329,13 @@ export function DonorTasksView({
   onNotSetUp,
   paused = false,
   source,
-}: DonorTasksProps & { source: ReturnType<typeof useTasks> }) {
+}: DonorTasksProps & { source: ReturnType<typeof useDonorTasks> }) {
   const {
-    filteredTasks,
+    open: openTasks,
+    completed,
+    counts,
+    error,
+    loadMore,
     loading,
     notSetUp,
     completeTask,
@@ -339,33 +368,49 @@ export function DonorTasksView({
 
   const completionFocus = React.useRef<{
     taskId: string;
+    wasCompleted: boolean;
     fallbackId: string | null;
   } | null>(null);
 
-  const [completionFocusRequest, setCompletionFocusRequest] = React.useState(0);
   const deleteReturnFocus = React.useRef<HTMLElement | null>(null);
   const cancelDeleteRef = React.useRef<HTMLButtonElement | null>(null);
   const addTaskRef = React.useRef<HTMLButtonElement | null>(null);
 
-  const activeTasks = filteredTasks.filter(
-    (task) => task.status !== "completed" && task.status !== "deferred",
+  const activeTasks = openTasks?.tasks ?? NO_TASKS;
+  const completedTasks = completed?.tasks ?? NO_TASKS;
+
+  const byStatus =
+    counts === "loading" || counts === "unavailable" ? null : counts.by_status;
+
+  const activeTotal = sectionTotal(
+    activeTasks.length,
+    Boolean(openTasks?.next),
+    byStatus && byStatus.not_started + byStatus.in_progress + byStatus.waiting,
   );
 
-  const completedTasks = filteredTasks.filter(
-    (task) => task.status === "completed",
+  const completedTotal = sectionTotal(
+    completedTasks.length,
+    Boolean(completed?.next),
+    byStatus && byStatus.completed,
   );
+
+  const focusCheckbox = React.useCallback((task: Task) => {
+    checkboxRefs.current.get(task.id)?.focus();
+  }, []);
 
   // The row that held focus unmounts as the task changes lists. Follow the
   // task to its checkbox in the new list, unless the user has moved on. Use
   // each request once: Activity re-runs effects when the page is shown again.
   React.useEffect(() => {
-    if (completionFocusRequest === 0) {
-      return;
-    }
-
     const pending = completionFocus.current;
 
     if (!pending) {
+      return;
+    }
+
+    const formerList = pending.wasCompleted ? completedTasks : activeTasks;
+
+    if (formerList.some(({ id }) => id === pending.taskId)) {
       return;
     }
 
@@ -384,23 +429,25 @@ export function DonorTasksView({
       addTaskRef.current;
 
     target?.focus();
-  }, [completionFocusRequest]);
+  }, [activeTasks, completedTasks]);
 
   const handleComplete = async (task: Task) => {
     const index = activeTasks.findIndex(({ id }) => id === task.id);
     const fallback = activeTasks[index + 1] ?? activeTasks[index - 1] ?? null;
+
+    completionFocus.current = {
+      taskId: task.id,
+      wasCompleted: task.status === "completed",
+      fallbackId: fallback?.id ?? null,
+    };
 
     const changed =
       task.status === "completed"
         ? await reopenTask(task.id)
         : await completeTask(task.id);
 
-    if (changed) {
-      completionFocus.current = {
-        taskId: task.id,
-        fallbackId: fallback?.id ?? null,
-      };
-      setCompletionFocusRequest((request) => request + 1);
+    if (!changed && completionFocus.current?.taskId === task.id) {
+      completionFocus.current = null;
     }
   };
 
@@ -460,7 +507,10 @@ export function DonorTasksView({
       try {
         const deleted = await deleteTask(taskId);
 
-        if (deleted === true || deleted === "not_set_up") {
+        if (deleted === true) {
+          deleteReturnFocus.current = null;
+          setTaskToDelete(null);
+        } else if (deleted === "not_set_up") {
           setTaskToDelete(null);
         } else {
           setDeleteError("Could not delete this task. Please try again.");
@@ -496,14 +546,34 @@ export function DonorTasksView({
         ))}
       </div>
     );
-  } else if (filteredTasks.length === 0) {
+  } else if (error) {
+    tasksBody = (
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="alert" className="text-sm text-destructive">
+          Couldn’t load tasks for {donorName}.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            refresh().catch(() => undefined);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (activeTasks.length === 0 && completedTasks.length === 0) {
     tasksBody = (
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <ListTodo aria-hidden />
           </EmptyMedia>
-          <EmptyTitle>No tasks yet</EmptyTitle>
+          <EmptyTitle>
+            {(byStatus?.deferred ?? 0) > 0 ? "No open tasks" : "No tasks yet"}
+          </EmptyTitle>
           <EmptyDescription>
             Create a task to track follow-ups with {donorName}.
           </EmptyDescription>
@@ -516,6 +586,7 @@ export function DonorTasksView({
         {activeTasks.length > 0 ? (
           <ActiveDonorTasks
             activeTasks={activeTasks}
+            total={activeTotal}
             onComplete={triggerComplete}
             setEditingTask={setEditingTask}
             setTaskDialogOpen={setTaskDialogOpen}
@@ -525,9 +596,20 @@ export function DonorTasksView({
           />
         ) : null}
 
+        {openTasks ? (
+          <LoadMoreTasks
+            paging={openTasks}
+            onLoadMore={() => {
+              loadMore().catch(() => undefined);
+            }}
+            focusTask={focusCheckbox}
+          />
+        ) : null}
+
         {completedTasks.length > 0 ? (
           <CompletedDonorTasks
             completedTasks={completedTasks}
+            total={completedTotal}
             onComplete={triggerComplete}
             requestDelete={requestDelete}
             onRegisterCheckbox={handleRegisterCheckbox}
@@ -555,14 +637,14 @@ export function DonorTasksView({
           task={editingTask}
           defaultDonorId={donorId}
           open={taskDialogOpen && !paused && !notSetUp}
-          onOpenChange={(open) => {
-            if (open && loading) {
+          onOpenChange={(opening) => {
+            if (opening && loading) {
               return;
             }
 
-            setTaskDialogOpen(open);
+            setTaskDialogOpen(opening);
 
-            if (!open) {
+            if (!opening) {
               setEditingTask(null);
             }
           }}
@@ -648,7 +730,10 @@ export function DonorTasksView({
 }
 
 export function DonorTasks(props: DonorTasksProps) {
-  const source = useTasks({ donorId: props.donorId, askAgain: !props.paused });
+  const source = useDonorTasks({
+    donorId: props.donorId,
+    askAgain: !props.paused,
+  });
 
   return <DonorTasksView {...props} source={source} />;
 }

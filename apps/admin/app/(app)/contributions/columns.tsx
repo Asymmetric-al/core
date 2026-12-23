@@ -2,11 +2,10 @@
 
 import {
   formatSharedContributionAmount,
-  receiptDeliveryLabel,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { useCopiedLinkHref } from "@asym/auth/tenant-navigation";
 import { withAppBasePath } from "@asym/database/document-reload";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { getInitials } from "@asym/lib/utils";
 import {
   DataGridRowPrimary,
@@ -18,6 +17,7 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
+import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenu,
@@ -32,11 +32,16 @@ import { Copy, Eye, Link2, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import {
+  ContributionDisputeState,
   ContributionReceiptStatus,
   ContributionStatusBadge,
+  useContributionDateText,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
 import {
+  ASKED_TO_BE_ANONYMOUS,
+  contributionAskedForAnonymity,
+  contributionDesignation,
   contributionDonorDetail,
   contributionDonorLabel,
   effectiveContributionStatus,
@@ -165,31 +170,28 @@ export function ContributionDonorAvatar({
     // Decorative: the donor name sits beside it, so screen readers skip the
     // initials instead of announcing them before the name.
     <Avatar aria-hidden="true" className="size-8">
-      {!contribution.isAnonymous && contribution.donorAvatar ? (
+      {!contribution.giverWithheld && contribution.donorAvatar ? (
         <AvatarImage src={contribution.donorAvatar} alt="" />
       ) : null}
       <AvatarFallback>
-        {contribution.isAnonymous ? "?" : getInitials(label)}
+        {contribution.giverWithheld ? "?" : getInitials(label)}
       </AvatarFallback>
     </Avatar>
   );
 }
 
-export function useContributionDateLabel(value: string) {
-  const { formatDate } = useLocaleFormat();
-
-  return formatDate(value, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-function ContributionDateCell({ value }: { value: string }) {
-  const label = useContributionDateLabel(value);
+function ContributionDateCell({ shared }: Pick<Contribution, "shared">) {
+  const { date, started } = useContributionDateText(shared);
 
   return (
-    <span className="text-sm whitespace-nowrap text-foreground">{label}</span>
+    <>
+      <span className="block text-sm whitespace-nowrap text-foreground">
+        {date}
+      </span>
+      {started ? (
+        <span className="block text-xs text-muted-foreground">{started}</span>
+      ) : null}
+    </>
   );
 }
 
@@ -255,7 +257,7 @@ function ContributionRowActions({
     contribution.shared.currencyCode,
   );
 
-  const dateLabel = useContributionDateLabel(contribution.date);
+  const { phrase } = useContributionDateText(contribution.shared);
 
   // Only a processor reference is a transaction ID; a gift without its own
   // is shared through its link, never by printing the internal id.
@@ -271,7 +273,7 @@ function ContributionRowActions({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Contribution actions for ${amountLabel} from ${donorLabel} on ${dateLabel}`}
+            aria-label={`Contribution actions for ${amountLabel} from ${donorLabel} ${phrase}`}
             // The row itself opens the gift; a click (or Enter) on the menu
             // trigger must only open the menu. Menu items render in a portal,
             // which the row already ignores.
@@ -365,12 +367,29 @@ function matchesSelectedValue(
   return filterValue.includes(value);
 }
 
+const transactionIdColumn: DataGridColumnDef<Contribution> = {
+  accessorKey: "transactionId",
+  header: ({ column }) => (
+    <DataGridColumnHeader column={column} title="Transaction ID" />
+  ),
+  cell: ({ row }) => (
+    <span className="block truncate font-mono text-xs text-muted-foreground">
+      {row.original.transactionId || "Unavailable"}
+    </span>
+  ),
+  enableSorting: false,
+  size: CONTRIBUTION_COLUMN_SIZES.transactionId,
+  meta: { headerTitle: "Transaction ID", skeleton: textSkeleton },
+};
+
 export function getContributionColumns({
   onViewContribution,
   donorCellLayout = DEFAULT_DONOR_CELL_LAYOUT,
+  canUseProviderActions = false,
 }: {
   onViewContribution: (contribution: Contribution) => void;
   donorCellLayout?: ContributionDonorCellLayout;
+  canUseProviderActions?: boolean;
 }): DataGridColumnDef<Contribution>[] {
   const columns: DataGridColumnDef<Contribution>[] = [
     {
@@ -406,9 +425,12 @@ export function getContributionColumns({
               <span className="line-clamp-2 text-sm font-medium break-words text-foreground">
                 {contributionDonorLabel(contribution)}
               </span>
+              {contributionAskedForAnonymity(contribution) ? (
+                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+              ) : null}
               <SecondaryText>
                 {donorCellLayout.fundInDonorLine
-                  ? contribution.shared.designationSummary.fundName
+                  ? contributionDesignation(contribution).label
                   : contributionDonorDetail(contribution)}
               </SecondaryText>
             </span>
@@ -468,7 +490,7 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => (
         <div className="min-w-0">
-          <ContributionDateCell value={row.original.date} />
+          <ContributionDateCell shared={row.original.shared} />
           <SecondaryText>
             {formatPaymentMethod(row.original.paymentMethod)}
           </SecondaryText>
@@ -478,23 +500,21 @@ export function getContributionColumns({
       meta: { headerTitle: "Date", skeleton: textSkeleton },
     },
     {
-      accessorKey: "status",
+      id: "status",
+      accessorFn: (row) => effectiveContributionStatus(row),
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Status" />
       ),
       cell: ({ row }) => (
-        <ContributionStatusBadge
-          status={effectiveContributionStatus(row.original)}
-        />
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <ContributionStatusBadge
+            status={effectiveContributionStatus(row.original)}
+          />
+          <ContributionDisputeState shared={row.original.shared} />
+        </div>
       ),
-      // Shared-vocabulary selections (completed/pending/failed/refunded) must
-      // match the shared evaluator (issue #274); Hub-only "processing" stays a
-      // grid-status extension.
       filterFn: (row, _columnId, filterValue: HubFilterSelectionValue) =>
         matchesHubPaymentStatusSelection(row.original, filterValue),
-      // Faceting counts by the same values the filter matches (not the grid
-      // status accessor), so the chip popover counts agree with the filtered
-      // rows — e.g. a refunded-but-grid-completed gift counts under Refunded.
       getUniqueValues: (row) => getHubPaymentStatusFacetValues(row),
       size: CONTRIBUTION_COLUMN_SIZES.status,
       meta: { headerTitle: "Status", skeleton: textSkeleton },
@@ -515,22 +535,22 @@ export function getContributionColumns({
     },
     {
       id: "fundName",
-      accessorFn: (row) => row.shared.designationSummary.fundName,
+      accessorFn: (row) => contributionDesignation(row).label,
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Fund / designation" />
       ),
       cell: ({ row }) => {
-        const designation = row.original.shared.designationSummary;
+        const designation = contributionDesignation(row.original);
 
         // `fundCode` carries the fund's UUID in live data, so the secondary
         // line names the supported missionary instead of an internal id.
         return (
           <div className="min-w-0">
             <span className="block truncate text-sm text-foreground">
-              {designation.fundName}
+              {designation.label}
             </span>
-            {designation.missionaryName ? (
-              <SecondaryText>{designation.missionaryName}</SecondaryText>
+            {designation.detail ? (
+              <SecondaryText>{designation.detail}</SecondaryText>
             ) : null}
           </div>
         );
@@ -591,12 +611,10 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => (
         <ContributionReceiptStatus
-          status={row.original.shared.receiptStatus}
-          label={
-            row.original.receiptState
-              ? receiptDeliveryLabel(row.original.receiptState)
-              : undefined
-          }
+          {...sharedReceiptDisplay(
+            row.original.shared,
+            row.original.receiptState,
+          )}
         />
       ),
       enableSorting: false,
@@ -664,20 +682,7 @@ export function getContributionColumns({
       size: CONTRIBUTION_COLUMN_SIZES.entryMethod,
       meta: { headerTitle: "Entry method", skeleton: textSkeleton },
     },
-    {
-      accessorKey: "transactionId",
-      header: ({ column }) => (
-        <DataGridColumnHeader column={column} title="Transaction ID" />
-      ),
-      cell: ({ row }) => (
-        <span className="block truncate font-mono text-xs text-muted-foreground">
-          {row.original.transactionId || "Unavailable"}
-        </span>
-      ),
-      enableSorting: false,
-      size: CONTRIBUTION_COLUMN_SIZES.transactionId,
-      meta: { headerTitle: "Transaction ID", skeleton: textSkeleton },
-    },
+    ...(canUseProviderActions ? [transactionIdColumn] : []),
     {
       id: "actions",
       header: () => <span className="sr-only">Actions</span>,

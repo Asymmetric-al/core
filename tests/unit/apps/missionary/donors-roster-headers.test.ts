@@ -8,14 +8,20 @@ describe("partner roster headers", () => {
   it("shows the visible columns as plain titles", () => {
     const columns = createDonorColumns();
 
-    for (const key of ["name", "status"]) {
-      const column = columns.find(
-        (candidate) =>
-          "accessorKey" in candidate && candidate.accessorKey === key,
-      );
+    const name = columns.find(
+      (candidate) =>
+        "accessorKey" in candidate && candidate.accessorKey === "name",
+    );
 
-      expect(column?.enableSorting, key).toBe(false);
-      expect(column?.enableHiding, key).toBe(false);
-    }
+    expect(name?.enableSorting).toBe(false);
+    expect(name?.enableHiding).toBe(false);
+  });
+
+  it("offers no lifetime giving or status column", () => {
+    const keys = createDonorColumns().map((column) =>
+      "accessorKey" in column ? column.accessorKey : column.id,
+    );
+
+    expect(keys).toEqual(["name", "frequency"]);
   });
 });

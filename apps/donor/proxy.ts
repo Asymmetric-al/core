@@ -39,6 +39,7 @@ import {
   answerHomeAlias,
   homeRedirect,
   isPublicReleaseAdmissionOn,
+  reservedPathNotFound,
 } from "./lib/release-admission";
 import {
   carriesNameGeneration,
@@ -47,6 +48,7 @@ import {
   isCatchAllOnlyPath,
   isCodeOwnedPath,
   isGuestGivingOpen,
+  isPlainDashboardPath,
   isReservedPathInAnotherCase,
   isUnroutedReservedPath,
   resolveDonorPath,
@@ -84,10 +86,8 @@ const authOptions: AuthMiddlewareOptions = {
   redirectAuthenticatedTo: "/donor-dashboard",
   unauthorizedRedirectTo: "/no-access",
   unassignedDonorRedirectTo: "/auth/claim",
+  suspendedDonorRedirectTo: "/auth/monthly-gifts",
   rootRedirect: { signedOut: "/login" },
-  // The donor portal acts on the donor row (plan 5.1). Until WP3 resolves the
-  // portal host, the tenant is the one of the person's one live donor
-  // membership; a person with donor memberships in two tenants is refused.
   roleClass: "donor",
   allowedRoles: ["donor"],
   resolveUserRole: resolveUserRoleFromDatabase,
@@ -122,14 +122,23 @@ async function organizationName(request: NextRequest) {
     return await answerProbe(request);
   }
 
-  const resolved = resolvePublicSitePath(request.nextUrl.pathname);
+  const { pathname } = request.nextUrl;
+  const resolved = resolvePublicSitePath(pathname);
+  const host = publicRequestHost(request.headers);
+  const onPaths = isServeUnderPathsEnabled();
+  const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
 
   if (resolved === null) {
-    return organizationNameRefusal();
+    return isPlainDashboardPath(pathname)
+      ? await reservedPathNotFound(cleaned, host, {
+          pathname,
+          transport: "none",
+        })
+      : organizationNameRefusal();
   }
 
   if (isReservedPathInAnotherCase(resolved.pathname)) {
-    return frontNotFound();
+    return await reservedPathNotFound(cleaned, host, resolved);
   }
 
   if (resolved.pathname === HOME_ALIAS_PATH) {
@@ -137,15 +146,10 @@ async function organizationName(request: NextRequest) {
       return frontNotFound();
     }
 
-    const host = publicRequestHost(request.headers);
-
     return host
       ? await answerHomeAlias(request, host)
       : organizationNameRefusal();
   }
-
-  const onPaths = isServeUnderPathsEnabled();
-  const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
 
   if (
     (!isPolicyReportAddress(request) &&
@@ -153,7 +157,7 @@ async function organizationName(request: NextRequest) {
     (resolved.transport !== "none" &&
       (resolved.pathname === "/api" || resolved.pathname.startsWith("/api/")))
   ) {
-    return organizationNameRefusal();
+    return await reservedPathNotFound(cleaned, host, resolved);
   }
 
   if (
@@ -163,14 +167,12 @@ async function organizationName(request: NextRequest) {
     (isCodeOwnedPath(resolved.pathname) &&
       isCatchAllOnlyPath(resolved.pathname))
   ) {
-    return frontNotFound();
+    return await reservedPathNotFound(cleaned, host, resolved);
   }
 
   if (resolved.pathname.startsWith(PUBLIC_MEDIA_PREFIX)) {
     return await anonymousPassThrough(cleaned, resolved.pathname, "donor");
   }
-
-  const host = publicRequestHost(request.headers);
 
   if (!host) {
     return organizationNameRefusal();

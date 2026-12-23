@@ -10,7 +10,6 @@ import {
 
 const api = path.resolve(import.meta.dirname, "../../../../packages/api");
 const detail = "crm/detail/service";
-const reports = "crm/reports/service";
 const contributions = "contributions/service";
 const shared = "contribution-shared/row-inputs";
 
@@ -21,25 +20,9 @@ const reads: [
   expected: string,
   matchesColumns?: (keys: ReadonlySet<string>) => boolean,
 ][] = [
-  [detail, "donations", "amount", "number"],
   [detail, "staged_gifts", "receipt_status", "string"],
   [detail, "donor_pledges", "fund_id", "string | null"],
-  [detail, "donation_crm_links", "staged_gift_id", "string | null"],
   [detail, "donor_activities", "title", "string"],
-  [reports, "donations", "amount", "number"],
-  [reports, "funds", "id", "string"],
-  [reports, "donors", "id", "string", (keys) => keys.has("giving_preferences")],
-  [
-    reports,
-    "donors",
-    "id",
-    "string",
-    (keys) => !keys.has("giving_preferences"),
-  ],
-  [reports, "donation_crm_links", "updated_at", "string"],
-  ["funds/gifts", "posted_gifts", "donation_id", "string | null"],
-  ["funds/summary", "staged_gifts", "currency", "string"],
-  ["funds/summary", "staged_gift_allocations", "amount", "number"],
   [contributions, "donors", "id", "string", (keys) => keys.size === 1],
   [contributions, "donors", "party_id", "string"],
   [contributions, "staged_gifts", "donation_id", "string"],
@@ -210,12 +193,7 @@ interface CompiledReads {
   refusals: (variant: string) => Refusal[];
 }
 
-const REFUSALS = [2322, 2339, 2345, 2769];
-
-const NATIVE_REFUSALS = new Map([
-  [`${detail} donation_crm_links.staged_gift_id`, [2322, 2339, 2741, 2769]],
-  [`${reports} donations.amount`, [2322, 2339, 2741, 2769]],
-]);
+const REFUSALS = new Set([2322, 2339, 2345, 2769]);
 
 function classicDiagnostics(): CompiledReads {
   const { files, program, probes } = classicReads();
@@ -327,16 +305,11 @@ test("checks the selected fields of Admin reads", () => {
 }, 120_000);
 
 test.each([
-  ["the classic compiler", classicDiagnostics, () => REFUSALS],
-  [
-    "the native compiler",
-    nativeDiagnostics,
-    ({ name, table, field }: Probe) =>
-      NATIVE_REFUSALS.get(`${name} ${table}.${field}`) ?? REFUSALS,
-  ],
+  ["the classic compiler", classicDiagnostics],
+  ["the native compiler", nativeDiagnostics],
 ])(
   "rejects wrong projections at their consumers under %s",
-  (_compiler, compile, codes) => {
+  (_compiler, compile) => {
     const { files, probes, clean, refusals } = compile();
 
     for (const file of files) {
@@ -351,7 +324,7 @@ test.each([
       const rejected = refusals(variant).some(
         (diagnostic) =>
           diagnostic.start > at &&
-          codes(probe).includes(diagnostic.code) &&
+          REFUSALS.has(diagnostic.code) &&
           diagnostic.message.includes(reason),
       );
 

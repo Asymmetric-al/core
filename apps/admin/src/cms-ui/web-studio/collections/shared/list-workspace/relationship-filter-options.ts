@@ -11,6 +11,7 @@ import {
   isNumber,
   isString,
 } from "../../../../../../lib/value-guards";
+import { fetchStudioSites } from "../../../sites/studio-sites";
 
 import type { JsonBodyValue } from "../../../../../../lib/value-guards";
 import type { RelationshipFilterOptions } from "./payload-where-filters";
@@ -87,6 +88,16 @@ export async function loadRelationshipFilterOptions({
         name,
         relationTo,
       }): Promise<readonly [string, readonly FilterOption[]]> => {
+        if (relationTo === "site-presentations") {
+          try {
+            const sites = await fetchStudioSites({ apiURL, fetcher, signal });
+
+            return [name, sites.map(({ id, label }) => ({ label, value: id }))];
+          } catch {
+            return [name, []];
+          }
+        }
+
         const titleField = titleFieldOf(relationTo);
 
         const params = new URLSearchParams({

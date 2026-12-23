@@ -284,7 +284,7 @@ vi.mock("@supabase/ssr", () => ({
 
         return Promise.resolve({
           data: {
-            profile: { ...state.profileRow },
+            profile: { ...state.profileRow, email: state.auth?.email ?? null },
             missionary: state.missionaryRow ? { ...state.missionaryRow } : null,
           },
           error: null,
@@ -338,7 +338,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       user_id: USER_ID,
       tenant_id: TENANT_ID,
       role: "missionary",
-      email: "worker@example.test",
+      email: "worker.before@example.test",
       first_name: "Ada",
       last_name: "Lovelace",
       full_name: "Ada Lovelace",
@@ -393,7 +393,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
 
     expect(response.status).toBe(200);
     expect(state.profileSelects).toEqual([
-      "id, email, first_name, last_name, avatar_url",
+      "id, first_name, last_name, avatar_url",
     ]);
     expect(state.missionarySelects).toEqual([
       "id, bio, tagline, location, phone, cover_url, social_links",
@@ -488,7 +488,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(body.profile).not.toHaveProperty("missionary");
   });
 
-  it("PATCH writes missionField to DB without returning it and serializes exact permitted key sets", async () => {
+  it("PATCH writes the missionary fields a worker may save and serializes exact permitted key sets", async () => {
     const { PATCH } =
       await import("../../../../../packages/api/src/profile/index");
 
@@ -502,7 +502,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
         },
         body: JSON.stringify({
           bio: "Updated bio",
-          missionField: "Central Asia",
+          location: "Central Asia",
           socialLinks: {
             website: "https://updated.example.test",
             disallowed: "secret",
@@ -514,14 +514,14 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
     expect(response.status).toBe(200);
     expect(missionaryPatches).toEqual([
       {
-        mission_field: "Central Asia",
+        location: "Central Asia",
         social_links: {
           website: "https://updated.example.test",
           disallowed: "secret",
         },
       },
     ]);
-    expect(state.missionaryRow?.mission_field).toBe("Central Asia");
+    expect(state.missionaryRow?.location).toBe("Central Asia");
     expect(state.missionarySelects).toEqual([
       "id, bio, tagline, location, phone, cover_url, social_links",
     ]);
@@ -560,12 +560,67 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
       youtube: null,
       website: "https://updated.example.test",
     });
+    expect(body.profile).toHaveProperty("email", "worker@example.test");
     expect(missionary).not.toHaveProperty("mission_field");
     expect(missionary).not.toHaveProperty("health_status");
     expect(missionary).not.toHaveProperty("last_check_in");
     expect(missionary).not.toHaveProperty("manual_attention");
     expect(missionary).not.toHaveProperty("health_signals");
   });
+
+  it("PATCH that saves only the public profile answers with the login's current address, not the stored copy", async () => {
+    const { PATCH } =
+      await import("../../../../../packages/api/src/profile/index");
+
+    const response = await PATCH(
+      new NextRequest("http://localhost/api/profile", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer test-token",
+          "x-asym-role-class": actorRole(),
+        },
+        body: JSON.stringify({ submitPublicProfile: true }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(missionaryPatches).toEqual([]);
+    await expect(response.json()).resolves.toHaveProperty(
+      "profile.email",
+      "worker@example.test",
+    );
+  });
+
+  it.each(["missionary", "donor"] as const)(
+    "PATCH refuses missionField from a %s and saves nothing (AL-3632: the field policy lets no portal edit it)",
+    async (role) => {
+      setActor(role);
+
+      const { PATCH } =
+        await import("../../../../../packages/api/src/profile/index");
+
+      const response = await PATCH(
+        new NextRequest("http://localhost/api/profile", {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer test-token",
+            "x-asym-role-class": actorRole(),
+          },
+          body: JSON.stringify({
+            firstName: "Changed",
+            missionField: "Central Asia",
+          }),
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      expect(missionaryPatches).toEqual([]);
+      expect(state.missionaryRow?.mission_field).toBe("Southeast Asia");
+      expect(state.profileRow.first_name).toBe("Ada");
+    },
+  );
 
   it("GET withholds a withdrawn revision photo address so the profile editor does not request an unreadable asset", async () => {
     revision = {

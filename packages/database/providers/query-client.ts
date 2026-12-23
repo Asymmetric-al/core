@@ -1,94 +1,27 @@
 import {
+  QueryCache,
   QueryClient,
   environmentManager,
   hashKey,
 } from "@tanstack/react-query";
-import { z } from "zod";
-
-import { getDocumentScope } from "../document-scope";
+import { getDocumentScope, isDocumentScopeRetired } from "../document-scope";
+import { registerScopedStateCleanup } from "../document-storage-cleanup";
+import { runDetached } from "../detached";
+import {
+  isTransientLoadFailure,
+  readErrorStatus,
+  readRefusalKind,
+} from "../load-failure";
 import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 
 import type { QueryKey } from "@tanstack/react-query";
 
-const NON_RETRIABLE_STATUS_CODES = new Set([401, 403]);
-
-// `throwOnError()` from postgrest-js throws PostgrestError with `code` but no `status`.
-// Keep explicit code mapping for auth/perms classification in retry logic.
-const STATUS_BY_ERROR_CODE = new Map([
-  ["42501", 403], // Postgres insufficient_privilege
-]);
-
-const POSTGREST_AUTH_ERROR_CODES = new Set([
-  "PGRST301",
-  "PGRST302",
-  "PGRST303",
-]);
-
-const httpErrorStatusSchema = z.number().int().min(400).max(599);
-
-const failureSchema = z.object({
-  status: httpErrorStatusSchema.optional().catch(undefined),
-  response: z
-    .object({ status: httpErrorStatusSchema })
-    .optional()
-    .catch(undefined),
-  code: z.string().optional().catch(undefined),
-  error: z.unknown().optional(),
-  cause: z.unknown().optional(),
-});
-
-function getStatusForErrorCode(code: string): number | undefined {
-  if (POSTGREST_AUTH_ERROR_CODES.has(code)) {
-    return 401;
-  }
-
-  return STATUS_BY_ERROR_CODE.get(code);
-}
-
-function getErrorStatus(cause: unknown): number | undefined {
-  const failure = failureSchema.safeParse(cause);
-
-  if (!failure.success) {
-    return undefined;
-  }
-
-  const { status, response, code, error, cause: nextCause } = failure.data;
-
-  if (status !== undefined) {
-    return status;
-  }
-
-  if (response !== undefined) {
-    return response.status;
-  }
-
-  if (code !== undefined) {
-    return getStatusForErrorCode(code);
-  }
-
-  if (error !== cause) {
-    const nestedErrorStatus = getErrorStatus(error);
-
-    if (nestedErrorStatus !== undefined) {
-      return nestedErrorStatus;
-    }
-  }
-
-  if (nextCause !== cause) {
-    return getErrorStatus(nextCause);
-  }
-
-  return undefined;
-}
-
 function shouldRetryQuery(failureCount: number, error: Error): boolean {
-  if (isWorkerRecordNotSetUpError(error)) {
-    return false;
-  }
-
-  const status = getErrorStatus(error);
-
-  if (status !== undefined && NON_RETRIABLE_STATUS_CODES.has(status)) {
+  if (
+    isWorkerRecordNotSetUpError(error) ||
+    readRefusalKind(error) === "forbidden" ||
+    readErrorStatus(error) === 422
+  ) {
     return false;
   }
 
@@ -119,7 +52,45 @@ export function documentScopedQueryKeyHash(queryKey: QueryKey): string {
 }
 
 function makeQueryClient() {
+  const queryCache = new QueryCache({
+    onError(error, failed) {
+      const list = failed.meta?.withdrawOnRefusal;
+
+      if (
+        (list === undefined && failed.meta?.withdrawWithList === undefined) ||
+        isTransientLoadFailure(error)
+      ) {
+        return;
+      }
+
+      const affected =
+        list !== undefined && readRefusalKind(error) !== null
+          ? queryCache.findAll({
+              predicate: (entry) =>
+                entry.meta?.withdrawOnRefusal === list ||
+                entry.meta?.withdrawWithList === list,
+            })
+          : [failed];
+
+      for (const query of affected) {
+        if (query !== failed) {
+          runDetached(query.cancel({ silent: true }));
+        }
+
+        query.setState({
+          data: undefined,
+          dataUpdatedAt: 0,
+          error,
+          errorUpdatedAt: failed.state.errorUpdatedAt,
+          status: "error",
+          fetchStatus: "idle",
+        });
+      }
+    },
+  });
+
   return new QueryClient({
+    queryCache,
     defaultOptions: {
       queries: {
         queryKeyHashFn: documentScopedQueryKeyHash,
@@ -142,7 +113,16 @@ export function getQueryClient() {
     return makeQueryClient();
   }
 
-  browserQueryClient ??= makeQueryClient();
+  if (!browserQueryClient) {
+    const client = makeQueryClient();
+
+    browserQueryClient = client;
+    registerScopedStateCleanup(() => {
+      if (isDocumentScopeRetired()) {
+        client.clear();
+      }
+    });
+  }
 
   return browserQueryClient;
 }

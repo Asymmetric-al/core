@@ -8,13 +8,18 @@ import {
   stubCaller,
 } from "./contribution-route-fixture";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
-import { postgrestRequestUrl } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffReportAnswer } from "./staff-report-document";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { inngest } from "../../../../../packages/api/src/workflows/inngest/client";
 import type { JsonObject } from "@asym/database/types";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
+import { z } from "zod";
 import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
@@ -201,7 +206,7 @@ describe("admin/contribution-operations GET payload projections", () => {
     createdAt: "2026-05-02T00:00:00.000Z",
   };
 
-  it("projects each correction request as its id, action, status, reason, requester id and time, and keeps the concurrency revision the detail had before the legacy request fields were retired", () => {
+  it("projects each correction request as its id, action, status, reason, requester id and time, and pins the concurrency revision, which no longer counts the old CRM links", () => {
     const detail = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
@@ -211,7 +216,7 @@ describe("admin/contribution-operations GET payload projections", () => {
     ]);
 
     expect(projected.correctionRequests).toEqual([pendingRequest]);
-    expect(detail.revision).toBe("2026-05-01T00:00:00.000Z#0#8e94943a6dcbb7a6");
+    expect(detail.revision).toBe("2026-05-01T00:00:00.000Z#0#e526712b80c5cf9f");
 
     const materialChange = buildContributionDetail(
       detailInputWithCorrectionRequests([
@@ -242,8 +247,8 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       { headers: { ...callerHeaders(staff), "sec-fetch-site": "same-origin" } },
     );
 
-    stubCaller(staff, async (input) => {
-      const { pathname, searchParams } = postgrestRequestUrl(input);
+    stubCaller(staff, async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
 
       if (pathname === "/rest/v1/rpc/check_staff_session") {
         return Response.json({
@@ -269,15 +274,11 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
         ]);
       }
 
-      if (
-        pathname === "/rest/v1/donations" &&
-        searchParams.get("tenant_id") === `eq.${staff.tenantId}`
-      ) {
-        return Response.json([]);
-      }
-
-      if (pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff") {
-        return Response.json([]);
+      if (pathname === "/rest/v1/rpc/staff_giving_report_snapshot") {
+        return staffReportAnswer(
+          {},
+          await parsePostgrestJsonBody(init, z.json()),
+        );
       }
 
       throw new Error(`Unexpected CRM export request ${pathname}`);

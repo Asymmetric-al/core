@@ -50,6 +50,7 @@ DELETE FROM public.funds;
 -- Each donor has a giving row from its creation (RESTRICT). A schema migrated
 -- only up to an earlier release has no giving table, and the seed leaves it so.
 -- The monthly giving buckets name their organization (RESTRICT) and go first.
+-- So do the marks of organizations whose CRM giving rows are not filled yet.
 DO $donor_giving$
 BEGIN
   IF to_regclass('private.giving_month') IS NOT NULL THEN
@@ -57,6 +58,9 @@ BEGIN
   END IF;
   IF to_regclass('private.donor_giving') IS NOT NULL THEN
     DELETE FROM private.donor_giving;
+  END IF;
+  IF to_regclass('private.crm_donor_giving_pending') IS NOT NULL THEN
+    DELETE FROM private.crm_donor_giving_pending;
   END IF;
 END
 $donor_giving$;
@@ -555,6 +559,27 @@ $seed$;
 -- ---------------------------------------------------------------------------
 INSERT INTO public.legal_entities(id,tenant_id,name,country_code,currency,legal_name)
 SELECT md5(id::text||':legal')::uuid,id,name,'US','usd',name FROM public.tenants;
+-- Each seeded legal entity's verified tax time zone, which dates its online
+-- gifts (AL-2671). As with the flag above, acceptance suites that apply this
+-- seed to an older schema have no such column, so it is named only when it
+-- exists.
+DO $seed$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND table_name = 'legal_entities'
+       AND column_name = 'tax_time_zone'
+  ) THEN
+    EXECUTE $zone$
+      UPDATE public.legal_entities
+         SET tax_time_zone = 'America/New_York'
+       WHERE tax_time_zone IS NULL
+    $zone$;
+  END IF;
+END
+$seed$;
 UPDATE public.legal_entities
    SET tax_id = '00-0000001'
  WHERE tenant_id = '00000000-0000-0000-0000-000000000001';
@@ -562,7 +587,7 @@ INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,system_purpo
 SELECT md5(tenant_id::text||':fee')::uuid,tenant_id,id,'Fee cover',currency,'fee_cover','system','hidden','unrestricted',true FROM public.legal_entities;
 INSERT INTO public.funds(id,tenant_id,legal_entity_id,name,currency,fund_kind,public_visibility,restriction_class,is_active)
 SELECT md5(id::text||':starter_org_fund')::uuid,tenant_id,id,'General Fund',currency,'organization','hidden','unrestricted',true FROM public.legal_entities;
-INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'no_approval_required' FROM public.tenants;
+INSERT INTO public.contribution_approval_policies(tenant_id,ownership_mode) SELECT id,'one_approver' FROM public.tenants;
 
 -- Parties (AL-2678, WP5): one per person or organisation in a tenant. The six
 -- display-only field teams, the demo owner (a donor and a missionary in the
@@ -585,13 +610,24 @@ VALUES
   ('22000000-0000-0000-0000-000000000201', '00000000-0000-0000-0000-000000000001', 'Sam Ortiz', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('22000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000002', 'Sam Ortiz', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('23000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-000000000001', 'Riley Okafor', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
+INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location)
+VALUES ('22000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'Samira Haddad', 'Jordan', 'Amman');
+-- Field Team 4's staff name is already a pseudonym, so the same alias is a
+-- confirmed one (AL-2671). A schema migrated only up to an earlier release has
+-- no confirmations, and the seed leaves it so.
+DO $pseudonym$
+BEGIN
+  IF to_regclass('private.worker_pseudonym_confirmations') IS NOT NULL THEN
+    INSERT INTO private.worker_pseudonym_confirmations (party_id, tenant_id, alias_folded, source)
+    VALUES ('22000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'field team 4', 'import');
+  END IF;
+END
+$pseudonym$;
 UPDATE public.parties
    SET security_level = 'restricted',
        security_level_source = 'manual',
        public_alias = 'Field Team 4'
  WHERE id = '22000000-0000-0000-0000-000000000004';
-INSERT INTO private.party_restricted (party_id, tenant_id, legal_name, real_country, precise_location)
-VALUES ('22000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'Samira Haddad', 'Jordan', 'Amman');
 
 -- Sites, claimed names and the home record (AL-2676, WP3a part 1b). The seed
 -- writes as owner and stands for a passed challenge: each organization's one

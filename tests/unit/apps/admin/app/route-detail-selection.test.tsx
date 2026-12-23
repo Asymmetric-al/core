@@ -51,7 +51,16 @@ let MissionControlCRM: ComponentType;
 
 const route = {
   pathname: "/contributions",
-  search: "",
+  get search() {
+    return window.location.search.slice(1);
+  },
+  set search(search: string) {
+    window.history.replaceState(
+      null,
+      "",
+      search ? `${this.pathname}?${search}` : this.pathname,
+    );
+  },
   listeners: new Set<() => void>(),
   push: vi.fn<(url: string) => void>(),
   replace: vi.fn<(url: string) => void>(),
@@ -290,6 +299,8 @@ function renderRecords(selection: CrmSelection) {
     onFiltersChange: vi.fn<() => void>(),
     onSortingChange: vi.fn<() => void>(),
     onRefresh: vi.fn<() => Promise<void>>(),
+    onRetry: vi.fn<() => void>(),
+    refreshError: null,
     tableError: null,
   };
 
@@ -579,6 +590,30 @@ describe("route-owned detail selection", () => {
     expect(
       view.getByRole("dialog", { name: "Donor details" }).textContent,
     ).toBe("Alice Donor · Lifetime giving: 0");
+  });
+
+  it("opens and closes a gift from the address the browser shows before useSearchParams has it", () => {
+    route.pathname = "/crm";
+    route.search = "donor=donor-a";
+    const view = render(<MissionControlCRM />, { wrapper: RouteProvider });
+
+    window.history.replaceState(null, "", "/crm?donor=donor-a&ref=welcome");
+    fireEvent.click(view.getByRole("button", { name: "Open donor gift A" }));
+    expect(route.push).toHaveBeenLastCalledWith(
+      `/crm?donor=donor-a&ref=welcome&gift=${GIFT_A}`,
+      { scroll: false },
+    );
+
+    window.history.replaceState(
+      null,
+      "",
+      `/crm?donor=donor-a&ref=thanks&gift=${GIFT_A}`,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Close gift" }));
+    expect(route.replace).toHaveBeenLastCalledWith(
+      "/crm?donor=donor-a&ref=thanks",
+      { scroll: false },
+    );
   });
 
   it.each(surfaces)(

@@ -12,10 +12,13 @@ import {
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
+import { getAuthContext } from "@asym/auth/context";
 import { createAuthMiddleware } from "@asym/auth/middleware";
+import type { TenantPageRequest } from "@asym/auth/middleware";
 import {
   admitOperationsSignIn,
   admitOperatorArea,
+  OPERATOR_AREA_ROOT,
   refuseEveOffOperations,
 } from "@asym/auth/operator-area";
 import {
@@ -32,9 +35,28 @@ import {
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import type { BindDataTools } from "../features/data-tools/binding-types";
+import { resolveDataToolsPage } from "../features/data-tools/page-address";
+import { requestCookie } from "../features/data-tools/request-cookie";
 import { readWebStudioTenantCookie } from "../src/cms/web-studio-tenant-cookie";
 import { legacyRedirects } from "./legacy-redirects";
 import { isString } from "./value-guards";
+
+export async function dataToolsPage(
+  { pathname, request }: TenantPageRequest,
+  bind?: BindDataTools,
+): Promise<string> {
+  return await resolveDataToolsPage({
+    pathname,
+    readAuth: async () =>
+      await getAuthContext(request, {
+        roleClass: "staff",
+        allowAbsentScopeGeneration: true,
+      }),
+    readCookie: requestCookie(request),
+    bind,
+  });
+}
 
 const authProxy = createAuthMiddleware({
   publicRoutes: [
@@ -52,11 +74,13 @@ const authProxy = createAuthMiddleware({
   loginPath: "/login",
   redirectAuthenticatedTo: "/",
   unauthorizedRedirectTo: "/no-access",
+  operatorRedirectTo: OPERATOR_AREA_ROOT,
   roleClass: "staff",
   allowedRoles: ["staff", "admin"],
   resolveUserRole: resolveUserRoleFromDatabase,
   tenantAddress: true,
   webStudio: { readCookie: readWebStudioTenantCookie },
+  resolvePage: async (page) => await dataToolsPage(page),
 });
 
 function refuseServiceWorker(request: NextRequest): NextResponse | null {

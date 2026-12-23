@@ -6,6 +6,8 @@ These checks run during final acceptance on the implementation PR. The automated
 
 > 2026-11-18: #2706 retired the opt-in automation for done criteria 2, 3 (exact gate set) and 7 (`criterion-2-pin-history`, `criterion-7-diff-scope` and the `ACCEPTANCE_2068_*` switches). Those items are now the review steps below.
 
+> 2026-12-22: #3537 moved criterion 1 to `tests/unit/packages/api/document-purpose-digest.test.ts`, which changes every catalog value in turn ([record 0013](../../../docs/adr/0013-document-purpose-digest.md)).
+
 ## Done criterion 2 (review)
 
 - [ ] In the PR's first-parent history, one commit pins the pre-change digest `456b5091243a22a0a75defe19c3fd753dc6848ca5ec4bbcfdeef0551ebc6cde6` in `tests/unit/packages/api/document-purpose-digest.test.ts` while `packages/api/src/generated-documents/purpose-catalog/` is still identical to `cc568c92` (`git diff cc568c92 <commit> -- packages/api/src/generated-documents/purpose-catalog/` is empty).

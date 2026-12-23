@@ -24,8 +24,6 @@ on:
   pull_request:
   push:
     branches: [develop]
-  merge_group:
-    types: [checks_requested]
   schedule:
     - cron: "23 6 * * 1"
 

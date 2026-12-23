@@ -2,27 +2,13 @@ import { parseDisplayDate } from "./donors-page-dates";
 
 import type { Donor } from "./donor-types";
 
-export type SortOption = "name" | "last_gift" | "total_given" | "joined_date";
+export type SortOption = "name" | "last_gift" | "joined_date";
 
 interface DonorListFilters {
   searchTerm: string;
-  statusFilter: string;
-  tagFilter: string[];
   pledgeFilter: string;
   sortBy: SortOption;
   sortAsc: boolean;
-}
-
-function matchesStatus(donor: Donor, statusFilter: string): boolean {
-  if (statusFilter === "All") {
-    return true;
-  }
-
-  if (statusFilter === "Needs Attention") {
-    return donor.status === "At Risk" || donor.status === "Lapsed";
-  }
-
-  return donor.status === statusFilter;
 }
 
 function includesSearchTerm(
@@ -44,10 +30,6 @@ function matchesSearchTerm(
   );
 }
 
-function matchesTags(donor: Donor, tagFilter: ReadonlySet<string>): boolean {
-  return tagFilter.size === 0 || donor.tags.some((tag) => tagFilter.has(tag));
-}
-
 function matchesPledge(donor: Donor, pledgeFilter: string): boolean {
   if (pledgeFilter === "All") {
     return true;
@@ -58,12 +40,6 @@ function matchesPledge(donor: Donor, pledgeFilter: string): boolean {
   }
 
   return pledgeFilter === "Inactive" && !donor.has_active_pledge;
-}
-
-function numericTotal(value: number | null | undefined): number {
-  return value !== null && value !== undefined && !Number.isNaN(value)
-    ? value
-    : 0;
 }
 
 function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
@@ -82,10 +58,6 @@ function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
         : 0;
 
       return dateA - dateB;
-    }
-
-    case "total_given": {
-      return numericTotal(a.total_given) - numericTotal(b.total_given);
     }
 
     case "joined_date": {
@@ -112,19 +84,12 @@ export function filterAndSortDonors(
   filters: DonorListFilters,
 ): Donor[] {
   const normalizedSearchTerm = filters.searchTerm.trim().toLowerCase();
-  const tagFilter = new Set(filters.tagFilter);
 
   return donors
     .filter((donor) => {
       const matchesSearch = matchesSearchTerm(donor, normalizedSearchTerm);
-      const matchesDonorStatus = matchesStatus(donor, filters.statusFilter);
 
-      return (
-        matchesSearch &&
-        matchesDonorStatus &&
-        matchesTags(donor, tagFilter) &&
-        matchesPledge(donor, filters.pledgeFilter)
-      );
+      return matchesSearch && matchesPledge(donor, filters.pledgeFilter);
     })
     .sort((a, b) => {
       const comparison = compareDonors(a, b, filters.sortBy);

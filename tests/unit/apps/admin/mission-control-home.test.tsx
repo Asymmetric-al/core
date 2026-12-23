@@ -28,17 +28,13 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { getIcon } from "../../../../apps/admin/features/mission-control/components/icon-map";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 
+import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
+
 import type { GivingTrend } from "@asym/api/reads/dashboard-stats";
 
-const roles: Role[] = [
-  "finance",
-  "fundraising",
-  "mobilizers",
-  "member_care",
-  "events",
-  "staff",
-  "admin",
-];
+const personas = Object.entries(STAFF_PERSONAS);
+
+const everyModule = STAFF_PERSONAS.member_care_tenant_admin;
 
 function linkHref(link: HTMLAnchorElement) {
   const href = link.getAttribute("href");
@@ -64,12 +60,23 @@ function givingTrend(netCents = 0): GivingTrend {
 
 interface Workspace {
   role: Role;
-  capabilities: string[];
+  capabilities: readonly string[];
 }
 
 const workspace: Workspace = {
-  role: "admin",
-  capabilities: ["care.access"],
+  role: everyModule.role,
+  capabilities: everyModule.capabilities,
+};
+
+function signInAs({ role, capabilities }: Workspace) {
+  workspace.role = role;
+  workspace.capabilities = capabilities;
+}
+
+const NO_FUNDS = {
+  completeness: { complete: true, donationLimit: 50_000, includedGiftCount: 0 },
+  filters: { dateFrom: null, dateTo: null },
+  funds: [],
 };
 
 const refresh = vi.fn<() => void>();
@@ -143,6 +150,10 @@ function mountHome(ui: React.ReactElement) {
       if (url === "/api/admin/workers/unreviewed-count") {
         return Response.json({ count: workerReview.count });
       }
+
+      if (url === "/api/admin/organization-funds/summary") {
+        return Response.json(NO_FUNDS);
+      }
     }
 
     unexpected = new Error(`Unexpected request: ${url}`);
@@ -176,8 +187,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 
-  workspace.role = "admin";
-  workspace.capabilities = ["care.access"];
+  signInAs(everyModule);
   attention.data = undefined;
   attention.isError = false;
 
@@ -242,9 +252,7 @@ describe("Mission Control overview", () => {
     mountHome(<MissionControlHome />);
     const directory = screen.getByRole("list", { name: "Workspace modules" });
 
-    const count = tiles.filter(
-      (tile) => tile.roles.includes("admin") && !tile.unavailableReason,
-    ).length;
+    const count = tiles.filter((tile) => !tile.unavailableReason).length;
 
     // Administration's shortcuts were always visible before; no cap hides them.
     expect(within(directory).getAllByRole("listitem")).toHaveLength(count);
@@ -353,32 +361,34 @@ describe("Mission Control overview", () => {
     expect(screen.getByText(expected)).toBeTruthy();
   });
 
-  it.each(roles)("keeps four working role shortcuts for %s", (role) => {
-    workspace.role = role;
-    workspace.capabilities = role === "member_care" ? ["care.access"] : [];
-    mountHome(<MissionControlHome />);
+  it.each(personas)(
+    "keeps four working role shortcuts for %s",
+    (_, persona) => {
+      signInAs(persona);
+      mountHome(<MissionControlHome />);
 
-    const section = screen
-      .getByRole("heading", { name: "Quick actions" })
-      .closest("section");
+      const section = screen
+        .getByRole("heading", { name: "Quick actions" })
+        .closest("section");
 
-    assert.isNotNull(section);
+      assert.isNotNull(section);
 
-    const links = [...section.querySelectorAll("a")];
-    expect(links).toHaveLength(4);
+      const links = [...section.querySelectorAll("a")];
+      expect(links).toHaveLength(4);
 
-    const permitted = new Set(
-      tiles
-        .filter(
-          (tile) =>
-            isTileAllowed(tile, role, workspace.capabilities) &&
-            !tile.unavailableReason,
-        )
-        .flatMap((tile) => tile.quickActions.map((action) => action.href)),
-    );
+      const permitted = new Set(
+        tiles
+          .filter(
+            (tile) =>
+              isTileAllowed(tile, persona.role, persona.capabilities) &&
+              !tile.unavailableReason,
+          )
+          .flatMap((tile) => tile.quickActions.map((action) => action.href)),
+      );
 
-    expect(links.every((link) => permitted.has(linkHref(link)))).toBe(true);
-  });
+      expect(links.every((link) => permitted.has(linkHref(link)))).toBe(true);
+    },
+  );
 
   it("says once that the dashboard figures couldn't load, naming what is missing", () => {
     mountHome(<MissionControlHome />);
@@ -583,11 +593,10 @@ describe("Mission Control overview", () => {
     }
   });
 
-  it.each(roles)(
+  it.each(personas)(
     "reaches every configured destination of each enabled module once for %s",
-    (role) => {
-      workspace.role = role;
-      workspace.capabilities = role === "member_care" ? ["care.access"] : [];
+    (_, persona) => {
+      signInAs(persona);
       mountHome(<MissionControlHome />);
       fireEvent.click(
         screen.getByRole("button", { name: /Show all .* modules/ }),
@@ -598,13 +607,15 @@ describe("Mission Control overview", () => {
         tiles
           .filter(
             (tile) =>
-              isTileAllowed(tile, role, workspace.capabilities) &&
+              isTileAllowed(tile, persona.role, persona.capabilities) &&
               !tile.unavailableReason,
           )
           .flatMap((tile) => [
             tile.route,
             // Shortcuts narrower than their tile (Eve: admins) follow role.
-            ...quickActionsForRole(tile, role).map((action) => action.href),
+            ...quickActionsForRole(tile, persona.role).map(
+              (action) => action.href,
+            ),
           ])
           .map(resolveMissionControlHref),
       );
@@ -617,7 +628,7 @@ describe("Mission Control overview", () => {
   );
 
   it("lists every module the sidebar offers, including Ministry Updates and Tasks", () => {
-    workspace.role = "staff";
+    signInAs(STAFF_PERSONAS.mobilizer);
     mountHome(<MissionControlHome />);
     fireEvent.click(
       screen.getByRole("button", { name: /Show all .* modules/ }),
@@ -633,7 +644,6 @@ describe("Mission Control overview", () => {
   });
 
   it("lists modules in the sidebar's order, so both read the same way", () => {
-    workspace.role = "admin";
     mountHome(<MissionControlHome />);
     fireEvent.click(
       screen.getByRole("button", { name: /Show all .* modules/ }),
@@ -691,8 +701,11 @@ describe("Mission Control overview", () => {
   });
 
   it("does not blame the role for modules that are only not set up yet", () => {
-    // Admin is allowed every module; the only missing one is not set up.
-    expect(tiles.every((tile) => tile.roles.includes("admin"))).toBe(true);
+    expect(
+      tiles.every((tile) =>
+        isTileAllowed(tile, everyModule.role, everyModule.capabilities),
+      ),
+    ).toBe(true);
     const notSetUp = tiles.filter((tile) => tile.unavailableReason).length;
     expect(notSetUp).toBeGreaterThan(0);
     mountHome(<MissionControlHome />);
@@ -712,16 +725,16 @@ describe("Mission Control overview", () => {
   });
 
   it("names role limits only for modules the role cannot open", () => {
-    workspace.role = "finance";
-    workspace.capabilities = [];
+    const { role, capabilities } = STAFF_PERSONAS.finance;
+    signInAs(STAFF_PERSONAS.finance);
 
     const outsideRole = tiles.filter(
-      (tile) => !isTileAllowed(tile, "finance", workspace.capabilities),
+      (tile) => !isTileAllowed(tile, role, capabilities),
     ).length;
 
     const notSetUp = tiles.filter(
       (tile) =>
-        isTileAllowed(tile, "finance", workspace.capabilities) &&
+        isTileAllowed(tile, role, capabilities) &&
         Boolean(tile.unavailableReason),
     ).length;
 
@@ -788,22 +801,36 @@ describe("Mission Control overview", () => {
     }
   });
 
-  it("presents common tasks as single named links without decorative chrome", () => {
+  it("offers each task once across shortcuts and common tasks, keeping its context", () => {
     mountHome(<MissionControlHome />);
 
-    const section = screen
-      .getByRole("heading", { name: "Common tasks" })
-      .closest("section");
+    const quick = screen.getByRole("region", { name: "Quick actions" });
+    const section = screen.getByRole("region", { name: "Common tasks" });
+    expect([...quick.querySelectorAll("a")].map(linkHref)).toEqual([
+      "/crm",
+      "/contributions",
+      "/reports",
+      "/settings",
+    ]);
+    expect([...section.querySelectorAll("a")].map(linkHref)).toEqual([
+      "/support",
+      "/mobilize/locations",
+      "/care",
+    ]);
+    expect(
+      within(quick)
+        .getByRole("link", {
+          name: "Review gifts and receipts",
+          description:
+            "Contributions: new gifts, receipts to send and corrections.",
+        })
+        .getAttribute("href"),
+    ).toBe("/contributions");
 
-    assert.isNotNull(section);
-
-    const links = [...section.querySelectorAll("a")];
-    expect(links.length).toBeGreaterThan(0);
-
-    for (const workflow of WORKFLOWS.filter((w) =>
-      links.some((link) => link.textContent?.includes(w.title)),
+    for (const workflow of WORKFLOWS.filter(
+      (entry) => entry.route !== "/contributions",
     )) {
-      const link = screen.getByRole("link", {
+      const link = within(section).getByRole("link", {
         name: new RegExp(workflow.title),
       });
 
@@ -816,30 +843,42 @@ describe("Mission Control overview", () => {
     expect(section.querySelector('[data-slot="card"]')).toBeNull();
   });
 
-  it.each(roles)("only suggests eligible workflows for %s", (role) => {
-    workspace.role = role;
-    workspace.capabilities = role === "member_care" ? ["care.access"] : [];
-    mountHome(<MissionControlHome />);
+  it.each(personas)(
+    "only suggests eligible workflows once for %s",
+    (_, persona) => {
+      signInAs(persona);
+      mountHome(<MissionControlHome />);
 
-    const allowed = new Set(
-      tiles
-        .filter(
-          (tile) =>
-            isTileAllowed(tile, role, workspace.capabilities) &&
-            !tile.unavailableReason,
-        )
-        .map((tile) => tile.id),
-    );
+      const quick = screen.getByRole("region", { name: "Quick actions" });
+      const tasks = screen.queryByRole("region", { name: "Common tasks" });
 
-    for (const workflow of WORKFLOWS) {
-      expect(
-        Boolean(
-          screen.queryByRole("link", { name: new RegExp(workflow.title) }),
-        ),
-        workflow.title,
-      ).toBe(allowed.has(workflow.primaryTile));
-    }
-  });
+      const destinations = [
+        ...quick.querySelectorAll("a"),
+        ...(tasks?.querySelectorAll("a") ?? []),
+      ].map(linkHref);
+
+      expect(new Set(destinations).size).toBe(destinations.length);
+
+      const allowed = new Set(
+        tiles
+          .filter(
+            (tile) =>
+              isTileAllowed(tile, persona.role, persona.capabilities) &&
+              !tile.unavailableReason,
+          )
+          .map((tile) => tile.id),
+      );
+
+      for (const workflow of WORKFLOWS) {
+        expect(
+          Boolean(
+            screen.queryByRole("link", { name: new RegExp(workflow.title) }),
+          ),
+          workflow.title,
+        ).toBe(allowed.has(workflow.primaryTile));
+      }
+    },
+  );
 
   it("says what needs attention today, with a link to where it is handled", () => {
     attention.data = {
@@ -935,14 +974,19 @@ describe("Mission Control overview", () => {
     expect(within(section).queryByText("Kind d")).toBeNull();
   });
 
-  it("stays quiet when nothing needs attention, and for roles without Contributions", () => {
+  it("stays quiet when nothing needs attention, and for sessions without Contributions", () => {
     attention.data = { groups: [], items: [] };
     mountHome(<MissionControlHome />);
     expect(
       screen.queryByRole("region", { name: "Needs attention" }),
     ).toBeNull();
     cleanup();
-    workspace.role = "staff";
+    signInAs({
+      role: "staff",
+      capabilities: STAFF_PERSONAS.finance.capabilities.filter(
+        (capability) => capability !== "admin.gifts.manage",
+      ),
+    });
     attention.data = {
       groups: [
         {

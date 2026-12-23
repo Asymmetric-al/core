@@ -130,8 +130,6 @@ describe("reports report-model preservation", () => {
     expect(reportGroupLabels(makeReport({ slice: "donors" })).singular).toBe(
       "donor",
     );
-    expect(
-      reportGroupLabels(makeReport({ slice: "sync-failures" })).singular,
-    ).toBe("fund");
+    expect(reportGroupLabels(null).singular).toBe("fund");
   });
 });

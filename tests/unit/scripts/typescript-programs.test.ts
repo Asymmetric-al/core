@@ -143,8 +143,7 @@ describe("program inventory", () => {
       (file) =>
         /^tests\/.*\.(?:ts|tsx|cts|mts)$/s.test(file) &&
         !file.startsWith("tests/fixtures/capability-registry/") &&
-        !file.startsWith("tests/unit/apps/factory-console/") &&
-        !/^tests\/unit\/scripts\/(?:archon-|factory-)/.test(file),
+        !file.startsWith("tests/unit/scripts/factory-"),
     );
 
     expect(active.length).toBeGreaterThan(0);
@@ -322,15 +321,7 @@ describe("program inventory", () => {
 });
 
 describe("file classes", () => {
-  it("classes a pack file that only central tests import as in no program, because lint ignores the pack", () => {
-    expect(
-      classifyFile("scripts/archon-factory/pack/deliver/scripts/claim.ts", [
-        "lint-context",
-      ]),
-    ).toEqual({ class: "none", kind: "factory-release" });
-  });
-
-  it("keeps the lint-context class of a file whose rule does not outrank it", () => {
+  it("keeps the lint-context class of a file that no rule names", () => {
     expect(
       classifyFile("tests/fixtures/base-ui-compliance/main.tsx", [
         "lint-context",
@@ -744,9 +735,7 @@ describe("root, scripts and tooling programs", () => {
     },
     {
       config: "scripts/tsconfig.json",
-      scope: (file: string) =>
-        file.startsWith("scripts/") &&
-        !file.startsWith("scripts/archon-factory/pack/"),
+      scope: (file: string) => file.startsWith("scripts/"),
     },
     {
       config: "tooling/tsconfig.json",

@@ -1,7 +1,9 @@
 import { rpcArgs, toJsonArray, toJsonObject } from "@asym/database/types";
 
 import {
+  activeImportSchema,
   importClaimSchema,
+  importPurgeReportSchema,
   importStatusSchema,
   importTickSchema,
   importUploadSchema,
@@ -13,6 +15,8 @@ import type {
   CommitImportArgs,
   HumanImports,
   IssueImportUploadArgs,
+  PurgeImportChunkArgs,
+  PurgeImports,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,
@@ -55,6 +59,9 @@ function unwrapRpc<T>(result: { data: T; error: RpcFailure | null }): T {
 }
 
 export const importArgs = {
+  read_active_import() {
+    return rpcArgs("read_active_import", {});
+  },
   issue_import_upload(args: IssueImportUploadArgs) {
     return rpcArgs("issue_import_upload", {
       p_source: args.p_source,
@@ -121,10 +128,33 @@ export const importArgs = {
       p_attempt: args.p_attempt,
     });
   },
+  report_import_purge() {
+    return rpcArgs("report_import_purge", {});
+  },
+  claim_import_purge() {
+    return rpcArgs("claim_import_purge", {});
+  },
+  purge_import_chunk(args: PurgeImportChunkArgs) {
+    return rpcArgs("purge_import_chunk", {
+      p_batch_id: args.p_batch_id,
+      p_attempt: args.p_attempt,
+      p_problem: args.p_problem,
+    });
+  },
 } as const;
 
 export function humanImports(session: RequestSessionClient): HumanImports {
   return {
+    async read_active_import() {
+      const data = unwrapRpc(
+        await session.rpc(
+          "read_active_import",
+          importArgs.read_active_import(),
+        ),
+      );
+
+      return activeImportSchema.parse(data);
+    },
     async issue_import_upload(args) {
       const data = unwrapRpc(
         await session.rpc(
@@ -179,7 +209,9 @@ export function humanImports(session: RequestSessionClient): HumanImports {
   };
 }
 
-export function workerImports(client: SupabaseClient<Database>): WorkerImports {
+export function workerImports(
+  client: SupabaseClient<Database>,
+): WorkerImports & PurgeImports {
   return {
     async claim_import_chunk(args) {
       const data = unwrapRpc(
@@ -220,6 +252,37 @@ export function workerImports(client: SupabaseClient<Database>): WorkerImports {
         await client.rpc(
           "reverse_import_chunk",
           importArgs.reverse_import_chunk(args),
+        ),
+      );
+
+      return importTickSchema.parse(data);
+    },
+    async report_import_purge() {
+      const data = unwrapRpc(
+        await client.rpc(
+          "report_import_purge",
+          importArgs.report_import_purge(),
+        ),
+      );
+
+      return importPurgeReportSchema.parse(data);
+    },
+    async claim_import_purge() {
+      const data = unwrapRpc(
+        await client.rpc("claim_import_purge", importArgs.claim_import_purge()),
+      );
+
+      if (data === null) {
+        return null;
+      }
+
+      return importClaimSchema.parse(data);
+    },
+    async purge_import_chunk(args) {
+      const data = unwrapRpc(
+        await client.rpc(
+          "purge_import_chunk",
+          importArgs.purge_import_chunk(args),
         ),
       );
 

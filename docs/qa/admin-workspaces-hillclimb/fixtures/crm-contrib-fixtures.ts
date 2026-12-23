@@ -1474,7 +1474,6 @@ interface GiftSpec {
   notes?: string;
   errorCode?: string;
   errorMessage?: string;
-  crmLinkError?: string;
   campaign?: boolean;
 }
 
@@ -2070,8 +2069,6 @@ const HUB_GIFTS: GiftSpec[] = [
     source: "online",
     crm: "failed",
     staged: "ready_to_post",
-    crmLinkError:
-      "Posting rejected: designation mapping missing for Kenya School Build.",
     campaign: true,
   },
   {
@@ -2085,7 +2082,6 @@ const HUB_GIFTS: GiftSpec[] = [
     source: "phone",
     crm: "failed",
     staged: "ready_to_post",
-    crmLinkError: "Posting timed out after 3 attempts.",
   },
   {
     key: "joseph-1",
@@ -2535,16 +2531,6 @@ const AUDIT_EVENTS: Array<{
   reason: string | null;
   created_at: string;
 }> = [];
-const CRM_LINKS: Array<{
-  id: string;
-  donation_id: string;
-  scope: "parent";
-  allocation_id: null;
-  link_status: string;
-  twenty_record_id: null;
-  last_error: string | null;
-}> = [];
-
 function seedDonation(spec: GiftSpec, inHub: boolean) {
   const id = fixtureUuid(`donation:${spec.key}`);
   const status: RawStatus = spec.status ?? "completed";
@@ -2635,17 +2621,6 @@ function seedDonation(spec: GiftSpec, inHub: boolean) {
           ? missionaryId(allocation.missionary)
           : null,
         memo: allocation.memo ?? null,
-      });
-    }
-    if (spec.crmLinkError) {
-      CRM_LINKS.push({
-        id: fixtureUuid(`crm-link:${spec.key}`),
-        donation_id: id,
-        scope: "parent",
-        allocation_id: null,
-        link_status: "failed",
-        twenty_record_id: null,
-        last_error: spec.crmLinkError,
       });
     }
   }
@@ -2830,6 +2805,12 @@ function buildHubRow(donation: DonationRecord): ContributionGridRow {
         }
       : null,
     profile: profileForDonor(donor),
+    giver: {
+      isAnonymous: donation.donor_id === null,
+      withheld: donation.donor_id === null,
+      pledgeLinked: donation.pledge_id !== null,
+      intakeContact: null,
+    },
     fund: effectiveDonation.fund_id
       ? {
           id: effectiveDonation.fund_id,
@@ -3004,16 +2985,6 @@ function buildContributionDetailBody(
       : [],
     allocationFunds: FUND_ROWS,
     allocationMissionaries: MISSIONARY_ROWS,
-    crmLinks: CRM_LINKS.filter((link) => link.donation_id === donation.id).map(
-      (link) => ({
-        id: link.id,
-        scope: link.scope,
-        allocationId: link.allocation_id,
-        linkStatus: link.link_status,
-        twentyRecordId: link.twenty_record_id,
-        lastError: link.last_error,
-      }),
-    ),
     recurringAgreement: pledge
       ? {
           id: pledge.id,
@@ -3212,10 +3183,9 @@ function buildCrmDetailBody(
       corrections: SHARED_EFFECTIVE_STATE.correctionsByDonationId.get(
         donation.id,
       ),
-      provider: {
-        stripePaymentIntentId: donation.stripe_payment_intent_id,
-        stripeChargeId: donation.stripe_charge_id,
-      },
+      hasProviderCharge: Boolean(
+        donation.stripe_charge_id || donation.stripe_payment_intent_id,
+      ),
       refundBasis: { originalAmountCents: donation.amount },
       viewerCapabilities: FIXTURE_VIEWER_CAPABILITIES,
       approvalPolicy: APPROVAL_POLICY,
@@ -3725,103 +3695,6 @@ const NOTES_ROLLBACK = { existingCrmPath: "/crm" } as const;
 // CRM relationships (GET /api/admin/crm/relationships)
 // ---------------------------------------------------------------------------
 
-const PUBLIC_ACTIVITY = [
-  {
-    type: "site_visit",
-    title: "Site visit: Kibera borehole",
-    description:
-      "Board members toured the completed borehole with the Okafors.",
-    daysAgo: 9,
-  },
-  {
-    type: "newsletter_sent",
-    title: "October partner newsletter",
-    description: "Sent to 1,240 partners; 46% open rate.",
-    daysAgo: 14,
-  },
-  {
-    type: "prayer_update",
-    title: "Prayer update: Zhang ministry",
-    description: "Requests for the new English club in Taichung.",
-    daysAgo: 6,
-  },
-  {
-    type: "event_attendance",
-    title: "Kenya vision dinner",
-    description: "112 guests, 18 first-time donors.",
-    daysAgo: 15,
-  },
-  {
-    type: "field_report",
-    title: "Field report: Rivera family",
-    description: "Literacy program enrolled 40 new students.",
-    daysAgo: 21,
-  },
-  {
-    type: "church_presentation",
-    title: "Missions Sunday at Grace Fellowship",
-    description: "Okafors presented by video call.",
-    daysAgo: 28,
-  },
-  {
-    type: "volunteer_shift",
-    title: "Packing day for relief kits",
-    description: "32 volunteers packed 600 hygiene kits.",
-    daysAgo: 33,
-  },
-  {
-    type: "board_meeting",
-    title: "Q3 board meeting",
-    description: "Approved the FY27 budget and Kenya phase 2.",
-    daysAgo: 41,
-  },
-  {
-    type: "webinar",
-    title: "Webinar: Clean water 101",
-    description: "78 attendees; recording sent to registrants.",
-    daysAgo: 52,
-  },
-  {
-    type: "field_report",
-    title: "Field report: Nair ministry",
-    description: "Medical camp served 300 families in Chennai.",
-    daysAgo: 63,
-  },
-  {
-    type: "partner_call",
-    title: "Church partner roundtable",
-    description: "Six partner churches joined the quarterly call.",
-    daysAgo: 77,
-  },
-  {
-    type: "newsletter_sent",
-    title: "September partner newsletter",
-    description: "Sent to 1,228 partners; 44% open rate.",
-    daysAgo: 45,
-  },
-];
-
-const CARE_ONLY_ACTIVITY = [
-  {
-    type: "pastoral_note",
-    title: "Pastoral check-in",
-    description: "Confidential.",
-    daysAgo: 12,
-  },
-  {
-    type: "care_plan_update",
-    title: "Care plan update",
-    description: "Confidential.",
-    daysAgo: 25,
-  },
-  {
-    type: "crisis_intervention",
-    title: "Crisis support",
-    description: "Confidential.",
-    daysAgo: 31,
-  },
-];
-
 type Relationship = CrmRelationshipRow;
 
 function relationship(
@@ -3895,20 +3768,10 @@ const RELATIONSHIP_ROWS: Relationship[] = [
       commitmentFrequency: pledge.frequency,
     });
   }),
-  ...PUBLIC_ACTIVITY.map((activity, index) => {
-    const date = at(activity.daysAgo, 18);
-    return relationship("activity", "activity", fixtureUuid(`member-care-activity:${index}`), activity.title, date, date, {
-      relationshipKind: activity.type,
-      secondaryLabel: activity.description,
-      authorityLabel: "Asym member care",
-      sourceSystem: "Asym member care",
-      authorityScope: "member_care",
-    });
-  }),
 ].sort(compareCrmDefault);
 
 function relationshipReport(rows: Relationship[]): CrmRelationshipReport {
-  const domainCounts = {people: 0, churches: 0, organizations: 0, households: 0, pledges: 0, activity: 0};
+  const domainCounts = {people: 0, churches: 0, organizations: 0, households: 0, pledges: 0, unknown: 0};
   for (const row of rows) domainCounts[row.domain]++;
   const active = rows.filter((row) => row.domain === "pledges" && row.status === "active");
   const monthlyCents = Math.round(active.reduce((sum, row) => {
@@ -3921,12 +3784,10 @@ function relationshipReport(rows: Relationship[]): CrmRelationshipReport {
 
   return {
     generatedAt: REFERENCE_DATE,
-    sourceSystems: {auth: "Mission Control session", crm: "Asym CRM", finance: "Asym finance summary", care: "Asym member care"},
+    sourceSystems: {auth: "Mission Control session", crm: "Asym CRM", finance: "Asym finance summary", care: "Member Care records stay in Member Care and are never listed or counted here."},
     totalRows: rows.length,
     domainCounts,
     householdCount: domainCounts.households,
-    recentActivityCount: domainCounts.activity,
-    excludedCareActivityCount: rows.length ? CARE_ONLY_ACTIVITY.length : 0,
     duplicateCompanyCandidates: 0,
     duplicatePersonCandidates: 0,
     activeCommitments: {

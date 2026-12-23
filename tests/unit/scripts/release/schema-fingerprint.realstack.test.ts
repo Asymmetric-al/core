@@ -815,9 +815,25 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(psql(planted.db.url, POSTGRES_DEFAULTS_SQL)).toBe(planted.before);
     });
 
-    it("stops before the reset, naming it, when postgres holds a revoke from PUBLIC in every schema", () => {
+    it("puts EXECUTE on new functions back to PUBLIC in every schema, which the chain's end state revokes (20270320010000), so a rebuilt project can be rebuilt", () => {
       const planted = plantDefaults(
         "ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;",
+      );
+
+      expect(planted.before).toContain("/f={postgres=X/postgres}");
+      restoreHostedDefaultPrivileges({
+        settings: loopbackSettings(planted.db.url),
+        log: () => {},
+      });
+      expect(psql(planted.db.url, POSTGRES_DEFAULTS_SQL)).toMatch(
+        /^public\/S=\{.*\};public\/f=\{.*\};public\/r=\{.*\}$/,
+      );
+    });
+
+    it("stops before the reset, naming it, when postgres holds any other default on functions in every schema", () => {
+      const planted = plantDefaults(
+        `ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+         ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO pg_monitor;`,
       );
 
       expect(() =>
@@ -825,7 +841,7 @@ describe.skipIf(!adminDatabaseUrl)(
           settings: loopbackSettings(planted.db.url),
           log: () => {},
         }),
-      ).toThrow(/in every schema functions:postgres=X\/postgres/);
+      ).toThrow(/in every schema functions:pg_monitor=X\/postgres/);
       expect(psql(planted.db.url, POSTGRES_DEFAULTS_SQL)).toBe(planted.before);
     });
 
@@ -1094,7 +1110,7 @@ describe.skipIf(!adminDatabaseUrl)(
 );
 
 /** Every default privilege postgres holds, in one schema or in all of them. */
-const POSTGRES_DEFAULTS_SQL = `SELECT coalesce(string_agg(entry, ';' ORDER BY entry), '') FROM (
+const POSTGRES_DEFAULTS_SQL = `SELECT coalesce(string_agg(entry, ';' ORDER BY entry COLLATE "C"), '') FROM (
   SELECT CASE WHEN defaclnamespace = 0 THEN '*' ELSE defaclnamespace::regnamespace::text END
          || '/' || defaclobjtype::text || '=' || defaclacl::text AS entry
   FROM pg_default_acl WHERE defaclrole = 'postgres'::regrole) AS entries;`;

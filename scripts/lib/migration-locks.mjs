@@ -39,6 +39,8 @@ export const LARGE_TABLES = Object.freeze({
     "the ledger's entries, several rows per posted gift and per correction",
   "public.posted_gift_successors":
     "one row per correction or void of a posted gift, kept with the ledger",
+  "public.contribution_dating_facts":
+    "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":
     "one row per receipted gift and per correction, kept for the tax record",
   "public.staged_gifts":

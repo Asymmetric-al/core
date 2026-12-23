@@ -268,7 +268,9 @@ function TaskDetailsMetaGrid({
         <div className="flex items-center gap-2 text-muted-foreground">
           <Clock className="size-4" />
           <span className="text-sm">
-            {format(makeDisplayDate(task.created_at), "MMM d, yyyy")}
+            {task.created_at
+              ? format(makeDisplayDate(task.created_at), "MMM d, yyyy")
+              : "Not recorded"}
           </span>
         </div>
       </div>
@@ -371,9 +373,11 @@ function TaskDetailsSheetFooter({ task }: { task: Task }) {
   return (
     <div className="p-4 border-t bg-muted/30 shrink-0">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
-          Updated {format(makeDisplayDate(task.updated_at), "MMM d, h:mm a")}
-        </span>
+        {task.updated_at ? (
+          <span>
+            Updated {format(makeDisplayDate(task.updated_at), "MMM d, h:mm a")}
+          </span>
+        ) : null}
         {task.completed_at && (
           <span className="text-emerald-600 dark:text-emerald-400">
             Completed {format(makeDisplayDate(task.completed_at), "MMM d")}

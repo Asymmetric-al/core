@@ -105,6 +105,13 @@ export function stepIdentity(step: WorkflowStep): string {
 export const SAME_REPO_GUARD =
   "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
 
+export const QUEUE_TEST_GUARD =
+  "github.event_name != 'pull_request' || github.base_ref == 'production' || github.event.pull_request.head.repo.full_name != github.repository";
+
+export const QUEUE_GATE_IF = `always() && (${QUEUE_TEST_GUARD})`;
+
+export const QUEUE_SAME_REPO_GUARD = `(github.event_name != 'pull_request' || github.base_ref == 'production') && (${SAME_REPO_GUARD})`;
+
 /** Fork-only step guard (inverse of same-repo success on PRs). */
 export const FORK_ONLY_STEP_GUARD =
   "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
@@ -145,15 +152,18 @@ interface JobConditions {
  */
 export const PINNED_JOB_IFS: JobConditions = {
   ...Object.fromEntries(
-    MIGRATION_JOBS.map((id) => [id, { role: "reject" as const, jobIf: null }]),
+    MIGRATION_JOBS.map((id) => [
+      id,
+      { role: "reject" as const, jobIf: QUEUE_TEST_GUARD },
+    ]),
   ),
   smoke: {
     role: "reject",
     jobIf:
       "always() && (needs.migrate.result == 'success' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository))",
   },
-  "e2e-smoke-gate": { role: "gate", jobIf: "always()" },
-  "integration-gate": { role: "gate", jobIf: "always()" },
+  "e2e-smoke-gate": { role: "gate", jobIf: QUEUE_GATE_IF },
+  "integration-gate": { role: "gate", jobIf: QUEUE_GATE_IF },
   "e2e-gate": {
     role: "gate",
     jobIf:
@@ -328,6 +338,8 @@ const runtime = z
   })
   .parse(globalThis);
 
+const parsedSources = new Map<string, string>();
+
 /** Parse workflow YAML text with Bun's YAML parser (in-process under Bun, else via `bun`). */
 export function parseWorkflowSource(
   source: string,
@@ -338,22 +350,29 @@ export function parseWorkflowSource(
   if (runtime.Bun?.YAML) {
     document = runtime.Bun.YAML.parse(source);
   } else {
-    const result = spawnSync(
-      "bun",
-      [
-        "-e",
-        "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
-      ],
-      { encoding: "utf-8", input: source },
-    );
+    let parsed = parsedSources.get(source);
 
-    if (result.status !== 0) {
-      throw new Error(
-        `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+    if (parsed === undefined) {
+      const result = spawnSync(
+        "bun",
+        [
+          "-e",
+          "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
+        ],
+        { encoding: "utf-8", input: source },
       );
+
+      if (result.status !== 0) {
+        throw new Error(
+          `${label}: Bun YAML parse failed: ${result.stderr || result.stdout}`,
+        );
+      }
+
+      parsed = result.stdout;
+      parsedSources.set(source, parsed);
     }
 
-    document = JSON.parse(result.stdout);
+    document = JSON.parse(parsed);
   }
 
   if (!isWorkflowDocument(document, label)) {
@@ -541,6 +560,7 @@ export const MODELLED_STEP_KEYS: Record<ModelledRole, readonly string[]> = {
 };
 
 const MIGRATION_JOB_KEYS = [
+  "if",
   "runs-on",
   "timeout-minutes",
   "env",
@@ -650,14 +670,18 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard }) => [
+      `migrate-program-${shard}`,
       {
         job: MIGRATION_JOB_KEYS,
         steps: {
           ...MIGRATION_SETUP_KEYS,
-          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
-            ["name", "if", "env", "run"],
+          [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: [
+            "name",
+            "if",
+            "env",
+            "run",
+          ],
         },
       },
     ]),
@@ -757,7 +781,7 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
     "name:Verify tenant isolation (real stack)": {
       index: 16,
-      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts",
+      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
     "name:Verify authz EXECUTE grants (real stack)": {
@@ -787,12 +811,12 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range, pattern }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard, files }) => [
+      `migrate-program-${shard}`,
       {
-        [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]: {
+        [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: {
           index: 12,
-          run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
+          run: `bun x vitest run --no-file-parallelism ${files}`,
           env: {
             TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
           },
@@ -1054,13 +1078,14 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
     },
   },
   ...Object.fromEntries(
-    PROGRAM_SHARDS.map(({ range }) => [
-      `migrate-program-${range}`,
+    PROGRAM_SHARDS.map(({ shard }) => [
+      `migrate-program-${shard}`,
       {
         job: MIGRATION_ENV_KEYS,
         steps: {
-          [`name:Verify AL-2671 program suites, issues ${range} (real stack)`]:
-            ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
+          [`name:Verify AL-2671 program suites, shard ${shard} (real stack)`]: [
+            "TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+          ],
         },
       },
     ]),
@@ -1093,7 +1118,9 @@ export const MODELLED_ENV_KEYS_BY_JOB: JobKeyPolicies = {
     steps: {
       "name:Validate correctness checks and requested compilation": [
         "CI_BUILD_REQUESTED",
+        "CI_DATABASE_REQUESTED",
         "CI_RESULTS",
+        "CI_TESTS_DEFERRED",
       ],
     },
   },
@@ -1584,6 +1611,21 @@ export function isAlwaysExpression(expression: unknown): boolean {
   );
 }
 
+function isExpression(expression: unknown, expected: string): boolean {
+  const ast =
+    isString(expression) && expression ? tryParse(expression) : undefined;
+
+  return ast !== undefined && exprEquals(ast, parseExpression(expected));
+}
+
+export function isQueueGateExpression(expression: unknown): boolean {
+  return isExpression(expression, QUEUE_GATE_IF);
+}
+
+export function isQueueTestExpression(expression: unknown): boolean {
+  return isExpression(expression, QUEUE_TEST_GUARD);
+}
+
 // ---------------------------------------------------------------------------
 // Event model and evaluation of job `if` / `runs-on`
 // ---------------------------------------------------------------------------
@@ -1800,6 +1842,14 @@ export function evaluateIfCondition(
   return truthy(value);
 }
 
+export function leavesTestsToQueue(scenario: EventScenario): boolean {
+  return !evaluateIfCondition(QUEUE_TEST_GUARD, scenarioContext(scenario, {}));
+}
+
+export const TEST_SCENARIOS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
+  (scenario) => !leavesTestsToQueue(scenario),
+);
+
 /**
  * A job is self-hosted when any same-repo event, under either
  * {@link RUNNER_FALLBACK_VAR} state, would put it on self-hosted labels.
@@ -2015,6 +2065,8 @@ const CI_GATE_SUCCESS_RESULTS = {
   integrity: "success",
   lint: "success",
   typecheck: "success",
+  affected: "skipped",
+  database: "skipped",
   unit: "success",
   build: "success",
   acceptance: "success",
@@ -2026,6 +2078,8 @@ const CI_GATE_FORK_SKIP_RESULTS = {
   integrity: "success",
   lint: "success",
   typecheck: "success",
+  affected: "skipped",
+  database: "skipped",
   unit: "skipped",
   build: "skipped",
 } as const;
@@ -2034,6 +2088,7 @@ export function ciGatePolicyPassesWhenSameRepoChecksSucceeded(): boolean {
   return validateCiGate({
     results: { ...CI_GATE_SUCCESS_RESULTS },
     buildRequested: true,
+    databaseRequested: false,
   });
 }
 
@@ -2043,6 +2098,7 @@ export function ciGatePolicyFailsWhenHeavyNeedsSkipped(
   return !validateCiGate({
     results: { ...CI_GATE_FORK_SKIP_RESULTS },
     buildRequested,
+    databaseRequested: false,
   });
 }
 
@@ -3533,6 +3589,29 @@ export type GateJobExecution = GateExecution & {
   steps: StepExecution[];
 };
 
+function withPlannedTests(
+  context: NeedsContext,
+  scenario: EventScenario,
+): NeedsContext {
+  const plan = context.outputs?.["compilation-plan"];
+
+  if (plan === undefined) {
+    return context;
+  }
+
+  return {
+    ...context,
+    outputs: {
+      ...context.outputs,
+      "compilation-plan": {
+        "tests-deferred": String(leavesTestsToQueue(scenario)),
+        database: "false",
+        ...plan,
+      },
+    },
+  };
+}
+
 /**
  * Model one run of a gate job for an event and needs results: the job `if`
  * (skipped job -> status 0), each step's `if` (with `success()`/`failure()`
@@ -3545,9 +3624,10 @@ export type GateJobExecution = GateExecution & {
  */
 export function executeGateJob(
   job: WorkflowJob,
-  context: NeedsContext,
+  needsContext: NeedsContext,
   scenario: EventScenario,
 ): GateJobExecution {
+  const context = withPlannedTests(needsContext, scenario);
   assertJobKeysModelled(job, "gate");
   const [pinProblem] = pinnedIfProblems(job);
 
@@ -3696,7 +3776,9 @@ const GATE_NON_SUCCESS_RESULTS = ["failure", "cancelled", "skipped"] as const;
 export function gateEnforcementProblems(
   job: WorkflowJob,
   heavyNeedIds: readonly string[],
-  scenarios: readonly EventScenario[] = EVENT_SCENARIOS,
+  scenarios: readonly EventScenario[] = isQueueGateExpression(ifExpression(job))
+    ? TEST_SCENARIOS
+    : EVENT_SCENARIOS,
   outputs?: NeedsContext["outputs"],
 ): string[] {
   const problems: string[] = [];
@@ -3756,7 +3838,7 @@ export function hostedGateFailsClosedWhenHeavyNeedsSkipped(
   job: WorkflowJob,
   heavyNeedIds: string[],
 ): boolean {
-  if (!isAlwaysExpression(ifExpression(job))) {
+  if (!isQueueGateExpression(ifExpression(job))) {
     return false;
   }
 

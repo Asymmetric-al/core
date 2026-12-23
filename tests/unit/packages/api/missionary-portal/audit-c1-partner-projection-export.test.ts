@@ -80,6 +80,19 @@ const PROFILE = "33333333-3333-4333-8333-333333333333";
 const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 const POSTGREST_MAX_ROWS = 1000;
 
+const pledgeArgs = z.strictObject({
+  p_donor_ids: z.array(z.string()).optional(),
+  p_active_only: z.boolean().optional(),
+  p_after_id: z.string().optional(),
+  p_limit: z.number(),
+});
+
+const pledgeRows = z.array(
+  z
+    .object({ id: z.string(), donor_id: z.string(), status: z.string() })
+    .catchall(z.json()),
+);
+
 interface Row {
   [column: string]: Json | undefined;
 }
@@ -94,7 +107,10 @@ function createCappedClient(tables: Record<string, Row[]>) {
   );
 
   const answer = (name: string, rows: readonly Row[]) =>
-    new StrictTableQuery(name, rows, { cap: POSTGREST_MAX_ROWS });
+    new StrictTableQuery(name, rows, {
+      cap: POSTGREST_MAX_ROWS,
+      functionCall: true,
+    });
 
   function rpc(name: string, args?: Row) {
     if (name === "missionary_own_workspace_record") {
@@ -123,12 +139,30 @@ function createCappedClient(tables: Record<string, Row[]>) {
       );
     }
 
-    if (name === "missionary_posted_effective_lines") {
+    if (
+      name === "missionary_posted_effective_lines" ||
+      name === "missionary_posted_gift_history"
+    ) {
       return answer(name, []);
     }
 
-    if (name === "missionary_own_tasks") {
-      return strict.from("missionary_tasks");
+    if (name === "missionary_own_pledge_rows") {
+      const { p_donor_ids, p_active_only, p_after_id, p_limit } =
+        pledgeArgs.parse(args);
+
+      return answer(
+        name,
+        pledgeRows
+          .parse(tables.donor_pledges ?? [])
+          .filter(
+            (row) =>
+              (p_donor_ids?.includes(row.donor_id) ?? true) &&
+              (!p_active_only || row.status === "active") &&
+              row.id > (p_after_id ?? ""),
+          )
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, p_limit),
+      );
     }
 
     if (name === "missionary_own_legacy_adjustments") {
@@ -136,7 +170,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
     }
 
     if (name === "missionary_own_legacy_gifts") {
-      return strict.from("donations");
+      return answer(name, tables.donations ?? []);
     }
 
     throw new Error(`Unexpected RPC ${name}`);
@@ -145,6 +179,11 @@ function createCappedClient(tables: Record<string, Row[]>) {
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = pathname.replace("/rest/v1/", "");
+
+    if (name === "rpc/missionary_task_page") {
+      return Response.json({ tasks: [], next: null });
+    }
+
     const idFilter = searchParams.get("id");
     const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 
@@ -285,7 +324,6 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
       donor_pledges: [],
       donations: [],
       posts: [],
-      missionary_tasks: [],
     });
 
     const page = await getMissionaryDonorRows({
@@ -307,7 +345,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     expect(partner.address).toEqual({});
     expect(partner.work_address).toBeUndefined();
     expect(partner.title).toBeUndefined();
-    expect(partner.type).toBe("Individual");
+    expect(partner.type).toBeNull();
     expect(partner.status).toBe("Active");
     expect(partner.score).toBe(0);
     expect(partner.joined_date).toBe("");
@@ -343,6 +381,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
         staffRole: null,
         isTenantAdmin: false,
       },
+      loginEmail: null,
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
@@ -485,6 +524,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
       ],
       donor_activities: [],
       donor_pledges: [...busyPartnerPledges, quietPartnerActivePledge],
+      donations: [],
     });
 
     const page = await getMissionaryDonorRows({

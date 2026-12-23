@@ -17,11 +17,11 @@ import { isFailedProviderOutcomeStatus } from "@asym/api/admin/contribution-oper
 import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
-  SHARED_RECEIPT_STATUS_LABELS,
+  resolveSharedDesignationLabel,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
 import { ownApiFetch } from "@asym/database/own-api";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -71,6 +71,7 @@ import {
   isContributionGiftParam,
   useContributionDetail,
 } from "./contribution-detail-query";
+import { useContributionDateText } from "./contribution-status";
 import {
   formatReceiptFieldList,
   receiptOutcomeStatusLabel,
@@ -571,16 +572,18 @@ function OperationBlockedSection({
           {blockedNextStep && (
             <p className="text-sm text-muted-foreground">{blockedNextStep}</p>
           )}
-          {operationBlock && onOpenFullDetail && donationId && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2 self-start"
-              onClick={() => onOpenFullDetail(donationId)}
-            >
-              View full contribution detail
-            </Button>
-          )}
+          {operationBlock &&
+            onOpenFullDetail &&
+            isContributionGiftParam(donationId) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 self-start"
+                onClick={() => onOpenFullDetail(donationId)}
+              >
+                View full contribution detail
+              </Button>
+            )}
         </div>
       </div>
     )
@@ -1236,14 +1239,22 @@ function OperationEffectiveSummary({
       )}
       <dt className="text-muted-foreground">Designation</dt>
       <dd className="text-right font-medium text-foreground">
-        {detail.shared.designationSummary.fundName}
+        {resolveSharedDesignationLabel(detail.shared.designationSummary)}
       </dd>
       <dt className="text-muted-foreground">Receipt</dt>
       <dd className="text-right font-medium text-foreground">
-        {SHARED_RECEIPT_STATUS_LABELS[detail.shared.receiptStatus]}
+        {sharedReceiptDisplay(detail.shared, detail.receiptState ?? null).label}
       </dd>
     </dl>
   ) : null;
+}
+
+function OperationGiftDate({
+  shared,
+}: Pick<NonNullable<OperationDetail>, "shared">) {
+  const { date, started } = useContributionDateText(shared);
+
+  return started ? `${date} · ${started}` : date;
 }
 
 function resolveOperationAvailability({
@@ -1415,8 +1426,10 @@ function resolveOperationLoadState(
           reason:
             detailQuery.error instanceof Error
               ? detailQuery.error.message
-              : "Current gift detail is unavailable for this row.",
-          nextStep: "Close this action, refresh the CRM row, and try again.",
+              : "Current gift detail is unavailable.",
+          nextStep: detailQueryEnabled
+            ? "Close this dialog and reopen the gift to reload its details."
+            : "Close this dialog. The link to this gift isn’t valid.",
         }
       : null;
 
@@ -2105,8 +2118,6 @@ function ContributionOperationDialog({
     unconfirmed,
   } = session;
 
-  const { formatDate } = useLocaleFormat();
-
   const [dialogElement, setDialogElementState] =
     useState<HTMLDivElement | null>(null);
 
@@ -2176,11 +2187,7 @@ function ContributionOperationDialog({
                 >
                   {detail.shared.donorName ?? "Unknown donor"}
                   {" · "}
-                  {formatDate(detail.shared.giftDate, {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  <OperationGiftDate shared={detail.shared} />
                 </p>
               ) : null}
               <DialogDescription>

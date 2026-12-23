@@ -90,7 +90,7 @@ export async function publishEveGithubMonitorComment(
           rationale: policy.reason,
           risk: "External GitHub engineering-health comment",
           reversalOrFollowUp:
-            "Delete the bot comment and pause the originating monitor.",
+            "Delete the bot comment and engage the GitHub actions kill switch in the Eve operations workspace",
         },
         evidence: {
           headSha: input.headSha,

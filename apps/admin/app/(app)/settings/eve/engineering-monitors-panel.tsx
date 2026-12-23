@@ -97,9 +97,7 @@ export function EveEngineeringMonitorsPanel() {
         ) : (
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
             {(query.data?.configs ?? []).map((config) => {
-              const latest = query.data?.recentRuns.find(
-                (run) => run.monitorId === config.id,
-              );
+              const latest = config.lastRun;
 
               return (
                 <div key={config.id} className="rounded-lg border p-4">

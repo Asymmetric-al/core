@@ -89,7 +89,11 @@ function FundAmount({ fund }: { fund: FundRow }) {
     );
   }
 
-  return <>{formatMoney(fund.amountCents, fund.currency, "en-US")}</>;
+  return fund.amountCents === null ? (
+    "—"
+  ) : (
+    <>{formatMoney(fund.amountCents, fund.currency, "en-US")}</>
+  );
 }
 
 function FundShare({ fund }: { fund: FundRow }) {
@@ -104,7 +108,9 @@ function FundShare({ fund }: { fund: FundRow }) {
 function FundLabel({ fund }: { fund: FundRow }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-sm font-medium">{fund.label}</span>
+      <span className="text-sm font-medium whitespace-normal wrap-anywhere">
+        {fund.label}
+      </span>
       {fund.restrictionClass ? (
         <span className="text-xs text-muted-foreground">
           {fund.restrictionClass}
@@ -131,7 +137,9 @@ function labelColumn(singular: string): DataGridColumnDef<FundRow> {
 
 const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
   {
-    accessorKey: "amountCents",
+    id: "amountCents",
+    accessorFn: (fund) => fund.amountCents ?? undefined,
+    sortUndefined: "last",
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Giving" />
     ),
@@ -301,8 +309,10 @@ export function FundsGrid({
   funds,
   headingId: headingIdProp,
   group = FUND_GROUP_LABELS,
+  rowsShown = null,
 }: {
   group?: { singular: string; plural: string; title: string };
+  rowsShown?: string | null;
   funds: FundRow[];
   /** A stable id for the heading, so a link can jump to the list. */
   headingId?: string;
@@ -347,9 +357,10 @@ export function FundsGrid({
           {group.title}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {fundsSortDescription(sorting)
-            .replace("Every fund", `Every ${group.singular}`)
-            .replace("completed giving", "net giving")}
+          {rowsShown ??
+            fundsSortDescription(sorting)
+              .replace("Every fund", `Every ${group.singular}`)
+              .replace("completed giving", "net giving")}
         </p>
       </div>
       <DataGridPanel
@@ -399,7 +410,9 @@ export function FundsGrid({
               </EmptyMedia>
               <EmptyTitle>No {group.plural} match</EmptyTitle>
               <EmptyDescription>
-                Try another {group.singular} name.
+                {rowsShown
+                  ? `Only the ${group.plural} listed here are searched.`
+                  : `Try another ${group.singular} name.`}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

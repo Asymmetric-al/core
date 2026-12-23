@@ -17,7 +17,7 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
-import { bodyFromPageCopy } from "./helpers/received-bodies";
+import { bodyFromPageCopy, trackOpenDocument } from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
 import {
   addExpiredStubSession,
@@ -399,6 +399,21 @@ async function acknowledgeStaleNotice(page: Page) {
   return seen;
 }
 
+function hydratedSessionRead(page: Page, opened: string) {
+  // The opened page's own session read, not the previous page's (JR13).
+  return page.waitForResponse((response) => {
+    if (
+      new URL(response.url()).pathname !== "/web-studio/api/principal-links/me"
+    ) {
+      return false;
+    }
+
+    const from = response.request().headers().referer;
+
+    return from !== undefined && new URL(from).pathname === opened;
+  });
+}
+
 /**
  * Keeps the stale tab's own calls from reaching the server, so the only
  * refused call is the action under test and the notice can come only from it
@@ -456,20 +471,7 @@ async function openStarted(page: Page, url: string) {
   page.on("requestfailed", ended);
 
   try {
-    // The opened page's own session read, not the previous page's (JR13).
-    const session = page.waitForResponse((response) => {
-      if (
-        new URL(response.url()).pathname !==
-        "/web-studio/api/principal-links/me"
-      ) {
-        return false;
-      }
-
-      const from = response.request().headers().referer;
-
-      return from !== undefined && new URL(from).pathname === opened;
-    });
-
+    const session = hydratedSessionRead(page, opened);
     await page.goto(url);
     await session;
     await page.waitForLoadState("load");
@@ -745,8 +747,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     ["fetch", "xhr"].includes(request.resourceType());
 
   const inFlight = new Set<Request>();
-  const documentOf = new Map<Request, number>();
-  let openDocument = 0;
+  const documents = trackOpenDocument<Request>();
   const reads: Promise<ReceivedBody>[] = [];
   const fetched: { key: string; url: string; status: number }[] = [];
   const bodies: ReceivedBody[] = [];
@@ -758,7 +759,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
 
     lastStart = Date.now();
-    documentOf.set(request, openDocument);
+    documents.called(request);
 
     if (!isFetch(request)) {
       inFlight.add(request);
@@ -775,7 +776,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
 
     clearRequestSet(inFlight);
-    openDocument += 1;
+    documents.opened();
   };
 
   const onResponse = (response: PlaywrightResponse) => {
@@ -793,7 +794,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
 
-    if (isFetch(request) && documentOf.get(request) !== openDocument) {
+    if (isFetch(request) && !documents.isFromOpenDocument(request)) {
       reads.push(
         readBody(response).then((body) =>
           "text" in body
@@ -883,7 +884,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   return {
     goto: async (url: string) => {
       await settle();
-      openDocument += 1;
+      documents.leaving();
       await page.goto(url);
     },
     stop: async () => {
@@ -1910,12 +1911,14 @@ test("@cms a link clicked in a page opened before another tab switched organizat
 
     // Inside Web Studio a link is a client navigation; the page it renders
     // belongs to the second organization, so the document reloads (C1).
+    const hydrated = hydratedSessionRead(page, "/web-studio");
     await page
       .getByRole("link", { name: "Web Studio", exact: true })
       .first()
       .click();
     await page.waitForURL((url) => url.pathname === "/web-studio");
     await expect.poll(() => sameDocument(page)).toBe(false);
+    await hydrated;
     await expect
       .poll(async () => (await webStudioScope(page)).tenant)
       .toBe(SECOND);
@@ -1995,8 +1998,6 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   await enter(page, DEMO);
   const stamp = `wsleave-${Date.now()}`;
 
-  // Navigation keeps no versions, so its editor does not autosave and
-  // Payload guards an unsaved change (pages autosave and never ask).
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
@@ -2611,7 +2612,9 @@ test("@cms Log out in Web Studio ends the session as Mission Control's sign-out 
 
   // The login page, as a new document, and it stays there: a signed-in
   // person who opens /login is sent on.
-  await page.waitForURL((url) => url.pathname === "/login");
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+    timeout: 60_000,
+  });
   await page.waitForLoadState("load");
   expect(new URL(page.url()).pathname).toBe("/login");
 
@@ -3022,7 +3025,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
 
     await page.getByRole("button", { name: /account menu/ }).click();
     await page.getByRole("menuitem", { name: "Log out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
 
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
@@ -3035,7 +3040,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     await page.evaluate((key) => localStorage.setItem(key, "{}"), CLIPBOARD);
     await page.getByRole("button", { name: "Open profile menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await page.waitForURL((url) => url.pathname === "/login");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+      timeout: 60_000,
+    });
     await expect.poll(() => clipboardOf(page)).toBeNull();
   } finally {
     await signIn(page);

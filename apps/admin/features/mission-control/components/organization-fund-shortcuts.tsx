@@ -54,9 +54,13 @@ export const ALL_TIME_PERIOD: CrmReportPeriod = {
 };
 
 export function fundNetGivingText(fund: OrganizationFundSummary) {
-  return fund.netGivingCents === null
-    ? "more than one currency"
-    : money(fund.netGivingCents, fund.currencies);
+  if (fund.netGivingCents !== null) {
+    return money(fund.netGivingCents, fund.currencies);
+  }
+
+  return fund.currencies.includes("unknown")
+    ? "currency not recorded"
+    : "more than one currency";
 }
 
 function currencyNotice(currencies: readonly string[]) {
@@ -69,12 +73,12 @@ function currencyNotice(currencies: readonly string[]) {
   );
 }
 
-function awaitingReviewText(fund: OrganizationFundSummary) {
-  const { giftCount, amountCents, currencies } = fund.awaitingReview;
-
-  if (giftCount === 0) {
+function awaitingReviewText({ awaitingReview }: OrganizationFundSummary) {
+  if (!awaitingReview || awaitingReview.giftCount === 0) {
     return null;
   }
+
+  const { giftCount, amountCents, currencies } = awaitingReview;
 
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
@@ -125,9 +129,11 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
 }
 
 export function OrganizationFundShortcutsView({
+  complete = true,
   funds,
   periodLabel,
 }: {
+  complete?: boolean;
   funds: readonly OrganizationFundSummary[];
   periodLabel: string;
 }) {
@@ -148,8 +154,13 @@ export function OrganizationFundShortcutsView({
           Organization funds
         </h2>
         <p className="text-sm text-muted-foreground">
-          Period net giving, {periodLabel.toLowerCase()}. Gifts awaiting review
-          are not counted yet.
+          Period net giving, {periodLabel.toLowerCase()}.{" "}
+          {pinned.some((fund) => fund.awaitingReview === null)
+            ? "Gifts awaiting review are not counted, and their figures couldn’t be loaded."
+            : "Gifts awaiting review are not counted yet."}
+          {complete
+            ? null
+            : " This period has more giving than these figures cover, so they are incomplete."}
         </p>
       </div>
       <MetricGrid
@@ -178,7 +189,10 @@ export function OrganizationFundShortcuts({
     enabled,
   });
 
-  if (!enabled) {
+  const nothingPinned =
+    summary !== null && pinnedOrganizationFunds(summary.funds).length === 0;
+
+  if (!enabled || nothingPinned) {
     return null;
   }
 
@@ -192,6 +206,7 @@ export function OrganizationFundShortcuts({
 
   return summary ? (
     <OrganizationFundShortcutsView
+      complete={summary.completeness.complete}
       funds={summary.funds}
       periodLabel={periodLabel}
     />

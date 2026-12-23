@@ -8,6 +8,10 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
+  reapplyGiftDateAtPayment,
+  unwindGiftDateAtPayment,
+} from "./wp8a-p2r1a-harness";
+import {
   ADMIN_URL,
   readFailure,
   compareText,
@@ -17,6 +21,7 @@ import {
   asCaller,
   blockedBy,
   digest,
+  existingDonor,
   giftIntake,
   giftOf,
   pay,
@@ -504,6 +509,222 @@ describe.skipIf(!ADMIN_URL)(
         );
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
+      }));
+
+    it.each([
+      { upgrade: false, paidAt: null },
+      { upgrade: true, paidAt: null },
+      { upgrade: false, paidAt: now() - 3600 },
+      { upgrade: true, paidAt: now() - 3600 },
+    ])(
+      "dates a snapshot adoption only from the selected case (upgrade=$upgrade, time=$paidAt)",
+      ({ upgrade, paidAt }) =>
+        inTx(async () => {
+          if (upgrade) {
+            await unwindGiftDateAtPayment(db);
+          }
+
+          const { A } = await seedTwoTenants(db);
+          const admin = await staff(db, A, "admin");
+          const account = await accountRowOf(A.tenant);
+          const pi = paymentIntent();
+
+          await comparePayments(account, paymentPage([listedPayment(pi)]));
+
+          const intake = await giftIntake(db, A, {
+            lines: [{ amount: 10_300, fund: A.fund }],
+          });
+
+          await recordReference(db, intake.donationId, pi);
+          await comparePayments(
+            account,
+            paymentPage([listedPayment(pi, { paid_at: paidAt })]),
+          );
+          const cases = await casesOf(A.tenant);
+          expect(cases.map((c) => c.kind)).toContain("unmatched_payment");
+
+          const selected = cases.find(
+            (c) => c.kind === "effect_missing_in_core",
+          );
+
+          const adopted = await resolve(
+            admin,
+            readRowId(selected),
+            "adopt",
+            "Adopt the comparison linked to this intake",
+            { lines: [{ fund_id: A.fund, amount: 10_300 }] },
+          );
+
+          expect(adopted.ok, adopted.message).toBe(true);
+          await role(db, null);
+
+          if (upgrade) {
+            await reapplyGiftDateAtPayment(db);
+          }
+
+          const dates = await db.query(
+            `SELECT extract(epoch FROM s.paid_at)::integer AS paid_at,
+                  s.gift_date_time_zone AS zone,
+                  s.gift_date IS NOT DISTINCT FROM
+                    (s.paid_at AT TIME ZONE 'America/New_York')::date AS correct_date,
+                  s.gift_date IS NULL OR s.gift_date = d.gift_date AS mirrored
+             FROM public.staged_gifts s
+             JOIN public.donations d ON d.tenant_id = s.tenant_id AND d.id = s.donation_id
+            WHERE s.tenant_id = $1 AND s.donation_id = $2`,
+            [A.tenant, readCommand(adopted.rows[0]).donationId],
+          );
+
+          expect(dates.rows).toEqual([
+            {
+              paid_at: paidAt,
+              zone: paidAt === null ? null : "America/New_York",
+              correct_date: true,
+              mirrored: true,
+            },
+          ]);
+        }),
+    );
+
+    it("keeps the selected payment time until the issuer sets a zone, then dates both gift and intake", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.legal_entities SET tax_time_zone = NULL WHERE id = $1",
+          [A.entity],
+        );
+
+        const { donationId } = await snapshotAdopted(A, admin);
+
+        await role(db, null);
+
+        const waiting = await db.query(
+          `SELECT extract(epoch FROM paid_at)::integer AS paid_at, gift_date, gift_date_time_zone
+             FROM public.staged_gifts WHERE tenant_id = $1 AND donation_id = $2`,
+          [A.tenant, donationId],
+        );
+
+        expect(waiting.rows).toEqual([
+          { paid_at: now() - 7200, gift_date: null, gift_date_time_zone: null },
+        ]);
+
+        const configured = await asCaller(
+          db,
+          admin,
+          "SELECT public.set_legal_entity_tax_time_zone($1, $2, $3, $4)",
+          [A.tenant, A.entity, "America/New_York", "Date waiting gifts"],
+        );
+
+        expect(configured.ok, configured.message).toBe(true);
+        await role(db, null);
+
+        const dated = await db.query(
+          `SELECT s.gift_date_time_zone AS zone,
+                  s.gift_date = (to_timestamp($3) AT TIME ZONE 'America/New_York')::date AS correct_date,
+                  d.gift_date = s.gift_date AS mirrored
+             FROM public.staged_gifts s
+             JOIN public.donations d ON d.tenant_id = s.tenant_id AND d.id = s.donation_id
+            WHERE s.tenant_id = $1 AND s.donation_id = $2`,
+          [A.tenant, donationId, now() - 7200],
+        );
+
+        expect(dated.rows).toEqual([
+          { zone: "America/New_York", correct_date: true, mirrored: true },
+        ]);
+      }));
+
+    it("a posted snapshot adoption stores its payment time and names the payment as evidence, without a gift method", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const { pi, donationId } = await snapshotAdopted(A, admin);
+
+        const donor = await existingDonor(db, A, {
+          name: "Ada Adopted",
+          email: `${randomUUID()}@example.test`,
+        });
+
+        const staged = readStagedGift(await giftOf(db, donationId));
+
+        const revision = async () => {
+          await role(db, null);
+
+          const row = await db.query(
+            "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+            [staged.id],
+          );
+
+          return readText(readRow(row.rows[0]).rev);
+        };
+
+        const linked = await asCaller(
+          db,
+          admin,
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+          [
+            A.tenant,
+            staged.id,
+            donor,
+            await revision(),
+            "The giver called about this gift",
+          ],
+        );
+
+        expect(linked.ok, linked.message).toBe(true);
+
+        await role(db, null);
+
+        const hold = await db.query(
+          "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'provider_adoption_review' AND resolved_at IS NULL",
+          [staged.id],
+        );
+
+        const cleared = await asCaller(
+          db,
+          admin,
+          "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+          [A.tenant, readRowId(hold.rows[0]), "Reviewed the adoption"],
+        );
+
+        expect(cleared.ok, cleared.message).toBe(true);
+
+        const posted = await asCaller(
+          db,
+          admin,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [
+            A.tenant,
+            staged.id,
+            await revision(),
+            randomUUID(),
+            "Post the adopted gift",
+          ],
+        );
+
+        expect(posted.ok, posted.message).toBe(true);
+        await role(db, null);
+
+        const facts = await db.query(
+          `SELECT f.delivery_basis, f.gift_method, f.evidence_ref,
+                  extract(epoch FROM f.settlement_at)::integer AS settled_at,
+                  f.gift_date = p.gift_date AS as_posted
+             FROM public.contribution_dating_facts f
+             JOIN public.posted_gifts p ON p.id = f.posted_gift_id
+            WHERE p.donation_id = $1`,
+          [donationId],
+        );
+
+        expect(facts.rows).toEqual([
+          {
+            delivery_basis: "settlement",
+            gift_method: null,
+            evidence_ref: pi,
+            settled_at: now() - 7200,
+            as_posted: true,
+          },
+        ]);
       }));
 
     it("after a snapshot adoption, a late signed processing or payment_failed event is stale: the gift stays completed and no money row moves, while a pending intake with no adoption still moves to processing", () =>

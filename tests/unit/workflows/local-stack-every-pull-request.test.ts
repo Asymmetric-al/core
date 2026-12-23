@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
@@ -13,8 +13,11 @@ import {
   workflowTriggers,
 } from "../helpers/local-supabase-trigger";
 import {
+  QUEUE_TEST_GUARD,
+  ifExpression,
   loadWorkflowDocument,
   loadWorkflowJobs,
+  normalizeWorkflowExpression,
 } from "../helpers/workflow-yaml";
 
 const API_CONTRACT_WORKFLOW = ".github/workflows/api-contract.yml";
@@ -47,12 +50,11 @@ const concurrencyDocSchema = z.object({
     .optional(),
 });
 
-function expectEveryPullRequestPushAndQueue(workflow: string) {
+function expectEveryPullRequestAndQueue(workflow: string) {
   const triggers = workflowTriggers(workflow);
   expect(Object.keys(triggers).sort(), workflow).toEqual([
     "merge_group",
     "pull_request",
-    "push",
     "workflow_dispatch",
   ]);
 
@@ -74,22 +76,15 @@ function expectEveryPullRequestPushAndQueue(workflow: string) {
   return triggers;
 }
 
-describe("AL-2671 lane A3: the local-stack suites run and report on every pull request, every push to develop and the merge queue", () => {
-  it("starts the Local Supabase Stack workflow on every pull request with no path or branch filter, on a push to develop and in the merge group", () => {
-    const triggers = expectEveryPullRequestPushAndQueue(
-      LOCAL_SUPABASE_WORKFLOW,
-    );
-
-    expect(triggers.push, LOCAL_SUPABASE_WORKFLOW).toEqual({
-      branches: ["develop"],
-    });
+describe("AL-2671 lane A3: the local-stack suites report on every pull request and run in the merge queue, not again on the push to develop (AL-3537)", () => {
+  it("starts the Local Supabase Stack workflow on every pull request with no path or branch filter, in the merge group and on request, and on no push", () => {
+    const triggers = expectEveryPullRequestAndQueue(LOCAL_SUPABASE_WORKFLOW);
+    expect(triggers, LOCAL_SUPABASE_WORKFLOW).not.toHaveProperty("push");
   });
 
   it("starts the API contract workflow the same way", () => {
-    const triggers = expectEveryPullRequestPushAndQueue(API_CONTRACT_WORKFLOW);
-    expect(triggers.push, API_CONTRACT_WORKFLOW).toEqual({
-      branches: ["develop"],
-    });
+    const triggers = expectEveryPullRequestAndQueue(API_CONTRACT_WORKFLOW);
+    expect(triggers, API_CONTRACT_WORKFLOW).not.toHaveProperty("push");
   });
 
   it.each([
@@ -101,7 +96,7 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     expect(localSupabaseStarts(file)).toBe(true);
   });
 
-  it("cancels an older run only on a pull request, so a push to develop and each merge group run to the end", () => {
+  it("cancels an older run only on a pull request, so each merge group and requested run goes to the end", () => {
     for (const workflow of [LOCAL_SUPABASE_WORKFLOW, API_CONTRACT_WORKFLOW]) {
       const document = concurrencyDocSchema.parse(
         loadWorkflowDocument(workflow),
@@ -123,7 +118,7 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     );
   });
 
-  it("keeps the three local-stack jobs and the API contract job as unconditional checks named by their job ids, which the required-check list will name", () => {
+  it("keeps the three local-stack jobs and the API contract job as checks named by their job ids that only the queue rule can skip", () => {
     const localJobs = loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW);
     expect(Object.keys(localJobs).sort()).toEqual(LOCAL_STACK_CHECKS);
     const apiJobs = loadWorkflowJobs(API_CONTRACT_WORKFLOW);
@@ -132,9 +127,13 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
       ...Object.entries(localJobs),
       ["api-contract", apiJobs["api-contract"]] as const,
     ]) {
-      expect(job, id).toBeDefined();
+      assert(job, id);
 
-      for (const key of ["if", "needs", "continue-on-error", "name"]) {
+      expect(normalizeWorkflowExpression(ifExpression(job)), id).toBe(
+        QUEUE_TEST_GUARD,
+      );
+
+      for (const key of ["needs", "continue-on-error", "name"]) {
         expect(job, `${id}.${key}`).not.toHaveProperty(key);
       }
     }

@@ -34,9 +34,77 @@ describe("mission control needs attention read model", () => {
       summary: "Donor correction email failed",
       contributionId: "donation_1",
       donorId: "donor_1",
+      destination: null,
       firstSeenAt: "2026-05-26T00:00:00.000Z",
       lastSeenAt: "2026-05-26T01:00:00.000Z",
     });
+  });
+
+  it.each([
+    ["payment_account_disconnected", "Payment account disconnected"],
+    ["payment_account_restricted", "Payment account restricted"],
+  ])("names %s and sends it to payment settings", (issue_type, label) => {
+    expect(
+      mapNeedsAttentionRow({
+        id: "item",
+        task_id: "task",
+        issue_type,
+        urgency: "critical",
+        status: "open",
+        summary: "Review payment settings.",
+        dedupe_key: "task-attention:task",
+        first_seen_at: "2026-05-26T00:00:00Z",
+        last_seen_at: "2026-05-26T01:00:00Z",
+        details: { destination: "payment_settings" },
+      }),
+    ).toMatchObject({
+      issueLabel: label,
+      destination: "payment_settings",
+      contributionId: null,
+      donorId: null,
+    });
+  });
+
+  it.each(["monthly_gifts", "stopping_monthly_gifts"])(
+    "names an unconfirmed monthly gift request and keeps its destination %s",
+    (destination) => {
+      expect(
+        mapNeedsAttentionRow({
+          id: "item",
+          task_id: "task",
+          issue_type: "recurring_request_unconfirmed",
+          urgency: "high",
+          status: "open",
+          summary: "Check the subscription.",
+          dedupe_key: "recurring-request:op",
+          first_seen_at: "2026-05-26T00:00:00Z",
+          last_seen_at: "2026-05-26T01:00:00Z",
+          details: { destination },
+        }),
+      ).toMatchObject({
+        issueLabel: "Monthly gift request",
+        destination,
+        contributionId: null,
+        donorId: null,
+      });
+    },
+  );
+
+  it("drops an unknown destination but keeps the gift link", () => {
+    expect(
+      mapNeedsAttentionRow({
+        id: "item",
+        task_id: null,
+        issue_type: "receipt_failed",
+        urgency: "critical",
+        status: "open",
+        summary: "Send the receipt again.",
+        dedupe_key: "key",
+        first_seen_at: "2026-05-26T00:00:00Z",
+        last_seen_at: "2026-05-26T01:00:00Z",
+        details: { contributionId: "gift", destination: "somewhere_else" },
+      }),
+    ).toMatchObject({ contributionId: "gift", destination: null });
   });
 
   it.each(["future_issue", "constructor", "toString"])(
@@ -71,6 +139,7 @@ describe("mission control needs attention read model", () => {
         summary: "CRM post failed",
         contributionId: "donation_2",
         donorId: null,
+        destination: null,
         firstSeenAt: "2026-05-26T00:00:00.000Z",
         lastSeenAt: "2026-05-26T01:00:00.000Z",
       },
@@ -84,6 +153,7 @@ describe("mission control needs attention read model", () => {
         summary: "Donor correction email failed",
         contributionId: "donation_1",
         donorId: "donor_1",
+        destination: null,
         firstSeenAt: "2026-05-26T00:00:00.000Z",
         lastSeenAt: "2026-05-26T01:00:00.000Z",
       },

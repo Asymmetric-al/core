@@ -77,29 +77,6 @@ function makeDetail(
     },
   });
 
-  detail.crm = {
-    ...detail.crm,
-    postStatus: "failed",
-    twentyRecordId: "twenty-summary",
-    parent: {
-      status: "failed",
-      twentyRecordId: "twenty-parent",
-      lastError: "Historical parent failure",
-    },
-    designationRecords: [
-      {
-        allocationId: "allocation-1",
-        status: "failed",
-        twentyRecordId: "twenty-designation",
-        lastError: "Historical designation failure",
-      },
-    ],
-    failedScopes: [
-      { scope: "parent" },
-      { scope: "designation", allocationId: "allocation-1" },
-    ],
-  };
-
   return detail;
 }
 
@@ -115,16 +92,8 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(projected.payment.stripe.refundIds).toEqual([]);
     expect(projected.payment.stripe.replayContext).toBeNull();
     expect(projected.providerProof).toBeNull();
-    expect(projected.crm.twentyRecordId).toBeNull();
-    expect(projected.crm.parent.twentyRecordId).toBeNull();
-    expect(projected.crm.designationRecords[0]?.twentyRecordId).toBeNull();
     expect(projected.stagedGift?.twentyRecordId).toBeNull();
-    expect(projected.crm.parent.lastError).toBe(
-      "Historical CRM posting failed. Provider details are available to authorized operators.",
-    );
-    expect(projected.crm.designationRecords[0]?.lastError).toBe(
-      "Historical CRM posting failed. Provider details are available to authorized operators.",
-    );
+    expect(projected).not.toHaveProperty("crm");
 
     // Request-capable staff keep correction request entries so the shared
     // operation shell can open them (#270). The default policy routes these
@@ -156,6 +125,52 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(projected.amount.value).toBe(25_000);
     expect(projected.shared.refundState).toBe("none");
   });
+
+  it.each([
+    ["a mobilizer", REQUEST_CAPABLE_STAFF, ["manual_review"]],
+    [
+      "a mobilizer who may use provider actions",
+      [...REQUEST_CAPABLE_STAFF, "contributions.use_provider_actions"],
+      ["manual_review"],
+    ],
+    [
+      "finance staff",
+      [...REQUEST_CAPABLE_STAFF, "contributions.apply_corrections"],
+      ["dispute_review", "manual_review"],
+    ],
+  ])(
+    "shows %s a dispute review hold only when they may read disputes (FR-116)",
+    (_viewer, capabilities, reasons) => {
+      const detail = makeDetail();
+
+      const hold = (id: string, reason: string) => ({
+        id,
+        reason,
+        label: null,
+        createdAt: "2026-05-11T00:00:00.000Z",
+        resolvedAt: null,
+        resolutionReason: null,
+      });
+
+      const projected = projectContributionDetailForViewer(
+        {
+          ...detail,
+          stagedGift: detail.stagedGift && {
+            ...detail.stagedGift,
+            holds: [
+              hold("hold-1", "dispute_review"),
+              hold("hold-2", "manual_review"),
+            ],
+          },
+        },
+        capabilities,
+      );
+
+      expect(projected.stagedGift?.holds?.map(({ reason }) => reason)).toEqual(
+        reasons,
+      );
+    },
+  );
 
   it("hides every entry from viewers without any operation capability", () => {
     const detail = makeDetail();
@@ -245,7 +260,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(operatorProjected.revision).toBe(detail.revision);
   });
 
-  it("exposes provider proof, historical CRM evidence and dashboard links to authorized operators (AL-2681 part C-3: the live links come from the organization's stored live key)", () => {
+  it("exposes provider proof, the stored record id and dashboard links to authorized operators (AL-2681 part C-3: the live links come from the organization's stored live key)", () => {
     const projected = projectContributionDetailForViewer(makeDetail(), [
       "contributions.use_provider_actions",
       "contributions.request_corrections",
@@ -261,16 +276,8 @@ describe("admin/contribution-operations/viewer-projection", () => {
         charge: "https://dashboard.stripe.com/acct_Finance/charges/ch_proof",
       },
     });
-    expect(projected.crm.twentyRecordId).toBe("twenty-summary");
-    expect(projected.crm.parent.twentyRecordId).toBe("twenty-parent");
-    expect(projected.crm.designationRecords[0]?.twentyRecordId).toBe(
-      "twenty-designation",
-    );
     expect(projected.stagedGift?.twentyRecordId).toBe("twenty-staged");
-    expect(projected.crm.parent.lastError).toBe("Historical parent failure");
-    expect(projected.crm.designationRecords[0]?.lastError).toBe(
-      "Historical designation failure",
-    );
+    expect(projected).not.toHaveProperty("crm");
     expect(projected.payment.stripe.refundIds).toEqual([
       "re_proof_1",
       "re_proof_2",

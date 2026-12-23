@@ -49,9 +49,11 @@ export type WorkflowRunState =
   | "processing"
   | "retrying"
   | "action_required"
+  | "handed_off"
   | "completed"
   | "failed"
-  | "dead_letter";
+  | "dead_letter"
+  | "unconfirmed";
 
 export type WorkflowSummaryRow = WorkflowSummaryRowAnswer;
 
@@ -65,17 +67,21 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
   processing: { variant: "info", label: "Running" },
   retrying: { variant: "warning", label: "Retrying" },
   action_required: { variant: "warning", label: "Held for routing" },
+  handed_off: { variant: "secondary", label: "Handed off" },
   completed: { variant: "success", label: "Completed" },
   failed: { variant: "destructive", label: "Failed" },
   dead_letter: { variant: "destructive", label: "Stopped" },
+  unconfirmed: { variant: "secondary", label: "Unconfirmed" },
 };
 
 /** Every run falls in exactly one bucket, so the counts add up. */
 const STATE_BUCKETS = {
   inProgress: ["dispatching", "processing", "retrying"],
   waitingOnStaff: ["action_required"],
+  handedOff: ["handed_off"],
   completed: ["completed"],
   failedOrStopped: ["failed", "dead_letter"],
+  notConfirmed: ["unconfirmed"],
 } as const satisfies Record<string, readonly WorkflowRunState[]>;
 
 type StateBucket = keyof typeof STATE_BUCKETS;
@@ -94,8 +100,10 @@ export function summarizeWorkflowRuns(
   return {
     inProgress: inBucket("inProgress"),
     waitingOnStaff: inBucket("waitingOnStaff"),
+    handedOff: inBucket("handedOff"),
     completed: inBucket("completed"),
     failedOrStopped: inBucket("failedOrStopped"),
+    notConfirmed: inBucket("notConfirmed"),
     stateNotKnown: runs.filter((run) => !known.has(run.state)).length,
   };
 }
@@ -111,8 +119,10 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   // Inbound email held for a routing review waits on an administrator, not
   // on staff, so it is its own filter and never under "Urgent".
   waitingOnStaff: "Held for routing review",
+  handedOff: "Handed off",
   completed: "Completed",
   failedOrStopped: "Failed or stopped",
+  notConfirmed: "Not confirmed",
 };
 
 function isStatusFilter(value: string): value is WorkflowStatusFilter {
@@ -196,6 +206,8 @@ const RECORD_LABELS = new Map([
   ["support_bulk_move_retry", "Support bulk move"],
   ["stripe_raw_event", "Stripe event"],
   ["donation_saga_outbox", "Donation processing"],
+  ["membership_invitation", "Invitation"],
+  ["staged_gift", "Gift"],
 ]);
 
 function recordLabel(subjectType: string) {
@@ -254,7 +266,9 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   retrying: 3,
   processing: 4,
   dispatching: 5,
-  completed: 6,
+  handed_off: 6,
+  completed: 7,
+  unconfirmed: 8,
 };
 
 function isWorkflowRunState(state: string): state is WorkflowRunState {
@@ -351,10 +365,14 @@ const WORKFLOW_LABELS = new Map([
   ["giving/stripe-event.process.requested", "Payment update"],
   ["email/inbound-email.process.requested", "Incoming email"],
   ["workflows/smoke.requested", "Workflow connection check"],
+  ["membership/invitation.requested", "Member invitation"],
+  ["contributions/receipt-resend.requested", "Receipt resend"],
 ]);
 
 const AREA_LABELS = new Map([
   ["donations", "Contributions"],
+  ["contributions", "Contributions"],
+  ["identity", "Members"],
   ["giving", "Giving"],
   ["email", "Email"],
   ["support", "Support"],
@@ -525,6 +543,14 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         );
       }
 
+      if (row.original.state === "unconfirmed") {
+        return (
+          <span className="text-xs text-muted-foreground">
+            {row.original.notification.reason}
+          </span>
+        );
+      }
+
       return <span className="text-sm text-muted-foreground">None</span>;
     },
     size: 220,
@@ -551,6 +577,11 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
           <RecordName run={run} /> <WorkflowRecordId id={run.subjectId} /> ·
           requested {requestedAgo(run.createdAt)}
         </p>
+        {run.state === "unconfirmed" ? (
+          <p className="text-xs text-muted-foreground">
+            {run.notification.reason}
+          </p>
+        ) : null}
         {urgent ? (
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="destructive">Urgent</Badge>

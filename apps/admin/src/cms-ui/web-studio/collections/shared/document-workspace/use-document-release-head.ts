@@ -6,6 +6,8 @@ import { formatAdminURL } from "payload/shared";
 import { useState } from "react";
 import { z } from "zod";
 
+import { sameInstant } from "../../../../../cms/stale-document";
+
 import type { WebStudioCollectionConfig } from "../../config";
 
 export type DocumentReleaseHeadStatus =
@@ -17,6 +19,7 @@ export type DocumentReleaseHeadStatus =
 export type DocumentReleaseHead = {
   id: string;
   status: "live" | "withdrawn";
+  hasUnavailableFund?: boolean | null;
   path: string | null;
   releaseId: string | null;
   headRevision: number;
@@ -38,6 +41,7 @@ export type DocumentReleaseHeadPayload = {
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
+  latestVersionUpdatedAt?: string | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
   siteNavigations: SiteNavigationSummary[];
@@ -66,6 +70,7 @@ const releaseHeadValue = z
   .object({
     id: z.string(),
     status: z.enum(["live", "withdrawn"]),
+    hasUnavailableFund: z.boolean().nullable().optional().catch(null),
     path: optionalText,
     releaseId: optionalText,
     headRevision: z.number().catch(0),
@@ -92,6 +97,7 @@ export const releaseHeadPayload = z.object({
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
+  latestVersionUpdatedAt: z.string().nullish().catch(undefined),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,
   siteNavigations: z
@@ -205,11 +211,18 @@ export function useDocumentReleaseHead(
     data?.updatedAt,
   ] as const;
 
-  const query = useQuery({
+  const query = useQuery<DocumentReleaseHeadPayload | null>({
     queryKey,
     enabled,
     gcTime: 0,
     staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) =>
+      state.status === "success" &&
+      state.data &&
+      state.data.head?.status !== "withdrawn"
+        ? 30_000
+        : false,
     retry: false,
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
@@ -242,6 +255,13 @@ export function useDocumentReleaseHead(
 
         if (!response.ok) {
           await response.text().catch(() => undefined);
+
+          if (
+            !signal.aborted &&
+            [401, 403, 404, 409].includes(response.status)
+          ) {
+            setConfirmed(null);
+          }
 
           throw new Error("The publication state request failed.");
         }
@@ -310,6 +330,51 @@ export function useDocumentReleaseHead(
     confirmedHead,
     confirmedSiteHost: confirmedData ? confirmedData.siteHost : null,
     status,
+    forgetConfirmed: () =>
+      setConfirmed((current) => (current?.key === targetKey ? null : current)),
     refetch: query.refetch,
   };
+}
+
+export function useOpenVersionId(
+  {
+    data,
+    documentId,
+  }: Pick<ReturnType<typeof useDocumentReleaseHead>, "data" | "documentId">,
+  openSavedAt: string | null,
+): string | null {
+  const latestVersionId = data?.latestVersionId ?? null;
+  const latestSavedAt = data?.latestVersionUpdatedAt ?? null;
+
+  const [known, setKnown] = useState<{
+    documentId: string | null;
+    savedAt: string;
+    versionId: string;
+  } | null>(null);
+
+  if (latestSavedAt === null) {
+    return latestVersionId;
+  }
+
+  if (sameInstant(latestSavedAt, openSavedAt)) {
+    if (
+      latestVersionId !== null &&
+      (known?.documentId !== documentId ||
+        known.savedAt !== latestSavedAt ||
+        known.versionId !== latestVersionId)
+    ) {
+      setKnown({
+        documentId,
+        savedAt: latestSavedAt,
+        versionId: latestVersionId,
+      });
+    }
+
+    return latestVersionId;
+  }
+
+  return known?.documentId === documentId &&
+    sameInstant(known.savedAt, openSavedAt)
+    ? known.versionId
+    : null;
 }

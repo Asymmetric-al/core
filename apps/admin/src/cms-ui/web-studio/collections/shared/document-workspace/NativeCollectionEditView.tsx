@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -25,8 +26,8 @@ import {
   useAuth,
   useDocumentInfo,
   useDocumentTitle,
-  useForm,
   useFormBackgroundProcessing,
+  useFormFields,
   useFormInitializing,
   useFormModified,
   useFormProcessing,
@@ -34,6 +35,7 @@ import {
   useLivePreviewContext,
   usePreferences,
 } from "@payloadcms/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -48,32 +50,52 @@ import {
   isString,
 } from "../../../../../../lib/value-guards";
 
+import { canPublishDocument } from "./document-access";
+import { DocumentLeaveGuard } from "./document-leave-guard";
 import { DocumentPinToggle } from "./document-pin-toggle";
 import {
   DocumentPreviewLinks,
   DocumentPreviewMenu,
 } from "./document-preview-links";
+import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
+import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
   describeUnpublishedVersions,
   isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
+  needsFixes,
 } from "./editor-state";
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
 import { DocumentPublishControls } from "./publish-controls";
-import { useDocumentReleaseHead } from "./use-document-release-head";
+import { AutosaveRetry, hasInvalidField } from "./use-autosave-retry";
+import {
+  useDocumentReleaseHead,
+  useOpenVersionId,
+} from "./use-document-release-head";
 import { usePublishedPageURL } from "./use-published-page-url";
+import { isSaveCheckedCollection } from "../../../../../cms/stale-document";
 import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/preview-url";
 import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
+import {
+  loadedSaveKey,
+  useLoadedSave,
+  useStaleDocument,
+} from "../../../shell/web-studio-loaded-save";
+import {
+  askForRetry,
+  useOpenSaveStatus,
+} from "../../../shell/web-studio-save-status";
 import { getWebStudioCollectionConfig } from "../../config";
 import { CollectionImage } from "../collection-image";
 import { DocumentReference } from "../list-workspace/document-reference";
+import { PAGE_PUBLICATION_QUERY_KEY } from "../list-workspace/page-publication";
 
 import type {
   JsonBodyObject,
@@ -545,19 +567,19 @@ function resolvePreviewLinks({
 
 /** The document facts list: ids, counts and the viewer's access. */
 function NativeCollectionDetailsList({
+  canPublish,
   docPermissions,
-  hasPublishPermission,
   inspectorItems,
 }: {
+  canPublish: boolean;
   docPermissions: { read?: boolean; update?: boolean } | null | undefined;
-  hasPublishPermission: boolean | undefined;
   inspectorItems: InspectorItem[];
 }) {
   const access = docPermissions
     ? [
         docPermissions.read ? "read" : null,
         docPermissions.update ? "edit" : null,
-        hasPublishPermission ? "publish" : null,
+        canPublish ? "publish" : null,
       ].filter(Boolean)
     : [];
 
@@ -636,9 +658,9 @@ function NativeCollectionStateStrip({
 }
 
 function NativeCollectionInspector({
+  canPublish,
   data,
   docPermissions,
-  hasPublishPermission,
   heading,
   inspectorItems,
   mediaPreviewUrl,
@@ -647,9 +669,9 @@ function NativeCollectionInspector({
   publicPreviewURL,
   setStateTarget,
 }: {
+  canPublish: boolean;
   data: JsonBodyObject | null | undefined;
   docPermissions: { read?: boolean; update?: boolean } | null | undefined;
-  hasPublishPermission: boolean | undefined;
   heading: string;
   inspectorItems: InspectorItem[];
   mediaPreviewUrl: string | null;
@@ -703,8 +725,8 @@ function NativeCollectionInspector({
               </div>
             ) : null}
             <NativeCollectionDetailsList
+              canPublish={canPublish}
               docPermissions={docPermissions}
-              hasPublishPermission={hasPublishPermission}
               inspectorItems={inspectorItems}
             />
           </CardContent>
@@ -812,9 +834,11 @@ function NativeDocumentStateCompact({
 function NativeDocumentStateSummary({
   items,
   onRetryPublicationState,
+  onRetrySave,
 }: {
   items: ReturnType<typeof buildNativeDocumentStateItems>;
   onRetryPublicationState?: () => void;
+  onRetrySave?: () => void;
 }) {
   return (
     <section aria-label="Document state">
@@ -846,6 +870,20 @@ function NativeDocumentStateSummary({
                   onClick={onRetryPublicationState}
                 >
                   Retry
+                </Button>
+              </dd>
+            ) : null}
+            {item.id === "autosave" &&
+            item.label === "Not saved" &&
+            onRetrySave ? (
+              <dd className="pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetrySave}
+                >
+                  Try now
                 </Button>
               </dd>
             ) : null}
@@ -905,8 +943,9 @@ function NativeDocumentFormBridge({
   } = useDocumentInfo();
 
   const documentData = isJsonBodyRecord(data) ? data : null;
+  const queryClient = useQueryClient();
   const { user } = useAuth();
-  const form = useForm();
+  const hasInvalidFields = useFormFields(([fields]) => hasInvalidField(fields));
   const backgroundProcessing = useFormBackgroundProcessing();
   const formInitializing = useFormInitializing();
   const modified = useFormModified();
@@ -931,17 +970,47 @@ function NativeDocumentFormBridge({
         }
       : undefined;
 
-  const updatedAt = isString(documentData?.updatedAt)
+  const documentUpdatedAt = isString(documentData?.updatedAt)
     ? documentData.updatedAt
     : null;
 
+  const documentId = documentIdFromData(documentData);
+
+  const saveCheckedSlug = isSaveCheckedCollection(studioConfig.slug)
+    ? studioConfig.slug
+    : null;
+
+  const loadedSave = useLoadedSave(
+    saveCheckedSlug,
+    documentId,
+    documentUpdatedAt,
+  );
+
+  const saveKey =
+    saveCheckedSlug && documentId
+      ? loadedSaveKey(saveCheckedSlug, documentId)
+      : null;
+
+  const saveStatus = useOpenSaveStatus(saveKey);
+
+  const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
+
+  const openVersionId = useOpenVersionId(releaseHead, updatedAt);
+
+  const saveState = {
+    isValid: !hasInvalidFields,
+    saveOutcome: saveStatus?.outcome,
+    submitted,
+  };
+
   const stateItems = buildNativeDocumentStateItems({
+    ...saveState,
     backgroundProcessing,
     coreHead,
     coreHeadStatus,
     currentUpdatedAt: updatedAt,
-    currentVersionId: releaseHead.data?.latestVersionId ?? null,
-    documentId: documentIdFromData(documentData),
+    currentVersionId: openVersionId,
+    documentId,
     documentIsLocked: isLockedByAnotherEditor({
       currentEditor,
       documentIsLocked: Boolean(documentIsLocked),
@@ -950,14 +1019,14 @@ function NativeDocumentFormBridge({
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
-    isValid: form.isValid,
     modified,
     mostRecentVersionIsAutosaved,
     previewSupported,
     previewURL: model.authenticatedPreviewURL,
     processing: processing || documentIsInitializing || formInitializing,
+    saveOutcomeUnknown: saveStatus?.isOutcomeUnknown,
+    saveRefused: Boolean(loadedSave?.conflict),
     status: documentData?._status,
-    submitted,
     unpublishedVersionCount,
     uploadStatus,
   });
@@ -968,8 +1037,28 @@ function NativeDocumentFormBridge({
   const publishSiteId = releaseHead.siteId;
   const publishHeadData = releaseHead.data;
 
+  const onRetrySave =
+    studioConfig.hasDrafts && saveKey ? () => askForRetry(saveKey) : undefined;
+
   return (
     <>
+      {studioConfig.hasDrafts ? (
+        <>
+          <DocumentLeaveGuard />
+          <DocumentUndoneText status={saveStatus} />
+          <DocumentSaveAnnouncer
+            isPaused={needsFixes(saveState)}
+            status={saveStatus}
+          />
+        </>
+      ) : null}
+      {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
+        <AutosaveRetry
+          address={`/${studioConfig.slug}/${documentId}`}
+          saveKey={saveKey}
+          status={saveStatus}
+        />
+      ) : null}
       {publishTarget &&
       publishDocKind &&
       publishDocId &&
@@ -982,12 +1071,22 @@ function NativeDocumentFormBridge({
               docId={publishDocId}
               siteId={publishSiteId}
               locale={releaseHead.locale}
+              onAccessDenied={releaseHead.forgetConfirmed}
               latestVersionId={publishHeadData.latestVersionId}
               navigationUpdatedAt={updatedAt}
+              pageUpdatedAt={updatedAt}
               modified={modified}
               headState={publishHeadData}
               headAvailable={releaseHead.status === "ready"}
               onChanged={() => {
+                if (publishDocKind === "page") {
+                  runDetached(
+                    queryClient.invalidateQueries({
+                      queryKey: PAGE_PUBLICATION_QUERY_KEY,
+                    }),
+                  );
+                }
+
                 runDetached(releaseHead.refetch());
               }}
             />,
@@ -1007,6 +1106,7 @@ function NativeDocumentFormBridge({
             <NativeDocumentStateSummary
               items={stateItems}
               onRetryPublicationState={onRetryPublicationState}
+              onRetrySave={onRetrySave}
             />,
             stateTarget,
           )
@@ -1022,6 +1122,7 @@ function NativeDocumentFormBridge({
             <NativeDocumentStateSummary
               items={stateItems}
               onRetryPublicationState={onRetryPublicationState}
+              onRetrySave={onRetrySave}
             />,
             stripStateTarget,
           )
@@ -1037,12 +1138,12 @@ export function NativeCollectionEditView({
 }: NativeCollectionEditViewProps) {
   const studioConfig = getWebStudioCollectionConfig(studioCollection);
   const { title } = useDocumentTitle();
+  const { user } = useAuth();
 
   const {
     collectionSlug,
     data,
     docPermissions,
-    hasPublishPermission,
     hasSavePermission,
     unpublishedVersionCount,
     versionCount,
@@ -1076,14 +1177,26 @@ export function NativeCollectionEditView({
   );
 
   usePopupTriggerRoles(payloadEditRoot);
+  const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
+
+  const fundUnavailable =
+    releaseHead.confirmedHead?.status === "live"
+      ? releaseHead.confirmedHead.hasUnavailableFund
+      : false;
 
   const publicPreviewURL = usePublishedPageURL(
     studioConfig,
     releaseHead.confirmedHead,
     releaseHead.confirmedSiteHost,
+  );
+
+  const canPublish = canPublishDocument(
+    studioCollection,
+    releaseHead.data?.canPublish,
+    user,
   );
 
   const model = resolveNativeCollectionEditModel({
@@ -1186,6 +1299,16 @@ export function NativeCollectionEditView({
             studioConfig={studioConfig}
           />
 
+          {fundUnavailable || fundUnavailable === null ? (
+            <Alert variant="warning">
+              <AlertDescription>
+                {fundUnavailable
+                  ? "A fund in the published version is closed or hidden. Visitors can’t give to it. Check the fund or update the link before publishing again."
+                  : "We couldn’t check whether funds in the published version are available. Reload to try again."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}
             onOpenChange={handleSettingsOpenChange}
@@ -1197,8 +1320,8 @@ export function NativeCollectionEditView({
             <NativeCollectionStateStrip
               details={
                 <NativeCollectionDetailsList
+                  canPublish={canPublish}
                   docPermissions={docPermissions}
-                  hasPublishPermission={hasPublishPermission}
                   inspectorItems={model.inspectorItems}
                 />
               }
@@ -1215,7 +1338,10 @@ export function NativeCollectionEditView({
           >
             <div
               ref={setPayloadEditRoot}
-              className="payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm"
+              className={cn(
+                "payload-native-edit min-w-0 flex-1 overflow-clip rounded-xl border bg-card shadow-sm",
+                isStale && "[&_.autosave]:hidden",
+              )}
             >
               <DefaultEditView
                 {...props}
@@ -1244,9 +1370,9 @@ export function NativeCollectionEditView({
             </div>
             {workspace.inspectorOpen ? (
               <NativeCollectionInspector
+                canPublish={canPublish}
                 data={documentData}
                 docPermissions={docPermissions}
-                hasPublishPermission={hasPublishPermission}
                 heading={model.heading}
                 inspectorItems={model.inspectorItems}
                 mediaPreviewUrl={model.mediaPreviewUrl}

@@ -33,6 +33,7 @@ import {
   receiptReplayMessage,
   useQueuedReceiptRefetch,
 } from "./queued-receipt";
+import { useSingleFlight } from "./single-flight";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
@@ -258,7 +259,8 @@ function contributionFromDetail(
     processorTransactionId: detail.payment.stripe.paymentIntentId,
     notes: null,
     notesPreview: null,
-    isAnonymous: shared.donorId === null,
+    isAnonymous: detail.giver.isAnonymous,
+    giverWithheld: detail.giver.withheld,
   };
 }
 
@@ -279,6 +281,8 @@ function useContributionDetailOverlayActions({
 }) {
   const queryClient = useQueryClient();
   const watchQueuedReceipt = useQueuedReceiptRefetch();
+  const approval = useSingleFlight();
+  const receiptSend = useSingleFlight();
 
   /**
    * Stale-save recovery (ADR-CD-022): when the server rejects a save
@@ -339,7 +343,16 @@ function useContributionDetailOverlayActions({
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },
+    onSettled() {
+      approval.settle();
+    },
   });
+
+  const approveStagedGift = (stagedGiftId: string, contributionId: string) => {
+    approval.start(() =>
+      approveMutation.mutate({ contributionId, stagedGiftId }),
+    );
+  };
 
   const receiptMutation = useMutation({
     mutationFn: (input: {
@@ -390,9 +403,24 @@ function useContributionDetailOverlayActions({
 
       onActionSuccess?.();
     },
+    onSettled() {
+      receiptSend.settle();
+    },
   });
 
-  return { approveMutation, receiptMutation, watchQueuedReceipt };
+  const sendReceipt = (
+    request: Parameters<typeof receiptMutation.mutate>[0],
+  ) => {
+    receiptSend.start(() => receiptMutation.mutate(request));
+  };
+
+  return {
+    approveMutation,
+    approveStagedGift,
+    receiptMutation,
+    sendReceipt,
+    watchQueuedReceipt,
+  };
 }
 
 function resolveOverlayPendingAction({
@@ -469,23 +497,28 @@ export function ContributionDetailOverlay({
     detailQuery,
   );
 
-  const { approveMutation, receiptMutation, watchQueuedReceipt } =
-    useContributionDetailOverlayActions({
-      sourceSurface,
-      detailRevision: detailQuery.data?.revision,
-      detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
-      donationId,
-      onActionSuccess,
-      afterWriteError: (error, thing, giftId) =>
-        detailReread.afterWriteErrorOn(
-          contributionDetailQueryKey(giftId),
-          error,
-          thing,
-          (read) =>
-            read !== undefined &&
-            canonicalGiftId(read.id) === canonicalGiftId(giftId),
-        ),
-    });
+  const {
+    approveMutation,
+    approveStagedGift,
+    receiptMutation,
+    sendReceipt,
+    watchQueuedReceipt,
+  } = useContributionDetailOverlayActions({
+    sourceSurface,
+    detailRevision: detailQuery.data?.revision,
+    detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
+    donationId,
+    onActionSuccess,
+    afterWriteError: (error, thing, giftId) =>
+      detailReread.afterWriteErrorOn(
+        contributionDetailQueryKey(giftId),
+        error,
+        thing,
+        (read) =>
+          read !== undefined &&
+          canonicalGiftId(read.id) === canonicalGiftId(giftId),
+      ),
+  });
 
   // Refund entry point (issue #265): the sheet's "Refund gift" action opens
   // the shared operation shell for the gift it was requested for. Keying the
@@ -533,10 +566,12 @@ export function ContributionDetailOverlay({
         designations={detailQuery.data?.designations}
         errorMessage={detailErrorMessage}
         providerProof={detailQuery.data?.providerProof ?? null}
-        crmPostState={detailQuery.data?.crm ?? null}
         recurring={detailQuery.data?.recurring}
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
+        }
+        deductibilityIntakeId={
+          detailQuery.data?.canSetDeductibility ? validDonationId : null
         }
         detailRevision={detailQuery.data?.revision ?? null}
         hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
@@ -552,11 +587,9 @@ export function ContributionDetailOverlay({
         isOpen={Boolean(donationId)}
         onClose={onClose}
         onRetry={validDonationId ? detailReread.readAgain : undefined}
-        onApproveStagedGift={(stagedGiftId, contributionId) =>
-          approveMutation.mutate({ contributionId, stagedGiftId })
-        }
+        onApproveStagedGift={approveStagedGift}
         onSendReceipt={(stagedGiftId, contributionId, resendOf, requestKey) =>
-          receiptMutation.mutate({
+          sendReceipt({
             contributionId,
             stagedGiftId,
             resendOf,

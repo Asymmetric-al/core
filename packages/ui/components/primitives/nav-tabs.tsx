@@ -18,8 +18,9 @@ import type { ComponentProps } from "react";
 function NavTabs({
   className,
   children,
+  wrap = false,
   ...props
-}: ComponentProps<"nav"> & { "aria-label": string }) {
+}: ComponentProps<"nav"> & { "aria-label": string; wrap?: boolean }) {
   return (
     <nav
       data-slot="nav-tabs"
@@ -28,7 +29,14 @@ function NavTabs({
       className={cn("-m-1 min-w-0 overflow-x-auto", className)}
       {...props}
     >
-      <ul className="flex w-fit items-center gap-1 p-1 pb-2.25">{children}</ul>
+      <ul
+        className={cn(
+          "flex items-center gap-1 p-1 pb-2.25",
+          wrap ? "flex-wrap gap-y-2" : "w-fit",
+        )}
+      >
+        {children}
+      </ul>
     </nav>
   );
 }

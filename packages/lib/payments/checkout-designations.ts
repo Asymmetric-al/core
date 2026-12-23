@@ -94,7 +94,6 @@ export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
   "lang",
   "login",
   "maplibre",
-  "missionaries",
   "missionary",
   "no-access",
   "privacy",
@@ -351,7 +350,7 @@ function readInternalPagePath(active: readonly string[]): string | null {
     return null;
   }
 
-  if (first === "give" && active.length > 1) {
+  if ((first === "give" || first === "missionaries") && active.length > 1) {
     return null;
   }
 

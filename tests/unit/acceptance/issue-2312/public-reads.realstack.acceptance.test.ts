@@ -285,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       if (t === "follows") {
-        return "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()) OR ((SELECT authz.assignment_is('donor')) AND donor_id IN (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = (SELECT authz.current_tenant_id()) AND d.party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id())))))";
+        return "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()) OR ((SELECT authz.assignment_is('donor')) AND donor_id IN (SELECT authz.caller_donor_ids())))";
       }
 
       return `tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()))${
@@ -515,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
             const a = await acl(t);
             expect(a.anon ?? []).toEqual([]);
             expect(a.PUBLIC ?? []).toEqual([]);
+            expect(a.service_role ?? []).toContain("SELECT");
             expect(a.authenticated ?? []).toEqual(
               serverOnlyMissionaries(t) ? [] : ["SELECT"],
             );

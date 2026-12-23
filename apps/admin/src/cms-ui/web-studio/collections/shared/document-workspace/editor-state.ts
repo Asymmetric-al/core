@@ -5,6 +5,12 @@ import {
   isNumber,
   isString,
 } from "../../../../../../lib/value-guards";
+import { LOST_ANSWER_MESSAGE } from "../../../../../cms/stale-document";
+
+import type {
+  SaveOutcome,
+  SaveStopReason,
+} from "../../../shell/web-studio-save-status";
 
 export type UploadStatus = "failed" | "idle" | "uploading";
 
@@ -34,6 +40,9 @@ export type NativeDocumentPrimaryStateInput = {
   modified: boolean;
   mostRecentVersionIsAutosaved: boolean;
   processing: boolean;
+  saveOutcome?: SaveOutcome;
+  saveOutcomeUnknown?: boolean;
+  saveRefused?: boolean;
   status: unknown;
   submitted: boolean;
   uploadStatus?: UploadStatus;
@@ -100,22 +109,28 @@ export function isLockedByAnotherEditor({
   return String(editorId) !== String(parsedUser.data);
 }
 
-function instantsDiffer(
+type PublicVersion = "newer" | "older" | "same";
+
+function comparePublicSave(
   current: string | null | undefined,
   published: string | null | undefined,
-): boolean {
+): PublicVersion | null {
   if (!current || !published) {
-    return false;
+    return null;
   }
 
   const currentMs = Date.parse(current);
   const publishedMs = Date.parse(published);
 
-  if (!Number.isNaN(currentMs) && !Number.isNaN(publishedMs)) {
-    return currentMs !== publishedMs;
+  if (Number.isNaN(currentMs) || Number.isNaN(publishedMs)) {
+    return current === published ? "same" : "older";
   }
 
-  return current !== published;
+  if (currentMs === publishedMs) {
+    return "same";
+  }
+
+  return publishedMs > currentMs ? "newer" : "older";
 }
 
 type PublicationHeadInput = Pick<
@@ -126,21 +141,49 @@ type PublicationHeadInput = Pick<
   currentVersionId?: string | null;
 };
 
+function comparePublicVersion(
+  input: PublicationHeadInput,
+  coreHead: CoreReleaseHeadState,
+): PublicVersion {
+  const save = comparePublicSave(
+    input.currentUpdatedAt,
+    coreHead.sourceUpdatedAt,
+  );
+
+  if (save === "newer" || save === "older") {
+    return save;
+  }
+
+  if (!input.hasDrafts) {
+    return "same";
+  }
+
+  const { currentVersionId } = input;
+  const { sourceVersionId } = coreHead;
+
+  if (currentVersionId && sourceVersionId) {
+    return currentVersionId === sourceVersionId ? "same" : "older";
+  }
+
+  return save ?? "older";
+}
+
 function resolveConfirmedPublicationState(
   input: PublicationHeadInput,
 ): NativeDocumentPrimaryState {
   if (input.coreHead?.status === "live") {
-    const hasNewerPageDraft =
-      input.hasDrafts &&
-      Boolean(input.currentVersionId) &&
-      Boolean(input.coreHead.sourceVersionId) &&
-      input.currentVersionId !== input.coreHead.sourceVersionId;
+    const publicVersion = comparePublicVersion(input, input.coreHead);
 
-    const hasNewerNavigationEdit =
-      !input.hasDrafts &&
-      instantsDiffer(input.currentUpdatedAt, input.coreHead.sourceUpdatedAt);
+    if (publicVersion === "newer") {
+      return {
+        description:
+          "The site can show a version saved after the one open here. Reload to see it.",
+        label: "Newer version public",
+        tone: "warning",
+      };
+    }
 
-    if (hasNewerPageDraft || hasNewerNavigationEdit) {
+    if (publicVersion === "older") {
       return {
         description:
           "The site can show the last published version. Publish to share these changes.",
@@ -258,6 +301,74 @@ function resolvePublicationState(
   return resolvePublicationDecision(input).state;
 }
 
+const KEEP_THEN_RELOAD = "Copy anything you want to keep, then reload.";
+
+const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
+  access: "You don't have access to save this.",
+  locked: "Someone else is editing this.",
+  missing: "This is no longer here.",
+  organization: "This page belongs to another organization.",
+  refused: "The server refused this save.",
+  stale: "Autosave stopped because a newer version was saved somewhere else.",
+  too_large: "This is too large to save.",
+};
+
+type SaveStateInput = Pick<
+  NativeDocumentPrimaryStateInput,
+  | "hasDrafts"
+  | "isValid"
+  | "saveOutcome"
+  | "saveOutcomeUnknown"
+  | "saveRefused"
+  | "submitted"
+>;
+
+export function describeStoppedSave({
+  saveOutcome,
+  saveOutcomeUnknown,
+  saveRefused,
+}: Pick<SaveStateInput, "saveOutcome" | "saveOutcomeUnknown" | "saveRefused">):
+  | string
+  | null {
+  if (saveOutcome?.kind === "ended") {
+    return `Your session has ended. ${KEEP_THEN_RELOAD}`;
+  }
+
+  if (saveOutcome?.kind !== "stopped" && !saveRefused) {
+    return null;
+  }
+
+  const reason = saveOutcome?.kind === "stopped" ? saveOutcome.reason : "stale";
+
+  return reason === "stale" && saveOutcomeUnknown
+    ? LOST_ANSWER_MESSAGE
+    : `${STOP_REASON_TEXT[reason]} ${KEEP_THEN_RELOAD}`;
+}
+
+export function needsFixes({
+  isValid,
+  saveOutcome,
+  submitted,
+}: Pick<SaveStateInput, "isValid" | "saveOutcome" | "submitted">): boolean {
+  return (submitted && !isValid) || saveOutcome?.kind === "invalid";
+}
+
+function describeFailingSave(input: SaveStateInput): string | null {
+  if (input.saveOutcome?.kind !== "retrying" || needsFixes(input)) {
+    return null;
+  }
+
+  if (input.saveOutcome.cause === "connection") {
+    return input.hasDrafts
+      ? "No connection. We'll keep trying. Keep this page open."
+      : "Your changes are not saved. Check your connection, then save again.";
+  }
+
+  return input.hasDrafts
+    ? "The server didn't respond. We'll keep trying. Keep this page open."
+    : "Your changes are not saved. The server didn't respond. Save again in a moment.";
+}
+
 function resolveAutosaveState(
   input: NativeDocumentStateItemsInput,
 ): NativeDocumentPrimaryState {
@@ -269,10 +380,46 @@ function resolveAutosaveState(
     };
   }
 
+  const stopped = describeStoppedSave(input);
+
+  if (stopped) {
+    return { description: stopped, label: "Stopped", tone: "danger" };
+  }
+
+  const failing = describeFailingSave(input);
+
+  if (failing) {
+    return { description: failing, label: "Not saved", tone: "danger" };
+  }
+
+  if (needsFixes(input)) {
+    return {
+      description: "Fix the marked fields and autosave will continue.",
+      label: "Paused",
+      tone: "warning",
+    };
+  }
+
+  if (!input.documentId) {
+    return {
+      description: "Save a draft once to turn on autosave.",
+      label: "Not started",
+      tone: "muted",
+    };
+  }
+
   if (input.backgroundProcessing) {
     return {
       description: "Saving a draft while you keep editing.",
       label: "Saving",
+      tone: "info",
+    };
+  }
+
+  if (input.modified) {
+    return {
+      description: "Your latest changes will save in a moment.",
+      label: "Waiting",
       tone: "info",
     };
   }
@@ -322,6 +469,19 @@ function resolvePreviewState(
 export function resolveNativeDocumentPrimaryState(
   input: NativeDocumentPrimaryStateInput,
 ): NativeDocumentPrimaryState {
+  const stopped = describeStoppedSave(input);
+
+  if (stopped) {
+    return {
+      description:
+        input.saveRefused && !input.saveOutcomeUnknown
+          ? `A newer version was saved somewhere else after you opened this. ${KEEP_THEN_RELOAD}`
+          : stopped,
+      label: "Not saved",
+      tone: "danger",
+    };
+  }
+
   if (input.documentIsLocked) {
     return {
       description: "Another editor is active on this document.",
@@ -362,6 +522,12 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
+  const failing = describeFailingSave(input);
+
+  if (failing) {
+    return { description: failing, label: "Not saved", tone: "danger" };
+  }
+
   if (input.backgroundProcessing) {
     return {
       description: "Saving a draft in the background.",
@@ -370,7 +536,7 @@ export function resolveNativeDocumentPrimaryState(
     };
   }
 
-  if (input.submitted && !input.isValid) {
+  if (needsFixes(input)) {
     return {
       description: "Some fields need fixing before this can save.",
       label: "Needs fixes",

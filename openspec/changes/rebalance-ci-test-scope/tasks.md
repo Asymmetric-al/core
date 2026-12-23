@@ -165,3 +165,62 @@
 - [x] 12.2 Record the second exception in the `development-build-policy`
       delta, `proposal.md`, `design.md` §7 with the minutes of each choice,
       `docs/ci.md` and `CONTRIBUTING.md`.
+
+## 13. One full test per landed commit (AL-3537)
+
+- [x] 13.1 Red first: `tests/unit/workflows/develop-landed.test.ts` runs the
+      proof step against a stand-in GitHub: all eight green; one missing,
+      failed, skipped, cancelled or unfinished; no queue run; another commit;
+      more than a hundred jobs; a re-run; a failed read; a refused start. (26
+      failed with no workflow; two still failed on the first version.) Then
+      add `develop-landed.yml`.
+- [x] 13.2 Remove the `develop` push trigger from `ci.yml`,
+      `local-supabase.yml` and `api-contract.yml`, and update the six pinned
+      cases that required it.
+- [x] 13.3 Say in the runbook that the triggers go back before the queue is
+      turned off, and describe the push in `docs/ci.md`.
+- [x] 13.4 Give every push its own proof: move the concurrency group from the
+      workflow to the Shadscan report, with a test that fails when a group on
+      the workflow or on `queue-proof` comes back. Point the README badge at
+      `develop-landed.yml`.
+- [x] 13.5 Remove `continue-on-error` from `test-e2e`, and invert the two pins
+      that required it.
+- [x] 13.6 Add `develop-alert.yml`. `tests/unit/workflows/develop-alert.test.ts`
+      runs it against a stand-in GitHub: a first failure, an open and a closed
+      issue, nothing new, runs and comments it must ignore, and a failed read.
+      Break each rule once; all 32 breaks fail a test.
+- [ ] 13.7 After the merge, start `develop-alert.yml` by hand while a run of the
+      last day has failed. Confirm that the issue opens, that its owner gets an
+      email, and that a second start adds nothing.
+- [x] 13.8 After the merge, confirm on GitHub that the first push to `develop`
+      passes `queue-proof`, updates the Shadscan tracking issue and starts
+      none of the three workflows.
+- [x] 13.9 Red first: start `develop-alert.yml` at each push to `develop` too,
+      because GitHub does not start the timer on time, and let it look back
+      three days.
+
+## 14. Broken changes stopped earlier (AL-3450)
+
+- [x] 14.1 Red first: workflow tests for `affected-tests` (which events run it,
+      its base, no way to wave it through), the gate's answer for each result,
+      `fail-fast` per event and the shards' wait for `typecheck`; selector tests
+      for `SOURCE_GUARDS`. Then change `ci.yml`, `ci-build-policy.mjs` and
+      `tests-naming-changes.mjs`.
+- [x] 14.2 Amend the pinned lists of `ci-gate`'s jobs (#2153, #2158, #2201,
+      #2221) and update `docs/ci.md` and `docs/ai/rules/general.md`.
+- [ ] 14.3 After the merge, confirm on GitHub that a pull request runs
+      `affected-tests`, that the queue skips it, and that the next failed shard
+      in the queue cancels the others.
+- [x] 14.4 Red first, from the review after the merge: the shards wait for
+      `lint` as well; `ci-gate` accepts only a skipped or passed
+      `affected-tests` beside the whole suites; the search finds a relative
+      import from a folder further above the changed file; and the workflow
+      tests pin the plan step and cover stacked pull requests.
+- [x] 14.5 Red first: tests for which pull requests get `affected-database`,
+      which suites it runs and in what order, its database against the queue's,
+      and the gate's answer for each result. Then add the job, the script and
+      the plan's answer, and amend the pinned lists of `ci-gate`'s jobs and of
+      the jobs with permissions (#2153, #2158, #2201, #2221).
+- [ ] 14.6 After the merge, confirm on GitHub that a pull request with a
+      migration runs `affected-database`, that one without skips it, and record
+      its time.

@@ -2,47 +2,23 @@ import type { Address, Donor } from "./donor-types";
 
 export type DonorsPageFilterState = {
   searchTerm: string;
-  statusFilter: string;
-  tagFilter: string[];
   pledgeFilter: string;
 };
 
 export type DonorsPageSummary = {
-  activeCount: number;
   activePledgeCount: number;
-  atRiskCount: number;
-  lapsedCount: number;
   monthlyPledgeTotal: number | null;
-  totalGiven: number | null;
-};
-
-export type DonorsStatFilterType =
-  | "atRisk"
-  | "needsAttention"
-  | "activePledge"
-  | "lapsed"
-  | "new";
-
-type DonorsStatFilterState = DonorsPageFilterState & {
-  selectedDonorId: null;
 };
 
 export function createDefaultDonorsFilters(): DonorsPageFilterState {
   return {
     searchTerm: "",
-    statusFilter: "All",
-    tagFilter: [],
     pledgeFilter: "All",
   };
 }
 
 export function hasDonorsActiveFilters(filters: DonorsPageFilterState) {
-  return (
-    filters.statusFilter !== "All" ||
-    filters.tagFilter.length > 0 ||
-    filters.pledgeFilter !== "All" ||
-    filters.searchTerm.trim().length > 0
-  );
+  return filters.pledgeFilter !== "All" || filters.searchTerm.trim().length > 0;
 }
 
 export type PartnerLinkStep = "wait" | "open" | "load-more" | "missing";
@@ -77,71 +53,6 @@ export function nextPartnerLinkStep(
   return list.hasMore ? "load-more" : "missing";
 }
 
-export function applyDonorsStatFilter(
-  filterType: DonorsStatFilterType,
-): DonorsStatFilterState {
-  const nextFilters = createDefaultDonorsFilters();
-
-  switch (filterType) {
-    case "atRisk": {
-      return {
-        ...nextFilters,
-        statusFilter: "At Risk",
-        selectedDonorId: null,
-      };
-    }
-
-    case "activePledge": {
-      return {
-        ...nextFilters,
-        pledgeFilter: "Active",
-        selectedDonorId: null,
-      };
-    }
-
-    case "lapsed": {
-      return {
-        ...nextFilters,
-        statusFilter: "Lapsed",
-        selectedDonorId: null,
-      };
-    }
-
-    case "new": {
-      return {
-        ...nextFilters,
-        statusFilter: "New",
-        selectedDonorId: null,
-      };
-    }
-
-    case "needsAttention": {
-      return {
-        ...nextFilters,
-        statusFilter: "Needs Attention",
-        selectedDonorId: null,
-      };
-    }
-
-    default: {
-      const exhaustive: never = filterType;
-      throw new Error(`Unhandled donors stat filter: ${String(exhaustive)}`);
-    }
-  }
-}
-
-export function toggleTagSelection(tags: string[], tagId: string): string[] {
-  if (tags.includes(tagId)) {
-    return tags.filter((tag) => tag !== tagId);
-  }
-
-  return [...tags, tagId];
-}
-
-export function removeTagSelection(tags: string[], tagId: string): string[] {
-  return tags.filter((tag) => tag !== tagId);
-}
-
 export const ANONYMOUS_DONOR_LABEL = "Anonymous partner";
 
 function anonymousDonorInitials(label: string) {
@@ -162,6 +73,7 @@ export function toPartnerSafeDonor(donor: Donor): Donor {
 
   return {
     ...donor,
+    type: null,
     name: ANONYMOUS_DONOR_LABEL,
     initials: anonymousDonorInitials(ANONYMOUS_DONOR_LABEL),
     email: "",
@@ -242,27 +154,11 @@ export function getDonorEmailUnavailableReason(
 
 export function createDonorsPageSummary(donors: Donor[]): DonorsPageSummary {
   const summary: DonorsPageSummary = {
-    activeCount: 0,
     activePledgeCount: 0,
-    atRiskCount: 0,
-    lapsedCount: 0,
     monthlyPledgeTotal: null,
-    totalGiven: null,
   };
 
   for (const donor of donors) {
-    if (donor.status === "Active") {
-      summary.activeCount += 1;
-    }
-
-    if (donor.status === "At Risk") {
-      summary.atRiskCount += 1;
-    }
-
-    if (donor.status === "Lapsed") {
-      summary.lapsedCount += 1;
-    }
-
     if (donor.has_active_pledge) {
       summary.activePledgeCount += 1;
     }
@@ -305,4 +201,18 @@ export function getGivingHistoryRows(donor: Donor | null) {
   return (donor?.activities ?? []).filter(
     (activity) => activity.type === "gift",
   );
+}
+
+export function noGiftDateLabel(donor: Donor) {
+  return donor.has_gift_history === false ? "No gifts yet" : "—";
+}
+
+export function emptyGivingTitle(donor: Donor) {
+  if (donor.is_anonymous) {
+    return "Gifts aren’t shown for anonymous partners";
+  }
+
+  return donor.has_gift_history === false
+    ? "No gifts yet"
+    : "No giving history available";
 }

@@ -62,6 +62,7 @@ function snapshot() {
       doNotContact: false,
       stripeCustomerConfigured: false,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: fixture.givingPreferences,
       address: {
         street: "12 Elm St",
@@ -84,6 +85,12 @@ function DonorSettingsPage() {
 }
 
 async function saveSettings(path: string, init?: RequestInit) {
+  if (path === "/api/auth/session?profile=1" && init?.method === "GET") {
+    return Response.json({
+      user: { id: "donor", email: "login@example.test" },
+    });
+  }
+
   const body = z.string().safeParse(init?.body);
 
   if (
@@ -421,7 +428,6 @@ test("starts the name switch off until the donor chooses to be named", async () 
   await waitFor(() =>
     expect(fixture.mutateAsync).toHaveBeenCalledWith({
       givingPreferences: {
-        causes: ["water"],
         defaultAnonymousToRecipient: false,
       },
     }),
@@ -452,12 +458,12 @@ test("saves a switch's changes in click order, so a slow save can't win", async 
   fireEvent.click(news);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
   // The second save waits for the first instead of racing it.
-  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: true });
+  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ newsOptOut: true });
   expect(news.getAttribute("aria-checked")).toBe("true");
 
   finishFirst();
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
-  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: false });
+  expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ newsOptOut: false });
 });
 
 test("ignores an older switch failure while the latest choice is saving", async () => {
@@ -526,7 +532,6 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
-      causes: ["water"],
       defaultAnonymousToRecipient: false,
     },
   });
@@ -534,7 +539,6 @@ test("preserves privacy save order when the donor leaves and reopens the tab", a
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(3));
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({
     givingPreferences: {
-      causes: ["water"],
       defaultAnonymousToRecipient: true,
     },
   });
@@ -554,7 +558,7 @@ test("saves email and privacy choices as soon as they change", async () => {
     within(panel).getByRole("switch", { name: "News and appeals" }),
   );
   await waitFor(() =>
-    expect(fixture.mutateAsync).toHaveBeenCalledWith({ doNotEmail: true }),
+    expect(fixture.mutateAsync).toHaveBeenCalledWith({ newsOptOut: true }),
   );
 
   fireEvent.click(
@@ -565,7 +569,6 @@ test("saves email and privacy choices as soon as they change", async () => {
   await waitFor(() =>
     expect(fixture.mutateAsync).toHaveBeenCalledWith({
       givingPreferences: {
-        causes: ["water"],
         defaultAnonymousToRecipient: true,
       },
     }),
@@ -576,10 +579,12 @@ test("saves email and privacy choices as soon as they change", async () => {
   ).toBeNull();
 });
 
-test("shows the sign-in email as text the organization manages", () => {
+test("shows the session login as read-only text even when the donor profile differs", async () => {
   render(<DonorSettingsPage />);
   const email = screen.getByRole("group", { name: "Sign-in email" });
-  expect(email.textContent).toContain("fixture@example.test");
+  expect(email.textContent).not.toContain("fixture@example.test");
+  await within(email).findByText("login@example.test");
+  expect(email.textContent).not.toContain("Receipts go here");
   expect(screen.queryByRole("textbox", { name: "Sign-in email" })).toBeNull();
 });
 

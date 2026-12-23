@@ -33,7 +33,6 @@ const ENV_ALLOWLIST = new Set([
   "github.token",
 ]);
 
-/** ci-gate's needs at a200250f. */
 const BASE_CI_GATE_NEEDS = [
   "compilation-plan",
   "format",
@@ -41,6 +40,8 @@ const BASE_CI_GATE_NEEDS = [
   "lint",
   "typecheck",
   "build",
+  "affected-tests",
+  "affected-database",
   "test-unit",
   "acceptance-tests",
 ];
@@ -173,7 +174,7 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
 });
 
 describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new job", () => {
-  it("ci-gate needs a200250f's jobs", () => {
+  it("ci-gate needs a200250f's jobs and the tests that name a change (AL-3450)", () => {
     const gate = ciGate();
     expect(W.needsList(gate)).toEqual(BASE_CI_GATE_NEEDS);
   });
@@ -210,7 +211,10 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
       throw new Error("Missing same-repo PR scenario");
     }
 
-    const outputs = { "compilation-plan": { requested: "true" } };
+    const outputs = {
+      "compilation-plan": { requested: "true", database: "true" },
+    };
+
     expect(
       W.gateEnforcementProblems(gate, W.needsList(gate), [pr], outputs),
     ).toEqual([]);
@@ -232,13 +236,23 @@ describe("#2221 criterion 6: permissions", () => {
     });
   });
 
-  it("only shadscan-report and ci-gate-comment have job-level permissions", () => {
+  it("the early database check may read the organization's database image and write nothing", () => {
+    expect(
+      Object.fromEntries(allJobs())["affected-database"]?.permissions,
+    ).toStrictEqual({ contents: "read", packages: "read" });
+  });
+
+  it("only shadscan-report, ci-gate-comment and affected-database have job-level permissions", () => {
     const withPermissions = allJobs()
       .filter(([, job]) => job.permissions !== undefined)
       .map(([id]) => id)
       .sort();
 
-    expect(withPermissions).toEqual([H.JOB_ID, "shadscan-report"]);
+    expect(withPermissions).toEqual([
+      "affected-database",
+      H.JOB_ID,
+      "shadscan-report",
+    ]);
   });
 
   it("negative: ci-gate holds no permissions block (no write token in the required check)", () => {
@@ -387,7 +401,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
 });
 
 describe("#2221 criterion 11: threat model intact", () => {
-  it("on: is still exactly the four triggers, with the same filters", () => {
+  it("on: is still exactly the four triggers, with the same filters except that a develop push no longer repeats the queue (AL-3537)", () => {
     H.commentJob();
     const triggers = triggerMap(H.ciDoc().on);
     expect(Object.keys(triggers).sort()).toEqual(TRIGGERS);
@@ -397,7 +411,7 @@ describe("#2221 criterion 11: threat model intact", () => {
       pull_request: null,
       merge_group: { types: ["checks_requested"] },
     });
-    expectPushBranches(push, ["develop", "production"]);
+    expectPushBranches(push, ["production"]);
     expect([...W.MODELED_TRIGGER_EVENTS]).toEqual(TRIGGERS);
   });
 
@@ -439,7 +453,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
     expect(Object.hasOwn(W.MODELLED_ENV_KEYS_BY_JOB, H.JOB_ID)).toBe(false);
   });
 
-  it("ci-gate's helper pins are a200250f's", () => {
+  it("ci-gate's helper pins are a200250f's, plus the planned-tests flag (AL-3450)", () => {
     expect(W.PINNED_JOB_IFS["ci-gate"]).toStrictEqual({
       role: "gate",
       jobIf: "always()",
@@ -461,7 +475,9 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
       steps: {
         "name:Validate correctness checks and requested compilation": [
           "CI_BUILD_REQUESTED",
+          "CI_DATABASE_REQUESTED",
           "CI_RESULTS",
+          "CI_TESTS_DEFERRED",
         ],
       },
     });

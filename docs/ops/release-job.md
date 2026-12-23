@@ -340,7 +340,9 @@ file applied and not recorded, and the next run applies it again (see
    writes the ledger row in a separate extended-protocol `INSERT` transaction
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
-   and `20270207010000` apply this way) and nothing later in the file can
+   `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
+   `20270332010000`, `20270347510000`, `20270347520000`, and `20270356005000`
+   apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
    and marked invalid (`pg_index.indisvalid` false), and, like any migration
@@ -387,6 +389,46 @@ file applied and not recorded, and the next run applies it again (see
    what stopped it, and start a fresh dispatch. Its leading
    `DROP INDEX CONCURRENTLY IF EXISTS` clears the invalid index and builds it
    again, and step 4 (`INVALID_INDEX_SQL`) refuses any invalid index.
+   `20270260010000`–`20270260050000` (AL-2671, foundation review FR-57)
+   build one index each the same way: `public.audit_logs_tenant_resource_created_idx`
+   and `public.audit_logs_tenant_user_action_created_idx` on
+   `public.audit_logs`, then `public.post_comments_tenant_created_idx`,
+   `public.post_comments_post_created_idx` and `public.post_comments_parent_idx`
+   on `public.post_comments`. While each runs it holds
+   `SHARE UPDATE EXCLUSIVE` on its table: reads, new audit rows and new
+   comments go on, while other DDL, `VACUUM` and `ANALYZE` on that table
+   wait. `public.audit_logs` holds every organization's history, so its two
+   builds take the longest. If one is cancelled or interrupted, recover it as
+   above: never mark it applied while its index has `indisvalid = false`,
+   resolve what stopped it, and start a fresh dispatch.
+   `20270328010000` (AL-2671, foundation review FR-129) builds
+   `public.stripe_connect_events_open_refund_dispute_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the refund
+   and dispute events that are not handled yet, but the build reads the whole
+   table, every payment event with its payload, twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
+   `20270332010000` (AL-2671, foundation review FR-133) builds
+   `public.stripe_connect_events_to_process_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   payment events still to be processed, but the build reads the whole table
+   twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
+   events still arrive and are processed, while other DDL, `VACUUM` and
+   `ANALYZE` on it wait. Recover an interrupted build as above.
+   `20270347510000` and `20270347520000` (AL-2671, foundation review FR-41)
+   build one index each the same way: `public.posted_gift_lines_report_idx` on
+   `public.posted_gift_lines`, then `public.posted_gifts_report_idx` on
+   `public.posted_gifts`. While each runs it holds `SHARE UPDATE EXCLUSIVE` on
+   its table: reads, new gifts and postings go on, while other DDL, `VACUUM`
+   and `ANALYZE` on that table wait. Recover either as above.
+   `20270356005000` (AL-2671, foundation review FR-54) builds
+   `public.stripe_connect_events_card_updates` on
+   `public.stripe_connect_events` the same way. The index holds only card
+   updates, but the build reads the whole table twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -734,9 +776,9 @@ When a CI or CI Integration job on the release source pull request (`migrate`, `
 
 **Stage verified canvas prebuild** downloads the pinned Linux archive with two bounded retries for transient errors. **Verify installed canvas prebuild** checks its checksum, compares the complete staged build tree with the installed files and renders a PNG. Investigate the reported fetch, checksum or file difference. Dispatch Release anew after correcting the cause.
 
-### If "Install system dependencies" fails
+### If "Install PostgreSQL client" fails
 
-`scripts/github/prepare-apt.sh` (called by `install-canvas-deps.sh` and `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). Each install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install system dependencies** (or **Install PostgreSQL client**) step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
+`scripts/github/prepare-apt.sh` (called by `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). The install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install PostgreSQL client** step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
 
 ### If a required check fails on a real defect
 
@@ -994,7 +1036,9 @@ found none of these objects in development.
 The reset never drops `public`, so it keeps the default privileges `postgres`
 holds there: they belong to a role and a schema, not to any object the reset
 drops. The chain changes them. Stage 1 closes them for `anon` and
-`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`).
+`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`),
+and `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs` takes
+EXECUTE on the functions `postgres` creates away from `PUBLIC` in every schema.
 So a rebuild of a project that was already rebuilt used to start from the
 previous chain's end state, not where a fresh project starts. The functions in
 `public` made before that migration, which have no grant of their own, then
@@ -1008,10 +1052,12 @@ the reset, from `scripts/sql/hosted-default-privileges.sql`, the file the
 replay applies before the chain. Every statement in it runs as `postgres`,
 which owns those defaults and owns the database, so it may grant on `public`.
 The file runs in one transaction: if it fails part way, nothing of it
-applies, the rebuild stops and nothing is reset. The file only grants, so
-any other default privilege of `postgres` would survive it and the reset: a
-grant to another role in `public`, or an entry for every schema such as a
-revoke from PUBLIC. The gates would then fail only after the reset. So the
+applies, the rebuild stops and nothing is reset. The chain makes one entry
+for every schema, the revoke of EXECUTE on functions from `PUBLIC`; the file
+grants it back, which removes it. The file only grants, so any other default
+privilege of `postgres` would survive it and the reset: a grant to another
+role in `public`, or an entry for every schema such as a grant on tables.
+The gates would then fail only after the reset. So the
 step works out from the file, in a transaction it rolls back, what a replay
 starts from, and commits the restore only when `postgres`'s default
 privileges are exactly that and it holds none for every schema. Otherwise
@@ -1268,6 +1314,12 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 
 - **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
 - **`20270207010000` (AL-2681) is idempotent on direct fresh dispatch** in the same way: it drops `public.posted_gifts_tenant_gift_date_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gifts`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270260010000`–`20270260050000` (AL-2671, FR-57) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.audit_logs_tenant_resource_created_idx`, `public.audit_logs_tenant_user_action_created_idx`, `public.post_comments_tenant_created_idx`, `public.post_comments_post_created_idx`, `public.post_comments_parent_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.audit_logs` or `public.post_comments`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
+- **`20270328010000` (AL-2671, FR-129) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_open_refund_dispute_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270332010000` (AL-2671, FR-133) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_to_process_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
+- **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
   ```sql
@@ -3157,6 +3209,49 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Eve notices: operators only, and no email yet (AL-2910: `20270312004000`)
+
+`20270312004000_al2910_eve_notice_recipients.sql` lets only a platform operator
+who administers the organization be a recipient of Eve's email notices. The
+`apps/admin` build that ships with it sends no Eve email: Core has no mail
+sender of its own yet, and that build never uses an organization's connection.
+The migration replaces three functions and changes no row.
+
+For a release that carries it:
+
+- **Before dispatch**, pause each organization's email channel that is
+  `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
+  build still mails notices through an organization's connection. A verified
+  operator holding that organization's administrator row selects **Pause** in
+  **Eve Operations**. Confirm with the channel query of
+  [the section on the verified operator](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  that no email channel is left unpaused, and let a notification sweep that is
+  already running finish. A pause does not advance Eve's governance state, so
+  Discord and the active launch go on.
+- **After promotion**, leave them paused until task 2.1a of
+  `add-eve-email-discord-notifications` gives Core a sender. If the release also
+  follows the `20270145010000` steps, leave email out of **Save the channels
+  again**.
+- An email notice raised or due while its channel is paused is suppressed. It is
+  not sent later.
+- **If a channel cannot be paused** because no operator administers its
+  organization, use the emergency off instead, with the record and the restore
+  steps of the section on the verified operator. Discord notices raised or due
+  during the stop are lost.
+- After promotion no email channel delivers, whatever `sender_ready`,
+  `recipients` and `db_eligible` say in the query of the section on the
+  verified operator above. Leave email out of the expected set. On a channel
+  that is on, an email notice that comes due ends `terminal_failed` with
+  `platform_sender_unavailable`, or `cancelled` with the class
+  `recipient_ineligible`, and is not sent later. The audit history gives the
+  reason.
+- A stored setting that names an administrator who is not on the operator list
+  sends nothing once this build serves: a notice may still be queued for it, and
+  the worker cancels it. Nobody has to change it.
+- To go back, promote the previous `apps/admin` build first, with email channels
+  paused, then run `rollback_20270312004000_al2910_eve_notice_recipients.sql`.
+  This build's worker cannot read a notice from a database without the new key.
+
 ### Member comments (AL-2671)
 
 **Expansion only in the first release.** Ship
@@ -3242,6 +3337,135 @@ the missing prerequisite before retrying.
   and moderation. Keep the expansion installed. Any return to pre-reader
   builds requires this database reversal first and a new retirement review.
 
+### Import file and staging purge (AL-2671: `20270258010000`)
+
+`20270258010000_al2671_import_purge.sql` adds the import worker's purge
+step. It ships report-only: it finds and reports what it would delete and
+deletes nothing until the owner turns deletion on (ADR-IM-015 point 12).
+
+Once `apps/admin` is promoted, each ten-minute `import-schedule` run first
+works on active imports as before, then runs the purge with its own budget of
+10 seconds. It always reads the report first. The run output carries it as
+`purge.deletes`, `purge.total` (batches due now) and `purge.due` (the first
+100 in the order the purge takes them: batch, organization, state, date and
+any purge problem, no row content). While `purge.deletes` is false the run
+stops there.
+
+With deletion on, a run takes up to ten due batches. A step removes the
+batch's uploaded file from the private `core-imports` bucket through the
+storage service and checks that it is gone, each call limited to 5 seconds,
+then deletes up to 1,000 of the batch's staged rows. A call that runs out of
+time counts as not removed. The step that deletes the last row records
+`purged_at` and one `import.purged` audit row with no row content.
+
+To turn deletion on, the owner first confirms each of these, then runs the
+statement below in the production project's SQL editor, as `postgres`, with
+the reason:
+
+1. At least 7 days have passed since the release that carries this migration
+   was applied and `apps/admin` promoted. From then on every draft's page has
+   shown the date from which it can be discarded, so a draft whose date passed
+   while the purge was report-only has had its full 7 days of notice
+   (ADR-IM-019 point 14) before the first run that deletes. Turning deletion
+   on sooner would discard such drafts with less notice.
+2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
+   storage service's default is 7,200 seconds; see below).
+3. The report of the runs since the promotion has been reviewed: `purge.due`
+   lists what the first runs will delete, and `purge.failed` is 0. No command
+   places a hold yet, so any batch that must be kept is held first, by a
+   reviewed statement that sets its `held`.
+
+```sql
+SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
+```
+
+It records the new value, the time, the database role that ran it and the
+reason in `private.import_purge_settings`, and one `import.purge_deletes_changed`
+audit row. `false` with a reason returns the purge to report-only. No tenant,
+staff or service session can read or change the setting. To read it:
+
+```sql
+SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_settings;
+```
+
+The file and the staged rows are kept at least until the batch's `purge_at`,
+which the import commands set, and are deleted by the first run after it once
+deletion is on:
+
+| Batch                                                   | File and staged rows can be deleted from                |
+| ------------------------------------------------------- | ------------------------------------------------------- |
+| An upload that was never checked                        | 24 hours after the last upload attempt                  |
+| A checked file that was not committed                   | 14 days after the check finished                        |
+| A check paused during validation                        | 14 days after it last paused or resumed                 |
+| A rejected or stopped batch                             | 14 days after the check finished                        |
+| A committed batch, reversed or not                      | 30 days after the commit, when its reversal window ends |
+| A batch running, or paused while importing or reversing | Never, while it stays so                                |
+
+An upload attempt either issues the upload or retries it, and a retry signs a
+new upload link. Each link is valid for 7,200 seconds (2 hours, the storage
+service's signed-upload lifetime; the owner confirms the hosted value), so an
+unchecked upload is purged at least 22 hours after every link it was given
+has expired, and within 24 hours and one run of its last attempt.
+
+An unchecked upload, an uncommitted checked file or a check paused during
+validation is first marked `rejected` with the problem `expired` (a paused
+check also loses its phase), so nothing can check, commit, resume or upload it
+again, and the Imports page shows it as Discarded. From 7 days before its
+date, the page shows the date from which it can be discarded if nothing
+changes; resuming a paused check restarts its 14 days. A running batch, and a
+batch paused while importing or reversing, is never purged: its file may still
+be needed to finish or reverse it. A batch whose `held` is set is never purged;
+once the hold is released the next run purges it. No command sets a hold yet.
+
+The Imports page says only when a file and its rows can be deleted at the
+earliest, that deletion may come later, and that a held import, or one paused
+while importing or reversing, keeps them. That stays true while the purge is
+report-only and after deletion is on.
+
+The purge keeps the batch record for the life of the account: its state,
+counts, digest, expected and actual totals, problem, who issued and committed
+it, its outcomes and its bindings. Every Party, donor, worker, fund, gift and
+external identifier the import wrote keeps its `import_batch_id`.
+
+Each run takes the organization tried least recently first, then the batch
+tried least recently, then the oldest date. One organization's failing,
+locked or large batches therefore never hold back another organization's: a
+due batch of another organization is purged in the same run or the next.
+
+A batch whose file cannot be removed keeps its file and its rows. Its status
+reports `purge_problem` `file_not_removed`, kept apart from the import's own
+`problem`, and the run output counts it under `purge.unremoved`. It is tried
+again no sooner than one hour after its last try, and while fewer than ten
+batches are due a run, within one hour and ten minutes. The problem clears
+when a step succeeds. To list such batches, and batches whose purge is more
+than a day late, run this read-only query:
+
+```sql
+SELECT tenant_id, id, state, purge_at, purge_problem
+  FROM private.import_batches
+ WHERE purged_at IS NULL
+   AND NOT held
+   AND (purge_problem IS NOT NULL
+        OR (purge_at < now() - INTERVAL '1 day'
+            AND (state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
+                 OR (state = 'paused' AND phase = 'validate'))))
+ ORDER BY purge_at;
+```
+
+For a release that carries it:
+
+- Until `apps/admin` is promoted, the older build never calls the purge:
+  nothing is reported or deleted, and the Imports page shows what it showed
+  before.
+- After the promotion, every run reports and nothing is deleted until the
+  owner turns deletion on.
+- Once deletion is on, batches whose date passed while the purge was
+  report-only are purged over the first runs, ten a run. With the first
+  precondition above met, each of their drafts has shown its date for at least
+  7 days by then.
+- Its committed-check, its locks, its Recovery and its Down are in the file's
+  header.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run
@@ -3258,6 +3482,296 @@ role `postgres` instead: it sets `lock_timeout = '5s'`, restores `EXECUTE` to
 PostgREST to reload its schema cache.
 
 On a fresh database, replay every forward migration in order instead.
+
+### Gift dates in the issuer's tax time zone (AL-2671 FR-01: `20270257010000` and `20270257020000`)
+
+`20270257010000_al2671_issuer_tax_time_zone.sql` adds
+`legal_entities.tax_time_zone`, with no default. `20270257020000_al2671_gift_date_at_payment.sql`
+dates each new online gift once, when its payment is recorded: it takes the
+provider's payment time and converts it to that zone. The same statement writes
+that date into the gift's intake row (`donations.gift_date`), which then never
+changes. Posting copies the date and the zone onto the posted gift and its
+receipt facts. Posting no longer reads the database session's date. Until
+resolution, the intake row can still show the day the gift was started.
+That day is not the gift's final date.
+
+After a release that carries them, set the tax time zone of every legal entity.
+Use Mission Control, **Settings → Payments**, field **Tax time zone**, with an
+audit reason. It needs `payments.manage_account` and fresh staff proof.
+Verify the issuer's zone before saving. Saving immediately dates waiting
+gifts with known payment times. Changing the zone later cannot correct them.
+
+Until a legal entity has a zone, its new online gifts are received and their
+payments are recorded, but none of them posts. Automatic posting answers
+`waiting` and skips them, and staff approval is refused with
+`staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
+entity has no tax time zone. Once the zone is set, each waiting gift is dated
+from its own payment time, its intake row takes the same date, and it posts at
+the next run or approval. A later change of zone leaves dated gifts as they are.
+
+For each undated, unposted line-based gift, the migration recovers a missing
+payment time (`paid_at`) from the gift's own stored provider evidence when
+available. If the issuer already has a zone, the migration dates the gift and
+its intake together. Otherwise they wait for staff to set the zone.
+
+A tenant provisioned with the 7-argument `public.provision_tenant` gets its
+first legal entity's zone from the last argument. The 6-argument form leaves it
+unset, so set it in Payments. [Platform operators](platform-operators.md#provision-an-organization)
+says how an operator runs the command.
+
+Read-only checks after the release, both expected to answer no rows once every
+zone is set:
+
+```sql
+SELECT le.tenant_id, le.id, le.legal_name
+  FROM public.legal_entities AS le
+ WHERE le.tax_time_zone IS NULL;
+
+SELECT g.tenant_id, g.id, g.paid_at
+  FROM public.staged_gifts AS g
+ WHERE g.intake_format = 'line_based'
+   AND g.gift_date IS NULL
+   AND g.status NOT IN ('posted', 'refunded', 'voided', 'failed');
+```
+
+A row of the second query whose `paid_at` is empty lacks payment time in its
+accepted evidence. It answers `staged_gift_payment_time_unknown` and does not
+post. Prefer signed payment evidence when available. Before adopting a
+reconciliation snapshot through the API, have an authorized database operator
+check the selected case. The parked-work screen does not show its payment time.
+In psql, set `tenant_id` and `case_id` to the two UUIDs for this decision.
+
+```sql
+SELECT c.kind, c.provider_object ->> 'paid_at' AS paid_at_epoch_seconds
+  FROM public.payment_event_cases AS c
+ WHERE c.tenant_id = :'tenant_id'::uuid AND c.id = :'case_id'::uuid
+   AND c.provenance = 'reconciliation' AND c.event_id IS NULL
+   AND c.resolved_at IS NULL;
+```
+
+If this returns no row, recheck the organization and case before proceeding.
+An empty time means the gift will wait. Another comparison for the same
+PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
+keep the gift on hold for finance review. Repeating the decision or changing
+the issuer's zone cannot add evidence. There is no supported command to add
+that evidence to a completed decision yet.
+
+Both files set `lock_timeout` to `5s`. They add nullable columns with no default
+and create triggers on `public.legal_entities`, `public.staged_gifts`,
+`public.parked_provider_resolutions` and `public.donations`. Check the size
+of `public.staged_gifts` before release.
+The pre-launch lock review assumes a small or empty table. Installing the
+triggers blocks writers on those tables until the scan and updates
+above commit. The timeout bounds lock acquisition only. The second migration
+requests the staging lock without waiting so a concurrent refund can finish
+updating the intake. If either file rolls back with a lock conflict or
+timeout (`55P03`) or deadlock (`40P01`), check which files
+committed and retry the release once the competing work has finished.
+
+**Database rollback requires a maintenance window.** Prefer a forward repair
+if the application has already accepted gifts. Before running either rollback,
+stop gift intake, payment and reconciliation workers, scheduled and staff
+posting, corrections, and receipt issuance and reissues. Drain in-flight work
+and keep these writers stopped through recovery. If you cannot keep them
+stopped, leave the database guards installed.
+
+The first rollback restores the earlier posting rules. An undated gift can
+then post with its intake date, and posting or reissuing a receipt can omit
+the issuer zone even for a dated gift. Such writes cannot be fixed by
+restoring the triggers later.
+
+With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
+first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
+role `postgres`. The added columns and every value already resolved stay,
+including each `paid_at` the migration recorded and each intake row's date it
+wrote, so the forward files cannot be applied again as they stand.
+Resume writes only after a compatible forward repair has restored the guards.
+In a disposable rehearsal, verify that an undated gift still waits and that
+posting and reissuing a dated gift preserve both its date and issuer zone.
+
+### How each gift's date was decided (AL-573: `20270271020000`)
+
+`20270271020000_al573_gift_dating_facts.sql` adds
+`public.contribution_dating_facts` and an insert trigger on
+`public.posted_gifts`. From then on a gift that Asym took in itself gets one
+row, in its own transaction, with the basis of its date, the evidence, the rule
+set, the time zone and the tax year.
+
+Two things that look like a fault are not:
+
+- **An imported gift** (`posted_gifts.recorded_outside_asym`) gets a row with
+  the basis `source_recorded`, whatever its issuer's country. Its rule set, time
+  zone, settlement time and method are empty on purpose: the date is the old
+  system's own.
+- **No row at all.** Gifts posted before this file have none. Neither has a gift
+  without a recorded payment time, a gift posted while its time zone was not
+  resolved, or a gift for an issuer outside the U.S., which has no dating rules
+  yet. No such issuer can be created today, and the posting guard above refuses
+  the other two while it is in place.
+
+Read a gift without a row as follows:
+
+- posted, no row: the basis was **not recorded**. The gift's date stands.
+- not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
+  reasons in the section above.
+
+This read-only check after the release answers no rows. Set `release_time` to
+the time this migration was applied:
+
+```sql
+SELECT p.tenant_id, p.id
+  FROM public.posted_gifts AS p
+  LEFT JOIN public.contribution_dating_facts AS f
+    ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
+ WHERE p.created_at > :'release_time'::timestamptz
+   AND (p.gift_date_time_zone IS NOT NULL OR p.recorded_outside_asym)
+   AND f.id IS NULL;
+```
+
+Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
+recording. Posting goes on as before, the table and its rows stay, and gifts
+posted meanwhile read as not recorded.
+
+### Posted gift change history (AL-2671 R30c: `20270329010000`)
+
+`20270329010000_al2671_r30c_gift_change_history.sql` returns a posted gift's
+change history through `read_contribution_change_approvals` and aligns the
+column privileges of `public.posted_gift_entries` with
+`posted_gift_successors`. It adds two functions in `private`, replaces the
+reader in place with four more keys in its answer, and lets `authenticated`
+select the entries by column. It reads and writes no table row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the new keys, and no app, view or caller-rights function selects the three
+columns that leave the grant (`entry_reason`, `actor_user_id`,
+`actor_assignment_id`). The new app shows no change history until the database
+answers with one.
+
+If the connection is lost, run the query under `Recovery` in the file's header.
+`false` means nothing was applied; `true` means it committed. Running the file
+again is safe either way.
+
+`rollback_20270329010000_al2671_r30c_gift_change_history.sql`, run as role
+`postgres`, restores the earlier reader and grants and drops the two functions.
+It can run while the apps serve requests, and the forward file can be applied
+again after it.
+
+### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
+
+`20270315010000_al2671_fair_posting_and_receipt_queues.sql` makes automatic
+posting and receipt file rendering take one item from each organization before
+a second one from any, counted over the whole run however many pages it reads.
+An item the run tried and could not finish counts as a turn too. The release
+that carries it also works each queue until nothing is due or the run's 180
+seconds for that queue are used, in place of 25 gifts and ten files a run. It
+adds and replaces functions only, so it needs no backfill and takes no table
+lock. The release before it keeps working on the migrated database.
+
+Each run's result gives `due`, how many items the run left due, and
+`oldestDueSeconds`, the age of the oldest of them. The money schedule reports
+them on its `posting` part, and the receipt file schedule on its result. A
+`due` that grows from run to run means the queue receives more than a run can
+finish. A posting run that finds nothing to do reports `due` 0 and
+`oldestDueSeconds` null. `due` null means the run could not read the queue at
+its end, and a part whose status is `failed` has neither figure.
+
+For receipt files, `due` counts only receipts that already have a row in
+`public.gift_receipt_files`. A trigger makes that row when the receipt is
+issued. For receipts it missed, the first claim of each run makes up to 200
+rows, oldest receipt first. While more than 200 are missing, a run can report
+`due` 0 and leave some for the next one. This counts the receipts still
+without a row:
+
+```sql
+SELECT count(*)
+  FROM public.gift_receipt_facts AS f
+ WHERE f.fact_reason <> 'void'
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_files AS r
+          WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
+            AND (r.status = 'ready'
+                 OR r.template_version = private.receipt_file_template(f.facts_version))
+       )
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_facts AS n
+          WHERE n.tenant_id = f.tenant_id
+            AND n.posted_gift_id = f.posted_gift_id
+            AND n.facts_version > f.facts_version
+       );
+```
+
+To go back, first return the application to a release that does not call
+`public.auto_post_due_work` or the three-argument
+`public.gift_receipt_file_claim`. Then run
+`rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql` as role
+`postgres`. Run it before `rollback_20270257020000_al2671_gift_date_at_payment.sql`,
+which also replaces `public.money_due_work`. A later repair that replaces that
+function must keep its `auto_post` rows coming from
+`public.auto_post_due_work`, or automatic posting goes back to taking the
+platform's oldest gifts first.
+
+### When a money schedule run fails (AL-2671 FR-117)
+
+A `money-schedule` run in Inngest fails when its work could not be done, and
+its error says why. Only the ticks of every other half hour may fail, because
+Inngest can pause a function that fails 20 times in a row. In the other half
+hour the run completes and its output carries the same reason in `failed`,
+with the counts of each part in `parts`. So during an outage about half the
+runs show as failed. Every bad tick also logs `[money-schedule] run_failed`.
+
+Accounts stay due and are compared once the cause is gone. Payment requests and
+events are tried again too, but not without end. A gift or refund request that
+Stripe refuses for our key is closed as `dead_letter` after its fifth attempt,
+about two hours into the outage, and an event after its eighth. Those are not
+taken up again. Each opens a high-urgency task in Mission Control
+(`provider_request_dead_letter` or `provider_event_dead_letter`). Once the cause
+is gone, look for those tasks before you close the incident. A missing key does
+not use up a request's attempts.
+
+Requests for monthly gifts are counted apart. Under a refused key they end as
+`parked` or `dead_letter`, a new gift after five attempts and any other request
+after eight. Each opens a high-urgency task (`recurring_request_unconfirmed`) with
+an item in Needs Attention. Two kinds open none: any request except a stop on a
+disconnected account, which has its own task, and a request that no longer
+matters, for example because the gift has ended. The task closes when the request
+is sent again, confirmed or replaced by a newer one, when the gift ends, or when
+the invoice it is about is settled. After an outage, list every one that has not
+been sent again, with the time the outage began as `outage_start`:
+
+```sql
+SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
+  FROM public.recurring_provider_ops AS o
+ WHERE o.status IN ('parked', 'dead_letter')
+   AND o.parked_at >= :'outage_start'::timestamptz
+ ORDER BY o.parked_at;
+```
+
+A `cancel_subscription` in that list is a stop that Stripe has not confirmed, so
+the donor may still be charged.
+
+| The reason starts with                                            | What it means                                                                                                                       | What to do                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_credentials_refused no_usable_key`                      | `STRIPE_SECRET_KEY` is missing from the admin app, or is not a test-mode key                                                        | Set the platform account's test-mode key and deploy the admin app                                                                                                                                          |
+| `provider_credentials_refused`, a read or `operation`, then `401` | Stripe does not accept the key: it was revoked, rolled or expired                                                                   | Create a new key in Stripe, set it and deploy the admin app                                                                                                                                                |
+| `provider_credentials_refused`, a read, then `403`                | Stripe accepts the key but refuses this read: `account_read`, `payment_list`, `refund_list`, `dispute_list` or `ended_payment_read` | Give the key that read permission in Stripe. An account that withdrew its access is a drift task instead, not this reason                                                                                  |
+| `part_failed <part> money_due_work_failed <code>`                 | The database refused the read that lists the due work. `<code>` is its error code                                                   | Look up the code in the database's log for that time. `42501` or `PGRST202` after a release means the application and the migrations do not match                                                          |
+| `part_failed <part> deadline_passed <function>`                   | That database function did not answer within five seconds                                                                           | Check the database's load and locks                                                                                                                                                                        |
+| `part_failed worker recurring_due_work_failed`                    | The due work of monthly gifts could not be read                                                                                     | As for `money_due_work_failed`                                                                                                                                                                             |
+| `every_account_failed <count> <code>`                             | Two or more accounts were tried and none was reconciled. `<code>` is the last error                                                 | `account_read_failed 500` or `no_answer` points to Stripe or the network, so check Stripe's status page. `reconcile_unrecognized_answer` points to a release whose application and migrations do not match |
+| `comparison_refused` or `comparison_unrecorded`                   | The database refused a page of payments, or could not record it                                                                     | Read the rest of the reason. Decision 68 in the [money schedule's record](../../tests/docs/adr/0009-wp8a-provider-operation-record.md) explains the refusals                                               |
+| `run_stopped <error name>`                                        | The run stopped before its parts reported. Only a tick that may not fail shows this text                                            | Open the failed run of the half hour before or after it for the error                                                                                                                                      |
+
+A reason ends in `unknown` when the error is not one the schedule names. Its
+text is held back because it can quote part of a key. Look at `parts` in the
+output of the completed run before or after it.
+
+Settings > Payments shows when each connected account's payments were last
+compared with Stripe, and warns after three days without a comparison. The time
+comes from `public.payment_provider_accounts.payments_compared_at`, which moves
+only when a comparison has read the account's payments to the end.
+`reconciled_at` moves whenever an account has had its turn, even when Stripe
+could not be read, so do not use it to judge whether payments were compared.
 
 ### Donor giving backfill
 
@@ -3305,9 +3819,11 @@ starts no further call. Resume one organization with
 command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
-At the end the script calls `private.check_donor_giving_coverage` for each
-organization under `--check-timeout` milliseconds (300000). It prints counts
-and IDs only, never a name or an amount. A complete organization prints
+At the end the script calls `private.record_crm_donor_giving` for each
+organization under `--check-timeout` milliseconds (300000). That function runs
+`private.check_donor_giving_coverage` and then checks the CRM list's own rows
+(see below); a row of either table that differs counts as mismatched. The
+script prints counts and IDs only, never a name or an amount. A complete organization prints
 `complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
 is `coverage: complete` and the script exits `0`. Anything else, including a
 check that runs past its timeout ("not verified"), exits non-zero. A stop
@@ -3336,15 +3852,60 @@ again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
 
+The CRM people list: `20270276230000_al2671_crm_kept_giving_list.sql` adds
+`private.crm_donor_giving`, one row a person with the lifetime given and last
+gift the list shows, kept by triggers on `private.donor_giving` and
+`public.donors`. The migration lists every organization that already has people
+in `private.crm_donor_giving_pending` and fills nothing. After the release that
+applies it, run the job once more for every organization **without**
+`--verify-only`, even when `private.donor_giving` is already complete: the full
+pass rebuilds in committed batches of 200 people so the trigger fills
+`private.crm_donor_giving` incrementally without blocking concurrent postings,
+and then its check compares every row and takes the organization off the
+pending list when both tables agree. Do not use `--verify-only` for the first
+fill on a large organization: its check creates and locks every missing row in
+one transaction, which can block concurrent gift postings and hit the check
+timeout. Until the full run completes, the list shows the same people and
+figures but keeps the slower path that reads every posted gift. A later
+`--verify-only` check that finds a difference puts the organization back on the
+pending list so the list returns to that path at once, but `--verify-only` does
+not repair mismatched rows; run a full pass without `--verify-only` to repair
+them or after a Down and a second apply of `20270276230000`.
+
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and
 shard, kept from the release on by the same ledger triggers, with the
 owner-only rebuild `private.rebuild_giving_month` and the bucket law
 `private.check_giving_month_coverage`. The migration creates the table empty.
-No reader may use `private.giving_month` until the months backfill has
-printed `coverage: complete` for every organization after the release. A
-ledger write after the release touches only its own bucket (one currency, one
-month, one of the 16 shards). A bucket that is missing or not ready is filled
+No reader uses an organization's months in `private.giving_month` until the
+months backfill has printed its counts line with `complete=true` after the
+release: that check runs through `private.record_giving_month_coverage`
+(`20270270010000`), which writes the organization's row in
+`private.giving_month_coverage` when the bucket law answers complete and
+removes it when it does not. Until an organization has that row, the Mission
+Control home trend and the Contributions summary read its posted lines as
+before (`public.staff_giving_months` answers `ready = false`), so a partial
+total is never shown as the total; from then on they read its kept months.
+Both screens count the gifts whose designated part is above zero, which
+`20270270008000` keeps in each bucket as `designated_gift_count` beside the
+gross `gift_count`. It adds that count as null in every bucket it finds, a
+null count is filled only by a rebuild of its bucket from the ledger, and the
+bucket law counts a bucket whose count is null as not ready. After the release
+that applies `20270270008000` and `20270270010000`, run
+`node scripts/db/backfill-donor-giving.mjs --months --all-tenants` once, even
+where an earlier run printed `coverage: complete`: that earlier run neither
+filled the count nor recorded anything, and `--verify-only` alone answers
+`complete=false` until every bucket of the organization was rebuilt. Until
+this run every existing organization keeps the posted-line reads; organizations
+created after `20270270010000` receive their coverage row automatically via the
+`tenants_giving_month_coverage` trigger on `public.tenants` and start on the
+kept-months path immediately. Run the same full
+command again after a Down and second apply of `20270270008000`, which adds
+the count as null again; after a Down and second apply of `20270270010000`
+alone, which drops only the recorded rows, `--verify-only` is enough. While `private.giving_month`
+is missing, after a Down of `20270211010000`, no row counts and both screens
+read the posted lines. A ledger write after the release touches only its own
+bucket (one currency, one month, one of the 16 shards). A bucket that is missing or not ready is filled
 from the whole ledger at that write. A bucket that is ready moves by the
 amounts of the write from then on; the upkeep computes it again from the
 ledger only for a change it marks inexact. A write therefore does not repair a
@@ -3382,7 +3943,11 @@ no-password rules as the donor run. On a database that keeps meeting
 - `organization <uuid>: rebuilt in 12 batches.`: no bucket of that
   organization is left to rebuild.
 - `organization <uuid>: complete=true expected=12 stored=12 missing=0 extra=0 unready=0 mismatched=0`:
-  the counts of `private.check_giving_month_coverage`, in buckets.
+  the counts of `private.check_giving_month_coverage`, in buckets, as
+  `private.record_giving_month_coverage` returns them after recording the
+  answer: with `complete=true` the screens read that organization's kept
+  months from then on; with `complete=false` they keep reading its posted
+  lines.
 - `coverage: complete` and exit `0`: every organization of the run is
   complete. `coverage: NOT complete` and exit `1`: at least one is not, and
   its counts line names it.
@@ -3849,7 +4414,7 @@ the order check, preflight refusals, heads, marker, SCRAM passwords, the
 fingerprint and gates, the health route's answers, the all-or-nothing deploy
 against a fake Vercel API, the first rebuild's direct reset path and the
 marker check after it, and the workflows' structure. CI's `migrate` job runs,
-on every pull request, the real-stack suites of every package of the AL-2671
+in the merge queue, the real-stack suites of every package of the AL-2671
 program (`tests/unit/acceptance/issue-2670` to `issue-2689`), the release
 job's, Payload's database-role suite and the Payload qualification
 (`bun run cms:qualify`).

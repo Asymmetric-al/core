@@ -74,18 +74,20 @@ export function createInitialTaskFormValues({
 
 export function toMissionaryTaskPayload({
   values,
+  opened = null,
 }: {
   values: TaskFormValues;
+  opened?: TaskFormValues | null;
 }) {
   return {
-    title: values.title.trim(),
-    description: values.description.trim() || null,
+    ...(values.title === opened?.title ? null : { title: values.title.trim() }),
+    ...(values.description === opened?.description
+      ? null
+      : { description: values.description.trim() || null }),
     task_type: values.task_type,
     status: values.status,
     priority: values.priority,
     due_date: values.due_date?.toISOString() || null,
     donor_id: values.donor_id.trim() || null,
-    is_auto_generated: false,
-    updated_at: new Date().toISOString(),
   };
 }

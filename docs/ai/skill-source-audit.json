@@ -2619,8 +2619,8 @@
       "sourcePath": "docs/ai/skills/delete-comment/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "09393b86270777044a51a787ab2ed824bc79cbb5427521aed2e7471dae4a89b8",
-      "treeHash": "a09ca323a8fad432e4c434ffd787f0584e1c9053bfb904f3fcd48c0ea38d9ac7",
+      "entrypointHash": "5173242aa2b7e22aaa799e37b5a43d3916e84ef8073f812bb398ff9abef2bfb9",
+      "treeHash": "fa0f046e45506352d862e6c2dcb348ed24bc0eee4c18699bb34a6a58b2caecc2",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -3946,8 +3946,8 @@
       "sourcePath": "skills/engineering/grill-with-docs/SKILL.md",
       "rawSkillHash": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
       "lockHash": "559d4de044394b86af53a5cedd2d3a689770088c3c5361646c91f5d7ea59f78a",
-      "entrypointHash": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
-      "treeHash": "2b60ed06ded8a88c7c76701e9d7fb4196b8e291996c22c10955a7df467798d17",
+      "entrypointHash": "602b2af8a9698d598e404179067d10f7679093ffdb7954008e7564d0bcd0164b",
+      "treeHash": "ca0e1e445cf7066ef96346e32c296a5de9e1ea315371047c2cb96d2542370cd1",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -4106,8 +4106,8 @@
       "sourcePath": "docs/ai/skills/harness-audit/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "544eb3012045dc35813f10e9d05250f3c5d8b67987f1ec123f670e331eab0ac4",
-      "treeHash": "68d8e2f8d2f6fd70e431b30e56571bd4126bcbbeaffa3d70a81bdff93f129f10",
+      "entrypointHash": "a7a03a4a2805a8600623b49067d5247a35194b97b2ae96f33586a5832ebc67e0",
+      "treeHash": "3436c873c29944d13d4d81ab7774ed7610e534f7b8fa65b14c0fd371976288f8",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -4178,8 +4178,8 @@
       "sourcePath": "docs/ai/skills/hillclimb/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "a35ec290583cbe48d11ff356fb879d2ff31e1c6531355dde881f949e2ceb2456",
-      "treeHash": "02b5b2a39cdfda60bc44610f37ef20b084d7bf1abe3a15b2d9178530fa264d94",
+      "entrypointHash": "783aab1db578558a40e5bfbe2b987ec79fbe60547514bb696f2532cdeb68b38f",
+      "treeHash": "e17765fad114a4e9ef26d70105ca3eb91e8b070f6727770debbcf712bfecd051",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -5906,7 +5906,7 @@
       "rawSkillHash": null,
       "lockHash": null,
       "entrypointHash": "4e19e9bc50128a7143cd9ce25d5c63ef1b4f929d9e8f620dbc3abfcdae02b9b8",
-      "treeHash": "ec6eae424e788408dd920da7bc8cefdbbfa8ae4685b1efec3c87905e7fc4f254",
+      "treeHash": "d6c4b79a33038560c60ed9fc88e0b0f908d686e9d6b40aa18a049dceaef16f06",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -6356,8 +6356,8 @@
       "sourcePath": "skills/next-bundle-optimizer",
       "rawSkillHash": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
       "lockHash": "a0cba357640fdba9077e529547a512062db50665e456485bc234bf096589edda",
-      "entrypointHash": "30aecb2d7ba1955eca428018044141fa273e0f40220eec920681a5bbf3b6fa2c",
-      "treeHash": "a70699594b120116e7941e99d94a296cbcd24e772bf43472a00858e9370b013c",
+      "entrypointHash": "eb0a7d1549dd3d4623a69ab8c03ac7a76e5fe38571de39b9657f6c545bea6ede",
+      "treeHash": "722f5af8e00e82aec17d09d9fd33cfb84bdd054f98bc8dc1d2110d0ebe0d8566",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6369,7 +6369,7 @@
         ]
       },
       "adaptations": [
-        "Marked Core overlay after the frontmatter: Turbopack apps only (not apps/factory-console, which builds with webpack), Bun commands for next analyze and bun why, analyzer output kept outside the repository, sandbox escapes only through the client's permission request, and fix-mode dependency and UI changes routed through Core skills and rulebooks. Upstream text unchanged.",
+        "Marked Core overlay after the frontmatter: the three apps it applies to, Bun commands for next analyze and bun why, analyzer output kept outside the repository, sandbox escapes only through the client's permission request, and fix-mode dependency and UI changes routed through Core skills and rulebooks. Upstream text unchanged.",
         "Use the Core product app build command with --analyze to capture a production compilation. The donor production report and default JSON Lines export have been exercised; named-snapshot captures remain distinct."
       ],
       "evidence": ".agents/skills/next-bundle-optimizer/references/upstream.md",
@@ -6388,12 +6388,12 @@
             "references/graph-methods.md": "e636d046190ebff651dbd74d6fa9999a9bc3c1882ec315ac8303ff8be1bdc242"
           },
           "adaptedFileHashes": {
-            "SKILL.md": "30aecb2d7ba1955eca428018044141fa273e0f40220eec920681a5bbf3b6fa2c",
+            "SKILL.md": "eb0a7d1549dd3d4623a69ab8c03ac7a76e5fe38571de39b9657f6c545bea6ede",
             "references/UPSTREAM-license.md": "ee765244e2d59f5234d474f62e0766fa0c8b99af967fdd4c0cb8dcb0c76ea224",
             "references/client-dependencies.md": "0e9601857d96082655163397f13d83af37b8499a209730a76e3569db8c878444",
             "references/fix-patterns.md": "c805ff1f56678dcc906bd66990c553c9087f13215d1c426d387ca1d96ff4d0aa",
             "references/graph-methods.md": "e636d046190ebff651dbd74d6fa9999a9bc3c1882ec315ac8303ff8be1bdc242",
-            "references/upstream.md": "9dd80c41a0979b20a054990bea52852c8b1fc0589784a6cb03963f41c2b8fa74"
+            "references/upstream.md": "fe9bf03b1b95aa6bed36f5b2f8cf8e496df23c0e7d66fbb6db4d6e124a7f799e"
           },
           "claim": "Staged the complete skill from the matching release tag with skills@1.5.7. All source files matched their Git blobs before applying Core adaptations."
         }
@@ -6721,8 +6721,8 @@
       "sourcePath": "docs/ai/skills/nextjs-app-router/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "d43e3a5e99940dfc4b33a4ad848ce81d4b3479eb17342cbca4a8d9f58d5fd9ba",
-      "treeHash": "42561b43ade642f235cfd96e16c86ed956fb59c7ca6c5e572ba51e23ac32ca46",
+      "entrypointHash": "f7f6cf6024d4dcb3011e289b5ecee361ecdde18fbc32d059270e88574426ac88",
+      "treeHash": "d5d0219ba19fc4c2bf6caf2057fb71705ae39307d718dc29c51644588917d775",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -7266,8 +7266,8 @@
       "sourcePath": "docs/ai/skills/oracles/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "e140a2fe23bd811e329274a34cdc0c1a4393517d8b6731f1c5e06ed587d9c553",
-      "treeHash": "8809e7e3a49311c0bd4541b700ed5d37227dd3d310d608ad2db76aef9fefb867",
+      "entrypointHash": "2a3551a9bbb72f489f83538b45e37a307712f6078fb723a4b03ecda4602b6d3e",
+      "treeHash": "5da2f934c952e6d6b919ce293a82ddd7225edc79f75ae8cd663e58559a87ad49",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -10738,8 +10738,8 @@
       "sourcePath": "skill/SKILL.md",
       "rawSkillHash": "51626cf4f3b6b1890581634792ad5ada4315dc70fe9d5746314a0ccf3ff4f038",
       "lockHash": null,
-      "entrypointHash": "6ff0af817c2ce4b6ae9b588f9d712e133597b8a23fbd5388369c19dc1ab19fc8",
-      "treeHash": "8f378f2a5ce7b902b9e7bf0527adad81b94c8b5ffdd45dd537518ce72e196b5e",
+      "entrypointHash": "8f2e17df4298f2d11594766fbb0df55de72058b8048a73b9638d9a5f8f8bd59d",
+      "treeHash": "9bb3b01648ba01af519f60b75d37fc3a785002f30d7f97c7a5ecf10a66ca0f59",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -10751,7 +10751,7 @@
         ]
       },
       "adaptations": [
-        "Kit skill folder vendored explicit-only (disable-model-invocation plus Codex agents/openai.yaml) with a marked Core overlay for Eve and factory boundaries, git hygiene, paid-run approval and Python-free packages; other files are byte-identical."
+        "Kit skill folder vendored explicit-only (disable-model-invocation plus Codex agents/openai.yaml) with a marked Core overlay for Eve boundaries, git hygiene, paid-run approval and Python-free packages; other files are byte-identical."
       ],
       "evidence": "docs/ai/skills/single-agent-loop/references/upstream.md",
       "reviewEvidence": [
@@ -11499,8 +11499,8 @@
       "sourcePath": "skills/engineering/to-spec/SKILL.md",
       "rawSkillHash": "43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088",
       "lockHash": "71b6e4dd625e894073e11e1e8057fe473d93d32956d9ada2370259c6497f4fcd",
-      "entrypointHash": "7724c0f8dc7521b5832da64be776791ee52b2e317303b0fe10ecca84194a9d61",
-      "treeHash": "b3cc57b9ade8b14e03e5a5da6cc074b103101610e3c71d0ffbb2b1c731186b3c",
+      "entrypointHash": "3c22a604313aa05752a56c4db06227edffbf87c68753e3fa49e98b1a95a4c5ac",
+      "treeHash": "9813a762dba64b554ec5a458dcb00713b728d6a9dd5a71dbbf3b705c326438d6",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -11893,8 +11893,8 @@
       "sourcePath": "packages/core/skills/ui-sdk/SKILL.md",
       "rawSkillHash": "ae96d59e4f575dbd28eb86b94a272adad34cd92271b4a8da2dd8cced1bbbf479",
       "lockHash": "3823077bab44eeb1a26c14cf9a39381fdcd75e7c04fe85d2ecc0b2200fd75e0e",
-      "entrypointHash": "0984f7a38009de7b80cf3fbc45fd3d82a5d25e27ed02203286a46236f786c21d",
-      "treeHash": "d3d669627bdf1bc8f1299cbf47a0ef4c521a6abe3c754a23c9b89105fa91e4ac",
+      "entrypointHash": "f5f747f3b53e20cba70d43a2c90d1e0af80405572cbb032694a94c01fd3a5f98",
+      "treeHash": "3c4853dd7faa6254585edbe3e52051927a7dc17a92abbfc1ea6d45e73a040eee",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -12074,12 +12074,12 @@
       "authorship": "Core adapter",
       "source": "haydenbleasel/ultracite",
       "importedRef": null,
-      "examinedRef": "5403bb9514e0acd001c8c760f7c96bc3a2d87ad4",
+      "examinedRef": "7e5575349d6c910a630df7cfcf413a049548ae36",
       "sourcePath": "skills/ultracite/SKILL.md",
-      "rawSkillHash": "78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38",
+      "rawSkillHash": "199c51486618eb7609d8ae6caae613777eb79cdb6b3c0c3dbda22719edc21b44",
       "lockHash": null,
       "entrypointHash": "bd48af83c3b8503c646098b6f0f8e60732047d72de4285512591c42cb0478ccc",
-      "treeHash": "2cf5b495d1800659c7c9aed028071ca2a357c6a74efa060779ba480151cae3fd",
+      "treeHash": "fb239552a7d3092f7d20df984b1ae4c479f65657b053216746b5cdf1ce94c069",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -12097,8 +12097,8 @@
       "reviewEvidence": [
         {
           "kind": "immutable-upstream-entrypoint",
-          "url": "https://github.com/haydenbleasel/ultracite/blob/5403bb9514e0acd001c8c760f7c96bc3a2d87ad4/skills/ultracite/SKILL.md",
-          "rawSha256": "78e816ea89c45d284481b54e52929fe58f5a5045dc48da3f4674b8eb74169d38",
+          "url": "https://github.com/haydenbleasel/ultracite/blob/7e5575349d6c910a630df7cfcf413a049548ae36/skills/ultracite/SKILL.md",
+          "rawSha256": "199c51486618eb7609d8ae6caae613777eb79cdb6b3c0c3dbda22719edc21b44",
           "matchesAfterRepositoryMarkdownFormatting": false,
           "acceptedDifferences": [
             "Use the pinned Ultracite presets with the Core launcher, formatter and bridges. Omit generic installation, upgrades and baseline advice."
@@ -12114,12 +12114,12 @@
             "oxfmt.config.mts",
             "tooling/quality/lint.mts"
           ],
-          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.4.0 release."
+          "claim": "The adapter follows Core commands and records the reviewed Ultracite 8.4.1 release."
         },
         {
           "kind": "exact-upstream-notice-import",
           "source": "haydenbleasel/ultracite",
-          "ref": "5403bb9514e0acd001c8c760f7c96bc3a2d87ad4",
+          "ref": "7e5575349d6c910a630df7cfcf413a049548ae36",
           "sourcePath": "license.md",
           "installedPath": "references/UPSTREAM-LICENSE",
           "sha256": "1489f7f3f3a315714a5499c0edd932102db31228dfc17eebf4c89a620988a813"
@@ -12520,8 +12520,8 @@
       "sourcePath": "skills/vitest/SKILL.md",
       "rawSkillHash": "d0c470a07b90936ca77fea9fbe25ab657a5bc1f386eb45b18bb70899df7e6baf",
       "lockHash": "0efd9cf8c56aada060d418d009cfe621a7915d0c73a958fe611985bc0c2fa4b8",
-      "entrypointHash": "881fc981969dbee8a5152ae87f4fb0a72897b58aafe315903feb2b72982d69e4",
-      "treeHash": "b91a00a796e39f878b48955bf10fbdba77238e1228e295ce4792472574287250",
+      "entrypointHash": "ea86fd176ef82ed0af8909799ecd391c9f581349c0b038991081173e3ee897f3",
+      "treeHash": "13c9b5ebae2d6718b34d5eb911fca3ab79fb5abf5d5188f8f6b9e76bd8e33ae1",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",

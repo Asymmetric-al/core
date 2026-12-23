@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CrmReportFilters, CrmReportSlice } from "@asym/database/types";
 
 const reportSliceSchema = z
-  .enum(["funds", "missionaries", "donors", "sync-failures"])
+  .enum(["funds", "missionaries", "donors"])
   .default("donors");
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -18,9 +18,7 @@ function cleanDate(value: string | null): string | null {
   }
 
   if (DATE_ONLY.test(value)) {
-    return Number.isNaN(new Date(`${value}T00:00:00Z`).getTime())
-      ? null
-      : value;
+    return z.iso.date().parse(value);
   }
 
   const date = new Date(value);

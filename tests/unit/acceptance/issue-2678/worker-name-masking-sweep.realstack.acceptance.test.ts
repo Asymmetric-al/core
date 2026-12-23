@@ -1,0 +1,1453 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "../issue-2674/harness";
+import {
+  readColumn,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isObject } from "../../helpers/workflow-values";
+import { fixtureSessionId } from "../shared/provider-session";
+import {
+  CORRECTIONS,
+  LEVELS,
+  ORGS,
+  STAFF_ROLES,
+  SWEEP_YEAR,
+  commentSql,
+  correctionSql,
+  everyWord,
+  intakeSql,
+  loginWords,
+  maskedWords,
+  organizationFundName,
+  recurringSql,
+  sweepFixtureSql,
+  sweepIds,
+  workerNames,
+  words,
+} from "./worker-name-sweep.fixture";
+import type {
+  CorrectionAction,
+  Level,
+  Org,
+  StaffRole,
+} from "./worker-name-sweep.fixture";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+type Audience = "public" | "staff" | "staff_directory";
+
+type Who =
+  | { kind: "donor" }
+  | { kind: "worker"; level: Level }
+  | { kind: "staff"; role: StaffRole }
+  | { kind: "service_role" }
+  | { kind: "tenant_guard" }
+  | { kind: "owner" };
+
+type Call = { who: Who; sql: string; shows: string[] };
+
+type Reader = {
+  audience: Audience;
+  showsStoredFundNames?: true;
+  calls: (org: Org) => Call[];
+  cross?: (org: Org, other: Org) => Call[];
+};
+
+type Gate = { capability: string } | "any staff";
+
+const ids = sweepIds();
+const capabilities: Record<string, string[]> = {};
+const stagedGift: Partial<Record<Org, string>> = {};
+const other = (org: Org): Org => (org === "A" ? "B" : "A");
+const names = (org: Org, level: Level) => workerNames(org, level);
+const w = (org: Org, level: Level) => ids[org].workers[level];
+const t = (org: Org) => `'${ids[org].tenant}'::uuid`;
+
+const list = (values: string[]) =>
+  `array[${values.map((v) => `'${v}'`).join(",")}]::uuid[]`;
+
+const workerIdsOf = (org: Org) => LEVELS.map((l) => w(org, l).worker);
+const postsOf = (org: Org) => LEVELS.map((l) => w(org, l).post);
+const loginsOf = (org: Org) => LEVELS.map((l) => w(org, l).user);
+const publicNames = (org: Org) => LEVELS.map((l) => names(org, l).publicName);
+
+const maskedPublic = (org: Org) =>
+  LEVELS.filter((l) => names(org, l).masked).map(
+    (l) => names(org, l).publicName,
+  );
+
+const labelOf = (org: Org, level: Level) =>
+  names(org, level).masked
+    ? names(org, level).publicName
+    : names(org, level).designation;
+
+const designated = (org: Org) => LEVELS.map((l) => labelOf(org, l));
+
+const unmasked = (
+  org: Org,
+  pick: (n: ReturnType<typeof workerNames>) => string[],
+) =>
+  LEVELS.filter((l) => !names(org, l).masked).flatMap((l) =>
+    pick(names(org, l)),
+  );
+
+const unmaskedPublic = (org: Org) => unmasked(org, (n) => [n.publicName]);
+
+const unmaskedLoginDisplay = (org: Org) =>
+  unmasked(org, (n) => [n.loginDisplay]);
+
+const unmaskedLoginNames = (org: Org) =>
+  unmasked(org, (n) => [n.loginFirst, n.loginLast]);
+
+const own = (org: Org, level: Level) => [names(org, level).publicName];
+const ownLabel = (org: Org, level: Level) => [labelOf(org, level)];
+
+const monthlyNames = (org: Org) => [
+  ...publicNames(org),
+  organizationFundName(org),
+];
+
+const careLookupNames = (org: Org, level: Level) =>
+  names(org, level).masked ? own(org, level) : [names(org, level).loginDisplay];
+
+const giftNames = (org: Org) => [...publicNames(org), ...designated(org)];
+
+const admits = (org: Org, role: StaffRole, gate: Gate) =>
+  gate === "any staff" ||
+  (capabilities[ids[org].staff[role].membership]?.includes(gate.capability) ??
+    false);
+
+const asStaff =
+  (sql: (org: Org) => string, gate: Gate, shows: (org: Org) => string[]) =>
+  (org: Org): Call[] =>
+    STAFF_ROLES.map((role) => ({
+      who: { kind: "staff", role },
+      sql: sql(org),
+      shows: admits(org, role, gate) ? shows(org) : [],
+    }));
+
+const asWorkers =
+  (sql: string, shows: (org: Org, level: Level) => string[]) =>
+  (org: Org): Call[] =>
+    LEVELS.map((level) => ({
+      who: { kind: "worker", level },
+      sql,
+      shows: shows(org, level),
+    }));
+
+const asDonor =
+  (sql: (org: Org) => string, shows: (org: Org) => string[]) =>
+  (org: Org): Call[] => [
+    { who: { kind: "donor" }, sql: sql(org), shows: shows(org) },
+  ];
+
+const perWorker =
+  (
+    who: Who,
+    sql: (org: Org, level: Level) => string,
+    shows: (org: Org, level: Level) => string[],
+  ) =>
+  (org: Org): Call[] =>
+    LEVELS.map((level) => ({
+      who,
+      sql: sql(org, level),
+      shows: shows(org, level),
+    }));
+
+const once =
+  (who: Who, sql: (org: Org) => string, shows: (org: Org) => string[]) =>
+  (org: Org): Call[] => [{ who, sql: sql(org), shows: shows(org) }];
+
+const crossAs =
+  (who: Who, sql: (org: Org, theirs: Org) => string) =>
+  (org: Org, theirs: Org): Call[] => [
+    { who, sql: sql(org, theirs), shows: [] },
+  ];
+
+const ADMIN: Who = { kind: "staff", role: "admin" };
+const DONOR: Who = { kind: "donor" };
+const SERVICE: Who = { kind: "service_role" };
+const GUARD: Who = { kind: "tenant_guard" };
+const OWNER: Who = { kind: "owner" };
+
+const READERS = {
+  "public.donor_own_pledges(integer)": {
+    audience: "public",
+    calls: asDonor(
+      () => "select public.donor_own_pledges(200) as r",
+      publicNames,
+    ),
+  },
+  "public.donor_own_donations(integer,integer)": {
+    audience: "public",
+    calls: asDonor(
+      () => "select public.donor_own_donations(200, 0) as r",
+      publicNames,
+    ),
+  },
+  "public.donor_annual_activity(integer)": {
+    audience: "public",
+    calls: asDonor(
+      () => `select * from public.donor_annual_activity(${SWEEP_YEAR})`,
+      giftNames,
+    ),
+  },
+  "public.donor_own_gift_page(text,integer)": {
+    audience: "public",
+    calls: asDonor(
+      () => "select * from public.donor_own_gift_page('', 100)",
+      giftNames,
+    ),
+  },
+  "public.donor_portal_gift_page(uuid,uuid,uuid,text,integer)": {
+    audience: "public",
+    calls: once(
+      SERVICE,
+      (o) =>
+        `select * from public.donor_portal_gift_page(${t(o)}, '${ids[o].donor}', '${ids[o].donorUser}', '', 100)`,
+      giftNames,
+    ),
+    cross: crossAs(
+      SERVICE,
+      (o, x) =>
+        `select * from public.donor_portal_gift_page(${t(x)}, '${ids[o].donor}', '${ids[o].donorUser}', '', 100)`,
+    ),
+  },
+  "public.donor_recurring_commitments(uuid,integer)": {
+    audience: "public",
+    calls: asDonor(
+      (o) => `select public.donor_recurring_commitments(${t(o)}, 50) as r`,
+      monthlyNames,
+    ),
+  },
+  "public.donor_live_recurring_commitments(uuid,integer)": {
+    audience: "public",
+    calls: asDonor(
+      (o) => `select public.donor_live_recurring_commitments(${t(o)}, 50) as r`,
+      monthlyNames,
+    ),
+    cross: crossAs(
+      DONOR,
+      (_o, x) =>
+        `select public.donor_live_recurring_commitments(${t(x)}, 50) as r`,
+    ),
+  },
+  "public.feed_post_authors(uuid[])": {
+    audience: "public",
+    calls: (org) => [
+      ...asDonor(
+        (o) => `select * from public.feed_post_authors(${list(postsOf(o))})`,
+        unmaskedPublic,
+      )(org),
+      ...asWorkers(
+        `select * from public.feed_post_authors(${list(postsOf(org))})`,
+        (o) => unmaskedPublic(o),
+      )(org),
+    ],
+    cross: crossAs(
+      DONOR,
+      (_o, x) => `select * from public.feed_post_authors(${list(postsOf(x))})`,
+    ),
+  },
+  "public.post_comments_for_reader(uuid)": {
+    audience: "public",
+    calls: (org) => [
+      ...asDonor(
+        (o) =>
+          `select * from public.post_comments_for_reader('${w(o, "standard").post}')`,
+        publicNames,
+      )(org),
+      ...asWorkers(
+        `select * from public.post_comments_for_reader('${w(org, "standard").post}')`,
+        (o) => publicNames(o),
+      )(org),
+    ],
+    cross: crossAs(
+      DONOR,
+      (_o, x) =>
+        `select * from public.post_comments_for_reader('${w(x, "standard").post}')`,
+    ),
+  },
+  "public.missionary_tenant_directory(integer,integer)": {
+    audience: "public",
+    calls: asWorkers(
+      "select * from public.missionary_tenant_directory(200, 0)",
+      (o) => publicNames(o),
+    ),
+  },
+  "public.missionary_own_workspace_record()": {
+    audience: "public",
+    calls: asWorkers(
+      "select * from public.missionary_own_workspace_record()",
+      own,
+    ),
+  },
+  "public.missionary_posted_lines_page(date,date,uuid,integer,integer)": {
+    audience: "public",
+    calls: asWorkers(
+      "select * from public.missionary_posted_lines_page(null, null, null, null, 100)",
+      ownLabel,
+    ),
+  },
+  "public.web_studio_missionary_subject(uuid,uuid)": {
+    audience: "public",
+    calls: (org) =>
+      LEVELS.flatMap((level) =>
+        asStaff(
+          (o) =>
+            `select * from public.web_studio_missionary_subject(${t(o)}, '${w(o, level).worker}')`,
+          { capability: "web_studio.edit" },
+          (o) => own(o, level),
+        )(org),
+      ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        crossAs(
+          ADMIN,
+          () =>
+            `select * from public.web_studio_missionary_subject(${t(x)}, '${w(x, level).worker}')`,
+        )(org, x),
+      ),
+  },
+  "public.web_studio_fund_subject(uuid,uuid)": {
+    audience: "public",
+    calls: (org) =>
+      LEVELS.flatMap((level) =>
+        asStaff(
+          (o) =>
+            `select * from public.web_studio_fund_subject(${t(o)}, '${w(o, level).fund}')`,
+          { capability: "web_studio.edit" },
+          (o) => (names(o, level).masked ? own(o, level) : []),
+        )(org),
+      ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        crossAs(
+          ADMIN,
+          () =>
+            `select * from public.web_studio_fund_subject(${t(x)}, '${w(x, level).fund}')`,
+        )(org, x),
+      ),
+  },
+  "public.worker_public_name(public.missionaries)": {
+    audience: "public",
+    calls: once(
+      SERVICE,
+      (o) =>
+        `select public.worker_public_name(m) from public.missionaries m where m.tenant_id = ${t(o)}`,
+      publicNames,
+    ),
+  },
+  "public.donor_worker_label(public.missionaries)": {
+    audience: "public",
+    calls: once(
+      SERVICE,
+      (o) =>
+        `select public.donor_worker_label(m) from public.missionaries m where m.tenant_id = ${t(o)}`,
+      publicNames,
+    ),
+  },
+  "public.post_author_public_name(public.posts)": {
+    audience: "public",
+    calls: once(
+      SERVICE,
+      (o) =>
+        `select public.post_author_public_name(p) from public.posts p where p.tenant_id = ${t(o)}`,
+      publicNames,
+    ),
+  },
+  "public.donor_fund_label(public.funds)": {
+    audience: "public",
+    calls: once(
+      SERVICE,
+      (o) =>
+        `select public.donor_fund_label(f) from public.funds f where f.tenant_id = ${t(o)}`,
+      publicNames,
+    ),
+  },
+  "private.worker_public_name_for(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.worker_public_name_for(${t(o)}, '${w(o, l).worker}') as r`,
+      own,
+    ),
+  },
+  "private.worker_published_name(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.worker_published_name(${t(o)}, '${w(o, l).worker}') as r`,
+      own,
+    ),
+  },
+  "private.worker_public_name_in_tenant(uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      GUARD,
+      (o, l) =>
+        `select private.worker_public_name_in_tenant(${t(o)}, '${w(o, l).worker}') as r`,
+      own,
+    ),
+    cross: (org, x) =>
+      LEVELS.flatMap((level) =>
+        crossAs(
+          GUARD,
+          () =>
+            `select private.worker_public_name_in_tenant(${t(x)}, '${w(x, level).worker}') as r`,
+        )(org, x),
+      ),
+  },
+  "private.safe_receipt_designation(uuid,uuid,text)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.safe_receipt_designation(${t(o)}, '${w(o, l).worker}', '${names(o, l).designation}') as r`,
+      ownLabel,
+    ),
+  },
+  "private.donor_worker_designation(uuid,uuid,text)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.donor_worker_designation(${t(o)}, '${w(o, l).worker}', '${names(o, l).designation}') as r`,
+      ownLabel,
+    ),
+  },
+  "private.receipt_worker_label(uuid,uuid,text)": {
+    audience: "public",
+    calls: (org) => [
+      ...perWorker(
+        OWNER,
+        (o, l) =>
+          `select private.receipt_worker_label(${t(o)}, '${w(o, l).worker}', '${names(o, l).designation}') as r`,
+        ownLabel,
+      )(org),
+      ...perWorker(
+        OWNER,
+        (o, l) =>
+          `select private.receipt_worker_label(${t(o)}, '${w(o, l).worker}', null) as r`,
+        own,
+      )(org),
+    ],
+  },
+  "private.publication_safe_receipt_lines(uuid,jsonb)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.publication_safe_receipt_lines(${t(o)}, jsonb_build_array(
+           jsonb_build_object('missionary_id', '${w(o, l).worker}', 'label', '${names(o, l).designation}'),
+           jsonb_build_object('fund_id', '${w(o, l).fund}', 'label', '${names(o, l).staff}'))) as r`,
+      ownLabel,
+    ),
+  },
+  "private.receipt_fact_lines(uuid,uuid)": {
+    audience: "public",
+    calls: once(
+      GUARD,
+      (o) =>
+        `select private.receipt_fact_lines(${t(o)}, '${stagedGift[o]}') as r`,
+      publicNames,
+    ),
+    cross: crossAs(
+      GUARD,
+      (_o, x) =>
+        `select private.receipt_fact_lines(${t(x)}, '${stagedGift[x]}') as r`,
+    ),
+  },
+  "private.posted_line_name(uuid,uuid,uuid)": {
+    audience: "public",
+    calls: perWorker(
+      OWNER,
+      (o, l) =>
+        `select private.posted_line_name(${t(o)}, null, '${w(o, l).worker}') as by_worker,
+                private.posted_line_name(${t(o)}, '${w(o, l).fund}', null) as by_fund`,
+      own,
+    ),
+    cross: crossAs(
+      OWNER,
+      (o, x) =>
+        `select private.posted_line_name(${t(o)}, null, '${w(x, "standard").worker}') as by_worker,
+                private.posted_line_name(${t(o)}, '${w(x, "standard").fund}', null) as by_fund`,
+    ),
+  },
+  "private.posted_gift_current_lines": {
+    audience: "public",
+    calls: once(
+      OWNER,
+      (o) =>
+        `select * from private.posted_gift_current_lines where tenant_id = ${t(o)}`,
+      designated,
+    ),
+  },
+  "public.line_based_gift_lines(uuid,uuid[])": {
+    audience: "staff",
+    calls: once(
+      SERVICE,
+      (o) =>
+        `select * from public.line_based_gift_lines(${t(o)}, array['${ids[o].stagedDonation}']::uuid[])`,
+      publicNames,
+    ),
+    cross: crossAs(
+      SERVICE,
+      (o, x) =>
+        `select * from public.line_based_gift_lines(${t(o)}, array['${ids[x].stagedDonation}']::uuid[])`,
+    ),
+  },
+  "public.staff_post_authors(uuid[])": {
+    audience: "staff",
+    calls: asStaff(
+      (o) => `select * from public.staff_post_authors(${list(postsOf(o))})`,
+      "any staff",
+      publicNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) => `select * from public.staff_post_authors(${list(postsOf(x))})`,
+    ),
+  },
+  "public.admin_missionary_directory_rows(integer,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      () => "select * from public.admin_missionary_directory_rows(200, 0)",
+      { capability: "admin.dashboard.access" },
+      maskedPublic,
+    ),
+  },
+  "public.member_care_directory_rows(uuid,uuid,integer)": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        (o) =>
+          `select * from public.member_care_directory_rows(${t(o)}, null, 250)`,
+        { capability: "care.access" },
+        maskedPublic,
+      )(org),
+      ...LEVELS.flatMap((level) =>
+        asStaff(
+          (o) =>
+            `select * from public.member_care_directory_rows(${t(o)}, '${w(o, level).worker}', 250)`,
+          { capability: "care.access" },
+          (o) => careLookupNames(o, level),
+        )(org),
+      ),
+    ],
+    cross: (org, x) =>
+      STAFF_ROLES.flatMap((role) =>
+        [
+          `${t(x)}, null`,
+          ...LEVELS.flatMap((level) => [
+            `${t(x)}, '${w(x, level).worker}'`,
+            `${t(org)}, '${w(x, level).worker}'`,
+          ]),
+        ].flatMap((args) =>
+          crossAs(
+            { kind: "staff", role },
+            () =>
+              `select * from public.member_care_directory_rows(${args}, 250)`,
+          )(org, x),
+        ),
+      ),
+  },
+  "public.worker_records(uuid)": {
+    audience: "staff",
+    calls: asStaff(
+      () => "select * from public.worker_records(null)",
+      "any staff",
+      (o) => [...LEVELS.map((l) => names(o, l).staff), ...maskedPublic(o)],
+    ),
+  },
+  "public.unreviewed_worker_security_levels()": {
+    audience: "staff",
+    calls: asStaff(
+      () => "select * from public.unreviewed_worker_security_levels()",
+      "any staff",
+      (o) => [names(o, "restricted").staff],
+    ),
+  },
+  "public.staff_gift_commitment(uuid)": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select public.staff_gift_commitment('${ids[o].stagedDonation}') as r`,
+      { capability: "admin.gifts.manage" },
+      maskedPublic,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.staff_gift_commitment('${ids[x].stagedDonation}') as r`,
+    ),
+  },
+  "public.staff_recurring_commitments(uuid,uuid,text,integer)": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select public.staff_recurring_commitments(${t(o)}, null, null, 50) as r`,
+      { capability: "contributions.view_detail" },
+      maskedPublic,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.staff_recurring_commitments(${t(x)}, null, null, 50) as r`,
+    ),
+  },
+  "public.staff_posted_lines_page(uuid,uuid,uuid,date,date,date,uuid,integer,integer)":
+    {
+      audience: "staff",
+      calls: asStaff(
+        () =>
+          "select * from public.staff_posted_lines_page(null, null, null, null, null, null, null, null, 100)",
+        "any staff",
+        maskedPublic,
+      ),
+    },
+  "public.staff_giving_report_snapshot(text,date,date,jsonb,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      () => "select public.staff_giving_report_snapshot('missionaries') as r",
+      { capability: "admin.reports.view" },
+      (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+    ),
+  },
+  "public.crm_missionary_labels(uuid,uuid[])": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select * from public.crm_missionary_labels(${t(o)}, ${list(workerIdsOf(o))})`,
+      "any staff",
+      unmaskedLoginDisplay,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select * from public.crm_missionary_labels(${t(x)}, ${list(workerIdsOf(x))})`,
+    ),
+  },
+  "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
+    audience: "public",
+    showsStoredFundNames: true,
+    calls: asStaff(
+      (o) =>
+        `select public.gift_deductibility_inputs(${t(o)}, '${ids[o].stagedDonation}') as r`,
+      { capability: "contributions.apply_corrections" },
+      publicNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.gift_deductibility_inputs(${t(x)}, '${ids[x].stagedDonation}') as r`,
+    ),
+  },
+  "public.tenant_member_directory(uuid)": {
+    audience: "staff",
+    calls: asStaff(
+      (o) => `select * from public.tenant_member_directory(${t(o)})`,
+      "any staff",
+      unmaskedLoginDisplay,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) => `select * from public.tenant_member_directory(${t(x)})`,
+    ),
+  },
+  "public.tenant_member_directory(uuid,uuid[])": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select * from public.tenant_member_directory(${t(o)}, ${list(loginsOf(o))})`,
+      "any staff",
+      unmaskedLoginDisplay,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select * from public.tenant_member_directory(${t(x)}, ${list(loginsOf(x))})`,
+    ),
+  },
+  "public.support_member_names(uuid,uuid[])": {
+    audience: "staff",
+    calls: asStaff(
+      (o) =>
+        `select * from public.support_member_names(${t(o)}, ${list(loginsOf(o))})`,
+      "any staff",
+      unmaskedLoginNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select * from public.support_member_names(${t(x)}, ${list(loginsOf(x))})`,
+    ),
+  },
+  "public.admin_comment_authors(uuid[])": {
+    audience: "staff",
+    calls: asStaff(
+      (o) => `select * from public.admin_comment_authors(${list(loginsOf(o))})`,
+      "any staff",
+      unmaskedLoginNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select * from public.admin_comment_authors(${list(loginsOf(x))})`,
+    ),
+  },
+  "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)":
+    {
+      audience: "staff",
+      calls: asStaff(
+        (o) =>
+          `select public.crm_relationships_page(${t(o)}, null, null, null, false, 0, 200, now()) as r`,
+        "any staff",
+        unmaskedLoginDisplay,
+      ),
+      cross: crossAs(
+        ADMIN,
+        (_o, x) =>
+          `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
+      ),
+    },
+} satisfies Record<string, Reader>;
+
+const NOT_CALLED = {
+  "public.checkout_giving_config(text,jsonb,text,uuid)":
+    "needs an admitted Site with an active domain; names a worker only through private.worker_published_name, swept here",
+  "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
+    "reached only through checkout_giving_config; names a worker only through private.worker_published_name, swept here",
+  "private.giving_config_for(uuid,jsonb,uuid)":
+    "reached only through checkout_giving_config",
+  "public.read_public_worker_frame(text,text,uuid)":
+    "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
+  "public.read_public_project_frame(text,text,uuid)":
+    "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
+  "public.gift_receipt_file_claim(integer,integer)":
+    "hands over to the three-argument claim",
+  "public.gift_receipt_file_claim(integer,integer,uuid[])":
+    "claims from the receipt queue of every tenant",
+  "private.receipt_file_projection_proof(uuid,jsonb)":
+    "needs a rendered receipt file",
+  "private.giving_report_rows(uuid,text,date,date,text,boolean,boolean,boolean)":
+    "a report aggregate reached through staff_giving_report",
+  "private.tenant_posted_lines_page(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer)":
+    "reached through the posted-line pages swept here",
+  "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean)":
+    "reached through the posted-line pages swept here",
+  "private.recurring_donor_page(uuid,uuid,integer,uuid,boolean)":
+    "reached through donor_recurring_commitments and donor_live_recurring_commitments, swept here",
+  "tenant_guard.donor_recurring_commitments(uuid,integer)":
+    "reached through public.donor_recurring_commitments, swept here",
+  "tenant_guard.donor_live_recurring_commitments(uuid,integer)":
+    "reached through public.donor_live_recurring_commitments, swept here",
+  "tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)":
+    "reached through public.staff_recurring_commitments, swept here",
+  "public.staff_posted_contribution_rows(uuid,uuid[])":
+    "serves staff the rows of public.line_based_gift_lines, swept here",
+  "public.staff_giving_report(text,date,date,jsonb,text,integer)":
+    "a staff report aggregate; names a worker through public.crm_missionary_labels, swept here",
+  "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)":
+    "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
+  "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
+    "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+  "authz.post_comment_author_names(uuid)":
+    "reached through post_comments_for_reader, swept here",
+} satisfies Record<string, string>;
+
+const SERVES_NO_WORKER_NAME = {
+  "public.worker_public_display_name(text,text,text)":
+    "a pure function of the names it is given",
+  "public.worker_public_profile(public.missionaries)":
+    "returns story, tagline and photo, no name",
+  "public.read_public_site(text)": "a Site's name",
+  "public.crm_donor_rows(uuid,text)": "donors' names",
+  "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
+    "donors' names",
+  "public.crm_donors_list(uuid)": "donors' names",
+  "public.search_crm_donors(uuid,text)": "donors' names",
+  "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
+    "the givers' names; a gift's worker is an id",
+  "public.decide_follower_request(uuid,text,uuid,text,text)": "a donor's name",
+  "tenant_guard.decide_follower_request(uuid,text,uuid,text,text)":
+    "a donor's name",
+  "public.missionary_own_follower_requests()": "donors' names",
+  "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_own_tasks()": "donors' names",
+  "public.missionary_workspace_follower_request_write(uuid,uuid,text,uuid,text,text)":
+    "a donor's name",
+  "public.missionary_workspace_follower_requests(uuid,uuid)": "donors' names",
+  "private.posted_receipt_claim_current(uuid,uuid)":
+    "returns a boolean: whether a receipt's stored labels still match the projection",
+  "private.extract_screened_entries(text,text,jsonb)": "import column labels",
+  "private.walk_screened_json(text,integer,text,jsonb)": "import column labels",
+  "private.withheld_folded_names_for_parties(uuid,uuid[])":
+    "returns withheld names on purpose, to refuse publication text that contains them; no request role runs it",
+  "private.worker_known_names(uuid,uuid[])":
+    "returns the names Core holds on purpose, to refuse an alias or publication text that repeats one; only its owner runs it",
+  "public.list_public_organization_funds(text)":
+    "organization funds' names; an organization fund has no worker (funds_organization_kind_check)",
+  "tenant_guard.create_organization_fund(uuid,uuid,text,text,text,text)":
+    "an organization fund's name",
+  "tenant_guard.update_organization_fund(uuid,uuid,text,text,text,boolean)":
+    "an organization fund's name",
+  "tenant_guard.close_organization_fund(uuid,uuid,text)":
+    "an organization fund's name",
+  "tenant_guard.set_organization_fund_visibility(uuid,uuid,text,text)":
+    "an organization fund's name",
+  "tenant_guard.set_organization_fund_code(uuid,uuid,text)":
+    "an organization fund's id and code",
+  "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
+  "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
+  "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
+  "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
+  "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
+    "a legal entity's name",
+  "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
+    "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
+  "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
+  "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
+  "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
+  "public.update_own_profile(uuid,jsonb,jsonb)": "the caller's own profile",
+  "public.update_donor_portal_profile(uuid,jsonb,jsonb)":
+    "ids and the caller's own photo",
+  "public.donor_own_receipt_file_download(uuid)":
+    "a receipt file's state, storage key and digests",
+  "public.donor_own_receipt_file_projections(uuid[])": "receipt files' states",
+  "public.donor_own_receipt_file_states(uuid[])": "receipt files' states",
+  "public.staff_receipt_file_projection(uuid)":
+    "a receipt file's state, storage key and digests",
+  "public.staff_receipt_delivery_states(uuid[],boolean)":
+    "receipt deliveries' states",
+  "public.staff_giving_report_members(text,text,text,date,date,jsonb,text,uuid,integer)":
+    "gift ids, dates and amounts",
+  "tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)": "ids",
+  "tenant_guard.create_worker(uuid,text,text,text,text,text,text,uuid,text)":
+    "ids and the security level",
+  "tenant_guard.create_worker(uuid,text,text,text,text,text,text,uuid,text,boolean)":
+    "ids and the security level",
+  "tenant_guard.invite_worker(uuid,text,uuid,text,text,text,text,uuid,text)":
+    "ids and the invitation",
+  "tenant_guard.set_worker_identity(uuid,uuid,text,text,text,text,text,text,text)":
+    "ids and the security level",
+  "tenant_guard.restrict_worker_publication(uuid,uuid,text,text,boolean,text)":
+    "ids, the security level and do_not_publish",
+  "tenant_guard.restrict_worker_publication(uuid,uuid,text,text,boolean,text,boolean)":
+    "ids, the security level and do_not_publish",
+  "public.worker_alias_warnings()":
+    "assignment ids and the kinds of source, never a name",
+  "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
+    "ids and the receipt's eligibility and number",
+  "tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean)":
+    "an id and a status",
+  "tenant_guard.decide_contribution_change_request(uuid,uuid,text,text,boolean)":
+    "an id and a status",
+  "tenant_guard.request_receipt_resend(uuid,uuid,uuid,uuid,text,text,jsonb)":
+    "ids and delivery states",
+  "tenant_guard.request_receipt_resends(uuid,text,jsonb,text,text,jsonb,jsonb,jsonb)":
+    "ids, counts and delivery states",
+  "tenant_guard.request_site_publish(uuid,uuid,uuid,uuid,text,text,uuid,uuid,uuid[],uuid[],uuid,timestamp with time zone,text,text,uuid[],uuid[],text[],text[],jsonb,jsonb,timestamp with time zone)":
+    "ids, the page path and the resolved reach",
+  "tenant_guard.resolve_gift_hold(uuid,uuid,text)":
+    "ids and a recheck of the giver's name",
+  "tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)":
+    "an id and an outcome",
+  "private.posted_gift_line_targets":
+    "the stored designation, readable by postgres alone; the readers that serve it project it first (posted_gift_current_lines and the posted-line pages, swept here)",
+} satisfies Record<string, string>;
+
+const SWEPT_THROUGH_A_COMMAND = {
+  "private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)":
+    "writes the corrected receipt facts; reached through public.apply_posted_gift_item as staff:finance in its own test below",
+  "private.posted_gift_change_history(uuid,uuid)":
+    "shows the correction that command recorded; reached through public.read_contribution_change_approvals as staff:finance in the same test",
+} satisfies Record<string, string>;
+
+const CENSUS_SQL = `
+  with recursive fn as (
+    select p.oid, n.nspname, p.proname, p.prorettype,
+           pg_catalog.regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') as src,
+           pg_catalog.has_function_privilege('anon', p.oid, 'execute')
+             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute') as request,
+           ty.typcategory not in ('B', 'N', 'D')
+             and p.prorettype <> all (array['void', 'trigger', 'uuid', 'uuid[]']::regtype[]) as carries_text
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      join pg_catalog.pg_type ty on ty.oid = p.prorettype
+     where n.nspname in ('public', 'private', 'tenant_guard', 'authz')
+       and p.prokind = 'f'
+  ), reach (root, oid) as (
+    select oid, oid from fn where request and carries_text
+    union
+    select r.root, callee.oid
+      from reach r
+      join fn caller on caller.oid = r.oid
+     cross join lateral pg_catalog.regexp_matches(caller.src, '\\m(public|private|tenant_guard|authz)\\.([a-z0-9_]+)\\s*\\(', 'g') as called
+      join fn callee on callee.nspname = called[1] and callee.proname = called[2] and not callee.request
+  )
+  select r.root::regprocedure::text as sig
+    from reach r
+    join fn on fn.oid = r.oid
+   where fn.src ~* '(worker_public_name|donor_worker_label|donor_fund_label|receipt_worker_label|post_author_public_name|worker_published_name|safe_receipt_designation|donor_worker_designation)'
+      or fn.src ~* '\\m(display_name|full_name|first_name|last_name|legal_name|public_alias)\\M'
+      or (fn.src ~* '\\mfunds\\M' and fn.src ~* '\\mname\\M')
+      or fn.src ~* '(to_jsonb?|row_to_json)\\s*\\(\\s*([a-z_]+)\\s*\\).*\\m(parties|party_restricted|profiles|ministry_profile_revisions|funds)\\s+(as\\s+)?\\2\\M'
+      or fn.prorettype in (select c.reltype from pg_catalog.pg_class c
+                            where c.oid = any (array['public.parties', 'private.party_restricted', 'public.profiles', 'public.ministry_profile_revisions', 'public.funds']::regclass[]))
+  union
+  select p.oid::regprocedure::text
+    from pg_catalog.pg_proc p
+    join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'private', 'tenant_guard', 'authz')
+     and p.prokind = 'f'
+     and pg_catalog.pg_get_function_result(p.oid) <> 'trigger'
+     and (pg_catalog.pg_get_functiondef(p.oid) ~ '(worker_public_name|donor_worker_label|receipt_worker_label|post_author_public_name|worker_published_name|safe_receipt_designation|donor_worker_designation)'
+       or (pg_catalog.pg_get_functiondef(p.oid) ~* '(missionar|worker|ministry_assignment|parties|profiles)'
+           and exists (select 1 from unnest(p.proargnames) with ordinality as u(a, i)
+                        where p.proargmodes[i] in ('o', 't', 'b') and a ~* '(name|label|designation)')))
+  union
+  select c.oid::regclass::text
+    from pg_catalog.pg_class c
+    join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+   where n.nspname in ('public', 'private', 'tenant_guard', 'authz')
+     and c.relkind in ('v', 'm')
+     and pg_catalog.pg_get_viewdef(c.oid) ~* '(missionar|worker|ministry_assignment|parties|profiles)'
+     and exists (select 1 from pg_catalog.pg_attribute a
+                  where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                    and a.attname ~* '(name|label|designation)')
+   order by 1`;
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 FR-17 and FR-38: every database reader that names a worker masks a restricted or high-risk worker for the callers it serves (D-411; plan WP5 'one name projection', WP14 'no query open to a donor, a missionary, an anonymous caller or staff without clearance returns a restricted worker's legal name')",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    const self: Record<string, string> = {};
+    const queryAs = asRole(db, self);
+
+    beforeAll(async () => {
+      await db.connect();
+      await db.query("begin");
+      await db.query(sweepFixtureSql(ids));
+
+      for (const org of ORGS) {
+        const o = ids[org];
+        await db.query("set local role tenant_guard");
+        await db.query("select tenant_guard.enter($1::uuid)", [o.tenant]);
+
+        for (const sql of intakeSql(o)) {
+          await db.query(sql);
+        }
+
+        await db.query("reset role");
+        await db.query("select set_config('app.current_tenant_id', '', true)");
+
+        const staged = await db.query(
+          "select id from public.staged_gifts where donation_id = $1::uuid",
+          [o.stagedDonation],
+        );
+
+        stagedGift[org] = readText(readColumn(staged.rows[0], "id"));
+
+        for (const sql of [...recurringSql(o), ...commentSql(o)]) {
+          await db.query(sql);
+        }
+
+        for (const user of [
+          o.donorUser,
+          ...STAFF_ROLES.map((r) => o.staff[r].user),
+          ...loginsOf(org),
+        ]) {
+          self[user] = user;
+        }
+
+        for (const role of STAFF_ROLES) {
+          const r = await db.query(
+            "select authz.assignment_capabilities($1::uuid) as caps",
+            [o.staff[role].membership],
+          );
+
+          capabilities[o.staff[role].membership] = readStrings(
+            readColumn(r.rows[0], "caps"),
+          );
+        }
+      }
+
+      await db.query("set constraints all immediate");
+      await db.query("set constraints all deferred");
+    });
+
+    afterAll(async () => {
+      await db.query("rollback");
+      await db.end();
+    });
+
+    const callerOf = (
+      org: Org,
+      who: Exclude<Who, { kind: "owner" } | { kind: "tenant_guard" }>,
+    ) => {
+      const o = ids[org];
+
+      const signedIn = (user: string, membership: string) => ({
+        role: "authenticated",
+        caller: {
+          sub: user,
+          headers: {
+            "x-asym-tenant": o.tenant,
+            "x-asym-assignment": membership,
+          },
+        },
+      });
+
+      if (who.kind === "donor") {
+        return signedIn(o.donorUser, o.donorMembership);
+      }
+
+      if (who.kind === "worker") {
+        return signedIn(
+          o.workers[who.level].user,
+          o.workers[who.level].membership,
+        );
+      }
+
+      if (who.kind === "staff") {
+        return signedIn(o.staff[who.role].user, o.staff[who.role].membership);
+      }
+
+      return { role: "service_role", caller: {} };
+    };
+
+    const label = (who: Who) => {
+      if (who.kind === "worker") {
+        return `${who.level} worker`;
+      }
+
+      return who.kind === "staff" ? `staff:${who.role}` : who.kind;
+    };
+
+    const failureOf = (error: unknown) => {
+      const code = isObject(error) && "code" in error ? error.code : undefined;
+
+      const message =
+        isObject(error) && "message" in error ? error.message : undefined;
+
+      return {
+        code: code === null || code === undefined ? "?" : readText(code),
+        message:
+          message === null || message === undefined
+            ? String(error)
+            : readText(message),
+      };
+    };
+
+    const direct = async (org: Org, call: Call) => {
+      await db.query("savepoint sweep_direct");
+
+      try {
+        if (call.who.kind === "tenant_guard") {
+          await db.query("set local role tenant_guard");
+          await db.query("select tenant_guard.enter($1::uuid)", [
+            ids[org].tenant,
+          ]);
+        }
+
+        const r = await db.query(call.sql);
+
+        return { code: null, message: "", text: JSON.stringify(r.rows) };
+      } catch (error) {
+        return { ...failureOf(error), text: "[]" };
+      } finally {
+        await db.query("rollback to savepoint sweep_direct");
+      }
+    };
+
+    const run = async (org: Org, call: Call) => {
+      const { who } = call;
+
+      if (who.kind === "owner" || who.kind === "tenant_guard") {
+        return await direct(org, call);
+      }
+
+      const { role, caller } = callerOf(org, who);
+      const r = await queryAs(role, caller, call.sql);
+
+      return { code: r.code, message: r.message, text: JSON.stringify(r.rows) };
+    };
+
+    const forbiddenFor = (org: Org, audience: Audience) => {
+      const masked = LEVELS.filter((l) => names(org, l).masked).map((l) =>
+        names(org, l),
+      );
+
+      return [
+        ...ORGS.flatMap((o) =>
+          LEVELS.flatMap((l) => words(names(o, l).legal)),
+        ).map((word) => [word, "a legal name"]),
+        ...LEVELS.flatMap((l) => everyWord(names(other(org), l))).map(
+          (word) => [word, "the other organization's worker"],
+        ),
+        ...(audience === "public"
+          ? masked.flatMap((n) =>
+              maskedWords(n).map((word) => [
+                word,
+                "a restricted or high-risk worker's non-public name",
+              ]),
+            )
+          : []),
+        ...(audience === "staff_directory"
+          ? masked.flatMap((n) =>
+              loginWords(n).map((word) => [
+                word,
+                "a restricted or high-risk worker's login name",
+              ]),
+            )
+          : []),
+      ];
+    };
+
+    const problemsOf = async (reader: string, spec: Reader) => {
+      const problems: string[] = [];
+
+      if (
+        !ORGS.some((org) =>
+          spec.calls(org).some((call) => call.shows.length > 0),
+        )
+      ) {
+        problems.push(
+          `${reader}: no caller is expected to see a name, so the sweep would prove nothing for it`,
+        );
+      }
+
+      for (const org of ORGS) {
+        const theirs = other(org);
+
+        const calls = [
+          ...spec.calls(org).map((call) => ({
+            call,
+            forbidden: forbiddenFor(org, spec.audience),
+            cross: false,
+          })),
+          ...(spec.cross?.(org, theirs) ?? []).map((call) => ({
+            call,
+            forbidden: [
+              ...forbiddenFor(org, spec.audience),
+              ...LEVELS.flatMap((l) => everyWord(names(theirs, l))).map(
+                (word) => [word, "the other organization's worker"],
+              ),
+            ],
+            cross: true,
+          })),
+        ];
+
+        for (const { call, forbidden, cross } of calls) {
+          const ran = await run(org, call);
+          let text = ran.text;
+
+          if (spec.showsStoredFundNames && !cross) {
+            for (const level of LEVELS) {
+              text = text.replaceAll(names(org, level).fund, "");
+            }
+          }
+
+          const out = { ...ran, text };
+          const where = `${reader} · org ${org} · ${label(call.who)}${cross ? ` · given org ${theirs}'s ids` : ""}`;
+
+          if (call.shows.length > 0 && out.code !== null) {
+            problems.push(`${where}: refused (${out.code} ${out.message})`);
+          }
+
+          for (const [word, why] of forbidden) {
+            if (word && out.text.includes(word)) {
+              problems.push(`${where}: shows ${word} (${why})`);
+            }
+          }
+
+          for (const name of call.shows) {
+            if (!out.text.includes(name)) {
+              problems.push(`${where}: does not show ${name}`);
+            }
+          }
+        }
+      }
+
+      return problems;
+    };
+
+    const extra = (audience: Audience) => {
+      if (audience === "public") {
+        return ", no restricted or high-risk worker's staff, login, designation or fund name";
+      }
+
+      return audience === "staff_directory"
+        ? ", no restricted or high-risk worker's login name"
+        : "";
+    };
+
+    it.each(
+      Object.entries(READERS).map(
+        ([reader, spec]): [string, Audience, string, Reader] => [
+          reader,
+          spec.audience,
+          extra(spec.audience),
+          spec,
+        ],
+      ),
+    )(
+      "%s, %s audience, called as every role it serves in both organizations: no legal name, no other organization's worker%s, and the public name where the rule shows a name",
+      async (reader, _audience, _extra, spec) => {
+        await expect(problemsOf(reader, spec)).resolves.toEqual([]);
+      },
+    );
+
+    const monthlyFundLabels = async (org: Org, reader: string) => {
+      const { role, caller } = callerOf(org, DONOR);
+
+      const r = await queryAs(
+        role,
+        caller,
+        `select line ->> 'line_id' as id, line ->> 'label' as label
+           from jsonb_array_elements(${reader}(${t(org)}, 50)) as gift,
+                jsonb_array_elements(gift -> 'lines') as line`,
+      );
+
+      expect(r.code, r.message).toBeNull();
+
+      const labels = new Map(
+        r.rows.map((row) => [
+          readText(readColumn(row, "id")),
+          readText(readColumn(row, "label")),
+        ]),
+      );
+
+      return {
+        organization: labels.get(ids[org].recurringOrganizationLine),
+        workers: LEVELS.map((l) => labels.get(w(org, l).recurringFundLine)),
+      };
+    };
+
+    const donorFundLabels = async (org: Org) => {
+      const r = await db.query(
+        `select public.donor_fund_label(f) as label
+           from unnest($1::uuid[]) with ordinality as asked (id, n)
+           join public.funds f on f.tenant_id = $2::uuid and f.id = asked.id
+          order by asked.n`,
+        [LEVELS.map((l) => w(org, l).fund), ids[org].tenant],
+      );
+
+      return r.rows.map((row) => readText(readColumn(row, "label")));
+    };
+
+    it.each([
+      "public.donor_recurring_commitments",
+      "public.donor_live_recurring_commitments",
+    ])(
+      "%s labels a monthly line to a worker's fund by the worker's public name, as public.donor_fund_label does, to a do-not-publish worker's fund 'Missionary support', and to an organization's fund by that fund's name",
+      async (reader) => {
+        for (const org of ORGS) {
+          const organization = organizationFundName(org);
+
+          await expect(donorFundLabels(org)).resolves.toEqual(publicNames(org));
+          await expect(monthlyFundLabels(org, reader)).resolves.toEqual({
+            organization,
+            workers: publicNames(org),
+          });
+
+          await db.query("savepoint sweep_do_not_publish");
+
+          try {
+            await db.query(
+              "update public.parties set do_not_publish = true where id = any($1::uuid[])",
+              [LEVELS.map((l) => w(org, l).party)],
+            );
+
+            const withheld = LEVELS.map(() => "Missionary support");
+
+            await expect(donorFundLabels(org)).resolves.toEqual(withheld);
+            await expect(monthlyFundLabels(org, reader)).resolves.toEqual({
+              organization,
+              workers: withheld,
+            });
+          } finally {
+            await db.query("rollback to savepoint sweep_do_not_publish");
+          }
+        }
+      },
+    );
+
+    const correct = async (
+      org: Org,
+      level: Level,
+      action: CorrectionAction,
+    ): Promise<{
+      failure: string | null;
+      count: number;
+      texts: Record<string, string>;
+    }> => {
+      const o = ids[org];
+      const finance = o.staff.finance;
+      const gift = randomUUID();
+      const line = randomUUID();
+
+      const proposal =
+        action === "fund_correction"
+          ? { fundId: w(org, level).fund, lineId: line }
+          : { designation: names(org, level).designation, lineId: line };
+
+      await db.query("savepoint sweep_correction");
+
+      try {
+        await db.query(correctionSql(o, level, gift, line).join(";\n"));
+
+        const session = await fixtureSessionId(
+          db,
+          "authenticated",
+          finance.user,
+          o.tenant,
+        );
+
+        await db.query("set local role authenticated");
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              session_id: session,
+              sub: finance.user,
+              role: "authenticated",
+            }),
+            JSON.stringify({
+              "x-asym-tenant": o.tenant,
+              "x-asym-assignment": finance.membership,
+            }),
+          ],
+        );
+        await db.query(
+          "select public.apply_posted_gift_item($1::uuid, gen_random_uuid(), $2, $3::jsonb, 0, 'sweep correction', true)",
+          [gift, action, JSON.stringify(proposal)],
+        );
+
+        const changes = await db.query(
+          "select public.read_contribution_change_approvals($1::uuid, false) -> 'history' as history",
+          [gift],
+        );
+
+        await db.query("reset role");
+
+        const facts = await db.query(
+          "select lines_snapshot from public.gift_receipt_facts where tenant_id = $1::uuid and posted_gift_id = $2::uuid and facts_version = 2",
+          [o.tenant, gift],
+        );
+
+        return {
+          failure: null,
+          count: facts.rows.length,
+          texts: {
+            "receipt facts": JSON.stringify(facts.rows),
+            "change history": JSON.stringify(changes.rows),
+          },
+        };
+      } catch (error) {
+        const failure = failureOf(error);
+
+        return {
+          failure: `${failure.code} ${failure.message}`,
+          count: 0,
+          texts: {},
+        };
+      } finally {
+        await db.query("rollback to savepoint sweep_correction");
+      }
+    };
+
+    const correctionProblems = async () => {
+      const problems: string[] = [];
+
+      for (const org of ORGS) {
+        for (const level of LEVELS) {
+          for (const action of CORRECTIONS) {
+            const out = await correct(org, level, action);
+            const where = `private.write_posted_correction · org ${org} · ${level} worker · ${action} by staff:finance`;
+
+            const shows =
+              action === "fund_correction"
+                ? [names(org, level).publicName]
+                : [labelOf(org, level)];
+
+            if (out.failure !== null) {
+              problems.push(`${where}: refused (${out.failure})`);
+            } else if (out.count !== 1) {
+              problems.push(
+                `${where}: wrote ${out.count} corrected receipt facts, not 1`,
+              );
+            }
+
+            for (const [place, text] of Object.entries(out.texts)) {
+              for (const [word, why] of forbiddenFor(org, "public")) {
+                if (word && text.includes(word)) {
+                  problems.push(`${where}: ${place} shows ${word} (${why})`);
+                }
+              }
+
+              for (const name of shows) {
+                if (!text.includes(name)) {
+                  problems.push(`${where}: ${place} does not show ${name}`);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      return problems;
+    };
+
+    it("private.write_posted_correction, public audience, reached through public.apply_posted_gift_item as staff:finance in both organizations: the receipt facts a designation correction and a fund transfer write, and the change history finance then reads, show the public name, no legal name, no other organization's worker, no restricted or high-risk worker's staff, login, designation or fund name", async () => {
+      await expect(correctionProblems()).resolves.toEqual([]);
+    });
+
+    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
+      await db.query("savepoint sweep_census");
+
+      try {
+        await db.query("set local search_path = ''");
+
+        const found = (await db.query(CENSUS_SQL)).rows.map((row) =>
+          readText(readColumn(row, "sig")),
+        );
+
+        const known = [
+          ...Object.keys(READERS),
+          ...Object.keys(NOT_CALLED),
+          ...Object.keys(SERVES_NO_WORKER_NAME),
+          ...Object.keys(SWEPT_THROUGH_A_COMMAND),
+        ];
+
+        const gone = await db.query(
+          "select s from unnest($1::text[]) as s where to_regprocedure(s) is null and to_regclass(s) is null order by 1",
+          [known],
+        );
+
+        expect(
+          found.filter((sig) => !known.includes(sig)),
+          "readers the sweep does not know: add each to READERS, NOT_CALLED or SERVES_NO_WORKER_NAME",
+        ).toEqual([]);
+        expect(
+          gone.rows.map((row) => readText(readColumn(row, "s"))),
+          "names the sweep lists that the catalog no longer has",
+        ).toEqual([]);
+      } finally {
+        await db.query("rollback to savepoint sweep_census");
+      }
+    });
+  },
+);

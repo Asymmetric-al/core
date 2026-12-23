@@ -50,6 +50,9 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
     ...overrides,
   };
 }
@@ -79,6 +82,7 @@ afterEach(() => {
 describe("AL-2686 WP13 lane 4: the import screen's client of the imports route", () => {
   it("implements every ImportApi method", () => {
     const methods: (keyof ImportApi)[] = [
+      "read_active_import",
       "issue_import_upload",
       "start_import_dry_run",
       "read_import_batch",
@@ -88,6 +92,22 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
     ];
 
     expect(Object.keys(importApi).sort()).toEqual([...methods].sort());
+  });
+
+  it("asks for the active batch without sending a tenant or batch ID", async () => {
+    const fetchMock = vi.fn(async (_input: string, _init: RequestInit) =>
+      answer({ batch_id: BATCH_ID }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(importApi.read_active_import()).resolves.toEqual({
+      batch_id: BATCH_ID,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/crm/imports?active=true",
+      expect.objectContaining({ method: "GET", cache: "no-store" }),
+    );
   });
 
   it("reads a batch by GET with its id and reject cursor, never from the HTTP cache", async () => {

@@ -43,6 +43,7 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
+import type { inferParserType } from "nuqs";
 import { useId, useMemo } from "react";
 import type { ReactNode } from "react";
 
@@ -58,7 +59,9 @@ import {
   deriveDonorsByFund,
   deriveFundRows,
   describeChartCoverage,
+  describeIncompleteReport,
   describeReportPeriod,
+  describeRowsShown,
   reportGroupLabels,
 } from "./report-model";
 import { ReportsCharts } from "./reports-charts";
@@ -86,7 +89,12 @@ const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
   "30d": "Last 30 days",
 };
 
+const TOO_MUCH_GIVING =
+  "This period holds too much giving to add up at once. Choose a shorter period.";
+
 const GROUPS = ["funds", "missionaries", "donors"] as const;
+
+const REMOVED_REPORT = "sync-failures";
 
 const FUNDS_SHOWN = ["all", "organization"] as const;
 
@@ -98,7 +106,10 @@ type FundsShown = (typeof FUNDS_SHOWN)[number];
  * the defaults leave the URL clean.
  */
 const reportSearchParams = {
-  group: parseAsStringEnum<CrmReportGroup>([...GROUPS]).withDefault("funds"),
+  group: parseAsStringEnum<CrmReportGroup | typeof REMOVED_REPORT>([
+    ...GROUPS,
+    REMOVED_REPORT,
+  ]).withDefault("funds"),
   period: parseAsStringEnum<CrmReportPeriodKey>([...PERIOD_KEYS]).withDefault(
     "all",
   ),
@@ -152,7 +163,7 @@ function ReportsErrorAlert({
 
 function KpiSkeletonRow() {
   return (
-    <MetricGrid label="Loading giving summary" busy>
+    <MetricGrid label="Loading giving summary" layout="auto-fit" busy>
       {[0, 1, 2, 3].map((index) => (
         <Skeleton key={index} className="h-24 rounded-xl" />
       ))}
@@ -168,7 +179,7 @@ function KpiRow({
   unavailable: boolean;
 }) {
   return (
-    <MetricGrid label="Giving summary">
+    <MetricGrid label="Giving summary" layout="auto-fit">
       {kpis.map((kpi) => (
         <MetricCard
           key={kpi.label}
@@ -196,10 +207,12 @@ export function ReportsPageView({
   report,
   isUpdating = false,
   controls,
+  notice,
   givingTrend,
   shortcuts,
 }: {
   controls?: ReactNode;
+  notice?: ReactNode;
   shortcuts?: ReactNode;
   /** Net giving by month: its own fixed period, read on the server. */
   givingTrend?: ReactNode;
@@ -249,13 +262,11 @@ export function ReportsPageView({
 
   let completenessAlert: ReactNode = null;
 
-  if (completeness === "capped" && !isError) {
+  if (report?.completeness && completeness === "capped" && !isError) {
     completenessAlert = (
       <Alert role="note">
         <AlertDescription>
-          These totals cover only the most recent{" "}
-          {report?.completeness?.donationLimit} gifts in this period, so they
-          are incomplete.
+          {describeIncompleteReport(report.completeness)}
         </AlertDescription>
       </Alert>
     );
@@ -320,7 +331,13 @@ export function ReportsPageView({
               variant="outline"
               size="sm"
               {...exportButtonProps}
-              onClick={() => runDetached(download(crmReportExportHref(report)))}
+              onClick={() =>
+                runDetached(
+                  download(crmReportExportHref(report), {
+                    failures: { 422: TOO_MUCH_GIVING },
+                  }),
+                )
+              }
             >
               Export CSV
             </Button>
@@ -346,6 +363,7 @@ export function ReportsPageView({
       }
     >
       <div className="flex flex-col gap-6" aria-busy={isUpdating || undefined}>
+        {notice}
         {isUpdating ? (
           <p role="status" className="text-sm text-muted-foreground">
             Updating report… The figures below are from the previous selection.
@@ -387,7 +405,12 @@ export function ReportsPageView({
         {chartsContent}
 
         {showFunds ? (
-          <FundsGrid funds={funds} headingId={FUNDS_HEADING_ID} group={group} />
+          <FundsGrid
+            funds={funds}
+            headingId={FUNDS_HEADING_ID}
+            group={group}
+            rowsShown={describeRowsShown(report)}
+          />
         ) : null}
 
         {/* Its own fixed period and scope, so it follows the figures for the
@@ -403,8 +426,18 @@ export default function MissionControlReports({
 }: {
   givingTrend?: ReactNode;
 }) {
-  const [{ group, period: periodKey, funds: fundsShown }, setSelection] =
-    useQueryStates(reportSearchParams);
+  const [
+    { group: linkedGroup, period: periodKey, funds: fundsShown },
+    setSelection,
+  ] = useQueryStates(reportSearchParams);
+
+  const isRemovedReport = linkedGroup === REMOVED_REPORT;
+  const group: CrmReportGroup = isRemovedReport ? "funds" : linkedGroup;
+
+  const choose = (
+    choice: Partial<inferParserType<typeof reportSearchParams>>,
+  ) =>
+    runDetached(setSelection(isRemovedReport ? { group, ...choice } : choice));
 
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
 
@@ -429,6 +462,13 @@ export default function MissionControlReports({
 
   return (
     <ReportsPageView
+      notice={
+        isRemovedReport ? (
+          <Alert role="note">
+            <AlertDescription>That report no longer exists.</AlertDescription>
+          </Alert>
+        ) : null
+      }
       givingTrend={givingTrend}
       shortcuts={
         <OrganizationFundShortcuts
@@ -448,7 +488,7 @@ export default function MissionControlReports({
               const matched = GROUPS.find((candidate) => candidate === value);
 
               if (matched) {
-                runDetached(setSelection({ group: matched }));
+                choose({ group: matched });
               }
             }}
           >
@@ -470,7 +510,7 @@ export default function MissionControlReports({
                 );
 
                 if (matched) {
-                  runDetached(setSelection({ funds: matched }));
+                  choose({ funds: matched });
                 }
               }}
             >
@@ -486,7 +526,7 @@ export default function MissionControlReports({
             items={PERIOD_LABELS}
             onValueChange={(value) => {
               if (value) {
-                runDetached(setSelection({ period: value }));
+                choose({ period: value });
               }
             }}
           >

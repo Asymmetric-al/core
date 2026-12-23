@@ -22,7 +22,7 @@ export type Caller = {
   aal?: "aal1" | "aal2";
 };
 
-export type CallerKind = "admin" | "staff" | "donor";
+export type CallerKind = "admin" | "staff" | "donor" | "missionary";
 
 export async function inTx<T>(db: pg.Client, fn: () => Promise<T>) {
   await db.query("BEGIN");
@@ -64,31 +64,39 @@ export async function eveOrg(db: pg.Client, label: string): Promise<string> {
   return tenant;
 }
 
+async function login(db: pg.Client, label: string): Promise<string> {
+  const user = randomUUID();
+  await db.query(
+    "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+    [user, `eve-human-${label}-${user.slice(0, 8)}@example.test`],
+  );
+
+  return user;
+}
+
 export async function caller(
   db: pg.Client,
   tenant: string,
   kind: CallerKind,
 ): Promise<Caller & { assignment: string }> {
-  const user = randomUUID();
-  await db.query(
-    "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
-    [user, `eve-human-${kind}-${user.slice(0, 8)}@example.test`],
-  );
+  const user = await login(db, kind);
   await db.query("UPDATE public.profiles SET tenant_id = $2 WHERE id = $1", [
     user,
     tenant,
   ]);
 
+  const outsideStaff = kind === "donor" || kind === "missionary";
+
   const assignment = readRowId(
     (
       await db.query(
-        kind === "donor"
+        outsideStaff
           ? `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
-           VALUES ($1, $2, 'donor', true) RETURNING id`
+           VALUES ($1, $2, $3, true) RETURNING id`
           : `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
            VALUES ($1, $2, 'staff', $3, true, $4) RETURNING id`,
-        kind === "donor"
-          ? [user, tenant]
+        outsideStaff
+          ? [user, tenant, kind]
           : [
               user,
               tenant,
@@ -133,6 +141,22 @@ export async function verifiedOperator(
   await onOperatorList(db, who);
 
   return { ...who, aal: "aal2" };
+}
+
+export async function unassignedOperator(
+  db: pg.Client,
+  tenant: string,
+): Promise<Caller> {
+  const who: Caller = {
+    user: await login(db, "unassigned-operator"),
+    tenant,
+    assignment: null,
+    aal: "aal2",
+  };
+
+  await onOperatorList(db, who);
+
+  return who;
 }
 
 export type HumanContext = { claims: string; headers: string };
@@ -267,10 +291,7 @@ export async function laneOperatorCaller(
   tenant: string,
   profile: string,
 ): Promise<Caller & { assignment: string }> {
-  const who = await laneAdminCaller(db, tenant, profile);
-  await onOperatorList(db, who);
-
-  return { ...who, aal: "aal2" };
+  return { ...(await laneAdminCaller(db, tenant, profile)), aal: "aal2" };
 }
 
 export async function endSessions(db: pg.Client, who: Caller) {

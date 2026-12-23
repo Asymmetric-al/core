@@ -4,6 +4,7 @@ export {
   useDonorRecurring,
   useMonthlyChange,
   type MonthlyCardSetup,
+  type MonthlyGiftSource,
 } from "./donor-recurring";
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
@@ -16,6 +17,7 @@ export {
   importBatchIsActive,
   importBatchQueryKey,
   putImportFile,
+  useActiveImport,
   useImportBatch,
 } from "./use-import-batch";
 
@@ -94,6 +96,7 @@ export {
   useCareDashboard,
   useMemberCareDashboardQuery,
   useMemberCareDetailQuery,
+  useMemberCareHistory,
   useCarePersonnel,
   useCareActivity,
   useCareProfile,
@@ -117,6 +120,7 @@ export {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
+  type MissionControlAttentionDestination,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 
@@ -126,7 +130,6 @@ export {
   type MissionControlAutomationActivationStatus,
   type MissionControlAutomationRuleDto,
   type MissionControlAutomationSummary,
-  type MissionControlAutomationsResponse,
 } from "./mission-control-automations";
 
 export {
@@ -148,6 +151,14 @@ export {
 export type { DonorWallet, DonorWalletPaymentMethod } from "./donor-portal";
 
 export {
+  useMissionaryTaskCache,
+  useMissionaryTaskCounts,
+  useMissionaryTaskView,
+} from "./missionary-tasks";
+
+export type { MissionaryTaskCache } from "./missionary-tasks";
+
+export {
   PENDING_FOLLOW_REQUESTS_QUERY_KEY,
   refreshPendingFollowRequestCount,
   useMissionaryPortalSnapshot,
@@ -155,28 +166,19 @@ export {
 } from "./missionary-portal";
 
 export {
-  EMPTY_SUPPORT_CONTACT_REF,
   SUPPORT_AUTOMATION_ACTION_KINDS,
   SUPPORT_AUTOMATION_CONDITION_KINDS,
   SUPPORT_AUTOMATION_TRIGGERS,
-  SUPPORT_CHANNELS,
   SUPPORT_CONVERSATION_STATUSES,
   SUPPORT_INBOX_LAYOUTS,
   SUPPORT_INBOX_SECTIONS,
   SUPPORT_INBOX_VIEWS,
   SUPPORT_LABEL_TONES,
-  SUPPORT_LAST_MESSAGE_DIRECTIONS,
-  SUPPORT_MESSAGE_DELIVERY_STATES,
-  SUPPORT_MESSAGE_DIRECTIONS,
-  SUPPORT_MESSAGE_TYPES,
   SUPPORT_PRIORITIES,
-  SUPPORT_REPORT_SLICES,
-  normalizeSupportClockTime,
   supportAgentsCollection,
   supportAutomationRulesCollection,
   supportBusinessHoursCollection,
   supportCannedResponsesCollection,
-  supportClockTimeSchema,
   supportConversationsCollection,
   supportInboxSettingsCollection,
   supportInboxesCollection,
@@ -199,11 +201,9 @@ export type {
   SupportAutomationTrigger,
   SupportBusinessHours,
   SupportCannedResponse,
-  SupportChannel,
   SupportContactRef,
   SupportConversation,
   SupportConversationStatus,
-  SupportEmailHeaders,
   SupportInbox,
   SupportInboxLayout,
   SupportInboxSection,
@@ -211,19 +211,14 @@ export type {
   SupportInboxView,
   SupportLabel,
   SupportLabelTone,
-  SupportLastMessageDirection,
   SupportMacro,
   SupportMacroAction,
   SupportMessage,
-  SupportMessageAttachment,
   SupportMessageDeliveryState,
-  SupportMessageDirection,
-  SupportMessageType,
   SupportNotificationPreferences,
   SupportParticipant,
   SupportPriority,
   SupportReportSlice,
-  SupportRichTextPayload,
   SupportSavedView,
   SupportSavedViewFilter,
   SupportSignature,
@@ -268,11 +263,8 @@ export type { CrmNoteRow } from "@asym/database/types";
 export type { CrmRelationshipRow } from "@asym/database/types";
 
 export type {
-  ActivityType,
-  GiftType,
   MissionaryDonorActivity,
   MissionaryDonorAddress,
   MissionaryDonorRow,
   MissionaryRecurringDonation,
-  RecurringStatus,
 } from "./missionary-donors";

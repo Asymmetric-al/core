@@ -61,9 +61,10 @@ import {
   crmInitials,
   crmPanelError,
   crmRecordOwner,
+  crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
@@ -443,7 +444,7 @@ function CrmRecordMobileRow({
       ? record.primaryOrganization
       : record.title;
 
-  const recordType = record.recordType ? toCrmLabel(record.recordType) : null;
+  const recordType = crmRecordTypeLabel(record.recordType);
 
   return (
     // The primary control stretches over the card, so the whole card opens
@@ -555,7 +556,9 @@ export function CrmRecordsGrid({
     loadMore,
     onFiltersChange,
     onRefresh,
+    onRetry,
     onSortingChange,
+    refreshError,
     rows,
     sorting,
     tableError,
@@ -659,6 +662,10 @@ export function CrmRecordsGrid({
           onRetry: () => {
             runDetached(onRefresh());
           },
+        })}
+        refreshError={crmRefreshNotice(refreshError, {
+          resource: "CRM records",
+          onRetry,
         })}
         empty={<CrmRecordsEmpty filtered={filtered} onReset={resetFilters} />}
         onRowClick={onOpenRecord}

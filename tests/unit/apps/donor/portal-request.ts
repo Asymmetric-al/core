@@ -1,10 +1,11 @@
 import { createAuthRequests } from "../../auth/next-auth-request";
 import { vi, assert } from "vitest";
+import { z } from "zod";
 
 export const USER = "00000000-0000-4000-9000-0000000000d1";
 export const TENANT = "00000000-0000-4000-8000-000000000001";
 export const ROW = "00000000-0000-4000-8000-0000000000d1";
-const SITE = "00000000-0000-4000-8000-0000000000a1";
+export const SITE = "00000000-0000-4000-8000-0000000000a1";
 
 const session = Buffer.from(
   JSON.stringify({
@@ -19,15 +20,36 @@ const session = Buffer.from(
 export function portalRequest() {
   const requests = createAuthRequests();
   const unexpected: string[] = [];
-  const seen = { links: vi.fn(), assignments: vi.fn(), history: vi.fn() };
+
+  const seen = {
+    links: vi.fn(),
+    assignments: vi.fn(),
+    suspended: vi.fn(),
+    history: vi.fn(),
+  };
 
   interface PortalState {
-    role: "donor" | "staff" | "two" | "none" | "out";
+    role: "donor" | "staff" | "two" | "none" | "out" | "suspended";
     entry: boolean;
     destination: string | null;
+    claimed: boolean;
+    entryReturn: string;
+    arrival: string | null;
+    website: string | null;
+    cookies: string[];
   }
 
-  const state: PortalState = { role: "donor", entry: true, destination: null };
+  const state: PortalState = {
+    role: "donor",
+    entry: true,
+    destination: null,
+    claimed: true,
+    entryReturn: "",
+    arrival: null,
+    website: null,
+    cookies: [],
+  };
+
   let activeFetches = 0;
   let fetchCount = 0;
 
@@ -35,6 +57,11 @@ export function portalRequest() {
     state.role = "donor";
     state.entry = true;
     state.destination = null;
+    state.claimed = true;
+    state.entryReturn = "";
+    state.arrival = null;
+    state.website = null;
+    state.cookies = [];
     activeFetches = 0;
     fetchCount = 0;
     vi.stubGlobal(
@@ -57,12 +84,21 @@ export function portalRequest() {
           ) {
             if (
               path === "POST /rest/v1/rpc/check_website_hand_off" &&
-              state.entry &&
-              (await request.text()) ===
-                JSON.stringify({ p_site_id: SITE, p_host: null })
+              state.entry
             ) {
+              const asked = z
+                .strictObject({
+                  p_site_id: z.literal(SITE),
+                  p_host: z.string().nullable(),
+                })
+                .parse(await request.json());
+
               return Response.json([
-                { tenant_id: TENANT, host_admitted: true },
+                {
+                  tenant_id: TENANT,
+                  host_admitted:
+                    asked.p_host !== null && asked.p_host === state.website,
+                },
               ]);
             }
 
@@ -82,7 +118,9 @@ export function portalRequest() {
                 (await request.text()) ===
                   JSON.stringify({ p_tenant_id: TENANT })
               ) {
-                return Response.json([{ status: "verified" }]);
+                return Response.json(
+                  state.claimed ? [{ status: "verified" }] : [],
+                );
               }
 
               if (
@@ -95,20 +133,31 @@ export function portalRequest() {
                 });
               }
 
+              const assignment = {
+                id: ROW,
+                user_id: USER,
+                tenant_id: TENANT,
+                role: "donor",
+                staff_role: null,
+                is_tenant_admin: false,
+                updated_at: "2026-12-01T00:00:00Z",
+              };
+
+              if (
+                path ===
+                "POST /rest/v1/rpc/current_user_suspended_donor_assignments"
+              ) {
+                seen.suspended();
+
+                return Response.json(
+                  state.role === "suspended" ? [assignment] : [],
+                );
+              }
+
               if (path === "POST /rest/v1/rpc/current_user_assignments") {
                 seen.assignments();
 
-                const assignment = {
-                  id: ROW,
-                  user_id: USER,
-                  tenant_id: TENANT,
-                  role: "donor",
-                  staff_role: null,
-                  is_tenant_admin: false,
-                  updated_at: "2026-12-01T00:00:00Z",
-                };
-
-                if (state.role === "none") {
+                if (state.role === "none" || state.role === "suspended") {
                   return Response.json([]);
                 }
 
@@ -156,13 +205,10 @@ export function portalRequest() {
               }
 
               if (
-                path === "GET /rest/v1/donors" &&
+                path === "POST /rest/v1/rpc/donor_own_record" &&
                 row === ROW &&
                 tenant === TENANT &&
-                params.get("party_id") === "eq.party" &&
-                params.get("tenant_id") === `eq.${TENANT}` &&
-                params.get("select") === "id" &&
-                params.get("limit") === "2"
+                state.destination === null
               ) {
                 return Response.json([{ id: "donor" }]);
               }
@@ -199,14 +245,22 @@ export function portalRequest() {
   }
 
   async function inPortal<T>(render: () => Promise<T>) {
-    const cookie =
-      state.role === "out" ? "" : `sb-127-auth-token=base64-${session}`;
+    const cookies = [
+      ...(state.role === "out" ? [] : [`sb-127-auth-token=base64-${session}`]),
+      ...(state.entry
+        ? [
+            state.arrival ??
+              `asym-entry-site=v1.${SITE}.${Buffer.from(state.entryReturn).toString("base64url")}`,
+          ]
+        : []),
+      ...state.cookies,
+    ];
 
     const request = new Request("http://localhost:3000/donor-dashboard", {
       headers: {
         host: "localhost:3000",
         "x-forwarded-proto": "http",
-        cookie: state.entry ? `${cookie}; asym-entry-site=v1.${SITE}.` : cookie,
+        cookie: cookies.join("; "),
       },
     });
 

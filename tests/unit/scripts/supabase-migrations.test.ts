@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, assert, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { DATABASE_LOCALE_PROBE } from "../../../scripts/lib/database-locale.mjs";
 import { INVALID_INDEX_PROBE } from "../../../scripts/lib/invalid-indexes.mjs";
 import { psqlConnection } from "../../../scripts/lib/psql.mjs";
 import {
@@ -29,7 +30,10 @@ import {
 import {
   AUTHENTICATED_DEFINERS,
   KEPT_READS,
+  LOCKED_READ_COLUMNS,
   SAME_TENANT_KEY_EXCEPTIONS_PATH,
+  STAFF_ONLY_READS,
+  STAFF_OR_MISSIONARY_READS,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   ownMinistryCommandRows,
@@ -43,8 +47,11 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const isEmptinessProbe = (args: string[]) =>
   args.includes("-c") && args[args.indexOf("-c") + 1] === EMPTY_TARGET_PROBE;
 
+const isLocaleProbe = (args: string[]) =>
+  args.includes("-c") && args[args.indexOf("-c") + 1] === DATABASE_LOCALE_PROBE;
+
 const isGateQuery = (args: string[]) =>
-  args.includes("-c") && !isEmptinessProbe(args);
+  args.includes("-c") && !isEmptinessProbe(args) && !isLocaleProbe(args);
 
 // AL-2674 council round 1 (F1): the totals the gate prints come from the
 // manifest, so a package that adds or drops a classified column touches no test.
@@ -57,6 +64,7 @@ const fieldManifest = z.object({
   surfaces: z.array(z.string()),
   record_types: recordTypes,
   derived_record_types: recordTypes,
+  internal_unprojected_tables: z.record(z.string(), z.string()),
 });
 
 function readFieldManifest() {
@@ -167,6 +175,30 @@ const recordedCall = z.object({
   pg: z.record(z.string(), z.string()),
 });
 
+function readRecordedCall(record: string) {
+  if (record.startsWith("{")) {
+    return recordedCall.parse(JSON.parse(record));
+  }
+
+  const [args = "", ...environment] = record.split("\u001D");
+
+  return recordedCall.parse({
+    args: args.split("\0").slice(0, -1),
+    stdinSql: null,
+    pg: Object.fromEntries(
+      environment
+        .join("\u001D")
+        .split("\0")
+        .filter((entry) => entry.startsWith("PG"))
+        .map((entry) => {
+          const equals = entry.indexOf("=");
+
+          return [entry.slice(0, equals), entry.slice(equals + 1)];
+        }),
+    ),
+  });
+}
+
 const roots: string[] = [];
 const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 const VERIFIER_CHILD_LIMIT_MS = 150_000;
@@ -208,6 +240,10 @@ function runVerifier(
 
   const catalog = {
     relations: Object.keys(manifest.record_types).sort(compareNames),
+    base_tables: [
+      ...Object.keys(manifest.record_types),
+      ...Object.keys(manifest.internal_unprojected_tables),
+    ].sort(compareNames),
     columns: entries
       .filter((column) =>
         Object.hasOwn(manifest.record_types, column.recordType),
@@ -485,7 +521,24 @@ function runVerifier(
           writable: true,
         };
       }),
+      ...[...STAFF_ONLY_READS, ...STAFF_OR_MISSIONARY_READS].map((table) => ({
+        table,
+        policy: `${table} select`,
+        cmd: "SELECT",
+        roles: ["authenticated"],
+        permissive: true,
+        using:
+          "((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.staff_read() AS staff_read))",
+        check: null,
+        granted: true,
+        writable: false,
+      })),
     ],
+    locked_read_columns: LOCKED_READ_COLUMNS.map((column) => ({
+      column,
+      exists: true,
+      readable_by: [],
+    })),
     session_reader_callers: sessionReview
       .parse(
         JSON.parse(
@@ -552,7 +605,8 @@ function runVerifier(
   };
 
   const psql = path.join(temporary, "psql.cjs");
-  const calls = path.join(temporary, "calls.jsonl");
+  const psqlFront = path.join(temporary, "psql.sh");
+  const calls = path.join(temporary, "calls");
   const snapshot = path.join(temporary, "catalog.json");
   writeFileSync(snapshot, JSON.stringify({ catalog, gate }));
   writeFileSync(
@@ -562,7 +616,7 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const stdinSql = args.includes("-f") || args.includes("-c") ? null : fs.readFileSync(0, "utf8");
 const pg = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("PG")));
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\n");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\u001e");
 const mode = ${JSON.stringify(mode)};
 const hangMarker = ${JSON.stringify(path.join(temporary, "hung"))};
 if (mode === "hang" && !fs.existsSync(hangMarker)) {
@@ -578,6 +632,10 @@ const sql = args[args.indexOf("-c") + 1];
 if (sql.startsWith("-- migration-target-empty-probe:v1")) {
   if (mode === "probe-failure") { console.error("Injected connection failure"); process.exit(2); }
   console.log(mode === "not-empty" ? "t" : mode === "probe-garbled" ? "maybe" : "f");
+  process.exit(0);
+}
+if (sql.startsWith("-- migration-target-locale-probe:v1")) {
+  console.log(mode === "code-point" ? "c||en_US.utf8|en_US.utf8" : "i|en-US|en_US.UTF-8|en_US.UTF-8");
   process.exit(0);
 }
 if (mode === "query-failure") {
@@ -600,6 +658,21 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
 `,
   );
   chmodSync(psql, 0o755);
+  writeFileSync(
+    psqlFront,
+    `#!/bin/sh
+file=
+for arg in "$@"; do
+  case "$arg" in
+    -c) exec '${psql}' "$@" ;;
+    -f) file=1 ;;
+  esac
+done
+[ -n "$file" ] || exec '${psql}' "$@"
+{ printf '%s\\0' "$@"; printf '\\035'; env -0; printf '\\036'; } >> '${calls}'
+`,
+  );
+  chmodSync(psqlFront, 0o755);
   // #2256 criterion 9: a one-byte forward-file edit runs on a temp repo copy.
   let repo = root;
 
@@ -647,16 +720,16 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
         ...ambient,
         DATABASE_URL: databaseUrl,
         ALLOW_NONLOCAL_MIGRATION_VERIFY: allowNonlocal ? "1" : "",
-        PSQL_BIN: psql,
+        PSQL_BIN: psqlFront,
       },
     },
   );
 
   const capturedCalls = existsSync(calls)
     ? readFileSync(calls, "utf-8")
-        .trim()
-        .split("\n")
-        .map((line) => recordedCall.parse(JSON.parse(line)))
+        .split("\u001E")
+        .slice(0, -1)
+        .map(readRecordedCall)
     : [];
 
   return {
@@ -726,9 +799,11 @@ describe(suite, () => {
       );
       expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
       expect(result.calls.filter(isEmptinessProbe)).toHaveLength(1);
+      expect(isLocaleProbe(result.calls[1] ?? [])).toBe(true);
+      expect(result.calls.filter(isLocaleProbe)).toHaveLength(1);
       expect(
         result.calls
-          .slice(1, probeIndex)
+          .slice(2, probeIndex)
           .every((args: string[]) => args.includes("-f")),
       ).toBe(true);
       expect(
@@ -850,6 +925,26 @@ describe(suite, () => {
       expect(result.calls).toHaveLength(1);
       expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
       expect(result.stdout).not.toContain("bootstrap Supabase");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "FR-26: refuses an empty target that orders text by code point, as CI's did, before any migration runs, saying how to create it like hosted",
+    () => {
+      const result = runVerifier("code-point");
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(
+        "Refusing to run migration verification: the target database sorts and compares text as libc, LC_COLLATE en_US.utf8, LC_CTYPE en_US.utf8",
+      );
+      expect(result.stderr).toContain(
+        "CREATE DATABASE <name> TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US' LC_COLLATE 'en_US.UTF-8' LC_CTYPE 'en_US.UTF-8'",
+      );
+      expect(result.calls).toHaveLength(2);
+      expect(isEmptinessProbe(result.calls[0] ?? [])).toBe(true);
+      expect(isLocaleProbe(result.calls[1] ?? [])).toBe(true);
+      expect(result.stdout).not.toContain("bootstrap Supabase");
+      expect(result.stdout).not.toContain("forward Supabase migrations");
     },
   );
 

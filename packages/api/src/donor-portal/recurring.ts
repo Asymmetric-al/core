@@ -8,6 +8,7 @@ import type {
   RecurringSetupAdapter,
   RecurringSetupIntent,
 } from "../donate/recurring-contract";
+import { cardDetails } from "../donate/recurring-operations/contract";
 import { ApiHttpError } from "../shared/http-errors";
 import { isText } from "../shared/json-coerce";
 
@@ -25,13 +26,6 @@ const prepared = z.object({
   revision,
 });
 
-const card = z.object({
-  brand: z.string().min(1).max(40),
-  last4: z.string().regex(/^\d{4}$/),
-  exp_month: z.int().min(1).max(12),
-  exp_year: z.int().positive(),
-});
-
 const answer = z.object({
   outcome: z.string(),
   group_id: z.uuid(),
@@ -42,6 +36,12 @@ const answer = z.object({
   effective_date: z.iso.date().optional(),
   new_total_cents: z.int().positive().optional(),
 });
+
+const SKIP_TOO_LATE =
+  "This gift is already being processed, so it was not skipped. You can choose to skip the one after it.";
+
+const SKIP_OPEN =
+  "You already asked to skip a gift. You can skip another one after that date.";
 
 type Options = {
   stripeAccount: string;
@@ -127,11 +127,13 @@ export function createSetupAdapter(stripe: SetupClient): RecurringSetupAdapter {
 type ChangeCommand =
   | "change_recurring_amount"
   | "cancel_recurring"
-  | "set_recurring_pm";
+  | "set_recurring_pm"
+  | "skip_recurring_gift";
 
 type DonorCommand =
   | ChangeCommand
   | "donor_recurring_commitments"
+  | "donor_live_recurring_commitments"
   | "prepare_recurring_pm_setup"
   | "attach_recurring_setup";
 
@@ -141,7 +143,10 @@ type CommandArgs<Name extends DonorCommand> =
 export type DonorRecurringRpc = <Name extends DonorCommand>(
   name: Name,
   args: CommandArgs<Name>,
-) => PromiseLike<{ data: unknown; error: { code?: string } | null }>;
+) => PromiseLike<{
+  data: unknown;
+  error: { code?: string; message?: string } | null;
+}>;
 
 type Dependencies = {
   tenantId: string;
@@ -180,6 +185,14 @@ export function donorRecurring({
 
     if (error.code === "22023") {
       throw new ApiHttpError(400, "Check the amount and try again.");
+    }
+
+    if (error.message === "recurring_skip_too_late") {
+      throw new ApiHttpError(409, SKIP_TOO_LATE);
+    }
+
+    if (error.message === "recurring_skip_open") {
+      throw new ApiHttpError(409, SKIP_OPEN);
     }
 
     if (error.code === "40001" || error.code === "55000") {
@@ -246,6 +259,14 @@ export function donorRecurring({
         }),
       );
     },
+    async listLive(limit = 50) {
+      return DonorCommitment.array().parse(
+        await call("donor_live_recurring_commitments", {
+          p_tenant: tenantId,
+          p_limit: limit,
+        }),
+      );
+    },
     async amount(groupId: string, body: Json) {
       const input = z
         .strictObject({
@@ -268,6 +289,16 @@ export function donorRecurring({
         "cancel_recurring",
         changeArgs(groupId, z.strictObject(command).parse(body)),
       );
+    },
+    async skip(groupId: string, body: Json) {
+      const input = z
+        .strictObject({ ...command, date: z.iso.date() })
+        .parse(body);
+
+      return await enqueue("skip_recurring_gift", {
+        ...changeArgs(groupId, input),
+        p_date: input.date,
+      });
     },
     async setup(groupId: string, body: Json) {
       const input = z.strictObject({ revision }).parse(body);
@@ -313,7 +344,7 @@ export function donorRecurring({
             id: z.string().regex(/^pm_[a-zA-Z0-9]+$/),
             customer: z.literal(row.customer_id),
             type: z.literal("card"),
-            card,
+            card: cardDetails,
           }),
         })
         .safeParse(

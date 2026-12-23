@@ -139,11 +139,21 @@ describe("donor history rows", () => {
     }
   });
 
-  it("names the fund, or general support when there is none", () => {
+  it("names a receipt without a date when the gift has none", () => {
+    renderCell("receipt", { ...monthlyGift, date: "" });
+    expect(
+      screen.getByRole("button", {
+        name: "Download receipt for Jordan Hale, $30.00",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("names the fund, or says a gift to a worker has none", () => {
     renderCell("fund", { ...monthlyGift, fund: "Nairobi Water Wells" });
     expect(screen.getByText("Nairobi Water Wells")).toBeTruthy();
     cleanup();
     renderCell("fund", monthlyGift);
-    expect(screen.getByText("General support")).toBeTruthy();
+    expect(screen.getByText("—").getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByText("No fund").className).toBe("sr-only");
   });
 });

@@ -39,6 +39,15 @@ const MAPPING_BEFORE =
 const SHA = "ab".repeat(32);
 const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
 const RETIRED_CRM_POST = "contributions.retry_crm_post";
+
+const LATER_FINANCE = new Set([
+  "accounting.confirm_policy",
+  "accounting.manage_setup",
+  "accounting.view",
+  "field_accounts.view",
+]);
+
+const WORKSPACE_GUIDE = "workspace_guide.manage";
 const KEPT_MARK = "PARALLEL SAFE";
 
 const MARK_BEFORE =
@@ -882,7 +891,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the capability mapping", () => {
-      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000)", () =>
+      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000; D-18, AL-1041, AL-1052 and AL-1134: the three accounting capabilities and field_accounts.view came later, held by live finance staff and tenant administrators, and are compared by themselves)", () =>
         inTx(db, async () => {
           const tenant = await eveOrg(db, "capabilities");
           await db.query(
@@ -953,10 +962,28 @@ describe.skipIf(!ADMIN_URL)(
 
             const { now, before } = grants;
             const label = `${roleName}:${staffRole ?? "-"}${flag ? "+admin" : ""}${live ? "" : " revoked"}`;
+
+            const isFinanceOrAdmin =
+              live && roleName === "staff" && (staffRole === "finance" || flag);
+
             expect(before.includes(RETIRED_CRM_POST), label).toBe(
-              live && roleName === "staff" && (staffRole === "finance" || flag),
+              isFinanceOrAdmin,
             );
-            expect(now, label).toEqual(
+            expect(
+              now.filter((capability) => LATER_FINANCE.has(capability)),
+              label,
+            ).toEqual(isFinanceOrAdmin ? [...LATER_FINANCE] : []);
+            expect(now.includes(WORKSPACE_GUIDE), label).toBe(
+              live && roleName === "staff" && flag,
+            );
+            expect(
+              now.filter(
+                (capability) =>
+                  !LATER_FINANCE.has(capability) &&
+                  capability !== WORKSPACE_GUIDE,
+              ),
+              label,
+            ).toEqual(
               before.filter((capability) => capability !== RETIRED_CRM_POST),
             );
             expect(now, label).not.toContain("eve.manage");

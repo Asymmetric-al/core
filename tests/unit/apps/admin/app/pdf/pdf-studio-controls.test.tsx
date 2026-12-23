@@ -541,6 +541,57 @@ describe("PDF Studio controls", () => {
     expect(screen.queryAllByRole("dialog")).toHaveLength(0);
   });
 
+  it("starts one export and POST when the form is submitted again before React commits", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        success: true,
+        template: savedTemplateRow("tmpl_saved"),
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    const editor = await mountStudioWithEditor();
+    press({ key: "s", ctrlKey: true });
+    const submit = await screen.findByRole("button", { name: "Save template" });
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+
+    act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(editor.exportHtml).toHaveBeenCalledOnce();
+  });
+
+  it("ignores another click while export is pending and consumes only one provider callback", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        success: true,
+        template: savedTemplateRow("tmpl_saved"),
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    const editor = await mountStudioWithEditor();
+    editor.exportHtml.mockReturnValueOnce(undefined);
+    press({ key: "s", ctrlKey: true });
+    const submit = await screen.findByRole("button", { name: "Save template" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    press({ key: "s", ctrlKey: true });
+    expect(editor.exportHtml).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const receive = editor.exportHtml.mock.calls[0]?.[0];
+    assert.isDefined(receive);
+    await act(async () => {
+      receive({ design, html: "<p>Receipt</p>" });
+      receive({ design, html: "<p>Receipt</p>" });
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("never opens Save over the shell's leave-page alert", async () => {
     await mountStudioWithEditor();
 

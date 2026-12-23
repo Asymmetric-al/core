@@ -10,11 +10,16 @@ import {
   toContributionCents,
 } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  standardWorker,
+  WORKER_NAMES_SELECT,
+} from "../../../../../packages/api/tests/fixtures/worker-names";
 import { strictReadFetch } from "./organization-funds-fixture";
 import type { JsonObject } from "@asym/database/types";
 
@@ -413,26 +418,15 @@ describe("admin/contribution-shared/row-inputs", () => {
     ]);
   });
 
-  it("keeps the Contributions Hub service-client queries and worker names, read through the worker's account link (AL-2678 WP5), tenant-scoped", async () => {
+  it("keeps the Contributions Hub service-client queries and worker names, read from the worker's Party, tenant-scoped", async () => {
     type ChainCall = [method: string, args: unknown[]];
 
     const chainsByTable = new Map<string, ChainCall[][]>();
 
     const resultsByTable = new Map<string, unknown[]>([
-      ["missionaries", [{ id: "missionary-9", party_id: "party-9" }]],
-      ["account_links", [{ party_id: "party-9", user_id: "login-9" }]],
       [
-        "profiles",
-        [
-          {
-            id: "login-9",
-            display_name: "Hub worker",
-            full_name: null,
-            first_name: null,
-            last_name: null,
-            email: null,
-          },
-        ],
+        "missionaries",
+        [standardWorker("missionary-9", "tenant-1", "Hub worker")],
       ],
       [
         "funds",
@@ -520,14 +514,15 @@ describe("admin/contribution-shared/row-inputs", () => {
     expectTenantScoped("staged_gift_allocations");
     expectTenantScoped("funds");
     expectTenantScoped("missionaries");
-    expectTenantScoped("account_links");
+    expect(chainsByTable.has("account_links")).toBe(false);
+    expect(chainsByTable.has("profiles")).toBe(false);
     expect(
       (chainsByTable.get("missionaries") ?? []).flatMap((calls) =>
         calls
           .filter(([method]) => method === "select")
           .map(([, args]) => args[0]),
       ),
-    ).toEqual(["id,party_id"]);
+    ).toEqual([WORKER_NAMES_SELECT]);
 
     // Missionaries owned by looked-up funds are labeled too: designation
     // lines fall back to fund.missionary_id, so the missionary query must
@@ -840,9 +835,9 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
     for (const flag of [false, null]) {
       const { set } = await load(flag);
 
-      expect(set.lines[1]?.fundName).toBe("General Fund");
+      expect(set.lines[1]?.fundName).toBe("Unnamed fund");
       expect(set.issues).toEqual([
-        "Designation line alloc-fee references an unknown fund and was defaulted to General Fund.",
+        "Designation line alloc-fee references a fund that could not be found.",
       ]);
     }
   });
@@ -1005,6 +1000,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
     );
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: hubDonation,
       donor: {
         ...donor,
@@ -1085,7 +1081,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         twenty_record_id: null,
       },
       corrections: correctionsByDonationId.get("donation-1"),
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: null },
+      hasProviderCharge: true,
     });
 
     // The acceptance criterion: same gift, same shared field values.
@@ -1103,4 +1099,177 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       lineCount: 2,
     });
   });
+});
+
+describe("a gift's purpose read through the shared row inputs (FR-69)", () => {
+  const purposeFund = (id: string, tenantId: string, name: string) => ({
+    tenant_id: tenantId,
+    id,
+    name,
+    missionary_id: null,
+    goal_amount: null,
+    start_date: null,
+    end_date: null,
+    system_purpose: null,
+    fund_kind: "organization",
+    restriction_class: "purpose_restricted",
+  });
+
+  const allocationRow = (
+    id: string,
+    target: { fund_id?: string; missionary_id?: string },
+    amount: number,
+    tenantId = "tenant-1",
+  ) => ({
+    id,
+    tenant_id: tenantId,
+    staged_gift_id: "staged-1",
+    amount,
+    fund_id: target.fund_id ?? null,
+    missionary_id: target.missionary_id ?? null,
+    memo: null,
+    is_fee_cover: false,
+    created_at: "2026-04-08T09:00:00.000Z",
+  });
+
+  const load = async (posted: boolean) => {
+    const selected: string[] = [];
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch(
+        {
+          contribution_corrections: [],
+          contribution_correction_requests: [],
+          contribution_adjustments: [],
+          staged_gift_allocations: [
+            allocationRow("alloc-fund", { fund_id: "fund-building" }, 15_000),
+            allocationRow(
+              "alloc-worker",
+              { missionary_id: "missionary-1" },
+              10_000,
+            ),
+            allocationRow(
+              "alloc-foreign",
+              { fund_id: "fund-building" },
+              9000,
+              "tenant-2",
+            ),
+          ],
+          posted_gifts: posted
+            ? [{ tenant_id: "tenant-1", donation_id: "donation-1", id: "pg-1" }]
+            : [],
+          funds: [
+            purposeFund("fund-building", "tenant-1", "Building Fund"),
+            purposeFund("fund-foreign", "tenant-2", "Another organization's"),
+          ],
+        },
+        (table, columns) => {
+          if (table === "funds") {
+            selected.push(columns);
+          }
+        },
+      ),
+    );
+
+    const postedLine = {
+      memo: null,
+      is_fee_cover: false,
+      worker_public_name: null,
+      missionary_id: null,
+      fund_id: null,
+      fund_name: null,
+    };
+
+    const loaded = await loadSharedContributionRowInputs(client, {
+      tenantId: "tenant-1",
+      donations: [
+        {
+          ...donation,
+          fund_id: null,
+          missionary_id: null,
+          intake_format: "line_based",
+        },
+      ],
+      stagedGifts: [
+        {
+          id: "staged-1",
+          donation_id: "donation-1",
+          status: posted ? "posted" : "ready_to_post",
+        },
+      ],
+      readMissionaryLabels: async () =>
+        new Map([["missionary-1", "Kofi Mensah"]]),
+      postedClient: {
+        rpc: async () => ({
+          data: [
+            {
+              donation_id: "donation-1",
+              correction_state: "none",
+              line_count: 2,
+              lines: [
+                {
+                  ...postedLine,
+                  line_number: 1,
+                  fund_id: "fund-building",
+                  fund_name: "Building Fund",
+                  amount: 15_000,
+                },
+                {
+                  ...postedLine,
+                  line_number: 2,
+                  missionary_id: "missionary-1",
+                  worker_public_name: "Kofi Mensah",
+                  amount: 10_000,
+                },
+              ],
+            },
+          ],
+          error: null,
+        }),
+      },
+    });
+
+    const set = loaded.designationSetByDonationId.get("donation-1");
+
+    assert.isDefined(set);
+
+    return { set, selected };
+  };
+
+  it.each([
+    ["before it is posted", false],
+    ["after it is posted", true],
+  ])(
+    "says the worker line has no fund and records no issue %s",
+    async (_when, posted) => {
+      const { set } = await load(posted);
+
+      expect(
+        set.lines.map((line) => [line.fundName, line.missionaryName]),
+      ).toEqual([
+        ["Building Fund", null],
+        ["No fund", "Kofi Mensah"],
+      ]);
+      expect(set.issues).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["before it is posted", false],
+    ["after it is posted", true],
+  ])(
+    "reads the fund's restriction class for its own line only %s",
+    async (_when, posted) => {
+      const { set, selected } = await load(posted);
+
+      expect(set.lines.map((line) => line.restrictionClass)).toEqual([
+        "purpose_restricted",
+        undefined,
+      ]);
+      expect(selected).toHaveLength(1);
+      expect(selected[0]?.split(",").map((column) => column.trim())).toContain(
+        "restriction_class",
+      );
+    },
+  );
 });

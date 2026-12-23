@@ -16,8 +16,8 @@ import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 import manifest from "../../../package.json";
 
 const root = path.resolve(import.meta.dirname, "../../..");
-const cohort = "ultracite@8.4.0";
-const patchPath = "tooling/quality/patches/ultracite@8.4.0.patch";
+const cohort = "ultracite@8.4.1";
+const patchPath = "tooling/quality/patches/ultracite@8.4.1.patch";
 const pluginPath = "config/oxlint/anti-slop/plugin.mjs";
 const installed = path.join(root, "node_modules/ultracite", pluginPath);
 const oxlint = path.join(root, "node_modules/oxlint/bin/oxlint");

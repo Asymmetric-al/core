@@ -1,4 +1,7 @@
 [
+  "accounting.confirm_policy",
+  "accounting.manage_setup",
+  "accounting.view",
   "admin.crm.manage",
   "admin.dashboard.access",
   "admin.gifts.manage",
@@ -15,7 +18,15 @@
   "contributions.view_detail",
   "crm.gift_history.manage_view_defaults",
   "eve.manage",
+  "field_accounts.view",
+  "imports.clear_values",
   "imports.commit",
+  "imports.prepare",
+  "imports.replace_values",
+  "imports.reverse",
+  "imports.run",
+  "imports.switch",
+  "imports.view",
   "partners.add",
   "payments.manage_account",
   "people.erase",
@@ -27,5 +38,6 @@
   "sites.manage",
   "updates.review",
   "web_studio.edit",
-  "web_studio.publish"
+  "web_studio.publish",
+  "workspace_guide.manage"
 ]

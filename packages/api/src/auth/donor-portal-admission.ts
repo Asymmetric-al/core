@@ -1,16 +1,24 @@
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
-import { isNonOperator, isUnassignedGiver } from "@asym/auth/resolve-user-role";
+import {
+  isNonOperator,
+  isSuspendedTenantDonor,
+  isUnassignedGiver,
+} from "@asym/auth/resolve-user-role";
 import { createClient } from "@asym/database/supabase/server";
 
-import { findOwnDonor } from "../shared/queries";
+import { findOwnDonorRecord } from "../shared/queries";
 
 import type { DocumentScope } from "@asym/database/document-scope";
 
 export async function unassignedDonorRedirect() {
   try {
-    return (await isUnassignedGiver(await createClient(null)))
-      ? "/auth/claim"
-      : "/no-access";
+    const client = await createClient(null);
+
+    if (await isSuspendedTenantDonor(client)) {
+      return "/auth/monthly-gifts";
+    }
+
+    return (await isUnassignedGiver(client)) ? "/auth/claim" : "/no-access";
   } catch {
     return "/no-access";
   }
@@ -27,7 +35,7 @@ export async function donorPortalLinkRedirect({
 
   try {
     const client = await createClient({ tenantId, assignmentId });
-    const donor = await findOwnDonor(client, { userId, tenantId });
+    const donor = await findOwnDonorRecord(client, { userId, tenantId });
 
     if (donor.status === "found") {
       return null;

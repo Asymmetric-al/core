@@ -87,6 +87,32 @@ test("keeps a parked cancellation pending and refreshes the donor list", async (
   expect(invalidated()).toBe(true);
 });
 
+test.each([
+  { status: 409, refreshed: true },
+  { status: 500, refreshed: false },
+])(
+  "refreshes the list after a refused skip ($status: $refreshed)",
+  async ({ status, refreshed }) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ error: "No." }, { status })),
+    );
+    const { submit, invalidated } = monthlyChange();
+
+    await act(async () => {
+      await expect(
+        submit({
+          action: "skip",
+          body: { key, revision: 4, date: "2027-02-10" },
+        }),
+      ).rejects.toMatchObject({ status });
+    });
+    expect(invalidated()).toBe(refreshed);
+  },
+);
+
 const monthlyStops = z.array(
   z.object({
     group_id: z.uuid(),
@@ -102,6 +128,23 @@ function PendingStop() {
   );
 
   return <p>{query.data?.[0]?.status}</p>;
+}
+
+const skippedGifts = z.array(
+  z.object({
+    group_id: z.uuid(),
+    status: z.string(),
+    ctrl_state: z.string(),
+    skip: z.object({ date: z.iso.date(), state: z.string() }),
+  }),
+);
+
+function SkippedGift() {
+  const query = useDonorRecurring("current", (rows) =>
+    skippedGifts.parse(rows),
+  );
+
+  return <p>{query.data?.[0]?.skip.state}</p>;
 }
 
 test.each([
@@ -128,6 +171,40 @@ test.each([
 
     render(<PendingStop />, { wrapper: QueryProvider });
     await expect(screen.findByText("stop_pending")).resolves.toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(send).toHaveBeenCalledTimes(requests);
+  },
+);
+
+test.each([
+  { state: "requested", requests: 2 },
+  { state: "confirmed", requests: 1 },
+  { state: "uncertain", requests: 1 },
+  { state: "failed", requests: 1 },
+])(
+  "polls a skipped gift only while the request is open ($state)",
+  async ({ state, requests }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const gift = {
+      group_id: group,
+      status: "active",
+      ctrl_state: "managed",
+      stop_failed: false,
+      skip: { date: "2027-02-10", state },
+    };
+
+    const send = vi.fn(async () =>
+      Response.json({ commitments: [gift], nextCursor: null }),
+    );
+
+    vi.stubGlobal("fetch", send);
+
+    render(<SkippedGift />, { wrapper: QueryProvider });
+    await expect(screen.findByText(state)).resolves.toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
@@ -189,4 +266,67 @@ test("keeps the last confirmed gift when the amount response has no revision", a
     ).rejects.toThrow("unexpected response");
   });
   expect(invalidated()).toBe(false);
+});
+
+function SuspendedGifts() {
+  const query = useDonorRecurring(
+    "assignment",
+    (rows) => monthlyStops.parse(rows),
+    "suspended",
+  );
+
+  return <p>{query.data?.[0]?.status}</p>;
+}
+
+test("reads and stops a suspended organization's gifts on the one page's own routes and cache (AL-2671 FR-02)", async () => {
+  const gift = {
+    group_id: group,
+    status: "active",
+    ctrl_state: "managed",
+    stop_failed: false,
+  };
+
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({ commitments: [gift], nextCursor: null }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ revision: 5, status: "stop_pending" }, { status: 202 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        commitments: [{ ...gift, status: "stop_pending" }],
+        nextCursor: null,
+      }),
+    );
+
+  vi.stubGlobal("fetch", send);
+  const client = getQueryClient();
+  client.clear();
+  const portalList = ["donor", "recurring", "assignment"];
+  client.setQueryData(portalList, []);
+
+  render(<SuspendedGifts />, { wrapper: QueryProvider });
+  await expect(screen.findByText("active")).resolves.toBeTruthy();
+
+  const { result } = renderHook(
+    () => useMonthlyChange("assignment", group, "suspended"),
+    { wrapper: QueryProvider },
+  );
+
+  await act(async () => {
+    await result.current.mutateAsync({
+      action: "cancel",
+      body: { key, revision: 4 },
+    });
+  });
+
+  await expect(screen.findByText("stop_pending")).resolves.toBeTruthy();
+  expect(send.mock.calls.map(([path]) => z.string().parse(path))).toEqual([
+    "/api/donor/suspended/recurring",
+    `/api/donor/suspended/recurring/${group}/cancel`,
+    "/api/donor/suspended/recurring",
+  ]);
+  expect(client.getQueryState(portalList)?.isInvalidated).toBe(false);
 });

@@ -1,3 +1,4 @@
+import type { MissionControlAttentionDestination } from "@asym/database/hooks";
 import type { Badge } from "@asym/ui/components/shadcn/badge";
 import type { ComponentProps } from "react";
 
@@ -46,16 +47,30 @@ export function attentionUrgency(value: string): AttentionPresentation {
   };
 }
 
-/** Shown on a follow-up with no gift or donor to open. */
 export const FOLLOW_UP_NOT_LINKED = "Not linked to a gift or donor yet";
 
-/**
- * Where a follow-up can be acted on: its gift when it has one, otherwise its
- * donor's CRM record. Null when it points at neither.
- */
+const DESTINATION_LINKS: Record<
+  MissionControlAttentionDestination,
+  { href: string; label: string }
+> = {
+  payment_settings: {
+    href: "/settings/payments",
+    label: "Open payment settings",
+  },
+  monthly_gifts: {
+    href: "/contributions?monthlyGifts=all",
+    label: "Open monthly gifts",
+  },
+  stopping_monthly_gifts: {
+    href: "/contributions?monthlyGifts=stopping",
+    label: "Open requested stops",
+  },
+};
+
 export function followUpLink(item: {
   contributionId: string | null;
   donorId: string | null;
+  destination?: MissionControlAttentionDestination | null;
 }): { href: string; label: string } | null {
   if (item.contributionId) {
     return {
@@ -71,5 +86,5 @@ export function followUpLink(item: {
     };
   }
 
-  return null;
+  return item.destination ? DESTINATION_LINKS[item.destination] : null;
 }

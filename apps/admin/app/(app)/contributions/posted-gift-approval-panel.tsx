@@ -9,12 +9,23 @@ import type {
   PostedChangesView,
   PostedChangeView,
 } from "@asym/api/admin/contribution-operations/types";
+import {
+  isSupportedCurrency,
+  minorUnitExponent,
+  parseMoneyToMinorUnits,
+} from "@asym/api/money";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
+import { formatCents } from "@asym/missionary/components/money-units";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
-import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import {
   Select,
@@ -29,6 +40,7 @@ import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { PostedGiftChangeHistory } from "./posted-gift-change-history";
 import { runDetached } from "../_lib/route-guards";
 
 const endpoint = "/api/admin/contribution-operations/posted-changes";
@@ -103,13 +115,55 @@ const postedErrorPayloadSchema = z.object({
   error: z.string().optional(),
 });
 
+function parseProposalAmount(value: string, currency: string): number | null {
+  if (!isSupportedCurrency(currency)) {
+    return null;
+  }
+
+  try {
+    const units = parseMoneyToMinorUnits(value, currency);
+
+    return units > 0 ? units : null;
+  } catch {
+    return null;
+  }
+}
+
+const MAX_POSTED_CHANGE_MINOR_UNITS = 999_999_999_999_999;
+
+function amountInputProblem(
+  value: string,
+  currency: string,
+  amountCents: number | null,
+): string | null {
+  const code = currency.toUpperCase();
+
+  if (!isSupportedCurrency(currency)) {
+    return `Amount changes are not available for ${code} gifts.`;
+  }
+
+  if (amountCents !== null && amountCents > MAX_POSTED_CHANGE_MINOR_UNITS) {
+    return `Enter an amount of ${formatCents(MAX_POSTED_CHANGE_MINOR_UNITS, currency)} or less.`;
+  }
+
+  if (amountCents !== null || !value.trim()) {
+    return null;
+  }
+
+  const exponent = minorUnitExponent(currency);
+  const example = exponent === 0 ? "1250" : `12.${"5".padEnd(exponent, "0")}`;
+
+  return `Enter an amount above zero in ${code}, like ${example}.`;
+}
+
 function buildPostedChangeProposal(
   action: PostedChangeAction,
   value: string,
   allocation: string | undefined,
+  amountCents: number | null,
 ): PostedChangeProposal {
   if (action === "refund" || action === "amount_correction") {
-    return { amountCents: Number(value) };
+    return { amountCents: amountCents ?? 0 };
   }
 
   if (action === "fund_correction") {
@@ -130,6 +184,8 @@ function buildPostedChangeProposal(
 interface PostedChangeActionLabels {
   idleLabel: string;
   pendingLabel: string;
+  reasonLabel: string;
+  confirmLabel: string;
 }
 
 function postedChangeActionLabels(
@@ -140,6 +196,8 @@ function postedChangeActionLabels(
     return {
       idleLabel: "Submit for approval",
       pendingLabel: "Submitting request…",
+      reasonLabel: "Request reason",
+      confirmLabel: "Confirm this request",
     };
   }
 
@@ -147,21 +205,33 @@ function postedChangeActionLabels(
     return {
       idleLabel: "Queue refund",
       pendingLabel: "Queueing refund…",
+      reasonLabel: "Reason",
+      confirmLabel: "Confirm this refund",
     };
   }
 
   return {
     idleLabel: "Apply correction",
     pendingLabel: "Applying correction…",
+    reasonLabel: "Reason",
+    confirmLabel: "Confirm this correction",
   };
+}
+
+function proposedChangeTitle(
+  direct: boolean,
+  action: PostedChangeAction,
+): string {
+  return direct && action === "refund" ? "Refund gift" : titles[action];
 }
 
 function proposalValueFieldLabel(
   action: PostedChangeAction,
   numeric: boolean,
+  currency: string,
 ): string {
   if (numeric) {
-    return "Amount in cents";
+    return `Amount (${currency.toUpperCase()})`;
   }
 
   if (action === "designation_correction") {
@@ -254,14 +324,16 @@ function ReasonFields({
   setReason,
   confirmed,
   setConfirmed,
-  decision = false,
+  reasonLabel,
+  confirmLabel,
   disabled,
 }: {
   reason: string;
   setReason: (v: string) => void;
   confirmed: boolean;
   setConfirmed: (v: boolean) => void;
-  decision?: boolean;
+  reasonLabel: string;
+  confirmLabel: string;
   disabled: boolean;
 }) {
   const id = useId();
@@ -269,9 +341,7 @@ function ReasonFields({
   return (
     <>
       <Field>
-        <FieldLabel htmlFor={id}>
-          {decision ? "Decision reason" : "Request reason"}
-        </FieldLabel>
+        <FieldLabel htmlFor={id}>{reasonLabel}</FieldLabel>
         <Textarea
           id={id}
           disabled={disabled}
@@ -287,9 +357,7 @@ function ReasonFields({
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
-        <FieldLabel htmlFor={`${id}-confirm`}>
-          {decision ? "Confirm this decision" : "Confirm this request"}
-        </FieldLabel>
+        <FieldLabel htmlFor={`${id}-confirm`}>{confirmLabel}</FieldLabel>
       </Field>
     </>
   );
@@ -316,10 +384,7 @@ function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
     case "refund": {
-      return new Intl.NumberFormat(undefined, {
-        style: "currency",
-        currency: gift.currency,
-      }).format(request.proposal.amountCents / 100);
+      return formatCents(request.proposal.amountCents, gift.currency);
     }
 
     case "fund_correction": {
@@ -417,7 +482,8 @@ function ChangeRow({
             setReason={setReason}
             confirmed={confirmed}
             setConfirmed={setConfirmed}
-            decision
+            reasonLabel="Decision reason"
+            confirmLabel="Confirm this decision"
             disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
@@ -470,7 +536,9 @@ function RequestForm({
       (gift.canRequest || gift.directActions.includes(k)) &&
       (k !== "refund" || gift.canRefund) &&
       (k !== "imported_void" || gift.imported),
-  ).map((k) => [k, titles[k]] as const);
+  ).map(
+    (k) => [k, proposedChangeTitle(gift.directActions.includes(k), k)] as const,
+  );
 
   const firstAction = choices[0]?.[0] ?? "amount_correction";
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
@@ -498,12 +566,34 @@ function RequestForm({
   const allocation = lineId || singleLine?.id;
 
   const numeric = action === "refund" || action === "amount_correction";
-  const proposal = buildPostedChangeProposal(action, value, allocation);
+
+  const amountCents = numeric
+    ? parseProposalAmount(value, gift.currency)
+    : null;
+
+  const amountProblem = numeric
+    ? amountInputProblem(value, gift.currency, amountCents)
+    : null;
+
+  let amountDescription: string | undefined;
+
+  if (numeric) {
+    amountDescription = amountProblem
+      ? `${id}-value-error`
+      : `${id}-value-preview`;
+  }
+
+  const proposal = buildPostedChangeProposal(
+    action,
+    value,
+    allocation,
+    amountCents,
+  );
 
   const valid =
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
     (numeric
-      ? /^[1-9][0-9]{0,14}$/.test(value)
+      ? amountCents !== null && amountProblem === null
       : action === "imported_void" || Boolean(value.trim()));
 
   const make = useMutation({
@@ -614,7 +704,9 @@ function RequestForm({
     setValue("");
   }
 
-  const { idleLabel, pendingLabel } = postedChangeActionLabels(direct, action);
+  const { idleLabel, pendingLabel, reasonLabel, confirmLabel } =
+    postedChangeActionLabels(direct, action);
+
   let requestStatus: string | null = null;
 
   if (make.isPending) {
@@ -663,9 +755,9 @@ function RequestForm({
           </Select>
         </Field>
         {action !== "imported_void" && (
-          <Field>
+          <Field data-invalid={Boolean(amountProblem)}>
             <FieldLabel htmlFor={`${id}-value`}>
-              {proposalValueFieldLabel(action, numeric)}
+              {proposalValueFieldLabel(action, numeric, gift.currency)}
             </FieldLabel>
             {action === "fund_correction" ||
             action === "anonymity_correction" ? (
@@ -703,9 +795,24 @@ function RequestForm({
               <Input
                 id={`${id}-value`}
                 disabled={make.isPending}
-                inputMode={numeric ? "numeric" : "text"}
+                inputMode={numeric ? "decimal" : "text"}
+                aria-invalid={Boolean(amountProblem)}
+                aria-describedby={amountDescription}
                 value={value}
                 onChange={(e) => edit(() => setValue(e.target.value))}
+              />
+            )}
+            {numeric && !amountProblem && (
+              <FieldDescription id={`${id}-value-preview`} aria-live="polite">
+                {amountCents === null
+                  ? `Enter the amount in ${gift.currency.toUpperCase()}.`
+                  : `${proposedChangeTitle(direct, action)}: ${formatCents(amountCents, gift.currency)}`}
+              </FieldDescription>
+            )}
+            {numeric && (
+              <FieldError
+                id={`${id}-value-error`}
+                errors={amountProblem ? [{ message: amountProblem }] : []}
               />
             )}
           </Field>
@@ -733,6 +840,8 @@ function RequestForm({
         )}
         <ReasonFields
           reason={reason}
+          reasonLabel={reasonLabel}
+          confirmLabel={confirmLabel}
           disabled={make.isPending}
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
@@ -856,6 +965,7 @@ export function PostedGiftApprovalPanel({
               ))}
             </ul>
           )}
+          <PostedGiftChangeHistory gift={gift} />
           {(gift.canRequest || gift.directActions.length > 0) && (
             <RequestForm
               key={gift.giftId}

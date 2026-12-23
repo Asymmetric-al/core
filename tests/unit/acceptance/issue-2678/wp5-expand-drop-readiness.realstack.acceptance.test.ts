@@ -117,11 +117,19 @@ const DYNAMIC_SQL_ROUTINES = new Map<
     },
   ],
   [
+    "public.crm_donor_giving_keys(uuid, text, boolean, integer, text, uuid)",
+    {
+      digest: "a66aa19311343b7e67475eee41c27f5a",
+      reason:
+        "It reads only private.crm_donor_giving; its template takes one of two figure columns and one of two audience prefixes, all four written in the body, and a direction built as ASC or DESC. It refuses any other sort, and the organization, cursor and limit are bound parameters, so no value it runs names a dropped column (AL-2671).",
+    },
+  ],
+  [
     "public.crm_donor_text_page(uuid, text, boolean, integer)",
     {
-      digest: "b956c3b6b7cad1747bd50713d982f8f9",
+      digest: "aedcbe75f0f3094122056e92dbcc8d1d",
       reason:
-        "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
+        "Its constant $page$ template, which the scan reads as part of the body, orders the donor page by %1$I and %2$s and gives the Stripe customer id as null; it refuses a column outside name, type and status and builds the direction as ASC or DESC, so no value it runs names a dropped column.",
     },
   ],
 ]);
