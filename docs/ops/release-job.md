@@ -3483,6 +3483,37 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
+### How each gift's date was decided (AL-573: `20270268170000`)
+
+`20270268170000_al573_gift_dating_facts.sql` adds
+`public.contribution_dating_facts` and an insert trigger on
+`public.posted_gifts`. From then on each posted gift gets one row, in its own
+transaction, with the basis of its date, the evidence, the rule set, the time
+zone and the tax year. Gifts posted earlier get no row, on purpose.
+
+Read a gift without a row as follows:
+
+- posted, no row: the basis was **not recorded**. The gift's date stands.
+- not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
+  reasons in the section above.
+
+This read-only check after the release answers no rows. Set `release_time` to
+the time this migration was applied:
+
+```sql
+SELECT p.tenant_id, p.id
+  FROM public.posted_gifts AS p
+  LEFT JOIN public.contribution_dating_facts AS f
+    ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
+ WHERE p.created_at > :'release_time'::timestamptz
+   AND (p.staged_gift_id IS NOT NULL OR p.recorded_outside_asym)
+   AND f.id IS NULL;
+```
+
+Rollback: `rollback_20270268170000_al573_gift_dating_facts.sql` stops the
+recording. Posting goes on as before, the table and its rows stay, and gifts
+posted meanwhile read as not recorded.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check

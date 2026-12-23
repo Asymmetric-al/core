@@ -21,6 +21,7 @@ import {
   asCaller,
   blockedBy,
   digest,
+  existingDonor,
   giftIntake,
   giftOf,
   pay,
@@ -631,6 +632,69 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(dated.rows).toEqual([
           { zone: "America/New_York", correct_date: true, mirrored: true },
+        ]);
+      }));
+
+    it("a posted snapshot adoption stores its payment time and names the payment as evidence, without a gift method", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const { pi, donationId } = await snapshotAdopted(A, admin);
+
+        const donor = await existingDonor(db, A, {
+          name: "Ada Adopted",
+          email: `${randomUUID()}@example.test`,
+        });
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.staged_gifts SET donor_id = $2, donor_match_status = 'matched' WHERE donation_id = $1",
+          [donationId, donor],
+        );
+
+        const staged = readRow(
+          (
+            await db.query(
+              "SELECT id, updated_at::text AS rev FROM public.staged_gifts WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows[0],
+        );
+
+        const posted = await asCaller(
+          db,
+          admin,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [
+            A.tenant,
+            staged.id,
+            staged.rev,
+            randomUUID(),
+            "Post the adopted gift",
+          ],
+        );
+
+        expect(posted.ok, posted.message).toBe(true);
+        await role(db, null);
+
+        const facts = await db.query(
+          `SELECT f.delivery_basis, f.gift_method, f.evidence_ref,
+                  extract(epoch FROM f.settlement_at)::integer AS settled_at,
+                  f.gift_date = p.gift_date AS as_posted
+             FROM public.contribution_dating_facts f
+             JOIN public.posted_gifts p ON p.id = f.posted_gift_id
+            WHERE p.donation_id = $1`,
+          [donationId],
+        );
+
+        expect(facts.rows).toEqual([
+          {
+            delivery_basis: "settlement",
+            gift_method: null,
+            evidence_ref: pi,
+            settled_at: now() - 7200,
+            as_posted: true,
+          },
         ]);
       }));
 
