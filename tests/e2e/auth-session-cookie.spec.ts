@@ -852,7 +852,9 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await expect(page).toHaveURL(
       (url) => url.pathname === `${TENANT_HOME}/crm`,
     );
-    await page.getByRole("row").nth(1).getByRole("cell").nth(1).click();
+    const actions = page.getByRole("button", { name: /^CRM actions for / });
+    const record = page.getByRole("row").filter({ has: actions }).first();
+    await record.getByRole("cell").nth(1).click();
     const drawer = page.getByRole("dialog");
     const field = drawer.getByPlaceholder("Log a note, call, or meeting…");
     await expect(field).toBeVisible();

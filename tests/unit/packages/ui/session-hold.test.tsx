@@ -840,6 +840,21 @@ describe("input while a page is covered", () => {
     expect(heard).toEqual(["keydown", "click"]);
   });
 
+  it("is kept from the page again when the next session expires too", async () => {
+    const { field } = await holdNote();
+    answers.set(ACTIVITY, deadlines);
+    await signIn("signal-a2");
+    expect(pageOf(field)).toEqual(RETURNED);
+    answers.set(ACTIVITY, sessionExpired("expired.signal-a2"));
+    await elapse(HOUR);
+    expect(pageOf(field)).toEqual(HELD);
+    const heard = heardByThePage(["keydown", "click"]);
+    fireEvent.keyDown(field, { key: "Escape" });
+    fireEvent.click(document.body);
+
+    expect(heard).toEqual([]);
+  });
+
   it("goes to the page again once a covered page is wiped", async () => {
     const { page } = await holdNote();
     act(() => page.retireDocumentScope());
