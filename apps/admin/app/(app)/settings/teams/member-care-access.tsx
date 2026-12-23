@@ -37,7 +37,7 @@ import {
 } from "@/features/mission-control/route-answer";
 
 export const MEMBER_CARE_EXPLANATION =
-  "Member Care holds private records about your missionaries: contact history, care notes, goals and schedules. They are kept apart from running the organization, so being an administrator does not open them. Only the Member care role does.";
+  "Member Care holds private records about your workers: contact history, care notes, goals and schedules. They are kept apart from running the organization, so being an administrator does not open them. Only the Member care role does.";
 
 export const OWN_MEMBER_CARE = "own-member-care";
 
@@ -310,7 +310,7 @@ export function MemberCareAccessDialog({
           <div className="pr-9 text-start">
             <DialogTitle>{words.title}</DialogTitle>
           </div>
-          <DialogDescription>
+          <DialogDescription className="text-start">
             {enabled
               ? MEMBER_CARE_EXPLANATION
               : "Member Care closes for you. Your administrator role stays as it is, and the records are kept."}
