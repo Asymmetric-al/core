@@ -1,10 +1,267 @@
--- Restores public.crm_relationships_page as it was before 20270349510000
--- and drops the functions that migration added. The release that calls them
--- must be rolled back first.
+-- EXPAND-EXCEPTION: Adds functions and replaces one in place, keeping its signature, answer shape, owner and grant. Every REVOKE covers a function this file creates, before its one grant, so the running release loses nothing. issue=AL-3552
+-- AL-3552 / FR-101: the CRM's relationships page and its person page name the
+-- donor of a pledge, and list a donor's activities, by the rule for the giver
+-- of an anonymous gift.
+--
+-- The rule is the one public.staff_contribution_list keeps: finance staff and
+-- the organization's administrator see the giver of an anonymous gift; every
+-- other staff member sees the gift and its money without the giver. Who that is
+-- is decided by private.staff_sees_anonymous_giver (20270325010000), and whether
+-- a gift is anonymous by private.contribution_is_anonymous, alone.
+--
+-- New, in private, for no API role:
+-- 1. anonymous_gifts_of_pledges(p_tenant_id, p_donor_id): the anonymous gifts
+--    that belong to a pledge, of one donor or of the organization. It asks
+--    private.contribution_is_anonymous about the gifts that can be anonymous:
+--    those whose intake row, posted row or correction speaks of anonymity.
+--    One donor and the whole organization are two statements, here and in 2,
+--    so neither can keep the plan of the other on a pooled connection.
+-- New, in public, SECURITY DEFINER, EXECUTE for authenticated only. Each reads
+-- the organization of the request's assignment and answers staff only:
+-- 2. staff_pledge_givers(p_donor_id): which donor made which pledge. The donor
+--    of a pledge is withheld from a caller who may not see anonymous givers
+--    when the pledge has an anonymous gift and no gift that names the same
+--    donor to that caller. A withheld donor is NULL, and a donor's own list
+--    leaves the pledge out. It answers anyone but staff with no row, because
+--    crm_relationships_page calls it for every caller.
+-- 3. staff_donor_activities(p_donor_id, p_limit): a donor's newest activities.
+--    An activity does not say which gift it is about, so the ones that record
+--    money are left out for a caller from whom one of the donor's gifts is
+--    withheld.
+-- Replaced:
+-- 4. crm_relationships_page takes the donor of a pledge from
+--    staff_pledge_givers() and shows a withheld one as "Anonymous". Every
+--    pledge, amount, count and total stays.
+--
+-- Locks: metadata only, on functions. No table is locked and no row is read or
+-- written.
+--
+-- Recovery. This file runs in one transaction. A second run fails at its first
+-- CREATE, private.anonymous_gifts_of_pledges (42723). The check is true only
+-- once this file has committed. Then follow docs/ops/release-job.md, "If the
+-- migration committed but its ledger row is missing".
+-- Check begins
+-- SELECT pg_catalog.to_regprocedure('private.anonymous_gifts_of_pledges(uuid,uuid)') IS NOT NULL
+--    AND pg_catalog.to_regprocedure('public.staff_donor_activities(uuid,integer)') IS NOT NULL
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+--          'public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)'::regprocedure),
+--          'public.staff_pledge_givers') > 0
+--     AS committed;
+-- Check ends
+-- Version: 20270356510000.
+--
+-- Grants: docs/security/function-execute-grants/al-3552-staff-gift-givers.md.
+-- Down: rollback_20270356510000_al3552_staff_gift_giver_readers.sql.
 
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+
+CREATE FUNCTION private.anonymous_gifts_of_pledges(p_tenant_id uuid, p_donor_id uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(pledge_id uuid, donation_id uuid)
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF p_donor_id IS NULL THEN
+    RETURN QUERY
+    WITH possible AS MATERIALIZED (
+      SELECT d.id, d.pledge_id, d.is_anonymous
+        FROM public.donations AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.pledge_id IS NOT NULL
+         AND (
+           d.is_anonymous
+           OR EXISTS (
+             SELECT 1
+               FROM public.posted_gifts AS g
+              WHERE g.tenant_id = d.tenant_id
+                AND g.donation_id = d.id
+                AND (
+                  g.is_anonymous
+                  OR EXISTS (
+                    SELECT 1
+                      FROM public.posted_gift_successors AS s
+                     WHERE s.tenant_id = g.tenant_id
+                       AND s.posted_gift_id = g.id
+                       AND s.action = 'anonymity_correction'
+                  )
+                )
+           )
+         )
+    )
+    SELECT c.pledge_id, c.id
+      FROM possible AS c
+     WHERE private.contribution_is_anonymous(p_tenant_id, c.id, c.is_anonymous);
+  ELSE
+    RETURN QUERY
+    WITH possible AS MATERIALIZED (
+      SELECT d.id, d.pledge_id, d.is_anonymous
+        FROM public.donations AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.pledge_id IN (
+           SELECT p.id
+             FROM public.donor_pledges AS p
+            WHERE p.tenant_id = p_tenant_id
+              AND p.donor_id = p_donor_id
+         )
+         AND (
+           d.is_anonymous
+           OR EXISTS (
+             SELECT 1
+               FROM public.posted_gifts AS g
+              WHERE g.tenant_id = d.tenant_id
+                AND g.donation_id = d.id
+                AND (
+                  g.is_anonymous
+                  OR EXISTS (
+                    SELECT 1
+                      FROM public.posted_gift_successors AS s
+                     WHERE s.tenant_id = g.tenant_id
+                       AND s.posted_gift_id = g.id
+                       AND s.action = 'anonymity_correction'
+                  )
+                )
+           )
+         )
+    )
+    SELECT c.pledge_id, c.id
+      FROM possible AS c
+     WHERE private.contribution_is_anonymous(p_tenant_id, c.id, c.is_anonymous);
+  END IF;
+END;
+$function$;
+
+ALTER FUNCTION private.anonymous_gifts_of_pledges(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.anonymous_gifts_of_pledges(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION public.staff_pledge_givers(p_donor_id uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(pledge_id uuid, donor_id uuid, giver_withheld boolean, updated_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant_id uuid := authz.current_tenant_id();
+  v_withheld uuid[] := ARRAY[]::uuid[];
+BEGIN
+  IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  IF NOT private.staff_sees_anonymous_giver() THEN
+    v_withheld := ARRAY(
+      WITH anonymous AS MATERIALIZED (
+        SELECT a.pledge_id, a.donation_id
+          FROM private.anonymous_gifts_of_pledges(v_tenant_id, p_donor_id) AS a
+      )
+      SELECT p.id
+        FROM public.donor_pledges AS p
+       WHERE p.tenant_id = v_tenant_id
+         AND p.id IN (SELECT a.pledge_id FROM anonymous AS a)
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.donations AS d
+            WHERE d.tenant_id = v_tenant_id
+              AND d.pledge_id = p.id
+              AND d.donor_id = p.donor_id
+              AND NOT EXISTS (SELECT 1 FROM anonymous AS a WHERE a.donation_id = d.id)
+         )
+    );
+  END IF;
+
+  IF p_donor_id IS NULL THEN
+    RETURN QUERY
+    SELECT p.id,
+           CASE WHEN w.id IS NULL THEN p.donor_id END,
+           w.id IS NOT NULL,
+           p.updated_at
+      FROM public.donor_pledges AS p
+      LEFT JOIN pg_catalog.unnest(v_withheld) AS w(id) ON w.id = p.id
+     WHERE p.tenant_id = v_tenant_id;
+  ELSE
+    RETURN QUERY
+    SELECT p.id, p.donor_id, FALSE, p.updated_at
+      FROM public.donor_pledges AS p
+     WHERE p.tenant_id = v_tenant_id
+       AND p.donor_id = p_donor_id
+       AND p.id <> ALL (v_withheld);
+  END IF;
+END;
+$function$;
+
+ALTER FUNCTION public.staff_pledge_givers(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.staff_pledge_givers(uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.staff_pledge_givers(uuid) TO authenticated;
+
+CREATE FUNCTION public.staff_donor_activities(p_donor_id uuid, p_limit integer DEFAULT 50)
+ RETURNS TABLE(id uuid, type text, title text, description text, amount bigint, date timestamp with time zone, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant_id uuid := authz.current_tenant_id();
+  v_sees_every_giver boolean;
+  v_hides_money boolean;
+BEGIN
+  IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
+    RAISE EXCEPTION 'Active staff assignment is required.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 1000 THEN
+    RAISE EXCEPTION 'p_limit must be between 1 and 1000.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_sees_every_giver := private.staff_sees_anonymous_giver();
+
+  v_hides_money := NOT v_sees_every_giver AND (
+    EXISTS (
+      SELECT 1
+        FROM public.donations AS d
+       WHERE d.tenant_id = v_tenant_id
+         AND d.donor_id = p_donor_id
+         AND private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous)
+    )
+    OR EXISTS (
+      SELECT 1
+        FROM public.posted_gifts AS g
+        JOIN private.posted_gift_revision_state AS r
+          ON r.tenant_id = g.tenant_id
+         AND r.posted_gift_id = g.id
+       WHERE g.tenant_id = v_tenant_id
+         AND g.donor_id = p_donor_id
+         AND r.is_anonymous
+    )
+  );
+
+  RETURN QUERY
+  SELECT a.id, a.type, a.title, a.description, a.amount, a.date, a.created_at
+    FROM public.donor_activities AS a
+   WHERE a.tenant_id = v_tenant_id
+     AND a.donor_id = p_donor_id
+     AND NOT (
+       v_hides_money
+       AND (
+         COALESCE(a.amount, 0) <> 0
+         OR a.gift_type IS NOT NULL
+         OR a.type ~* '(gift|donation|pledge|payment|recurring)'
+       )
+     )
+   ORDER BY a.date DESC, a.id
+   LIMIT p_limit;
+END;
+$function$;
+
+ALTER FUNCTION public.staff_donor_activities(uuid, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.staff_donor_activities(uuid, integer)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.staff_donor_activities(uuid, integer) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.crm_relationships_page(p_tenant_id uuid, p_search text, p_domains text[], p_sort text, p_descending boolean, p_offset integer, p_limit integer, p_now timestamp with time zone)
  RETURNS jsonb
@@ -57,13 +314,14 @@ AS $function$
            LATERAL public.tenant_member_directory(p_tenant_id, c.ids) AS n
   ),
   pledge_rows AS (
-    SELECT p.id, p.donor_id, COALESCE(p.amount, 0) AS amount,
+    SELECT p.id, g.donor_id, COALESCE(g.giver_withheld, TRUE) AS giver_withheld, COALESCE(p.amount, 0) AS amount,
            NULLIF(pg_catalog.btrim(p.frequency), '') AS frequency,
            COALESCE(NULLIF(pg_catalog.btrim(p.currency), ''), 'usd') AS currency,
            NULLIF(pg_catalog.btrim(p.status), '') AS status,
            COALESCE(p.created_at, p_now) AS created_at,
            p.start_date
       FROM public.donor_pledges AS p
+      LEFT JOIN public.staff_pledge_givers() AS g ON g.pledge_id = p.id
      WHERE p.tenant_id = p_tenant_id
   ),
   relationship_rows AS (
@@ -112,10 +370,10 @@ AS $function$
       ) AS l
     UNION ALL
     SELECT 'commitment', p.id::TEXT, d.id, 'pledges',
-           COALESCE(d.display_name || ' pledge', 'Pledge'), COALESCE(p.frequency, 'pledge'), p.status,
+           CASE WHEN p.giver_withheld THEN 'Anonymous pledge' ELSE COALESCE(d.display_name || ' pledge', 'Pledge') END, COALESCE(p.frequency, 'pledge'), p.status,
            p.created_at, COALESCE(p.start_date::TIMESTAMPTZ, p.created_at),
            pg_catalog.to_jsonb(p.created_at), COALESCE(pg_catalog.to_jsonb(p.start_date), pg_catalog.to_jsonb(p.created_at)),
-           d.display_name, p.frequency,
+           CASE WHEN p.giver_withheld THEN 'Anonymous' ELSE d.display_name END, p.frequency,
            p.amount::NUMERIC, p.currency, p.frequency,
            'Asym finance summary', 'finance_summary',
            NULL, NULL,
@@ -255,10 +513,6 @@ AS $function$
     'report', (SELECT r.value FROM report AS r)
   );
 $function$;
-
-DROP FUNCTION public.staff_donor_activities(uuid, integer);
-DROP FUNCTION public.staff_pledge_givers(uuid);
-DROP FUNCTION private.anonymous_gifts_of_pledges(uuid, uuid);
 
 NOTIFY pgrst, 'reload schema';
 
