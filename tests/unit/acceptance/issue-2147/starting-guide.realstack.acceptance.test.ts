@@ -658,7 +658,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const writes = async () =>
           (
-            await db.query(
+            await db.query<{ name: string; writes: string }>(
               `SELECT schemaname || '.' || relname AS name,
                       n_tup_ins + n_tup_upd + n_tup_del AS writes
                  FROM pg_catalog.pg_stat_xact_user_tables

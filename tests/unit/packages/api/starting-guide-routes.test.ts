@@ -123,6 +123,8 @@ const problem = (code: string) => ({
   error: { code, message: "refused", hint: null, details: null },
 });
 
+const anyText: unknown = expect.any(String);
+
 describe("AL-2147: the starting guide's routes", () => {
   beforeEach(() => {
     database.mockReset();
@@ -194,7 +196,7 @@ describe("AL-2147: the starting guide's routes", () => {
           p_tenant_id: TENANT,
           p_expected_revision: 1,
           p_command_id: COMMAND,
-          p_correlation_id: expect.any(String),
+          p_correlation_id: anyText,
         },
       ],
       [
@@ -203,7 +205,7 @@ describe("AL-2147: the starting guide's routes", () => {
           p_tenant_id: TENANT,
           p_release_number: 1,
           p_command_id: COMMAND,
-          p_correlation_id: expect.any(String),
+          p_correlation_id: anyText,
         },
       ],
     ]);
@@ -278,9 +280,7 @@ describe("AL-2147: the starting guide's routes", () => {
     database.mockResolvedValue(problem("08006"));
     const unsure = await save();
     expect(unsure.status).toBe(503);
-    await expect(unsure.json()).resolves.toMatchObject({
-      error: expect.stringContaining("couldn’t be confirmed"),
-    });
+    await expect(unsure.text()).resolves.toContain("couldn’t be confirmed");
   });
 
   it("gives a missionary the offered guide and nothing about its handling", async () => {

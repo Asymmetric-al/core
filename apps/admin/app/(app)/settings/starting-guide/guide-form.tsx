@@ -1,6 +1,6 @@
 "use client";
 
-import { GUIDE_LIMITS } from "@asym/api/starting-guide/answer";
+import { characterCount, GUIDE_LIMITS } from "@asym/api/starting-guide/answer";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
@@ -8,7 +8,7 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { lengthOf, moved, newSuggestion } from "./guide-draft";
+import { moved, newSuggestion } from "./guide-draft";
 import type { EditedGuide, EditedSuggestion } from "./guide-draft";
 
 interface TextFieldProps {
@@ -26,7 +26,7 @@ function TextField({
   multiline = false,
   onChange,
 }: TextFieldProps) {
-  const used = lengthOf(value);
+  const used = characterCount(value);
   const count = `${used} of ${limit} characters`;
 
   return (

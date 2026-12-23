@@ -1,4 +1,4 @@
-import { GUIDE_LIMITS } from "@asym/api/starting-guide/answer";
+import { characterCount, GUIDE_LIMITS } from "@asym/api/starting-guide/answer";
 
 import type { GuideContent } from "@asym/api/starting-guide/answer";
 
@@ -53,15 +53,13 @@ export const sameContent = (one: GuideContent, other: GuideContent) =>
       advice === other.suggestions[index].advice,
   );
 
-export const lengthOf = (text: string) => [...text].length;
-
 export const isTooLong = ({ title, introduction, suggestions }: GuideContent) =>
-  lengthOf(title) > GUIDE_LIMITS.title ||
-  lengthOf(introduction) > GUIDE_LIMITS.introduction ||
+  characterCount(title) > GUIDE_LIMITS.title ||
+  characterCount(introduction) > GUIDE_LIMITS.introduction ||
   suggestions.some(
     ({ heading, advice }) =>
-      lengthOf(heading) > GUIDE_LIMITS.heading ||
-      lengthOf(advice) > GUIDE_LIMITS.advice,
+      characterCount(heading) > GUIDE_LIMITS.heading ||
+      characterCount(advice) > GUIDE_LIMITS.advice,
   );
 
 export function missingToOffer(guide: GuideContent): string | null {

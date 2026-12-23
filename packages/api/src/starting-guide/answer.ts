@@ -8,6 +8,8 @@ export const GUIDE_LIMITS = {
   advice: 2000,
 } as const;
 
+export const characterCount = (text: string) => text.match(/./gsu)?.length ?? 0;
+
 const readableText = (limit: number) =>
   z
     .string()
@@ -15,7 +17,7 @@ const readableText = (limit: number) =>
       (text) =>
         !text.includes("\0") &&
         !/\p{Surrogate}/u.test(text) &&
-        [...text].length <= limit,
+        characterCount(text) <= limit,
     );
 
 export const guideContentSchema = z.strictObject({
