@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-695 (20270350080000): tenant_guard.begin_line_gift and tenant_guard.begin_recurring_gift ask private.shown_terms_changed whether a digest that the donor's checkout page sent back still fits the fund, and answer with private.checkout_terms_for if it does not. The config step of tenant_guard.signed_in_gift returns private.checkout_terms_for for a live fund. Both are postgres-owned STABLE SECURITY DEFINER readers with an empty search path. They return only the public name and public note of a fund of the tenant the command has entered, and nothing for a fund without a note, a worker or a worker's fund."
+    "AL-695 (20270356810000): tenant_guard.begin_line_gift and tenant_guard.begin_recurring_gift ask private.shown_terms_changed whether a digest that the donor's checkout page sent back still fits the fund, and answer with private.checkout_terms_for if it does not. The config step of tenant_guard.signed_in_gift returns private.checkout_terms_for for a live fund. Both are postgres-owned STABLE SECURITY DEFINER readers with an empty search path. They return only the public name and public note of a fund of the tenant the command has entered, and nothing for a fund without a note, a worker or a worker's fund."
   ],
   "entries": [
     "private.checkout_terms_for(uuid,jsonb) EXECUTE",

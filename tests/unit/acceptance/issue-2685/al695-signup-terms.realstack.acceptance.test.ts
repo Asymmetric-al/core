@@ -18,7 +18,7 @@ import { monthlyKit } from "./al695-signup-terms-harness";
 
 const MIGRATION = "20270356610000_al695_monthly_signup_purpose.sql";
 
-const LATER = "20270350080000_al695_checkout_terms.sql";
+const LATER = "20270356810000_al695_checkout_terms.sql";
 
 const DAY = 86_400;
 

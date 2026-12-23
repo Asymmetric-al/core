@@ -29,7 +29,7 @@ import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
 const LATER_ROLLBACKS = [
-  "rollback_20270350080000_al695_checkout_terms.sql",
+  "rollback_20270356810000_al695_checkout_terms.sql",
   "rollback_20270356610000_al695_monthly_signup_purpose.sql",
 ];
 

@@ -1,20 +1,319 @@
--- Rollback of 20270350080000_al695_checkout_terms.sql (AL-695).
--- Roll back the donor build first: it reads
--- public.checkout_shown_terms(). Run this file before
--- rollback_20270356610000_al695_monthly_signup_purpose.sql and before
--- rollback_20270313060000_al695_gift_line_purpose.sql.
--- The six replaced functions return to the definitions in force before, and the
--- trigger and the seven new functions are dropped. A page that still sends
--- shown_terms is served: a gift is not_captured again. Only a monthly sign-up
--- begun before the rollback and repeated after it with shown_terms would answer
--- idempotency_key_reused, because the earlier command compares all of
--- p_contact; that is why the donor build goes first.
--- Sealed and posted rows are never changed, so saved words stay, and so do the
--- column comments that explain them. The forward file can be applied again.
+-- EXPAND-EXCEPTION: Replaces six functions in place with the same signature, owner and grants. For a caller that sends no shown_terms they answer as before; the config step only gains one key, which the running release ignores. checkout_giving_config() stays for the running release. The REVOKEs on the new functions only clear the default PUBLIC grant, and CREATE on the schema tenant_guard is lent and taken back in this file. issue=AL-695
+-- AL-695, Phase 13 PRD section D rule 6: checkout shows the donor what a gift
+-- to a fund is for, and exactly those words are saved on the gift. It extends
+-- purpose_snapshot of 20270313060000 (gift lines) and 20270356610000 (monthly
+-- sign-up). There is no new table and no new column.
+--
+-- 1. private.checkout_fund_terms() is the only place that builds the words.
+--    They repeat the fund record and add nothing: the fund's name, from
+--    private.posted_line_name, and its public note on the next line.
+--    The restriction class is not among them: checkout never gives
+--    restriction metadata (identity-and-access, add-organization-level-funds).
+--    organization_fund_class still saves it with the gift.
+--    A fund without a public note has no words, because checkout then shows
+--    only where the gift goes. A worker, a worker's fund, a system fund and a
+--    fund without a name have none either. The digest covers the text and the
+--    reference, which names the fund, so the digest of another fund never fits.
+-- 2. public.checkout_shown_terms() answers these words for a guest, for a
+--    request that checkout_giving_config() admits. Only the server may call
+--    it, and checkout works without its answer. The config step of
+--    tenant_guard.signed_in_gift() answers them for a signed-in donor, but
+--    not for a closed or hidden fund, which a donor with a gift in progress
+--    may still open.
+-- 3. The browser sends back digests only, in p_contact.shown_terms: an object
+--    from fund ID to digest. That needs no new signature beside the running
+--    release, as anchor_date of a monthly sign-up did before. Text from a
+--    caller is never read.
+--    Both intake commands build the words again before they write anything.
+--    If a digest does not fit, they raise terms_changed (22023) with the words
+--    of now as DETAIL. Nothing is saved and nothing is queued for Stripe.
+-- 4. A line hands its digest to its table in purpose_snapshot.shown_digest.
+--    The trigger replaces that value, builds the words once more and saves
+--    text, reference and digest beside the evidence, with the state captured,
+--    only when the digest fits. Otherwise the line stays not_captured.
+-- 5. A posted line takes the words from the donor's own line. When staff
+--    changed the split it stays not_captured, because the donor saw no words
+--    for the new split. The intake lines keep theirs. A monthly payment names
+--    the words of the sign-up in monthly_signup_terms.donor_terms; its own
+--    donor_terms stays not_captured, because nobody saw a page that day.
+--
+-- Still not_captured: a page from before this release, a gift to a worker (its
+-- words need the organization's own policy, #1052), a fund without words, and
+-- a payment that staff entered.
+--
+-- A repeated request. The digest is no part of the comparison that decides
+-- whether a key was used for another gift. A page that was reloaded after a
+-- rename sends the same key with the new digest, and must get its gift back
+-- and not a refusal. The lookup by key comes before the check of the words, so
+-- a repeat keeps the first gift and its saved words.
+--
+-- No rename can come between the check and the lines: both commands hold the
+-- funds, and every command that changes a fund's name or note takes the row
+-- FOR UPDATE first.
+--
+-- Nothing here raises but terms_changed. A shown_terms of another shape counts
+-- as absent. A fund that closed in between still answers target_not_found,
+-- which comes first.
+--
+-- A fund that has become a worker's since: the words leave the posted line and
+-- the monthly terms (text NULL), as its name does, and the digest stays.
+--
+-- Older rows are not rewritten. Nobody but postgres reads the values.
+-- tenant_guard gets INSERT on donation_intake_lines.purpose_snapshot; on
+-- recurring_line_terms it had INSERT on the table already.
+--
+-- Locks: SHARE ROW EXCLUSIVE on posted_gift_lines for the new trigger, held
+-- until COMMIT. No row is read or written. lock_timeout is 5s.
+--
+-- Recovery. A run lost between its COMMIT and its ledger row stops on the next
+-- run at its first CREATE FUNCTION (42723). This file has committed when this
+-- read-only check is true:
+-- SELECT to_regprocedure('private.checkout_fund_terms(uuid,uuid)') IS NOT NULL.
+-- Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing", with this check and this file's version,
+-- 20270356810000.
+
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-DROP TRIGGER posted_gift_lines_shown_terms ON public.posted_gift_lines;
+CREATE FUNCTION private.checkout_fund_terms(p_tenant_id UUID, p_fund_id UUID)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.jsonb_build_object(
+           'name', words.name,
+           'text', words.text,
+           'reference', words.reference,
+           'digest', private.line_purpose_digest(
+             pg_catalog.jsonb_build_object('text', words.text, 'reference', words.reference)
+           )
+         )
+    FROM (
+      SELECT fund.name,
+             pg_catalog.concat_ws(E'\n', fund.name, fund.note) AS text,
+             pg_catalog.jsonb_build_object(
+               'kind', 'checkout_fund_terms',
+               'version', 1,
+               'fund_id', fund.id
+             ) AS reference
+        FROM (
+          SELECT f.id,
+                 NULLIF(pg_catalog.btrim(private.posted_line_name(p_tenant_id, f.id, NULL)), '') AS name,
+                 NULLIF(pg_catalog.btrim(f.public_note), '') AS note
+            FROM public.funds AS f
+           WHERE f.tenant_id = p_tenant_id
+             AND f.id = p_fund_id
+             AND f.missionary_id IS NULL
+             AND f.fund_kind IN ('organization', 'project', 'campaign', 'other')
+        ) AS fund
+       WHERE fund.name IS NOT NULL
+         AND fund.note IS NOT NULL
+    ) AS words;
+$$;
+
+-- The words of each fund that a list of targets or gift lines names, once, in
+-- the order of the list.
+CREATE FUNCTION private.checkout_terms_for(p_tenant_id UUID, p_targets JSONB)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(
+           pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('fund_id', asked.fund_id) || words.terms
+             ORDER BY asked.place
+           ),
+           '[]'::JSONB
+         )
+    FROM (
+      SELECT pg_catalog.lower(t.value ->> 'fund_id') AS fund_id, pg_catalog.min(t.place) AS place
+        FROM pg_catalog.jsonb_array_elements(
+               CASE WHEN pg_catalog.jsonb_typeof(p_targets) = 'array' THEN p_targets ELSE '[]'::JSONB END
+             ) WITH ORDINALITY AS t(value, place)
+       WHERE NOT (t.value ? 'missionary_id')
+         AND (t.value ->> 'fund_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       GROUP BY 1
+    ) AS asked
+   CROSS JOIN LATERAL (
+     SELECT private.checkout_fund_terms(p_tenant_id, asked.fund_id::UUID) AS terms
+   ) AS words
+   WHERE words.terms IS NOT NULL;
+$$;
+
+-- Whether the donor saw other words for one of the lines than the fund has now.
+CREATE FUNCTION private.shown_terms_changed(p_tenant_id UUID, p_lines JSONB, p_shown JSONB)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM pg_catalog.jsonb_array_elements(p_lines) AS l(value)
+     CROSS JOIN LATERAL (
+       SELECT p_shown ->> pg_catalog.lower(l.value ->> 'fund_id') AS digest
+     ) AS shown
+     WHERE shown.digest IS NOT NULL
+       AND shown.digest IS DISTINCT FROM
+           private.checkout_fund_terms(p_tenant_id, (l.value ->> 'fund_id')::UUID) ->> 'digest'
+  );
+$$;
+
+-- A saved value with the words the donor saw, if the fund still has them.
+CREATE FUNCTION private.with_shown_terms(
+  p_value JSONB,
+  p_tenant_id UUID,
+  p_fund_id UUID,
+  p_shown_digest TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_terms JSONB;
+BEGIN
+  IF p_shown_digest IS NULL
+     OR p_value #>> '{donor_terms,state}' IS DISTINCT FROM 'not_captured' THEN
+    RETURN p_value;
+  END IF;
+
+  v_terms := private.checkout_fund_terms(p_tenant_id, p_fund_id);
+
+  IF (v_terms ->> 'digest' = p_shown_digest) IS NOT TRUE THEN
+    RETURN p_value;
+  END IF;
+
+  RETURN pg_catalog.jsonb_set(
+    p_value,
+    '{donor_terms}',
+    (p_value -> 'donor_terms') || (v_terms - 'name') || '{"state": "captured"}'::JSONB
+  );
+END;
+$$;
+
+-- What a gift repeats of the donor's saved words. p_present is
+-- private.line_purpose_target() of the same fund or worker.
+CREATE FUNCTION private.donor_terms_at_posting(p_donor_terms JSONB, p_present JSONB)
+RETURNS JSONB
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT (p_donor_terms - 'evidence')
+           || CASE
+                WHEN p_donor_terms ->> 'state' = 'captured'
+                 AND (p_present -> 'identity' ->> 'kind' = 'ministry_assignment'
+                      OR p_present -> 'identity' ->> 'fund_kind' = 'missionary')
+                  THEN '{"text": null}'::JSONB
+                ELSE '{}'::JSONB
+              END;
+$$;
+
+CREATE FUNCTION private.shown_terms_of_posted_line()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_given JSONB := NEW.purpose_snapshot #> '{donor_terms,evidence,reference}';
+  v_terms JSONB;
+BEGIN
+  SELECT private.donor_terms_at_posting(
+           l.purpose_snapshot -> 'donor_terms',
+           private.line_purpose_target(NEW.tenant_id, NEW.fund_id, NEW.missionary_id)
+         )
+    INTO v_terms
+    FROM public.donation_intake_lines AS l
+   WHERE l.tenant_id = NEW.tenant_id
+     AND l.donation_id = (v_given ->> 'donation_id')::UUID
+     AND l.line_number = (v_given ->> 'line_number')::INTEGER
+     AND l.purpose_snapshot #>> '{donor_terms,state}' = 'captured';
+
+  IF v_terms IS NOT NULL THEN
+    NEW.purpose_snapshot := pg_catalog.jsonb_set(
+      NEW.purpose_snapshot,
+      '{donor_terms}',
+      (NEW.purpose_snapshot -> 'donor_terms') || v_terms
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION public.checkout_shown_terms(
+  p_host TEXT,
+  p_targets JSONB,
+  p_source_site UUID
+)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT private.checkout_terms_for(d.tenant_id, p_targets)
+    FROM public.site_domains AS d
+    JOIN public.tenants AS t
+      ON t.id = d.tenant_id
+     AND t.status = 'active'
+    JOIN public.sites AS s
+      ON s.tenant_id = d.tenant_id
+     AND s.id = d.site_id
+     AND s.status = 'active'
+   CROSS JOIN LATERAL private.giving_config_for(d.tenant_id, p_targets, p_source_site, NULL::UUID, d.host) AS c
+   WHERE d.host = CASE
+           WHEN pg_catalog.octet_length(p_host) <= 300
+           THEN pg_catalog.lower(pg_catalog.regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''))
+         END
+     AND d.state = 'active'
+     AND 'website' = ANY (d.surfaces);
+$$;
+
+ALTER FUNCTION private.checkout_fund_terms(UUID, UUID) OWNER TO postgres;
+ALTER FUNCTION private.checkout_terms_for(UUID, JSONB) OWNER TO postgres;
+ALTER FUNCTION private.shown_terms_changed(UUID, JSONB, JSONB) OWNER TO postgres;
+ALTER FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT) OWNER TO postgres;
+ALTER FUNCTION private.donor_terms_at_posting(JSONB, JSONB) OWNER TO postgres;
+ALTER FUNCTION private.shown_terms_of_posted_line() OWNER TO postgres;
+ALTER FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.checkout_fund_terms(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.checkout_terms_for(UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.shown_terms_changed(UUID, JSONB, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.donor_terms_at_posting(JSONB, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.shown_terms_of_posted_line()
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.checkout_fund_terms(UUID, UUID) TO postgres;
+GRANT EXECUTE ON FUNCTION private.checkout_terms_for(UUID, JSONB) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.shown_terms_changed(UUID, JSONB, JSONB) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT) TO postgres;
+GRANT EXECUTE ON FUNCTION private.donor_terms_at_posting(JSONB, JSONB) TO postgres;
+GRANT EXECUTE ON FUNCTION private.shown_terms_of_posted_line() TO postgres;
+GRANT EXECUTE ON FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID)
+  TO service_role;
+
+GRANT INSERT (purpose_snapshot) ON TABLE public.donation_intake_lines TO tenant_guard;
+
 
 CREATE OR REPLACE FUNCTION private.purpose_donation_intake_line()
  RETURNS trigger
@@ -26,6 +325,7 @@ DECLARE
   v_currency TEXT;
   v_is_monthly BOOLEAN;
   v_target JSONB;
+  v_shown TEXT := NEW.purpose_snapshot ->> 'shown_digest';
 BEGIN
   SELECT d.currency, d.is_recurring
     INTO v_currency, v_is_monthly
@@ -41,7 +341,7 @@ BEGIN
     'null'::JSONB
   ) || '{"identity_as_of": "giving"}'::JSONB;
 
-  NEW.purpose_snapshot := private.line_purpose_value(
+  NEW.purpose_snapshot := private.with_shown_terms(private.line_purpose_value(
     v_target,
     NEW.amount,
     v_currency,
@@ -50,7 +350,7 @@ BEGIN
     'designation',
     pg_catalog.jsonb_build_object('donation_id', NEW.donation_id, 'line_number', NEW.line_number),
     private.line_purpose_digest((v_target -> 'identity') - 'missionary_display_name')
-  );
+  ), NEW.tenant_id, NEW.fund_id, v_shown);
 
   RETURN NEW;
 END;
@@ -67,6 +367,7 @@ DECLARE
   v_is_signup BOOLEAN;
   v_currency TEXT;
   v_target JSONB;
+  v_shown TEXT := NEW.purpose_snapshot ->> 'shown_digest';
 BEGIN
   SELECT t.fund_id, t.missionary_id, t.purpose_snapshot
     INTO v_previous
@@ -109,7 +410,7 @@ BEGIN
        );
 
   -- This row is the sign-up terms, so it has no reference to them.
-  NEW.purpose_snapshot := private.line_purpose_value(
+  NEW.purpose_snapshot := private.with_shown_terms(private.line_purpose_value(
     v_target,
     NEW.amount_cents,
     v_currency,
@@ -122,7 +423,7 @@ BEGIN
       'term_rev', NEW.term_rev
     ),
     private.line_purpose_digest((v_target -> 'identity') - 'missionary_display_name')
-  ) - 'monthly_signup_terms';
+  ) - 'monthly_signup_terms', NEW.tenant_id, NEW.fund_id, v_shown);
 
   RETURN NEW;
 END;
@@ -138,6 +439,7 @@ DECLARE
   v_payment RECORD;
   v_match RECORD;
   v_held JSONB;
+  v_present JSONB;
 BEGIN
   SELECT d.is_recurring,
          i.id AS invoice_id,
@@ -209,10 +511,8 @@ BEGIN
     RETURN '{"state": "signup_older_than_record"}'::JSONB;
   END IF;
 
-  v_held := private.line_purpose_at_posting(
-    v_match.purpose_snapshot,
-    private.line_purpose_target(p_tenant_id, p_fund_id, p_missionary_id)
-  );
+  v_present := private.line_purpose_target(p_tenant_id, p_fund_id, p_missionary_id);
+  v_held := private.line_purpose_at_posting(v_match.purpose_snapshot, v_present);
 
   RETURN v_held || pg_catalog.jsonb_build_object(
     'state', CASE WHEN v_payment.by_staff THEN 'allocated_by_staff' ELSE 'found' END,
@@ -226,7 +526,8 @@ BEGIN
       ELSE v_held -> 'identity_as_of'
     END,
     'coverage', v_match.purpose_snapshot -> 'coverage',
-    'digest', private.line_purpose_digest((v_held -> 'identity') - 'missionary_display_name')
+    'digest', private.line_purpose_digest((v_held -> 'identity') - 'missionary_display_name'),
+    'donor_terms', private.donor_terms_at_posting(v_match.purpose_snapshot -> 'donor_terms', v_present)
   );
 END;
 $function$;
@@ -573,6 +874,12 @@ BEGIN
               DETAIL = 'A gift in US dollars is between 50 and 99,999,999 cents, fee cover included.';
     END IF;
 
+    IF private.shown_terms_changed(p_tenant_id, p_lines, p_contact -> 'shown_terms') THEN
+      RAISE EXCEPTION 'terms_changed'
+        USING ERRCODE = '22023',
+              DETAIL = private.checkout_terms_for(p_tenant_id, p_lines)::TEXT;
+    END IF;
+
     IF v_code ~ '^[a-z0-9][a-z0-9_-]{0,63}$' THEN
       SELECT c.id
         INTO v_source
@@ -611,12 +918,16 @@ BEGIN
       LOOP
         v_number := v_number + 1;
         INSERT INTO public.donation_intake_lines (
-          tenant_id, donation_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount
+          tenant_id, donation_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount,
+          purpose_snapshot
         )
         VALUES (
           p_tenant_id, v_id, v_entity, v_number,
           (v_line.value ->> 'fund_id')::UUID, (v_line.value ->> 'missionary_id')::UUID,
-          false, (v_line.value ->> 'amount')::BIGINT
+          false, (v_line.value ->> 'amount')::BIGINT,
+          pg_catalog.jsonb_build_object(
+            'shown_digest', p_contact -> 'shown_terms' ->> pg_catalog.lower(v_line.value ->> 'fund_id')
+          )
         );
       END LOOP;
 
@@ -838,7 +1149,7 @@ BEGIN
   END IF;
   v_key := encode(sha256(convert_to(coalesce('login:'||v_user::text||':','')||p_key,'UTF8')),'hex');
   v_digest := encode(sha256(convert_to(jsonb_build_array(v_host,p_surface,v_site,p_lines,p_fee,
-    p_pm,p_anon,v_code,p_contact,p_actor,p_cadence)::text,'UTF8')),'hex');
+    p_pm,p_anon,v_code,p_contact - 'shown_terms',p_actor,p_cadence)::text,'UTF8')),'hex');
   PERFORM pg_advisory_xact_lock(hashtextextended('monthly:'||p_tenant_id::text||':'||v_key,0));
 
   SELECT g.id,g.req_digest,g.commitment_status,g.provider_account_id,g.currency,c.id AS cohort_id,
@@ -928,6 +1239,10 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'binding_unavailable' USING ERRCODE='55000';
   END IF;
+  IF private.shown_terms_changed(p_tenant_id,p_lines,p_contact->'shown_terms') THEN
+    RAISE EXCEPTION 'terms_changed' USING ERRCODE='22023',
+      DETAIL=private.checkout_terms_for(p_tenant_id,p_lines)::text;
+  END IF;
   IF p_fee>0 THEN
     SELECT f.id INTO STRICT v_fee_fund FROM public.funds f WHERE f.tenant_id=p_tenant_id
       AND f.legal_entity_id=v_entity AND f.is_reserved_fee_cover;
@@ -967,9 +1282,10 @@ BEGIN
   ), "terms" AS (
     INSERT INTO public.recurring_line_terms
       (tenant_id,group_id,line_id,term_rev,version_num,fund_id,missionary_id,is_fee_cover,
-       amount_cents,effective_date,by_kind,by_user_id)
+       amount_cents,effective_date,by_kind,by_user_id,purpose_snapshot)
     SELECT tenant_id,group_id,id,1,1,fund_id,missionary_id,is_fee_cover,
-           (p_lines->(line_num-1)->>'amount')::bigint,v_anchor,'intake',v_user FROM "added"
+           (p_lines->(line_num-1)->>'amount')::bigint,v_anchor,'intake',v_user,
+           pg_catalog.jsonb_build_object('shown_digest',p_contact->'shown_terms'->>fund_id::text) FROM "added"
     RETURNING line_id,amount_cents
   )
   SELECT jsonb_agg(jsonb_build_object('line_id',t.line_id,'amount_cents',t.amount_cents) ORDER BY a.line_num)
@@ -1186,7 +1502,8 @@ BEGIN
       'connected_account_id', v_config.connected_account_id,
       'way_back_host', v_config.way_back_host,
       'recipient_name', v_config.recipient_name,
-      'needs_legal_name', v_needs_legal_name
+      'needs_legal_name', v_needs_legal_name,
+      'fund_terms', CASE WHEN v_live THEN private.checkout_terms_for(p_tenant_id, p_request -> 'targets') ELSE '[]'::jsonb END
     ) || CASE WHEN v_held THEN pg_catalog.jsonb_build_object('verified_held_key', p_request ->> 'key') ELSE '{}'::jsonb END;
   END IF;
 
@@ -1229,15 +1546,25 @@ $function$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-REVOKE INSERT (purpose_snapshot) ON TABLE public.donation_intake_lines FROM tenant_guard;
+-- Triggers run in the order of their names: this one after
+-- posted_gift_lines_name, whose value it completes.
+CREATE TRIGGER posted_gift_lines_shown_terms
+  BEFORE INSERT ON public.posted_gift_lines
+  FOR EACH ROW
+  WHEN (
+    NEW.purpose_snapshot #>> '{donor_terms,state}' = 'not_captured'
+    AND NEW.purpose_snapshot #>> '{allocation,state}' = 'as_intake'
+  )
+  EXECUTE FUNCTION private.shown_terms_of_posted_line();
 
-DROP FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID);
-DROP FUNCTION private.shown_terms_of_posted_line();
-DROP FUNCTION private.donor_terms_at_posting(JSONB, JSONB);
-DROP FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT);
-DROP FUNCTION private.shown_terms_changed(UUID, JSONB, JSONB);
-DROP FUNCTION private.checkout_terms_for(UUID, JSONB);
-DROP FUNCTION private.checkout_fund_terms(UUID, UUID);
+COMMENT ON COLUMN public.donation_intake_lines.purpose_snapshot IS
+  'What the gift was for at giving, filled by the table itself; NULL on lines from before AL-695, which are never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms.state is captured: text is exactly what checkout showed for this fund when the gift was started; a repeated request keeps it. It is built by private.checkout_fund_terms() and never sent by the browser, and is saved with its reference and digest. not_captured: checkout showed no such words, or an older page did not say; not_applicable on the fee line. That digest is lowercase hex SHA-256 of the UTF-8 bytes of (jsonb with text and reference)::text. A worker is saved by ID only: missionary_display_name is always null here. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. monthly_signup_terms is not_applicable when the gift is not monthly, not_recorded on monthly lines from before sign-up terms were kept, and otherwise an object with a state. found: what the donor signed up for, in the version this payment was charged under. allocated_by_staff: the same, but the payment did not match the terms and staff divided it, so the amounts may differ. signup_older_than_record: the donor signed up before Core kept this. terms_version_not_found: no terms are known for this payment or line. line_not_identified: staff divided the payment and two sign-up lines have this target. Its digest covers its own identity in the same way. Its donor_terms has the words of the sign-up page. Only postgres reads it.';
+COMMENT ON COLUMN public.recurring_line_terms.purpose_snapshot IS
+  'What this line of the monthly gift was for, filled by the table itself. identity_as_of signup: as it was on the day the donor signed up. A change of amount copies the previous version, but has its own amount as coverage and asks for a worker''s name again. terms_change: the fund or worker is another one than before, taken that day. NULL when the sign-up is from before AL-695, also on later changes of its amount; never filled in later. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. donor_terms is as on donation_intake_lines, from the sign-up page, and a change of amount keeps it. Evidence digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
+COMMENT ON COLUMN public.posted_gift_lines.purpose_snapshot IS
+  'What the gift was for, filled by the table itself at posting; NULL on lines from before AL-695, which are never filled in later. A fund keeps the donor''s version from the intake line; a worker''s name is asked at posting. allocation.state chosen_by_staff means that staff chose the fund or worker of a payment that had no checkout. organization_fund_class is the organization''s own class of its fund, not the donor''s restriction. Evidence digest, as lowercase hex SHA-256 of UTF-8 bytes: of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text; when allocation.state is changed_in_review, of the text of allocation.donor_lines as a jsonb array, each element without missionary_display_name; for an import, the row_hash of the import row, NULL when that row was not found. monthly_signup_terms has the states described on donation_intake_lines, and changed_in_review when staff changed the split: the intake lines then keep the terms. donor_terms has the state and words of the donor''s intake line, with text null when the fund is a worker''s now, and is not_captured when staff changed the split: the intake lines then keep the words. Only postgres reads it: a worker may since have been restricted.';
+COMMENT ON COLUMN public.posted_gift_successors.purpose_snapshot IS
+  'For a fund correction, the fund the money was moved to, as it was that day, filled by the table itself; coverage is the amount moved. NULL on every other action and on rows from before AL-695, which are never filled in later. Staff moved the money, so donor_terms is not_applicable here and the correction changes nothing about the donor''s terms. What Core knows of those terms is on the original posted line: in donor_terms, or for a monthly payment in monthly_signup_terms.donor_terms, and nothing at all on lines from before AL-695. Digest: lowercase hex SHA-256 of the UTF-8 bytes of ((purpose_snapshot->''identity'') - ''missionary_display_name'')::text. Only postgres reads it: a worker named here may since have been restricted.';
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
