@@ -309,6 +309,8 @@ DECLARE
   v_now TIMESTAMPTZ;
   v_changed BOOLEAN;
   v_ended UUID[];
+  v_hit UUID;
+  v_hits UUID[];
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
   PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
@@ -414,7 +416,7 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
 
-    WITH withdrawn AS (
+    FOR v_hit IN
       UPDATE authz.assignment_legal_entity_grants AS g
          SET withdrawn_at = v_now,
              withdrawn_by = v_ctx.actor_id
@@ -441,12 +443,15 @@ BEGIN
            )
          )
       RETURNING g.assignment_id
-    )
+    LOOP
+      v_hits := pg_catalog.array_append(v_hits, v_hit);
+    END LOOP;
+
     SELECT pg_catalog.count(*) > 0,
            pg_catalog.array_agg(DISTINCT w.assignment_id)
              FILTER (WHERE w.assignment_id <> v_target.id)
       INTO v_changed, v_ended
-      FROM withdrawn AS w;
+      FROM pg_catalog.unnest(v_hits) AS w(assignment_id);
   END IF;
 
   IF v_changed THEN
@@ -517,6 +522,7 @@ DECLARE
   v_result UUID;
   v_admins UUID[];
   v_withdrawn JSONB;
+  v_lost JSONB;
   v_now TIMESTAMPTZ;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
@@ -731,7 +737,7 @@ BEGIN
      WHERE m.id = v_target.id
        AND m.tenant_id = v_ctx.tenant_id;
 
-    WITH withdrawn AS (
+    FOR v_lost IN
       UPDATE authz.assignment_legal_entity_grants AS g
          SET withdrawn_at = v_now,
              withdrawn_by = v_ctx.actor_id
@@ -745,17 +751,19 @@ BEGIN
               AND o.assignment_id = v_target.id
               AND o.legal_entity_id IS NOT DISTINCT FROM g.legal_entity_id
          )
-      RETURNING g.scope, g.legal_entity_id
-    )
+      RETURNING pg_catalog.jsonb_build_object(
+        'scope', g.scope,
+        'legal_entity_id', g.legal_entity_id
+      )
+    LOOP
+      v_withdrawn := COALESCE(v_withdrawn, '[]'::JSONB) || v_lost;
+    END LOOP;
+
     SELECT pg_catalog.jsonb_agg(
-             pg_catalog.jsonb_build_object(
-               'scope', w.scope,
-               'legal_entity_id', w.legal_entity_id
-             )
-             ORDER BY w.scope, w.legal_entity_id
+             w.item ORDER BY w.item ->> 'scope', w.item ->> 'legal_entity_id'
            )
       INTO v_withdrawn
-      FROM withdrawn AS w;
+      FROM pg_catalog.jsonb_array_elements(v_withdrawn) AS w(item);
 
     INSERT INTO authz.assignment_legal_entity_grants (
       tenant_id, assignment_id, scope, legal_entity_id,
