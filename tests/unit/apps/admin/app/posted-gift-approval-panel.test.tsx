@@ -1046,6 +1046,277 @@ test("names the unit before an amount is typed and blocks a currency without kno
   ).toBeTruthy();
 });
 
+const quiet = { ...gift, requests: [], revision: 0 };
+
+const change = {
+  id: nextId,
+  at: "2026-12-01T15:00:00Z",
+  kind: "amount_correction",
+  deltaCents: null,
+  lineNumber: null,
+  fromFund: null,
+  toFund: null,
+  designation: null,
+  anonymous: null,
+  reason: null,
+  author: null,
+};
+
+async function changeHistory() {
+  return within(await screen.findByRole("region", { name: "Change history" }));
+}
+
+test("shows each change since posting with its amounts, reason and author, newest first", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    lines: [
+      { id: giftId, number: 1 },
+      { id: nextId, number: 2 },
+    ],
+    corrected: true,
+    historyTruncated: false,
+    originalAmountCents: 5000,
+    history: [
+      { ...change, id: "7", kind: "refund_reinstatement", deltaCents: 1050 },
+      { ...change, id: "6", kind: "refund_reversal", deltaCents: -1050 },
+      {
+        ...change,
+        id: "5",
+        kind: "anonymity_correction",
+        anonymous: true,
+        reason: "Donor asked",
+        author: null,
+      },
+      {
+        ...change,
+        id: "4",
+        kind: "designation_correction",
+        designation: "School roof",
+        lineNumber: 2,
+        reason: "Memo named the roof",
+        author: "Ada Admin",
+      },
+      {
+        ...change,
+        id: "3",
+        kind: "fund_correction",
+        fromFund: "Water",
+        toFund: "Education",
+        lineNumber: 1,
+        reason: "Donor chose Education",
+        author: "Ada Admin",
+      },
+      { ...change, id: "2", kind: "dispute_reversal", deltaCents: -125 },
+      {
+        ...change,
+        id: "1",
+        deltaCents: -500,
+        reason: "Bank showed 45",
+        author: "Fay Ledger",
+      },
+    ],
+  });
+  const history = await changeHistory();
+
+  const rows = history
+    .getAllByRole("listitem")
+    .map((row) => row.textContent ?? "");
+
+  expect(rows).toHaveLength(7);
+  expect(rows[6]).toContain("$50.00 → $45.00");
+  expect(rows[6]).toContain("Bank showed 45");
+  expect(rows[6]).toContain("Fay Ledger");
+  expect(rows[6]).toContain("2026");
+  expect(rows[5]).toContain("$45.00 → $43.75");
+  expect(rows[5]).toContain("From the payment provider");
+  expect(rows[5]).not.toContain("Name not available");
+  expect(rows[4]).toContain("Water → Education");
+  expect(rows[4]).toContain("Allocation 1");
+  expect(rows[4]).not.toContain("$");
+  expect(rows[3]).toContain("School roof");
+  expect(rows[3]).toContain("Allocation 2");
+  expect(rows[2]).toContain("Anonymous");
+  expect(rows[2]).toContain("Name not available");
+  expect(rows[1]).toContain("$43.75 → $33.25");
+  expect(rows[1]).toContain("From the payment provider");
+  expect(rows[0]).toContain("$33.25 → $43.75");
+  expect(screen.getByText("No change requests.")).toBeTruthy();
+});
+
+test("voids an imported gift to zero and names a donor made visible again", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    imported: true,
+    originalAmountCents: 1050,
+    corrected: true,
+    historyTruncated: false,
+    history: [
+      { ...change, id: "2", kind: "imported_void", deltaCents: -1050 },
+      { ...change, id: "1", kind: "anonymity_correction", anonymous: false },
+    ],
+  });
+  const [voided, visible] = (await changeHistory()).getAllByRole("listitem");
+  expect(voided?.textContent).toContain("$10.50 → $0.00");
+  expect(visible?.textContent).toContain("Named");
+});
+
+test("says a gift has not changed only when its history was read and is empty", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    history: [],
+    historyTruncated: false,
+    corrected: false,
+    originalAmountCents: 5000,
+  });
+  expect(
+    (await changeHistory()).getByText("No changes since posting."),
+  ).toBeTruthy();
+  expect(screen.getByText("No change requests.")).toBeTruthy();
+});
+
+test("points staff outside finance to finance when the gift was changed", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    history: null,
+    historyTruncated: null,
+    corrected: true,
+    originalAmountCents: 5000,
+  });
+  expect(
+    (await changeHistory()).getByText(
+      "This gift was changed after posting. Finance can see the details.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("No changes since posting.")).toBeNull();
+});
+
+test.each([
+  ["an older server sends no history", {}],
+  [
+    "staff outside finance open a gift with no correction",
+    {
+      history: null,
+      historyTruncated: null,
+      corrected: false,
+      originalAmountCents: 5000,
+    },
+  ],
+])("leaves the change history out when %s", async (_case, answer) => {
+  show(vi.fn(), { ...quiet, ...answer });
+  await expect(screen.findByText("No change requests.")).resolves.toBeTruthy();
+  expect(screen.queryByText("Change history")).toBeNull();
+  expect(screen.queryByText("No changes since posting.")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("names a kind of change it does not know Other change", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    originalAmountCents: 5000,
+    corrected: true,
+    historyTruncated: false,
+    history: [{ ...change, kind: "statement_reprint", reason: "Asked twice" }],
+  });
+  const [row] = (await changeHistory()).getAllByRole("listitem");
+  expect(row?.textContent).toContain("Other change");
+  expect(row?.textContent).toContain("Asked twice");
+  expect(row?.textContent).not.toContain("statement_reprint");
+});
+
+test("shows signed amounts instead of running totals when older changes are left out", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    originalAmountCents: 5000,
+    corrected: true,
+    historyTruncated: true,
+    history: [
+      { ...change, id: "2", kind: "refund_reinstatement", deltaCents: 1050 },
+      { ...change, id: "1", deltaCents: -500 },
+    ],
+  });
+  const history = await changeHistory();
+  const [returned, corrected] = history.getAllByRole("listitem");
+  expect(returned?.textContent).toContain("+$10.50");
+  expect(corrected?.textContent).toMatch(/[-\u2212]\$5\.00/u);
+  expect(corrected?.textContent).not.toContain("→");
+  expect(history.getByText("Showing the newest 2 changes.")).toBeTruthy();
+});
+
+test("says a fund name is not available when the answer holds none", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    originalAmountCents: 5000,
+    corrected: true,
+    historyTruncated: false,
+    history: [
+      {
+        ...change,
+        id: "2",
+        kind: "fund_correction",
+        toFund: "Education",
+        lineNumber: 1,
+      },
+      { ...change, id: "1", kind: "designation_correction", lineNumber: 1 },
+    ],
+  });
+  const [moved, labelled] = (await changeHistory()).getAllByRole("listitem");
+  expect(moved?.textContent).toContain("Name not available → Education");
+  expect(moved?.textContent).not.toContain("Allocation");
+  expect(labelled?.textContent).toContain("Name not available");
+});
+
+test.each(["amount_correction", "refund"] as const)(
+  "reads a %s amount in currency units: 12.00 is 1200 cents and 12.005 is refused",
+  async (action) => {
+    const confirmLabel =
+      action === "refund" ? "Confirm this refund" : "Confirm this correction";
+
+    const fetchMock = show(
+      vi.fn(async () => Response.json({ id: requestId, status: "pending" })),
+      {
+        ...quiet,
+        canRequest: false,
+        canRefund: true,
+        directActions: [action],
+      },
+    );
+
+    const amount = await screen.findByLabelText("Amount (USD)");
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.change(amount, { target: { value: "12.005" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: confirmLabel }));
+
+    const submit = screen.getByRole("button", {
+      name: action === "refund" ? "Queue refund" : "Apply correction",
+    });
+
+    const problem = screen.getByText(
+      "Enter an amount above zero in USD, like 12.50.",
+    );
+
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(amount.getAttribute("aria-describedby")).toBe(
+      problem.closest("[id]")?.id,
+    );
+    expect(submit).toHaveProperty("disabled", true);
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+    expect(postedBodies(fetchMock)).toHaveLength(0);
+
+    fireEvent.change(amount, { target: { value: "12.00" } });
+    expect(amount.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(screen.getByRole("checkbox", { name: confirmLabel }));
+    fireEvent.click(submit);
+    await screen.findByText("Request recorded.");
+    expect(postedBodies(fetchMock)).toMatchObject([
+      { action, proposal: { amountCents: 1200 } },
+    ]);
+  },
+);
+
 const governed = {
   ...gift,
   revision: 4,

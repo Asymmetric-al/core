@@ -295,6 +295,8 @@ describe.skipIf(!ADMIN_URL)(
       await place("a /give", id.TA, sites.a, "/give");
       await place("a /give/monthly", id.TA, sites.a, "/give/monthly");
       await place("a /donate/monthly", id.TA, sites.a, "/donate/monthly");
+      await place("a /missionaries", id.TA, sites.a, "/missionaries");
+      await place("a /missionaries/x", id.TA, sites.a, "/missionaries/x");
       await place("a2 /", id.TA, sites.a2, "/");
       await place("a2 menu", id.TA, sites.a2, null, MENU_A2);
       await place("b /", id.TB, sites.b, "/");
@@ -864,13 +866,13 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    describe("the page names: give as one segment and donate are free; missionaries, workers, funds, projects and care stay reserved", () => {
+    describe("the page names: give and missionaries as one segment, and donate, are free; workers, funds, projects and care stay reserved", () => {
       it.each([
         ["give", "/give"],
         ["donate", "/donate"],
         ["donate/monthly", "/donate/monthly"],
         ["give/monthly", null],
-        ["missionaries", null],
+        ["missionaries", "/missionaries"],
         ["missionaries/x", null],
         ["workers", null],
         ["funds", null],
@@ -931,7 +933,8 @@ describe.skipIf(!ADMIN_URL)(
         ["/give/monthly", []],
         ["/donate", ["/donate"]],
         ["/donate/monthly", ["/donate/monthly"]],
-        ["/missionaries", []],
+        ["/missionaries", ["/missionaries"]],
+        ["/missionaries/x", []],
         ["/workers", []],
       ])(
         "both link parsers read %s as the page paths %j",
@@ -950,6 +953,8 @@ describe.skipIf(!ADMIN_URL)(
         ["/give", "a /give"],
         ["/donate/monthly", "a /donate/monthly"],
         ["/give/monthly", null],
+        ["/missionaries", "a /missionaries"],
+        ["/missionaries/x", null],
       ])("admission answers a live page at %s: %s", async (path, key) => {
         await expect(
           asAnon("select release_id from public.admit_public_request($1, $2)", [

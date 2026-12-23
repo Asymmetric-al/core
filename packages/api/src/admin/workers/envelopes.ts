@@ -39,6 +39,8 @@ export const WORKER_ERROR_CODES = [
   "INVALID_CHANGE",
   "ALIAS_REQUIRED",
   "ALIAS_IS_LEGAL_NAME",
+  "ALIAS_ALREADY_KNOWN",
+  "PSEUDONYM_NOT_CONFIRMABLE",
   "RETRY",
   "INVALID_INPUT",
   "DISPLAY_NAME_REQUIRED",
@@ -108,6 +110,32 @@ export const workerRowsSchema = z.array(workerRowSchema);
 export const workerListEnvelopeSchema = z.strictObject({
   workers: z.array(workerSchema),
 });
+
+export const ALIAS_SOURCES = [
+  "display_name",
+  "legal_name",
+  "profile",
+  "profile_revision",
+  "fund",
+] as const;
+
+export type AliasSource = (typeof ALIAS_SOURCES)[number];
+
+const aliasSourcesSchema = z.array(z.enum(ALIAS_SOURCES)).min(1);
+
+export const aliasWarningRowsSchema = z.array(
+  z.strictObject({ assignment_id: z.guid(), sources: aliasSourcesSchema }),
+);
+
+export const aliasWarningsEnvelopeSchema = z.strictObject({
+  warnings: z.array(
+    z.strictObject({ assignmentId: z.guid(), sources: aliasSourcesSchema }),
+  ),
+});
+
+export type AliasWarning = z.infer<
+  typeof aliasWarningsEnvelopeSchema
+>["warnings"][number];
 
 export const workerEnvelopeSchema = z.strictObject({ worker: workerSchema });
 

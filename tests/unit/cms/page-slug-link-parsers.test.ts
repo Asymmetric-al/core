@@ -30,8 +30,8 @@ describe("a first segment the TypeScript link parser never reads as a Page path 
   );
 });
 
-describe("give as one segment and donate are Page addresses; give with a deeper segment never is", () => {
-  it.each(["give", "donate"])(
+describe("give and missionaries as one segment, and donate, are Page addresses; give or missionaries with a deeper segment never is", () => {
+  it.each(["give", "missionaries", "donate"])(
     "%s: the parser reads it as a Page path, Web Studio does not reserve it and publication accepts it",
     (name) => {
       expect(pagePathsOf(name)).toEqual([`/${name}`]);
@@ -40,7 +40,7 @@ describe("give as one segment and donate are Page addresses; give with a deeper 
     },
   );
 
-  it.each(["give/monthly", "give/x/y"])(
+  it.each(["give/monthly", "give/x/y", "missionaries/x", "missionaries/x/y"])(
     "%s: the parser reads no Page path and Web Studio reserves it",
     (slug) => {
       expect(pagePathsOf(slug)).toEqual([]);

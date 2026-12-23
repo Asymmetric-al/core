@@ -786,7 +786,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(text).not.toMatch(/CREATE OR REPLACE FUNCTION/);
       });
 
-      it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the migrated catalog exactly, both run by a role that is no superuser", async () => {
+      it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the media read and its own text of the worker frame exactly, both run by a role that is no superuser (AL-2671 R38a replaces the frame later, so the frame is held to this file's text)", async () => {
         const text = migrationText();
         const lines = text.split("\n");
         const start = lines.indexOf("--   BEGIN;");
@@ -885,9 +885,22 @@ describe.skipIf(!ADMIN_URL)(
           await expect(read(FUNCTION_METADATA, [MEDIA_READ])).resolves.toEqual(
             migrated.media,
           );
+
+          const own = readRequiredRow(
+            (
+              await read<{ source: string }>("select md5($1) as source", [
+                readText(
+                  /^CREATE FUNCTION public\.read_public_worker_frame[\s\S]*?AS \$\$([\s\S]*?)\$\$;/m.exec(
+                    text,
+                  )?.[1],
+                ),
+              ])
+            )[0],
+          ).source;
+
           await expect(
             read(FUNCTION_METADATA, [WORKER_FRAME]),
-          ).resolves.toEqual(migrated.frame);
+          ).resolves.toEqual([{ ...migrated.frame[0], source: own }]);
           await expect(admitted(id.hosts.a, assets.photo)).resolves.toEqual([
             id.TA,
           ]);

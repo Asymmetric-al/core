@@ -28,10 +28,19 @@ type FrameProps = {
 
 const HEADING_ID = "release-frame-heading";
 
-const UPDATE_DATE = new Intl.DateTimeFormat("en", {
-  dateStyle: "long",
-  timeZone: "UTC",
-});
+function formatUpdateDate(when: Date, timeZone: string | null): string {
+  try {
+    return new Intl.DateTimeFormat("en", {
+      dateStyle: "long",
+      timeZone: timeZone ?? "UTC",
+    }).format(when);
+  } catch {
+    return new Intl.DateTimeFormat("en", {
+      dateStyle: "long",
+      timeZone: "UTC",
+    }).format(when);
+  }
+}
 
 function GiveLink({ href, to }: { href: string; to: string }) {
   return (
@@ -69,7 +78,13 @@ function FrameShell({
   );
 }
 
-function UpdateDate({ createdAt }: { createdAt: string | null }) {
+function UpdateDate({
+  createdAt,
+  timeZone,
+}: {
+  createdAt: string | null;
+  timeZone: string | null;
+}) {
   if (createdAt === null) {
     return null;
   }
@@ -82,7 +97,7 @@ function UpdateDate({ createdAt }: { createdAt: string | null }) {
 
   return (
     <time dateTime={createdAt} className="text-sm text-muted-foreground">
-      {UPDATE_DATE.format(when)}
+      {formatUpdateDate(when, timeZone)}
     </time>
   );
 }
@@ -107,7 +122,10 @@ function WorkerUpdates({
                 {update.title}
               </h4>
             ) : null}
-            <UpdateDate createdAt={update.createdAt} />
+            <UpdateDate
+              createdAt={update.createdAt}
+              timeZone={update.timeZone}
+            />
             {update.paragraphs.map((paragraph, index) => (
               <p
                 key={index}
