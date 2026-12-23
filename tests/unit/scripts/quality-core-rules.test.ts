@@ -34,7 +34,6 @@ const targets = Object.keys(tenantNavigationScopes);
 const namedScopes = new Set([
   ...ownApiWorkspaces.linted,
   ...targets,
-  "apps/factory-console",
   "packages/env",
   "packages/email",
   "packages/config",

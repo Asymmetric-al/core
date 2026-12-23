@@ -296,25 +296,12 @@ function clearSessionCookies(request: Request, response: NextResponse) {
   }
 }
 
-/**
- * Signs the user out server-side so Supabase auth cookies are cleared.
- */
-export async function POST(request: Request) {
-  const refusal = refuseUnlessCoreName(request);
-
-  if (refusal) {
-    return refusal;
-  }
-
-  if (!isAllowedSignoutRequest(request)) {
-    return noStoreJson(
-      { ok: false, error: "Invalid sign-out request origin." },
-      { status: 403 },
-    );
-  }
-
+export async function endBrowserSession(
+  request: Request,
+  answer: (headers: Headers) => NextResponse,
+): Promise<NextResponse | "unconfigured" | "failed"> {
   if (isE2EAuthBypassEnabled()) {
-    const response = noStoreJson({ ok: true });
+    const response = answer(new Headers());
     // The legacy cookie and this app's own (`E2E_AUTH_COOKIE_NAMES`), which
     // the E2E sign-in and Demo Access set and the proxy reads first. The
     // other apps' cookies share the host and keep their own sessions.
@@ -343,24 +330,18 @@ export async function POST(request: Request) {
     createAuthClient(request);
 
   if (!supabase) {
-    return noStoreJson(
-      { ok: false, error: "Supabase auth is not configured." },
-      { status: 503 },
-    );
+    return "unconfigured";
   }
 
   const { error } = await signOutCurrentSession(supabase);
 
   if (error) {
-    return noStoreJson(
-      { ok: false, error: "Unable to sign out." },
-      { status: 500 },
-    );
+    return "failed";
   }
 
   await revokePreRelease();
   await settle();
-  const response = noStoreJson({ ok: true }, { headers: pendingHeaders });
+  const response = answer(pendingHeaders);
   pendingCookies.forEach((cookie) => {
     response.cookies.set(
       cookie.name,
@@ -371,4 +352,42 @@ export async function POST(request: Request) {
   clearSharedWebStudioCookieWhenUnderPaths(response);
 
   return markSharedOriginSessionChange(response);
+}
+
+/**
+ * Signs the user out server-side so Supabase auth cookies are cleared.
+ */
+export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  if (!isAllowedSignoutRequest(request)) {
+    return noStoreJson(
+      { ok: false, error: "Invalid sign-out request origin." },
+      { status: 403 },
+    );
+  }
+
+  const ended = await endBrowserSession(request, (headers) =>
+    noStoreJson({ ok: true }, { headers }),
+  );
+
+  if (ended === "unconfigured") {
+    return noStoreJson(
+      { ok: false, error: "Supabase auth is not configured." },
+      { status: 503 },
+    );
+  }
+
+  if (ended === "failed") {
+    return noStoreJson(
+      { ok: false, error: "Unable to sign out." },
+      { status: 500 },
+    );
+  }
+
+  return ended;
 }

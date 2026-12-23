@@ -27,13 +27,14 @@ const BALANCE =
 
 type ImportLine = { fund?: string; missionary?: string; amount: number };
 
-type DonationRead = { url: string; rows: number };
+type TableRead = { url: string; rows: number };
 
-async function withDonationReads<T>(
+async function withReadsOf<T>(
+  table: "donations" | "posted_gifts",
   run: () => Promise<T>,
-): Promise<{ result: T; reads: DonationRead[] }> {
+): Promise<{ result: T; reads: TableRead[] }> {
   const original = globalThis.fetch;
-  const reads: DonationRead[] = [];
+  const reads: TableRead[] = [];
 
   const spy = vi
     .spyOn(globalThis, "fetch")
@@ -41,7 +42,7 @@ async function withDonationReads<T>(
       const response = await original(input, init);
       const url = decodeURIComponent(new Request(input).url);
 
-      if (new URL(url).pathname.endsWith("/donations")) {
+      if (new URL(url).pathname.endsWith(`/${table}`)) {
         const body: unknown = await response.clone().json();
         reads.push({ url, rows: Array.isArray(body) ? body.length : -1 });
       }
@@ -148,6 +149,7 @@ describeLive(
       p7: "",
       p8: "",
       p9: "",
+      p10: "",
       otherTenant: "",
     };
 
@@ -513,6 +515,13 @@ describeLive(
           );
         }
 
+        const p10 = await kit.giver(world.A);
+        person.p10 = p10.id;
+
+        for (let count = 0; count < 151; count += 1) {
+          await importGift(world.A, p10.id, 101 + count, "2018-06-01");
+        }
+
         const other = await kit.giver(world.B);
         person.otherTenant = other.id;
 
@@ -687,7 +696,8 @@ describeLive(
       expect(forDevelopment.support.lifetimeGivingCents).toBe(4200);
       expect(forDevelopment.support.unlistedGivingCents).toBe(0);
 
-      const { result: forFinance, reads } = await withDonationReads(
+      const { result: forFinance, reads } = await withReadsOf(
+        "donations",
         async () => await detail(finance, person.p6),
       );
 
@@ -708,7 +718,8 @@ describeLive(
 
     test("the list follows gift dates, not entry order, and reads at most one bounded page of unposted gifts", async () => {
       for (const who of [finance, development]) {
-        const { result: record, reads } = await withDonationReads(
+        const { result: record, reads } = await withReadsOf(
+          "donations",
           async () => await detail(who, person.p7),
         );
 
@@ -745,6 +756,28 @@ describeLive(
       );
       expect(record.giftHistoryTruncated).toBe(true);
       expect(record.support.unlistedGivingCents).toBe(200);
+    });
+
+    test("a person with more gifts than one header read holds has each one counted, and no read of posted_gifts names the giver", async () => {
+      for (const who of [finance, development]) {
+        const { result: record, reads } = await withReadsOf(
+          "posted_gifts",
+          async () => await detail(who, person.p10),
+        );
+
+        const lifetime = (151 * (101 + 251)) / 2;
+
+        expect(record.support.lifetimeGivingCents).toBe(lifetime);
+        expect(record.giftHistory).toHaveLength(100);
+        expect(record.giftHistoryTruncated).toBe(true);
+        expect(record.support.unlistedGivingCents).toBe(
+          lifetime - listedCurrentCents(record),
+        );
+        expect(reads.map((read) => read.rows)).toEqual([150, 1]);
+        expect(reads.map((read) => read.url).join("\n")).not.toContain(
+          "donor_id",
+        );
+      }
     });
 
     test("an imported gift to a worker reads as that worker, by their own record and with or without a login, beside a genuine General Fund gift and a split gift", async () => {

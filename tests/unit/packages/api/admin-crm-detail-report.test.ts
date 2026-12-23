@@ -204,6 +204,21 @@ function readRows(
   return query.resolveRows();
 }
 
+const LOCKED_COLUMN = {
+  code: "42501",
+  details: null,
+  hint: null,
+  message: "permission denied for table posted_gifts",
+};
+
+function readsLockedColumn(route: string, params: URLSearchParams) {
+  return (
+    route === "posted_gifts" &&
+    (params.has("donor_id") ||
+      /\*|\bdonor_id\b/.test(params.get("select") ?? "*"))
+  );
+}
+
 function createSupabaseFixture(
   tables: Record<string, Row[]>,
   donorError?: { code?: string; message: string },
@@ -257,6 +272,10 @@ function createSupabaseFixture(
 
     if (route === "donors" && donorError) {
       return Response.json(donorError, { status: 400 });
+    }
+
+    if (readsLockedColumn(route, searchParams)) {
+      return Response.json(LOCKED_COLUMN, { status: 403 });
     }
 
     const columns = searchParams.get("select");
@@ -960,7 +979,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support.lifetimeGivingCents).toBe(5000);
   });
 
-  it("retries missing posted_gifts headers when a gift posts between the header and effective-line reads", async () => {
+  it("lists a gift that posts while its effective lines are read, with one read of its posted_gifts header", async () => {
     const postedGiftHeader = {
       id: "posted-mid-request",
       tenant_id: "tenant-1",
@@ -992,21 +1011,14 @@ describe("Phase 5 CRM donor detail and reports", () => {
       donations: [],
       staged_gifts: [],
       posted_gifts: postedGifts,
-      posted_gift_effective_lines: [postedGiftLine],
+      get posted_gift_effective_lines() {
+        postedGifts.push(postedGiftHeader);
+
+        return [postedGiftLine];
+      },
     };
 
     const fixture = createSupabaseFixture(tables);
-    let postedGiftCalls = 0;
-
-    fixture.from.mockImplementation((route: unknown) => {
-      if (route === "posted_gifts") {
-        postedGiftCalls += 1;
-
-        if (postedGiftCalls === 2) {
-          postedGifts.push(postedGiftHeader);
-        }
-      }
-    });
 
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
@@ -1016,8 +1028,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    expect(postedGiftCalls).toBe(2);
+    expect(
+      fixture.from.mock.calls.filter(([route]) => route === "posted_gifts"),
+    ).toHaveLength(1);
     expect(detail.giftHistory).toHaveLength(1);
+    expect(detail.giftHistory[0]?.id).toBe("posted-mid-request");
     expect(detail.support.lifetimeGivingCents).toBe(6500);
   });
 
