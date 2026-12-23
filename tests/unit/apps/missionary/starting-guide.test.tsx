@@ -99,6 +99,11 @@ const shell = (pathname = "/") =>
     pathname,
   );
 
+const resourcesInMenu = (view: ReturnType<typeof show>) =>
+  view
+    .queryAllByRole("link", { name: "Resources" })
+    .filter((link) => link.closest("[data-slot=sidebar]"));
+
 describe("AL-2147: Resources in the missionary's menu", () => {
   it("shows Resources when a guide is offered", async () => {
     const view = shell();
@@ -274,6 +279,28 @@ describe("AL-2147: reading the guide", () => {
     expect(view.queryByText("Say hello")).toBeNull();
   });
 
+  it("does not bring the text back with a read that began before the menu learned of the Disable", async () => {
+    const early = Promise.withResolvers<Response>();
+    answers.guide = () => early.promise;
+    answers.entry = NONE;
+
+    const view = show(
+      <AppShell role="missionary">
+        <GettingStartedPage />
+      </AppShell>,
+      "/resources/getting-started",
+    );
+
+    await view.findByText("Nothing here right now");
+    early.resolve(OFFERED.guide());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(view.queryByText("Say hello")).toBeNull();
+    expect(resourcesInMenu(view)).toHaveLength(0);
+    expect(view.getByText("Nothing here right now")).toBeTruthy();
+  });
+
   it("takes the guide and the menu entry away once staff disable it", async () => {
     const view = show(
       <AppShell role="missionary">
@@ -283,18 +310,12 @@ describe("AL-2147: reading the guide", () => {
     );
 
     await view.findByText("Say hello");
-
-    const inMenu = () =>
-      view
-        .getAllByRole("link", { name: "Resources" })
-        .filter((link) => link.closest("[data-slot=sidebar]"));
-
-    expect(inMenu()).toHaveLength(1);
+    expect(resourcesInMenu(view)).toHaveLength(1);
     answers.guide = NONE;
     answers.entry = NONE;
     await client.refetchQueries();
     await view.findByText("Nothing here right now");
     expect(view.queryByText("Say hello")).toBeNull();
-    await waitFor(() => expect(inMenu()).toHaveLength(0));
+    await waitFor(() => expect(resourcesInMenu(view)).toHaveLength(0));
   });
 });

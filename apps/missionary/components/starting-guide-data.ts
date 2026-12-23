@@ -41,11 +41,9 @@ export function useStartingGuideEntry({ enabled }: { enabled: boolean }) {
         signal,
       );
 
-      if (answer.state === "not_offered") {
-        client.setQueryData<OfferedGuideAnswer>(
-          GUIDE_KEY,
-          (cached) => cached && answer,
-        );
+      if (answer.state === "not_offered" && client.getQueryState(GUIDE_KEY)) {
+        await client.cancelQueries({ queryKey: GUIDE_KEY });
+        client.setQueryData<OfferedGuideAnswer>(GUIDE_KEY, answer);
       }
 
       return answer;
@@ -72,6 +70,7 @@ export function useStartingGuide() {
         signal,
       );
 
+      signal.throwIfAborted();
       client.setQueryData<GuideEntryAnswer>(
         ENTRY_KEY,
         answer.state === "offered"

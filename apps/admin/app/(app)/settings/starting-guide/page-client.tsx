@@ -5,7 +5,6 @@ import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import { StartingGuideContent } from "@asym/missionary/components/starting-guide-content";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
-import { UnsavedChangesGuard } from "@asym/ui/components/primitives/unsaved-changes-guard";
 import {
   Alert,
   AlertDescription,
@@ -49,6 +48,7 @@ import { GuideForm } from "./guide-form";
 import { useGuideCommands } from "./use-guide-commands";
 import type { GuideRequest } from "./use-guide-commands";
 
+import { useStudioDirtyState } from "@/components/studio/shell-navigation-guard";
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 import type {
@@ -320,10 +320,10 @@ function GuideEditor({
   const { releaseNumber } = standing;
 
   useWarnBeforeUnload(unsaved);
+  useStudioDirtyState(unsaved);
 
   return (
     <>
-      <UnsavedChangesGuard when={unsaved} />
       <Standing standing={standing} />
       <Tabs defaultValue="write">
         <TabsList>
