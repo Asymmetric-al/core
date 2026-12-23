@@ -24,22 +24,11 @@ interface CreateMCBootstrapStateInput {
   userId?: string | null;
 }
 
-const ROLE_TO_MC_ROLE = new Map<string, Role>([
-  ["admin", "admin"],
-  ["staff", "staff"],
-  ["super_admin", "admin"],
-  ["missionary", "fundraising"],
-  ["donor", "staff"],
-  ["finance", "finance"],
-  ["fundraising", "fundraising"],
-  ["mobilizers", "mobilizers"],
-  ["member_care", "member_care"],
-  ["events", "events"],
-]);
+const ADMIN_ROLES = new Set(["admin", "super_admin"]);
 
 /** Maps a primary role name (`AuthContext.role`) to the Mission Control role. */
 export function mapRoleToMCRole(role: string | null | undefined): Role {
-  return ROLE_TO_MC_ROLE.get(role ?? "") ?? "staff";
+  return ADMIN_ROLES.has(role ?? "") ? "admin" : "staff";
 }
 
 export function toDisplayName(

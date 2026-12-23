@@ -9,6 +9,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  endClean,
   existingDonor,
   feeFund,
   giftIntake,
@@ -30,6 +31,7 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -175,9 +177,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   const write = (
     action: string,
@@ -493,6 +493,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
   it("keeps a positive historic gift-level residual on its original designated line", () =>
     inTx(db, async () => {
+      await allowOlderEntriesWithoutLine(db);
       await db.query(
         "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,posted_gift_line_id,amount_delta_cents) values ($1,$2,$3,'usd','correction_delta','historic-adjustment',NULL,200),($1,$2,$3,'usd','refund_reversal','historic-refund',$4,-1000)",
         [fx.A.tenant, original.id, fx.A.entity, original.line],

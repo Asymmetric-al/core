@@ -37,11 +37,18 @@ export async function loadFixture() {
     hangingImage: false,
     pageDelay: 0,
     bodyDelay: 0,
+    evictions: 0,
+    statsReset: "2026-12-22 09:00:00+00",
     marker: "disposable",
   };
 
   const rows = () =>
-    Object.entries(calls).map(([fn, count]) => ({ fn, calls: count }));
+    Object.entries(calls).map(([fn, count]) => ({
+      fn,
+      calls: count,
+      evictions: fixture.evictions,
+      stats_reset: fixture.statsReset,
+    }));
 
   function read(fn: Role, n: number) {
     calls[fn] += n;

@@ -73,8 +73,22 @@ describe("donor history rows", () => {
     ).toMatchObject({
       recipient: "Nairobi Water Wells",
       recipientAvatar: undefined,
-      fund: null,
+      fund: "Nairobi Water Wells",
       status: "Refunded",
     });
+  });
+
+  it("keeps the fund empty when a gift went to a worker with no fund", () => {
+    expect(toDonorHistoryTransaction({ ...gift, fund: null })).toMatchObject({
+      recipient: "Jordan Hale",
+      fund: null,
+    });
+  });
+
+  it("passes on that a gift was given anonymously, and claims nothing when the portal does not say", () => {
+    expect(
+      toDonorHistoryTransaction({ ...gift, isAnonymous: true }),
+    ).toMatchObject({ isAnonymous: true });
+    expect(toDonorHistoryTransaction(gift)).not.toHaveProperty("isAnonymous");
   });
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
@@ -11,6 +12,9 @@ import type {
   ImportRowError,
   ImportSummaryCounts,
   IssueImportUploadArgs,
+  PurgeDue,
+  PurgeImportChunkArgs,
+  PurgeReport,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,
@@ -98,6 +102,10 @@ export const importRowErrorSchema: z.ZodType<ImportRowError> = z.object({
   code: z.string().regex(IMPORT_SAFE_CODE_PATTERN),
 });
 
+export const activeImportSchema: z.ZodType<ActiveImport> = z.object({
+  batch_id: z.uuid().nullable(),
+});
+
 export const importStatusSchema: z.ZodType<Status> = z.object({
   batch_id: z.uuid(),
   state: importBatchStateSchema,
@@ -109,7 +117,10 @@ export const importStatusSchema: z.ZodType<Status> = z.object({
   rejected: z.number().int().nonnegative(),
   errors: z.array(importRowErrorSchema),
   problem: z.string().regex(IMPORT_SAFE_CODE_PATTERN).nullable(),
+  purge_problem: z.string().regex(IMPORT_SAFE_CODE_PATTERN).nullable(),
   reverse_until: z.string().nullable(),
+  discard_at: z.string().nullable(),
+  discarded: z.boolean(),
 });
 
 export const importUploadSchema: z.ZodType<Upload> = z.object({
@@ -132,7 +143,22 @@ export const importTickSchema: z.ZodType<Tick> = z.object({
   problem: z.string().regex(IMPORT_SAFE_CODE_PATTERN).nullable(),
 });
 
+export const importPurgeDueSchema: z.ZodType<PurgeDue> = z.object({
+  batch_id: z.uuid(),
+  tenant_id: z.uuid(),
+  state: importBatchStateSchema,
+  purge_at: z.string(),
+  problem: z.string().regex(IMPORT_SAFE_CODE_PATTERN).nullable(),
+});
+
+export const importPurgeReportSchema: z.ZodType<PurgeReport> = z.object({
+  deletes: z.boolean(),
+  total: z.number().int().nonnegative(),
+  due: z.array(importPurgeDueSchema),
+});
+
 export interface HumanImports {
+  read_active_import: () => Promise<ActiveImport>;
   issue_import_upload: (args: IssueImportUploadArgs) => Promise<Upload>;
   start_import_dry_run: (args: StartImportDryRunArgs) => Promise<Status>;
   read_import_batch: (args: ReadImportBatchArgs) => Promise<Status>;
@@ -148,6 +174,12 @@ export interface WorkerImports {
   reverse_import_chunk: (args: ReverseImportChunkArgs) => Promise<Tick>;
 }
 
+export interface PurgeImports {
+  report_import_purge: () => Promise<PurgeReport>;
+  claim_import_purge: () => Promise<Claim | null>;
+  purge_import_chunk: (args: PurgeImportChunkArgs) => Promise<Tick>;
+}
+
 export interface ImportStore {
   sign: (upload: Upload) => Promise<{ signedUrl: string }>;
   read: (
@@ -160,6 +192,7 @@ export interface ImportStore {
 }
 
 export type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
@@ -173,6 +206,9 @@ export type {
   ImportSummaryCounts,
   IssueImportUploadArgs,
   Parsed,
+  PurgeDue,
+  PurgeImportChunkArgs,
+  PurgeReport,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,

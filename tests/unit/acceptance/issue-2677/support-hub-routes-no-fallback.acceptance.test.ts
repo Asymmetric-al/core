@@ -802,12 +802,18 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
               (pathname === "/rest/v1/rpc/inbound_email_record_body" ||
                 pathname === "/rest/v1/rpc/inbound_email_record_attachments")
             ) {
-              workerRpc(
-                pathname.slice("/rest/v1/rpc/".length),
-                await request.json(),
-              );
+              const args = z
+                .record(z.string(), z.json())
+                .parse(await request.json());
 
-              return Response.json({ ok: true });
+              workerRpc(pathname.slice("/rest/v1/rpc/".length), args);
+
+              const status = z
+                .string()
+                .parse(args.p_status)
+                .replace(/^unless_retrying:/, "");
+
+              return Response.json({ status, updated: true });
             }
 
             refused.push(`${request.method} ${request.url}`);
@@ -919,7 +925,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         expect.objectContaining({
           p_expected_tenant_id: TENANT_A,
           p_inbound_email_id: ROW_ID,
-          p_status: "failed",
+          p_status: "unless_retrying:failed",
           p_error: "inbound_attachments_provider_error",
         }),
       );
@@ -1100,5 +1106,67 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it("sends the primary email and every other review the new route resolved", async () => {
+    const request = (requestId: string, emailId: string) => ({
+      id: requestId,
+      tenant_id: TENANT_A,
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: emailId,
+      idempotency_key: `inbound-email-route-resume/${emailId}/route-${ROUTE_ID}`,
+      status: "pending",
+      context: { resumedByRouteId: ROUTE_ID },
+    });
+
+    const primaryRequestId = "77777777-7777-4777-8777-777777777771";
+
+    const resumedRequestIds = [
+      "77777777-7777-4777-8777-777777777772",
+      "77777777-7777-4777-8777-777777777773",
+    ];
+
+    sessionRpcMock.mockResolvedValueOnce({
+      data: {
+        status: "saved",
+        route_id: ROUTE_ID,
+        primary_request: request(primaryRequestId, ROW_ID),
+        resumed_requests: resumedRequestIds.map((requestId, index) =>
+          request(requestId, `88888888-8888-4888-8888-88888888888${index}`),
+        ),
+        resumed_pending_reviews: resumedRequestIds.length,
+      },
+      error: null,
+    });
+
+    const response = await saveInboundRoute(
+      supportRequest("http://localhost/api/admin/support/inbound/routes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          inboundEmailRowId: ROW_ID,
+          inboxId: "inbox-1",
+          scope: "recipient",
+          matchValue: "help@example.org",
+        }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: "saved",
+      routeId: ROUTE_ID,
+      dispatch: "dispatched",
+      resumedPendingReviews: 2,
+    });
+    expect(
+      dispatchWorkflowEventMock.mock.calls.map(([event]) => event.dedupeId),
+    ).toEqual(
+      [primaryRequestId, ...resumedRequestIds].map(
+        (requestId) => `email/inbound-email.process.requested:${requestId}`,
+      ),
+    );
   });
 });

@@ -1001,7 +1001,7 @@ describe("follower requests", () => {
     });
   }
 
-  it("saves an approval on the server", async () => {
+  it("confirms acceptance of the request without promising access to updates", async () => {
     serve(200);
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.pendingRequests).toHaveLength(1));
@@ -1019,9 +1019,7 @@ describe("follower requests", () => {
       status: "approved",
     });
     expect(result.current.pendingRequests).toHaveLength(0);
-    expect(toast.success).toHaveBeenCalledWith(
-      "Logan Rivera can now follow your updates",
-    );
+    expect(toast.success).toHaveBeenCalledWith("Request accepted");
   });
 
   it("saves a decline on the server", async () => {
@@ -1040,6 +1038,7 @@ describe("follower requests", () => {
     expect(JSON.parse(z.string().parse(patch?.[1]?.body))).toEqual({
       status: "rejected",
     });
+    expect(toast.success).toHaveBeenCalledWith("Request declined");
   });
 
   it("puts the request back and says so when the server refuses", async () => {
@@ -1050,6 +1049,7 @@ describe("follower requests", () => {
       await result.current.handleResolveRequest("req-1", true);
     });
     expect(result.current.pendingRequests).toHaveLength(1);
+    expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(
       "Couldn’t update that request. Try again.",
     );

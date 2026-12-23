@@ -553,7 +553,12 @@ type ReceiptData = {
 };
 
 const consent = {
-  tables: ["email_suppressions", "donors", "account_links"],
+  tables: [
+    "email_suppressions",
+    "email_suppression_groups",
+    "donors",
+    "account_links",
+  ],
   commands: ["mail_suppression_key", "normalize_email", "login_ids_at_address"],
 };
 
@@ -646,7 +651,11 @@ const access = {
       "audit_logs",
       "email_send_logs",
     ],
-    commands: ["staff_staged_gift_holds", "staff_receipt_delivery_states"],
+    commands: [
+      "staff_contribution_list",
+      "staff_staged_gift_holds",
+      "staff_receipt_delivery_states",
+    ],
   },
   settings: {
     tables: ["tenant_email_settings"],
@@ -739,10 +748,11 @@ export async function mailRequest(
 
   if (pathname.startsWith("/rest/v1/rpc/")) {
     const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+    const allowPostgrestFilter = name === "staff_contribution_list";
 
     if (
       request.method !== "POST" ||
-      searchParams.size !== 0 ||
+      (!allowPostgrestFilter && searchParams.size !== 0) ||
       !name ||
       !allowed.commands.includes(name)
     ) {
@@ -756,7 +766,41 @@ export async function mailRequest(
       return Response.json(error, { status: 400 });
     }
 
-    return Response.json(data);
+    if (!allowPostgrestFilter || !Array.isArray(data)) {
+      return Response.json(data);
+    }
+
+    let rows = data.map((row) => readRow(row));
+
+    for (const [field, value] of searchParams) {
+      if (field === "select") {
+        continue;
+      }
+
+      if (!value.startsWith("eq.")) {
+        throw new Error(`Unsupported RPC filter ${field}=${value}`);
+      }
+
+      const expected = value.slice(3);
+      rows = rows.filter((row) => String(row[field]) === expected);
+    }
+
+    if (request.headers.get("accept") === "application/vnd.pgrst.object+json") {
+      if (rows.length !== 1) {
+        return Response.json(
+          {
+            code: "PGRST116",
+            details: `The result contains ${rows.length} rows`,
+            message: "JSON object requested, multiple (or no) rows returned",
+          },
+          { status: 406 },
+        );
+      }
+
+      return Response.json(rows[0]);
+    }
+
+    return Response.json(rows);
   }
 
   const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
@@ -1269,9 +1313,12 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
     await db.query("SET LOCAL session_replication_role = replica");
 
     for (const table of [
+      "communication_event_relations",
+      "communication_events",
       "account_links",
       "email_events",
       "email_suppressions",
+      "email_suppression_groups",
       "staged_gifts",
       "email_send_logs",
       "audit_logs",
@@ -1289,6 +1336,10 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
 
     await db.query(
       "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
+      [tenants],
+    );
+    await db.query(
+      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
       [tenants],
     );
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [

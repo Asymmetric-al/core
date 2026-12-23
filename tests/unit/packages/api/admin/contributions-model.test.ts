@@ -8,6 +8,7 @@ import {
   buildContributionGridRow,
   normalizeContributionGridStatus,
 } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { expandContributionStatusFilters } from "../../../../../packages/api/src/admin/contributions/service";
 import { SETTLED_DONATION_STATUSES } from "../../../../../packages/api/src/reads/settled-donation-statuses";
 
@@ -76,6 +77,7 @@ describe("api/admin/contributions/model", () => {
 
   it("builds a UI-safe contribution row with nonprofit admin fields", () => {
     const row = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         id: "donation-1",
         donor_id: "donor-1",
@@ -154,6 +156,7 @@ describe("api/admin/contributions/model", () => {
     };
 
     const row = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         id: "donation-3",
         donor_id: "donor-3",
@@ -205,6 +208,7 @@ describe("api/admin/contributions/model", () => {
 
   it("falls back gracefully for anonymous and sparse rows", () => {
     const row = buildContributionGridRow({
+      giver: shownGiver({ isAnonymous: true, withheld: true }),
       donation: {
         id: "donation-2",
         donor_id: null,
@@ -245,7 +249,7 @@ describe("api/admin/contributions/model", () => {
     expect(row.type).toBe("One-time");
     expect(row.paymentMethod).toBe("Other");
     expect(row.source).toBe("Import");
-    expect(row.fundName).toBe("General Fund");
+    expect(row.fundName).toBe("No fund");
     expect(row.receiptStatus).toBe("pending");
     // Only a processor reference counts as a transaction ID; the internal
     // donation id must never stand in for one.
@@ -309,6 +313,7 @@ describe("api/admin/contributions/model", () => {
     const corrections = [{ status: "pending" }];
 
     const row = buildContributionGridRow({
+      giver: shownGiver(),
       donation,
       donor,
       profile: null,
@@ -374,6 +379,7 @@ describe("api/admin/contributions/model", () => {
     };
 
     const row = buildContributionGridRow({
+      giver: shownGiver(),
       donation,
       donor: null,
       profile: null,

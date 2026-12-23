@@ -131,7 +131,7 @@ The migration writes `disposable` only on a database whose profiles, donors and 
   (`docs/ops/release-job.md`).
 - Generated types: after a migration that changes `public`, run `bun run db:types` (needs Docker) and commit
   `packages/database/types/supabase.generated.ts`. `bun run db:types --check` fails when the committed file is
-  stale; the required `local-supabase` job runs it on every pull request (#3298).
+  stale; the required `local-supabase` job runs it in the merge queue (#3298).
 - Row-count verification:
   - `bash ./scripts/seed-demo.sh verify`
 

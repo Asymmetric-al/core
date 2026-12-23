@@ -962,7 +962,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
            (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
             staged_gift_id, recipient_kind, recipient_id, status, error_code, consent,
             request_digest, metadata)
-         VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent',
+         VALUES ($1, $2, gen_random_uuid()::text, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'not_sent',
                  'sender_missing', '{"allowed":true}'::jsonb, repeat('c', 64),
                  jsonb_build_object('restriction_reissue', $5::text))`,
           [

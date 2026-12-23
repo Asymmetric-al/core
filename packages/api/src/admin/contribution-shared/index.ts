@@ -26,11 +26,6 @@ export {
 } from "./posted-rows";
 
 export {
-  resolveContributionProfileLabel,
-  type ContributionProfileLabelInput,
-} from "./profile-label";
-
-export {
   applyEffectiveContributionToDonation,
   assembleSharedContributionEffectiveState,
   buildSharedContributionDesignationSets,
@@ -57,7 +52,6 @@ export {
 export {
   buildSharedContributionRowFields,
   deriveSharedCorrectionState,
-  deriveSharedGiftDate,
   deriveSharedDonorName,
   deriveSharedRefundState,
   formatSharedContributionAmount,
@@ -66,16 +60,22 @@ export {
   normalizeSharedCurrencyCode,
   normalizeSharedPaymentStatus,
   normalizeSharedReceiptStatus,
+  resolveSharedDesignationLabel,
   resolveSharedFundDisplayName,
   SHARED_CORRECTION_STATE_LABELS,
   SHARED_CRM_POST_STATUS_LABELS,
   SHARED_FEE_COVER_FUND_NAME,
-  SHARED_GENERAL_FUND_NAME,
+  SHARED_NO_FUND_LABEL,
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
   SHARED_REFUND_STATE_LABELS,
+  SHARED_UNNAMED_FUND_NAME,
+  SHARED_UNNAMED_WORKER_NAME,
+  UNKNOWN_GIVER_NAME,
+  WITHHELD_GIVER_NAME,
   type BuildSharedContributionRowFieldsInput,
   type SharedContributionCorrectionInput,
+  type SharedContributionGiverInput,
   type SharedContributionCorrectionState,
   type SharedContributionCrmPostStatus,
   type SharedContributionDesignationSummary,
@@ -89,6 +89,23 @@ export {
   type SharedContributionRowFields,
   type SharedContributionStagedGiftInput,
 } from "./row-contract";
+
+export {
+  sharedGiftMoneyBucket,
+  sharedGiftStatus,
+  type SharedGiftStatus,
+} from "./gift-state";
+
+export {
+  sharedDisputeLabel,
+  sharedGiftDatePhrase,
+  sharedGiftDateText,
+  sharedReceiptDisplay,
+  sharedReviewReasonLabel,
+  sharedReviewReasonSummary,
+  SHARED_GIFT_STATUS_LABELS,
+  SHARED_NO_GIFT_DATE_LABEL,
+} from "./gift-state-labels";
 
 export {
   loadStaffReceiptDeliveryStates,

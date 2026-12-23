@@ -513,6 +513,7 @@ export interface ParkedProviderWorkItem {
   generation: number;
   attempt?: number;
   createdAt: string;
+  eventType?: string;
   requestKind?: "create_payment" | "cancel_payment" | "refund";
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;

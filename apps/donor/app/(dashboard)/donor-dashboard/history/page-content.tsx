@@ -6,6 +6,7 @@ import {
   useDonorPortalSnapshot,
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -801,7 +802,7 @@ export function DonorHistoryView({
   const filteredTransactions = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
 
-    return yearTransactions
+    return [...yearTransactions, ...transactions.filter((t) => !t.date)]
       .filter((t) => {
         const matchesSearch =
           normalizedSearch.length === 0 ||
@@ -818,9 +819,10 @@ export function DonorHistoryView({
       })
       .sort(
         (a, b) =>
+          Number(!a.date) - Number(!b.date) ||
           makeDisplayDate(b.date).getTime() - makeDisplayDate(a.date).getTime(),
       );
-  }, [searchTerm, yearTransactions, typeFilter, statusFilter]);
+  }, [searchTerm, transactions, yearTransactions, typeFilter, statusFilter]);
 
   return (
     <div
@@ -955,10 +957,7 @@ export function DonorHistoryView({
           {!transactionsQuery.isLoading && (
             <div className="text-sm text-muted-foreground">
               {donorName && <p>Giving activity for {donorName}.</p>}
-              <p>
-                Checks and bank transfers received after the latest import
-                appear here once your organization records or imports them.
-              </p>
+              <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
             </div>
           )}
           <HistoryTransactionsCard
