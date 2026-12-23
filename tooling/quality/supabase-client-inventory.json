@@ -5448,7 +5448,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 84,
+    "line": 85,
     "column": 41,
     "kind": "call",
     "name": "operator",
@@ -5457,7 +5457,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 245,
+    "line": 289,
     "column": 9,
     "kind": "call",
     "name": "operator",
@@ -5466,7 +5466,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 356,
+    "line": 400,
     "column": 33,
     "kind": "call",
     "name": "operator",
@@ -5475,7 +5475,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 360,
+    "line": 404,
     "column": 33,
     "kind": "call",
     "name": "operator",
@@ -5484,7 +5484,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 364,
+    "line": 408,
     "column": 22,
     "kind": "call",
     "name": "operator",
@@ -5493,7 +5493,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 375,
+    "line": 419,
     "column": 23,
     "kind": "call",
     "name": "actorAs",
@@ -5502,7 +5502,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 406,
+    "line": 450,
     "column": 20,
     "kind": "call",
     "name": "monitor",
@@ -5511,7 +5511,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 424,
+    "line": 468,
     "column": 21,
     "kind": "call",
     "name": "monitor",
@@ -5520,7 +5520,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 453,
+    "line": 497,
     "column": 20,
     "kind": "call",
     "name": "monitor",
@@ -5529,7 +5529,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 460,
+    "line": 504,
     "column": 18,
     "kind": "call",
     "name": "monitor",
@@ -5538,7 +5538,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 476,
+    "line": 520,
     "column": 13,
     "kind": "call",
     "name": "operator",
@@ -5547,7 +5547,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 483,
+    "line": 527,
     "column": 32,
     "kind": "call",
     "name": "operator",
@@ -5556,7 +5556,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 502,
+    "line": 546,
     "column": 26,
     "kind": "call",
     "name": "operator",
@@ -5565,7 +5565,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 524,
+    "line": 568,
     "column": 28,
     "kind": "call",
     "name": "operator",
@@ -5574,7 +5574,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
     "scope": "test",
-    "line": 527,
+    "line": 571,
     "column": 24,
     "kind": "call",
     "name": "actorAs",
