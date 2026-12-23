@@ -1402,7 +1402,7 @@
   {
     "file": "packages/api/src/email/gateway-core.ts",
     "scope": "production",
-    "line": 236,
+    "line": 242,
     "column": 1,
     "kind": "wrapper",
     "name": "mailClient",
@@ -1411,7 +1411,7 @@
   {
     "file": "packages/api/src/email/gateway-core.ts",
     "scope": "production",
-    "line": 237,
+    "line": 243,
     "column": 1,
     "kind": "wrapper",
     "name": "mailClient",
@@ -1420,7 +1420,7 @@
   {
     "file": "packages/api/src/email/gateway-core.ts",
     "scope": "production",
-    "line": 238,
+    "line": 244,
     "column": 1,
     "kind": "wrapper",
     "name": "mailClient",
@@ -7019,7 +7019,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1030,
+    "line": 1033,
     "column": 9,
     "kind": "call",
     "name": "receiptClient",
@@ -7028,7 +7028,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1195,
+    "line": 1198,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7037,7 +7037,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1821,
+    "line": 1824,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -7046,7 +7046,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1866,
+    "line": 1869,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -7055,7 +7055,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1972,
+    "line": 1975,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
@@ -7064,7 +7064,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-suppressed-reissue.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 151,
+    "line": 156,
     "column": 21,
     "kind": "call",
     "name": "receiptClient",
@@ -7462,7 +7462,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-gateway.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 61,
+    "line": 62,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7894,7 +7894,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 266,
+    "line": 268,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7903,7 +7903,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 295,
+    "line": 297,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7912,7 +7912,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 310,
+    "line": 312,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7921,7 +7921,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 368,
+    "line": 370,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7930,7 +7930,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 434,
+    "line": 436,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7939,7 +7939,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 510,
+    "line": 512,
     "column": 30,
     "kind": "call",
     "name": "receiptClient",
@@ -7948,7 +7948,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 531,
+    "line": 533,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7957,7 +7957,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 660,
+    "line": 662,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7966,7 +7966,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 724,
+    "line": 726,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7975,7 +7975,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1124,
+    "line": 1126,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -7984,7 +7984,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1130,
+    "line": 1132,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -7993,7 +7993,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1177,
+    "line": 1179,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -8002,7 +8002,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1231,
+    "line": 1233,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -8011,7 +8011,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1254,
+    "line": 1256,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -8020,7 +8020,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1354,
+    "line": 1356,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -8029,7 +8029,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1452,
+    "line": 1454,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -8038,7 +8038,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1600,
+    "line": 1602,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -8047,7 +8047,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1685,
+    "line": 1687,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -8056,7 +8056,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1764,
+    "line": 1766,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -8065,7 +8065,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1827,
+    "line": 1830,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -8074,7 +8074,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1849,
+    "line": 1852,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -8083,7 +8083,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p5b-send-resend.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1942,
+    "line": 1945,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -12318,7 +12318,7 @@
   {
     "file": "tests/unit/packages/api/email/consent-list-opt-out.test.ts",
     "scope": "test",
-    "line": 232,
+    "line": 273,
     "column": 24,
     "kind": "call",
     "name": "database",
@@ -12327,7 +12327,7 @@
   {
     "file": "tests/unit/packages/api/email/consent-list-opt-out.test.ts",
     "scope": "test",
-    "line": 255,
+    "line": 299,
     "column": 29,
     "kind": "call",
     "name": "database",
@@ -12336,7 +12336,7 @@
   {
     "file": "tests/unit/packages/api/email/consent-list-opt-out.test.ts",
     "scope": "test",
-    "line": 405,
+    "line": 449,
     "column": 20,
     "kind": "call",
     "name": "database",
@@ -12664,6 +12664,42 @@
     "column": 24,
     "kind": "call",
     "name": "buildClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/email/gateway-receipt-consent.test.ts",
+    "scope": "test",
+    "line": 29,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "database",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/email/gateway-receipt-consent.test.ts",
+    "scope": "test",
+    "line": 30,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/email/gateway-receipt-consent.test.ts",
+    "scope": "test",
+    "line": 93,
+    "column": 27,
+    "kind": "call",
+    "name": "database",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/email/gateway-receipt-consent.test.ts",
+    "scope": "test",
+    "line": 150,
+    "column": 24,
+    "kind": "call",
+    "name": "database",
     "database": "generated"
   },
   {
@@ -14345,7 +14381,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 463,
+    "line": 469,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14354,7 +14390,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 499,
+    "line": 518,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14363,7 +14399,25 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 525,
+    "line": 537,
+    "column": 19,
+    "kind": "call",
+    "name": "buildAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
+    "scope": "test",
+    "line": 573,
+    "column": 19,
+    "kind": "call",
+    "name": "buildAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
+    "scope": "test",
+    "line": 599,
     "column": 21,
     "kind": "call",
     "name": "buildAdmin",
@@ -14372,7 +14426,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 570,
+    "line": 644,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14381,7 +14435,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 613,
+    "line": 687,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14390,7 +14444,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 646,
+    "line": 720,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14399,7 +14453,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 685,
+    "line": 759,
     "column": 21,
     "kind": "call",
     "name": "buildAdmin",
@@ -14408,7 +14462,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 727,
+    "line": 801,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14417,7 +14471,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 806,
+    "line": 880,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14426,7 +14480,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 851,
+    "line": 925,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14435,7 +14489,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 888,
+    "line": 962,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14444,7 +14498,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 971,
+    "line": 1045,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -14453,7 +14507,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1049,
+    "line": 1123,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14462,7 +14516,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1088,
+    "line": 1162,
     "column": 19,
     "kind": "call",
     "name": "buildAdmin",
@@ -14471,7 +14525,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1155,
+    "line": 1229,
     "column": 21,
     "kind": "call",
     "name": "buildAdmin",
@@ -14480,7 +14534,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1203,
+    "line": 1277,
     "column": 21,
     "kind": "call",
     "name": "buildAdmin",
@@ -14489,7 +14543,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1319,
+    "line": 1393,
     "column": 21,
     "kind": "call",
     "name": "buildAdmin",
@@ -14498,7 +14552,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1431,
+    "line": 1505,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
