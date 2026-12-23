@@ -44,7 +44,7 @@
 -- to_regprocedure('public.set_organization_fund_code(uuid,uuid,text)') IS NOT
 -- NULL. Then follow docs/ops/release-job.md, "If the migration committed but
 -- its ledger row is missing", with this check and this file's version,
--- 20270312060000.
+-- 20270313032000.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -62,7 +62,7 @@ BEGIN
       IF v_try >= 40 THEN
         RAISE EXCEPTION 'al696_fund_code_busy'
           USING ERRCODE = '55P03',
-                DETAIL = 'A live transaction held public.funds on each of 40 tries; 20270312060000 holds no lock and changed nothing.',
+                DETAIL = 'A live transaction held public.funds on each of 40 tries; 20270313032000 holds no lock and changed nothing.',
                 HINT = 'Run the migration again.';
       END IF;
       RAISE NOTICE 'al696_lock_retry try=%', v_try;
@@ -169,18 +169,30 @@ BEGIN
     -- The publish check leaves out a name of one word, and a legal name in
     -- another order. Both are refused here when every word is in the code:
     -- as a word of its own, or, from four characters on, joined to other text.
+    -- An alias may be used, unless the worker is not to be published at all.
     SELECT 1
-      FROM private.party_restricted AS r
-      JOIN public.parties AS p
-        ON p.tenant_id = r.tenant_id
-       AND p.id = r.party_id
-     CROSS JOIN LATERAL (SELECT private.fold_name_for_screening(r.legal_name) AS name) AS legal
-     WHERE r.tenant_id = p_tenant_id
-       AND p.security_level IN ('restricted', 'high_risk')
-       AND legal.name <> ''
+      FROM public.parties AS p
+     CROSS JOIN LATERAL (
+       SELECT r.legal_name
+         FROM private.party_restricted AS r
+        WHERE r.tenant_id = p.tenant_id
+          AND r.party_id = p.id
+       UNION ALL
+       SELECT p.display_name
+        WHERE p.do_not_publish
+           OR private.fold_name_for_screening(p.display_name)
+                IS DISTINCT FROM private.fold_name_for_screening(p.public_alias)
+       UNION ALL
+       SELECT p.public_alias
+        WHERE p.do_not_publish
+     ) AS kept (name)
+     CROSS JOIN LATERAL (SELECT private.fold_name_for_screening(kept.name) AS name) AS withheld
+     WHERE p.tenant_id = p_tenant_id
+       AND (p.do_not_publish OR p.security_level IN ('restricted', 'high_risk'))
+       AND withheld.name <> ''
        AND NOT EXISTS (
          SELECT 1
-           FROM pg_catalog.unnest(pg_catalog.string_to_array(legal.name, ' ')) AS part(word)
+           FROM pg_catalog.unnest(pg_catalog.string_to_array(withheld.name, ' ')) AS part(word)
           WHERE NOT (
             part.word = ANY (pg_catalog.string_to_array(v_words, ' '))
             OR (pg_catalog.length(part.word) >= 4

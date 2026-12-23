@@ -340,8 +340,7 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your studio changes have not been saved. Discard them to leave
-              this page.
+              Your changes have not been saved. Discard them to leave this page.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

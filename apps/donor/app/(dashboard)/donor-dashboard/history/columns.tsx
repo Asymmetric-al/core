@@ -84,10 +84,13 @@ function hasReturnedAmount(tx: Transaction) {
 }
 
 function receiptLabel(tx: Transaction) {
-  const date = format(makeDisplayDate(tx.date), "MMM d, yyyy");
+  const date = tx.date
+    ? `, ${format(makeDisplayDate(tx.date), "MMM d, yyyy")}`
+    : "";
+
   const documentName = hasReturnedAmount(tx) ? "net receipt" : "receipt";
 
-  return `Download ${documentName} for ${tx.recipient}, ${date}, ${formatGiftMoney(settledGiftCents(tx), tx.currency)}`;
+  return `Download ${documentName} for ${tx.recipient}${date}, ${formatGiftMoney(settledGiftCents(tx), tx.currency)}`;
 }
 
 /**
@@ -178,7 +181,10 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Date" />,
     cell: ({ row }) => (
       <span className="whitespace-nowrap text-sm text-foreground">
-        {format(makeDisplayDate(row.getValue("date")), "MMM d, yyyy")}
+        {row.original.dateKind === "started" ? "Started " : null}
+        {row.original.date
+          ? format(makeDisplayDate(row.original.date), "MMM d, yyyy")
+          : "No date"}
       </span>
     ),
     meta: { label: "Date" },

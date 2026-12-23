@@ -194,6 +194,7 @@ export const tiles: Tile[] = [
       "payments.manage_account",
       "contributions.manage_settings",
       "sites.manage",
+      "workspace_guide.manage",
     ],
   },
   {

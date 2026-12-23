@@ -24,7 +24,7 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
-const MIGRATION = "20270312060000_al696_fund_code.sql";
+const MIGRATION = "20270313032000_al696_fund_code.sql";
 
 const SET_SQL = "select public.set_organization_fund_code($1,$2,$3) as r";
 const FIXED_SQL = "select public.organization_fund_fixed_codes($1) as r";
@@ -528,6 +528,71 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         expect((await setCode(admin, fund, "janet-relief")).ok).toBe(true);
         expect((await setCode(admin, fund, "relief-2027")).ok).toBe(true);
         expect((await setCode(stranger, elsewhere, "janet-doe")).ok).toBe(true);
+      }));
+
+    it.each([
+      [
+        "the only name of a do-not-publish worker",
+        "do_not_publish=true, display_name='Zebediah'",
+      ],
+      [
+        "the public alias of a do-not-publish worker",
+        "do_not_publish=true, public_alias='Zebediah'",
+      ],
+      [
+        "a one-word display name that a restricted worker's alias replaces",
+        "security_level='restricted', security_level_source='manual', display_name='Zebediah', public_alias='Harbor'",
+      ],
+    ])("refuses a code with %s", (_whose, change) =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const fund = await newFund(A);
+        const missionary = await worker(db, A, "standard");
+        await db.query(
+          `update public.parties set ${change} where id=(select party_id from public.missionaries where id=$1)`,
+          [missionary],
+        );
+
+        for (const code of [
+          "zebediah-relief",
+          "zebediah2027",
+          "reliefzebediah",
+        ]) {
+          await expect(setCode(admin, fund, code), code).resolves.toMatchObject(
+            UNAVAILABLE,
+          );
+        }
+
+        expect((await setCode(admin, fund, "harbor-relief")).ok).toBe(true);
+      }),
+    );
+
+    it("refuses a code with the one-word legal name of a do-not-publish worker", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const fund = await newFund(A);
+        const missionary = await protectedWorker(A, "Zebediah");
+        await db.query(
+          "update public.parties set do_not_publish=true, security_level='standard', security_level_source='manual' where id=(select party_id from public.missionaries where id=$1)",
+          [missionary],
+        );
+
+        await expect(
+          setCode(admin, fund, "zebediah2027"),
+        ).resolves.toMatchObject(UNAVAILABLE);
+      }));
+
+    it("allows a code with the display name that is also a restricted worker's alias", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const fund = await newFund(A);
+        const missionary = await worker(db, A, "restricted");
+        await db.query(
+          "update public.parties set display_name='Harbor', public_alias='Harbor' where id=(select party_id from public.missionaries where id=$1)",
+          [missionary],
+        );
+
+        expect((await setCode(admin, fund, "harbor-relief")).ok).toBe(true);
       }));
 
     it("gives one answer for a code that is taken, reserved for another fund, or names a private worker", () =>

@@ -240,33 +240,8 @@ export function createEveNotificationDedupeKey(input: {
     .digest("hex");
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
 function safeDiscordText(value: string): string {
   return value.replaceAll("@", "@\u200B").replaceAll("`", "ˋ");
-}
-
-export function renderEveEmailNotification(
-  envelope: EveNotificationEnvelope,
-): EveNotificationRenderedMessage {
-  const reference = envelope.safeReference
-    ? `\nEvidence: ${envelope.safeReference}`
-    : "";
-
-  const text = `${envelope.severity.toUpperCase()} — ${envelope.eventType}\n\n${envelope.decisionSummary}\n\nObserved: ${envelope.occurredAt}${reference}\n\nReview in Eve Mission Control.`;
-
-  return {
-    subject: `[Eve ${envelope.severity}] ${envelope.eventType}`,
-    text,
-    html: `<h1>${escapeHtml(envelope.severity.toUpperCase())} — ${escapeHtml(envelope.eventType)}</h1><p>${escapeHtml(envelope.decisionSummary)}</p><p>Observed: ${escapeHtml(envelope.occurredAt)}</p>${envelope.safeReference ? `<p><a href="${escapeHtml(envelope.safeReference)}">Open safe evidence</a></p>` : ""}<p>Review in Eve Mission Control.</p>`,
-  };
 }
 
 export function renderEveDiscordNotification(input: {

@@ -145,11 +145,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeRetentionOrgs(db, orgs, {
-        auditEvents: strayAudit,
-        runSummaries: straySummaries,
-      }).catch(() => undefined);
-      await db.end();
+      try {
+        await removeRetentionOrgs(db, orgs, {
+          auditEvents: strayAudit,
+          runSummaries: straySummaries,
+        });
+      } finally {
+        await db.end();
+      }
     });
 
     it("an audit event of B cannot be expired through an anchor of A, which answers for it as for an event that does not exist", async () => {

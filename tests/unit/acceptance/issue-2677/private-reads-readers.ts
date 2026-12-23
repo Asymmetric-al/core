@@ -240,10 +240,16 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(fixtureIds.workerRecord),
   ),
   read("missionary_posted_effective_lines", "", ["worker"]),
+  read("missionary_posted_gift_history", "", ["worker"]),
   read("missionary_posted_lines_page", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
+  read(
+    "preview_posted_gift_split",
+    `${id("posted")}, 0, 'amount_correction', 100`,
+    STAFF,
+  ),
   read("read_contribution_change_approvals", `${id("posted")}, false`, STAFF),
   read("resolve_signed_in_media_access", id("image"), [], YES, "a staff image"),
   read(
@@ -379,6 +385,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
+  read_field_accounts_doorway:
+    "a legal entity's name and that its Field Accounts have not started",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
