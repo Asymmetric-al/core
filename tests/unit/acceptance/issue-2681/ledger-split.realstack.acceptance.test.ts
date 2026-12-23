@@ -28,7 +28,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 
-const MIGRATION = "20270276210000_al695_one_split_rule.sql";
+const MIGRATION = "20270312040000_al695_one_split_rule.sql";
 
 const PREVIEW = "select public.preview_posted_gift_split($1,$2,$3,$4) r";
 
