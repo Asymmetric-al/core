@@ -357,7 +357,7 @@ test.describe("Mission Control", () => {
       const directory = collectReads(page, /^\/api\/admin\/users$/);
       await page.goto(`/${tenant}/settings/teams`);
       await expect(
-        page.getByRole("heading", { name: "Members" }),
+        page.getByRole("heading", { level: 1, name: "Members" }),
       ).toBeVisible();
       await expect(page.getByText(person.name).first()).toBeVisible({
         timeout: 120_000,

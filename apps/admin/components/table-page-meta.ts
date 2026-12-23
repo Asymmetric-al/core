@@ -26,8 +26,7 @@ export const CRM_NOTES_PAGE_META: TablePageMeta = {
 
 export const CRM_RELATIONSHIPS_PAGE_META: TablePageMeta = {
   title: "CRM relationships",
-  description:
-    "Search CRM records and review households, pledges and activity.",
+  description: "Search CRM records and review households and pledges.",
   density: "compact",
 };
 

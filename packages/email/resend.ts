@@ -29,10 +29,4 @@ export {
   verifyResendWebhookSignature,
 } from "./resend/webhook";
 
-export type {
-  ResendClient,
-  ResendValidationOptions,
-  ResendValidationResult,
-  SendEmailOptions,
-  SendTestEmailOptions,
-} from "./resend/types";
+export type { ResendValidationResult, SendEmailOptions } from "./resend/types";

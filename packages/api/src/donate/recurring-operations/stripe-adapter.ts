@@ -6,13 +6,16 @@ import {
   change,
   creation,
   customerId,
+  invalidRequest,
   invoiceId,
   itemId,
+  paymentMethod,
   paymentMethodId,
   productId,
   setupId,
   subscriptionId,
 } from "./contract";
+import { readInvoicePayments } from "./invoice-payments";
 import { createStripeClient } from "../../stripe/client";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 
@@ -67,12 +70,6 @@ const unverified = {
   result: "refused",
   errorCode: "setup_unverified",
 } as const satisfies RecurringProviderAnswer;
-
-const invalidRequest = z.object({
-  type: z.literal("StripeInvalidRequestError"),
-  statusCode: z.int(),
-  code: z.string().optional(),
-});
 
 const testMode = z.literal(false);
 const morePages = z.boolean();
@@ -643,7 +640,11 @@ export function createStripeRecurringAdapter({
 
       check(sub.id === id && sub.default_payment_method === pm);
 
-      return { result: "succeeded", providerObjectId: id };
+      const saved = paymentMethod.safeParse(method).data;
+
+      return saved?.card
+        ? { result: "succeeded", providerObjectId: id, paymentMethod: saved }
+        : { result: "succeeded", providerObjectId: id };
     }),
     cancelSubscription: operation(async (input) => {
       const id = subscriptionId.parse(input.params.sub_id);
@@ -705,8 +706,8 @@ export function createStripeRecurringAdapter({
       const id = invoiceId.parse(input.invoiceId);
       const timed = withDeadline(input);
 
-      const invoice = await call(timed, (s, o) =>
-        s.invoices.retrieve(id, { expand: ["payments"] }, o),
+      const invoice = await readInvoicePayments((expand) =>
+        call(timed, (s, o) => s.invoices.retrieve(id, { expand }, o)),
       );
 
       check(invoice.id === id);

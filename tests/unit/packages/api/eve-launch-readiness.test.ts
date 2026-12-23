@@ -92,6 +92,7 @@ function validManifest(): EveLaunchManifestDocument {
 }
 
 function launchAdminSupabase(input: {
+  reviews?: Record<string, string>[];
   manifestRows: {
     id: string;
     tenant_id: string;
@@ -104,7 +105,7 @@ function launchAdminSupabase(input: {
     ),
     eve_launch_permission_grants: [],
     eve_launch_records: [],
-    eve_launch_reviews: [],
+    eve_launch_reviews: input.reviews ?? [],
   });
 
   return createFakeSupabaseClient(async (request) => {
@@ -145,16 +146,31 @@ function launchAdminSupabase(input: {
             .parse(searchParams.get("is_active")) === "eq.true",
         );
     } else {
-      const order = z
+      for (const order of z
         .string()
-        .endsWith(".desc")
-        .parse(searchParams.get("order"));
+        .parse(searchParams.get("order"))
+        .split(",")) {
+        const [column, direction] = order.split(".");
+        query.order(z.string().parse(column), {
+          ascending: direction === "asc",
+        });
+      }
 
-      query
-        .order(order.slice(0, -5), { ascending: false })
-        .limit(
-          z.coerce.number().int().positive().parse(searchParams.get("limit")),
-        );
+      const manifestIds = searchParams.get("manifest_id");
+
+      if (manifestIds) {
+        query.in("manifest_id", manifestIds.slice(4, -1).split(","));
+      }
+
+      const offset = Number(searchParams.get("offset"));
+
+      const limit = z.coerce
+        .number()
+        .int()
+        .positive()
+        .parse(searchParams.get("limit"));
+
+      query.range(offset, offset + limit - 1);
     }
 
     return Response.json((await query).data);
@@ -423,6 +439,70 @@ describe("Eve final launch readiness", () => {
         supabaseAdmin: launchRpcClient(rpc),
       }),
     ).rejects.toThrow("another organization");
+  });
+
+  it("can reach an earlier ready manifest with its reviews beyond twenty newer imports in this organization", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-18T10:30:00.000Z"));
+    const tenantId = "43700000-0000-4000-8000-000000000001";
+    const profileId = "43700000-0000-4000-8000-000000000002";
+    const document = validManifest();
+
+    const manifestRows = Array.from({ length: 22 }, (_, index) => ({
+      audit_id: "43700000-0000-4000-8000-000000000010",
+      content_hash: index.toString().padStart(64, "0"),
+      created_at:
+        index >= 20 ? "2026-07-18T10:00:00.000Z" : "2026-07-18T10:12:00.000Z",
+      created_by_profile_id: profileId,
+      document,
+      evaluation: evaluateEveLaunchReadiness({ document }),
+      id: `43700000-0000-4000-8000-0000000000${String(index).padStart(2, "0")}`,
+      status: index === 21 ? "ready" : "not_ready",
+      tenant_id:
+        index === 0 ? "43700000-0000-4000-8000-000000000099" : tenantId,
+    }));
+
+    const olderId = "43700000-0000-4000-8000-000000000021";
+
+    const review = {
+      created_at: "2026-07-18T10:01:00.000Z",
+      decision: "approved",
+      manifest_id: olderId,
+      reviewer_profile_id: "43700000-0000-4000-8000-000000000003",
+      reviewer_role: "security",
+      summary: "Security review complete",
+      tenant_id: tenantId,
+    };
+
+    const supabaseAdmin = launchAdminSupabase({
+      manifestRows,
+      reviews: [
+        ...Array.from({ length: 100 }, (_, index) => ({
+          ...review,
+          manifest_id: profileId,
+          reviewer_profile_id: `43700000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+          created_at: "2026-07-18T10:15:00.000Z",
+        })),
+        review,
+      ],
+    });
+
+    const input = { profileId, supabaseAdmin, tenantId };
+    const first = await loadEveLaunchAdminView(input);
+    expect(first.manifests).toHaveLength(20);
+    expect(first.manifests.every((item) => item.status === "not_ready")).toBe(
+      true,
+    );
+    expect(first.hasOlderManifests).toBe(true);
+    const next = await loadEveLaunchAdminView({ ...input, manifestPage: 1 });
+    expect(next.hasOlderManifests).toBe(false);
+    expect(next.manifests).toMatchObject([
+      {
+        id: olderId,
+        status: "ready",
+        reviews: [{ summary: review.summary }],
+      },
+    ]);
   });
 
   it("re-evaluates stored manifests so expired evidence never reads as ready", async () => {

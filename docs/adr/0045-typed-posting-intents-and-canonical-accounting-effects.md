@@ -1,6 +1,7 @@
 # ADR-0045: Typed Posting Intents and canonical Accounting Effects
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D4)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D4; amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -19,8 +20,8 @@ Nonprofit accounting also distinguishes concepts that are easy to collapse
 incorrectly: contribution versus exchange activity, conditional versus
 unconditional support, donor restriction versus internal designation, and
 natural versus functional expense. Asym must enforce exact mechanics and
-evidence without representing itself as the tenant's general ledger or making
-a blanket GAAP-compliance claim.
+evidence without making a blanket GAAP-compliance claim. For a Legal Entity
+whose books are not Native it also never represents itself as the general ledger.
 
 ## Decision
 
@@ -80,6 +81,12 @@ always identified as unsent until delivery evidence exists.
   Manifest.
 - Ordinary releases do not require repeated accountant approval once their
   policy version is confirmed.
-- Asym does not become a shadow general ledger, arbitrary journal editor,
-  accounting-rule language, net-asset accounting engine, consolidation
-  system, or bidirectional provider editor.
+- Asym does not become an accounting-rule language, consolidation system, or
+  bidirectional provider editor. For a Legal Entity whose books are not Native it
+  also does not become a shadow general ledger, arbitrary journal editor, or
+  net-asset accounting engine. _(Amended 2026-12-22 by
+  [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md); before, the whole
+  list applied to every Legal Entity. Native books are a general ledger with
+  net-asset accounting.)_
+- External and Native books each derive their own balanced effect from the same
+  source fact. A Native entry also balances within every Fund (ADR-0246).

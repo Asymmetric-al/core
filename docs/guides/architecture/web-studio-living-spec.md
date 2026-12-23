@@ -1078,7 +1078,7 @@ Since WP6 part 2b (AL-2679) every id is a UUID and the tenant is the organizatio
 | -------------------- | ----------------------------------------------------------------------- | -------- | ------------------------ | -------------------------------- | ------------------- |
 | `site-presentations` | One per Core Site, under the Site's id; created only by provisioning    | `tenant` | No                       | —                                | —                   |
 | `pages`              | Every page: required `site`, `family` (standard, missionary or project) | `tenant` | Yes (validated, 50 kept) | Authenticated Web Studio preview | WP7's public reader |
-| `navigation`         | Menus of a Site; items point at a page or an absolute http(s) address   | `tenant` | No                       | —                                | WP7's public reader |
+| `navigation`         | Menus of a Site; items point at a page or an absolute https address     | `tenant` | No                       | —                                | WP7's public reader |
 | `media`              | Records of `alt`, `credit`, `folder` under the custody id; no file yet  | `tenant` | No                       | —                                | —                   |
 | `principal-links`    | Payload's auth collection: one row per login UUID, no tenant or role    | —        | No                       | —                                | —                   |
 

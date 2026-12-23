@@ -73,9 +73,14 @@ import {
   useState,
 } from "react";
 import type { ReactNode, SubmitEvent } from "react";
+import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
+import {
+  InviteMissionaryFields,
+  InviteMissionarySubmit,
+} from "./invite-missionary-fields";
 import {
   STAFF_SUBROLE_OPTIONS,
   loadPendingInvitations,
@@ -101,6 +106,7 @@ import {
 import {
   isUnknownOutcome,
   RefusedWrite,
+  UnknownOutcomeError,
   writeRoute,
 } from "@/features/mission-control/route-answer";
 import {
@@ -110,6 +116,10 @@ import {
 } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
+import {
+  useInviteWorker,
+  WorkerRequestError,
+} from "@/features/mission-control/workers/workers-api";
 
 const MEMBERS_QUERY_KEY = ["admin", "members-directory"] as const;
 const INVITATIONS_QUERY_KEY = ["admin", "member-invitations"] as const;
@@ -149,20 +159,28 @@ function isStaffSubrole(
   return STAFF_SUBROLE_OPTIONS.some((option) => option.value === value);
 }
 
+const INVITATION_CONFLICT_GUIDANCE =
+  "A private link is unavailable while an earlier invitation email is pending or unconfirmed, even after revocation. In that case, invite again when your email sender is ready.";
+
+const REISSUE =
+  "Revoke this invitation and invite again if a new invitation is needed.";
+
+const REISSUE_BY_EMAIL =
+  "To send a replacement by email, revoke this invitation and invite again when your email sender is ready.";
+
 const mailDeliveryText: Record<
   NonNullable<PendingInvitation["mail_delivery"]>,
   string
 > = {
   waiting: "Waiting to send.",
   sent: "Email sent.",
-  bounced: "This address bounced. Check the email address before reissuing.",
-  spam: "This address reported mail as spam. Check with the recipient before reissuing.",
-  sender_unready: "Email not sent. Check the organization’s email settings.",
-  suppressed: "Email not sent. This address bounced or was blocked.",
-  do_not_contact:
-    "Email not sent. This person asked not to be contacted. Wait for their permission before reissuing.",
-  uncertain: "Delivery could not be confirmed.",
-  not_sent: "Email not sent.",
+  bounced: `This address bounced. Check the email address before reissuing. ${REISSUE}`,
+  spam: `This address reported mail as spam. Check with the recipient before reissuing. ${REISSUE}`,
+  sender_unready: `Email not sent. Check the organization’s email settings. ${REISSUE}`,
+  suppressed: `Email not sent. This address bounced or was blocked. ${REISSUE}`,
+  do_not_contact: `Email not sent. This person asked not to be contacted. Wait for their permission before reissuing. ${REISSUE}`,
+  uncertain: `Delivery could not be confirmed. A private link is unavailable even after revocation. ${REISSUE_BY_EMAIL}`,
+  not_sent: `Email not sent. ${REISSUE_BY_EMAIL}`,
 };
 
 function isPendingInvitationLive(invitation: PendingInvitation): boolean {
@@ -499,6 +517,11 @@ function InviteMemberDialog({
 
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "missionary">("staff");
+  const [assignmentId, setAssignmentId] = useState<string | null>(null);
+
+  const { mutateAsync: inviteWorker, reset: detachPendingInvite } =
+    useInviteWorker(assignmentId ?? "");
+
   const [staffRole, setStaffRole] = useState<StaffSubroleValue>("development");
   const [isTenantAdmin, setIsTenantAdmin] = useState(false);
   const [reason, setReason] = useState("");
@@ -512,19 +535,25 @@ function InviteMemberDialog({
   const handoffInput = useRef<HTMLInputElement>(null);
   const [copyStatus, setCopyStatus] = useState("");
 
+  const clearWorker = useCallback(() => {
+    detachPendingInvite();
+    setAssignmentId(null);
+  }, [detachPendingInvite]);
+
   const resetForm = useCallback(() => {
     requestIdRef.current += 1;
     issuance.current = null;
     setCopyStatus("");
     setEmail("");
     setRole("staff");
+    clearWorker();
     setStaffRole("development");
     setIsTenantAdmin(false);
     setReason("");
     setSubmitting(false);
     setError(null);
     setCreated(null);
-  }, []);
+  }, [clearWorker]);
 
   useEffect(() => {
     if (!open) {
@@ -556,6 +585,75 @@ function InviteMemberDialog({
     onOpenChange(next);
   };
 
+  const inviteStaff = async (): Promise<CreatedInviteBanner> => {
+    const proposal = {
+      email: email.trim(),
+      role: "staff",
+      staffRole,
+      isTenantAdmin,
+      reason: reason.trim(),
+    };
+
+    const draft = JSON.stringify(proposal);
+
+    if (issuance.current?.draft !== draft) {
+      issuance.current = { draft, key: crypto.randomUUID() };
+    }
+
+    const body = JSON.stringify({
+      ...proposal,
+      issuanceKey: issuance.current.key,
+    });
+
+    const answer = await writeRoute(
+      () =>
+        ownApiFetch("/api/admin/members/invitations", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body,
+        }),
+      readableCreatedMembershipInvitationSchema,
+      { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
+      routeErrorText,
+    );
+
+    return {
+      email: proposal.email,
+      role: answer.invitation.role,
+      staffRole: answer.invitation.staff_role,
+      isTenantAdmin: answer.invitation.is_tenant_admin,
+      delivery: answer.delivery,
+      reason: "reason" in answer ? answer.reason : undefined,
+      handoffUrl: answer.delivery === "handoff" ? answer.handoffUrl : undefined,
+      expiresAt: answer.invitation.expires_at,
+    };
+  };
+
+  const inviteMissionary = async (): Promise<CreatedInviteBanner> => {
+    if (assignmentId === null) {
+      throw new Error("Choose the worker this invitation is for.");
+    }
+
+    const answer = await inviteWorker({
+      email: email.trim(),
+      reason: reason.trim(),
+    });
+
+    return {
+      email: answer.invitation.email,
+      role: "missionary",
+      staffRole: null,
+      isTenantAdmin: false,
+      delivery: answer.delivery,
+      reason: answer.reason,
+      expiresAt: answer.invitation.expiresAt,
+    };
+  };
+
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const requestId = ++requestIdRef.current;
@@ -563,64 +661,34 @@ function InviteMemberDialog({
     setSubmitting(true);
 
     try {
-      const proposal = {
-        email: email.trim(),
-        role,
-        staffRole: role === "staff" ? staffRole : null,
-        isTenantAdmin: role === "staff" && isTenantAdmin,
-        reason: reason.trim(),
-      };
-
-      const draft = JSON.stringify(proposal);
-
-      if (issuance.current?.draft !== draft) {
-        issuance.current = { draft, key: crypto.randomUUID() };
-      }
-
-      const body = JSON.stringify({
-        ...proposal,
-        issuanceKey: issuance.current.key,
-      });
-
-      const answer = await writeRoute(
-        () =>
-          ownApiFetch("/api/admin/members/invitations", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
-            body,
-          }),
-        readableCreatedMembershipInvitationSchema,
-        { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
-        routeErrorText,
-      );
+      const invited = await (role === "staff"
+        ? inviteStaff()
+        : inviteMissionary());
 
       if (requestIdRef.current !== requestId) {
         return;
       }
 
-      setCreated({
-        email: email.trim(),
-        role: answer.invitation.role,
-        staffRole: answer.invitation.staff_role,
-        isTenantAdmin: answer.invitation.is_tenant_admin,
-        delivery: answer.delivery,
-        reason: "reason" in answer ? answer.reason : undefined,
-        handoffUrl:
-          answer.delivery === "handoff" ? answer.handoffUrl : undefined,
-        expiresAt: answer.invitation.expires_at,
-      });
+      setCreated(invited);
       onInvited();
     } catch (error_) {
       const failure = writeFailure(error_, "Could not create invitation.");
 
       if (isUnknownOutcome(failure)) {
-        onUnknown(failure);
+        onUnknown(new UnknownOutcomeError(ANSWER_UNREAD, { cause: failure }));
       } else if (requestIdRef.current === requestId) {
-        setError(failure.message);
+        if (
+          failure instanceof WorkerRequestError &&
+          failure.code === "HAS_LOGIN"
+        ) {
+          clearWorker();
+        }
+
+        setError(
+          failure instanceof RefusedWrite && failure.status === 409
+            ? `${failure.message} ${INVITATION_CONFLICT_GUIDANCE}`
+            : failure.message,
+        );
       }
     } finally {
       if (requestIdRef.current === requestId) {
@@ -744,6 +812,7 @@ function InviteMemberDialog({
                 onValueChange={(value) => {
                   if (value === "staff" || value === "missionary") {
                     setRole(value);
+                    clearWorker();
 
                     if (value === "missionary") {
                       setIsTenantAdmin(false);
@@ -796,7 +865,13 @@ function InviteMemberDialog({
                   <Label htmlFor={adminId}>Organization administrator</Label>
                 </div>
               </>
-            ) : null}
+            ) : (
+              <InviteMissionaryFields
+                assignmentId={assignmentId}
+                onAssignmentIdChange={setAssignmentId}
+                disabled={submitting}
+              />
+            )}
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={reasonId}>Reason</Label>
@@ -817,9 +892,15 @@ function InviteMemberDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting || Boolean(held)}>
-                {submitting ? "Creating…" : "Create invitation"}
-              </Button>
+              {role === "staff" ? (
+                <Button type="submit" disabled={submitting || Boolean(held)}>
+                  {submitting ? "Creating…" : "Create invitation"}
+                </Button>
+              ) : (
+                <InviteMissionarySubmit disabled={submitting || Boolean(held)}>
+                  {submitting ? "Creating…" : "Create invitation"}
+                </InviteMissionarySubmit>
+              )}
             </DialogFooter>
           </form>
         )}
@@ -918,6 +999,11 @@ function ChangeRoleDialog({
       );
       onChanged();
       onClose();
+      toast.success(
+        isSelf
+          ? "You gave up your administrator role."
+          : `${staffName(target)}’s role was saved.`,
+      );
     } catch (error_) {
       const failure = writeFailure(error_, "Could not update member role.");
 
@@ -961,8 +1047,8 @@ function ChangeRoleDialog({
           </div>
           <DialogDescription>
             {isSelf
-              ? "Clear the administrator flag on your own membership. Another administrator must remain active."
-              : "Update the staff sub-role or administrator flag for this membership."}
+              ? "You’ll lose administrator access for this membership and keep your staff sub-role. Another administrator must remain active. If you have no other administrator role here, pending member invitations you issued will be revoked."
+              : "Change the staff sub-role or administrator access for this membership."}
           </DialogDescription>
         </DialogHeader>
 
@@ -1041,7 +1127,9 @@ function ChangeRoleDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why change this role?"
+              placeholder={
+                isSelf ? "Why give up this role?" : "Why change this role?"
+              }
             />
           </div>
 
@@ -1049,7 +1137,11 @@ function ChangeRoleDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting || Boolean(held)}>
+            <Button
+              type="submit"
+              variant={isSelf ? "destructive" : "default"}
+              disabled={submitting || Boolean(held)}
+            >
               {roleSubmitLabel(submitting, isSelf)}
             </Button>
           </DialogFooter>
@@ -1117,6 +1209,7 @@ function RevokeMembershipDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`${staffName(target)}’s membership was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke membership.");
 
@@ -1251,6 +1344,7 @@ function RevokeInvitationDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`The invitation for ${target.email} was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke invitation.");
 
@@ -1490,6 +1584,12 @@ function MembersDirectory({
     onPaginationChange: setPagination,
   });
 
+  const noPendingInvitations =
+    invitations.isSuccess &&
+    !invitations.isFetching &&
+    !invitationsReread.unavailable &&
+    pendingInvitations.length === 0;
+
   let pendingInvitationsContent: ReactNode;
 
   if (invitations.isError) {
@@ -1509,7 +1609,11 @@ function MembersDirectory({
     );
   } else if (pendingInvitations.length === 0) {
     pendingInvitationsContent = (
-      <p className="text-sm text-muted-foreground">No pending invitations.</p>
+      <p role="status" className="text-sm text-muted-foreground">
+        {noPendingInvitations
+          ? "No pending invitations."
+          : "Checking invitations…"}
+      </p>
     );
   } else {
     pendingInvitationsContent = (
@@ -1532,9 +1636,6 @@ function MembersDirectory({
                 {invitation.mail_delivery && (
                   <ItemDescription className="line-clamp-none">
                     {mailDeliveryText[invitation.mail_delivery]}
-                    {invitation.mail_delivery !== "waiting" &&
-                      invitation.mail_delivery !== "sent" &&
-                      " Revoke this invitation and invite again if a new invitation is needed."}
                   </ItemDescription>
                 )}
               </ItemContent>
@@ -1574,7 +1675,7 @@ function MembersDirectory({
       <div className="flex flex-col gap-6">
         <section aria-labelledby={headingId} className="flex flex-col gap-3">
           <h2 id={headingId} className="text-lg font-semibold">
-            People
+            Active memberships
           </h2>
           <p className="text-sm text-muted-foreground">
             Each person appears once per active staff or missionary membership.
@@ -1611,7 +1712,7 @@ function MembersDirectory({
             <DataGridPanel
               table={table}
               view="auto"
-              label="People"
+              label="Active memberships"
               labelledBy={headingId}
               recordCount={rows.length}
               isLoading={people.isPending}
@@ -1619,8 +1720,8 @@ function MembersDirectory({
               toolbar={
                 <>
                   <DataGridSearch
-                    label="Search people"
-                    placeholder="Search people…"
+                    label="Search members"
+                    placeholder="Search members…"
                     value={search}
                     onValueChange={(value) => {
                       setSearch(value);
@@ -1632,7 +1733,7 @@ function MembersDirectory({
                   />
                   <DataGridSortSelect
                     whenCards
-                    label="Sort people"
+                    label="Sort members"
                     sorting={sorting}
                     onSortingChange={setSorting}
                     fallback="name:asc"
@@ -1754,7 +1855,12 @@ function MembersDirectory({
             aria-labelledby={invitationsHeadingId}
             className="flex flex-col gap-3"
           >
-            <h2 id={invitationsHeadingId} className="text-lg font-semibold">
+            <h2
+              id={invitationsHeadingId}
+              className={
+                noPendingInvitations ? "sr-only" : "text-lg font-semibold"
+              }
+            >
               Pending invitations
             </h2>
             {invitationDialogOpen ? null : (

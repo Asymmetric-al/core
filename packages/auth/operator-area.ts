@@ -39,12 +39,7 @@ import * as tenantAddress from "./tenant-address";
 
 export { isOperationsAddress } from "./operations-address";
 
-export {
-  EVE_API_ROOT,
-  EVE_PAGE_ROOT,
-  OPERATOR_API_ROOT,
-  OPERATOR_AREA_ROOT,
-} from "./operator-path";
+export { OPERATOR_API_ROOT, OPERATOR_AREA_ROOT } from "./operator-path";
 
 const SIGN_IN_PATH = "/login";
 const CALLBACK_PATH = "/auth/callback";

@@ -140,6 +140,7 @@ describe("api/pdf-templates", () => {
 
     const response = await POST(
       jsonRequest("/api/pdf-templates", {
+        id: TEMPLATE_ID,
         name: "Tax Receipt",
         description: "Year-end donor receipt",
         design: { body: { rows: [] } },
@@ -159,6 +160,7 @@ describe("api/pdf-templates", () => {
     expect(database).toHaveBeenCalledOnce();
 
     const payload: unknown = expect.objectContaining({
+      id: TEMPLATE_ID,
       name: "Tax Receipt",
       category: "tax_receipt",
       design: { body: { rows: [] } },

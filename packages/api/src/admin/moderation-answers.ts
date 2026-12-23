@@ -63,6 +63,7 @@ export const moderationCommentSchema = z.object({
 export const moderationCommentsAnswerSchema = z.object({
   comments: z.array(moderationCommentSchema),
   total: count.nullable(),
+  nextCursor: z.string().nullable().optional(),
 });
 
 export const publicationPolicySchema = z.object({

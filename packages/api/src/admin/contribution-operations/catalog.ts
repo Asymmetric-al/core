@@ -415,7 +415,7 @@ export const POSTING_COMMAND_REFUSAL_MAP = {
   staged_gift_already_posted: {
     status: 409,
     message:
-      "Another person already posted this gift. Refresh the detail to view the posted gift.",
+      "This gift is already posted. It changed since you loaded it, so refresh the detail to see the posted gift.",
     stale: true,
   },
   staged_gift_not_relinkable: {

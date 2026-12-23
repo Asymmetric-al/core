@@ -3,6 +3,19 @@ import { z } from "zod";
 
 import type { RecurringOperationOutcome } from "./recurring-operations/contract";
 
+type RecurringCard = {
+  brand: string;
+  last4: string;
+  exp_month: number;
+  exp_year: number;
+};
+
+type RecurringPaymentSummary = {
+  id: string;
+  type?: string;
+  card?: RecurringCard;
+};
+
 type AccountRequest = {
   account: string;
   timeoutMs: number;
@@ -25,6 +38,7 @@ export type RecurringProviderAnswer =
       paymentIntentId?: string | null;
       items?: { lineId: string; itemId: string; priceId: string | null }[];
       status?: string;
+      paymentMethod?: RecurringPaymentSummary;
     }
   | { result: "refused" | "not_performed" | "unknown"; errorCode: string };
 
@@ -52,6 +66,8 @@ export type RecurringInvoice = {
     has_more?: boolean;
     data: unknown[];
   };
+  parent?: unknown;
+  payment_method?: RecurringPaymentSummary;
   payments?: {
     object?: string;
     has_more?: boolean;
@@ -77,12 +93,7 @@ export type RecurringPaymentMethod = {
   id: string;
   customer: ProviderReference | null;
   type: string;
-  card?: {
-    brand: string;
-    last4: string;
-    exp_month: number;
-    exp_year: number;
-  };
+  card?: RecurringCard;
 };
 
 export type RecurringSetupIntent = {

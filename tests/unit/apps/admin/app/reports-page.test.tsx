@@ -645,6 +645,41 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     }
   });
 
+  it("wraps a long fund name in the table, so it does not push the other columns off the panel", () => {
+    const view = render(
+      <ReportsPageView
+        hasLoadedData
+        isError={false}
+        isLoading={false}
+        report={createReport()}
+      />,
+    );
+
+    const name = view.getByText("Clean Water Initiative");
+    expect(name.closest("tr")).not.toBeNull();
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("whitespace-normal");
+    expect(name.className).toContain("wrap-anywhere");
+  });
+
+  it("gives each total the full row until two fit side by side, so an amount never breaks inside the number", () => {
+    const view = render(
+      <ReportsPageView
+        hasLoadedData
+        isError={false}
+        isLoading={false}
+        report={createReport()}
+      />,
+    );
+
+    const summary = view.getByRole("region", { name: "Giving summary" });
+    expect(summary.className).toContain("@container/metric-grid");
+    const columns = summary.firstElementChild?.classList;
+    expect(columns).toContain("grid-cols-1");
+    expect(columns).toContain("@md/metric-grid:grid-cols-2");
+    expect(columns).not.toContain("grid-cols-2");
+  });
+
   it("describes the funds list in the order it is sorted", async () => {
     const { fundsSortDescription } =
       await import("../../../../../apps/admin/app/(app)/reports/funds-grid");

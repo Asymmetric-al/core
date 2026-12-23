@@ -17,6 +17,7 @@ Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio`
 | `collections/config.ts` | Per-collection labels, paths, preview hints, preference keys, nav groups                                                   |
 | `collections/shared/`   | `NativeCollectionListView` + ReUI `NativeCollectionGrid`, `NativeCollectionEditView`, workspace dialogs                    |
 | `flows/`                | TanStack Form wizards on `StudioFlowFrame` + template gallery + missionaries hub (top-level Payload admin views)           |
+| `sites/`                | Site names from `/web-studio/sites` (live web address, else "Site 1") and the Site field, hidden while there is one Site   |
 | `adapters/`             | Interim authenticated preview + published public URL helpers (`preview-url.ts`)                                            |
 | `feature-flags.ts`      | `CMS_WEB_STUDIO_NATIVE_*` kill switches                                                                                    |
 | `preferences/`          | Payload preference keys; `pinned-documents.ts` reads/writes Payload's own `pinned-documents` preference                    |

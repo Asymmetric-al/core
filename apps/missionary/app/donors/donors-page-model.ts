@@ -161,6 +161,7 @@ export function toPartnerSafeDonor(donor: Donor): Donor {
 
   return {
     ...donor,
+    type: null,
     name: ANONYMOUS_DONOR_LABEL,
     initials: anonymousDonorInitials(ANONYMOUS_DONOR_LABEL),
     email: "",
@@ -303,4 +304,18 @@ export function getGivingHistoryRows(donor: Donor | null) {
   return (donor?.activities ?? []).filter(
     (activity) => activity.type === "gift",
   );
+}
+
+export function noGiftDateLabel(donor: Donor) {
+  return donor.has_gift_history === false ? "No gifts yet" : "—";
+}
+
+export function emptyGivingTitle(donor: Donor) {
+  if (donor.is_anonymous) {
+    return "Gifts aren’t shown for anonymous partners";
+  }
+
+  return donor.has_gift_history === false
+    ? "No gifts yet"
+    : "No giving history available";
 }

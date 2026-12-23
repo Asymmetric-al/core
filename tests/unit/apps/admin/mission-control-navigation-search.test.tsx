@@ -56,7 +56,51 @@ afterEach(() => {
   }
 });
 
+async function openAdminSearch() {
+  const navigate = vi.fn<(url: string) => void>();
+
+  const view = render(
+    <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
+  );
+
+  const trigger = view.getAllByRole("button", {
+    name: "Search pages in Mission Control",
+  })[0];
+
+  assert.isDefined(trigger);
+  fireEvent.click(trigger);
+
+  const search = await view.findByRole("combobox", {
+    name: "Search Mission Control pages",
+  });
+
+  return { view, navigate, search };
+}
+
 describe("Mission Control navigation search", () => {
+  it("FR-75 (e): names the header search with the words it shows, so speaking them reaches it (WCAG 2.5.3)", () => {
+    const view = render(
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
+    );
+
+    const shown = view.getByText("Search pages…");
+    const entry = shown.closest("button");
+    assert.isNotNull(entry);
+
+    const words = (shown.textContent ?? "").replace("…", "");
+
+    expect(words).toBe("Search pages");
+    expect(view.getAllByRole("button", { name: /^Search pages/ })).toContain(
+      entry,
+    );
+    expect(view.getAllByRole("button", { name: /Search pages/ })).toHaveLength(
+      view.getAllByRole("button").length,
+    );
+  });
+
   it("matches module and page aliases without exposing restricted destinations", async () => {
     const view = render(
       <MissionControlNavigationSearch
@@ -66,7 +110,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -94,7 +138,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry1 = restricted.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry1);
@@ -115,7 +159,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -172,7 +216,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry2 = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry2);
@@ -198,7 +242,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -224,7 +268,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -246,7 +290,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -264,6 +308,68 @@ describe("Mission Control navigation search", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
+  it.each([
+    ["follow-ups", "Reports", "Reports", "/reports"],
+    ["contact memos", "notes", "CRM › Notes", "/crm/notes"],
+  ])(
+    "selects the best match and opens it with Enter when replacing %s with %s",
+    async (previous, query, label, href) => {
+      const { view, navigate, search } = await openAdminSearch();
+      fireEvent.change(search, { target: { value: previous } });
+      expect(view.getByRole("option", { selected: true })).toBeTruthy();
+      fireEvent.change(search, { target: { value: query } });
+
+      const selected = view.getByRole("option", {
+        name: label,
+        selected: true,
+      });
+
+      expect(view.getAllByRole("option")[0]).toBe(selected);
+      expect(search.getAttribute("aria-activedescendant")).toBe(selected.id);
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(href);
+    },
+  );
+
+  it("identifies the option Enter will open from idle through typing and pasting", async () => {
+    const { view, navigate, search } = await openAdminSearch();
+
+    for (const value of ["", "R", "Re", "Reports", "notes", "", "Reports"]) {
+      fireEvent.change(search, { target: { value } });
+      const selected = view.getByRole("option", { selected: true });
+      expect(search.getAttribute("aria-activedescendant"), value).toBe(
+        selected.id,
+      );
+    }
+
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/reports");
+  });
+
+  it("keeps arrow-key selection after replacing an empty result", async () => {
+    const { view, navigate, search } = await openAdminSearch();
+    fireEvent.change(search, { target: { value: "Reports" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.change(search, { target: { value: "qqqqqqqq" } });
+    expect(
+      view.getByText("No matching pages. Try another page name."),
+    ).toBeTruthy();
+    expect(search.hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: "Reports" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+
+    const selected = view.getByRole("option", {
+      name: "Support Hub › Reports",
+      selected: true,
+    });
+
+    expect(search.getAttribute("aria-activedescendant")).toBe(selected.id);
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("/support/reports");
+  });
+
   it("finds the pages inside a module", async () => {
     const navigate = vi.fn<() => void>();
 
@@ -272,7 +378,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry3 = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry3);

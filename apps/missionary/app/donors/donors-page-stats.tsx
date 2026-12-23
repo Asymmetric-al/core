@@ -135,6 +135,14 @@ export function PartnerStats({
     support?.recurringCurrency,
   );
 
+  let committedDetail = `${committedAmount} a month committed`;
+
+  if (support?.monthlyPartnerCount === 0) {
+    committedDetail = "No committed amount to show";
+  } else if (committedAmount === "Unavailable") {
+    committedDetail = COMMITTED_UNAVAILABLE;
+  }
+
   return (
     // Below lg an open partner fills the page: the tiles step aside, like the
     // list does, so the partner starts at the top. "Back" brings both back.
@@ -155,11 +163,7 @@ export function PartnerStats({
         value={monthlyPartners}
         // Without the snapshot's support, the count falls back to the roster.
         loading={portalLoading || (!support && rosterLoading)}
-        detail={
-          committedAmount === "Unavailable"
-            ? COMMITTED_UNAVAILABLE
-            : `${committedAmount} a month committed`
-        }
+        detail={committedDetail}
         reservedDetail={COMMITTED_UNAVAILABLE}
         onClick={() =>
           monthlyActive

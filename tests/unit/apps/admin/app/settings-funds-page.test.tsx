@@ -253,6 +253,18 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     ]);
   });
 
+  it("FR-75 (e): makes each fund one item of the list, with no list item outside a list", async () => {
+    const view = await loaded();
+    const list = view.getByRole("list", { name: "Organization funds" });
+    const items = within(list).getAllByRole("listitem");
+
+    expect(items).toHaveLength(funds.length);
+    expect(items.map((item) => item.parentElement)).toEqual(
+      funds.map(() => list),
+    );
+    expect(items.map((item) => item.tagName)).toEqual(funds.map(() => "LI"));
+  });
+
   it("pins, reorders and unpins with the whole order each time", async () => {
     const view = await loaded();
     const path = "/api/admin/organization-funds/shortcuts";
@@ -513,4 +525,33 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       publicNote: "Where the need is greatest",
     });
   });
+
+  it.each([
+    ["New fund", "Unrestricted"],
+    ["Edit Building Fund", "Purpose-restricted"],
+  ])(
+    "explains which fields financial activity locks in %s",
+    async (action, selected) => {
+      const view = await loaded();
+      fireEvent.click(view.getByRole("button", { name: action }));
+      const dialog = within(await view.findByRole("dialog"));
+
+      expect(
+        dialog.getByRole("radio", {
+          name: "Unrestricted",
+          checked: selected === "Unrestricted",
+          description:
+            /general use.*financial activity locks the restriction.*still rename/i,
+        }),
+      ).toBeTruthy();
+      expect(
+        dialog.getByRole("radio", {
+          name: "Purpose-restricted",
+          checked: selected === "Purpose-restricted",
+          description:
+            /specific purpose.*financial activity locks the restriction and the fund name/i,
+        }),
+      ).toBeTruthy();
+    },
+  );
 });

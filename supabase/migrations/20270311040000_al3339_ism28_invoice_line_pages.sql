@@ -442,6 +442,10 @@ BEGIN
      WHERE x.tenant_id = p_tenant_id
        AND x.id = inv.id;
 
+    IF leg.is_current THEN
+      PERFORM private.record_recurring_card(p_tenant_id, c.id, p_event, v_paid_at, p_payments -> 'payment_method', true);
+    END IF;
+
     IF g.donor_id IS NULL THEN
       v_giver := private.recurring_giver(p_tenant_id, g.id, v_obj ->> 'customer');
       g.donor_id := (v_giver ->> 'donor_id')::uuid;
