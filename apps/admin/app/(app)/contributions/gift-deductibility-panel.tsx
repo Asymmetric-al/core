@@ -7,6 +7,7 @@ import {
 } from "@asym/api/receipts/deductibility-answers";
 import type { GiftDeductibilityView } from "@asym/api/receipts/deductibility-answers";
 import { ownApiFetch } from "@asym/database/own-api";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -16,7 +17,7 @@ import { useId, useState } from "react";
 
 import {
   DeductibilityDialog,
-  NOT_ON_RECEIPTS_YET,
+  ON_NEW_RECEIPTS,
   deductibilityText,
 } from "@/features/mission-control/deductibility-dialog";
 import {
@@ -107,6 +108,55 @@ function LineItem({
   );
 }
 
+function StatedReceipt({
+  receipt,
+  currency,
+}: {
+  receipt: NonNullable<GiftDeductibilityView["receipt"]>;
+  currency: string;
+}) {
+  const { formatDate } = useLocaleFormat();
+  const money = (amount: number) => formatMoney(amount, currency, "en-US");
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+      <div>
+        <p className="font-medium text-foreground">
+          Receipt {receipt.receipt_number}, version {receipt.version}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Issued{" "}
+          {formatDate(receipt.issued_at, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          })}
+        </p>
+      </div>
+      <p className="flex justify-between gap-3 text-foreground">
+        <span>Receipt total</span>
+        <span className="tabular-nums">{money(receipt.total_amount)}</span>
+      </p>
+      <p className="flex justify-between gap-3 text-foreground">
+        <span>Tax-deductible on the receipt</span>
+        <span className="tabular-nums">{money(receipt.deductible_amount)}</span>
+      </p>
+      {receipt.is_before_current_answer ? (
+        <p className="text-muted-foreground">
+          This receipt was issued before the current answer. A new version after
+          a refund keeps the answer it was issued with.
+        </p>
+      ) : null}
+      {receipt.uses_answers ? null : (
+        <p className="text-muted-foreground">
+          This receipt doesn’t use these answers. Its later versions won’t
+          either.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
   const headingId = useId();
   const queryClient = useQueryClient();
@@ -146,7 +196,7 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
       <h3 id={headingId} className="text-sm font-medium text-foreground">
         What the donor received
       </h3>
-      <p className="text-sm text-muted-foreground">{NOT_ON_RECEIPTS_YET}</p>
+      <p className="text-sm text-muted-foreground">{ON_NEW_RECEIPTS}</p>
       <p className="text-sm text-muted-foreground">
         These amounts are for the gift as first given. Refunds and corrections
         are not counted.
@@ -189,6 +239,14 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
               <span className="tabular-nums">
                 {formatMoney(gift.deductible_total, gift.currency, "en-US")}
               </span>
+            </p>
+          ) : null}
+          {gift.receipt ? (
+            <StatedReceipt receipt={gift.receipt} currency={gift.currency} />
+          ) : null}
+          {gift.receipt === null ? (
+            <p className="text-sm text-muted-foreground">
+              This gift has no receipt yet.
             </p>
           ) : null}
           {editing ? (

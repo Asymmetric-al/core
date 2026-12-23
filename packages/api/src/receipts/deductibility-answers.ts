@@ -37,7 +37,18 @@ const giftLineSchema = z.object({
   override: deductibilityAnswerSchema.nullable(),
 });
 
+const statedReceiptSchema = z.object({
+  receipt_number: z.number(),
+  version: z.number(),
+  issued_at: z.string(),
+  total_amount: z.number(),
+  deductible_amount: z.number(),
+  uses_answers: z.boolean(),
+  is_before_current_answer: z.boolean(),
+});
+
 export const giftDeductibilityInputsSchema = z.object({
+  receipt: statedReceiptSchema.nullish(),
   currency: z.string(),
   legal_entity_default: deductibilityDefaultSchema.nullable(),
   tenant_default: deductibilityDefaultSchema.nullable(),
@@ -54,6 +65,7 @@ export const giftDeductibilityInputsSchema = z.object({
 });
 
 export const giftDeductibilitySchema = z.object({
+  receipt: statedReceiptSchema.nullish(),
   currency: z.string(),
   deductible_total: z.number(),
   is_confirmed: z.boolean(),

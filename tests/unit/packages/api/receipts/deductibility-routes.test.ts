@@ -224,6 +224,31 @@ describe("AL-575: the routes that keep and show deductibility answers", () => {
     });
   });
 
+  it("shows what the gift's current receipt states, or that there is none", async () => {
+    const receipt = {
+      receipt_number: 1042,
+      version: 2,
+      issued_at: "2026-12-20T15:04:05.123456+00:00",
+      total_amount: 6000,
+      deductible_amount: 2000,
+      uses_answers: true,
+      is_before_current_answer: false,
+    };
+
+    for (const stated of [receipt, null]) {
+      answered({
+        currency: "usd",
+        legal_entity_default: null,
+        tenant_default: null,
+        lines: [],
+        receipt: stated,
+      });
+      const response = await readGift();
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ receipt: stated });
+    }
+  });
+
   it("counts a covered fee with the gift it belongs to", async () => {
     answered({
       currency: "usd",

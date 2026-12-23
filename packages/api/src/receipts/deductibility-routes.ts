@@ -259,6 +259,7 @@ export const giftGET = withOperation(
       );
 
       const view = {
+        receipt: inputs.receipt,
         currency: inputs.currency,
         deductible_total: resolved.deductible_total,
         is_confirmed: resolved.is_confirmed,

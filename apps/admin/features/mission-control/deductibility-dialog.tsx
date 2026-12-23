@@ -41,8 +41,8 @@ import { toast } from "sonner";
 
 type Policy = DeductibilityAnswer["deductibility_policy"];
 
-export const NOT_ON_RECEIPTS_YET =
-  "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.";
+export const ON_NEW_RECEIPTS =
+  "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.";
 
 type Choice = Policy | "none" | "";
 
@@ -382,7 +382,7 @@ export function DeductibilityDialog({
             <span className="wrap-anywhere">{title}</span>
           </DialogTitle>
           <DialogDescription>
-            {description} {NOT_ON_RECEIPTS_YET}
+            {description} {ON_NEW_RECEIPTS}
           </DialogDescription>
         </DialogHeader>
         <form
