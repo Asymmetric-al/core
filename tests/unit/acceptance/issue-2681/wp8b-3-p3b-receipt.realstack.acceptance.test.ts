@@ -1809,6 +1809,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(must(calls[0]).options.subject).toBe(
         "Your donation receipt for $19.00",
       );
+
+      const { rows: history } = await db.query(
+        `SELECT e.kind, e.recipient_kind, e.recipient_party_id = d.party_id AS names_donor
+           FROM public.communication_events e
+           JOIN public.donors d ON d.id = $2
+          WHERE e.tenant_id = $1`,
+        [s.tenant, s.donor],
+      );
+
+      expect(history).toEqual([
+        { kind: "receipt", recipient_kind: "party", names_donor: true },
+      ]);
     });
 
     it("a payment-state correction from processing to completed, after an amount correction made while processing, makes no corrected receipt and withholds nothing: the staff send of the first receipt goes once, with the corrected amount", async () => {

@@ -122,6 +122,11 @@ function overlayOf(gift: typeof GIFT) {
 type View = ReturnType<typeof render>;
 
 async function openApproveDialog(view: View) {
+  await waitFor(() => {
+    if (view.queryByRole("alertdialog")?.hasAttribute("data-closed")) {
+      throw new Error("The answered dialog is still closing");
+    }
+  });
   const existing = view.queryByRole("alertdialog");
 
   if (existing) {
@@ -133,7 +138,10 @@ async function openApproveDialog(view: View) {
   });
 
   await waitFor(() => {
-    if (trigger.hasAttribute("disabled")) {
+    if (
+      trigger.hasAttribute("disabled") ||
+      trigger.getAttribute("aria-disabled") === "true"
+    ) {
       throw new Error("Approve trigger is still disabled");
     }
   });

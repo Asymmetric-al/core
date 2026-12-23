@@ -81,6 +81,7 @@ import {
   ContributionStatusBadge,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
+import { GiftDeductibilityPanel } from "./gift-deductibility-panel";
 import { GiftHoldsPanel } from "./gift-holds-panel";
 import type { GiftHoldView } from "./gift-holds-panel";
 import {
@@ -368,6 +369,7 @@ interface ContributionDetailSheetProps {
     providerRecurrenceWithoutAgreement: boolean;
   };
   postedChangeIntakeId?: string | null;
+  deductibilityIntakeId?: string | null;
   detailRevision?: string | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
@@ -1921,6 +1923,7 @@ export function ContributionDetailSheet({
   crmPostState,
   recurring,
   postedChangeIntakeId,
+  deductibilityIntakeId,
   detailRevision,
   receiptFileVisible = false,
   correctedReceiptPending = false,
@@ -2082,6 +2085,13 @@ export function ContributionDetailSheet({
             contribution.stagedGiftStatus ?? "",
           )}
         />
+
+        {deductibilityIntakeId && (
+          <GiftDeductibilityPanel
+            key={deductibilityIntakeId}
+            donationId={deductibilityIntakeId}
+          />
+        )}
 
         {postedChangeIntakeId && (
           <PostedGiftApprovalPanel

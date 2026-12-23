@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { assertPlanCurrent, buildPlan, readText } from "@asym/lib/import/text";
+import { assertPlanCurrent, buildPlan } from "@asym/lib/import/text";
 import type {
   ImportColumnDecision,
   ImportPlan,
@@ -9,7 +9,12 @@ import type {
   ImportText,
 } from "@asym/lib/import/text";
 
+import { recordedReader } from "../issue-3649/in-parts";
 import { comma, d17Profile, sourceOf } from "./fixtures";
+
+const { readText, expectSameInParts } = recordedReader();
+
+afterEach(expectSameInParts);
 
 const revisions = { catalog: "catalog-1", policy: "policy-1" };
 

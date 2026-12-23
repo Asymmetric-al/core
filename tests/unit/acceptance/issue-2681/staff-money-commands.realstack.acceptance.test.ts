@@ -199,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               input.tenantId,
               idempotencyKey,
-              `corr-${randomUUID()}`,
+              randomUUID(),
               input.status,
               input.resendMessageId ?? null,
               input.purpose,

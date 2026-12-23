@@ -220,6 +220,9 @@ export const GET = withOperation(
           Boolean(detail.stagedGift) &&
           !CLOSED_STAGED_GIFT_STATUSES.has(detail.stagedGift?.status ?? "") &&
           viewerCapabilities.includes("contributions.apply_corrections"),
+        canSetDeductibility: viewerCapabilities.includes(
+          "contributions.apply_corrections",
+        ),
         receiptDelivery: null,
         correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
         receiptAttempt: attempt
