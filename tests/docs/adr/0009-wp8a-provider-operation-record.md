@@ -815,9 +815,9 @@ writes a line-based intake, a provider request or a connected payment event.
     payment and the commitment already uses that card. Two cases remain in
     which the older details are stored: the event has the same second as the
     payment, or the commitment had no stored card or another one. The donor
-    then sees an old brand, last four digits or expiry date until the next
-    payment or card event. No charge uses these details. Closing this needs a
-    change to `private.record_recurring_card`.
+    then sees old card details until the next payment or card event, and can
+    get the notice that the card has expired. No charge uses these details.
+    Closing this needs a change to `private.record_recurring_card`.
 
     **Thirty seconds are enough** because the lease covers database calls
     only. Every function that applies, defers or fails an event locks the
