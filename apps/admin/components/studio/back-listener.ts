@@ -4,7 +4,7 @@ let listening = false;
 let answer: AnswerBack | null = null;
 
 export function listenForBack() {
-  if (listening) {
+  if (listening || !("window" in globalThis)) {
     return;
   }
 
