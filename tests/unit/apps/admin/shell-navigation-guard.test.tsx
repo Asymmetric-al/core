@@ -9,6 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
 import { z } from "zod";
+import { listenForBack } from "../../../../apps/admin/components/studio/back-listener";
 import {
   ShellNavigationProvider,
   useShellNavigation,
@@ -132,6 +133,42 @@ describe("shell editor navigation", () => {
     expect(view.getByRole("alertdialog")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
     expect(go).toHaveBeenLastCalledWith(-1);
+  });
+
+  it("answers Back before a router that listened before the editor loaded", () => {
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    const leave = vi.fn<(event: PopStateEvent) => void>();
+    listenForBack();
+    window.addEventListener("popstate", leave, true);
+
+    try {
+      const view = render(
+        <ShellNavigationProvider>
+          <Editor />
+        </ShellNavigationProvider>,
+      );
+
+      history.pushState({}, "", "/email");
+      const state = z.record(z.string(), z.unknown()).parse(history.state);
+      const here = z.number().parse(state.coreShellIndex);
+      fireEvent.popState(window, {
+        state: { ...state, coreShellIndex: here - 1 },
+      });
+      expect(leave).not.toHaveBeenCalled();
+      expect(go).toHaveBeenCalledWith(1);
+
+      fireEvent.popState(window, { state });
+      expect(leave).not.toHaveBeenCalled();
+      fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
+      expect(go).toHaveBeenLastCalledWith(-1);
+
+      fireEvent.popState(window, {
+        state: { ...state, coreShellIndex: here - 1 },
+      });
+      expect(leave).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener("popstate", leave, true);
+    }
   });
 
   it("does not overwrite a later framework history wrapper during cleanup", () => {

@@ -23,7 +23,11 @@ import type {
 
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
-import { readRequiredRow, readRowId } from "../../../fixtures/pg-results";
+import {
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -700,7 +704,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const importedFund = await one(
         `SELECT fund_kind, public_visibility, restriction_class, currency, legal_entity_id,
-                import_batch_id, is_active, missionary_id, name
+                import_batch_id, is_active, missionary_id, name, fund_code
            FROM public.funds WHERE tenant_id = $1 AND id = $2`,
         [w.A.tenant, general.id],
       );
@@ -715,6 +719,7 @@ describe.skipIf(!ADMIN_URL)(
         is_active: true,
         missionary_id: null,
         name: "Fund f-general",
+        fund_code: `fund-${readText(general.id).replaceAll("-", "")}`,
       });
 
       const importedDonor = await one(

@@ -18,8 +18,6 @@ const MONEY_STAFF = [
 
 const DONOR_AND_STAFF = [...STAFF, "donor"] as const;
 
-const DONOR_WORKER_AND_STAFF = [...STAFF, "donor", "worker"] as const;
-
 type Readers = readonly CallerName[];
 
 const id = (key: FixtureId) => `'${fixtureIds[key]}'`;
@@ -40,10 +38,10 @@ export const TABLE_READERS = {
   contribution_corrections: STAFF,
   contribution_operation_audit_events: STAFF,
   donation_crm_links: STAFF,
-  donations: DONOR_WORKER_AND_STAFF,
-  donor_activities: DONOR_AND_STAFF,
+  donations: STAFF,
+  donor_activities: STAFF,
   donor_avatar_uploads: STAFF,
-  donor_pledges: DONOR_WORKER_AND_STAFF,
+  donor_pledges: [...STAFF, "worker"],
   donors: DONOR_AND_STAFF,
   email_send_logs: STAFF,
   eve_replay_artifacts: ["operatorWithSecondFactor"],
@@ -213,6 +211,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("donor_own_receipt_file_download", id("posted"), ["donor"]),
   read("donor_own_receipt_file_projections", list("posted"), ["donor"]),
   read("donor_own_receipt_file_states", list("posted"), ["donor"]),
+  read("donor_own_record", "", ["donor"]),
   read("donor_own_refund_entry_count", list("corrected"), ["donor"], NOT_ZERO),
   read("donor_recurring_commitments", organization, ["donor"]),
   read(
@@ -233,6 +232,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
   read("missionary_own_legacy_gifts", "", ["worker"]),
   read("missionary_own_partners", list("donorRecord"), ["worker"]),
+  read("missionary_own_pledge_rows", "", ["worker"]),
   read(
     "missionary_own_workspace_record",
     "",
@@ -240,10 +240,16 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(fixtureIds.workerRecord),
   ),
   read("missionary_posted_effective_lines", "", ["worker"]),
+  read("missionary_posted_gift_history", "", ["worker"]),
   read("missionary_posted_lines_page", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
+  read(
+    "preview_posted_gift_split",
+    `${id("posted")}, 0, 'amount_correction', 100`,
+    STAFF,
+  ),
   read("read_contribution_change_approvals", `${id("posted")}, false`, STAFF),
   read("resolve_signed_in_media_access", id("image"), [], YES, "a staff image"),
   read(
@@ -318,10 +324,27 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
+  read("staff_donor_intake_gifts", `${id("donorRecord")}, null, 10`, STAFF),
+  read(
+    "staff_donor_intake_gifts",
+    `null, ${list("donation")}`,
+    STAFF,
+    THE_GIFT,
+    "by gift id",
+  ),
+  read("staff_donor_legacy_gifts", id("donorRecord"), STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
+  read(
+    "staff_gift_command_history",
+    `${id("donation")}, array['staged_gift_posted']`,
+    STAFF,
+    /staged_gift_posted/,
+  ),
+  read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
@@ -333,6 +356,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     `'missionaries', ${id("workerRecord")}, 'usd', current_date - 30, current_date + 1`,
     STAFF,
   ),
+  read("staff_organization_funds_awaiting_review", "", STAFF),
   read(
     "staff_posted_contribution_rows",
     `${organization}, ${list("donation")}`,
@@ -351,6 +375,11 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_recurring_commitments", organization, STAFF),
   read("staff_staged_gift_holds", id("staged"), STAFF, /large_gift/),
   read(
+    "staff_worker_legacy_gifts",
+    `${id("workerRecord")}, now() - interval '1 day'`,
+    STAFF,
+  ),
+  read(
     "web_studio_fund_subject",
     `${organization}, ${id("fund")}`,
     STAFF,
@@ -367,8 +396,11 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the legal entities the caller's own assignment may act in",
   current_user_suspended_donor_assignments: "the caller's own memberships",
   donor_own_feed_context: "the caller's own donor record id",
+  donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
+  organization_fund_fixed_codes:
+    "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
@@ -377,6 +409,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
+  read_field_accounts_doorway:
+    "a legal entity's name and that its Field Accounts have not started",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
@@ -462,9 +496,11 @@ export const CHANGES_SOMETHING = {
   set_legal_entity_tax_id: "sets a legal entity's tax number",
   set_legal_entity_tax_time_zone:
     "sets the time zone of a legal entity's tax year",
+  set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
+  skip_recurring_gift: RECURRING,
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,

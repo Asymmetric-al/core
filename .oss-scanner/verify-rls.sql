@@ -150,6 +150,10 @@ BEGIN
   END;
 END $$;
 
+GRANT EXECUTE ON FUNCTION pg_temp.request(uuid,uuid,uuid,uuid,uuid), pg_temp.expect(boolean,text),
+  pg_temp.expect_notes(text[],text), pg_temp.create_note(uuid,text,text), pg_temp.insert_note(uuid,text,text)
+  TO anon, authenticated, tenant_guard;
+
 -- The checks return nothing to print; their PASS lines are notices.
 \o /dev/null
 

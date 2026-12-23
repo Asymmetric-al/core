@@ -96,6 +96,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       profileId: SEED_USER_A,
       tenantId: TENANT_A,
       assignmentId: aAssignmentId,
+      loginEmail: null,
     });
 
     const strings = collectStrings(snapshot);
@@ -113,6 +114,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       profileId: b.userId,
       tenantId: b.tenantId,
       assignmentId: bAssignmentId,
+      loginEmail: null,
     });
 
     const strings = collectStrings(snapshot);
@@ -133,6 +135,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
         profileId: b.userId,
         tenantId: TENANT_A,
         assignmentId: bAssignmentId,
+        loginEmail: null,
       }),
     ).rejects.toMatchObject({
       status: 403,

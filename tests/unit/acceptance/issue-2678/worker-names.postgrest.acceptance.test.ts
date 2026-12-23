@@ -278,6 +278,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           sessionClient: giverClient,
           profileId: user.giver,
           tenantId: TA,
+          loginEmail: null,
         });
 
         expect(

@@ -18,6 +18,7 @@ import {
   refused,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import { EMAIL_CONSENT_RULE_VERSION } from "../../../../packages/api/src/email/consent";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 import type { EmailSendResult } from "@asym/email/types";
@@ -114,6 +115,21 @@ describe.skipIf(!ADMIN_URL)(
       db.query(`UPDATE public.donors SET ${flag} = true WHERE id = $1`, [
         donor,
       ]);
+
+    const suppress = async (
+      s: { tenant: string; email: string },
+      type: string,
+      group: string | null = null,
+    ) =>
+      readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, group_id)
+             VALUES ($1, $2, $3, 'resend', $4) RETURNING id`,
+            [s.tenant, s.email, type, group],
+          )
+        ).rows[0],
+      );
 
     beforeAll(async () => {
       replay = await openMailReplay(ADMIN_URL);
@@ -231,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(must(records[0]).status).toBe("sent");
     });
 
-    it("p3-consent: do-not-contact and a bounce suppress with no call; a marketing opt-out does not stop a receipt", async () => {
+    it("p3-consent: do-not-contact, a bounce and do-not-email suppress with no call; a newsletter opt-out does not stop a receipt", async () => {
       const blocked = await side("Blocked");
       await db.query(
         "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
@@ -284,39 +300,35 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const optedOut = await side("OptedOut");
-      await db.query(
-        "UPDATE public.donors SET do_not_email = true WHERE id = $1",
-        [optedOut.donor],
-      );
+      await setFlag(optedOut.donor, "do_not_email");
       expect((await send(optedOut, mailDeps(replay.url, p.send))).status).toBe(
-        "sent",
+        "suppressed",
       );
-      expect(p.calls).toHaveLength(1);
-      expect(
-        must((await recordsOf(db, optedOut.tenant))[0]).consent,
-      ).toMatchObject({
-        allowed: true,
-        flags: { do_not_email: true },
+      expect(must((await recordsOf(db, optedOut.tenant))[0])).toMatchObject({
+        status: "suppressed",
+        error_code: "do_not_email",
+        consent: {
+          allowed: false,
+          reason: "do_not_email",
+          flags: { do_not_contact: false, do_not_email: true },
+        },
       });
+      await expect(giftReceipt(db, optedOut.gift)).resolves.toMatchObject({
+        receipt_status: "suppressed",
+        last_error_code: "do_not_email",
+      });
+      expect(p.calls).toHaveLength(0);
+
+      const unsubscribed = await side("Unsubscribed");
+      await suppress(unsubscribed, "unsubscribe");
+      expect(
+        (await send(unsubscribed, mailDeps(replay.url, p.send))).status,
+      ).toBe("sent");
+      expect(p.calls).toHaveLength(1);
     });
 
-    it("AL-555: the history says why a do-not-contact and a bounce stopped a receipt, and shows the marketing opt-outs that did not", async () => {
+    it("AL-555: the history says why do-not-contact, a bounce and do-not-email stopped a receipt, and shows the list opt-out that did not", async () => {
       const p = provider();
-
-      const suppress = async (
-        s: { tenant: string; email: string },
-        type: string,
-        group: string | null = null,
-      ) =>
-        readRowId(
-          (
-            await db.query(
-              `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, group_id)
-               VALUES ($1, $2, $3, 'resend', $4) RETURNING id`,
-              [s.tenant, s.email, type, group],
-            )
-          ).rows[0],
-        );
 
       const blocked = await side("WhyBlocked");
       await setFlag(blocked.donor, "do_not_contact");
@@ -361,18 +373,20 @@ describe.skipIf(!ADMIN_URL)(
         },
         {
           s: optedOut,
-          sent: "sent",
-          status: "queued",
+          sent: "suppressed",
+          status: "suppressed",
           why: {
-            allowed: true,
+            allowed: false,
+            reason: "do_not_email",
             message_type: "transactional",
+            rule_version: EMAIL_CONSENT_RULE_VERSION,
             flags: { do_not_email: true },
           },
         },
         {
           s: leftList,
           sent: "sent",
-          status: "queued",
+          status: "sent",
           why: {
             allowed: true,
             suppressions: [{ id: left, type: "unsubscribe" }],
@@ -394,7 +408,7 @@ describe.skipIf(!ADMIN_URL)(
         noAddress(rows);
       }
 
-      expect(p.calls).toHaveLength(2);
+      expect(p.calls).toHaveLength(1);
     });
 
     it("AL-555: an opt-out after a send leaves the old snapshot as it was, and the next mail has the new value", async () => {
@@ -417,9 +431,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toHaveLength(2);
       expect(rows[0]).toEqual(before);
       expect(must(rows[1]).consent_snapshot).toMatchObject({
+        allowed: false,
+        reason: "do_not_email",
         flags: { do_not_email: true },
       });
-      expect(p.calls).toHaveLength(2);
+      expect(p.calls).toHaveLength(1);
     });
 
     it("AL-555: a receipt opened as allowed and refused at the next attempt reads suppressed with both answers", async () => {
@@ -446,14 +462,14 @@ describe.skipIf(!ADMIN_URL)(
     it("AL-555: a receipt still allowed at the next attempt keeps the evaluation that let it go", async () => {
       const s = await openedOnly("LateAllowed");
       const opened = must((await recordsOf(db, s.tenant))[0]);
-      await setFlag(s.donor, "do_not_email");
+      const left = await suppress(s, "unsubscribe");
       const p = provider();
       expect((await send(s, mailDeps(replay.url, p.send))).status).toBe("sent");
 
       const record = must((await recordsOf(db, s.tenant))[0]);
       expect(record.consent).toMatchObject({
         allowed: true,
-        flags: { do_not_email: true },
+        suppressions: [{ id: left, type: "unsubscribe" }],
         at_open: opened.consent,
       });
       await expect(historyOf(s.tenant)).resolves.toMatchObject([
@@ -465,7 +481,7 @@ describe.skipIf(!ADMIN_URL)(
     it("AL-555: a refusal after a call that may have gone out leaves the snapshot alone and the record unknown", async () => {
       const s = await side("RefusedAfterCall");
       await send(s, mailDeps(replay.url, provider([noAnswer()]).send));
-      const before = await historyOf(s.tenant);
+      const before = must((await historyOf(s.tenant))[0]);
       await db.query(
         "UPDATE public.email_send_logs SET claimed_at = now() - interval '11 minutes' WHERE tenant_id = $1",
         [s.tenant],
@@ -478,14 +494,16 @@ describe.skipIf(!ADMIN_URL)(
         status: "unknown",
         error_code: "refused_after_call",
       });
-      await expect(historyOf(s.tenant)).resolves.toEqual(before);
+      await expect(historyOf(s.tenant)).resolves.toEqual([
+        { ...before, status: "unknown" },
+      ]);
       expect(p.calls).toHaveLength(0);
     });
 
     it("AL-555: when the history cannot be written, the receipt stays pending and nothing is called", async () => {
       const s = await openedOnly("HistoryFails");
       const before = await historyOf(s.tenant);
-      await setFlag(s.donor, "do_not_email");
+      await suppress(s, "unsubscribe");
       const p = provider();
       await db.query(
         "ALTER TABLE public.communication_events ADD CONSTRAINT forced_failure CHECK (false) NOT VALID",
@@ -504,7 +522,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls).toHaveLength(0);
       expect(must((await recordsOf(db, s.tenant))[0])).toMatchObject({
         status: "pending",
-        consent: { flags: { do_not_email: false } },
+        consent: { suppressions: [] },
       });
       await expect(historyOf(s.tenant)).resolves.toEqual(before);
     });

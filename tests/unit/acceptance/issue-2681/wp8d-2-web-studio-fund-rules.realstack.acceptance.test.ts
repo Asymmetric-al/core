@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
             detail: `fund_id=${fund}`,
           });
           expect(refused.message).toBe(
-            "Cannot publish a page that gives to a closed or hidden organization fund",
+            "Cannot publish a page that gives to a closed or hidden fund",
           );
         }
       }));

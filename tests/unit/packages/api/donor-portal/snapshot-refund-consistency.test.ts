@@ -291,9 +291,6 @@ function refundLandsAfterFirstPostedRead() {
       account_links: [
         { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
       ],
-      donors: [
-        { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
-      ],
       donations,
       staged_gifts: [
         { tenant_id: TENANT, donation_id: "don-recent", status: "posted" },
@@ -306,6 +303,10 @@ function refundLandsAfterFirstPostedRead() {
 
   const client = portalClient(
     async (fn, args) => {
+      if (fn === "donor_own_record") {
+        return { data: [{ id: DONOR, tenant_id: TENANT, name: "Ada" }] };
+      }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
@@ -344,6 +345,10 @@ function refundLandsAfterFirstPostedRead() {
         ).length;
 
         return { data: count, error: null };
+      }
+
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
       }
 
       if (fn === "donor_own_avatar_state") {
@@ -450,9 +455,6 @@ function racingLedger(input: {
       account_links: [
         { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
       ],
-      donors: [
-        { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
-      ],
       donations,
       posted_gift_entries: entries,
       staged_gifts: [
@@ -483,6 +485,10 @@ function racingLedger(input: {
 
   const client = portalClient(
     async (fn, args) => {
+      if (fn === "donor_own_record") {
+        return { data: [{ id: DONOR, tenant_id: TENANT, name: "Ada" }] };
+      }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
@@ -543,6 +549,10 @@ function racingLedger(input: {
         );
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
+      }
+
       if (fn === "donor_own_avatar_state") {
         return { data: [{ state: "none", asset_id: null }], error: null };
       }
@@ -568,6 +578,7 @@ const snapshotOf = (client: ReturnType<typeof portalClient>) =>
     sessionClient: client,
     profileId: "prof-1",
     tenantId: TENANT,
+    loginEmail: null,
   });
 
 describe("donor portal snapshot: posted amounts and refunds from one consistent read (AL-2681 WP8c-2 Piece 7b)", () => {
@@ -576,6 +587,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       sessionClient: refundLandsAfterFirstPostedRead(),
       profileId: "prof-1",
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));

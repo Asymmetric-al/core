@@ -20,15 +20,21 @@ const USER = {
   email: "ada@example.test",
 };
 
+const PREVIOUS_EMAIL = "previous@example.test";
+
 const PROFILE = {
   id: "p-1",
   user_id: USER.id,
-  email: "previous@example.test",
+  email: USER.email,
   first_name: "Ada",
   last_name: "Lovelace",
   display_name: null,
   avatar_url: null,
 };
+
+const PROFILE_ROW = new Map(
+  Object.entries({ ...PROFILE, email: PREVIOUS_EMAIL }),
+);
 
 function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
   const store = createRequestStoreForAPI(
@@ -73,7 +79,7 @@ function cookieFor(userId: string) {
     access_token: token,
     refresh_token: "fixture-refresh",
     expires_at: Math.floor(Date.now() / 1000) + 3600,
-    user: { id: userId, email: PROFILE.email },
+    user: { id: userId, email: PREVIOUS_EMAIL },
   };
 
   return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
@@ -118,16 +124,20 @@ beforeEach(() => {
           url.origin === "https://profile.example.test" &&
           url.pathname === "/rest/v1/profiles" &&
           url.searchParams.get("user_id") === `eq.${USER.id}` &&
-          url.searchParams.get("select") ===
-            "id,user_id,email,first_name,last_name,display_name,avatar_url" &&
           url.searchParams.size === 2 &&
           signedIn
         ) {
           reads.push(req);
 
+          const columns = url.searchParams.get("select")?.split(",") ?? [];
+
           return denied
             ? Response.json({ code: "42501" }, { status: 403 })
-            : Response.json([PROFILE]);
+            : Response.json([
+                Object.fromEntries(
+                  columns.map((column) => [column, PROFILE_ROW.get(column)]),
+                ),
+              ]);
         }
       }
 
@@ -198,6 +208,12 @@ describe("AL-2671 N6 PR 1, invariant 3: Core's session route answers the profile
     expect(
       reads.map((req) => new URL(req.url).searchParams.get("user_id")),
     ).toEqual([null, `eq.${USER.id}`]);
+    expect(
+      reads.map((req) => new URL(req.url).searchParams.get("select")),
+    ).toEqual([
+      null,
+      "id,user_id,first_name,last_name,display_name,avatar_url",
+    ]);
   });
 
   it("answers the own profile to a stale tab whose scope the resolver refuses, so its page still sends its reads and shows their refusal", async () => {
