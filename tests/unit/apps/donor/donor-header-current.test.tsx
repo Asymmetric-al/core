@@ -21,10 +21,16 @@ import { DonorPortalHeader } from "../../../../apps/donor/features/donor/compone
 
 const navigation = { pathname: "/donor-dashboard/settings" };
 
-function renderHeader() {
+function renderHeader(displayName?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
+  if (displayName) {
+    client.setQueryData(["donor", "portal"], {
+      profile: { displayName, email: "old@example.test" },
+    });
+  }
 
   vi.stubGlobal("fetch", async (path: string) => {
     if (path === "/api/auth/session?profile=1") {
@@ -36,7 +42,7 @@ function renderHeader() {
           display_name: "Avery Lopez",
           first_name: "Avery",
           last_name: "Lopez",
-          email: "avery@example.test",
+          email: "old@example.test",
           avatar_url: null,
         },
       });
@@ -89,6 +95,21 @@ test("marks Settings as the current page in the header itself, not only inside a
   }
 });
 
+test.each(["Avery Lopez", "old@example.test"])(
+  "uses the current login in the account menu when the donor display name is %s",
+  async (displayName) => {
+    renderHeader(displayName);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Account menu for AL Avery Lopez",
+      }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(menu.textContent).toContain("avery@example.test");
+    expect(menu.textContent).not.toContain("old@example.test");
+  },
+);
+
 test("leaves Settings unmarked on other pages", () => {
   navigation.pathname = "/donor-dashboard/history";
   renderHeader();
@@ -106,7 +127,9 @@ test("offers Settings once, so there is no unmarked copy in the account menu", a
   renderHeader();
 
   fireEvent.click(
-    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", {
+      name: "Account menu for AL Avery Lopez",
+    }),
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).queryByRole("menuitem", { name: "Settings" })).toBeNull();
@@ -125,7 +148,7 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
   renderHeader();
 
   const trigger = await screen.findByRole("button", {
-    name: "Account menu for Avery Lopez",
+    name: "Account menu for AL Avery Lopez",
   });
 
   trigger.focus();
@@ -179,4 +202,15 @@ test("fits the header on tablets: short tab names and no brand name below xl", (
   expect(brand.querySelector("span:last-child")?.className).toMatch(
     /md:hidden xl:inline/,
   );
+});
+
+test("FR-95: the brand link's name contains its letter mark and the brand, and stays the donor portal's own", () => {
+  renderHeader();
+
+  const brand = within(screen.getByRole("banner")).getByRole("link", {
+    name: "GH GiveHope donor portal",
+  });
+
+  expect(brand.getAttribute("href")).toBe("/donor-dashboard");
+  expect(brand.textContent).toBe("GH GiveHope");
 });

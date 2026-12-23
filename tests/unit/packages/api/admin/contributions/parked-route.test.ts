@@ -133,6 +133,49 @@ describe("parked provider command routes", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it.each(["fund_id", "missionary_id"])(
+    "refuses a %s line that is not a positive whole amount before the database call",
+    async (destination) => {
+      rpc.mockResolvedValue({ data: { outcome: "adopted" }, error: null });
+
+      const statusFor = async (amount: number) => {
+        const answer = await parkedPOST(
+          new NextRequest(endpoint, {
+            method: "POST",
+            headers: {
+              ...callerHeaders(administrator),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              kind: "operation",
+              id: "00000000-0000-4000-8000-000000000001",
+              generation: 1,
+              action: "adopt",
+              reason: "Reviewed the signed evidence",
+              confirmed: true,
+              eventId: "00000000-0000-4000-8000-000000000002",
+              lines: [
+                {
+                  [destination]: "00000000-0000-4000-8000-000000000003",
+                  amount,
+                },
+              ],
+            }),
+          }),
+        );
+
+        return answer.status;
+      };
+
+      for (const amount of [0, -2195, 78.05]) {
+        await expect(statusFor(amount), `${amount}`).resolves.toBe(400);
+      }
+
+      expect(rpc).not.toHaveBeenCalled();
+      await expect(statusFor(7805)).resolves.toBe(200);
+    },
+  );
+
   it("answers an adoption refused for a payment the provider reported canceled with its own 409, and any other 55000 with the generic one", async () => {
     const adopt = () =>
       parkedPOST(

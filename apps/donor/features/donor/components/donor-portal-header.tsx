@@ -98,10 +98,13 @@ export function DonorPortalHeader() {
   const [signingOut, startSigningOut] = useTransition();
   const signOutInFlight = useRef(false);
 
-  const email = donor?.email ?? profile?.email ?? user?.email ?? "";
+  const email = user?.email ?? donor?.email ?? profile?.email;
+
+  const donorName =
+    donor?.displayName === donor?.email ? null : donor?.displayName;
 
   const name =
-    donor?.displayName ||
+    donorName ||
     [profile?.first_name, profile?.last_name].filter(Boolean).join(" ") ||
     email ||
     "Your account";
@@ -129,11 +132,11 @@ export function DonorPortalHeader() {
           <Link
             href="/donor-dashboard"
             className="flex shrink-0 items-center justify-center gap-2 pointer-coarse:min-w-11"
-            aria-label={`${siteConfig.name} donor portal`}
+            aria-label={`${siteConfig.shortName} ${siteConfig.name} donor portal`}
           >
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
               {siteConfig.shortName}
-            </span>
+            </span>{" "}
             {/* Tablets need the room for the tabs; the mark keeps the link named. */}
             <span className="hidden text-base font-semibold tracking-tight text-foreground sm:inline md:hidden xl:inline">
               {siteConfig.name}

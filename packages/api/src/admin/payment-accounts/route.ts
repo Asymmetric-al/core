@@ -13,6 +13,8 @@ import {
   logApiError,
   toErrorResponse,
 } from "../../shared/http-errors";
+import { READ_ALL_PAGE_SIZE } from "../../shared/read-all-pages";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import { withOperation } from "../../shared/with-operation";
 import { createStripeClient } from "../../stripe/client";
 import {
@@ -36,6 +38,7 @@ const legalEntityRowSchema = z.object({
   country_code: z.string(),
   currency: z.string(),
   tax_id: z.string().nullable(),
+  tax_time_zone: z.string().nullable().default(null),
   created_at: z.string(),
 });
 
@@ -81,6 +84,73 @@ const PROGRAM_LIVEMODE = false;
 
 const BINDING_COLUMNS =
   "id, tenant_id, legal_entity_id, version, status, provider_account_ref, livemode, activated_at, restricted_at, disconnected_at, created_at, updated_at";
+
+async function readPaymentRows(
+  client: RequestSessionClient,
+  tenantId: string,
+  table: "payment_account_bindings" | "payment_onboarding_intents",
+) {
+  const rows = [];
+  let after: string | undefined;
+  let expectedCount: number | null = null;
+
+  for (;;) {
+    const options = after ? {} : { count: "exact" as const };
+
+    const select =
+      table === "payment_account_bindings"
+        ? client
+            .from("payment_account_bindings")
+            .select(BINDING_COLUMNS, options)
+        : client
+            .from("payment_onboarding_intents")
+            .select(
+              "id, legal_entity_id, livemode, version, status, created_at",
+              options,
+            )
+            .eq("status", "open");
+
+    const query = select
+      .eq("tenant_id", tenantId)
+      .eq("livemode", PROGRAM_LIVEMODE)
+      .order("id")
+      .limit(READ_ALL_PAGE_SIZE);
+
+    const { data, count, error } = await (after
+      ? query.gt("id", after)
+      : query);
+
+    if (error) {
+      return { data: null, error };
+    }
+
+    if (!after) {
+      expectedCount = count;
+    }
+
+    const last = data.at(-1);
+
+    if (!last) {
+      break;
+    }
+
+    if (!UUID_PATTERN.test(last.id) || (after && last.id <= after)) {
+      throw new Error("Payment account page did not advance.");
+    }
+
+    rows.push(...data);
+
+    if (expectedCount !== null && rows.length >= expectedCount) {
+      break;
+    }
+
+    after = last.id;
+  }
+
+  const incomplete = expectedCount !== null && rows.length !== expectedCount;
+
+  return { data: incomplete ? null : rows, error: null, incomplete };
+}
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
   if (code === "42501") {
@@ -195,49 +265,67 @@ export function createPaymentAccountsHandlers(
       try {
         const keyState = readKeyState(getSecretKey());
 
-        const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
+        const readEntities = () =>
           sessionClient.rpc("list_payment_legal_entities", {
             p_tenant_id: auth.tenantId,
-          }),
-          sessionClient
-            .from("payment_account_bindings")
-            .select(BINDING_COLUMNS)
-            .eq("livemode", PROGRAM_LIVEMODE)
-            .order("version", { ascending: false }),
-          sessionClient
-            .from("payment_onboarding_intents")
-            .select(
-              "id, legal_entity_id, livemode, version, status, created_at",
-            )
-            .eq("livemode", PROGRAM_LIVEMODE)
-            .eq("status", "open"),
+          });
+
+        const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
+          readEntities(),
+          readPaymentRows(
+            sessionClient,
+            auth.tenantId,
+            "payment_account_bindings",
+          ),
+          readPaymentRows(
+            sessionClient,
+            auth.tenantId,
+            "payment_onboarding_intents",
+          ),
         ]);
 
-        for (const res of [entitiesRes, bindingsRes, intentsRes]) {
-          if (res.error) {
-            const staffRefusal = databaseStaffRefusal(res.error);
+        const incomplete = bindingsRes.incomplete || intentsRes.incomplete;
 
-            if (staffRefusal) {
-              return staffRefusal;
-            }
+        const readError =
+          entitiesRes.error ?? bindingsRes.error ?? intentsRes.error;
 
-            const status = mapDatabaseErrorStatus(res.error.code);
+        const error =
+          readError ?? (incomplete ? (await readEntities()).error : null);
 
-            if (status >= 500) {
-              logApiError("admin.payment_accounts.list", res.error);
-            }
+        if (error) {
+          const staffRefusal = databaseStaffRefusal(error);
 
-            return NextResponse.json(
-              {
-                error: safePaymentAccountErrorMessage(
-                  status,
-                  "Failed to load payment accounts.",
-                ),
-                requestId,
-              },
-              { status },
-            );
+          if (staffRefusal) {
+            return staffRefusal;
           }
+
+          const status = mapDatabaseErrorStatus(error.code);
+
+          if (status >= 500) {
+            logApiError("admin.payment_accounts.list", error);
+          }
+
+          return NextResponse.json(
+            {
+              error: safePaymentAccountErrorMessage(
+                status,
+                "Failed to load payment accounts.",
+              ),
+              requestId,
+            },
+            { status },
+          );
+        }
+
+        if (incomplete) {
+          return NextResponse.json(
+            {
+              error:
+                "Unable to load all payment accounts. Refresh and try again.",
+              requestId,
+            },
+            { status: 503 },
+          );
         }
 
         const parsedEntities = legalEntityRowSchema
@@ -282,6 +370,7 @@ export function createPaymentAccountsHandlers(
 
         const legalEntities = parsedEntities.data.map((entity) => {
           const bindings = bindingsByEntity.get(entity.id) ?? [];
+          bindings.sort((a, b) => b.version - a.version);
 
           const currentBinding =
             bindings.find((b) => b.status !== "disconnected") ??

@@ -22,6 +22,10 @@ concurrency:
 
 jobs:
   migrate:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -41,6 +45,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -110,6 +115,10 @@ jobs:
         run: bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts
 
   migrate-release:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -129,6 +138,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -171,7 +181,14 @@ jobs:
           trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
-  migrate-program-2670-2674:
+  # Three databases share the program suites by issue number. Issue 2681 holds
+  # half the files, so those that start with w run apart from the rest. The disk
+  # inventory checks each test has exactly one blocking owner.
+  migrate-program-1:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -191,6 +208,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -214,13 +232,17 @@ jobs:
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
-      - name: Verify AL-2671 program suites, issues 2670-2674 (real stack)
+      - name: Verify AL-2671 program suites, shard 1 (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/[!w]*.realstack.acceptance.test.ts
 
-  migrate-program-2675-2679:
+  migrate-program-2:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -240,6 +262,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -263,13 +286,17 @@ jobs:
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
-      - name: Verify AL-2671 program suites, issues 2675-2679 (real stack)
+      - name: Verify AL-2671 program suites, shard 2 (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts
 
-  migrate-program-2680-2689:
+  migrate-program-3:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -289,6 +316,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -312,11 +340,11 @@ jobs:
       - name: Apply demo seed
         id: seed
         run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
-      - name: Verify AL-2671 program suites, issues 2680-2689 (real stack)
+      - name: Verify AL-2671 program suites, shard 3 (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-268[0-9]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2680/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/w*.realstack.acceptance.test.ts
 
   smoke:
     needs: migrate
@@ -337,6 +365,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -388,8 +417,10 @@ jobs:
   # its own servers. e2e-smoke-gate still needs and reads migrate and smoke.
   test-e2e-smoke:
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production') &&
+      (github.event_name != 'pull_request' ||
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -402,6 +433,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -491,16 +523,18 @@ jobs:
 
   # Starts when the browser smoke has passed, not after migrate and smoke: it
   # applies its own migrations and seed and starts its own servers, as
-  # test-e2e-smoke does. No gate on develop reads it; e2e-gate on production
-  # still needs it, and migrate and smoke stay required there in their own
-  # right.
+  # test-e2e-smoke does. The merge queue skips it, so on develop the push after
+  # the merge is its only run: a failure blocks nothing, but it fails this
+  # workflow and so reaches a person (AL-3537). e2e-gate on production still
+  # needs it, and migrate and smoke stay required there in their own right.
   test-e2e:
     needs: [test-e2e-smoke]
     if: >-
       github.event_name != 'merge_group' &&
       (github.event_name != 'pull_request' ||
+        github.base_ref == 'production') &&
+      (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
-    continue-on-error: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
     runs-on: ubuntu-latest
     # Normal hosted runs take 24-29m; 45m leaves headroom for slower runners (#2874 item 36).
     timeout-minutes: 45
@@ -514,6 +548,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres # pragma: allowlist secret
           POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
         ports:
           - 5432:5432
         options: >-
@@ -748,13 +783,17 @@ jobs:
           retention-days: 7
 
   e2e-smoke-gate:
-    if: always()
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production' ||
+        github.event.pull_request.head.repo.full_name != github.repository)
     needs:
       - migrate
       - migrate-release
-      - migrate-program-2670-2674
-      - migrate-program-2675-2679
-      - migrate-program-2680-2689
+      - migrate-program-1
+      - migrate-program-2
+      - migrate-program-3
       - smoke
       - test-e2e-smoke
     runs-on: ubuntu-slim
@@ -763,9 +802,9 @@ jobs:
         run: |
           echo "migrate: ${{ needs.migrate.result }}"
           echo "migrate-release: ${{ needs['migrate-release'].result }}"
-          echo "migrate-program-2670-2674: ${{ needs['migrate-program-2670-2674'].result }}"
-          echo "migrate-program-2675-2679: ${{ needs['migrate-program-2675-2679'].result }}"
-          echo "migrate-program-2680-2689: ${{ needs['migrate-program-2680-2689'].result }}"
+          echo "migrate-program-1: ${{ needs['migrate-program-1'].result }}"
+          echo "migrate-program-2: ${{ needs['migrate-program-2'].result }}"
+          echo "migrate-program-3: ${{ needs['migrate-program-3'].result }}"
           echo "smoke: ${{ needs.smoke.result }}"
           echo "test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}"
 
@@ -781,18 +820,18 @@ jobs:
             echo "E2E smoke gate failed."
             exit 1
           fi
-          if [ "${{ needs['migrate-program-2670-2674'].result }}" != "success" ]; then
-            echo "Root cause: migrate-program-2670-2674 (${{ needs['migrate-program-2670-2674'].result }})"
+          if [ "${{ needs['migrate-program-1'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-1 (${{ needs['migrate-program-1'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
-          if [ "${{ needs['migrate-program-2675-2679'].result }}" != "success" ]; then
-            echo "Root cause: migrate-program-2675-2679 (${{ needs['migrate-program-2675-2679'].result }})"
+          if [ "${{ needs['migrate-program-2'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-2 (${{ needs['migrate-program-2'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
-          if [ "${{ needs['migrate-program-2680-2689'].result }}" != "success" ]; then
-            echo "Root cause: migrate-program-2680-2689 (${{ needs['migrate-program-2680-2689'].result }})"
+          if [ "${{ needs['migrate-program-3'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-3 (${{ needs['migrate-program-3'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
@@ -920,7 +959,11 @@ jobs:
           retention-days: 7
 
   integration-gate:
-    if: always()
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production' ||
+        github.event.pull_request.head.repo.full_name != github.repository)
     needs: [migrate, smoke, e2e-smoke-gate]
     runs-on: ubuntu-slim
     steps:

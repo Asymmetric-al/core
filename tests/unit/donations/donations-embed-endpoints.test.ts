@@ -1,11 +1,3 @@
-/**
- * #2269 (U): the donations reads through a real supabase-js client whose
- * fetch is a PostgREST-shaped stub. Covers what runs in every unit job: the
- * REST read's nested donor shape and its no-row path. AL-2681 part C-2a
- * retires the two writers whose read-backs this file also covered, and
- * AL-2677 WP4b PR 9 the GraphQL reads. The other injected error paths live in
- * the Acceptance (P) suite.
- */
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it } from "vitest";
 import { isRecord } from "../../../packages/api/src/shared/json-coerce";
@@ -28,6 +20,7 @@ const donations: JsonObject[] = [];
 const requests: URL[] = [];
 const rpcBodies: JsonObject[] = [];
 let hasDonor = false;
+let refusal: { status: number; body: JsonObject } | null = null;
 
 const date = "2026-10-24T00:00:00.000Z";
 
@@ -79,6 +72,7 @@ beforeEach(() => {
   requests.length = 0;
   rpcBodies.length = 0;
   hasDonor = false;
+  refusal = null;
 
   offlineCaller(
     async (url, request) => {
@@ -87,6 +81,10 @@ beforeEach(() => {
       if (url.pathname === "/rest/v1/rpc/donor_own_donations") {
         assert.equal(request.method, "POST");
         rpcBodies.push(jsonObjectSchema.parse(await request.json()));
+
+        if (refusal) {
+          return Response.json(refusal.body, { status: refusal.status });
+        }
 
         return Response.json(hasDonor ? donations : []);
       }
@@ -230,6 +228,55 @@ describe("#2269 REST /api/donations (U)", () => {
       expect(res.status).toBe(500);
       expect(body).toMatchObject({ error: "Failed to load donations" });
       expect(body).not.toHaveProperty("donations");
+    },
+  );
+
+  it.each([
+    {
+      name: "403 when the database denies the read",
+      failure: {
+        status: 403,
+        body: {
+          code: "42501",
+          details: null,
+          hint: null,
+          message: "active donor assignment required",
+        },
+      },
+      status: 403,
+      error: "Forbidden",
+    },
+    {
+      name: "500 when the database fails the read",
+      failure: {
+        status: 400,
+        body: {
+          code: "PGRST200",
+          details: "Searched for a foreign key relationship",
+          hint: null,
+          message: "Could not find a relationship in the schema cache",
+        },
+      },
+      status: 500,
+      error: "Failed to load donations",
+    },
+  ])(
+    "GET answers $name, without the database's message",
+    async ({ failure, status, error }) => {
+      refusal = failure;
+
+      const res = await GET(rest("GET"));
+
+      const body = await res.text();
+
+      const requestId: unknown = expect.any(String);
+
+      expect(res.status).toBe(status);
+      expect(JSON.parse(body)).toEqual({ error, requestId });
+      expect(
+        JSON.stringify([res.statusText, ...res.headers, body]),
+      ).not.toContain(failure.body.message);
+      expect(rpcBodies).toHaveLength(1);
     },
   );
 });

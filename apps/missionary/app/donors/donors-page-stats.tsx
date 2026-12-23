@@ -112,13 +112,8 @@ export function PartnerStats({
   const monthlyActive = pledgeFilter === "Active";
   const attentionActive = statusFilter === "Needs Attention";
 
-  const {
-    activeCount,
-    activePledgeCount,
-    atRiskCount,
-    lapsedCount,
-    totalGiven,
-  } = view.summary;
+  const { activeCount, activePledgeCount, atRiskCount, lapsedCount } =
+    view.summary;
 
   // With more pages to load, the roster numbers describe the loaded
   // partners only.
@@ -140,12 +135,20 @@ export function PartnerStats({
     support?.recurringCurrency,
   );
 
+  let committedDetail = `${committedAmount} a month committed`;
+
+  if (support?.monthlyPartnerCount === 0) {
+    committedDetail = "No committed amount to show";
+  } else if (committedAmount === "Unavailable") {
+    committedDetail = COMMITTED_UNAVAILABLE;
+  }
+
   return (
     // Below lg an open partner fills the page: the tiles step aside, like the
     // list does, so the partner starts at the top. "Back" brings both back.
     <div
       className={cn(
-        "grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4",
+        "grid grid-cols-2 gap-3 *:last:max-lg:col-span-2 sm:gap-4 lg:grid-cols-3",
         selectedDonor && "max-lg:hidden",
       )}
     >
@@ -156,21 +159,11 @@ export function PartnerStats({
         loading={rosterLoading}
       />
       <StatCard
-        label="Given, all time"
-        value={formatCurrency(totalGiven, null)}
-        detail="Lifetime giving is unavailable because its currency is unknown."
-        loading={rosterLoading}
-      />
-      <StatCard
         label="Monthly partners"
         value={monthlyPartners}
         // Without the snapshot's support, the count falls back to the roster.
         loading={portalLoading || (!support && rosterLoading)}
-        detail={
-          committedAmount === "Unavailable"
-            ? COMMITTED_UNAVAILABLE
-            : `${committedAmount} a month committed`
-        }
+        detail={committedDetail}
         reservedDetail={COMMITTED_UNAVAILABLE}
         onClick={() =>
           monthlyActive

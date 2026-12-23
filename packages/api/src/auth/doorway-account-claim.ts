@@ -6,10 +6,8 @@ import { z } from "zod";
 import {
   clearLanding,
   doorwayRedirect,
-  doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
-  refusedView,
 } from "./doorway-page";
 import type {
   DoorwayContext,
@@ -24,6 +22,7 @@ import {
 } from "./doorway-password";
 import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
+import { endEntryGift, entryGiftCheckout } from "./website-hand-off";
 import {
   advanceLoginLinkEpoch,
   confirmProtectedLanding,
@@ -40,8 +39,18 @@ type Route =
 
 const claimPath = () => `${appBasePath()}/auth/claim`;
 
-const refused = (context: DoorwayContext) =>
-  doorwayRefused({ path: context.path, recoveryPath: claimPath() });
+const refusedClaimView = (): DoorwayView => ({
+  title: "This link can’t be used",
+  message:
+    "It may have expired, been used already, or been replaced by a newer one. Check whether your giving history is on your account before asking for another link.",
+  link: { href: claimPath(), label: "Check your request" },
+});
+
+export const refusedClaim = (path: string) =>
+  doorwayResponse(refusedClaimView(), {
+    status: 410,
+    cookies: [clearLanding(path)],
+  });
 
 async function routeOf(context: DoorwayContext): Promise<Route> {
   const opening = await openProtectedLanding(landingKey(context), KIND);
@@ -155,7 +164,7 @@ async function claim(
   form: URLSearchParams,
 ): Promise<Response> {
   if (form.get("step") !== "claim") {
-    return refused(context);
+    return refusedClaim(context.path);
   }
 
   const token = openWithLanding(
@@ -165,7 +174,7 @@ async function claim(
   );
 
   if (!token) {
-    return refused(context);
+    return refusedClaim(context.path);
   }
 
   const supabase = await signedInAs(route.recipientUserId);
@@ -181,15 +190,21 @@ async function claim(
   }
 
   if (outcome === "refused") {
-    return refused(context);
+    return refusedClaim(context.path);
   }
 
   await spendLanding(context, route.recipientUserId);
 
-  return doorwayRedirect(defaultHome(context.surface), [
-    clearLanding(context.path),
-    sharedOriginChanged(),
-  ]);
+  const gift = entryGiftCheckout(context.request);
+
+  return doorwayRedirect(
+    gift ? `${appBasePath()}${gift}` : defaultHome(context.surface),
+    [
+      clearLanding(context.path),
+      sharedOriginChanged(),
+      ...(gift ? [endEntryGift()] : []),
+    ],
+  );
 }
 
 export const accountClaimProducer: DoorwayProducer = {
@@ -198,7 +213,7 @@ export const accountClaimProducer: DoorwayProducer = {
     const route = await routeOf(context);
 
     if (route.to === "refused") {
-      return refusedView(claimPath());
+      return refusedClaimView();
     }
 
     return (await signedInAs(route.recipientUserId))
@@ -209,7 +224,7 @@ export const accountClaimProducer: DoorwayProducer = {
     const route = await routeOf(context);
 
     if (route.to === "refused") {
-      return refused(context);
+      return refusedClaim(context.path);
     }
 
     return await claim(context, route, form);

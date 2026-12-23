@@ -394,8 +394,10 @@ the publishing effect of "Do not publish", which arrives with WP7:
 > requests and giving figures when this person gives to or follows a
 > colleague. Their ministry updates leave every feed but their own and a
 > reviewer's, and the public site, at once, and return when the restriction
-> is lifted. Their public profile is withdrawn. Their story and photo need
-> fresh approval after a lift.
+> is lifted, except that an update published without review then waits for
+> review unless staff have confirmed the level as Standard. Their public
+> profile is withdrawn. Their story and photo need fresh approval after a
+> lift.
 >
 > **What it does not change.**
 >
@@ -412,6 +414,8 @@ the publishing effect of "Do not publish", which arrives with WP7:
 > 7. A request already under way finishes with what it read.
 
 _(Updated by AL-2680 WP7 pull requests 1, 2a and 2b: former item 4 on login photos and post media, biography/login photo in former item 6, and former item 9 on "Do not publish" enforcement for posts and profiles are closed.)_
+
+_(Updated by AL-2911 on 2026-12-22: the exception in the sentence on ministry updates is new. An update the automatic policy published, which no reviewer read, no longer returns after a lift to a level below a confirmed Standard; it waits for review (ADR-0242, decision 1). An update a reviewer approved returns as before.)_
 
 `tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts`
 T4 restricts a worker through the route and reads every surface r1, r2a and

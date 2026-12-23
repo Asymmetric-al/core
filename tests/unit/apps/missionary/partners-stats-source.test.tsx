@@ -32,6 +32,7 @@ const currencyState = vi.hoisted(() => {
 beforeEach(() => {
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";
+  currencyState.support.monthlyPartnerCount = 7;
 });
 
 function Stats() {
@@ -44,7 +45,6 @@ function Stats() {
         summary: {
           ...view.summary,
           monthlyPledgeTotal: 68_167,
-          totalGiven: 2_487_700,
         },
       }}
     />
@@ -95,7 +95,26 @@ describe("Partners summary", () => {
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toContain("unavailable");
     expect(screen.queryByText(/\$/)).toBeNull();
-    expect(screen.getByText(/Lifetime giving is unavailable/)).toBeTruthy();
+  });
+
+  it("neither blames the currency nor claims there are no monthly gifts when the count is zero, because the count leaves out newer recurring gifts (FR-99, FR-04)", async () => {
+    currencyState.support.recurringMonthlyCents = null;
+    currencyState.support.recurringCurrency = null;
+    currencyState.support.monthlyPartnerCount = 0;
+    await renderStats();
+    const monthly = screen.getByRole("button", { name: /Monthly partners/ });
+    expect(monthly.textContent).toContain("0No committed amount to show");
+    expect(document.body.textContent).not.toMatch(
+      /unavailable|currenc|no monthly gifts/iu,
+    );
+  });
+
+  it("has no lifetime giving tile, even when a roster row carries a scalar total", async () => {
+    await renderStats();
+    expect(screen.queryByText("Given, all time")).toBeNull();
+    expect(screen.queryByText(/Lifetime giving/i)).toBeNull();
+    expect(screen.queryByText("Unavailable")).toBeNull();
+    expect(screen.queryByText(/\$24,877/)).toBeNull();
   });
 
   it("uses the snapshot currency for monthly commitments", async () => {

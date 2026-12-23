@@ -415,7 +415,7 @@ export const POSTING_COMMAND_REFUSAL_MAP = {
   staged_gift_already_posted: {
     status: 409,
     message:
-      "Another person already posted this gift. Refresh the detail to view the posted gift.",
+      "This gift is already posted. It changed since you loaded it, so refresh the detail to see the posted gift.",
     stale: true,
   },
   staged_gift_not_relinkable: {
@@ -469,6 +469,18 @@ export const POSTING_COMMAND_REFUSAL_MAP = {
     status: 409,
     message:
       "The gift's line amounts do not add up to the payment amount. Correct the line breakdown before approving and posting.",
+    stale: false,
+  },
+  staged_gift_issuer_tax_time_zone_missing: {
+    status: 409,
+    message:
+      "This gift's date cannot be set yet because its legal entity has no tax time zone. Set the tax time zone in Payments settings, then approve and post.",
+    stale: false,
+  },
+  staged_gift_payment_time_unknown: {
+    status: 409,
+    message:
+      "This gift's date cannot be set because no payment record says when it was paid. Check the payment with the payment provider before posting.",
     stale: false,
   },
   legacy_staged_gift_refused: {

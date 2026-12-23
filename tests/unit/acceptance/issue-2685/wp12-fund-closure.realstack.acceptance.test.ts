@@ -26,6 +26,7 @@ import {
   attempt,
   blockedBy,
   claimEvent,
+  endClean,
   feeFund,
   inTx,
   outcomeOf,
@@ -85,9 +86,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
     });
 
-    afterAll(async () => {
-      await db.end();
-    });
+    afterAll(() => endClean(db));
 
     async function setup(amountCents = 4317) {
       const { A, B } = await seedTwoTenants(db);

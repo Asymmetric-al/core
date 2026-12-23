@@ -16,6 +16,7 @@ import {
   migration,
   preflight,
   rejectSql,
+  reviewedAsStandardSql,
   submitSql,
   versionOf,
   who,
@@ -412,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("automatic is set per missionary path by A's administrator with a reason (refused without the capability, without a reason, or for B's worker); a submit under it is approved in its own transaction and served to a follower at once, while anon is refused it (42501, WP7 part 4b); review again restores waiting", () =>
+    it("automatic is set per missionary path by A's administrator with a reason (refused without the capability, without a reason, or for B's worker); a submit under it by a worker reviewed as standard is approved in its own transaction and served to a follower at once, while anon is refused it (42501, WP7 part 4b); review again restores waiting", () =>
       inSavepoint(async () => {
         const policy = (caller: Who, worker: string, reason: string | null) =>
           act(
@@ -453,6 +454,16 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         ]);
+
+        for (const party of [id.pMA, id.pM2]) {
+          const reviewed = await act(
+            admin,
+            reviewedAsStandardSql(id.TA, party),
+          );
+
+          expect(reviewed.code, reviewed.message).toBeNull();
+        }
+
         const post = await submit(missionary, id.TA, "Straight out");
         await expect(state(post)).resolves.toMatchObject({
           review_state: "approved",

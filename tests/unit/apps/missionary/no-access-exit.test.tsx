@@ -14,6 +14,7 @@ import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 import { readFileSync } from "node:fs";
 import { registerClientSessionCleanup } from "@asym/auth/client-session";
 import { observeDocumentLoads } from "../donor/donor-policy-navigation-fixture";
+import { renderSettled } from "../render-settled";
 
 const session = { signOut: vi.fn<() => Promise<Response>>() };
 const unexpected: string[] = [];
@@ -66,7 +67,7 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
   const retry = deferred<Response>();
   session.signOut.mockReturnValueOnce(first.promise);
   session.signOut.mockReturnValueOnce(retry.promise);
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   const button = screen.getByRole("button", { name: "Switch account" });
   button.focus();
@@ -115,7 +116,7 @@ test("leaves successful redirect and session cleanup with the existing operation
   session.signOut.mockReturnValueOnce(success.promise);
   const cleaned = vi.fn<() => void>();
   const unregister = registerClientSessionCleanup(() => cleaned);
-  render(<NoAccessPage />);
+  await renderSettled(<NoAccessPage />);
 
   fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
 

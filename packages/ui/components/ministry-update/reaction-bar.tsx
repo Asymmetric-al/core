@@ -1,22 +1,5 @@
 "use client";
 
-/**
- * Ministry Update engagement — the shared reaction bar.
- *
- * One component renders the reactions (love/prayer/fire) and the comment
- * affordance for a Ministry Update on every surface:
- *
- * - `appearance="chip"` presents emoji chips with a particle burst on activation
- *   and an accessible, stable count.
- * - `appearance="quiet"` reproduces the donor feed treatment: minimal
- *   icon + count buttons.
- *
- * `prefers-reduced-motion` disables the particle burst and every
- * scale/rotate keyframe; active state stays visible through color and fill
- * (invariant I4). `readOnly` renders static accessible text with zero
- * network activity and no provider requirements (invariant I3).
- */
-
 import {
   AnimatePresence,
   LazyMotion,
@@ -24,7 +7,7 @@ import {
   motion as m,
   useReducedMotion,
 } from "@asym/lib/motion";
-import { Flame, HandHeart, Heart, MessageCircle } from "lucide-react";
+import { HandHeart, Heart, MessageCircle } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -56,7 +39,6 @@ type CommentsMode =
 export interface ReactionBarProps {
   /** The Ministry Update row, in any supported wire dialect. */
   update: MinistryUpdateSnapshotInput;
-  /** Which reactions to render; defaults to all three. */
   reactions?: readonly ReactionKind[];
   /**
    * Comment affordance: `"dialog"` (default) opens the module-owned
@@ -128,16 +110,6 @@ const REACTION_VISUALS: Record<ReactionKind, ReactionVisualConfig> = {
     activeText: "text-info",
     chipActiveBg: "bg-info/10",
     chipHoverBg: "hover:bg-info/10",
-  },
-  fire: {
-    emoji: "🔥",
-    label: "Fire",
-    pluralNoun: "fires",
-    icon: Flame,
-    fillWhenActive: true,
-    activeText: "text-warning",
-    chipActiveBg: "bg-warning/10",
-    chipHoverBg: "hover:bg-warning/10",
   },
 };
 

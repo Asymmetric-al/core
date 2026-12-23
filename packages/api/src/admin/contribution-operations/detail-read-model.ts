@@ -106,6 +106,8 @@ export interface ContributionDetailInput {
     twentyRecordId: string | null;
     updatedAt?: string | null;
     holds?: GiftHold[];
+    giftDate?: string | null;
+    paidAt?: string | null;
   } | null;
   auditEvents?: ContributionDetailAuditEventInput[];
   revisionAuditEvents?: ContributionDetailAuditEventInput[];
@@ -814,6 +816,8 @@ export function buildContributionDetail(
             id: stagedGift.id,
             status: stagedGift.status,
             receiptStatus: stagedGift.receiptStatus,
+            giftDate: stagedGift.giftDate,
+            paidAt: stagedGift.paidAt,
           }
         : null,
       donorId: donation.donorId,

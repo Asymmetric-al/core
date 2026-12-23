@@ -12,6 +12,10 @@ import {
   GiftHistoryView,
 } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
 import type { GiftHistorySectionProps } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+import {
+  buildCrmGiftHistoryRow,
+  buildCrmPostedGiftHistoryRow,
+} from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
@@ -229,6 +233,7 @@ const contact = {
   activities: [],
 } satisfies CrmRecord;
 
+const ownerLabel = "Owner (assigned missionary)";
 const params = new URLSearchParams({ donor: contact.id });
 
 function fullGiftRow(id: string, giftDate: string): CrmGiftHistoryRow {
@@ -489,7 +494,10 @@ describe("CRM record drawer", () => {
       name: "Properties",
     });
 
-    const term = within(properties).getByText("Supported missionaries");
+    const term = within(properties).getByText(
+      "Missionaries supported by gifts",
+    );
+
     const value = term.nextElementSibling;
     assert.instanceOf(value, HTMLElement);
     // Most support first; the unassigned bucket is not a missionary.
@@ -498,10 +506,12 @@ describe("CRM record drawer", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["Samuel Ito", "Ruth Okafor"]);
-    expect(within(properties).getByText("Assigned missionary")).toBeTruthy();
+    expect(
+      within(dialog).getByText(ownerLabel).nextElementSibling?.textContent,
+    ).toBe("Priya Nair");
   });
 
-  it("says when no gift has gone to a missionary, and when the list is partial", async () => {
+  it("says when no gift has gone to a missionary, and names supported missionaries from all giving even when the gift list is cut", async () => {
     hooks.detail.mockReturnValue(query(detailWith()));
     const dialog = renderDrawer();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
@@ -535,8 +545,11 @@ describe("CRM record drawer", () => {
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
     await expect(
-      within(truncated).findByText("From the most recent 100 gifts"),
+      within(truncated).findByText("Ruth Okafor"),
     ).resolves.toBeTruthy();
+    expect(
+      within(truncated).queryByText("From the most recent 100 gifts"),
+    ).toBeNull();
   });
 
   it("says how much lifetime giving comes from outside the gift list", () => {
@@ -576,6 +589,7 @@ describe("CRM record drawer", () => {
             listedGift("g-2", 30_000, "completed", 10_000),
             listedGift("g-3", 50_000, "pending"),
           ],
+          support: { ...detailWith().support, unlistedGivingCents: 141_000 },
         }),
       ),
     );
@@ -585,6 +599,118 @@ describe("CRM record drawer", () => {
     expect(stat.textContent).toContain(
       "Includes $1,410.00 not in the gift list",
     );
+  });
+
+  it("takes the amount outside the gift list from the server, whatever the listed gifts add up to (G3-12)", () => {
+    const imported: CrmGiftHistoryRow = {
+      ...fullGiftRow("posted-import", "2024-03-15"),
+      amountCents: 10_000,
+      receiptStatus: "not_sent",
+      crmPostStatus: null,
+      postedOnly: true,
+      recordedOutsideAsym: true,
+      inlineActions: { nextBestActionType: null, entries: [] },
+    };
+
+    imported.shared = {
+      ...imported.shared,
+      amountCents: 10_000,
+      amountNetOfRefunds: true,
+      receiptStatus: "not_sent",
+      receiptSuppressed: true,
+      crmPostStatus: null,
+    };
+
+    const awaitingReview: CrmGiftHistoryRow = {
+      ...fullGiftRow("in-review", "2026-12-01"),
+      amountCents: 1000,
+      stagedGiftId: "staged-in-review",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+    };
+
+    awaitingReview.shared = {
+      ...awaitingReview.shared,
+      amountCents: 1000,
+      receiptStatus: "pending",
+      crmPostStatus: null,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          giftHistory: [awaitingReview, imported],
+          giftHistoryTruncated: true,
+          support: {
+            ...detailWith().support,
+            lifetimeGivingCents: 12_000,
+            unlistedGivingCents: 2000,
+          },
+        }),
+      ),
+    );
+
+    const dialog = renderDrawer();
+    const stat = within(dialog).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(stat);
+    expect(stat.textContent).toContain("$120.00");
+    expect(stat.textContent).toContain("Includes $20.00 not in the gift list");
+    cleanup();
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          giftHistory: [awaitingReview, imported],
+          support: {
+            ...detailWith().support,
+            lifetimeGivingCents: 10_000,
+            unlistedGivingCents: 0,
+          },
+        }),
+      ),
+    );
+
+    const again = renderDrawer();
+    const quiet = within(again).getByText("Lifetime giving").parentElement;
+    assert.isNotNull(quiet);
+    expect(quiet.textContent).not.toContain("Includes");
+  });
+
+  it("lists a person's imported gifts instead of reading 'No gifts recorded yet'", () => {
+    const imported: CrmGiftHistoryRow = {
+      ...fullGiftRow("posted-import", "2023-06-01"),
+      amountCents: 100_000,
+      receiptStatus: "not_sent",
+      crmPostStatus: null,
+      postedOnly: true,
+      recordedOutsideAsym: true,
+    };
+
+    imported.shared = {
+      ...imported.shared,
+      amountCents: 100_000,
+      amountNetOfRefunds: true,
+      receiptStatus: "not_sent",
+      receiptSuppressed: true,
+      crmPostStatus: null,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          giftHistory: [imported],
+          support: { ...detailWith().support, lifetimeGivingCents: 100_000 },
+        }),
+      ),
+    );
+
+    const dialog = renderDrawer();
+    const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
+    expect(within(activity).queryByText("No gifts recorded yet")).toBeNull();
+    const [row] = within(activity).getAllByRole("listitem");
+    assert.isDefined(row);
+    expect(row.textContent).toContain("$1,000.00");
+    expect(row.textContent).toContain("Recorded outside Asym");
   });
 
   it("adds no lifetime note when the gift list accounts for it all", () => {
@@ -966,10 +1092,53 @@ describe("CRM record drawer", () => {
   });
 
   it("says when a record has no gifts yet", () => {
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          support: {
+            ...detailWith().support,
+            lifetimeGivingCents: 0,
+            lastGiftAt: null,
+          },
+        }),
+      ),
+    );
     const dialog = renderDrawer();
     const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
     expect(within(activity).getByText("No gifts recorded yet")).toBeTruthy();
   });
+
+  it.each([
+    { lifetimeGivingCents: 241_000, lastGiftAt: null, amount: "$2,410.00" },
+    { lifetimeGivingCents: 0, lastGiftAt: contact.lastGiftAt, amount: "$0.00" },
+  ])(
+    "points to the summary without assuming why the gift list is empty at $amount",
+    ({ lifetimeGivingCents, lastGiftAt, amount }) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              lifetimeGivingCents,
+              lastGiftAt,
+            },
+          }),
+        ),
+      );
+      const dialog = renderDrawer();
+
+      const history = within(dialog).getByRole("region", {
+        name: "Gift history",
+      });
+
+      expect(within(dialog).getByText(amount)).toBeTruthy();
+      expect(within(history).getByText("No gifts listed here")).toBeTruthy();
+      expect(history.textContent).toMatch(/summary above/i);
+      expect(history.textContent).not.toMatch(
+        /imported gifts|no gifts recorded/i,
+      );
+    },
+  );
 
   it("shows loading instead of a false empty timeline while detail loads", () => {
     hooks.detail.mockReturnValue({ ...query(undefined), isLoading: true });
@@ -1200,7 +1369,7 @@ describe("CRM record owner", () => {
     });
   }
 
-  async function ownerProperties(detail: CrmDonorDetailResponse) {
+  async function renderOwner(detail: CrmDonorDetailResponse) {
     hooks.detail.mockReturnValue(query(detail));
 
     // A fresh cache per render, so one test's owner lookup never answers
@@ -1223,21 +1392,18 @@ describe("CRM record owner", () => {
       name: "Theodore Lindqvist",
     });
 
-    const owner = within(dialog).getByText("Owner").parentElement;
-    assert.isNotNull(owner);
+    const initialOwner =
+      within(dialog).getByText(ownerLabel).nextElementSibling;
+
+    assert.isNotNull(initialOwner);
+    const initialValue = initialOwner.textContent;
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
+    await within(dialog).findByRole("tabpanel", { name: "Properties" });
+    const owner = within(dialog).getByText(ownerLabel).nextElementSibling;
+    assert.instanceOf(owner, HTMLElement);
+    expect(owner.textContent).toBe(initialValue);
 
-    const properties = await within(dialog).findByRole("tabpanel", {
-      name: "Properties",
-    });
-
-    const assigned = within(properties).getByText(
-      "Assigned missionary",
-    ).parentElement;
-
-    assert.isNotNull(assigned);
-
-    return { owner, assigned };
+    return owner;
   }
 
   it("maps the assignment even when an older detail response names another worker's login", () => {
@@ -1268,6 +1434,8 @@ describe("CRM record owner", () => {
       onFiltersChange: vi.fn<() => void>(),
       onSortingChange: vi.fn<() => void>(),
       onRefresh: vi.fn<() => Promise<void>>(),
+      onRetry: vi.fn<() => void>(),
+      refreshError: null,
       loadMore: vi.fn<() => void>(),
     };
 
@@ -1293,12 +1461,10 @@ describe("CRM record owner", () => {
     await within(dialog).findByRole("tabpanel", { name: "Properties" });
 
     const expectOwner = (label: string) => {
-      for (const field of ["Owner", "Assigned missionary"]) {
-        const value = within(dialog).getByText(field).parentElement;
-        assert.isNotNull(value);
-        expect(within(value).getByText(label)).toBeTruthy();
-        expect(value.innerHTML).not.toContain("worker-a");
-      }
+      const value = within(dialog).getByText(ownerLabel).parentElement;
+      assert.isNotNull(value);
+      expect(within(value).getByText(label)).toBeTruthy();
+      expect(value.innerHTML).not.toContain("worker-a");
     };
 
     return {
@@ -1319,7 +1485,32 @@ describe("CRM record owner", () => {
     };
   }
 
-  it("keeps both owner fields accurate as a deep-linked record loads into the grid", async () => {
+  it.each(["worker-a", "worker-b"])(
+    "shows one assignment and keeps the same name in gift support for %s",
+    async (missionaryId) => {
+      const { dialog, expectOwner } = await openWorkspace(
+        [],
+        detailOwnedBy(
+          "worker-a",
+          [{ missionaryId, missionaryName: "Priya Nair", amountCents: 5000 }],
+          "Priya Nair",
+        ),
+      );
+
+      expectOwner("Priya Nair");
+      expect(within(dialog).getAllByText("Priya Nair")).toHaveLength(2);
+
+      const properties = within(dialog).getByRole("tabpanel", {
+        name: "Properties",
+      });
+
+      expect(within(properties).getByRole("listitem").textContent).toBe(
+        "Priya Nair",
+      );
+    },
+  );
+
+  it("keeps the owner accurate as a deep-linked record loads into the grid", async () => {
     const { dialog, expectOwner, showRows } = await openWorkspace(
       [],
       detailOwnedBy("worker-a", []),
@@ -1364,7 +1555,7 @@ describe("CRM record owner", () => {
     expectOwner("Not set");
   });
 
-  it("updates the owner pair independently of the grid's cache baseline through filtering and errors", async () => {
+  it("updates the owner independently of the grid's cache baseline through filtering and errors", async () => {
     const row = { ...contact, ownerAssignmentId: "worker-a" };
 
     const { dialog, expectOwner, showRows, showDetail, failDetail } =
@@ -1498,17 +1689,13 @@ describe("CRM record owner", () => {
   });
 
   it("treats a blank key and blank name as unassigned", async () => {
-    const { owner, assigned } = await ownerProperties(
-      detailOwnedBy("   ", [], "   "),
-    );
+    const owner = await renderOwner(detailOwnedBy("   ", [], "   "));
 
-    for (const field of [owner, assigned]) {
-      expect(within(field).getByText("Not set")).toBeTruthy();
-    }
+    expect(within(owner).getByText("Not set")).toBeTruthy();
   });
 
   it("names a deep-linked record's owner from the detail read", async () => {
-    const { owner, assigned } = await ownerProperties(
+    const owner = await renderOwner(
       detailOwnedBy(
         "missionary-owner",
         [
@@ -1522,18 +1709,16 @@ describe("CRM record owner", () => {
       ),
     );
 
-    for (const field of [owner, assigned]) {
-      expect(field.textContent).toContain("Priya Nair");
-      expect(field.textContent).not.toContain("Top Recipient");
-      expect(field.textContent).not.toContain("name unavailable");
-    }
+    expect(owner.textContent).toContain("Priya Nair");
+    expect(owner.textContent).not.toContain("Top Recipient");
+    expect(owner.textContent).not.toContain("name unavailable");
 
     // The owner comes with the record; no search from the browser.
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not show the top gift recipient as the owner", async () => {
-    const { owner, assigned } = await ownerProperties(
+    const owner = await renderOwner(
       detailOwnedBy("missionary-owner", [
         {
           missionaryId: null,
@@ -1548,18 +1733,15 @@ describe("CRM record owner", () => {
       ]),
     );
 
-    for (const field of [owner, assigned]) {
-      expect(field.textContent).not.toContain("Unassigned missionary");
-      expect(field.textContent).not.toContain("Top Recipient");
-      // The record has an owner whose name this read does not carry.
-      expect(field.textContent).toContain("Assigned (name unavailable)");
-    }
+    expect(owner.textContent).not.toContain("Unassigned missionary");
+    expect(owner.textContent).not.toContain("Top Recipient");
+    // The record has an owner whose name this read does not carry.
+    expect(owner.textContent).toContain("Assigned (name unavailable)");
   });
 
   it("does not fill in a missing owner name from a gift to the same worker", async () => {
     // A gift label can still be available when the owner read has no name.
-    // Both fields in the drawer must respect the owner read.
-    const { owner, assigned } = await ownerProperties(
+    const owner = await renderOwner(
       detailOwnedBy("missionary-owner", [
         {
           missionaryId: "missionary-owner",
@@ -1569,10 +1751,8 @@ describe("CRM record owner", () => {
       ]),
     );
 
-    for (const field of [owner, assigned]) {
-      expect(field.textContent).not.toContain("Top Recipient");
-      expect(field.textContent).toContain("Assigned (name unavailable)");
-    }
+    expect(owner.textContent).not.toContain("Top Recipient");
+    expect(owner.textContent).toContain("Assigned (name unavailable)");
   });
 
   it("names the owner from the grid row once the record is loaded", async () => {
@@ -1588,7 +1768,7 @@ describe("CRM record owner", () => {
       ),
     );
     const dialog = renderDrawer();
-    const owner = within(dialog).getByText("Owner").parentElement;
+    const owner = within(dialog).getByText(ownerLabel).parentElement;
     assert.isNotNull(owner);
     expect(owner.textContent).toContain("Priya Nair");
     expect(owner.textContent).not.toContain("Top Recipient");
@@ -1604,12 +1784,10 @@ describe("CRM record owner", () => {
     ]);
 
     const donor = { ...detail.donor, missionaryId: "login-b" };
-    const { owner, assigned } = await ownerProperties({ ...detail, donor });
+    const owner = await renderOwner({ ...detail, donor });
 
-    for (const field of [owner, assigned]) {
-      expect(field.textContent).toContain("Not set");
-      expect(field.textContent).not.toContain("Top Recipient");
-    }
+    expect(owner.textContent).toContain("Not set");
+    expect(owner.textContent).not.toContain("Top Recipient");
   });
 });
 
@@ -1776,6 +1954,184 @@ describe("CRM gift history rows", () => {
     });
 
     expect(descriptionOf(open)).toContain("Failed");
+  });
+
+  it("labels an imported gift and a voided one, and opens no contribution detail for either", () => {
+    const imported = {
+      ...withShared(giftRow("posted-import", "not_sent", null), {
+        amountNetOfRefunds: true,
+        receiptSuppressed: true,
+      }),
+      postedOnly: true as const,
+      recordedOutsideAsym: true as const,
+    };
+
+    const voided = {
+      ...withShared(giftRow("posted-void", "not_sent", null), {
+        paymentStatus: "reversed",
+        amountNetOfRefunds: true,
+        receiptSuppressed: true,
+      }),
+      postedOnly: true as const,
+      recordedOutsideAsym: true as const,
+      voided: true as const,
+    };
+
+    const view = renderRows([
+      imported,
+      voided,
+      giftRow("gift-asym", "sent", null),
+    ]);
+
+    const rows = view.getAllByRole("listitem");
+
+    const importedRow = rows.find(
+      (row) =>
+        !row.textContent?.includes("Voided") &&
+        row.textContent?.includes("Recorded outside Asym"),
+    );
+
+    const voidedRow = rows.find((row) => row.textContent?.includes("Voided"));
+
+    assert.isDefined(importedRow);
+    assert.isDefined(voidedRow);
+
+    expect(importedRow.textContent).toContain("Recorded outside Asym");
+    expect(importedRow.textContent).toContain("No receipt from Asym");
+    expect(importedRow.textContent).not.toContain("Receipt not sent");
+    expect(voidedRow.textContent).toContain("Recorded outside Asym");
+    expect(voidedRow.textContent).not.toContain("Reversed");
+
+    expect(
+      view.getAllByRole("button", { name: /^Open gift detail/ }),
+    ).toHaveLength(1);
+    expect(within(importedRow).queryByRole("button")).toBeNull();
+    expect(within(voidedRow).queryByRole("button")).toBeNull();
+  });
+
+  function importedToTargets(
+    id: string,
+    targets: { fund?: string; missionary?: string; amount: number }[],
+  ): CrmGiftHistoryRow {
+    const total = targets.reduce((sum, target) => sum + target.amount, 0);
+
+    const funds = [
+      { id: "fund-general", name: "General Fund" },
+      { id: "fund-water", name: "Clean Water Initiative" },
+    ];
+
+    return buildCrmPostedGiftHistoryRow({
+      gift: {
+        id,
+        donationId: null,
+        giftDate: "2024-08-01",
+        currency: "usd",
+        currentCents: total,
+        postedCents: total,
+        postedAt: "2026-12-01T10:00:00.000Z",
+        recordedOutsideAsym: true,
+        lines: targets.map((target) => ({
+          tenant_id: "tenant-a",
+          posted_gift_id: id,
+          fund_id: target.fund ?? null,
+          missionary_id: target.missionary ?? null,
+          legal_entity_id: "entity-a",
+          donor_id: contact.id,
+          gift_date: "2024-08-01",
+          currency: "usd",
+          effective_amount_cents: target.amount,
+          recorded_outside_asym: true,
+        })),
+      },
+      donor: { id: contact.id, name: "Theodore Lindqvist", email: null },
+      funds: new Map(
+        funds.map((fund) => [
+          fund.id,
+          {
+            ...fund,
+            missionary_id: null,
+            goal_amount: null,
+            start_date: null,
+            end_date: null,
+          },
+        ]),
+      ),
+      fundNames: new Map(funds.map((fund) => [fund.id, fund.name])),
+      missionaries: new Map([
+        ["worker-grace", "Grace Ndlovu"],
+        ["worker-unlinked", null],
+      ]),
+    });
+  }
+
+  it("names the worker an imported gift went to, and keeps General Fund and split gifts as they are", () => {
+    const view = renderRows([
+      importedToTargets("import-worker", [
+        { missionary: "worker-grace", amount: 6000 },
+      ]),
+      importedToTargets("import-unlinked-worker", [
+        { missionary: "worker-unlinked", amount: 4000 },
+      ]),
+      importedToTargets("import-general", [
+        { fund: "fund-general", amount: 2500 },
+      ]),
+      importedToTargets("import-split", [
+        { fund: "fund-water", amount: 1000 },
+        { missionary: "worker-grace", amount: 2000 },
+      ]),
+    ]);
+
+    const rowFor = (amount: string) => {
+      const row = view
+        .getAllByRole("listitem")
+        .find((item) => item.textContent?.includes(amount));
+
+      assert.isDefined(row);
+
+      return row;
+    };
+
+    expect(rowFor("$60.00").textContent).toContain("Grace Ndlovu");
+    expect(rowFor("$60.00").textContent).not.toContain("General Fund");
+    expect(rowFor("$40.00").textContent).toContain("Unnamed missionary");
+    expect(rowFor("$40.00").textContent).not.toContain("General Fund");
+    expect(rowFor("$25.00").textContent).toContain("General Fund");
+    expect(rowFor("$30.00").textContent).toContain("2 designations");
+    expect(rowFor("$30.00").textContent).not.toContain("Grace Ndlovu");
+  });
+
+  it("names the worker of a gift given through Asym to a worker in its detail button", () => {
+    const view = renderRows([
+      buildCrmGiftHistoryRow({
+        donation: {
+          id: "asym-worker",
+          donor_id: contact.id,
+          missionary_id: "worker-grace",
+          fund_id: null,
+          amount: 5000,
+          currency: "usd",
+          status: "completed",
+          gift_date: "2026-10-25",
+          refund_amount: 0,
+          refunded_at: null,
+          created_at: "2026-10-25T10:31:00.000Z",
+          updated_at: "2026-10-25T10:31:00.000Z",
+        },
+        donor: { id: contact.id, name: "Theodore Lindqvist", email: null },
+        fund: null,
+        missionary: { id: "worker-grace", display_name: "Grace Ndlovu" },
+        stagedGift: null,
+      }),
+    ]);
+
+    expect(
+      view.getByRole("button", {
+        name: "Open gift detail for $50.00 to Grace Ndlovu",
+      }),
+    ).toBeDefined();
+    expect(view.getByRole("listitem").textContent).not.toContain(
+      "General Fund",
+    );
   });
 
   it("flags a partly refunded gift", () => {

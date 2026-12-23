@@ -165,9 +165,11 @@ describe.skipIf(!ADMIN_URL)(
       donLegacy2021: randomUUID(),
       donLegacy2022Refunded: randomUUID(),
       donLegacy2020Failed: randomUUID(),
+      donLegacy2017OtherDonor: randomUUID(),
       posted2023: randomUUID(),
       posted2019Voided: randomUUID(),
       postedTenantB2018: randomUUID(),
+      posted2016OtherDonor: randomUUID(),
       adjAppliedA: randomUUID(),
       adjReversedA: randomUUID(),
       adjOtherWorkerA: randomUUID(),
@@ -492,7 +494,8 @@ describe.skipIf(!ADMIN_URL)(
            ($3, $8, $10, $13, $16, 9000, 'usd', 'completed', 'legacy_header', '2025-03-13T12:00:00Z', NULL),
            ($4, $7, $9, $11, $14, 4500, 'usd', 'completed', 'legacy_header', '2021-05-10T12:00:00Z', NULL),
            ($5, $7, $9, $11, $14, 3500, 'usd', 'refunded', 'legacy_header', '2022-07-01T12:00:00Z', NULL),
-           ($6, $7, $9, $11, $14, 2500, 'usd', 'failed', 'legacy_header', '2020-03-01T12:00:00Z', NULL)`,
+           ($6, $7, $9, $11, $14, 2500, 'usd', 'failed', 'legacy_header', '2020-03-01T12:00:00Z', NULL),
+           ($17, $7, $18, $11, $14, 1550, 'usd', 'completed', 'legacy_header', '2017-04-10T12:00:00Z', NULL)`,
         [
           ids.donLegacyA,
           ids.donOtherWorkerA,
@@ -510,6 +513,8 @@ describe.skipIf(!ADMIN_URL)(
           ids.fundA,
           ids.fundOtherA,
           ids.fundB,
+          ids.donLegacy2017OtherDonor,
+          ids.donorA2,
         ],
       );
       await db.query(
@@ -565,7 +570,8 @@ describe.skipIf(!ADMIN_URL)(
          VALUES
            ($1::uuid, $4, $1::uuid::text, 'manual', $6, $8, 5000, 0, 'usd', '2023-11-15', 'eligible', 'human'),
            ($2::uuid, $4, $2::uuid::text, 'manual', $6, $8, 4000, 0, 'usd', '2019-08-20', 'eligible', 'human'),
-           ($3::uuid, $5, $3::uuid::text, 'manual', $7, $9, 6000, 0, 'usd', '2018-01-05', 'eligible', 'human')`,
+           ($3::uuid, $5, $3::uuid::text, 'manual', $7, $9, 6000, 0, 'usd', '2018-01-05', 'eligible', 'human'),
+           ($10::uuid, $4, $10::uuid::text, 'manual', $11, $8, 3050, 0, 'usd', '2016-09-12', 'eligible', 'human')`,
         [
           ids.posted2023,
           ids.posted2019Voided,
@@ -576,6 +582,8 @@ describe.skipIf(!ADMIN_URL)(
           ids.donorB,
           ids.entityA,
           ids.entityB,
+          ids.posted2016OtherDonor,
+          ids.donorA2,
         ],
       );
       await db.query(
@@ -585,7 +593,8 @@ describe.skipIf(!ADMIN_URL)(
          VALUES
            ($1, $3, $6, 'usd', 1, $8, 5000),
            ($1, $4, $6, 'usd', 1, $8, 4000),
-           ($2, $5, $7, 'usd', 1, $9, 6000)`,
+           ($2, $5, $7, 'usd', 1, $9, 6000),
+           ($1, $10, $6, 'usd', 1, $8, 3050)`,
         [
           ids.tenantA,
           ids.tenantB,
@@ -596,6 +605,7 @@ describe.skipIf(!ADMIN_URL)(
           ids.entityB,
           ids.fundA,
           ids.fundB,
+          ids.posted2016OtherDonor,
         ],
       );
       await db.query(
@@ -1129,6 +1139,96 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f7");
         await db.query("RELEASE SAVEPOINT sp_audit_c1_f7");
+      }
+    });
+
+    it("ISM-07 (AL-3339): update_donor_portal_profile merges only the two visibility booleans into giving_preferences and keeps every other stored key", async () => {
+      await db.query("SAVEPOINT sp_audit_c1_ism07");
+
+      try {
+        const stored = async () => {
+          const row = await db.query<{ giving_preferences: unknown }>(
+            "SELECT giving_preferences FROM public.donors WHERE id = $1",
+            [ids.donorA],
+          );
+
+          return row.rows[0]?.giving_preferences;
+        };
+
+        const save = (givingPreferences: unknown) =>
+          asCaller(
+            donorACtx,
+            "SELECT public.update_donor_portal_profile($1::uuid, '{}'::jsonb, $2::jsonb) AS res",
+            [
+              ids.tenantA,
+              JSON.stringify({ giving_preferences: givingPreferences }),
+            ],
+          );
+
+        await db.query(
+          `UPDATE public.donors
+              SET giving_preferences = '{"causes":["water"],"preferred_channel":"email","defaultAnonymousToRecipient":true,"defaultAnonymousToPublic":true}'::jsonb
+            WHERE id = $1`,
+          [ids.donorA],
+        );
+
+        const shown = await save({ defaultAnonymousToRecipient: false });
+        expect(shown.ok, shown.ok ? "" : shown.message).toBe(true);
+        await expect(stored()).resolves.toEqual({
+          causes: ["water"],
+          preferred_channel: "email",
+          defaultAnonymousToRecipient: false,
+          defaultAnonymousToPublic: true,
+        });
+
+        const publicChoice = await save({ defaultAnonymousToPublic: false });
+        expect(
+          publicChoice.ok,
+          publicChoice.ok ? "" : publicChoice.message,
+        ).toBe(true);
+        await expect(stored()).resolves.toEqual({
+          causes: ["water"],
+          preferred_channel: "email",
+          defaultAnonymousToRecipient: false,
+          defaultAnonymousToPublic: false,
+        });
+
+        for (const refused of [
+          { causes: [] },
+          { preferred_channel: "sms" },
+          { defaultAnonymousToRecipient: "false" },
+          { defaultAnonymousToRecipient: null },
+          null,
+          [],
+          "{}",
+        ]) {
+          const result = await save(refused);
+          assert.isFalse(result.ok, JSON.stringify(refused));
+          expect([result.code, result.hint], JSON.stringify(refused)).toEqual([
+            "22023",
+            "invalid_giving_preferences",
+          ]);
+        }
+
+        await expect(stored()).resolves.toEqual({
+          causes: ["water"],
+          preferred_channel: "email",
+          defaultAnonymousToRecipient: false,
+          defaultAnonymousToPublic: false,
+        });
+
+        await db.query(
+          "UPDATE public.donors SET giving_preferences = NULL WHERE id = $1",
+          [ids.donorA],
+        );
+        const fresh = await save({ defaultAnonymousToRecipient: false });
+        expect(fresh.ok, fresh.ok ? "" : fresh.message).toBe(true);
+        await expect(stored()).resolves.toEqual({
+          defaultAnonymousToRecipient: false,
+        });
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_ism07");
+        await db.query("RELEASE SAVEPOINT sp_audit_c1_ism07");
       }
     });
 

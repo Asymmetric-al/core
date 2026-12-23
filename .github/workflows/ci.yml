@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [develop, production]
+    branches: [production]
   merge_group:
     types: [checks_requested]
 
@@ -27,6 +27,7 @@ jobs:
     outputs:
       requested: ${{ steps.plan.outputs.requested }}
       apps: ${{ steps.plan.outputs.apps }}
+      tests-deferred: ${{ steps.plan.outputs.tests-deferred }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +41,7 @@ jobs:
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: node scripts/verify/ci-build-policy.mjs
 
   format:
@@ -277,7 +279,11 @@ jobs:
   # off so one red shard cannot cancel the others and hide their failures;
   # needs.test-unit.result is success only when every shard succeeded.
   test-unit:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: >-
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production') &&
+      (github.event_name != 'pull_request' ||
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -307,19 +313,13 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run unit tests
-        run: bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      # Each shard's coverage covers only its own files. Nothing merges or
-      # reads these reports; they are kept for inspection.
-      - name: Upload coverage artifact (best effort)
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unit-test-coverage-${{ matrix.shard }}
-          path: coverage/
-          if-no-files-found: ignore
-          retention-days: 7
+        run: bun run test:unit --no-coverage --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   acceptance-tests:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -376,6 +376,7 @@ jobs:
       - name: Validate correctness checks and requested compilation
         env:
           CI_BUILD_REQUESTED: ${{ needs.compilation-plan.outputs.requested }}
+          CI_TESTS_DEFERRED: ${{ needs.compilation-plan.outputs.tests-deferred }}
           CI_RESULTS: >-
             {"plan":"${{ needs.compilation-plan.result }}","format":"${{ needs.format.result }}","integrity":"${{ needs.integrity.result }}","lint":"${{ needs.lint.result }}","typecheck":"${{ needs.typecheck.result }}","unit":"${{ needs.test-unit.result }}","build":"${{ needs.build.result }}","acceptance":"${{ needs.acceptance-tests.result }}"}
         run: node scripts/verify/ci-build-policy.mjs --gate
