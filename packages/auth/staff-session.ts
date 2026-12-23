@@ -10,6 +10,8 @@ import {
   sessionCookieClears,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
+import type { SessionEndReason } from "@asym/database/session-end";
 import { rpcArgs } from "@asym/database/types";
 import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -17,6 +19,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
+import { safeNextParam } from "./demo-login";
 import { isObjectValue, isText } from "./guards";
 import { requestOrigin } from "./request-headers";
 
@@ -137,19 +140,31 @@ export function isStaffExpiryRedirect(response: Response): boolean {
   return expiryRedirects.has(response);
 }
 
-function loginLocation(request: NextRequest): URL {
-  const host = request.headers.get("host") ?? request.nextUrl.host;
+const LOGIN_AFTER_EXPIRY = `/login?reason=${"expired" satisfies SessionEndReason}`;
 
-  if (isCoreSessionHost(host)) {
-    const scheme = isLoopbackHost(host) ? request.nextUrl.protocol : "https:";
+function loginLocation({ headers, nextUrl }: NextRequest): URL {
+  const host = headers.get("host") ?? nextUrl.host;
 
-    return new URL(
-      `${request.nextUrl.basePath || ""}/login`,
-      `${scheme}//${host}`,
-    );
+  if (!isCoreSessionHost(host)) {
+    return new URL(LOGIN_AFTER_EXPIRY, "https://admin.asymmetric.al");
   }
 
-  return new URL("https://admin.asymmetric.al/login");
+  const scheme = isLoopbackHost(host) ? nextUrl.protocol : "https:";
+
+  const location = new URL(
+    `${nextUrl.basePath || ""}${LOGIN_AFTER_EXPIRY}`,
+    `${scheme}//${host}`,
+  );
+
+  const next =
+    safeNextParam(`${nextUrl.pathname}${nextUrl.search}`) ??
+    safeNextParam(nextUrl.searchParams.get("next"));
+
+  if (next) {
+    location.searchParams.set("next", next);
+  }
+
+  return location;
 }
 
 export function sessionUnavailable(): NextResponse {
@@ -211,15 +226,17 @@ export async function staffSessionRefusal(
   }
 
   if (options.endSession) {
-    const clears = sessionCookieClears(
-      options.policy,
-      request.cookies.getAll(),
-    );
+    const carried = request.cookies.getAll();
+
+    const writes = [
+      ...(await sessionEndCookies(options.policy, "expired", carried)),
+      ...sessionCookieClears(options.policy, carried),
+    ];
 
     await endedQuietly(options.endSession);
 
-    for (const clear of clears) {
-      response.cookies.set(clear.name, clear.value, clear.options);
+    for (const write of writes) {
+      response.cookies.set(write.name, write.value, write.options);
     }
   }
 

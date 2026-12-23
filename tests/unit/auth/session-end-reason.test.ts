@@ -1,0 +1,346 @@
+import { NextRequest } from "next/server";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { POST as signOut } from "../../../packages/api/src/auth/signout";
+import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import {
+  sessionCookiePolicy,
+  sessionSignalOfCookies,
+} from "../../../packages/database/session-cookie";
+import {
+  readSessionEnd,
+  sessionEndReasonOf,
+} from "../../../packages/database/session-end";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+const HOST = "localhost:3000";
+const SESSION = "sb-local-db-auth-token";
+const MARKER = "asym-session-end";
+const DAY = 24 * 60 * 60;
+
+const part = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function sessionCookie(sessionId?: string) {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+
+  const token = [
+    part({ alg: "HS256", typ: "JWT" }),
+    part({ sub: "user", session_id: sessionId, exp }),
+    "c2ln",
+  ].join(".");
+
+  const session = part({
+    access_token: token,
+    refresh_token: "refresh",
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: exp,
+    user: { id: "user" },
+  });
+
+  return { name: SESSION, value: `base64-${session}` };
+}
+
+function policy() {
+  const made = sessionCookiePolicy(
+    { protocol: "http:", host: HOST },
+    { url: "http://local-db.example", env: {} },
+  );
+
+  assert.isNotNull(made);
+
+  return made;
+}
+
+async function signalOf(sessionId: string) {
+  const signal = await sessionSignalOfCookies(policy(), [
+    sessionCookie(sessionId),
+  ]);
+
+  assert.isNotNull(signal);
+
+  return signal;
+}
+
+const gate = createAuthMiddleware({
+  roleClass: "staff",
+  tenantAddress: true,
+  protectedRoutePrefixes: ["/"],
+  authRoutes: ["/login"],
+  webStudio: { readCookie: async () => ({ kind: "absent" }) },
+});
+
+let staffSession = "expired";
+let signOutStatus = 204;
+
+beforeEach(() => {
+  staffSession = "expired";
+  signOutStatus = 204;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { url } = new Request(input, init);
+
+      if (url.includes("/auth/v1/user")) {
+        return Response.json({ id: "user", aud: "authenticated" });
+      }
+
+      if (url.includes("/auth/v1/logout")) {
+        return new Response(signOutStatus === 204 ? null : "{}", {
+          status: signOutStatus,
+        });
+      }
+
+      if (url.includes("/rest/v1/rpc/check_staff_session")) {
+        return Response.json({ state: staffSession });
+      }
+
+      throw new Error(`Unexpected request: ${url}`);
+    },
+  );
+
+  return stubSupabasePublicEnv("http://local-db.example", "fixture");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+function open(
+  path: string,
+  cookies: Record<string, string> = {},
+  headers: Record<string, string> = {},
+) {
+  const cookie = Object.entries(cookies)
+    .map(([name, value]) => `${name}=${value}`)
+    .join("; ");
+
+  return gate(
+    new NextRequest(`http://${HOST}${path}`, {
+      headers: { host: HOST, cookie, ...headers },
+    }),
+  );
+}
+
+async function openWithSession(
+  path: string,
+  sessionId = "session-a",
+  headers: Record<string, string> = {},
+) {
+  return await open(
+    path,
+    {
+      [SESSION]: sessionCookie(sessionId).value,
+      "asym-session": await signalOf(sessionId),
+    },
+    headers,
+  );
+}
+
+const location = (response: Response) => {
+  const value = response.headers.get("location");
+  assert.isNotNull(value);
+  const url = new URL(value);
+
+  return `${url.pathname}${url.search}`;
+};
+
+describe("the answer that ends an expired staff session", () => {
+  it("names the session it ended in a readable cookie, written before the session cookies are cleared", async () => {
+    const response = await openWithSession("/api/admin/domains");
+
+    expect(response.status).toBe(401);
+    expect(response.cookies.get(MARKER)).toMatchObject({
+      value: `expired.${await signalOf("session-a")}`,
+      path: "/",
+      sameSite: "lax",
+      maxAge: DAY,
+    });
+    expect(response.cookies.get(MARKER)?.httpOnly).not.toBe(true);
+    expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
+
+    const written = response.headers
+      .getSetCookie()
+      .map((line) => line.split("=")[0]);
+
+    expect(written.indexOf(MARKER)).toBe(0);
+    expect(written).toContain("asym-session");
+  });
+
+  it("sends a page to sign-in with the reason and the way back", async () => {
+    const response = await openWithSession("/account?tab=security");
+
+    expect(response.status).toBe(307);
+    expect(location(response)).toBe(
+      "/login?reason=expired&next=%2Faccount%3Ftab%3Dsecurity",
+    );
+    expect(response.cookies.get(MARKER)?.value).toBe(
+      `expired.${await signalOf("session-a")}`,
+    );
+  });
+
+  it("keeps the way back that a sign-in address already carries", async () => {
+    const response = await openWithSession("/login?next=%2Faccount");
+
+    expect(location(response)).toBe("/login?reason=expired&next=%2Faccount");
+  });
+
+  it("writes no marker for a cookie that names no session", async () => {
+    const response = await open("/api/admin/domains", {
+      [SESSION]: sessionCookie().value,
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.cookies.get(MARKER)).toBeUndefined();
+  });
+});
+
+describe("a page opened in Web Studio after the session expired", () => {
+  it("is sent to sign-in, with the way back to the page", async () => {
+    const response = await openWithSession("/web-studio/pages", "session-a", {
+      "sec-fetch-dest": "document",
+    });
+
+    expect(response.status).toBe(307);
+    expect(location(response)).toBe(
+      "/login?reason=expired&next=%2Fweb-studio%2Fpages",
+    );
+  });
+
+  it.each([
+    ["a request that is not a page load", "/web-studio/pages", {}],
+    [
+      "a fetch from the page",
+      "/web-studio/pages",
+      { "sec-fetch-dest": "empty" },
+    ],
+    [
+      "the REST API, however it is asked",
+      "/web-studio/api/pages",
+      { "sec-fetch-dest": "document" },
+    ],
+  ])("still answers 401 to %s", async (_label, path, headers) => {
+    const response = await openWithSession(path, "session-a", headers);
+
+    expect(response.status).toBe(401);
+  });
+});
+
+describe("a page opened with no session", () => {
+  it.each(["expired", "signed_out"])(
+    "is sent to sign-in with the reason %s that the marker holds",
+    async (reason) => {
+      const response = await open("/account", {
+        [MARKER]: `${reason}.${await signalOf("session-a")}`,
+      });
+
+      expect(location(response)).toBe(
+        `/login?next=%2Faccount&reason=${reason}`,
+      );
+    },
+  );
+
+  it.each([
+    ["no marker", undefined],
+    ["a reason nobody writes", "hacked.signal"],
+    ["a marker without a session", "expired"],
+    ["a marker with an empty session", "expired."],
+    ["text beside the marker", "expired.signal.more<b>"],
+  ])("is sent there with no reason for %s", async (_label, marker) => {
+    const response = await open(
+      "/account",
+      marker === undefined ? {} : { [MARKER]: marker },
+    );
+
+    expect(location(response)).toBe("/login?next=%2Faccount");
+  });
+
+  it("gives no reason when the browser still names another session than the marker does", async () => {
+    const response = await open("/account", {
+      [MARKER]: `expired.${await signalOf("session-a")}`,
+      "asym-session": await signalOf("session-b"),
+    });
+
+    expect(location(response)).toBe("/login?next=%2Faccount");
+  });
+});
+
+describe("signing out", () => {
+  const press = async (cookie: string) =>
+    await signOut(
+      new Request("http://localhost/api/auth/signout", {
+        method: "POST",
+        headers: { host: "localhost", cookie, origin: "http://localhost" },
+      }),
+    );
+
+  const signedIn = async () =>
+    `${SESSION}=${sessionCookie("session-a").value}; asym-session=${await signalOf("session-a")}`;
+
+  it("says so for that session, before its cookies are cleared", async () => {
+    const response = await press(await signedIn());
+
+    expect(response.status).toBe(200);
+    const [first] = response.headers.getSetCookie();
+    expect(first).toContain(
+      `${MARKER}=signed_out.${await signalOf("session-a")}; `,
+    );
+    expect(first).toContain(`Max-Age=${DAY}`);
+    expect(first).not.toMatch(/httponly/i);
+  });
+
+  it("writes nothing when nobody is signed in", async () => {
+    const response = await press("theme=dark");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie().join("\n")).not.toContain(MARKER);
+  });
+
+  it("writes nothing when the sign-out failed", async () => {
+    signOutStatus = 500;
+    const response = await press(await signedIn());
+
+    expect(response.status).toBe(500);
+    expect(response.headers.getSetCookie().join("\n")).not.toContain(MARKER);
+  });
+});
+
+describe("reading the marker", () => {
+  it("takes the host's own cookie name, which a secure host prefixes", () => {
+    const secure = { ...policy(), signalName: "__Host-asym-session" };
+
+    const cookies = [
+      { name: MARKER, value: "expired.other" },
+      { name: `__Host-${MARKER}`, value: "signed_out.signal" },
+    ];
+
+    expect(readSessionEnd(secure, cookies)).toEqual({
+      reason: "signed_out",
+      signal: "signal",
+    });
+    expect(readSessionEnd(policy(), cookies)).toEqual({
+      reason: "expired",
+      signal: "other",
+    });
+  });
+
+  it("accepts the two reasons and nothing else", () => {
+    expect(sessionEndReasonOf("expired")).toBe("expired");
+    expect(sessionEndReasonOf("signed_out")).toBe("signed_out");
+    expect(sessionEndReasonOf(["signed_out", "expired"])).toBe("signed_out");
+
+    for (const other of [undefined, "", "Expired", "revoked", ["x"]]) {
+      expect(sessionEndReasonOf(other)).toBeNull();
+    }
+  });
+});

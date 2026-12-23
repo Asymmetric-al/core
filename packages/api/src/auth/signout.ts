@@ -15,6 +15,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { sessionEndCookies } from "@asym/database/session-end";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
@@ -296,12 +297,31 @@ function clearSessionCookies(request: Request, response: NextResponse) {
   }
 }
 
+async function recordSignOut(request: Request, response: NextResponse) {
+  const policy = sessionCookiePolicyForRequest(request);
+
+  if (!policy) {
+    return;
+  }
+
+  const present = parseCookieHeader(request.headers.get("cookie"));
+
+  for (const { name, value, options } of await sessionEndCookies(
+    policy,
+    "signed_out",
+    present,
+  )) {
+    response.cookies.set(name, value, options);
+  }
+}
+
 export async function endBrowserSession(
   request: Request,
   answer: (headers: Headers) => NextResponse,
 ): Promise<NextResponse | "unconfigured" | "failed"> {
   if (isE2EAuthBypassEnabled()) {
     const response = answer(new Headers());
+    await recordSignOut(request, response);
     // The legacy cookie and this app's own (`E2E_AUTH_COOKIE_NAMES`), which
     // the E2E sign-in and Demo Access set and the proxy reads first. The
     // other apps' cookies share the host and keep their own sessions.
@@ -342,6 +362,7 @@ export async function endBrowserSession(
   await revokePreRelease();
   await settle();
   const response = answer(pendingHeaders);
+  await recordSignOut(request, response);
   pendingCookies.forEach((cookie) => {
     response.cookies.set(
       cookie.name,

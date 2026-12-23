@@ -40,42 +40,42 @@ async function loginLocationFor(
   return response?.headers.get("location") ?? null;
 }
 
-describe("an expired staff session's page redirect", () => {
+describe("an expired staff session's page redirect, which says why and keeps the way back on its own name", () => {
   it.each([
     [
       "a loopback name keeps its scheme and port",
       "http://localhost:3000/settings",
       "localhost:3000",
       undefined,
-      "http://localhost:3000/login",
+      "http://localhost:3000/login?reason=expired&next=%2Fsettings",
     ],
     [
       "a loopback name under a base path keeps the base path",
       "http://localhost:3000/admin/settings",
       "localhost:3000",
       "/admin",
-      "http://localhost:3000/admin/login",
+      "http://localhost:3000/admin/login?reason=expired&next=%2Fsettings",
     ],
     [
       "a Core name is sent to https on the same name",
       "http://admin.asymmetric.al/settings",
       "admin.asymmetric.al",
       undefined,
-      "https://admin.asymmetric.al/login",
+      "https://admin.asymmetric.al/login?reason=expired&next=%2Fsettings",
     ],
     [
       "a Core name under a base path is sent to https with the base path",
       "http://give.asymmetric.al/admin/settings",
       "give.asymmetric.al",
       "/admin",
-      "https://give.asymmetric.al/admin/login",
+      "https://give.asymmetric.al/admin/login?reason=expired&next=%2Fsettings",
     ],
     [
-      "a name outside Core goes to the platform sign-in",
+      "a name outside Core goes to the platform sign-in, with no way back",
       "http://evil.example/settings",
       "evil.example",
       "/admin",
-      "https://admin.asymmetric.al/login",
+      "https://admin.asymmetric.al/login?reason=expired",
     ],
   ] as const)("%s", async (_label, url, host, basePath, location) => {
     await expect(loginLocationFor(url, host, basePath)).resolves.toBe(location);

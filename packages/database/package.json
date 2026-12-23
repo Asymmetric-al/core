@@ -60,6 +60,10 @@
       "types": "./session-cookie.ts",
       "default": "./session-cookie.ts"
     },
+    "./session-end": {
+      "types": "./session-end.ts",
+      "default": "./session-end.ts"
+    },
     "./app-base-path": {
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"
