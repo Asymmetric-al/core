@@ -1024,19 +1024,3 @@ export const ownApiWorkspaces = {
       "The product Eve runtime, on the server; its requests go to GitHub and model providers, never to the app's own API.",
   },
 };
-
-/**
- * The rule as a flat-config block. Each linted workspace (the three apps and
- * the packages their pages import) composes it into its own config, because
- * `bun run lint` lints every workspace with that workspace's config.
- */
-/** @satisfies {import("eslint").Linter.Config[]} */
-export const ownApiConfig = [
-  {
-    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-    plugins: { "own-api": ownApiPlugin },
-    rules: { "own-api/no-direct-call": "error" },
-  },
-];
-
-export default ownApiConfig;

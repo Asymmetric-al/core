@@ -165,14 +165,10 @@ describe("buildNeedsYou", () => {
 
     expect(items.map((item) => item.id)).toEqual([
       "overdue-tasks",
-      "behind-grace",
       "thank-taylor",
       "follow-requests",
     ]);
     // Partner items open that partner, not the whole list.
-    expect(items.find((item) => item.id === "behind-grace")?.href).toBe(
-      "/donors?partner=grace",
-    );
     expect(items.find((item) => item.id === "thank-taylor")?.href).toBe(
       "/donors?partner=taylor",
     );
@@ -186,19 +182,13 @@ describe("buildNeedsYou", () => {
       action: "Open tasks",
     });
     expect(items[1]).toMatchObject({
-      tone: "urgent",
-      title: "Grace Community Church’s recurring gift hasn’t arrived",
-      action: "View partner",
-      partnerName: "Grace Community Church",
-    });
-    expect(items[2]).toMatchObject({
       tone: "info",
       title: "Thank Taylor Nguyen for $50.00",
       detail: "Gave on Nov 5",
       action: "View partner",
       partnerName: "Taylor Nguyen",
     });
-    expect(items[3]).toMatchObject({
+    expect(items[2]).toMatchObject({
       title: "2 people want to follow your updates",
       href: "/feed",
       action: "Review",
@@ -248,16 +238,30 @@ describe("buildNeedsYou", () => {
     ]);
   });
 
-  it("doesn’t call a recurring gift late when one arrived this cycle", () => {
-    const items = buildNeedsYou({
-      snapshot: snapshot(),
-      tasks: NONE_OVERDUE,
-      followRequestCount: 0,
-      now: NOW,
-    });
+  it.each(["active", "at_risk", "lapsed"])(
+    "never guesses from dates that a monthly gift is late (partner status %s)",
+    (status) => {
+      const items = buildNeedsYou({
+        snapshot: snapshot({
+          recentGifts: [],
+          donorRelationships: [
+            partner({
+              id: "grace",
+              displayName: "Grace Community Church",
+              status,
+              hasActivePledge: true,
+              lastGiftAt: "2026-01-01",
+            }),
+          ],
+        }),
+        tasks: NONE_OVERDUE,
+        followRequestCount: 0,
+        now: NOW,
+      });
 
-    expect(items.some((item) => item.id === "behind-recent")).toBe(false);
-  });
+      expect(items).toEqual([]);
+    },
+  );
 
   it("says one task, one person, and nothing at all when nothing needs doing", () => {
     const one = buildNeedsYou({
@@ -372,30 +376,6 @@ describe("date-only gift dates west of UTC", () => {
     } else {
       process.env.TZ = originalTz;
     }
-  });
-
-  it("reads a date-only last gift as that calendar day for the late check", () => {
-    const now = new Date(2026, 10, 10, 20);
-
-    const items = buildNeedsYou({
-      snapshot: snapshot({
-        donorRelationships: [
-          partner({
-            id: "lee",
-            displayName: "Lee Park",
-            status: "at_risk",
-            hasActivePledge: true,
-            lastGiftAt: "2026-10-07",
-          }),
-        ],
-        recentGifts: [],
-      }),
-      tasks: NONE_OVERDUE,
-      followRequestCount: 0,
-      now,
-    });
-
-    expect(items.filter((item) => item.kind === "behind")).toEqual([]);
   });
 
   it("thanks a date-only gift on the first day of the window", () => {

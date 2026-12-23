@@ -47,7 +47,11 @@ export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   sites.manage payments.manage_account web_studio.publish
   safety.restrict_publication imports.commit`);
 
-export const ACCOUNTING = words("accounting.view accounting.manage_setup");
+export const ACCOUNTING = words(
+  "accounting.view accounting.manage_setup accounting.confirm_policy",
+);
+
+export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
@@ -59,6 +63,7 @@ export const ALL = [
   ...PERMS,
   ...NEW,
   ...ACCOUNTING,
+  ...WORKSPACE_GUIDE,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
 ];
@@ -90,7 +95,11 @@ export const BUNDLES = {
   ],
   staff_hr: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_member_care: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3), "care.access"],
-  tenant_administration: [...TENANT_ADMINISTRATION, ...ACCOUNTING],
+  tenant_administration: [
+    ...TENANT_ADMINISTRATION,
+    ...ACCOUNTING,
+    ...WORKSPACE_GUIDE,
+  ],
   permissions_viewer: [VIEW],
   permissions_proposer: [VIEW, PROPOSE],
   permissions_approver: PERMS,

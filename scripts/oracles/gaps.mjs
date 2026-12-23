@@ -27,10 +27,11 @@ const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 const GAP_CLI = "node_modules/@tanstack/oracles/oracle-gaps/index.mjs";
 const DONE_COMPLETED = /^oracle-gaps: done completed, \d+ gaps?/;
-const CLOSING_OUTCOMES = new Set(["killed", "unowned"]);
+const CLOSING_OUTCOMES = new Set(["killed", "uncovered"]);
 const COMPARED_FIELDS = ["operator", "original", "replacement"];
 const WORK_LIMIT_LAW = "bounded work";
 const WORK_BUDGET_OUTCOME = "work-budget";
+const TIMEOUT_OUTCOME = "timeout";
 
 const folded = (text) => String(text).replaceAll(/\s+/g, " ").trim();
 
@@ -47,6 +48,11 @@ export const ledgerSkeleton = (result) => ({
   reason: "",
   reference: "",
 });
+
+const asDetected = (result) =>
+  result.outcome === "uncovered" && result.detectedOutcome !== undefined
+    ? { ...result, outcome: result.detectedOutcome }
+    : result;
 
 const isOpenGap = (result) =>
   !CLOSING_OUTCOMES.has(result.outcome) && result.probeGuard !== true;
@@ -198,6 +204,7 @@ export function judgeGapRun({
     judged: 0,
     noticed: 0,
     budgetCuts: 0,
+    timeouts: 0,
   };
 
   const problems = [];
@@ -247,10 +254,20 @@ export function judgeGapRun({
   problems.push(
     ...baselineProblems(report, exploratory ? { oracleFiles: [] } : expected),
   );
-  const results = resultsWithBudgetCuts(report, spun);
+  const results = resultsWithBudgetCuts(report, spun).map(asDetected);
+
+  if (exploratory) {
+    for (const name of options.only ?? []) {
+      if (!results.some(({ id, key }) => name === id || name === key)) {
+        problems.push(
+          `${name} names no change of this run, so nothing judged it`,
+        );
+      }
+    }
+  }
 
   const owned = results.filter(
-    (result) => result.outcome !== "unowned" && result.probeGuard !== true,
+    (result) => result.outcome !== "uncovered" && result.probeGuard !== true,
   );
 
   if (!exploratory) {
@@ -270,6 +287,8 @@ export function judgeGapRun({
     judged: owned.length,
     noticed: owned.filter((result) => result.outcome === "killed").length,
     budgetCuts: owned.filter((result) => result.outcome === WORK_BUDGET_OUTCOME)
+      .length,
+    timeouts: owned.filter((result) => result.outcome === TIMEOUT_OUTCOME)
       .length,
   };
 }
@@ -295,6 +314,7 @@ export function gapRunArguments({
     "forks",
     "--contexts",
     String(contexts),
+    "--no-store",
     "--out",
     out,
     ...(only.length > 0 ? ["--only", only.join(",")] : []),
@@ -334,7 +354,7 @@ export function parseGapArguments(argv) {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     only:
       onlyIndex !== -1 && passed[onlyIndex + 1]
-        ? passed[onlyIndex + 1].split(",")
+        ? passed[onlyIndex + 1].split(",").filter(Boolean)
         : [],
   };
 }
@@ -455,6 +475,12 @@ async function gateWorkspace(root, workspace, only) {
     );
   }
 
+  if (verdict.timeouts > 0) {
+    console.log(
+      `oracle gaps ${workspace.dir}: ${verdict.timeouts} change${verdict.timeouts === 1 ? "" : "s"} ran out of time before a law noticed; on a busy machine that says nothing about the oracle, so rerun with --only when it is quiet or read the CI run`,
+    );
+  }
+
   if (verdict.unlisted.length > 0) {
     const skeletons = path.join(out, "unlisted-gaps.json");
     writeFileSync(
@@ -462,7 +488,7 @@ async function gateWorkspace(root, workspace, only) {
       `${JSON.stringify(verdict.unlisted.map(ledgerSkeleton), null, 2)}\n`,
     );
     console.log(
-      `oracle gaps ${workspace.dir}: each gap's directive is in ${path.join(out, "summary.md")}; rerun one with: bun run oracles:gaps ${workspace.dir} -- --only <id>`,
+      `oracle gaps ${workspace.dir}: each gap's directive is in ${path.join(out, "summary.md")}, except that the tool lists one in a function no owns entry names under "Uncovered (warnings)" and Core still counts it as open; rerun one with: bun run oracles:gaps ${workspace.dir} -- --only <id>`,
     );
     console.log(
       `oracle gaps ${workspace.dir}: close each gap with a history, an observation or a law; an entry for one that cannot be closed starts from ${skeletons} and needs a law, a class, a reason and a reference`,
@@ -486,7 +512,7 @@ export async function main(
 
   if (process.platform === "win32") {
     console.warn(
-      "oracle gaps: upstream does not supervise child processes on native Windows; run the gap check on Linux (CI or WSL)",
+      "oracle gaps: Core runs the gap check on Linux only (CI or WSL); a result from native Windows is not a gate result",
     );
   }
 
@@ -495,6 +521,14 @@ export async function main(
 
   if (unknown.length > 0) {
     console.error(`oracle gaps: no oracle workspace at ${unknown.join(", ")}`);
+
+    return 1;
+  }
+
+  if (only.length > 0 && wanted.length !== 1) {
+    console.error(
+      "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
+    );
 
     return 1;
   }

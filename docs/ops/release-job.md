@@ -3146,6 +3146,49 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Eve notices: operators only, and no email yet (AL-2910: `20270312004000`)
+
+`20270312004000_al2910_eve_notice_recipients.sql` lets only a platform operator
+who administers the organization be a recipient of Eve's email notices. The
+`apps/admin` build that ships with it sends no Eve email: Core has no mail
+sender of its own yet, and that build never uses an organization's connection.
+The migration replaces three functions and changes no row.
+
+For a release that carries it:
+
+- **Before dispatch**, pause each organization's email channel that is
+  `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
+  build still mails notices through an organization's connection. A verified
+  operator holding that organization's administrator row selects **Pause** in
+  **Eve Operations**. Confirm with the channel query of
+  [the section on the verified operator](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  that no email channel is left unpaused, and let a notification sweep that is
+  already running finish. A pause does not advance Eve's governance state, so
+  Discord and the active launch go on.
+- **After promotion**, leave them paused until task 2.1a of
+  `add-eve-email-discord-notifications` gives Core a sender. If the release also
+  follows the `20270145010000` steps, leave email out of **Save the channels
+  again**.
+- An email notice raised or due while its channel is paused is suppressed. It is
+  not sent later.
+- **If a channel cannot be paused** because no operator administers its
+  organization, use the emergency off instead, with the record and the restore
+  steps of the section on the verified operator. Discord notices raised or due
+  during the stop are lost.
+- After promotion no email channel delivers, whatever `sender_ready`,
+  `recipients` and `db_eligible` say in the query of the section on the
+  verified operator above. Leave email out of the expected set. On a channel
+  that is on, an email notice that comes due ends `terminal_failed` with
+  `platform_sender_unavailable`, or `cancelled` with the class
+  `recipient_ineligible`, and is not sent later. The audit history gives the
+  reason.
+- A stored setting that names an administrator who is not on the operator list
+  sends nothing once this build serves: a notice may still be queued for it, and
+  the worker cancels it. Nobody has to change it.
+- To go back, promote the previous `apps/admin` build first, with email channels
+  paused, then run `rollback_20270312004000_al2910_eve_notice_recipients.sql`.
+  This build's worker cannot read a notice from a database without the new key.
+
 ### Member comments (AL-2671)
 
 **Expansion only in the first release.** Ship
@@ -3483,6 +3526,49 @@ Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
 
+### How each gift's date was decided (AL-573: `20270271020000`)
+
+`20270271020000_al573_gift_dating_facts.sql` adds
+`public.contribution_dating_facts` and an insert trigger on
+`public.posted_gifts`. From then on a gift that Asym took in itself gets one
+row, in its own transaction, with the basis of its date, the evidence, the rule
+set, the time zone and the tax year.
+
+Two things that look like a fault are not:
+
+- **An imported gift** (`posted_gifts.recorded_outside_asym`) gets a row with
+  the basis `source_recorded`, whatever its issuer's country. Its rule set, time
+  zone, settlement time and method are empty on purpose: the date is the old
+  system's own.
+- **No row at all.** Gifts posted before this file have none. Neither has a gift
+  without a recorded payment time, a gift posted while its time zone was not
+  resolved, or a gift for an issuer outside the U.S., which has no dating rules
+  yet. No such issuer can be created today, and the posting guard above refuses
+  the other two while it is in place.
+
+Read a gift without a row as follows:
+
+- posted, no row: the basis was **not recorded**. The gift's date stands.
+- not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
+  reasons in the section above.
+
+This read-only check after the release answers no rows. Set `release_time` to
+the time this migration was applied:
+
+```sql
+SELECT p.tenant_id, p.id
+  FROM public.posted_gifts AS p
+  LEFT JOIN public.contribution_dating_facts AS f
+    ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
+ WHERE p.created_at > :'release_time'::timestamptz
+   AND (p.gift_date_time_zone IS NOT NULL OR p.recorded_outside_asym)
+   AND f.id IS NULL;
+```
+
+Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
+recording. Posting goes on as before, the table and its rows stay, and gifts
+posted meanwhile read as not recorded.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
@@ -3529,9 +3615,11 @@ starts no further call. Resume one organization with
 command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
-At the end the script calls `private.check_donor_giving_coverage` for each
-organization under `--check-timeout` milliseconds (300000). It prints counts
-and IDs only, never a name or an amount. A complete organization prints
+At the end the script calls `private.record_crm_donor_giving` for each
+organization under `--check-timeout` milliseconds (300000). That function runs
+`private.check_donor_giving_coverage` and then checks the CRM list's own rows
+(see below); a row of either table that differs counts as mismatched. The
+script prints counts and IDs only, never a name or an amount. A complete organization prints
 `complete=true` with `missing=0 extra=0 unready=0 mismatched=0`, the last line
 is `coverage: complete` and the script exits `0`. Anything else, including a
 check that runs past its timeout ("not verified"), exits non-zero. A stop
@@ -3559,6 +3647,26 @@ migration that fails with `40P01` or `55P03` has left nothing behind; it is run
 again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
+
+The CRM people list: `20270276230000_al2671_crm_kept_giving_list.sql` adds
+`private.crm_donor_giving`, one row a person with the lifetime given and last
+gift the list shows, kept by triggers on `private.donor_giving` and
+`public.donors`. The migration lists every organization that already has people
+in `private.crm_donor_giving_pending` and fills nothing. After the release that
+applies it, run the job once more for every organization **without**
+`--verify-only`, even when `private.donor_giving` is already complete: the full
+pass rebuilds in committed batches of 200 people so the trigger fills
+`private.crm_donor_giving` incrementally without blocking concurrent postings,
+and then its check compares every row and takes the organization off the
+pending list when both tables agree. Do not use `--verify-only` for the first
+fill on a large organization: its check creates and locks every missing row in
+one transaction, which can block concurrent gift postings and hit the check
+timeout. Until the full run completes, the list shows the same people and
+figures but keeps the slower path that reads every posted gift. A later
+`--verify-only` check that finds a difference puts the organization back on the
+pending list so the list returns to that path at once, but `--verify-only` does
+not repair mismatched rows; run a full pass without `--verify-only` to repair
+them or after a Down and a second apply of `20270276230000`.
 
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and

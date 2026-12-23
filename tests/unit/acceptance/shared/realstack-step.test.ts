@@ -17,6 +17,7 @@ import path from "node:path";
 
 import ts from "typescript";
 import { discoverSuites } from "../../../../scripts/github/run-local-stack-suites.mjs";
+import { REAL_DATABASE_TEST } from "../../../../scripts/verify/test-runners.mts";
 import { describe, expect, it, test } from "vitest";
 
 import {
@@ -305,15 +306,11 @@ describe("realstackStepProblems (fixtures)", () => {
 
 const MINIMUM_REAL_DATABASE_FILES = 168;
 
-/** A real-database test by its name: `*.realstack.*` or `*.integration.acceptance.*`. */
-const REAL_DATABASE_NAME =
-  /\.(?:realstack(?:\.acceptance)?|integration\.acceptance)\.test\.tsx?$/;
-
 /** Real-database test files on disk, so a new one cannot go unwired. */
 const discovered = (directory = "tests/unit"): string[] =>
   readdirSync(directory, { recursive: true, encoding: "utf-8" })
     .map((f) => `tests/unit/${f.split(path.sep).join("/")}`)
-    .filter((f) => REAL_DATABASE_NAME.test(f))
+    .filter((f) => REAL_DATABASE_TEST.test(f))
     .sort();
 
 function requiredDatabaseFiles(files = discovered()): string[] {
@@ -590,7 +587,7 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
 
   it.each([
     ["1", /\/issue-267[0-4]\/|\/issue-2681\/[^w/]/],
-    ["2", /\/issue-267[5-9]\/|\/issue-268[2-9]\/|\/issue-1041\//],
+    ["2", /\/issue-267[5-9]\/|\/issue-268[2-9]\/|\/issue-(?:1041|2147|3581)\//],
     ["3", /\/issue-2680\/|\/issue-2681\/w/],
   ] as const)(
     "shard %s runs exactly its files, one at a time",

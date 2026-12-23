@@ -85,10 +85,13 @@ const NEW_CAPABILITIES = {
   "updates.review": (s) => s.role === "staff",
   "safety.restrict_publication": (s) => s.isTenantAdmin,
   "care.access": (s) => s.staffRole === "member_care",
+  "workspace_guide.manage": (s) => s.isTenantAdmin,
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
   "accounting.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.manage_setup": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.confirm_policy": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
 } satisfies Record<
   string,

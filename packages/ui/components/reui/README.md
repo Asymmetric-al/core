@@ -78,6 +78,32 @@ the files, and the exact allowed arbitrary values, in
 in a new arbitrary value, the exception makes lint fail. Review the value
 before you add it.
 
+## `stepper` (kept in `../primitives/stepper.tsx`)
+
+| Field         | Value                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| Registry item | `@reui/stepper` (free item, `base-maia` build)                                             |
+| Reviewed with | `bunx --bun shadcn@latest view @reui/stepper` from `packages/ui`, 23 December 2026         |
+| Engine        | Base UI `useRender` and `mergeProps` (already a `packages/ui` dependency; nothing new)     |
+| Kept          | The round step marker, the title with text under it, and the arrow, Home and End key moves |
+
+The component was rewritten for Core, so a refresh is a review, not a copy.
+It differs from the registry output on purpose:
+
+1. **Meaning.** A named `nav` with an ordered list of buttons and
+   `aria-current="step"`, instead of `tablist` and `tab` roles that pointed at
+   panel ids which may not exist. The panel parts are left out.
+2. **State.** The caller gives each step its state and the words for it. The
+   original counted a step as completed because its number was lower, which is
+   wrong when a person goes back.
+3. **Keys.** Steps have string keys, so a page can leave a step out, and two
+   lists on one page do not share ids.
+4. **Tab stop.** One Tab stop that is right in the server markup and stays when
+   a step is added or taken away.
+5. **A step that is not open.** `aria-disabled`, does nothing, and shows its
+   reason in text beside it. It is never a link.
+6. **Layout.** It stacks in a narrow container.
+
 ## How apps use the grid
 
 Apps do not import from this folder directly, except for the column helpers

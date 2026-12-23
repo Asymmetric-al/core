@@ -22,7 +22,11 @@ const FINANCE_APPROVER = [
   "contributions.use_provider_actions",
 ] as const;
 
-const ACCOUNTING = ["accounting.view", "accounting.manage_setup"] as const;
+const ACCOUNTING = [
+  "accounting.view",
+  "accounting.manage_setup",
+  "accounting.confirm_policy",
+] as const;
 
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
 
@@ -62,6 +66,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "safety.restrict_publication",
     "imports.commit",
     ...ACCOUNTING,
+    "workspace_guide.manage",
   ],
   permissions_viewer: PERMISSIONS_VIEWER,
   permissions_proposer: PERMISSIONS_PROPOSER,

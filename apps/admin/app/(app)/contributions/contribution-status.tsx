@@ -1,65 +1,78 @@
 import {
-  SHARED_PAYMENT_STATUS_LABELS,
+  SHARED_GIFT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
+  sharedDisputeLabel,
+  sharedGiftDatePhrase,
+  sharedGiftDateText,
 } from "@asym/api/admin/contribution-shared";
 import type { SharedContributionReceiptStatus } from "@asym/api/admin/contribution-shared";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { cn } from "@asym/ui/lib/utils";
 import {
   CircleCheck,
   CircleDashed,
   Clock,
+  ClockCheck,
+  Eye,
   LoaderCircle,
   RotateCcw,
+  Scale,
   Undo2,
   XCircle,
 } from "lucide-react";
 
-import type { ContributionStatus } from "./types";
+import type { Contribution, ContributionDisplayStatus } from "./types";
 import type { ComponentProps } from "react";
 
 type BadgeVariant = ComponentProps<typeof Badge>["variant"];
 
-/**
- * One status vocabulary for every contribution surface: the hub grid, the
- * mobile cards and the detail sheet render the same badge for a status.
- */
 export const CONTRIBUTION_STATUS_PRESENTATION: Record<
-  ContributionStatus,
+  ContributionDisplayStatus,
   { icon: typeof CircleCheck; variant: BadgeVariant; label: string }
 > = {
   completed: {
     icon: CircleCheck,
     variant: "success",
-    label: SHARED_PAYMENT_STATUS_LABELS.completed,
+    label: SHARED_GIFT_STATUS_LABELS.completed,
   },
   pending: {
     icon: Clock,
     variant: "warning",
-    label: SHARED_PAYMENT_STATUS_LABELS.pending,
+    label: SHARED_GIFT_STATUS_LABELS.pending,
+  },
+  needs_review: {
+    icon: Eye,
+    variant: "warning",
+    label: SHARED_GIFT_STATUS_LABELS.needs_review,
+  },
+  ready_to_post: {
+    icon: ClockCheck,
+    variant: "info",
+    label: SHARED_GIFT_STATUS_LABELS.ready_to_post,
   },
   processing: { icon: LoaderCircle, variant: "info", label: "Processing" },
   failed: {
     icon: XCircle,
     variant: "destructive-subtle",
-    label: SHARED_PAYMENT_STATUS_LABELS.failed,
+    label: SHARED_GIFT_STATUS_LABELS.failed,
   },
   refunded: {
     icon: RotateCcw,
     variant: "outline",
-    label: SHARED_PAYMENT_STATUS_LABELS.refunded,
+    label: SHARED_GIFT_STATUS_LABELS.refunded,
   },
   reversed: {
     icon: Undo2,
     variant: "outline",
-    label: SHARED_PAYMENT_STATUS_LABELS.reversed,
+    label: SHARED_GIFT_STATUS_LABELS.reversed,
   },
 };
 
 export function ContributionStatusBadge({
   status,
 }: {
-  status: ContributionStatus;
+  status: ContributionDisplayStatus;
 }) {
   const presentation =
     CONTRIBUTION_STATUS_PRESENTATION[status] ??
@@ -73,6 +86,47 @@ export function ContributionStatusBadge({
       {presentation.label}
     </Badge>
   );
+}
+
+export function ContributionDisputeState({
+  shared,
+}: {
+  shared: Pick<Contribution["shared"], "dispute">;
+}) {
+  const label = sharedDisputeLabel(shared);
+
+  return label ? (
+    <span className="inline-flex min-w-0 items-start gap-1.5 text-xs font-medium text-foreground">
+      <Scale
+        aria-hidden="true"
+        className={cn(
+          "mt-0.5 size-3 shrink-0",
+          shared.dispute?.state === "open"
+            ? "text-warning"
+            : "text-destructive",
+        )}
+      />
+      {label}
+    </span>
+  ) : null;
+}
+
+export function useContributionDateText(
+  shared: Pick<Contribution["shared"], "giftDate" | "giftDatePending">,
+) {
+  const { formatDate } = useLocaleFormat();
+
+  const format = (giftDate: string) =>
+    formatDate(giftDate, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+
+  return {
+    ...sharedGiftDateText(shared, format),
+    phrase: sharedGiftDatePhrase(shared, format),
+  };
 }
 
 const RECEIPT_PRESENTATION: Record<

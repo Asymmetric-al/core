@@ -9,9 +9,22 @@ import {
   getNavSectionsByRole,
   navigation,
 } from "../../../../packages/config/navigation";
-import { quickActionsForRole, tiles } from "../../../../packages/config/tiles";
+import {
+  isTileAllowed,
+  quickActionsForRole,
+  tiles,
+} from "../../../../packages/config/tiles";
+import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
+
+import type { StaffPersona } from "../../../fixtures/staff-personas";
 
 const ADMIN_APP = path.join(import.meta.dirname, "../../../../apps/admin/app");
+
+function session({ role, capabilities }: StaffPersona) {
+  return [role, capabilities] as const;
+}
+
+const PERSONAS = Object.entries(STAFF_PERSONAS);
 
 /** The admin page file a Mission Control href renders. */
 function pageExists(href: string) {
@@ -44,7 +57,9 @@ describe("Mission Control navigation", () => {
   });
 
   it("groups an administrator's destinations into the sidebar sections (D-18, AL-2678 r2b1: Workers joins the modules after CRM, for every staff role)", () => {
-    const sections = getNavSectionsByRole("admin").map((group) => ({
+    const sections = getNavSectionsByRole(
+      ...session(STAFF_PERSONAS.tenant_admin),
+    ).map((group) => ({
       label: group.label,
       ids: group.items.map((item) => item.id),
     }));
@@ -53,7 +68,15 @@ describe("Mission Control navigation", () => {
       { label: null, ids: ["home"] },
       {
         label: "Modules",
-        ids: ["crm", "workers", "contributions", "reports", "feed", "mobilize"],
+        ids: [
+          "crm",
+          "workers",
+          "contributions",
+          "accounting",
+          "reports",
+          "feed",
+          "mobilize",
+        ],
       },
       {
         label: "Tools",
@@ -72,29 +95,27 @@ describe("Mission Control navigation", () => {
   });
 
   it("shows a role only the destinations it works in", () => {
-    const ids = getNavSectionsByRole("finance").flatMap((group) =>
-      group.items.map((item) => item.id),
-    );
+    const ids = getNavSectionsByRole(
+      ...session(STAFF_PERSONAS.finance),
+    ).flatMap((group) => group.items.map((item) => item.id));
 
     expect(ids).toContain("contributions");
-    expect(ids).not.toContain("crm");
+    expect(ids).toContain("crm");
+    expect(ids).not.toContain("care");
+    expect(ids).not.toContain("admin");
   });
 
   it("offers Workers to every staff role, with no capability, at /workers and its records (AL-2678 r2b1, R-P7)", () => {
-    for (const role of [
-      "finance",
-      "fundraising",
-      "mobilizers",
-      "member_care",
-      "events",
-      "staff",
-      "admin",
-    ] as const) {
+    for (const [name, persona] of PERSONAS) {
       expect(
-        getNavItemsByRole(role).map((item) => item.id),
-        role,
+        getNavItemsByRole(...session(persona)).map((item) => item.id),
+        name,
       ).toContain("workers");
     }
+
+    expect(getNavItemsByRole("staff").map((item) => item.id)).toContain(
+      "workers",
+    );
 
     const workers = navigation.find((item) => item.id === "workers");
     expect(workers).toMatchObject({
@@ -111,18 +132,31 @@ describe("Mission Control navigation", () => {
   });
 
   it("offers Accounting only with accounting.view, whatever the role (AL-1041)", () => {
-    const offered = (role: "finance" | "admin", capabilities: string[]) =>
+    const offered = (role: "staff" | "admin", capabilities: string[]) =>
       getNavItemsByRole(role, capabilities).some(
         (item) => item.id === "accounting",
       );
 
-    expect(offered("finance", ["accounting.view"])).toBe(true);
+    expect(offered("staff", ["accounting.view"])).toBe(true);
     expect(offered("admin", ["accounting.view"])).toBe(true);
-    expect(offered("finance", ["contributions.manage_receipts"])).toBe(false);
+    expect(offered("staff", ["contributions.manage_receipts"])).toBe(false);
     expect(offered("admin", [])).toBe(false);
     expect(findNavDestination("/accounting")?.item).toMatchObject({
       title: "Accounting",
       section: "modules",
+    });
+  });
+
+  it("offers the starting guide only with workspace_guide.manage (AL-2147)", () => {
+    const offered = (capabilities: string[]) =>
+      getNavItemsByRole("admin", capabilities).some((item) =>
+        item.items?.some(({ id }) => id === "admin-starting-guide"),
+      );
+
+    expect(offered(["workspace_guide.manage"])).toBe(true);
+    expect(offered(["sites.manage"])).toBe(false);
+    expect(findNavDestination("/settings/starting-guide")).toMatchObject({
+      item: { id: "admin" },
     });
   });
 
@@ -231,15 +265,15 @@ describe("Mission Control search aliases", () => {
   });
 
   it("keeps aliases out of the role filter", () => {
-    const support = getNavItemsByRole("member_care").find(
-      (item) => item.id === "support",
-    );
+    const support = getNavItemsByRole(
+      ...session(STAFF_PERSONAS.member_care),
+    ).find((item) => item.id === "support");
 
     expect(support?.keywords).toEqual(
       navigation.find((item) => item.id === "support")?.keywords,
     );
     expect(
-      getNavItemsByRole("finance")
+      getNavItemsByRole(...session(STAFF_PERSONAS.tenant_admin))
         .find((item) => item.id === "admin")
         ?.items?.find((sub) => sub.id === "admin-email-delivery")?.keywords,
     ).toBeDefined();
@@ -249,19 +283,20 @@ describe("Mission Control search aliases", () => {
 describe("Mission Control destinations by role", () => {
   // ADR-0241: Eve is an internal platform-operator tool, never a tenant
   // Mission Control destination, for any role.
-  const hrefs = (role: Parameters<typeof getNavItemsByRole>[0]) =>
-    getNavItemsByRole(role).flatMap((item) => [
+  const hrefs = (persona: StaffPersona) =>
+    getNavItemsByRole(...session(persona)).flatMap((item) => [
       item.href,
       ...(item.items ?? []).map((sub) => sub.href),
     ]);
 
   it("offers Eve in navigation and search to no tenant role (ADR-0241)", () => {
-    expect(hrefs("admin")).not.toContain("/settings/eve");
-    expect(hrefs("admin")).not.toContain("/admin/eve");
-    expect(hrefs("finance")).toContain("/settings");
-    expect(hrefs("finance")).not.toContain("/admin");
-    expect(hrefs("finance")).not.toContain("/settings/eve");
-    expect(hrefs("finance")).not.toContain("/admin/eve");
+    expect(hrefs(STAFF_PERSONAS.tenant_admin)).toContain("/settings");
+
+    for (const [name, persona] of PERSONAS) {
+      expect(hrefs(persona), name).not.toContain("/admin");
+      expect(hrefs(persona), name).not.toContain("/settings/eve");
+      expect(hrefs(persona), name).not.toContain("/admin/eve");
+    }
   });
 
   it("offers Home's Eve shortcut to no tenant role (ADR-0241)", () => {
@@ -273,47 +308,61 @@ describe("Mission Control destinations by role", () => {
 
     expect(labels("admin")).not.toContain("/settings/eve");
     expect(labels("admin")).not.toContain("/admin/eve");
-    expect(labels("finance")).not.toContain("/settings/eve");
-    expect(labels("finance")).not.toContain("/admin/eve");
-    expect(labels("finance")).toContain("/settings");
-    expect(labels("finance")).not.toContain("/admin");
+    expect(labels("staff")).not.toContain("/settings/eve");
+    expect(labels("staff")).not.toContain("/admin/eve");
+    expect(labels("staff")).toContain("/settings");
+    expect(labels("staff")).not.toContain("/admin");
   });
 
-  it("offers Members in navigation and shortcuts to both admins and non-admin staff", () => {
+  it("offers Members in navigation and shortcuts only to who manages members (FR-67)", () => {
     const admin = tiles.find((tile) => tile.id === "admin");
     assert.isDefined(admin);
 
-    const shortcuts = (role: Parameters<typeof quickActionsForRole>[1]) =>
-      quickActionsForRole(admin, role).map((action) => action.href);
+    const shortcuts = (persona: StaffPersona) =>
+      isTileAllowed(admin, ...session(persona))
+        ? quickActionsForRole(admin, persona.role).map((action) => action.href)
+        : [];
 
-    expect(hrefs("admin")).toContain("/settings/teams");
-    expect(hrefs("admin")).not.toContain("/admin/teams");
-    expect(hrefs("finance")).toContain("/settings/teams");
-    expect(hrefs("finance")).not.toContain("/admin/teams");
-    expect(shortcuts("admin")).toContain("/settings/teams");
-    expect(shortcuts("admin")).not.toContain("/admin/teams");
-    expect(shortcuts("finance")).toContain("/settings/teams");
-    expect(shortcuts("finance")).not.toContain("/admin/teams");
+    for (const [name, persona] of PERSONAS) {
+      const managesMembers = persona.isTenantAdmin;
+      expect(hrefs(persona).includes("/settings/teams"), name).toBe(
+        managesMembers,
+      );
+      expect(shortcuts(persona).includes("/settings/teams"), name).toBe(
+        managesMembers,
+      );
+      expect(hrefs(persona), name).not.toContain("/admin/teams");
+      expect(shortcuts(persona), name).not.toContain("/admin/teams");
+    }
   });
 
-  it("exposes no /admin page href for any role", () => {
-    const roles = [
-      "finance",
-      "fundraising",
-      "mobilizers",
-      "member_care",
-      "events",
-      "staff",
-      "admin",
-    ] as const;
+  it.each([
+    ["people.manage_members", "/settings/teams"],
+    ["payments.manage_account", "/settings/payments"],
+    ["contributions.manage_settings", "/settings/funds"],
+    ["sites.manage", "/settings/sites"],
+    ["workspace_guide.manage", "/settings/starting-guide"],
+  ])(
+    "offers a holder of %s alone just that page of Administration (FR-67)",
+    (capability, href) => {
+      const administration = getNavItemsByRole("staff", [capability]).find(
+        (item) => item.id === "admin",
+      );
 
-    for (const role of roles) {
-      const roleHrefs = hrefs(role);
+      expect(administration?.items?.map((sub) => sub.href)).toEqual([
+        "/settings",
+        href,
+      ]);
+    },
+  );
+
+  it("exposes no /admin page href for any role", () => {
+    for (const [name, persona] of PERSONAS) {
       expect(
-        roleHrefs.filter(
+        hrefs(persona).filter(
           (href) => href === "/admin" || href.startsWith("/admin/"),
         ),
-        role,
+        name,
       ).toEqual([]);
     }
   });
@@ -359,7 +408,7 @@ describe("Mission Control destinations by role", () => {
     });
     expect(sitesHrefs("admin", [])).toEqual([]);
     expect(sitesHrefs("admin")).toEqual([]);
-    expect(sitesHrefs("finance", ["admin.dashboard.access"])).toEqual([]);
+    expect(sitesHrefs(...session(STAFF_PERSONAS.finance))).toEqual([]);
   });
 
   it("offers Import last under CRM, only when the active assignment holds imports.commit (AL-2686)", () => {
@@ -377,7 +426,7 @@ describe("Mission Control destinations by role", () => {
         .filter((sub) => sub.href === "/crm/imports");
 
     expect(
-      getNavItemsByRole("admin", ["imports.commit"])
+      getNavItemsByRole(...session(STAFF_PERSONAS.tenant_admin))
         .find((item) => item.id === "crm")
         ?.items?.at(-1),
     ).toMatchObject({
@@ -386,8 +435,8 @@ describe("Mission Control destinations by role", () => {
       requiredCapability: "imports.commit",
     });
     expect(importHrefs("admin")).toEqual([]);
-    expect(importHrefs("admin", ["admin.dashboard.access"])).toEqual([]);
-    expect(importHrefs("fundraising", ["crm.read"])).toEqual([]);
+    expect(importHrefs("admin", ["admin.crm.manage"])).toEqual([]);
+    expect(importHrefs(...session(STAFF_PERSONAS.development))).toEqual([]);
   });
 
   it("finds Funds under Administration, offered only with contributions.manage_settings (AL-2681)", () => {
@@ -410,13 +459,7 @@ describe("Mission Control destinations by role", () => {
         "contributions.manage_settings",
       ]),
     ).toHaveLength(1);
-    expect(
-      fundsHrefs("finance", [
-        "admin.dashboard.access",
-        "admin.reports.view",
-        "admin.gifts.manage",
-      ]),
-    ).toEqual([]);
+    expect(fundsHrefs(...session(STAFF_PERSONAS.finance))).toEqual([]);
     expect(fundsHrefs("admin")).toEqual([]);
 
     const titles = navigation.flatMap((item) =>
@@ -430,14 +473,12 @@ describe("Mission Control destinations by role", () => {
 });
 
 describe("Mission Control destinations narrowed by their pages", () => {
-  it("hands back a destination as configured unless one of its pages narrows access, as Administration's and CRM's pages do", () => {
-    const offered = getNavItemsByRole("admin", [
-      "admin.dashboard.access",
-      "care.access",
-      "sites.manage",
-      "contributions.manage_settings",
-      "imports.commit",
-    ]);
+  it("hands back a destination as configured unless one of its pages narrows access, as Administration's, CRM's and Automations' pages do", () => {
+    const narrowed = ["admin", "crm", "automations"];
+
+    const offered = getNavItemsByRole(
+      ...session(STAFF_PERSONAS.member_care_tenant_admin),
+    );
 
     const configured = new Map(navigation.map((item) => [item.id, item]));
     const administration = offered.find((item) => item.id === "admin");
@@ -446,13 +487,15 @@ describe("Mission Control destinations narrowed by their pages", () => {
     expect(administration).not.toBe(configured.get("admin"));
     expect(administration?.items).toEqual(configured.get("admin")?.items);
 
-    expect(offered.find((item) => item.id === "crm")?.items).toEqual(
-      configured.get("crm")?.items,
-    );
+    for (const id of narrowed) {
+      expect(offered.find((item) => item.id === id)?.items, id).toEqual(
+        configured.get(id)?.items,
+      );
+    }
 
-    for (const item of offered.filter(
-      (entry) => entry.id !== "admin" && entry.id !== "crm",
-    )) {
+    expect(offered).toHaveLength(navigation.length);
+
+    for (const item of offered.filter(({ id }) => !narrowed.includes(id))) {
       expect(item).toBe(configured.get(item.id));
     }
   });

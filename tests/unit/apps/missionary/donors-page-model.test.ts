@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { ANONYMOUS_DONOR_LABEL } from "../../../../packages/api/src/missionary-portal/redaction";
 
 import {
-  applyDonorsStatFilter,
   createDefaultDonorsFilters,
   createDonorsPageSummary,
   formatDonorAddress,
@@ -14,9 +13,7 @@ import {
   getGivingHistoryRows,
   hasDonorsActiveFilters,
   nextPartnerLinkStep,
-  removeTagSelection,
   toPartnerSafeDonor,
-  toggleTagSelection,
   ANONYMOUS_DONOR_LABEL as PARTNER_ANONYMOUS_DONOR_LABEL,
 } from "../../../../apps/missionary/app/donors/donors-page-model";
 
@@ -122,10 +119,7 @@ describe("donors page model helpers", () => {
     ];
 
     expect(createDonorsPageSummary(donors)).toEqual({
-      activeCount: 1,
       activePledgeCount: 3,
-      atRiskCount: 1,
-      lapsedCount: 1,
       monthlyPledgeTotal: null,
     });
   });
@@ -135,15 +129,13 @@ describe("donors page model helpers", () => {
 
     expect(filters).toEqual({
       searchTerm: "",
-      statusFilter: "All",
-      tagFilter: [],
       pledgeFilter: "All",
     });
     expect(hasDonorsActiveFilters(filters)).toBe(false);
     expect(
       hasDonorsActiveFilters({
         ...filters,
-        tagFilter: ["monthly-partner"],
+        pledgeFilter: "Active",
       }),
     ).toBe(true);
     expect(
@@ -152,44 +144,6 @@ describe("donors page model helpers", () => {
         searchTerm: "   ",
       }),
     ).toBe(false);
-  });
-
-  it("maps stat card clicks to the existing filter states and clears selection", () => {
-    expect(applyDonorsStatFilter("atRisk")).toEqual({
-      searchTerm: "",
-      statusFilter: "At Risk",
-      tagFilter: [],
-      pledgeFilter: "All",
-      selectedDonorId: null,
-    });
-    expect(applyDonorsStatFilter("activePledge")).toEqual({
-      searchTerm: "",
-      statusFilter: "All",
-      tagFilter: [],
-      pledgeFilter: "Active",
-      selectedDonorId: null,
-    });
-    expect(applyDonorsStatFilter("lapsed")).toEqual({
-      searchTerm: "",
-      statusFilter: "Lapsed",
-      tagFilter: [],
-      pledgeFilter: "All",
-      selectedDonorId: null,
-    });
-    expect(applyDonorsStatFilter("new")).toEqual({
-      searchTerm: "",
-      statusFilter: "New",
-      tagFilter: [],
-      pledgeFilter: "All",
-      selectedDonorId: null,
-    });
-    expect(applyDonorsStatFilter("needsAttention")).toEqual({
-      searchTerm: "",
-      statusFilter: "Needs Attention",
-      tagFilter: [],
-      pledgeFilter: "All",
-      selectedDonorId: null,
-    });
   });
 
   it("formats addresses while preserving existing country suppression", () => {
@@ -235,17 +189,6 @@ describe("donors page model helpers", () => {
       ),
     ).toEqual([gift]);
     expect(getGivingHistoryRows(null)).toEqual([]);
-  });
-
-  it("toggles and removes tag selections without mutating the current array", () => {
-    const currentTags = ["family"];
-    const added = toggleTagSelection(currentTags, "monthly-partner");
-    const removed = toggleTagSelection(added, "family");
-
-    expect(added).toEqual(["family", "monthly-partner"]);
-    expect(removed).toEqual(["monthly-partner"]);
-    expect(removeTagSelection(added, "monthly-partner")).toEqual(["family"]);
-    expect(currentTags).toEqual(["family"]);
   });
 
   it("keeps the Partners anonymous label aligned with the server redaction SSOT", () => {

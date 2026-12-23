@@ -22,7 +22,7 @@ import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/recei
 
 import type { EmailSendResult } from "@asym/email/types";
 import type { SuppressionAuditEntry } from "../../../../packages/api/src/email/gateway";
-import { readRowId, readText } from "./postgres-result";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -55,9 +55,10 @@ describe.skipIf(!ADMIN_URL)(
     const send = (
       s: { tenant: string; gift: string },
       deps: ReturnType<typeof mailDeps>,
+      client: ReturnType<typeof fileClient> = fileClient(),
     ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: receiptClient(fileClient()),
+        supabaseAdmin: receiptClient(client),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
@@ -65,6 +66,54 @@ describe.skipIf(!ADMIN_URL)(
 
     const noAddress = (value: unknown) =>
       expect(JSON.stringify(value)).not.toMatch(/@/);
+
+    const historyOf = async (tenant: string) =>
+      readRows(
+        (
+          await db.query(
+            `SELECT email_send_log_id, status, consent_snapshot, consent_snapshot::text AS text
+               FROM public.communication_events WHERE tenant_id = $1 ORDER BY created_at, id`,
+            [tenant],
+          )
+        ).rows,
+      );
+
+    const snapshotOf = (record: ReturnType<typeof readRow>) => ({
+      snapshot_version: 1,
+      preferred_language: "en",
+      ...readRow(record.consent),
+    });
+
+    async function openedOnly(label: string) {
+      const s = await side(label);
+      const p = provider();
+      const client = fileClient();
+      await expect(
+        send(s, mailDeps(replay.url, p.send), {
+          ...client,
+          rpc: async (name, params) =>
+            name === "mail_delivery_claim_anchored"
+              ? {
+                  data: null,
+                  error: {
+                    code: "57P01",
+                    message: "stopped before the claim",
+                    details: undefined,
+                  },
+                }
+              : await client.rpc(name, params),
+        }),
+      ).rejects.toThrow("stopped before the claim");
+      expect(p.calls).toHaveLength(0);
+      expect(must((await recordsOf(db, s.tenant))[0]).status).toBe("pending");
+
+      return s;
+    }
+
+    const setFlag = (donor: string, flag: "do_not_contact" | "do_not_email") =>
+      db.query(`UPDATE public.donors SET ${flag} = true WHERE id = $1`, [
+        donor,
+      ]);
 
     beforeAll(async () => {
       replay = await openMailReplay(ADMIN_URL);
@@ -249,6 +298,217 @@ describe.skipIf(!ADMIN_URL)(
         allowed: true,
         flags: { do_not_email: true },
       });
+    });
+
+    it("AL-555: the history says why a do-not-contact and a bounce stopped a receipt, and shows the marketing opt-outs that did not", async () => {
+      const p = provider();
+
+      const suppress = async (
+        s: { tenant: string; email: string },
+        type: string,
+        group: string | null = null,
+      ) =>
+        readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source, group_id)
+               VALUES ($1, $2, $3, 'resend', $4) RETURNING id`,
+              [s.tenant, s.email, type, group],
+            )
+          ).rows[0],
+        );
+
+      const blocked = await side("WhyBlocked");
+      await setFlag(blocked.donor, "do_not_contact");
+      const bounced = await side("WhyBounced");
+      const bounce = await suppress(bounced, "bounce");
+      const optedOut = await side("WhyOptedOut");
+      await setFlag(optedOut.donor, "do_not_email");
+      const leftList = await side("WhyLeftList");
+
+      const list = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.email_suppression_groups (tenant_id, name) VALUES ($1, 'News') RETURNING id",
+            [leftList.tenant],
+          )
+        ).rows[0],
+      );
+
+      const left = await suppress(leftList, "unsubscribe", list);
+
+      const cases = [
+        {
+          s: blocked,
+          sent: "suppressed",
+          status: "suppressed",
+          why: {
+            allowed: false,
+            reason: "do_not_contact",
+            flags: { donor_found: true, do_not_contact: true },
+          },
+        },
+        {
+          s: bounced,
+          sent: "suppressed",
+          status: "suppressed",
+          why: {
+            allowed: false,
+            reason: "suppressed",
+            suppression_type: "bounce",
+            suppressions: [{ id: bounce, type: "bounce" }],
+          },
+        },
+        {
+          s: optedOut,
+          sent: "sent",
+          status: "sent",
+          why: {
+            allowed: true,
+            message_type: "transactional",
+            flags: { do_not_email: true },
+          },
+        },
+        {
+          s: leftList,
+          sent: "sent",
+          status: "sent",
+          why: {
+            allowed: true,
+            suppressions: [{ id: left, type: "unsubscribe" }],
+          },
+        },
+      ];
+
+      for (const { s, sent, status, why } of cases) {
+        expect((await send(s, mailDeps(replay.url, p.send))).status).toBe(sent);
+        const record = must((await recordsOf(db, s.tenant))[0]);
+        const rows = await historyOf(s.tenant);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          email_send_log_id: record.id,
+          status,
+          consent_snapshot: why,
+        });
+        expect(must(rows[0]).consent_snapshot).toEqual(snapshotOf(record));
+        noAddress(rows);
+      }
+
+      expect(p.calls).toHaveLength(2);
+    });
+
+    it("AL-555: an opt-out after a send leaves the old snapshot as it was, and the next mail has the new value", async () => {
+      const s = await side("LaterOptOut");
+      const p = provider();
+      await send(s, mailDeps(replay.url, p.send));
+      const [before] = await historyOf(s.tenant);
+      expect(must(before).consent_snapshot).toMatchObject({
+        flags: { do_not_email: false },
+      });
+
+      await setFlag(s.donor, "do_not_email");
+      const next = await files.nextGift(s);
+      await send(
+        { tenant: s.tenant, gift: next.gift },
+        mailDeps(replay.url, p.send),
+      );
+
+      const rows = await historyOf(s.tenant);
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toEqual(before);
+      expect(must(rows[1]).consent_snapshot).toMatchObject({
+        flags: { do_not_email: true },
+      });
+      expect(p.calls).toHaveLength(2);
+    });
+
+    it("AL-555: a receipt opened as allowed and refused at the next attempt reads suppressed with both answers", async () => {
+      const s = await openedOnly("LateRefusal");
+      const opened = must((await recordsOf(db, s.tenant))[0]);
+      await setFlag(s.donor, "do_not_contact");
+      const p = provider();
+      expect((await send(s, mailDeps(replay.url, p.send))).status).toBe(
+        "suppressed",
+      );
+
+      const record = must((await recordsOf(db, s.tenant))[0]);
+      expect(record).toMatchObject({
+        id: opened.id,
+        status: "suppressed",
+        consent: { reason: "do_not_contact", at_open: opened.consent },
+      });
+      await expect(historyOf(s.tenant)).resolves.toMatchObject([
+        { status: "suppressed", consent_snapshot: snapshotOf(record) },
+      ]);
+      expect(p.calls).toHaveLength(0);
+    });
+
+    it("AL-555: a receipt still allowed at the next attempt keeps the evaluation that let it go", async () => {
+      const s = await openedOnly("LateAllowed");
+      const opened = must((await recordsOf(db, s.tenant))[0]);
+      await setFlag(s.donor, "do_not_email");
+      const p = provider();
+      expect((await send(s, mailDeps(replay.url, p.send))).status).toBe("sent");
+
+      const record = must((await recordsOf(db, s.tenant))[0]);
+      expect(record.consent).toMatchObject({
+        allowed: true,
+        flags: { do_not_email: true },
+        at_open: opened.consent,
+      });
+      await expect(historyOf(s.tenant)).resolves.toMatchObject([
+        { consent_snapshot: snapshotOf(record) },
+      ]);
+      expect(p.calls).toHaveLength(1);
+    });
+
+    it("AL-555: a refusal after a call that may have gone out leaves the snapshot alone and the record unknown", async () => {
+      const s = await side("RefusedAfterCall");
+      await send(s, mailDeps(replay.url, provider([noAnswer()]).send));
+      const before = must((await historyOf(s.tenant))[0]);
+      await db.query(
+        "UPDATE public.email_send_logs SET claimed_at = now() - interval '11 minutes' WHERE tenant_id = $1",
+        [s.tenant],
+      );
+      await setFlag(s.donor, "do_not_contact");
+      const p = provider();
+      await send(s, mailDeps(replay.url, p.send));
+
+      expect(must((await recordsOf(db, s.tenant))[0])).toMatchObject({
+        status: "unknown",
+        error_code: "refused_after_call",
+      });
+      await expect(historyOf(s.tenant)).resolves.toEqual([
+        { ...before, status: "unknown" },
+      ]);
+      expect(p.calls).toHaveLength(0);
+    });
+
+    it("AL-555: when the history cannot be written, the receipt stays pending and nothing is called", async () => {
+      const s = await openedOnly("HistoryFails");
+      const before = await historyOf(s.tenant);
+      await setFlag(s.donor, "do_not_email");
+      const p = provider();
+      await db.query(
+        "ALTER TABLE public.communication_events ADD CONSTRAINT forced_failure CHECK (false) NOT VALID",
+      );
+
+      try {
+        await expect(send(s, mailDeps(replay.url, p.send))).rejects.toThrow(
+          "forced_failure",
+        );
+      } finally {
+        await db.query(
+          "ALTER TABLE public.communication_events DROP CONSTRAINT forced_failure",
+        );
+      }
+
+      expect(p.calls).toHaveLength(0);
+      expect(must((await recordsOf(db, s.tenant))[0])).toMatchObject({
+        status: "pending",
+        consent: { flags: { do_not_email: false } },
+      });
+      await expect(historyOf(s.tenant)).resolves.toEqual(before);
     });
 
     it("p3-missing-sender: with no sender the record reads not_sent and nothing is called; once connected the next send follows it", async () => {

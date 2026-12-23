@@ -238,7 +238,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 54,
+    "line": 61,
     "column": 1,
     "kind": "wrapper",
     "name": "detailReaderOf",
@@ -247,7 +247,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 741,
+    "line": 765,
     "column": 10,
     "kind": "call",
     "name": "detailReaderOf",
@@ -1312,7 +1312,7 @@
   {
     "file": "packages/api/src/cms/public/release.ts",
     "scope": "production",
-    "line": 103,
+    "line": 105,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1582,7 +1582,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 116,
+    "line": 117,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1591,7 +1591,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 194,
+    "line": 195,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1600,7 +1600,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 236,
+    "line": 237,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1609,7 +1609,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 308,
+    "line": 309,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1618,7 +1618,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 393,
+    "line": 394,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1868,18 +1868,9 @@
     "database": "generated"
   },
   {
-    "file": "packages/api/src/eve/notifications/delivery.ts",
-    "scope": "production",
-    "line": 568,
-    "column": 7,
-    "kind": "call",
-    "name": "mailClient",
-    "database": "generated"
-  },
-  {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 174,
+    "line": 176,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1888,7 +1879,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 406,
+    "line": 422,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1897,7 +1888,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 430,
+    "line": 446,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1906,7 +1897,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 832,
+    "line": 848,
     "column": 21,
     "kind": "call",
     "name": "commandClient",
@@ -2294,7 +2285,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 384,
+    "line": 385,
     "column": 33,
     "kind": "call",
     "name": "mailClient",
@@ -2303,7 +2294,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 426,
+    "line": 428,
     "column": 34,
     "kind": "call",
     "name": "adminClient",
@@ -2312,7 +2303,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 437,
+    "line": 439,
     "column": 27,
     "kind": "call",
     "name": "adminClient",
@@ -2321,7 +2312,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 476,
+    "line": 478,
     "column": 18,
     "kind": "call",
     "name": "adminClient",
@@ -2330,7 +2321,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 479,
+    "line": 481,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -2339,7 +2330,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 536,
+    "line": 542,
     "column": 53,
     "kind": "call",
     "name": "adminClient",
@@ -2348,7 +2339,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 546,
+    "line": 552,
     "column": 33,
     "kind": "call",
     "name": "adminClient",
@@ -3034,7 +3025,7 @@
   {
     "file": "packages/api/src/stripe/connect-webhook.ts",
     "scope": "production",
-    "line": 168,
+    "line": 169,
     "column": 47,
     "kind": "call",
     "name": "getAdminClient",
@@ -3043,7 +3034,7 @@
   {
     "file": "packages/api/src/stripe/payment-events-webhook.ts",
     "scope": "production",
-    "line": 272,
+    "line": 297,
     "column": 47,
     "kind": "call",
     "name": "getAdminClient",
@@ -3124,7 +3115,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 36,
+    "line": 37,
     "column": 1,
     "kind": "wrapper",
     "name": "getWorkflowAdminClient",
@@ -3133,7 +3124,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 37,
+    "line": 38,
     "column": 10,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -3142,7 +3133,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 103,
+    "line": 116,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3151,7 +3142,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 128,
+    "line": 142,
     "column": 28,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3160,7 +3151,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 159,
+    "line": 173,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3169,7 +3160,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 185,
+    "line": 199,
     "column": 26,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -3178,8 +3169,17 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 210,
+    "line": 228,
     "column": 24,
+    "kind": "call",
+    "name": "getWorkflowAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
+    "scope": "production",
+    "line": 271,
+    "column": 19,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "generated"
@@ -4691,6 +4691,132 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 155,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 175,
+    "column": 36,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 387,
+    "column": 22,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 388,
+    "column": 20,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 389,
+    "column": 18,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/anonymous-giver-fixture.ts",
+    "scope": "fixture",
+    "line": 390,
+    "column": 21,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 54,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 55,
+    "column": 7,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 85,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
+    "scope": "test",
+    "line": 97,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 177,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 178,
+    "column": 7,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 181,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/contribution-list-pages.live.test.ts",
+    "scope": "test",
+    "line": 196,
+    "column": 28,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/crm-person-record-gifts.live.test.ts",
     "scope": "test",
     "line": 271,
@@ -4733,6 +4859,51 @@
     "column": 27,
     "kind": "call",
     "name": "claimsClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/gift-state.live.test.ts",
+    "scope": "test",
+    "line": 103,
+    "column": 5,
+    "kind": "wrapper",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/gift-state.live.test.ts",
+    "scope": "test",
+    "line": 114,
+    "column": 17,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/gift-state.live.test.ts",
+    "scope": "test",
+    "line": 173,
+    "column": 25,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/gift-state.live.test.ts",
+    "scope": "test",
+    "line": 174,
+    "column": 27,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/gift-state.live.test.ts",
+    "scope": "test",
+    "line": 175,
+    "column": 26,
+    "kind": "call",
+    "name": "signIn",
     "database": "generated"
   },
   {
@@ -5170,6 +5341,26 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1041/accounting-policy-harness.ts",
+    "scope": "test",
+    "line": 135,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2147/starting-guide-service.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 20,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2250/with-tenant.acceptance.test.ts",
     "scope": "test",
     "line": 38,
@@ -5295,7 +5486,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 271,
+    "line": 275,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
@@ -5305,7 +5496,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 321,
+    "line": 325,
     "column": 34,
     "kind": "call",
     "name": "createClient",
@@ -5532,7 +5723,7 @@
   {
     "file": "tests/unit/acceptance/issue-2676/domain-readiness-refusals.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 429,
+    "line": 600,
     "column": 30,
     "kind": "call",
     "name": "worker",
@@ -6287,7 +6478,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 118,
+    "line": 119,
     "column": 22,
     "kind": "wrapper",
     "name": "client",
@@ -6296,7 +6487,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 120,
     "column": 9,
     "kind": "factory",
     "name": "createClient",
@@ -6306,7 +6497,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 124,
+    "line": 125,
     "column": 9,
     "kind": "call",
     "name": "client",
@@ -6315,7 +6506,25 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 219,
+    "line": 133,
+    "column": 26,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 267,
+    "column": 48,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 280,
     "column": 41,
     "kind": "call",
     "name": "client",
@@ -6324,7 +6533,7 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 231,
+    "line": 292,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -6450,6 +6659,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/crm-list-client.ts",
+    "scope": "test",
+    "line": 197,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 70,
@@ -6538,6 +6756,16 @@
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/ism31-task-attention.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 53,
+    "column": 25,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2681/list-opt-out-scope.realstack.acceptance.test.ts",
@@ -6983,7 +7211,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 358,
+    "line": 359,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
@@ -6992,7 +7220,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 379,
+    "line": 380,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -7001,7 +7229,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 503,
+    "line": 521,
     "column": 32,
     "kind": "call",
     "name": "receiptClient",
@@ -7010,7 +7238,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 640,
+    "line": 661,
     "column": 9,
     "kind": "call",
     "name": "receiptClient",
@@ -7019,7 +7247,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1030,
+    "line": 1054,
     "column": 9,
     "kind": "call",
     "name": "receiptClient",
@@ -7028,7 +7256,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1195,
+    "line": 1219,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7037,16 +7265,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1821,
-    "column": 26,
-    "kind": "call",
-    "name": "receiptClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 1866,
+    "line": 1927,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -7056,6 +7275,15 @@
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 1972,
+    "column": 26,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 2082,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
@@ -7462,7 +7690,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-gateway.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 61,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7471,7 +7699,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 884,
+    "line": 890,
     "column": 1,
     "kind": "wrapper",
     "name": "receiptClient",
@@ -7480,7 +7708,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 885,
+    "line": 891,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -7489,7 +7717,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1351,
+    "line": 1363,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7777,7 +8005,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1892,
+    "line": 1904,
     "column": 28,
     "kind": "call",
     "name": "receiptClient",
@@ -7786,7 +8014,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2236,
+    "line": 2248,
     "column": 28,
     "kind": "call",
     "name": "receiptClient",
@@ -7795,7 +8023,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 204,
+    "line": 186,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7804,7 +8032,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 250,
+    "line": 232,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7813,7 +8041,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 290,
+    "line": 272,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7822,7 +8050,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 333,
+    "line": 315,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7831,7 +8059,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 351,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7840,7 +8068,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 394,
+    "line": 376,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -7849,7 +8077,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 421,
+    "line": 403,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7858,17 +8086,8 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 487,
+    "line": 469,
     "column": 26,
-    "kind": "call",
-    "name": "receiptClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-senders.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 646,
-    "column": 22,
     "kind": "call",
     "name": "receiptClient",
     "database": "generated"
@@ -8456,7 +8675,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1582,
+    "line": 1581,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -8465,7 +8684,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1631,
+    "line": 1630,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -8483,7 +8702,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 66,
+    "line": 143,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -8717,6 +8936,16 @@
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-3581/assignment-legal-entities.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 131,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/apps/admin/admin-shell-profile-query.test.ts",
@@ -9002,7 +9231,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 183,
+    "line": 184,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9263,7 +9492,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 220,
+    "line": 223,
     "column": 1,
     "kind": "wrapper",
     "name": "createSupabaseFixture",
@@ -9272,7 +9501,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 273,
+    "line": 261,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9281,7 +9510,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 432,
+    "line": 412,
     "column": 20,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9290,7 +9519,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 449,
+    "line": 429,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9299,7 +9528,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 496,
+    "line": 476,
     "column": 23,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9308,7 +9537,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 502,
+    "line": 482,
     "column": 21,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9317,7 +9546,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 509,
+    "line": 489,
     "column": 23,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9326,7 +9555,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 528,
+    "line": 508,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9335,7 +9564,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 562,
+    "line": 542,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9344,7 +9573,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 586,
+    "line": 566,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9353,7 +9582,16 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 633,
+    "line": 611,
+    "column": 40,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 675,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9362,7 +9600,16 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 666,
+    "line": 722,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 848,
     "column": 20,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9371,7 +9618,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 685,
+    "line": 867,
     "column": 20,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9380,7 +9627,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 730,
+    "line": 898,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9389,7 +9636,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 762,
+    "line": 926,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9398,7 +9645,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 796,
+    "line": 956,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9407,7 +9654,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 839,
+    "line": 999,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9416,7 +9663,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 851,
+    "line": 1011,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9425,7 +9672,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 865,
+    "line": 1025,
     "column": 21,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9434,7 +9681,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 895,
+    "line": 1055,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9443,7 +9690,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 933,
+    "line": 1093,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9452,7 +9699,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1014,
+    "line": 1174,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9461,7 +9708,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1064,
+    "line": 1224,
     "column": 21,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9470,7 +9717,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1113,
+    "line": 1273,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9479,7 +9726,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1146,
+    "line": 1306,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9488,7 +9735,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1181,
+    "line": 1341,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9497,35 +9744,8 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1243,
+    "line": 1403,
     "column": 26,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1298,
-    "column": 22,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1352,
-    "column": 24,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1376,
-    "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
     "database": "generated"
@@ -9542,7 +9762,43 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1600,
+    "line": 1512,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1572,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1592,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1614,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1666,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9551,7 +9807,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1633,
+    "line": 1748,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9560,7 +9816,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1649,
+    "line": 1890,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9569,7 +9825,25 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1661,
+    "line": 1923,
+    "column": 22,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1939,
+    "column": 22,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1951,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9578,7 +9852,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-totals.test.ts",
     "scope": "test",
-    "line": 252,
+    "line": 246,
     "column": 1,
     "kind": "wrapper",
     "name": "createSupabaseFixture",
@@ -9587,7 +9861,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-totals.test.ts",
     "scope": "test",
-    "line": 253,
+    "line": 247,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9596,7 +9870,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-totals.test.ts",
     "scope": "test",
-    "line": 353,
+    "line": 322,
     "column": 20,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9605,7 +9879,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-totals.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 338,
     "column": 26,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9614,7 +9888,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-report-totals.test.ts",
     "scope": "test",
-    "line": 701,
+    "line": 668,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -9876,6 +10150,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/admin/contribution-fund-system-purpose.test.ts",
+    "scope": "test",
+    "line": 121,
+    "column": 19,
+    "kind": "call",
+    "name": "fakeAdmin",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/admin/contribution-operations-history-order.test.ts",
     "scope": "test",
     "line": 96,
@@ -9887,7 +10170,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 269,
     "column": 32,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9932,7 +10215,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 73,
+    "line": 75,
     "column": 1,
     "kind": "wrapper",
     "name": "createSupabaseStub",
@@ -9941,7 +10224,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 77,
+    "line": 79,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9950,7 +10233,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 156,
+    "line": 172,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -9959,7 +10242,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 228,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -9968,7 +10251,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 354,
+    "line": 336,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -9977,7 +10260,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 721,
+    "line": 669,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -9986,7 +10269,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 827,
+    "line": 743,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -9995,7 +10278,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 938,
+    "line": 854,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -10004,7 +10287,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 444,
+    "line": 453,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10013,7 +10296,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 452,
+    "line": 461,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10112,7 +10395,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-stub.ts",
     "scope": "test",
-    "line": 1340,
+    "line": 1350,
     "column": 1,
     "kind": "wrapper",
     "name": "stub",
@@ -10121,7 +10404,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-stub.ts",
     "scope": "test",
-    "line": 1517,
+    "line": 1527,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10627,7 +10910,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 452,
+    "line": 446,
     "column": 26,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10636,7 +10919,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 547,
+    "line": 542,
     "column": 30,
     "kind": "wrapper",
     "name": "createLoaderStub",
@@ -10645,7 +10928,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 558,
+    "line": 553,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10654,7 +10937,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 573,
+    "line": 568,
     "column": 26,
     "kind": "call",
     "name": "createLoaderStub",
@@ -10663,7 +10946,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 628,
+    "line": 623,
     "column": 29,
     "kind": "call",
     "name": "createLoaderStub",
@@ -10672,7 +10955,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 663,
+    "line": 658,
     "column": 37,
     "kind": "wrapper",
     "name": "sessionWithoutSystemFunds",
@@ -10681,7 +10964,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 739,
+    "line": 734,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10690,10 +10973,19 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
     "scope": "test",
-    "line": 773,
+    "line": 768,
     "column": 21,
     "kind": "call",
     "name": "sessionWithoutSystemFunds",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/contribution-shared-row-inputs.test.ts",
+    "scope": "test",
+    "line": 1138,
+    "column": 20,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
     "database": "generated"
   },
   {
@@ -10717,7 +11009,7 @@
   {
     "file": "tests/unit/packages/api/admin/contributions-refund-basis.test.ts",
     "scope": "test",
-    "line": 62,
+    "line": 63,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10726,7 +11018,7 @@
   {
     "file": "tests/unit/packages/api/admin/contributions-search-cap.test.ts",
     "scope": "test",
-    "line": 20,
+    "line": 27,
     "column": 19,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10735,7 +11027,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 16,
+    "line": 21,
     "column": 1,
     "kind": "wrapper",
     "name": "createRecordingSupabase",
@@ -10744,7 +11036,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 21,
+    "line": 31,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10753,34 +11045,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 108,
-    "column": 31,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 121,
-    "column": 31,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 149,
-    "column": 33,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 160,
+    "line": 113,
     "column": 40,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10789,7 +11054,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 129,
+    "column": 31,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 157,
     "column": 33,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10798,7 +11072,25 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 168,
+    "column": 40,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 184,
+    "column": 33,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 254,
     "column": 35,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10807,7 +11099,25 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 259,
+    "line": 267,
+    "column": 44,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 327,
+    "column": 42,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 374,
     "column": 31,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10816,8 +11126,8 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 319,
-    "column": 40,
+    "line": 418,
+    "column": 42,
     "kind": "call",
     "name": "createRecordingSupabase",
     "database": "generated"
@@ -10825,7 +11135,25 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 352,
+    "line": 470,
+    "column": 13,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 497,
+    "column": 42,
+    "kind": "call",
+    "name": "createRecordingSupabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
+    "scope": "test",
+    "line": 547,
     "column": 43,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10834,16 +11162,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 399,
-    "column": 40,
-    "kind": "call",
-    "name": "createRecordingSupabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
-    "scope": "test",
-    "line": 417,
+    "line": 594,
     "column": 24,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10852,7 +11171,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-list-service.test.ts",
     "scope": "test",
-    "line": 431,
+    "line": 608,
     "column": 24,
     "kind": "call",
     "name": "createRecordingSupabase",
@@ -10861,7 +11180,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
     "scope": "test",
-    "line": 11,
+    "line": 19,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10870,7 +11189,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
     "scope": "test",
-    "line": 41,
+    "line": 49,
     "column": 11,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10879,7 +11198,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
     "scope": "test",
-    "line": 53,
+    "line": 60,
+    "column": 3,
+    "kind": "wrapper",
+    "name": "workerReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
+    "scope": "test",
+    "line": 63,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10888,8 +11216,35 @@
   {
     "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
     "scope": "test",
-    "line": 112,
+    "line": 79,
+    "column": 31,
+    "kind": "call",
+    "name": "workerReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
+    "scope": "test",
+    "line": 108,
+    "column": 31,
+    "kind": "call",
+    "name": "workerReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
+    "scope": "test",
+    "line": 143,
     "column": 11,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-member-labels.test.ts",
+    "scope": "test",
+    "line": 155,
+    "column": 9,
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
@@ -11237,6 +11592,69 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/admin/gift-disputes.test.ts",
+    "scope": "test",
+    "line": 40,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "disputeReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/gift-disputes.test.ts",
+    "scope": "test",
+    "line": 43,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/gift-disputes.test.ts",
+    "scope": "test",
+    "line": 53,
+    "column": 26,
+    "kind": "call",
+    "name": "disputeReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/gift-disputes.test.ts",
+    "scope": "test",
+    "line": 120,
+    "column": 9,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/gift-disputes.test.ts",
+    "scope": "test",
+    "line": 130,
+    "column": 18,
+    "kind": "call",
+    "name": "disputeReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/gift-disputes.test.ts",
+    "scope": "test",
+    "line": 134,
+    "column": 18,
+    "kind": "call",
+    "name": "disputeReads",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/gift-review-follow-ups.test.ts",
+    "scope": "test",
+    "line": 80,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/admin/member-care/handlers.test.ts",
     "scope": "test",
     "line": 482,
@@ -11392,7 +11810,7 @@
   {
     "file": "tests/unit/packages/api/admin/posted-contribution-rows.test.ts",
     "scope": "test",
-    "line": 115,
+    "line": 116,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11417,6 +11835,42 @@
     "name": "createServerClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
+    "scope": "test",
+    "line": 340,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "serviceKeyClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
+    "scope": "test",
+    "line": 341,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
+    "scope": "test",
+    "line": 536,
+    "column": 24,
+    "kind": "call",
+    "name": "serviceKeyClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
+    "scope": "test",
+    "line": 560,
+    "column": 9,
+    "kind": "call",
+    "name": "serviceKeyClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/admin/support-hub/canned-response-conflict.test.ts",
@@ -11475,7 +11929,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 120,
+    "line": 121,
     "column": 1,
     "kind": "wrapper",
     "name": "createPagedSessionClient",
@@ -11484,7 +11938,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 219,
+    "line": 220,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11493,7 +11947,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 244,
+    "line": 245,
     "column": 25,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11502,7 +11956,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 389,
+    "line": 390,
     "column": 36,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11511,7 +11965,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 420,
+    "line": 421,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11520,7 +11974,16 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 521,
+    "line": 466,
+    "column": 7,
+    "kind": "call",
+    "name": "createPagedSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
+    "scope": "test",
+    "line": 570,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11529,7 +11992,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 604,
+    "line": 653,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11538,7 +12001,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 632,
+    "line": 681,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11547,7 +12010,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 674,
+    "line": 723,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11556,7 +12019,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/report-export.test.ts",
     "scope": "test",
-    "line": 717,
+    "line": 766,
     "column": 24,
     "kind": "call",
     "name": "createPagedSessionClient",
@@ -11674,7 +12137,16 @@
   {
     "file": "tests/unit/packages/api/crm-relationships.test.ts",
     "scope": "test",
-    "line": 274,
+    "line": 288,
+    "column": 33,
+    "kind": "call",
+    "name": "pageClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/crm-relationships.test.ts",
+    "scope": "test",
+    "line": 312,
     "column": 21,
     "kind": "call",
     "name": "pageClient",
@@ -12714,7 +13186,7 @@
   {
     "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 175,
     "column": 18,
     "kind": "call",
     "name": "deliverWith",
@@ -12723,7 +13195,16 @@
   {
     "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
     "scope": "test",
-    "line": 203,
+    "line": 237,
+    "column": 18,
+    "kind": "call",
+    "name": "deliverWith",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
+    "scope": "test",
+    "line": 267,
     "column": 20,
     "kind": "call",
     "name": "deliverWith",
@@ -13315,6 +13796,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/eve-github-operator.test.ts",
+    "scope": "test",
+    "line": 220,
+    "column": 29,
+    "kind": "call",
+    "name": "eveRpcClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/eve-governance-route.test.ts",
     "scope": "test",
     "line": 55,
@@ -13741,7 +14231,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-delivery-deadline.test.ts",
     "scope": "test",
-    "line": 126,
+    "line": 127,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13822,7 +14312,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 409,
+    "line": 423,
     "column": 44,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13831,7 +14321,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 429,
+    "line": 443,
     "column": 60,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13840,7 +14330,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 463,
+    "line": 477,
     "column": 41,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13849,7 +14339,7 @@
   {
     "file": "tests/unit/packages/api/eve-notification-settings.test.ts",
     "scope": "test",
-    "line": 489,
+    "line": 503,
     "column": 39,
     "kind": "call",
     "name": "eveRpcClient",
@@ -13858,16 +14348,16 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 37,
+    "line": 30,
     "column": 1,
     "kind": "wrapper",
-    "name": "discordClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 46,
+    "line": 39,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13876,37 +14366,28 @@
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 293,
+    "line": 286,
     "column": 27,
     "kind": "call",
-    "name": "discordClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 389,
+    "line": 383,
     "column": 27,
     "kind": "call",
-    "name": "discordClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/eve-notifications.test.ts",
     "scope": "test",
-    "line": 500,
-    "column": 27,
+    "line": 526,
+    "column": 22,
     "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/eve-notifications.test.ts",
-    "scope": "test",
-    "line": 810,
-    "column": 27,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
+    "name": "deliveryClient",
     "database": "generated"
   },
   {
@@ -14716,7 +15197,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 52,
+    "line": 57,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeClient",
@@ -14725,7 +15206,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 120,
+    "line": 124,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -14734,7 +15215,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 270,
+    "line": 284,
     "column": 20,
     "kind": "call",
     "name": "createFakeClient",
@@ -14743,7 +15224,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 413,
+    "line": 427,
     "column": 20,
     "kind": "call",
     "name": "createFakeClient",
@@ -14752,7 +15233,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 547,
+    "line": 561,
     "column": 22,
     "kind": "call",
     "name": "createFakeClient",
@@ -15322,7 +15803,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 408,
+    "line": 409,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeClient",
@@ -15331,7 +15812,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 610,
+    "line": 612,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15340,7 +15821,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 948,
+    "line": 950,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15349,7 +15830,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1037,
+    "line": 1039,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15358,7 +15839,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1087,
+    "line": 1089,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -15367,7 +15848,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1115,
+    "line": 1117,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -15376,7 +15857,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1201,
+    "line": 1203,
     "column": 47,
     "kind": "call",
     "name": "createFakeClient",
@@ -15385,7 +15866,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1237,
+    "line": 1239,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -15394,7 +15875,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1295,
+    "line": 1297,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -15403,7 +15884,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1339,
+    "line": 1341,
     "column": 26,
     "kind": "call",
     "name": "createFakeClient",
@@ -15412,7 +15893,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1424,
+    "line": 1426,
     "column": 36,
     "kind": "call",
     "name": "createFakeClient",
@@ -15421,7 +15902,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1458,
+    "line": 1460,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15430,7 +15911,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1540,
+    "line": 1525,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15439,7 +15920,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1624,
+    "line": 1594,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15448,7 +15929,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1796,
+    "line": 1765,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -15457,7 +15938,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1922,
+    "line": 1891,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -15466,7 +15947,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 2001,
+    "line": 1970,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -15729,7 +16210,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 20,
+    "line": 19,
     "column": 1,
     "kind": "wrapper",
     "name": "donorReader",
@@ -15738,7 +16219,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 23,
+    "line": 22,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15747,7 +16228,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 78,
+    "line": 77,
     "column": 1,
     "kind": "wrapper",
     "name": "lookupClient",
@@ -15756,7 +16237,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 86,
+    "line": 85,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15765,7 +16246,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 151,
+    "line": 150,
     "column": 18,
     "kind": "call",
     "name": "lookupClient",
@@ -15774,7 +16255,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 191,
+    "line": 190,
     "column": 17,
     "kind": "wrapper",
     "name": "world",
@@ -15783,7 +16264,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 195,
+    "line": 194,
     "column": 5,
     "kind": "call",
     "name": "donorReader",
@@ -15792,7 +16273,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 203,
+    "line": 202,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -15801,7 +16282,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 227,
+    "line": 226,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -15810,7 +16291,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 243,
+    "line": 242,
     "column": 9,
     "kind": "call",
     "name": "world",
@@ -15819,7 +16300,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 252,
+    "line": 251,
     "column": 9,
     "kind": "call",
     "name": "world",
@@ -15828,7 +16309,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 266,
+    "line": 265,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -15837,7 +16318,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 294,
+    "line": 293,
     "column": 9,
     "kind": "call",
     "name": "donorReader",
@@ -15846,7 +16327,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 304,
+    "line": 303,
     "column": 9,
     "kind": "call",
     "name": "donorReader",
@@ -15855,7 +16336,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 316,
+    "line": 315,
     "column": 18,
     "kind": "call",
     "name": "lookupClient",
@@ -15864,7 +16345,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 341,
+    "line": 340,
     "column": 3,
     "kind": "wrapper",
     "name": "linksClient",
@@ -15873,7 +16354,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 345,
+    "line": 344,
     "column": 10,
     "kind": "call",
     "name": "donorReader",
@@ -15882,7 +16363,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 355,
+    "line": 354,
     "column": 18,
     "kind": "call",
     "name": "linksClient",
@@ -15891,25 +16372,7 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 382,
-    "column": 18,
-    "kind": "call",
-    "name": "linksClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/shared/queries.test.ts",
-    "scope": "test",
-    "line": 520,
-    "column": 3,
-    "kind": "wrapper",
-    "name": "labelsClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/shared/queries.test.ts",
-    "scope": "test",
-    "line": 523,
+    "line": 379,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15918,37 +16381,10 @@
   {
     "file": "tests/unit/packages/api/shared/queries.test.ts",
     "scope": "test",
-    "line": 549,
-    "column": 31,
+    "line": 391,
+    "column": 18,
     "kind": "call",
-    "name": "labelsClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/shared/queries.test.ts",
-    "scope": "test",
-    "line": 598,
-    "column": 23,
-    "kind": "call",
-    "name": "labelsClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/shared/queries.test.ts",
-    "scope": "test",
-    "line": 615,
-    "column": 21,
-    "kind": "call",
-    "name": "labelsClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/shared/queries.test.ts",
-    "scope": "test",
-    "line": 646,
-    "column": 33,
-    "kind": "call",
-    "name": "labelsClient",
+    "name": "linksClient",
     "database": "generated"
   },
   {
@@ -16306,7 +16742,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 222,
+    "line": 229,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -16315,7 +16751,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 386,
+    "line": 393,
     "column": 7,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16324,7 +16760,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 402,
+    "line": 409,
     "column": 7,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16333,7 +16769,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 429,
+    "line": 436,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16342,7 +16778,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 457,
+    "line": 464,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16351,7 +16787,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 510,
+    "line": 517,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16360,7 +16796,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 531,
+    "line": 538,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16369,7 +16805,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 542,
+    "line": 549,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16378,7 +16814,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 563,
+    "line": 570,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16387,7 +16823,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 585,
+    "line": 592,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16396,7 +16832,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 621,
+    "line": 628,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16405,7 +16841,16 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 659,
+    "line": 661,
+    "column": 16,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
+    "scope": "test",
+    "line": 699,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16414,7 +16859,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 698,
+    "line": 738,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16423,7 +16868,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 731,
+    "line": 771,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16432,7 +16877,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 820,
+    "line": 859,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16441,7 +16886,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 874,
+    "line": 913,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16450,7 +16895,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 908,
+    "line": 947,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16459,7 +16904,7 @@
   {
     "file": "tests/unit/packages/api/stripe-connect-webhook.test.ts",
     "scope": "test",
-    "line": 945,
+    "line": 984,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16612,7 +17057,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 129,
+    "line": 131,
     "column": 1,
     "kind": "wrapper",
     "name": "fakeDatabase",
@@ -16621,7 +17066,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 218,
+    "line": 223,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -16630,7 +17075,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 249,
+    "line": 254,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16639,7 +17084,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 273,
+    "line": 278,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16648,7 +17093,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 310,
+    "line": 315,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16657,7 +17102,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 328,
+    "line": 333,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16666,17 +17111,8 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 346,
-    "column": 16,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
-    "scope": "test",
-    "line": 371,
-    "column": 16,
+    "line": 353,
+    "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
     "database": "generated"
@@ -16685,6 +17121,24 @@
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
     "line": 403,
+    "column": 16,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
+    "scope": "test",
+    "line": 428,
+    "column": 16,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
+    "scope": "test",
+    "line": 460,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16693,7 +17147,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 421,
+    "line": 478,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16702,25 +17156,7 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 442,
-    "column": 16,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
-    "scope": "test",
-    "line": 470,
-    "column": 16,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
-    "scope": "test",
-    "line": 493,
+    "line": 501,
     "column": 18,
     "kind": "call",
     "name": "fakeDatabase",
@@ -16729,7 +17165,34 @@
   {
     "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
     "scope": "test",
-    "line": 521,
+    "line": 523,
+    "column": 16,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
+    "scope": "test",
+    "line": 551,
+    "column": 16,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
+    "scope": "test",
+    "line": 574,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeDatabase",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/stripe/payment-events-webhook-recurring.test.ts",
+    "scope": "test",
+    "line": 602,
     "column": 16,
     "kind": "call",
     "name": "fakeDatabase",
@@ -17011,7 +17474,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 140,
+    "line": 144,
     "column": 1,
     "kind": "wrapper",
     "name": "createInboundClientMock",
@@ -17020,7 +17483,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 379,
+    "line": 399,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17029,7 +17492,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 410,
+    "line": 430,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17038,7 +17501,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 483,
+    "line": 503,
     "column": 3,
     "kind": "wrapper",
     "name": "routedBody",
@@ -17047,7 +17510,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 484,
+    "line": 504,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17056,7 +17519,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 498,
+    "line": 518,
     "column": 18,
     "kind": "call",
     "name": "routedBody",
@@ -17065,7 +17528,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 562,
+    "line": 582,
     "column": 20,
     "kind": "call",
     "name": "routedBody",
@@ -17074,16 +17537,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 586,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 613,
+    "line": 606,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17101,7 +17555,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 671,
+    "line": 653,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17110,7 +17564,16 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 719,
+    "line": 691,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 739,
     "column": 18,
     "kind": "call",
     "name": "routedBody",
@@ -17119,25 +17582,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 754,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 764,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 838,
+    "line": 811,
     "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17146,7 +17591,25 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 912,
+    "line": 855,
+    "column": 20,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 877,
+    "column": 20,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 919,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17155,8 +17618,8 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 957,
-    "column": 18,
+    "line": 953,
+    "column": 20,
     "kind": "call",
     "name": "createInboundClientMock",
     "database": "generated"
@@ -17164,25 +17627,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 987,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 1015,
-    "column": 18,
-    "kind": "call",
-    "name": "createInboundClientMock",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
-    "scope": "test",
-    "line": 1039,
+    "line": 1028,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17192,6 +17637,24 @@
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
     "line": 1053,
+    "column": 20,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1105,
+    "column": 20,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1159,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17200,7 +17663,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1063,
+    "line": 1169,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17209,7 +17672,16 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1082,
+    "line": 1243,
+    "column": 20,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1317,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17218,7 +17690,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1108,
+    "line": 1362,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17227,7 +17699,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1125,
+    "line": 1392,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17236,7 +17708,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1146,
+    "line": 1420,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17245,7 +17717,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1170,
+    "line": 1444,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17254,7 +17726,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1199,
+    "line": 1458,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17263,7 +17735,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1217,
+    "line": 1468,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17272,7 +17744,7 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1249,
+    "line": 1487,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17281,7 +17753,70 @@
   {
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
-    "line": 1285,
+    "line": 1513,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1530,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1551,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1575,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1604,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1622,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1654,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 1690,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",
@@ -17434,7 +17969,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 264,
+    "line": 265,
     "column": 1,
     "kind": "wrapper",
     "name": "deps",
@@ -17443,7 +17978,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 294,
+    "line": 295,
     "column": 15,
     "kind": "call",
     "name": "deps",
@@ -17452,7 +17987,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 328,
+    "line": 329,
     "column": 15,
     "kind": "call",
     "name": "deps",
@@ -17461,7 +17996,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 370,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17470,7 +18005,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 409,
+    "line": 410,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17479,7 +18014,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 448,
+    "line": 449,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -17497,61 +18032,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 508,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 545,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 559,
-    "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 621,
-    "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 663,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 718,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 744,
+    "line": 501,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -17560,16 +18041,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 756,
-    "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 788,
+    "line": 532,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17578,7 +18050,79 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 856,
+    "line": 569,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 583,
+    "column": 43,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 645,
+    "column": 43,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 687,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 742,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 768,
+    "column": 28,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 780,
+    "column": 43,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 812,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 880,
     "column": 18,
     "kind": "call",
     "name": "deps",
@@ -17587,7 +18131,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 875,
+    "line": 899,
     "column": 24,
     "kind": "call",
     "name": "deps",
@@ -17596,7 +18140,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 881,
+    "line": 905,
     "column": 24,
     "kind": "call",
     "name": "deps",
@@ -17605,7 +18149,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 898,
+    "line": 922,
     "column": 35,
     "kind": "call",
     "name": "deps",
@@ -17614,7 +18158,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 918,
+    "line": 942,
     "column": 24,
     "kind": "call",
     "name": "deps",
@@ -17623,7 +18167,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 948,
+    "line": 972,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17632,7 +18176,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 993,
+    "line": 1017,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17641,7 +18185,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1029,
+    "line": 1053,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -17650,7 +18194,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1067,
+    "line": 1091,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17659,7 +18203,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1129,
+    "line": 1153,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17668,7 +18212,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1163,
+    "line": 1187,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17677,7 +18221,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1199,
+    "line": 1223,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17686,7 +18230,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1229,
+    "line": 1253,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -17695,7 +18239,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1249,
+    "line": 1273,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -17704,7 +18248,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1275,
+    "line": 1299,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17713,16 +18257,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1334,
-    "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 1361,
+    "line": 1358,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17732,6 +18267,15 @@
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
     "line": 1385,
+    "column": 43,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 1409,
     "column": 45,
     "kind": "call",
     "name": "deps",
@@ -17740,7 +18284,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1413,
+    "line": 1437,
     "column": 45,
     "kind": "call",
     "name": "deps",
@@ -17749,7 +18293,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1439,
+    "line": 1463,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17758,7 +18302,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1613,
+    "line": 1637,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -17767,7 +18311,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1647,
+    "line": 1671,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17776,7 +18320,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1681,
+    "line": 1705,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17785,7 +18329,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1730,
+    "line": 1754,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17794,7 +18338,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1800,
+    "line": 1824,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17803,17 +18347,8 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 1850,
+    "line": 1874,
     "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 1880,
-    "column": 28,
     "kind": "call",
     "name": "deps",
     "database": "structural"
@@ -17822,78 +18357,6 @@
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
     "line": 1904,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 1923,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2103,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2201,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2332,
-    "column": 15,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2365,
-    "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2381,
-    "column": 43,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2415,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 2433,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -17902,7 +18365,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2493,
+    "line": 1928,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17911,7 +18374,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2513,
+    "line": 1947,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17920,7 +18383,88 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2552,
+    "line": 2127,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2225,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2356,
+    "column": 15,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2389,
+    "column": 43,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2405,
+    "column": 43,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2439,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2457,
+    "column": 28,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2517,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2537,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 2576,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -17929,7 +18473,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2586,
+    "line": 2610,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17938,7 +18482,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2619,
+    "line": 2643,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17947,7 +18491,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2644,
+    "line": 2668,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17956,7 +18500,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2688,
+    "line": 2712,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17965,7 +18509,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2703,
+    "line": 2727,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -17974,7 +18518,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2728,
+    "line": 2752,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17983,7 +18527,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2764,
+    "line": 2788,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -17992,7 +18536,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2805,
+    "line": 2829,
     "column": 43,
     "kind": "call",
     "name": "deps",
@@ -18001,7 +18545,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2880,
+    "line": 2904,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18010,7 +18554,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2916,
+    "line": 2940,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18019,7 +18563,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2953,
+    "line": 2977,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18028,7 +18572,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 2988,
+    "line": 3012,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18037,7 +18581,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3023,
+    "line": 3047,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18046,7 +18590,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3067,
+    "line": 3091,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18055,7 +18599,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3206,
+    "line": 3230,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18064,7 +18608,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3298,
+    "line": 3322,
     "column": 32,
     "kind": "call",
     "name": "deps",
@@ -18073,7 +18617,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3332,
+    "line": 3356,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18082,7 +18626,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3441,
+    "line": 3465,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18091,7 +18635,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3473,
+    "line": 3497,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18100,7 +18644,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3485,
+    "line": 3509,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18109,16 +18653,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3511,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 3542,
+    "line": 3535,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18136,7 +18671,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3581,
+    "line": 3590,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18154,7 +18689,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3620,
+    "line": 3629,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18172,7 +18707,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3656,
+    "line": 3668,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18181,7 +18716,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3673,
+    "line": 3680,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18190,7 +18725,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3709,
+    "line": 3697,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18199,7 +18734,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3735,
+    "line": 3733,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18208,7 +18743,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3758,
+    "line": 3759,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18217,7 +18752,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3806,
+    "line": 3782,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18226,7 +18761,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3867,
+    "line": 3830,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18235,7 +18770,16 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3942,
+    "line": 3891,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 3966,
     "column": 11,
     "kind": "call",
     "name": "deps",
@@ -18244,7 +18788,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 3999,
+    "line": 4023,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18253,7 +18797,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4038,
+    "line": 4062,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -18262,7 +18806,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4050,
+    "line": 4074,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18271,7 +18815,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4118,
+    "line": 4142,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -18280,7 +18824,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4148,
+    "line": 4172,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18289,7 +18833,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4239,
+    "line": 4263,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18298,7 +18842,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4302,
+    "line": 4326,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18307,7 +18851,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4357,
+    "line": 4381,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18316,7 +18860,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4387,
+    "line": 4411,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18325,7 +18869,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4509,
+    "line": 4533,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18334,7 +18878,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4601,
+    "line": 4625,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18343,7 +18887,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4668,
+    "line": 4692,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18352,7 +18896,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4711,
+    "line": 4735,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18361,7 +18905,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4723,
+    "line": 4747,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18370,7 +18914,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4744,
+    "line": 4768,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18379,7 +18923,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4774,
+    "line": 4798,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18388,7 +18932,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 4823,
+    "line": 4847,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18397,7 +18941,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5023,
+    "line": 5047,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18406,7 +18950,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5079,
+    "line": 5103,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18415,7 +18959,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5178,
+    "line": 5202,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18424,7 +18968,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5424,
+    "line": 5448,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18433,7 +18977,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5477,
+    "line": 5501,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18442,7 +18986,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5524,
+    "line": 5548,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18451,7 +18995,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5562,
+    "line": 5586,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18460,7 +19004,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5610,
+    "line": 5634,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18469,7 +19013,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5647,
+    "line": 5671,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18478,7 +19022,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5687,
+    "line": 5711,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18487,7 +19031,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5714,
+    "line": 5738,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18496,7 +19040,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5739,
+    "line": 5763,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18505,7 +19049,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5772,
+    "line": 5796,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18514,7 +19058,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5802,
+    "line": 5826,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18523,7 +19067,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5827,
+    "line": 5851,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18532,7 +19076,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 5978,
+    "line": 6002,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18541,7 +19085,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6008,
+    "line": 6032,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18550,7 +19094,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6051,
+    "line": 6075,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18559,7 +19103,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6085,
+    "line": 6109,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18568,7 +19112,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6113,
+    "line": 6137,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18577,7 +19121,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6148,
+    "line": 6172,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18586,7 +19130,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6203,
+    "line": 6227,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18595,7 +19139,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6238,
+    "line": 6262,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18604,7 +19148,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6275,
+    "line": 6299,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18613,7 +19157,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6304,
+    "line": 6328,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18622,7 +19166,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6336,
+    "line": 6360,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18631,7 +19175,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6365,
+    "line": 6389,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18640,7 +19184,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6425,
+    "line": 6449,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18649,7 +19193,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6496,
+    "line": 6520,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18658,7 +19202,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6569,
+    "line": 6593,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18667,7 +19211,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6596,
+    "line": 6620,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18676,7 +19220,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6644,
+    "line": 6668,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18685,7 +19229,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6675,
+    "line": 6699,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18694,7 +19238,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6734,
+    "line": 6758,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18703,7 +19247,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6785,
+    "line": 6809,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18712,7 +19256,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6819,
+    "line": 6843,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18721,7 +19265,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6849,
+    "line": 6873,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18730,7 +19274,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6877,
+    "line": 6901,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18739,7 +19283,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6908,
+    "line": 6932,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18748,16 +19292,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 6948,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 6976,
+    "line": 6972,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18775,16 +19310,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7113,
-    "column": 9,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 7209,
+    "line": 7024,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -18793,16 +19319,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7302,
-    "column": 7,
-    "kind": "call",
-    "name": "deps",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
-    "scope": "test",
-    "line": 7327,
+    "line": 7137,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -18811,7 +19328,34 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7362,
+    "line": 7233,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 7326,
+    "column": 7,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 7351,
+    "column": 9,
+    "kind": "call",
+    "name": "deps",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
+    "scope": "test",
+    "line": 7386,
     "column": 30,
     "kind": "call",
     "name": "deps",
@@ -18820,7 +19364,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7591,
+    "line": 7615,
     "column": 30,
     "kind": "call",
     "name": "deps",
@@ -18829,7 +19373,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7623,
+    "line": 7647,
     "column": 28,
     "kind": "call",
     "name": "deps",
@@ -19252,7 +19796,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 299,
+    "line": 303,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -19261,7 +19805,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 375,
+    "line": 379,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -19270,7 +19814,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/route.test.ts",
     "scope": "test",
-    "line": 172,
+    "line": 200,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -19279,7 +19823,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/route.test.ts",
     "scope": "test",
-    "line": 198,
+    "line": 226,
     "column": 21,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19297,7 +19841,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/storage.test.ts",
     "scope": "test",
-    "line": 191,
+    "line": 192,
     "column": 24,
     "kind": "call",
     "name": "getAdminClient",

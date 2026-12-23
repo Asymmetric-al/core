@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  SHARED_NO_GIFT_DATE_LABEL,
+} from "@asym/api/admin/contribution-shared";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
   useAdminCrmRecordDetail,
@@ -64,7 +67,7 @@ import {
   crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
@@ -88,6 +91,7 @@ type DrawerTimelineEntry = {
   description: string | null;
   id: string;
   occurredAt: string;
+  dateKind?: CrmDonorDetailResponse["timeline"][number]["dateKind"];
   title: string;
 };
 
@@ -257,9 +261,9 @@ function DetailDrawerIdentity({
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <CrmStatusBadge status={contact.lifecycleStatus} />
-            {contact.recordType ? (
-              <Badge variant="outline">{toCrmLabel(contact.recordType)}</Badge>
-            ) : null}
+            <Badge variant="outline">
+              {crmRecordTypeLabel(contact.recordType)}
+            </Badge>
             <Badge variant="outline">
               {contact.portalAccessLabel === "linked" ? (
                 <>
@@ -491,12 +495,18 @@ function DetailDrawerTimeline({
                 <p className="text-sm font-medium text-foreground">
                   {entry.title}
                 </p>
-                <time
-                  dateTime={entry.occurredAt}
-                  className="text-xs text-muted-foreground tabular-nums"
-                >
-                  {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
-                </time>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {entry.dateKind === "started" && entry.occurredAt
+                    ? "Started "
+                    : null}
+                  {entry.occurredAt ? (
+                    <time dateTime={entry.occurredAt}>
+                      {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
+                    </time>
+                  ) : (
+                    SHARED_NO_GIFT_DATE_LABEL
+                  )}
+                </span>
               </div>
               {entry.description ? (
                 <p className="text-sm text-muted-foreground">

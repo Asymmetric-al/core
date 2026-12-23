@@ -17,7 +17,7 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
-import { bodyFromPageCopy } from "./helpers/received-bodies";
+import { bodyFromPageCopy, trackOpenDocument } from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
 import {
   addExpiredStubSession,
@@ -747,8 +747,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     ["fetch", "xhr"].includes(request.resourceType());
 
   const inFlight = new Set<Request>();
-  const documentOf = new Map<Request, number>();
-  let openDocument = 0;
+  const documents = trackOpenDocument<Request>();
   const reads: Promise<ReceivedBody>[] = [];
   const fetched: { key: string; url: string; status: number }[] = [];
   const bodies: ReceivedBody[] = [];
@@ -760,7 +759,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
 
     lastStart = Date.now();
-    documentOf.set(request, openDocument);
+    documents.called(request);
 
     if (!isFetch(request)) {
       inFlight.add(request);
@@ -777,7 +776,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
 
     clearRequestSet(inFlight);
-    openDocument += 1;
+    documents.opened();
   };
 
   const onResponse = (response: PlaywrightResponse) => {
@@ -795,7 +794,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
 
-    if (isFetch(request) && documentOf.get(request) !== openDocument) {
+    if (isFetch(request) && !documents.isFromOpenDocument(request)) {
       reads.push(
         readBody(response).then((body) =>
           "text" in body
@@ -885,7 +884,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   return {
     goto: async (url: string) => {
       await settle();
-      openDocument += 1;
+      documents.leaving();
       await page.goto(url);
     },
     stop: async () => {
@@ -2615,7 +2614,9 @@ test("@cms Log out in Web Studio ends the session as Mission Control's sign-out 
 
   // The login page, as a new document, and it stays there: a signed-in
   // person who opens /login is sent on.
-  await page.waitForURL((url) => url.pathname === "/login");
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+    timeout: 60_000,
+  });
   await page.waitForLoadState("load");
   expect(new URL(page.url()).pathname).toBe("/login");
 

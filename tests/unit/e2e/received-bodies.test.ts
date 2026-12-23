@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { bodyFromPageCopy } from "../../e2e/helpers/received-bodies";
+import {
+  bodyFromPageCopy,
+  trackOpenDocument,
+} from "../../e2e/helpers/received-bodies";
 
 import type { PageCopy } from "../../e2e/helpers/received-bodies";
 
@@ -57,5 +60,41 @@ describe("a body the page copied", () => {
     expect(
       bodyFromPageCopy(response, copy({ text: '0:{"items":[]}' })),
     ).toEqual({ ...response, text: '0:{"items":[]}' });
+  });
+});
+
+describe("the document a call belongs to", () => {
+  it("is the open one, until the test asks for the next page", () => {
+    const documents = trackOpenDocument<string>();
+    documents.called("own call");
+
+    expect(documents.isFromOpenDocument("own call")).toBe(true);
+
+    documents.leaving();
+
+    expect(documents.isFromOpenDocument("own call")).toBe(false);
+  });
+
+  it("is the page being left while the next one has not opened", () => {
+    const documents = trackOpenDocument<string>();
+    documents.leaving();
+    documents.called("late poll of the old page");
+
+    expect(documents.isFromOpenDocument("late poll of the old page")).toBe(
+      false,
+    );
+  });
+
+  it("is the next page once that has opened", () => {
+    const documents = trackOpenDocument<string>();
+    documents.leaving();
+    documents.called("late poll of the old page");
+    documents.opened();
+    documents.called("call of the new page");
+
+    expect(documents.isFromOpenDocument("late poll of the old page")).toBe(
+      false,
+    );
+    expect(documents.isFromOpenDocument("call of the new page")).toBe(true);
   });
 });

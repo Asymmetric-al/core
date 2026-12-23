@@ -32,6 +32,7 @@ import {
 import { getNavGroups } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
+import { useResourcesOffered } from "./starting-guide-data";
 
 interface AppSidebarProps {
   role?: UserRole;
@@ -51,9 +52,10 @@ export function AppSidebar({
   tenantName = siteConfig.name,
 }: AppSidebarProps) {
   const pathname = usePathname();
-  const groups = getNavGroups(role);
   const { isMobile, setOpenMobile } = useSidebar();
   const isMissionary = role === "missionary";
+  const resources = useResourcesOffered({ enabled: isMissionary });
+  const groups = getNavGroups(role, { resources });
   const taskCounts = useTaskCounts({ enabled: isMissionary });
 
   const followRequests =

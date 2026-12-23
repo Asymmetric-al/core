@@ -569,19 +569,6 @@ const access = {
       "mail_prepare_test_request",
     ],
   },
-  eve: {
-    tables: [
-      ...consent.tables,
-      "profiles",
-      "eve_notification_recipient_configs",
-    ],
-    commands: [
-      ...consent.commands,
-      ...deliveryCommands,
-      "tenant_member_profiles",
-      "claim_eve_notification_record",
-    ],
-  },
   receipt: {
     tables: [
       "staged_gifts",
@@ -623,7 +610,11 @@ const access = {
       "audit_logs",
       "email_send_logs",
     ],
-    commands: ["staff_staged_gift_holds", "staff_receipt_delivery_states"],
+    commands: [
+      "staff_contribution_list",
+      "staff_staged_gift_holds",
+      "staff_receipt_delivery_states",
+    ],
   },
   settings: {
     tables: ["tenant_email_settings"],
@@ -716,10 +707,11 @@ export async function mailRequest(
 
   if (pathname.startsWith("/rest/v1/rpc/")) {
     const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+    const allowPostgrestFilter = name === "staff_contribution_list";
 
     if (
       request.method !== "POST" ||
-      searchParams.size !== 0 ||
+      (!allowPostgrestFilter && searchParams.size !== 0) ||
       !name ||
       !allowed.commands.includes(name)
     ) {
@@ -733,7 +725,41 @@ export async function mailRequest(
       return Response.json(error, { status: 400 });
     }
 
-    return Response.json(data);
+    if (!allowPostgrestFilter || !Array.isArray(data)) {
+      return Response.json(data);
+    }
+
+    let rows = data.map((row) => readRow(row));
+
+    for (const [field, value] of searchParams) {
+      if (field === "select") {
+        continue;
+      }
+
+      if (!value.startsWith("eq.")) {
+        throw new Error(`Unsupported RPC filter ${field}=${value}`);
+      }
+
+      const expected = value.slice(3);
+      rows = rows.filter((row) => String(row[field]) === expected);
+    }
+
+    if (request.headers.get("accept") === "application/vnd.pgrst.object+json") {
+      if (rows.length !== 1) {
+        return Response.json(
+          {
+            code: "PGRST116",
+            details: `The result contains ${rows.length} rows`,
+            message: "JSON object requested, multiple (or no) rows returned",
+          },
+          { status: 406 },
+        );
+      }
+
+      return Response.json(rows[0]);
+    }
+
+    return Response.json(rows);
   }
 
   const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
@@ -771,8 +797,6 @@ export async function mailRequest(
     query.select(select, counted ? { count: "exact" } : {});
   }
 
-  const offset = searchParams.get("offset");
-
   for (const [field, value] of searchParams) {
     if (field === "select" || (field === "on_conflict" && method === "POST")) {
       continue;
@@ -789,26 +813,8 @@ export async function mailRequest(
         });
       }
     } else if (field === "limit" && /^\d+$/.test(value)) {
-      const limit = Number.parseInt(value, 10);
-
-      if (offset === null) {
-        query.limit(limit);
-      } else if (scope === "eve" && /^\d+$/.test(offset)) {
-        const start = Number.parseInt(offset, 10);
-        query.range(start, start + limit - 1);
-      } else {
-        throw new Error("Unexpected page offset");
-      }
-    } else if (
-      field === "offset" &&
-      scope === "eve" &&
-      searchParams.has("limit")
-    ) {
-      continue;
-    } else if (
-      value === "not.is.null" &&
-      (scope === "eve" || scope === "recovery")
-    ) {
+      query.limit(Number.parseInt(value, 10));
+    } else if (value === "not.is.null" && scope === "recovery") {
       query.not(field, "is", null);
     } else if (
       value.startsWith("ilike.") &&
@@ -1246,6 +1252,8 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
     await db.query("SET LOCAL session_replication_role = replica");
 
     for (const table of [
+      "communication_event_relations",
+      "communication_events",
       "account_links",
       "email_events",
       "email_suppressions",
@@ -1267,6 +1275,10 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
 
     await db.query(
       "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
+      [tenants],
+    );
+    await db.query(
+      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
       [tenants],
     );
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [

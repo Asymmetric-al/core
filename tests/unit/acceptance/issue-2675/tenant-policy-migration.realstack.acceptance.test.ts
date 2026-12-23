@@ -289,6 +289,13 @@ const OVERRIDES = {
     posted_gift_line_id: "gen_random_uuid()",
     entry_number: "1",
   },
+  contribution_dating_facts: {
+    currency: "'usd'",
+    delivery_basis: "'received'",
+    gift_method: "'cash'",
+    tax_year: "EXTRACT(YEAR FROM CURRENT_DATE)::integer",
+    source_digest: "sha256('acc2675'::bytea)",
+  },
   posted_gift_successors: {
     action: "'amount_correction'",
     command_digest: "sha256('acc2675'::bytea)",

@@ -291,6 +291,10 @@ export async function laneAdmin(
     [profile, org.tenant],
   );
   await db.query(
+    "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'acceptance', 'Notification lane fixture')",
+    [profile],
+  );
+  await db.query(
     "UPDATE public.profiles SET email = $2, full_name = $3 WHERE id = $1",
     [profile, email, `Lane admin ${label}`],
   );
@@ -314,6 +318,8 @@ export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
     await db.query("SET LOCAL session_replication_role = replica");
 
     for (const table of [
+      "communication_event_relations",
+      "communication_events",
       "eve_notification_attempts",
       "eve_notification_records",
       "eve_notification_recipient_configs",

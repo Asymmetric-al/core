@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+
+import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
+
+import type { DonorPortalDonationRow } from "../../../../../packages/api/src/donor-portal/model";
+
+const STARTED = "2026-12-22T09:15:00.000Z";
+const INTAKE_DAY = "2026-12-22";
+
+const donor = {
+  id: "d1",
+  tenant_id: "t1",
+  profile_id: null,
+  missionary_id: null,
+  name: "Pat Giver",
+  email: null,
+  phone: null,
+  mobile: null,
+  preferred_contact: null,
+  avatar_url: null,
+  location: null,
+  status: null,
+  giving_preferences: null,
+  total_given: null,
+  first_gift_date: null,
+  last_gift_date: null,
+  last_gift_amount: null,
+  gift_count: null,
+  frequency: null,
+  joined_date: null,
+  receipt_email_frequency: null,
+  default_update_frequency: null,
+  preferred_language: null,
+  do_not_contact: null,
+  do_not_email: null,
+  has_active_pledge: null,
+  stripe_customer_id: null,
+};
+
+const row = (
+  over: Partial<DonorPortalDonationRow>,
+): DonorPortalDonationRow => ({
+  id: "g1",
+  amount: 5000,
+  currency: "usd",
+  status: "completed",
+  intake_format: "line_based",
+  donation_type: null,
+  payment_method: "card",
+  is_recurring: false,
+  recurring_interval: null,
+  gift_date: INTAKE_DAY,
+  created_at: STARTED,
+  completed_at: null,
+  processed_at: null,
+  stripe_payment_intent_id: null,
+  stripe_charge_id: null,
+  fund: null,
+  missionary: null,
+  ...over,
+});
+
+function giftOf(over: Partial<DonorPortalDonationRow>) {
+  const [gift] = buildDonorPortalSnapshot({
+    profile: {
+      id: "p1",
+      email: "giver@example.test",
+      first_name: "Pat",
+      last_name: "Giver",
+      full_name: null,
+      display_name: null,
+      phone: null,
+      avatar_url: null,
+    },
+    donor,
+    donations: [row(over)],
+    pledges: [],
+    feedPreferences: null,
+    now: new Date("2026-12-23T12:00:00Z"),
+  }).donations;
+
+  if (!gift) {
+    throw new Error("The donor sees no gift.");
+  }
+
+  return gift;
+}
+
+describe("AL-2671 FR-77: a donor's gift that was never paid shows the day it was started, under that name", () => {
+  it.each([["processing"], ["failed"]])(
+    "%s: the date is the moment it was started and says so (red: the intake day as the gift's date)",
+    (status) => {
+      expect(giftOf({ status, lines: [] })).toMatchObject({
+        date: STARTED,
+        dateKind: "started",
+      });
+    },
+  );
+
+  it.each([
+    ["Paid", { staged_gift: { status: "posted" }, gift_date: "2026-12-21" }],
+    [
+      "Received",
+      { staged_gift: { status: "needs_review" }, gift_date: "2026-12-21" },
+    ],
+  ])(
+    "%s: the gift's own date, with no claim about when it was started",
+    (status, over) => {
+      const gift = giftOf(over);
+
+      expect(gift.status).toBe(status);
+      expect(gift.date).toBe("2026-12-21");
+      expect(gift).not.toHaveProperty("dateKind");
+    },
+  );
+
+  it("a failed gift in the older format keeps the date it had", () => {
+    const gift = giftOf({ status: "failed", intake_format: "legacy_header" });
+
+    expect(gift.date).toBe(INTAKE_DAY);
+    expect(gift).not.toHaveProperty("dateKind");
+  });
+
+  it("a gift with no date borrows only the day it was started, and says so, never 1970", () => {
+    expect(
+      giftOf({
+        intake_format: "legacy_header",
+        gift_date: null,
+        completed_at: "2026-12-24T00:00:00.000Z",
+      }),
+    ).toMatchObject({ date: STARTED, dateKind: "started" });
+    expect(
+      giftOf({
+        intake_format: "legacy_header",
+        gift_date: null,
+        created_at: null,
+      }).date,
+    ).toBe("");
+  });
+
+  it("a donor's gift under review carries no staff-only state, reason or dispute", () => {
+    const gift = giftOf({ staged_gift: { status: "needs_review" } });
+
+    for (const key of [
+      "postingState",
+      "receiptDue",
+      "giftDatePending",
+      "dispute",
+      "reviewReason",
+    ]) {
+      expect(gift).not.toHaveProperty(key);
+    }
+
+    expect(JSON.stringify(gift)).not.toMatch(/review|dispute|staged/i);
+  });
+});

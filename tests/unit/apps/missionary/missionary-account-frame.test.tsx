@@ -93,6 +93,7 @@ beforeEach(() => {
       if (
         [
           "GET /api/auth/session?profile=1",
+          "GET /api/missionary/starting-guide/entry",
           "GET /api/follower-requests?status=pending",
         ].includes(request) ||
         request.startsWith("GET /api/missionary/tasks/counts?")

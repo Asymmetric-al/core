@@ -108,19 +108,10 @@ contact refuses the send. The mail
 schedule never takes up a `typed` record, since it cannot be rebuilt: a test
 send the provider did not answer is reported as one that may still arrive,
 its record stays open until it expires `unknown`, and the person sends again.
-The assistant's operator notifications by email (`operator_notification`) go
-to a person in their role, by their own notification settings, so they refuse
-only on a hard suppression of the address in the organization (bounce, spam
-complaint, or a manual block). A donor record that shares the address does not
-stop them, whether it asked for no contact or opted out of email, and neither
-does a marketing opt-out. A consent read that fails makes no call and opens no
-record; the notification records `consent_read_failed` and is retried on its
-usual schedule. A notification whose call had no answer is retried as its
-record's take-up under the same key: the next attempt is due eleven minutes
-after the outcome, past the claim's ten minutes. An attempt that the claim
-refuses because the earlier call is still inside those ten minutes makes no
-call, and the notification is put back, due eleven minutes later, without
-counting an attempt.
+Eve's operator notices never go through an organization's connection. Core
+sends none by email until it has a mail sender of its own
+([Eve operator notifications](../operations/eve-operator-notifications.md)).
+The purpose `operator_notification` stays for the records already written.
 
 Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
@@ -438,9 +429,6 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   `422 consent_*`. When the admin client is unavailable, or the consent read
   or the record's open fails, the route answers
   `503 delivery_records_unavailable` and sends nothing.
-- `sendEveNotificationEmail` — the assistant's operator notifications by email
-  (`packages/api/src/eve/notifications/delivery.ts`): hard suppressions only
-  (bounce, spam complaint, manual block).
 - Sign-in links and notices (`packages/api/src/identity/auth-mail-store.ts`):
   invitations take the transactional rule, do-not-contact included, over every
   donor reachable at the address; recovery, registration, a change of sign-in
@@ -660,6 +648,73 @@ Receipts and updated receipts go through the mail gateway
 `email_send_logs` before it calls Resend, and writes Resend's id for the message
 to the record only when the call returns. Each send carries one constant tag,
 `asym_record` with the value `1`, and no organization tag.
+
+The transaction that opens a delivery record also writes one row to
+`communication_events`, and to `communication_event_relations` the gift, when
+the delivery record names one. The receipt version is reachable through the
+delivery record until #558 adds the relation. The row names the donor's Party.
+For password recovery and address-change mail it names the login's Party, or the
+login when no Party is linked. For staff alerts it always names the login. It
+holds no address. These mails leave no row:
+
+- test sends;
+- registration, invitation and account-claim mail;
+- password recovery and address-change mail to a login with neither a Party nor
+  a live membership in the organization;
+- staff alerts to a login without a live membership in the organization, whatever
+  its Party.
+
+The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
+delivery record's `consent`, the consent gate's own answer, with
+`snapshot_version` and the donor's `preferred_language`, which is `null` unless
+it reads as a language tag such as `es` or `es-MX`. The gate reads
+hard suppressions only for account mail and staff alerts, so there
+`donor_found: false` and the two false flags mean "not read". Text that is not
+code-like becomes `null`, or `other` for a suppression type, so that a snapshot
+never stops a mail. When a later attempt gets another answer while the record is
+still `pending`, the delivery record and the snapshot both take it and keep the
+first one under `at_open`; a refusal also turns the history row `suppressed`.
+When a record already claimed is taken up again, only the delivery record takes
+the new answer, because the first call may have reached Resend. When the claim
+ends a mail for another reason first (withheld, or a changed request), the later
+answer is not stored. A later change to a donor or a suppression changes no
+snapshot.
+
+Later delivery facts move that row's `status`, in the transaction that records
+them, and never add a row. A mail with more than one row changes none of them.
+The rule is `private.communication_delivery_step`. It follows the reducer table
+of the Phase 17 requirements, which has only provider events, and adds `unknown`
+and `not_sent` for outcomes Core sets itself:
+
+- What Core learns when it claims, settles or sweeps a mail, or replaces its
+  receipt, gives `sent`, `failed`, `unknown`, `not_sent` or `suppressed`. A
+  record that is `pending` or `submitting` leaves the row as it is.
+- A provider event gives `sent`, `delayed`, `delivered`, `failed`, `bounced` or
+  `suppressed`. The last four are final. A late or repeated weaker event changes
+  nothing.
+- `unknown` gives way to any other fact and replaces only `queued`. `not_sent`
+  replaces only `queued` and `unknown`; with any other fact it is a conflict, in
+  either order.
+- A complaint sets `complained_at`, the provider's time of the complaint that
+  Core received first. It sets `delivered` when no final fact is known.
+- A fact that contradicts the status, such as `delivered` after `bounced`, does
+  not replace it. `delivery_conflict` keeps the first such fact and
+  `delivery_conflict_at` the moment Core found it. That is the one repair case
+  of the message. Later contradictions stay in `email_events` only. No screen
+  shows the case yet; #898 owns that work.
+- `email.opened`, `email.clicked` and unknown types stay in `email_events` only.
+
+The delivery record and the row can differ on purpose. After a failure and then
+a delivery, the record and the gift's receipt say `sent`, while the row says
+`failed` with the conflict `delivered`. Mail without a row keeps its evidence in
+`email_events`. Facts recorded before this rule was installed, or while it is
+rolled back, are not applied to the row, and a contradiction across that gap
+opens no case.
+
+A new mail purpose must be added to `private.record_mail_communication`; until
+then, opening its record fails. Business code cannot import the provider's send
+functions: the lint configuration (`oxlint.config.mts`) allows only the gateway
+and the two modules that hand it a send.
 
 - An outbound event whose message has a delivery record is governed by that
   record, marked or not: `mail_delivery_apply_event` writes the event and moves

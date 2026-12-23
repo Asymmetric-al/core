@@ -14,7 +14,7 @@ import {
 } from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -33,6 +33,7 @@ import {
   receiptReplayMessage,
   useQueuedReceiptRefetch,
 } from "./queued-receipt";
+import { useSingleFlight } from "./single-flight";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
@@ -258,7 +259,8 @@ function contributionFromDetail(
     processorTransactionId: detail.payment.stripe.paymentIntentId,
     notes: null,
     notesPreview: null,
-    isAnonymous: shared.donorId === null,
+    isAnonymous: detail.giver.isAnonymous,
+    giverWithheld: detail.giver.withheld,
   };
 }
 
@@ -279,7 +281,8 @@ function useContributionDetailOverlayActions({
 }) {
   const queryClient = useQueryClient();
   const watchQueuedReceipt = useQueuedReceiptRefetch();
-  const approving = useRef(false);
+  const approval = useSingleFlight();
+  const receiptSend = useSingleFlight();
 
   /**
    * Stale-save recovery (ADR-CD-022): when the server rejects a save
@@ -341,23 +344,14 @@ function useContributionDetailOverlayActions({
       onActionSuccess?.();
     },
     onSettled() {
-      approving.current = false;
+      approval.settle();
     },
   });
 
   const approveStagedGift = (stagedGiftId: string, contributionId: string) => {
-    if (approving.current) {
-      return;
-    }
-
-    approving.current = true;
-
-    try {
-      approveMutation.mutate({ contributionId, stagedGiftId });
-    } catch (error) {
-      approving.current = false;
-      throw error;
-    }
+    approval.start(() =>
+      approveMutation.mutate({ contributionId, stagedGiftId }),
+    );
   };
 
   const receiptMutation = useMutation({
@@ -409,12 +403,22 @@ function useContributionDetailOverlayActions({
 
       onActionSuccess?.();
     },
+    onSettled() {
+      receiptSend.settle();
+    },
   });
+
+  const sendReceipt = (
+    request: Parameters<typeof receiptMutation.mutate>[0],
+  ) => {
+    receiptSend.start(() => receiptMutation.mutate(request));
+  };
 
   return {
     approveMutation,
     approveStagedGift,
     receiptMutation,
+    sendReceipt,
     watchQueuedReceipt,
   };
 }
@@ -497,6 +501,7 @@ export function ContributionDetailOverlay({
     approveMutation,
     approveStagedGift,
     receiptMutation,
+    sendReceipt,
     watchQueuedReceipt,
   } = useContributionDetailOverlayActions({
     sourceSurface,
@@ -566,6 +571,9 @@ export function ContributionDetailOverlay({
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
         }
+        deductibilityIntakeId={
+          detailQuery.data?.canSetDeductibility ? validDonationId : null
+        }
         detailRevision={detailQuery.data?.revision ?? null}
         hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
         receiptAttempt={detailQuery.data?.receiptAttempt ?? null}
@@ -582,7 +590,7 @@ export function ContributionDetailOverlay({
         onRetry={validDonationId ? detailReread.readAgain : undefined}
         onApproveStagedGift={approveStagedGift}
         onSendReceipt={(stagedGiftId, contributionId, resendOf, requestKey) =>
-          receiptMutation.mutate({
+          sendReceipt({
             contributionId,
             stagedGiftId,
             resendOf,

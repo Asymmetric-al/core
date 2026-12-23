@@ -6,7 +6,7 @@ import type { TaskCounts } from "@asym/database/missionary-tasks";
 /** Something on the home page that needs the missionary, with how to act. */
 export type NeedsYouItem = {
   id: string;
-  kind: "overdue-tasks" | "behind" | "thank" | "follow-requests";
+  kind: "overdue-tasks" | "thank" | "follow-requests";
   tone: "urgent" | "info";
   title: string;
   detail?: string;
@@ -19,10 +19,7 @@ export type NeedsYouItem = {
 /** Gifts newer than this count as "recent" and worth a thank-you. */
 const THANK_WINDOW_DAYS = 14;
 
-/** A monthly gift is late once a full cycle and a few days have passed. */
-const LATE_AFTER_DAYS = 35;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const BEHIND_STATUSES = new Set(["at_risk", "lapsed"]);
 
 const DAY = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -101,11 +98,6 @@ export function recentGifts(
     });
 }
 
-/**
- * The home page's "Needs you" list: overdue tasks, recurring gifts that
- * haven't arrived, recent gifts to thank, and people waiting to follow. Most
- * urgent first; each item says what to do.
- */
 export function buildNeedsYou({
   snapshot,
   tasks,
@@ -151,34 +143,6 @@ export function buildNeedsYou({
         : undefined,
       href: "/tasks",
       action: "Open tasks",
-    });
-  }
-
-  const partners = snapshot.donorRelationships ?? [];
-  const lateBefore = now.getTime() - LATE_AFTER_DAYS * DAY_MS;
-
-  for (const partner of partners) {
-    if (!partner.hasActivePledge || !BEHIND_STATUSES.has(partner.status)) {
-      continue;
-    }
-
-    // A gift inside the last cycle means it did arrive, whatever the
-    // stored status says.
-    if (partner.lastGiftAt && giftTime(partner.lastGiftAt) >= lateBefore) {
-      continue;
-    }
-
-    items.push({
-      id: `behind-${partner.id}`,
-      kind: "behind",
-      tone: "urgent",
-      title: `${partner.displayName}’s recurring gift hasn’t arrived`,
-      detail: partner.lastGiftAt
-        ? `Last gift on ${formatDay(partner.lastGiftAt)}`
-        : undefined,
-      href: partnerHref(partner.id),
-      action: "View partner",
-      partnerName: partner.displayName,
     });
   }
 

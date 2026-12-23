@@ -77,6 +77,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "accounting",
     source: "code",
   },
+  "accounting.confirm_policy": {
+    label: "Confirm accounting rules",
+    description:
+      "Confirm how a legal entity’s gifts are recorded in its books.",
+    domain: "accounting",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",
@@ -181,6 +188,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     label: "Member care",
     description: "Read and write member-care notes.",
     domain: "care",
+    source: "code",
+  },
+  "workspace_guide.manage": {
+    label: "Manage the starting guide",
+    description:
+      "Write, preview, publish and disable the starting guide missionaries read.",
+    domain: "workspace_guide",
     source: "code",
   },
   "imports.commit": {

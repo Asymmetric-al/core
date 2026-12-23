@@ -1033,6 +1033,24 @@ describe("CRM record drawer", () => {
     );
   });
 
+  it("says in the header when the record's type is not known (AL-3544)", () => {
+    const drawer = (recordType: string | null) => (
+      <QueryProvider>
+        <DetailDrawer
+          contact={{ ...contact, recordType }}
+          onClose={vi.fn<() => void>()}
+          onOpenGift={vi.fn<() => void>()}
+        />
+      </QueryProvider>
+    );
+
+    const { rerender } = render(drawer(null));
+    expect(screen.getByText("Type not known")).toBeTruthy();
+    rerender(drawer("church"));
+    expect(screen.getByText("Church")).toBeTruthy();
+    expect(screen.queryByText("Type not known")).toBeNull();
+  });
+
   it("titles the drawer with the record name and offers no canned summary", () => {
     const dialog = renderDrawer();
     expect(
@@ -1245,6 +1263,50 @@ describe("CRM record drawer", () => {
       ).toBe(display);
     },
   );
+
+  it("prints an undated gift's day as the day it was started, and no day at all when there is none", () => {
+    const entry = {
+      kind: "gift" as const,
+      description: null,
+      amountCents: 5000,
+      currencyCode: "USD",
+      paymentStatus: "pending" as const,
+      source: "platform" as const,
+      visibility: "standard" as const,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          timeline: [
+            {
+              ...entry,
+              id: "gift:started",
+              title: "Gift waiting for review",
+              occurredAt: "2026-12-22T12:00:00.000Z",
+              dateKind: "started",
+            },
+            {
+              ...entry,
+              id: "gift:undated",
+              title: "Gift pending",
+              occurredAt: "",
+            },
+          ],
+        }),
+      ),
+    );
+
+    const timeline = within(renderDrawer()).getByRole("region", {
+      name: "Timeline",
+    });
+
+    const [started, undated] = within(timeline).getAllByRole("listitem");
+
+    expect(started?.textContent).toContain("Started Dec 22, 2026");
+    expect(undated?.querySelector("time")).toBeNull();
+    expect(undated?.textContent).toContain("No gift date yet");
+  });
 
   it("adds a plus only to gifts that settled, and says what happened to the rest", () => {
     const giftEntry = (

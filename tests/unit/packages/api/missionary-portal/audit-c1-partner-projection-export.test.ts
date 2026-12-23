@@ -310,7 +310,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     expect(partner.address).toEqual({});
     expect(partner.work_address).toBeUndefined();
     expect(partner.title).toBeUndefined();
-    expect(partner.type).toBe("Individual");
+    expect(partner.type).toBeNull();
     expect(partner.status).toBe("Active");
     expect(partner.score).toBe(0);
     expect(partner.joined_date).toBe("");
