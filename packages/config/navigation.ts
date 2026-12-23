@@ -19,30 +19,22 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-export type Role =
-  | "finance"
-  | "fundraising"
-  | "mobilizers"
-  | "member_care"
-  | "events"
-  | "staff"
-  | "admin";
+export type Role = "staff" | "admin";
+
+export interface AccessRule {
+  roles?: readonly Role[];
+  requiredCapability?: string;
+  requiredAnyCapability?: readonly string[];
+}
 
 /** Sidebar group a destination belongs to. */
 export type NavSection = "home" | "modules" | "tools" | "system";
 
 /** A page inside a module (sidebar submenu and search result). */
-export interface NavSubItem {
+export interface NavSubItem extends AccessRule {
   id: string;
   title: string;
   href: string;
-  /**
-   * Only these roles see the page, when narrower than its module's roles
-   * (the page's own access check is the authority; this keeps navigation
-   * from offering a page that would answer "No access").
-   */
-  roles?: Role[];
-  requiredCapability?: string;
   /** Other words staff use for this page, matched by search only. */
   keywords?: readonly string[];
 }
@@ -52,29 +44,17 @@ export interface NavSubItem {
  * the search result and the page heading, so a destination is called the
  * same thing everywhere.
  */
-export interface NavItem {
+export interface NavItem extends AccessRule {
   id: string;
   title: string;
   href: string;
   icon: LucideIcon;
-  roles: Role[];
-  requiredCapability?: string;
   section: NavSection;
   /** Pages inside the module, first one the module's own home. */
   items?: NavSubItem[];
   /** Other words staff use for this destination, matched by search only. */
   keywords?: readonly string[];
 }
-
-export const EVERY_ROLE: Role[] = [
-  "finance",
-  "fundraising",
-  "mobilizers",
-  "member_care",
-  "events",
-  "staff",
-  "admin",
-];
 
 const NAV_SECTION_MAP = {
   home: "home",
@@ -98,7 +78,6 @@ export const navigation: NavItem[] = [
     title: "Home",
     href: "/",
     icon: House,
-    roles: EVERY_ROLE,
     section: "home",
     keywords: ["dashboard", "start"],
   },
@@ -107,14 +86,7 @@ export const navigation: NavItem[] = [
     title: "CRM",
     href: "/crm",
     icon: Users,
-    roles: [
-      "fundraising",
-      "mobilizers",
-      "member_care",
-      "events",
-      "staff",
-      "admin",
-    ],
+    requiredCapability: "admin.crm.manage",
     section: "modules",
     keywords: ["contacts", "donors", "partners", "people", "organizations"],
     items: [
@@ -150,7 +122,6 @@ export const navigation: NavItem[] = [
     title: "Workers",
     href: "/workers",
     icon: ShieldCheck,
-    roles: EVERY_ROLE,
     section: "modules",
     keywords: [
       "missionaries",
@@ -166,7 +137,7 @@ export const navigation: NavItem[] = [
     title: "Contributions",
     href: "/contributions",
     icon: DollarSign,
-    roles: ["finance", "events", "admin"],
+    requiredCapability: "admin.gifts.manage",
     section: "modules",
     keywords: [
       "donations",
@@ -182,7 +153,6 @@ export const navigation: NavItem[] = [
     title: "Accounting",
     href: "/accounting",
     icon: Calculator,
-    roles: ["finance", "admin"],
     requiredCapability: "accounting.view",
     section: "modules",
     keywords: ["books", "ready for accounting", "quickbooks", "xero"],
@@ -192,7 +162,7 @@ export const navigation: NavItem[] = [
     title: "Reports",
     href: "/reports",
     icon: BarChart3,
-    roles: ["finance", "fundraising", "member_care", "events", "admin"],
+    requiredCapability: "admin.reports.view",
     section: "modules",
     keywords: ["analytics", "giving totals", "insights"],
   },
@@ -201,7 +171,7 @@ export const navigation: NavItem[] = [
     title: "Ministry Updates",
     href: "/feed",
     icon: Megaphone,
-    roles: EVERY_ROLE,
+    requiredCapability: "admin.dashboard.access",
     section: "modules",
     keywords: ["feed", "posts", "missionary updates", "news"],
     items: [
@@ -224,7 +194,6 @@ export const navigation: NavItem[] = [
     title: "Member Care",
     href: "/care",
     icon: Heart,
-    roles: EVERY_ROLE,
     requiredCapability: "care.access",
     section: "modules",
     keywords: ["pastoral care", "missionary care", "follow-up", "check-ins"],
@@ -254,7 +223,7 @@ export const navigation: NavItem[] = [
     title: "Mobilize",
     href: "/mobilize",
     icon: Rocket,
-    roles: ["mobilizers", "admin"],
+    requiredCapability: "admin.dashboard.access",
     section: "modules",
     keywords: ["applicants", "candidates", "recruiting", "pipeline"],
     items: [
@@ -277,7 +246,7 @@ export const navigation: NavItem[] = [
     title: "Web Studio",
     href: "/web-studio",
     icon: Globe,
-    roles: ["fundraising", "staff", "admin"],
+    requiredAnyCapability: ["web_studio.edit", "web_studio.publish"],
     section: "tools",
     keywords: ["website", "cms", "pages"],
   },
@@ -286,7 +255,7 @@ export const navigation: NavItem[] = [
     title: "Email Studio",
     href: "/email",
     icon: Mail,
-    roles: ["fundraising", "admin"],
+    roles: ["admin"],
     section: "tools",
     keywords: ["email templates", "donor email", "newsletters"],
   },
@@ -295,7 +264,7 @@ export const navigation: NavItem[] = [
     title: "PDF Studio",
     href: "/pdf",
     icon: FileText,
-    roles: ["finance", "admin"],
+    roles: ["admin"],
     section: "tools",
     keywords: [
       "documents",
@@ -309,7 +278,7 @@ export const navigation: NavItem[] = [
     title: "Tasks",
     href: "/tasks",
     icon: CheckSquare,
-    roles: EVERY_ROLE,
+    requiredCapability: "admin.dashboard.access",
     section: "tools",
     keywords: ["follow-ups", "needs attention"],
   },
@@ -318,7 +287,7 @@ export const navigation: NavItem[] = [
     title: "Support Hub",
     href: "/support",
     icon: LifeBuoy,
-    roles: ["member_care", "admin"],
+    requiredCapability: "admin.dashboard.access",
     section: "tools",
     keywords: ["help desk", "email support", "conversations", "tickets"],
     items: [
@@ -360,7 +329,7 @@ export const navigation: NavItem[] = [
     title: "Events",
     href: "/events",
     icon: CalendarDays,
-    roles: ["events", "admin"],
+    requiredCapability: "admin.dashboard.access",
     section: "tools",
     keywords: ["registrations", "speakers", "sessions", "venues"],
   },
@@ -369,7 +338,7 @@ export const navigation: NavItem[] = [
     title: "Automations",
     href: "/automations",
     icon: Zap,
-    roles: ["mobilizers", "admin"],
+    requiredCapability: "admin.dashboard.access",
     section: "tools",
     keywords: ["workflows", "rules", "background jobs"],
     items: [
@@ -377,6 +346,7 @@ export const navigation: NavItem[] = [
         id: "automations-rules",
         title: "Rules",
         href: "/automations",
+        roles: ["admin"],
         keywords: ["automation rules", "triggers"],
       },
       {
@@ -392,7 +362,12 @@ export const navigation: NavItem[] = [
     title: "Administration",
     href: "/settings",
     icon: Shield,
-    roles: ["finance", "admin"],
+    requiredAnyCapability: [
+      "people.manage_members",
+      "payments.manage_account",
+      "contributions.manage_settings",
+      "sites.manage",
+    ],
     section: "system",
     keywords: ["settings", "access", "roles"],
     items: [
@@ -406,6 +381,7 @@ export const navigation: NavItem[] = [
         id: "admin-teams",
         title: "Members",
         href: "/settings/teams",
+        requiredCapability: "people.manage_members",
         keywords: [
           "members",
           "staff",
@@ -423,13 +399,14 @@ export const navigation: NavItem[] = [
         id: "admin-email-delivery",
         title: "Email delivery",
         href: "/settings/integrations/resend",
+        roles: ["admin"],
         keywords: ["resend", "sending domain", "email settings"],
       },
       {
         id: "admin-payments",
         title: "Payment accounts",
         href: "/settings/payments",
-        roles: ["admin"],
+        requiredCapability: "payments.manage_account",
         keywords: ["stripe", "connect", "onboarding", "payouts", "giving"],
       },
       {
@@ -450,46 +427,54 @@ export const navigation: NavItem[] = [
   },
 ];
 
-export function isNavItemAllowed(
-  item: Pick<NavItem, "roles" | "requiredCapability">,
+export function isAccessAllowed(
+  rule: AccessRule,
   role: Role,
-  capabilities?: readonly string[],
+  capabilities: readonly string[] = [],
 ): boolean {
-  if (item.requiredCapability) {
-    return Boolean(capabilities?.includes(item.requiredCapability));
-  }
+  return (
+    (!rule.roles || rule.roles.includes(role)) &&
+    (!rule.requiredCapability ||
+      capabilities.includes(rule.requiredCapability)) &&
+    (!rule.requiredAnyCapability ||
+      rule.requiredAnyCapability.some((capability) =>
+        capabilities.includes(capability),
+      ))
+  );
+}
 
-  return item.roles.includes(role);
+function hasAccessRule(rule: AccessRule): boolean {
+  return Boolean(
+    rule.roles ?? rule.requiredCapability ?? rule.requiredAnyCapability,
+  );
 }
 
 export function getNavItemsByRole(
   role: Role,
   capabilities?: readonly string[],
 ): NavItem[] {
-  return navigation.flatMap((item) => {
-    if (!isNavItemAllowed(item, role, capabilities)) {
+  return navigation.flatMap((item): NavItem[] => {
+    if (!isAccessAllowed(item, role, capabilities)) {
       return [];
     }
 
-    if (
-      item.items?.some(
-        (sub) => sub.roles !== undefined || Boolean(sub.requiredCapability),
-      )
-    ) {
-      return [
-        {
-          ...item,
-          items: item.items.filter(
-            (sub) =>
-              (!sub.roles || sub.roles.includes(role)) &&
-              (!sub.requiredCapability ||
-                Boolean(capabilities?.includes(sub.requiredCapability))),
-          ),
-        },
-      ];
+    if (!item.items?.some(hasAccessRule)) {
+      return [item];
     }
 
-    return [item];
+    const items = item.items.filter((sub) =>
+      isAccessAllowed(sub, role, capabilities),
+    );
+
+    if (items.some((sub) => sub.href === item.href)) {
+      return [{ ...item, items }];
+    }
+
+    return items.map((sub) => ({
+      ...sub,
+      icon: item.icon,
+      section: item.section,
+    }));
   });
 }
 
