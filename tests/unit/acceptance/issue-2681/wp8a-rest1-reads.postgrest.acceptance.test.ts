@@ -1015,9 +1015,10 @@ describe.skipIf(!ready)(
 
     it("the missionary's gift history and support total leave a line-based gift out until it posts, so neither the anonymous nor any other line-based giver reaches the worker", async () => {
       const history = await readMissionaryGiftHistory(
-        admin(),
+        asUser("finance"),
         must(ids.worker),
         "2000-01-01T00:00:00Z",
+        { tenantId: fx.A.tenant, useStaffReader: true },
       );
 
       expect(history.error).toBeNull();

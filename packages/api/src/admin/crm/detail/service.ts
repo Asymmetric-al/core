@@ -67,8 +67,7 @@ interface DonationRow {
   gift_date: string | null;
   refund_amount: number | string | null;
   refunded_at: string | null;
-  stripe_payment_intent_id: string | null;
-  stripe_charge_id: string | null;
+  has_provider_charge: boolean;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -227,21 +226,6 @@ type HistoryCandidate =
       sequence: string;
       donation: DonationRow;
     };
-
-function selectDonations(client: RequestSessionClient, tenantId: string) {
-  return client
-    .from("donations")
-    .select(
-      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at, posted_gifts!left(id)",
-    )
-    .eq("tenant_id", tenantId);
-}
-
-function withoutPostedLink<Row extends { posted_gifts: unknown }>(
-  rows: Row[] | null,
-): Omit<Row, "posted_gifts">[] {
-  return (rows ?? []).map(({ posted_gifts: _posted, ...donation }) => donation);
-}
 
 function dayOf(value: string | null | undefined): string {
   return (value ?? "").slice(0, 10);
@@ -487,21 +471,16 @@ export async function getAdminCrmDonorDetail(input: {
   };
 
   const [donationsResult, giving] = await Promise.all([
-    selectDonations(input.sessionClient, input.tenantId)
-      .eq("donor_id", donor.id)
-      .is("posted_gifts", null)
-      .order("gift_date", { ascending: false })
-      .order("created_at", { ascending: false, nullsFirst: false })
-      .order("id", { ascending: false })
-      .limit(GIFT_HISTORY_LIMIT + 1),
+    input.sessionClient.rpc("staff_donor_intake_gifts", {
+      p_donor_id: donor.id,
+      p_limit: GIFT_HISTORY_LIMIT + 1,
+    }),
     loadPersonGivingRecord(input.sessionClient, input.tenantId, donor.id),
   ]);
 
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
 
-  const fetchedIntakeRows: DonationRow[] = withoutPostedLink(
-    donationsResult.data,
-  );
+  const fetchedIntakeRows: DonationRow[] = donationsResult.data ?? [];
 
   const postedDonationIds = new Set(
     giving.postedGifts.flatMap((gift) =>
@@ -546,14 +525,14 @@ export async function getAdminCrmDonorDetail(input: {
   );
 
   if (missingIntakeIds.length > 0) {
-    const missingResult = await selectDonations(
-      input.sessionClient,
-      input.tenantId,
-    ).in("id", missingIntakeIds);
+    const missingResult = await input.sessionClient.rpc(
+      "staff_donor_intake_gifts",
+      { p_donation_ids: missingIntakeIds },
+    );
 
     assertNoError(missingResult.error, "Failed to load donor gifts.");
 
-    for (const donation of withoutPostedLink(missingResult.data)) {
+    for (const donation of missingResult.data ?? []) {
       intakeById.set(donation.id, donation);
     }
   }
@@ -783,10 +762,7 @@ export async function getAdminCrmDonorDetail(input: {
           }
         : null,
       corrections: correctionsByDonationId.get(donation.id),
-      provider: {
-        stripePaymentIntentId: donation.stripe_payment_intent_id,
-        stripeChargeId: donation.stripe_charge_id,
-      },
+      hasProviderCharge: donation.has_provider_charge,
       // The donation input above carries EFFECTIVE values for display; the
       // refund basis must stay the raw original charged amount (#265).
       refundBasis: {

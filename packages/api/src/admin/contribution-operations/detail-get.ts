@@ -78,10 +78,12 @@ export const GET = withOperation(
         [detail.id],
       );
 
-      const pdfVisible = holdsReceiptSnapshotPdfCapability({
-        policy: receiptContext.policy,
-        viewerCapabilities,
-      });
+      const pdfVisible =
+        !detail.giver.withheld &&
+        holdsReceiptSnapshotPdfCapability({
+          policy: receiptContext.policy,
+          viewerCapabilities,
+        });
 
       const manages = viewerCapabilities.includes(
         "contributions.manage_receipts",
@@ -98,7 +100,6 @@ export const GET = withOperation(
         detail.stagedGift && (!delivery || delivery.attemptId) && manages
           ? await readStaffGiftReceiptAttempt(
               sessionClient,
-              auth.tenantId,
               detail.stagedGift.id,
               delivery?.attemptId,
             )

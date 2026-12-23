@@ -452,7 +452,12 @@ async function readDetail(
     ],
   ]);
 
-  return { response, reads };
+  const attempts = observed.rpc.mock.calls
+    .slice(rpcStart)
+    .filter(([name]) => name === "staff_gift_receipt_attempt")
+    .map(([, args]) => args);
+
+  return { response, reads, attempts };
 }
 
 async function contributionOf(input: Parameters<typeof detail>[0]) {
@@ -1162,7 +1167,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       resolutionReason: null,
     };
 
-    const { response, reads } = await readDetail(
+    const { response, reads, attempts } = await readDetail(
       { receiptStatus: "pending", stagedStatus: "needs_review" },
       [{ id: hold.id, reason: hold.reason, created_at: hold.createdAt }],
     );
@@ -1189,9 +1194,14 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         "ownership_mode,suppressed_gates,stronger_approval_categories",
       ],
     ]);
-    expect(
-      params("email_send_logs").map((query) => query.get("staged_gift_id")),
-    ).toEqual(["eq.staged-1", "eq.staged-1"]);
+    expect(params("email_send_logs")).toEqual([]);
+
+    const anyId: unknown = expect.any(String);
+
+    expect(attempts).toEqual([
+      { p_staged_gift_id: "staged-1" },
+      { p_staged_gift_id: "staged-1", p_parent_id: anyId },
+    ]);
 
     const body = heldDetailAnswer.parse(await response.json());
 

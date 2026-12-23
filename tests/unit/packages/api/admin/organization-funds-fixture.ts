@@ -8,6 +8,10 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -666,6 +670,9 @@ export function contributionListRows(
     intake_first_name: row.intake_first_name ?? null,
     intake_last_name: row.intake_last_name ?? null,
     intake_email: row.intake_email ?? null,
+    has_provider_charge:
+      (row.stripe_charge_id ?? "") !== "" ||
+      (row.stripe_payment_intent_id ?? "") !== "",
   }));
 }
 
@@ -673,6 +680,7 @@ export function strictReadFetch(
   tables: Record<string, Row[]>,
   onSelect?: (name: string, columns: string) => void,
   rpc?: (name: string, params: Row) => Promise<Response>,
+  tenantId: string | null = null,
 ): typeof fetch {
   return async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
@@ -702,13 +710,25 @@ export function strictReadFetch(
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
-    if (pathname.includes("/rpc/") && rpc) {
-      return await rpc(
+    if (pathname.includes("/rpc/")) {
+      const params = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      const gifts = staffGiftReaderRows(
         table,
-        z
-          .record(z.string(), z.json())
-          .parse(await new Request(input, init).json()),
+        params,
+        tables,
+        new Headers(init?.headers).get("x-asym-tenant") ?? tenantId,
       );
+
+      if (gifts) {
+        return staffGiftReaderResponse(gifts, init?.headers);
+      }
+
+      if (rpc) {
+        return await rpc(table, params);
+      }
     }
 
     if (init?.method !== "GET" || !tables[table]) {

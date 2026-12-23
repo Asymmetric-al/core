@@ -50,6 +50,7 @@ export type ContributionDetailDonationInput = {
   notes: string | null;
   stripePaymentIntentId: string | null;
   stripeChargeId: string | null;
+  hasProviderCharge?: boolean | null;
   /**
    * Convergent set of Stripe refund ids persisted on the donation
    * (`donations.stripe_refund_ids`). Optional so callers that predate the
@@ -836,9 +837,9 @@ export function buildContributionDetail(
         // availability payload agrees with the refund adapter (issue #265).
         amountCents: donation.amount,
         refundedAmountCents: donation.refundAmount,
-        hasProviderCharge: Boolean(
-          donation.stripeChargeId || donation.stripePaymentIntentId,
-        ),
+        hasProviderCharge:
+          donation.hasProviderCharge ??
+          Boolean(donation.stripeChargeId || donation.stripePaymentIntentId),
       },
     }),
     isLineBasedGift,

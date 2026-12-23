@@ -153,6 +153,12 @@ function stubContributionSession(options: {
       return { data: [], error: null };
     }
 
+    if (name === "staff_gift_command_history") {
+      expect(args).toMatchObject({ p_donation_id: DONATION_ID });
+
+      return { data: [], error: null };
+    }
+
     if (name === "request_receipt_resend") {
       resendCalls.push(args);
 
@@ -630,7 +636,6 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
     const inline = buildInlineContributionActions({
       availability: rawAvailability,
-      providerPaymentIntentId: "pi_r1_test",
       viewerCapabilities: ALL_CAPABILITIES,
       isPostedLineBasedGift: true,
     });
@@ -801,7 +806,6 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
     const inline = buildInlineContributionActions({
       availability: unpostedDetail.actionAvailability,
-      providerPaymentIntentId: "pi_r1_test",
       viewerCapabilities: ALL_CAPABILITIES,
       isLineBasedGift: true,
       isPostedLineBasedGift: false,

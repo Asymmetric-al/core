@@ -68,6 +68,9 @@ function queryState(
   return state;
 }
 
+const readerArgs = z.record(z.string(), z.json());
+const commandHistoryReads: z.infer<typeof readerArgs>[] = [];
+
 /**
  * `members` are the profile ids whose logins hold a membership in the tenant,
  * answered by `tenant_member_profiles` (AL-2675, NR-68).
@@ -94,6 +97,16 @@ function createSupabaseStub(
         const row = z.record(z.string(), z.json()).parse(data);
 
         return Response.json(contributionListRows([row])[0]);
+      }
+
+      const history = resultsByTable["rpc/staff_gift_command_history"];
+
+      if (fn === "staff_gift_command_history" && history && "data" in history) {
+        commandHistoryReads.push(
+          await parsePostgrestJsonBody(init, readerArgs),
+        );
+
+        return Response.json(history.data);
       }
 
       if (fn !== "tenant_member_profiles") {
@@ -733,12 +746,12 @@ describe("contribution operations store", () => {
 });
 
 describe("the detail's history on the caller's session", () => {
-  it("merges the gift's staff commands from audit_logs with the operation audit events, newest first", async () => {
+  it("merges the gift's staff commands, read by the gated function, with the operation audit events, newest first", async () => {
     const tenantId = "00000000-0000-4000-8000-000000000001";
     const donationId = "00000000-0000-4000-8000-000000000002";
     const stagedGiftId = "00000000-0000-4000-8000-000000000003";
     const postedGiftId = "00000000-0000-4000-8000-000000000004";
-    const auditReads: SupabaseQueryState[] = [];
+    commandHistoryReads.length = 0;
 
     const sessionClient = createSupabaseStub({
       donations: {
@@ -782,32 +795,28 @@ describe("the detail's history on the caller's session", () => {
         ],
         error: null,
       },
-      audit_logs: (query) => {
-        auditReads.push(query);
-
-        return {
-          data: [
-            {
-              id: "log-relink",
-              action: "staged_gift_donor_relinked",
-              details: { source_surface: "donor_crm_record" },
-              created_at: "2026-05-03T00:00:00.000Z",
-            },
-            {
-              id: "log-posted",
-              action: "staged_gift_posted",
-              details: { staged_gift_id: stagedGiftId },
-              created_at: "2026-05-05T00:00:00.000Z",
-            },
-            {
-              id: "log-resend",
-              action: "receipt_resend_requested",
-              details: { source_surface: "contribution_hub" },
-              created_at: "2026-05-06T00:00:00.000Z",
-            },
-          ],
-          error: null,
-        };
+      "rpc/staff_gift_command_history": {
+        data: [
+          {
+            id: "log-resend",
+            action: "receipt_resend_requested",
+            source_surface: "contribution_hub",
+            created_at: "2026-05-06T00:00:00.000Z",
+          },
+          {
+            id: "log-posted",
+            action: "staged_gift_posted",
+            source_surface: null,
+            created_at: "2026-05-05T00:00:00.000Z",
+          },
+          {
+            id: "log-relink",
+            action: "staged_gift_donor_relinked",
+            source_surface: "donor_crm_record",
+            created_at: "2026-05-03T00:00:00.000Z",
+          },
+        ],
+        error: null,
       },
     });
 
@@ -818,24 +827,17 @@ describe("the detail's history on the caller's session", () => {
       withHolds: false,
     });
 
-    expect(auditReads).toHaveLength(1);
-    const auditRead = auditReads[0];
-    assert.isDefined(auditRead);
-    expect(auditRead.eqFilters.get("tenant_id")).toBe(tenantId);
-    const auditRead1 = auditReads[0];
-    assert.isDefined(auditRead1);
-    expect(new Set(auditRead1.inFilters.get("resource_id"))).toEqual(
-      new Set([stagedGiftId, postedGiftId]),
-    );
-    const auditRead2 = auditReads[0];
-    assert.isDefined(auditRead2);
-    expect(new Set(auditRead2.inFilters.get("action"))).toEqual(
-      new Set([
-        "staged_gift_posted",
-        "staged_gift_donor_relinked",
-        "receipt_resend_requested",
-      ]),
-    );
+    expect(commandHistoryReads).toEqual([
+      {
+        p_donation_id: donationId,
+        p_actions: [
+          "staged_gift_posted",
+          "staged_gift_donor_relinked",
+          "receipt_resend_requested",
+        ],
+        p_limit: 50,
+      },
+    ]);
     expect(
       detail.auditEvents.map(({ id, actionType, sourceSurface }) => [
         id,

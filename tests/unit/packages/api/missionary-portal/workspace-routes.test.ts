@@ -275,6 +275,7 @@ const otherRpcs = new Set([
   "missionary_posted_effective_lines",
   "posted_gift_effective_lines_for_staff",
   "staff_resolve_metrics_worker",
+  "staff_worker_legacy_gifts",
   "feed_post_authors",
   "get_user_post_interactions",
   "donor_own_avatar_state",
@@ -903,13 +904,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         ["eq", "tenant_id", TENANT],
       ].sort(compareFilters),
     );
-    expect(fake.filters).toContainEqual([
-      "donations",
-      "eq",
-      "missionary_id",
-      OTHER,
-    ]);
+    expect(fake.filters.filter(([t]) => t === "donations")).toEqual([]);
     expect(observed.rpc.mock.calls).toEqual([
+      [
+        "staff_worker_legacy_gifts",
+        expect.objectContaining({ p_worker_id: OTHER }),
+      ],
       [
         "posted_gift_effective_lines_for_staff",
         expect.objectContaining({

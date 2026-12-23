@@ -1178,7 +1178,7 @@ column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
 | `public.crm_donor_posted_summaries(uuid, uuid[])`                                                                             | DEFINER                                          | `postgres` (owner), `authenticated`                |
 | `public.crm_donors_list(uuid)`                                                                                                | INVOKER                                          | `postgres` (owner), `authenticated`                |
 | `public.search_crm_donors(uuid, text)`                                                                                        | INVOKER                                          | `postgres` (owner), `authenticated`                |
-| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                                    | INVOKER                                          | `postgres` (owner), `authenticated`                |
+| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                                    | DEFINER                                          | `postgres` (owner), `authenticated`                |
 | `public.missionary_workspace_follower_requests(uuid, uuid)`                                                                   | INVOKER                                          | `postgres` (owner), `service_role`                 |
 | `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)`                                   | DEFINER                                          | `postgres` (owner), `service_role`                 |
 | `public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)`                                                       | DEFINER                                          | `postgres` (owner), `service_role`, `tenant_guard` |
@@ -1213,8 +1213,9 @@ so they can lock `public.contribution_correction_requests`, `public.donations`, 
 and `public.missionary_workspace_follower_requests` are `SECURITY INVOKER` granted to
 `service_role` only; `public.crm_donor_posted_summaries` is `SECURITY DEFINER` (`authenticated` only, gated by
 `authz.current_tenant_id()` and `authz.assignment_is('staff')`) so indexed CRM pages can
-aggregate posted totals and last-gift dates for only the page's donor IDs; `public.crm_donors_list`, `public.search_crm_donors`, and
-`public.crm_donor_text_page` are `SECURITY INVOKER` granted to `authenticated` only.
+aggregate posted totals and last-gift dates for only the page's donor IDs; `public.crm_donors_list` and `public.search_crm_donors`
+are `SECURITY INVOKER`, and `public.crm_donor_text_page` is `SECURITY DEFINER` since migration
+`20270325010000_al2671_r50a_staff_gift_readers.sql`; all three are granted to `authenticated` only.
 
 ## Functions added or changed by AL-2681 (WP8d, pull request 1)
 

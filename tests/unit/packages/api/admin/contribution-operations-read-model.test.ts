@@ -85,6 +85,36 @@ function availabilityFor(
 }
 
 describe("contribution operations detail read model", () => {
+  it.each([true, false])(
+    "answers the refund the same with and without the processor ids: the gift says itself whether it was charged (%s)",
+    (hasProviderCharge) => {
+      const charge = hasProviderCharge
+        ? { stripePaymentIntentId: "pi_seen", stripeChargeId: "ch_seen" }
+        : { stripePaymentIntentId: null, stripeChargeId: null };
+
+      const withIds = buildContributionDetail({
+        donation: donationInput({ ...charge, hasProviderCharge }),
+      });
+
+      const withoutIds = buildContributionDetail({
+        donation: donationInput({
+          stripePaymentIntentId: null,
+          stripeChargeId: null,
+          hasProviderCharge,
+        }),
+      });
+
+      expect(availabilityFor(withoutIds, "refund")).toEqual(
+        availabilityFor(withIds, "refund"),
+      );
+      expect(availabilityFor(withoutIds, "refund").blockedReason).toBe(
+        hasProviderCharge
+          ? LEGACY_REFUND_RETIRED_REASON
+          : "This gift has no payment provider charge to refund against.",
+      );
+    },
+  );
+
   it("shows the posted amount and fund in staff detail while preserving the original charge", () => {
     const donation = donationInput({ intakeFormat: "line_based" });
 

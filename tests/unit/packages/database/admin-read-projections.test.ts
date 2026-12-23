@@ -21,7 +21,6 @@ const reads: [
   expected: string,
   matchesColumns?: (keys: ReadonlySet<string>) => boolean,
 ][] = [
-  [detail, "donations", "amount", "number"],
   [detail, "staged_gifts", "receipt_status", "string"],
   [detail, "donor_pledges", "fund_id", "string | null"],
   [detail, "donation_crm_links", "staged_gift_id", "string | null"],

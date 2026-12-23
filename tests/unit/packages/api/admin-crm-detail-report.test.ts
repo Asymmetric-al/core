@@ -3,6 +3,7 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffGiftReaderRows } from "../../../../packages/api/tests/fixtures/staff-gift-readers";
 import {
   standardWorker,
   WORKER_NAMES_SELECT,
@@ -97,14 +98,6 @@ class QueryBuilder {
     return this;
   }
 
-  withoutEmbedded(embedded: Row[]) {
-    this.filters.push(
-      (row) => !embedded.some((link) => link.donation_id === row.id),
-    );
-
-    return this;
-  }
-
   order(column: string, options?: { ascending?: boolean }) {
     this.orders.push({ column, ascending: options?.ascending ?? true });
 
@@ -152,11 +145,7 @@ class QueryBuilder {
   }
 }
 
-function readRows(
-  query: QueryBuilder,
-  params: URLSearchParams,
-  tables: Record<string, Row[]> = {},
-) {
+function readRows(query: QueryBuilder, params: URLSearchParams) {
   for (const [column, term] of params) {
     if (column === "select" || column === "offset" || column === "limit") {
       continue;
@@ -186,8 +175,6 @@ function readRows(
       query.lte(column, term.slice(4));
     } else if (term === "not.is.null") {
       query.not(column, "is", null);
-    } else if (term === "is.null" && column === "posted_gifts") {
-      query.withoutEmbedded(tables[column] ?? []);
     } else {
       throw new Error(`Unexpected report filter ${column}: ${term}`);
     }
@@ -223,7 +210,7 @@ function readsLockedColumn(route: string, params: URLSearchParams) {
 function createSupabaseFixture(
   tables: Record<string, Row[]>,
   donorError?: { code?: string; message: string },
-  embeddedTables: Record<string, Row[]> = tables,
+  linkedTables: Record<string, Row[]> = tables,
 ) {
   const selects = new Map<string, string[]>();
   const from = vi.fn();
@@ -253,6 +240,17 @@ function createSupabaseFixture(
       return (tables.profiles ?? [])
         .filter((row) => args.p_profile_ids?.includes(String(row.id)))
         .map((row) => ({ ...row, profile_id: row.id }));
+    }
+
+    const gifts = staffGiftReaderRows(
+      name,
+      args,
+      { ...tables, posted_gifts: linkedTables.posted_gifts },
+      null,
+    );
+
+    if (gifts) {
+      return gifts;
     }
 
     throw new Error(`Unexpected RPC ${name}`);
@@ -285,11 +283,7 @@ function createSupabaseFixture(
       selects.set(route, [...(selects.get(route) ?? []), columns]);
     }
 
-    const rows = readRows(
-      new QueryBuilder(tables[route] ?? []),
-      searchParams,
-      embeddedTables,
-    );
+    const rows = readRows(new QueryBuilder(tables[route] ?? []), searchParams);
 
     if (
       new Headers(init?.headers).get("accept") ===
@@ -608,7 +602,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ...extra,
     });
 
-    const { sessionClient, selects } = createSupabaseFixture({
+    const { sessionClient } = createSupabaseFixture({
       ...baseTables,
       donations: [
         gift("monthly", { intake_format: "line_based", is_recurring: true }),
@@ -633,11 +627,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    expect(
-      selects
-        .get("donations")
-        ?.some((columns) => columns.split(/\s*,\s*/).includes("intake_format")),
-    ).toBe(true);
     expect(
       Object.fromEntries(
         giftHistory.map((row) => [row.id, row.shared.recurringLinkState]),
@@ -746,6 +735,9 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
       "posted_gift_effective_lines_for_staff",
+      "staff_donor_intake_gifts",
+      "staff_donor_legacy_gifts",
+      "staff_donor_legacy_gifts",
       "staff_receipt_delivery_states",
     ]);
     expect(client.selects.get("missionaries")).toEqual([WORKER_NAMES_SELECT]);
