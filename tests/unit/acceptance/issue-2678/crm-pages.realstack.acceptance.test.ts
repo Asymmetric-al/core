@@ -204,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
     const donor = (
       name: string | null,
       fields: {
-        type?: string;
+        type?: string | null;
         organization?: string;
         spouse?: string | null;
         status?: string | null;
@@ -223,7 +223,7 @@ describe.skipIf(!ADMIN_URL)(
             row,
             tenant,
             name,
-            fields.type ?? "individual",
+            fields.type === undefined ? "individual" : fields.type,
             fields.organization ?? null,
             fields.spouse ?? null,
             fields.status ?? null,
@@ -385,6 +385,7 @@ describe.skipIf(!ADMIN_URL)(
           sourceSystem: "Asym CRM",
           status: null,
           tenantId: id.T,
+          typeKnown: true,
           updatedAt: seededAt,
         });
         expect(byId[`household:${pat}`]).toMatchObject({
@@ -445,6 +446,76 @@ describe.skipIf(!ADMIN_URL)(
             activity: 0,
           },
         });
+      }));
+
+    it("counts and lists a donor whose type is not known apart from people and a foundation as an organization, whatever the name says, and keeps the words the running release reads (AL-3544; red: both are people, or churches by name)", () =>
+      tx(async () => {
+        const person = await donor("Jordan Lee");
+        const missing = await donor("Jordan Lee", { type: null });
+        const blank = await donor("Casey Park", { type: " " });
+        const named = await donor("Grace Church", { type: null });
+        const churchill = await donor("Anna Churchill", { type: null });
+        const trust = await donor("Hope Trust", { type: "foundation" });
+
+        const mercy = await donor("Mercy Ministry Foundation", {
+          type: "foundation",
+        });
+
+        const church = await donor("Hillside", { type: "church" });
+        const individual = await donor("Harvest Ministry");
+
+        const organization = await donor("Church Supplies", {
+          type: "organization",
+        });
+
+        const page = await relationships("staff");
+
+        const seen = Object.fromEntries(
+          page.rows.map((row) => [
+            String(row.recordId),
+            [row.domain, row.recordKind, row.typeKnown],
+          ]),
+        );
+
+        expect(seen).toEqual({
+          [person]: ["people", "person", true],
+          [missing]: ["people", "person", false],
+          [blank]: ["people", "person", false],
+          [named]: ["people", "person", false],
+          [churchill]: ["people", "person", false],
+          [trust]: ["organizations", "organization", true],
+          [mercy]: ["organizations", "organization", true],
+          [church]: ["churches", "church", true],
+          [individual]: ["churches", "church", true],
+          [organization]: ["churches", "church", true],
+        });
+        expect(page.report).toMatchObject({
+          totalRows: 10,
+          domainCounts: {
+            people: 1,
+            unknown: 4,
+            churches: 3,
+            organizations: 2,
+          },
+          duplicatePersonCandidates: 0,
+        });
+
+        const ids = async (options: Parameters<typeof relationships>[1]) =>
+          (await relationships("staff", options)).rows
+            .map((row) => String(row.recordId))
+            .sort();
+
+        await expect(ids({ domains: ["people"] })).resolves.toEqual([person]);
+        await expect(ids({ domains: ["unknown"] })).resolves.toEqual(
+          [missing, blank, named, churchill].sort(),
+        );
+        await expect(ids({ domains: ["organizations"] })).resolves.toEqual(
+          [trust, mercy].sort(),
+        );
+        await expect(ids({ domains: ["churches"] })).resolves.toEqual(
+          [church, individual, organization].sort(),
+        );
+        await expect(ids({ search: "person" })).resolves.toEqual([person]);
       }));
 
     it("names a worker with no profile 'Missionary' and one whose profile is no member 'Former member'; links a pledge only to a donor of this tenant; leaks no finance identifier (D-18, AL-2678 WP5-Expand: a worker's profile is its Party's account-linked login)", () =>
