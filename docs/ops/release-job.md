@@ -3393,6 +3393,41 @@ function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
 
+### When a money schedule run fails (AL-2671 FR-117)
+
+A `money-schedule` run in Inngest fails when its work could not be done, and
+its error says why. Only the ticks of every other half hour may fail, because
+Inngest can pause a function that fails 20 times in a row. In the other half
+hour the run completes and its output carries the same reason in `failed`,
+with the counts of each part in `parts`. So during an outage about half the
+runs show as failed. Every bad tick also logs `[money-schedule] run_failed`.
+
+No payment is lost while the runs fail. Requests, events and accounts stay due
+and are taken up once the cause is gone.
+
+| The reason starts with                                             | What it means                                                                            | What to do                                                                                                                                                                                                 |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_credentials_refused no_usable_key`                       | `STRIPE_SECRET_KEY` is missing from the admin app, or is not a test-mode key             | Set the platform account's test-mode key and deploy the admin app                                                                                                                                          |
+| `provider_credentials_refused account_read 401` or `operation 401` | Stripe does not accept the key: it was revoked, rolled or expired                        | Create a new key in Stripe, set it and deploy the admin app                                                                                                                                                |
+| `provider_credentials_refused account_read 403`                    | Stripe accepts the key but refuses this read                                             | Check the key's permissions in Stripe. An account that withdrew its access is a drift task instead, not this reason                                                                                        |
+| `part_failed <part> money_due_work_failed <code>`                  | The database refused the read that lists the due work. `<code>` is its error code        | Look up the code in the database's log for that time. `42501` or `PGRST202` after a release means the application and the migrations do not match                                                          |
+| `part_failed <part> deadline_passed <function>`                    | That database function did not answer within five seconds                                | Check the database's load and locks                                                                                                                                                                        |
+| `part_failed worker recurring_due_work_failed`                     | The due work of monthly gifts could not be read                                          | As for `money_due_work_failed`                                                                                                                                                                             |
+| `every_account_failed <count> <code>`                              | Two or more accounts were tried and none was reconciled. `<code>` is the last error      | `account_read_failed 500` or `no_answer` points to Stripe or the network, so check Stripe's status page. `reconcile_unrecognized_answer` points to a release whose application and migrations do not match |
+| `comparison_refused` or `comparison_unrecorded`                    | The database refused a page of payments, or could not record it                          | Read the rest of the reason. Decision 68 in the [money schedule's record](../../tests/docs/adr/0009-wp8a-provider-operation-record.md) explains the refusals                                               |
+| `run_stopped <error name>`                                         | The run stopped before its parts reported. Only a tick that may not fail shows this text | Open the failed run of the half hour before or after it for the error                                                                                                                                      |
+
+A reason ends in `unknown` when the error is not one the schedule names. Its
+text is held back because it can quote part of a key. Look at `parts` in the
+output of the completed run before or after it.
+
+Settings > Payments shows when each connected account's payments were last
+compared with Stripe, and warns after three days without a comparison. The time
+comes from `public.payment_provider_accounts.payments_compared_at`, which moves
+only when a comparison has read the account's payments to the end.
+`reconciled_at` moves whenever an account has had its turn, even when Stripe
+could not be read, so do not use it to judge whether payments were compared.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
