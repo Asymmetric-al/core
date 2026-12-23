@@ -582,7 +582,10 @@ export async function readMissionaryGiftHistory(
           amount: Math.max(0, line.effective_amount_cents),
           refund_amount: 0,
           currency: line.currency,
-          donation_type: "one_time",
+          donation_type:
+            "is_recurring" in line && line.is_recurring
+              ? "recurring"
+              : "one_time",
           created_at: postedAt,
           gift_date: line.gift_date,
           status: "completed",
