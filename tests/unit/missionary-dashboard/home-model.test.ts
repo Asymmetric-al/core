@@ -260,6 +260,7 @@ describe("buildNeedsYou", () => {
           })),
         ],
       }),
+      tasks: NONE_OVERDUE,
       followRequestCount: 0,
       now: NOW,
     });
