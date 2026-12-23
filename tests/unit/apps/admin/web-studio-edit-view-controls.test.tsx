@@ -39,7 +39,6 @@ function documentInfo() {
     docPermissions: { read: true, update: true },
     documentIsLocked: false,
     hasPublishedDoc: false,
-    hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
     isTrashed: false,
