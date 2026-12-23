@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -21,25 +22,23 @@ const crmLinksMigrationSource = readFileSync(
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const GENERATED_TYPES = "packages/database/types/supabase.generated.ts";
-const BUILD_FOLDERS = new Set(["node_modules", ".next", ".turbo", "dist"]);
 
-function filesNamingTheLinkTable(folder: string): string[] {
-  return readdirSync(path.join(REPO_ROOT, folder), {
-    withFileTypes: true,
-  }).flatMap((entry) => {
-    const file = `${folder}/${entry.name}`;
+function productFilesNamingTheLinkTable(): string[] {
+  const found = spawnSync(
+    "git",
+    [
+      "grep",
+      "--untracked",
+      "-lF",
+      "donation_crm_links",
+      "--",
+      "apps",
+      "packages",
+    ],
+    { cwd: REPO_ROOT, encoding: "utf-8" },
+  );
 
-    if (entry.isDirectory()) {
-      return BUILD_FOLDERS.has(entry.name) ? [] : filesNamingTheLinkTable(file);
-    }
-
-    return /\.[cm]?[jt]sx?$/.test(entry.name) &&
-      readFileSync(path.join(REPO_ROOT, file), "utf-8").includes(
-        "donation_crm_links",
-      )
-      ? [file]
-      : [];
-  });
+  return found.stdout.split("\n").filter(Boolean);
 }
 
 describe("CRM donation link parent-scope contract", () => {
@@ -57,9 +56,7 @@ describe("CRM donation link parent-scope contract", () => {
   });
 
   it("is named by no product code, only by the generated types", () => {
-    expect(["apps", "packages"].flatMap(filesNamingTheLinkTable)).toEqual([
-      GENERATED_TYPES,
-    ]);
+    expect(productFilesNamingTheLinkTable()).toEqual([GENERATED_TYPES]);
   });
 
   it("removes the retired legacy finance approval helper and never queues Twenty CRM posts in staged-gifts", () => {
