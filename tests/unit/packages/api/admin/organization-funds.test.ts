@@ -40,7 +40,7 @@ const R1_MESSAGE =
 
 type FundResult = {
   data: unknown;
-  error: { code?: string; message: string } | null;
+  error: { code?: string; message: string; hint?: string } | null;
 };
 
 function makeRpcClient(result?: FundResult, ...later: FundResult[]) {
@@ -386,7 +386,6 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
         code: "23514",
         message,
         hint: "fund_code_unavailable",
-        details: null,
       },
     });
 
