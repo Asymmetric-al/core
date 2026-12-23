@@ -12,7 +12,7 @@ import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const ORG_FUND_SELECT =
-  "id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, public_note, is_active, shortcut_rank, created_at, updated_at";
+  "id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, public_note, is_active, shortcut_rank, deductibility_policy, goods_services_fmv, quid_pro_quo, in_kind_description, created_at, updated_at";
 
 export const GET = withOperation(
   async ({ auth, sessionClient, requestId }) => {
