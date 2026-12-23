@@ -274,6 +274,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(
@@ -311,6 +312,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(fileStatesOf(snapshot)).toEqual(EXPECTED_FILE_STATES);
@@ -364,6 +366,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     const shown = snapshot.donations.map((donation) => donation.id);

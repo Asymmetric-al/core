@@ -62,7 +62,7 @@ function fakeDatabase(
     ["missionary_own_partners", "donors"],
     ["missionary_own_tasks", "missionary_tasks"],
     ["missionary_workspace_tasks", "missionary_tasks"],
-    ["missionary_posted_effective_lines", "posted_gift_effective_lines"],
+    ["missionary_posted_gift_history", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
     ["missionary_own_pledge_rows", "donor_pledges"],
@@ -256,6 +256,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
   }
 
@@ -388,6 +389,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1200);
@@ -418,6 +420,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
@@ -457,6 +460,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     // Already-read rows reflect their read time; an unrelated unread pledge

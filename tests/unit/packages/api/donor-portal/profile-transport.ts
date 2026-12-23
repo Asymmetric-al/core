@@ -7,9 +7,10 @@ export function profileTransport(input: {
   tenantId: string;
   profile: { id: string };
   donor: { id: string };
+  email?: string;
   command: typeof fetch;
 }): typeof fetch {
-  const { userId, tenantId, profile, donor, command } = input;
+  const { userId, tenantId, profile, donor, email = null, command } = input;
 
   const dispatch = callerFetch(
     {
@@ -21,7 +22,7 @@ export function profileTransport(input: {
       staffRole: null,
       isTenantAdmin: false,
       revision: "1",
-      email: null,
+      email,
     },
     async (url, request) => {
       const params = url.searchParams;
@@ -32,7 +33,7 @@ export function profileTransport(input: {
           params.size === 2 &&
           params.get("id") === `eq.${profile.id}` &&
           params.get("select") ===
-            "id,email,first_name,last_name,full_name,display_name,phone,avatar_url,user_id"
+            "id,first_name,last_name,full_name,display_name,phone,avatar_url,user_id"
         ) {
           return Response.json({ ...profile, user_id: userId });
         }

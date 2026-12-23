@@ -11,10 +11,6 @@ import {
   it,
   vi,
 } from "vitest";
-import {
-  GET as paymentMethodsGET,
-  POST as billingPortalPOST,
-} from "../../../../../packages/api/src/donor-portal/billing";
 
 const state = vi.hoisted(() => ({
   getAdminClient: vi.fn(),
@@ -82,8 +78,10 @@ function seed(
   key: string | null,
   owner = "00000000-0000-4000-8000-000000000501",
 ) {
+  vi.stubEnv("STRIPE_SECRET_KEY", key ?? undefined);
+
   const tables = {
-    tenants: [{ id: TENANT, stripe_secret_key: key }],
+    tenants: [{ id: TENANT }],
     account_links: [
       { tenant_id: TENANT, user_id: owner, party_id: "party" },
       {
@@ -120,6 +118,7 @@ function seed(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.resetModules();
   authenticated = true;
 
   const session = callerFetch(donor, async (url) => {
@@ -172,10 +171,11 @@ afterEach(() => {
 });
 
 describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
-  function call() {
-    const handler = method === "GET" ? paymentMethodsGET : billingPortalPOST;
+  async function call() {
+    const billing =
+      await import("../../../../../packages/api/src/donor-portal/billing");
 
-    return handler(
+    return await billing[method](
       new NextRequest("https://donor.example.test/api/donor/billing", {
         method,
         headers: {

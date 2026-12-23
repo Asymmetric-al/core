@@ -72,20 +72,22 @@ interface CallInput {
   sessionReplies: RpcReply[];
   objects?: Record<string, Uint8Array>;
   metadata?: Record<string, JsonObject>;
+  auditError?: { code: string; message: string };
+  headers?: Record<string, string>;
 }
 
-async function call(input: CallInput, pdf: boolean) {
-  const caller: Caller = {
-    ...administrator,
-    tenantId: TENANT_A,
-    profileId: "profile_1",
-    email: null,
-    staffRole: "development",
-  };
+const caller: Caller = {
+  ...administrator,
+  tenantId: TENANT_A,
+  profileId: "profile_1",
+  email: null,
+  staffRole: "development",
+};
 
+async function call(input: CallInput, pdf: boolean) {
   const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
 
-  const { storage, sessionCalls, verify } = receiptTransport({
+  const { audits, storage, sessionCalls, verify } = receiptTransport({
     caller,
     fn: "staff_receipt_file_projection",
     args: { p_contribution_id: input.contributionId },
@@ -94,11 +96,12 @@ async function call(input: CallInput, pdf: boolean) {
       [`gift-files/${TENANT_A}/${FILE_V1}.pdf`]: PDF_BYTES,
     },
     metadata: input.metadata,
+    auditError: input.auditError,
   });
 
   const request = new NextRequest(
     `https://admin.example.test/api/admin/contributions/${input.contributionId}/receipt-file${pdf ? "/pdf" : ""}`,
-    { headers: callerHeaders(caller, "caller-jwt") },
+    { headers: { ...callerHeaders(caller, "caller-jwt"), ...input.headers } },
   );
 
   const handler = pdf ? GET_RECEIPT_FILE_PDF : GET_RECEIPT_FILE_STATE;
@@ -109,7 +112,11 @@ async function call(input: CallInput, pdf: boolean) {
 
   verify();
 
-  return { response, storage, sessionCalls };
+  if (!input.auditError) {
+    expect(audits).toHaveLength(pdf && response.ok ? 1 : 0);
+  }
+
+  return { response, audits, storage, sessionCalls };
 }
 
 const callState = (input: CallInput) => call(input, false);
@@ -350,6 +357,57 @@ describe("AL-2681 RC1-7 staff receipt-file routes", () => {
     await expect(missing.response.json()).resolves.toEqual(
       await malformed.response.json(),
     );
+  });
+
+  it("records who downloaded which receipt, in whose organization, before the file is sent, and nothing of its content", async () => {
+    const { audits, response } = await callPdf({
+      contributionId: DONATION,
+      sessionReplies: [
+        {
+          data: [readyRow({ facts_id: FACTS_V2, facts_version: 2 })],
+          error: null,
+        },
+      ],
+      headers: { "user-agent": "receipt-test" },
+    });
+
+    expect(audits).toEqual([
+      {
+        p_membership_id: caller.assignmentId,
+        p_actor_user_id: caller.userId,
+        p_action: "receipt_file_downloaded",
+        p_resource_type: "receipt_file",
+        p_resource_id: FACTS_V2,
+        p_details: {
+          contributionId: DONATION,
+          receiptNumber: 1042,
+          factsVersion: 2,
+        },
+        p_ip_address: null,
+        p_user_agent: "receipt-test",
+      },
+    ]);
+    expect(response.status).toBe(200);
+  });
+
+  it("sends no byte and cancels the opened file when the download cannot be recorded", async () => {
+    const { audits, response, storage } = await callPdf({
+      contributionId: DONATION,
+      sessionReplies: [{ data: [readyRow()], error: null }],
+      auditError: { code: "42501", message: "private database detail" },
+    });
+
+    expect(audits).toHaveLength(1);
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(response.headers.get("content-disposition")).toBeNull();
+    const body = await response.text();
+    expect(body).toMatch(
+      /^\{"error":"Internal error","requestId":"[\da-f-]+"\}$/,
+    );
+    expect(storage.cancelled).toEqual([
+      `gift-files/${TENANT_A}/${FILE_V1}.pdf`,
+    ]);
   });
 
   it("cancels the opened stream when post-storage reproof sees withdrawal or a newer facts version", async () => {

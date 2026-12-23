@@ -1,5 +1,6 @@
 import type { JsonObject } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   findWorkspaceRecord,
@@ -7,9 +8,11 @@ import {
   findOwnDonorRecord,
   findProfileByUserId,
   linkedLoginsByParty,
+  loginEmails,
 } from "../../../../../packages/api/src/shared/queries";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
@@ -490,5 +493,80 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
     expect(mock.calls).toEqual(["from:account_links", "from:account_links"]);
     expect(logins.size).toBe(151);
     expect(logins.get("party-150")).toBe("user-party-150");
+  });
+});
+
+describe("api/shared/queries loginEmails", () => {
+  const argsSchema = z.strictObject({
+    p_tenant_id: z.string(),
+    p_user_ids: z.array(z.string()),
+  });
+
+  function loginsClient(failure?: string) {
+    const asked: z.infer<typeof argsSchema>[] = [];
+
+    const client = createFakeSupabaseClient(async (input, init) => {
+      expect(postgrestRequestUrl(input).pathname).toBe(
+        "/rest/v1/rpc/tenant_login_emails",
+      );
+
+      const args = await parsePostgrestJsonBody(init, argsSchema);
+      asked.push(args);
+
+      return failure
+        ? Response.json({ message: failure }, { status: 400 })
+        : Response.json(
+            args.p_user_ids
+              .filter((id) => id !== "user-elsewhere")
+              .map((id) => ({ user_id: id, email: `${id}@example.test` })),
+          );
+    });
+
+    return { client, asked };
+  }
+
+  it("asks for each login once in the organization named, and leaves out a login the organization does not hold", async () => {
+    const { client, asked } = loginsClient();
+
+    await expect(
+      loginEmails(client, "tenant-1", [
+        "user-a",
+        "",
+        "user-elsewhere",
+        "user-a",
+      ]),
+    ).resolves.toEqual(new Map([["user-a", "user-a@example.test"]]));
+    expect(asked).toEqual([
+      { p_tenant_id: "tenant-1", p_user_ids: ["user-a", "user-elsewhere"] },
+    ]);
+  });
+
+  it("asks in groups of 150 and returns every address", async () => {
+    const { client, asked } = loginsClient();
+
+    const emails = await loginEmails(
+      client,
+      "tenant-1",
+      Array.from({ length: 151 }, (_, index) => `user-${index}`),
+    );
+
+    expect(asked.map((args) => args.p_user_ids.length)).toEqual([150, 1]);
+    expect(emails.size).toBe(151);
+    expect(emails.get("user-150")).toBe("user-150@example.test");
+  });
+
+  it("asks for nothing when no login is named", async () => {
+    const { client, asked } = loginsClient();
+
+    await expect(loginEmails(client, "tenant-1", [""])).resolves.toEqual(
+      new Map(),
+    );
+    expect(asked).toEqual([]);
+  });
+
+  it("throws when the addresses cannot be read", async () => {
+    await expect(
+      loginEmails(loginsClient("read down").client, "tenant-1", ["user-a"]),
+    ).rejects.toThrow("Failed to load login addresses: read down");
   });
 });

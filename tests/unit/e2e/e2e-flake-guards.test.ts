@@ -68,7 +68,7 @@ describe("e2e flake guards", () => {
 
   it("checks the address after a sign-out in a way that survives a cancelled page load", () => {
     const untilNextAction =
-      /name: "(?:Sign|Log) out"[\s\S]*?\.click\(\)[\s\S]*?(?=\.click\(|\.goto\(|signIn|\n(?:test|\}\);)|$)/g;
+      /name: "(?:Sign|Log) out"[\s\S]*?\.click\([\s\S]*?(?=name: "(?:Sign|Log) out"|\.click\(|\.goto\(|\bsignIn\w*\(|\n(?:test|\}\);)|$)/g;
 
     const stopsAtFirstCancelledLoad =
       /\.waitForURL\(|\.toHaveURL\((?!\s*(?:["'`/]|new (?:RegExp|URL)\())/g;

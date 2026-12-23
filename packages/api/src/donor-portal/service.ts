@@ -29,7 +29,7 @@ type SupabaseResult<T> = {
 };
 
 const PROFILE_SELECT =
-  "id, email, first_name, last_name, full_name, display_name, phone, avatar_url";
+  "id, first_name, last_name, full_name, display_name, phone, avatar_url";
 
 const FEED_PREFERENCES_SELECT = `
   show_org_posts,
@@ -170,7 +170,7 @@ function normalizeGiftTargets<
 }
 
 export type DonorPortalContext = {
-  profile: DonorPortalProfileRow;
+  profile: Omit<DonorPortalProfileRow, "email">;
   donor: Omit<DonorPortalDonorRow, "giving_preferences"> & {
     giving_preferences: Json;
   };
@@ -225,7 +225,7 @@ export async function resolveDonorPortalContext(
   tenantId: string,
 ): Promise<DonorPortalContext> {
   const { user_id: loginId, ...profile } = assertResult<
-    DonorPortalProfileRow & { user_id: string }
+    DonorPortalContext["profile"] & { user_id: string }
   >(
     await client
       .from("profiles")
@@ -629,24 +629,49 @@ async function loadOwnGivingYears(
   return parsed.data.map((row) => row.giving_year);
 }
 
+async function readOwnNewsOptOut(
+  sessionClient: Pick<RequestSessionClient, "rpc">,
+): Promise<boolean> {
+  const { data, error } = await sessionClient.rpc("donor_own_news_opt_out");
+
+  if (error) {
+    throw toApiHttpError(error, "Unable to load donor email choices");
+  }
+
+  const parsed = z.boolean().safeParse(data);
+
+  if (!parsed.success) {
+    throw new ApiHttpError(500, "Unable to load donor email choices");
+  }
+
+  return parsed.data;
+}
+
 export async function getDonorPortalSnapshot(input: {
   sessionClient: RequestSessionClient;
   profileId: string;
   tenantId: string;
+  loginEmail: string | null;
   assignment?: PortalAssignment | null;
 }): Promise<DonorPortalSnapshot> {
-  const { profile: rawProfile, donor: rawDonor } =
+  const { profile: storedProfile, donor: rawDonor } =
     await resolveDonorPortalContext(
       input.sessionClient,
       input.profileId,
       input.tenantId,
     );
 
+  const rawProfile: DonorPortalProfileRow = {
+    ...storedProfile,
+    email: input.loginEmail,
+  };
+
   const [
     givingSnapshot,
     pledgesResult,
     preferencesResult,
     avatarState,
+    newsOptOut,
     profilePolicies,
     donorPolicies,
     donationPolicies,
@@ -663,6 +688,7 @@ export async function getDonorPortalSnapshot(input: {
       .eq("donor_id", rawDonor.id)
       .maybeSingle(),
     readCurrentDonorAvatarState(input.sessionClient),
+    readOwnNewsOptOut(input.sessionClient),
     input.assignment
       ? loadPortalFieldPolicy(input.sessionClient, "donor", "profiles")
       : Promise.resolve(null),
@@ -735,6 +761,7 @@ export async function getDonorPortalSnapshot(input: {
 
   let donor: DonorPortalDonorRow = {
     ...rawDonor,
+    news_opt_out: newsOptOut,
     giving_preferences: approvedGivingPreferences(
       rawDonor.giving_preferences ?? undefined,
     ),
@@ -761,6 +788,7 @@ export async function getDonorPortalSnapshot(input: {
       default_update_frequency: rawDonor.default_update_frequency,
       do_not_contact: rawDonor.do_not_contact,
       do_not_email: rawDonor.do_not_email,
+      news_opt_out: newsOptOut,
       giving_preferences: approvedGivingPreferences(
         rawDonor.giving_preferences ?? undefined,
       ),

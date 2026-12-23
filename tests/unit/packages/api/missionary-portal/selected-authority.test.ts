@@ -64,7 +64,7 @@ function caller() {
     isTenantAdmin: false,
     userId: id,
     profileId: id,
-    email: null,
+    email: "person@example.test",
     assignmentId: assignment,
     revision: "1",
   };
@@ -251,6 +251,7 @@ const functions = new Set([
   "missionary_own_pledge_rows",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
+  "missionary_posted_gift_history",
   "write_missionary_task",
   "decide_follower_request",
   "record_missionary_partner_activity",
@@ -417,7 +418,7 @@ const routes = [
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
-  email: "worker@example.test",
+  email: "person@example.test",
   avatar_url: null,
 };
 
@@ -613,7 +614,7 @@ beforeEach(() => {
         throw new Error("unscoped access");
       }
 
-      return query({ id, ...expectedProfile });
+      return query({ id, ...expectedProfile, email: "before@example.test" });
     },
   );
   fake.rpcReply.mockImplementation((fn: string) => {
@@ -635,7 +636,8 @@ beforeEach(() => {
       case "missionary_own_donor_activities":
       case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
-      case "missionary_posted_effective_lines": {
+      case "missionary_posted_effective_lines":
+      case "missionary_posted_gift_history": {
         return query([]);
       }
 
@@ -941,7 +943,7 @@ describe("missionary handler delegation", () => {
         name === "field_policies"
           ? fieldPolicyQuery(params)
           : query(
-              name === "profiles" ? { id, email: "person@example.test" } : [],
+              name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
     fake.rpcReply.mockImplementation((fn: string) =>

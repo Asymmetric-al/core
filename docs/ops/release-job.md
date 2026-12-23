@@ -1007,7 +1007,9 @@ found none of these objects in development.
 The reset never drops `public`, so it keeps the default privileges `postgres`
 holds there: they belong to a role and a schema, not to any object the reset
 drops. The chain changes them. Stage 1 closes them for `anon` and
-`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`).
+`authenticated` (`20261117034926_close_default_privileges_and_demo_grants`),
+and `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs` takes
+EXECUTE on the functions `postgres` creates away from `PUBLIC` in every schema.
 So a rebuild of a project that was already rebuilt used to start from the
 previous chain's end state, not where a fresh project starts. The functions in
 `public` made before that migration, which have no grant of their own, then
@@ -1021,10 +1023,12 @@ the reset, from `scripts/sql/hosted-default-privileges.sql`, the file the
 replay applies before the chain. Every statement in it runs as `postgres`,
 which owns those defaults and owns the database, so it may grant on `public`.
 The file runs in one transaction: if it fails part way, nothing of it
-applies, the rebuild stops and nothing is reset. The file only grants, so
-any other default privilege of `postgres` would survive it and the reset: a
-grant to another role in `public`, or an entry for every schema such as a
-revoke from PUBLIC. The gates would then fail only after the reset. So the
+applies, the rebuild stops and nothing is reset. The chain makes one entry
+for every schema, the revoke of EXECUTE on functions from `PUBLIC`; the file
+grants it back, which removes it. The file only grants, so any other default
+privilege of `postgres` would survive it and the reset: a grant to another
+role in `public`, or an entry for every schema such as a grant on tables.
+The gates would then fail only after the reset. So the
 step works out from the file, in a transaction it rolls back, what a replay
 starts from, and commits the restore only when `postgres`'s default
 privileges are exactly that and it holds none for every schema. Otherwise
@@ -3146,6 +3150,49 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Eve notices: operators only, and no email yet (AL-2910: `20270312004000`)
+
+`20270312004000_al2910_eve_notice_recipients.sql` lets only a platform operator
+who administers the organization be a recipient of Eve's email notices. The
+`apps/admin` build that ships with it sends no Eve email: Core has no mail
+sender of its own yet, and that build never uses an organization's connection.
+The migration replaces three functions and changes no row.
+
+For a release that carries it:
+
+- **Before dispatch**, pause each organization's email channel that is
+  `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
+  build still mails notices through an organization's connection. A verified
+  operator holding that organization's administrator row selects **Pause** in
+  **Eve Operations**. Confirm with the channel query of
+  [the section on the verified operator](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  that no email channel is left unpaused, and let a notification sweep that is
+  already running finish. A pause does not advance Eve's governance state, so
+  Discord and the active launch go on.
+- **After promotion**, leave them paused until task 2.1a of
+  `add-eve-email-discord-notifications` gives Core a sender. If the release also
+  follows the `20270145010000` steps, leave email out of **Save the channels
+  again**.
+- An email notice raised or due while its channel is paused is suppressed. It is
+  not sent later.
+- **If a channel cannot be paused** because no operator administers its
+  organization, use the emergency off instead, with the record and the restore
+  steps of the section on the verified operator. Discord notices raised or due
+  during the stop are lost.
+- After promotion no email channel delivers, whatever `sender_ready`,
+  `recipients` and `db_eligible` say in the query of the section on the
+  verified operator above. Leave email out of the expected set. On a channel
+  that is on, an email notice that comes due ends `terminal_failed` with
+  `platform_sender_unavailable`, or `cancelled` with the class
+  `recipient_ineligible`, and is not sent later. The audit history gives the
+  reason.
+- A stored setting that names an administrator who is not on the operator list
+  sends nothing once this build serves: a notice may still be queued for it, and
+  the worker cancels it. Nobody has to change it.
+- To go back, promote the previous `apps/admin` build first, with email channels
+  paused, then run `rollback_20270312004000_al2910_eve_notice_recipients.sql`.
+  This build's worker cannot read a notice from a database without the new key.
+
 ### Member comments (AL-2671)
 
 **Expansion only in the first release.** Ship
@@ -3525,6 +3572,117 @@ SELECT p.tenant_id, p.id
 Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
 recording. Posting goes on as before, the table and its rows stay, and gifts
 posted meanwhile read as not recorded.
+
+### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
+
+`20270315010000_al2671_fair_posting_and_receipt_queues.sql` makes automatic
+posting and receipt file rendering take one item from each organization before
+a second one from any, counted over the whole run however many pages it reads.
+An item the run tried and could not finish counts as a turn too. The release
+that carries it also works each queue until nothing is due or the run's 180
+seconds for that queue are used, in place of 25 gifts and ten files a run. It
+adds and replaces functions only, so it needs no backfill and takes no table
+lock. The release before it keeps working on the migrated database.
+
+Each run's result gives `due`, how many items the run left due, and
+`oldestDueSeconds`, the age of the oldest of them. The money schedule reports
+them on its `posting` part, and the receipt file schedule on its result. A
+`due` that grows from run to run means the queue receives more than a run can
+finish. A posting run that finds nothing to do reports `due` 0 and
+`oldestDueSeconds` null. `due` null means the run could not read the queue at
+its end, and a part whose status is `failed` has neither figure.
+
+For receipt files, `due` counts only receipts that already have a row in
+`public.gift_receipt_files`. A trigger makes that row when the receipt is
+issued. For receipts it missed, the first claim of each run makes up to 200
+rows, oldest receipt first. While more than 200 are missing, a run can report
+`due` 0 and leave some for the next one. This counts the receipts still
+without a row:
+
+```sql
+SELECT count(*)
+  FROM public.gift_receipt_facts AS f
+ WHERE f.fact_reason <> 'void'
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_files AS r
+          WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
+            AND (r.status = 'ready'
+                 OR r.template_version = private.receipt_file_template(f.facts_version))
+       )
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_facts AS n
+          WHERE n.tenant_id = f.tenant_id
+            AND n.posted_gift_id = f.posted_gift_id
+            AND n.facts_version > f.facts_version
+       );
+```
+
+To go back, first return the application to a release that does not call
+`public.auto_post_due_work` or the three-argument
+`public.gift_receipt_file_claim`. Then run
+`rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql` as role
+`postgres`. Run it before `rollback_20270257020000_al2671_gift_date_at_payment.sql`,
+which also replaces `public.money_due_work`. A later repair that replaces that
+function must keep its `auto_post` rows coming from
+`public.auto_post_due_work`, or automatic posting goes back to taking the
+platform's oldest gifts first.
+
+### When a money schedule run fails (AL-2671 FR-117)
+
+A `money-schedule` run in Inngest fails when its work could not be done, and
+its error says why. Only the ticks of every other half hour may fail, because
+Inngest can pause a function that fails 20 times in a row. In the other half
+hour the run completes and its output carries the same reason in `failed`,
+with the counts of each part in `parts`. So during an outage about half the
+runs show as failed. Every bad tick also logs `[money-schedule] run_failed`.
+
+Accounts stay due and are compared once the cause is gone. Payment requests and
+events are tried again too, but not without end. A gift or refund request that
+Stripe refuses for our key is closed as `dead_letter` after its fifth attempt,
+about two hours into the outage, and an event after its eighth. Those are not
+taken up again. Each opens a high-urgency task in Mission Control
+(`provider_request_dead_letter` or `provider_event_dead_letter`). Once the cause
+is gone, look for those tasks before you close the incident. A missing key does
+not use up a request's attempts.
+
+Requests for monthly gifts are counted apart. Under a refused key they end as
+`parked` or `dead_letter`, a new gift after five attempts and any other request
+after eight, and they open **no task**. After an outage, list them, with the time
+the outage began as `outage_start`:
+
+```sql
+SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
+  FROM public.recurring_provider_ops AS o
+ WHERE o.status IN ('parked', 'dead_letter')
+   AND o.parked_at >= :'outage_start'::timestamptz
+ ORDER BY o.parked_at;
+```
+
+A `cancel_subscription` in that list is a stop that Stripe has not confirmed, so
+the donor may still be charged.
+
+| The reason starts with                                            | What it means                                                                                                                       | What to do                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_credentials_refused no_usable_key`                      | `STRIPE_SECRET_KEY` is missing from the admin app, or is not a test-mode key                                                        | Set the platform account's test-mode key and deploy the admin app                                                                                                                                          |
+| `provider_credentials_refused`, a read or `operation`, then `401` | Stripe does not accept the key: it was revoked, rolled or expired                                                                   | Create a new key in Stripe, set it and deploy the admin app                                                                                                                                                |
+| `provider_credentials_refused`, a read, then `403`                | Stripe accepts the key but refuses this read: `account_read`, `payment_list`, `refund_list`, `dispute_list` or `ended_payment_read` | Give the key that read permission in Stripe. An account that withdrew its access is a drift task instead, not this reason                                                                                  |
+| `part_failed <part> money_due_work_failed <code>`                 | The database refused the read that lists the due work. `<code>` is its error code                                                   | Look up the code in the database's log for that time. `42501` or `PGRST202` after a release means the application and the migrations do not match                                                          |
+| `part_failed <part> deadline_passed <function>`                   | That database function did not answer within five seconds                                                                           | Check the database's load and locks                                                                                                                                                                        |
+| `part_failed worker recurring_due_work_failed`                    | The due work of monthly gifts could not be read                                                                                     | As for `money_due_work_failed`                                                                                                                                                                             |
+| `every_account_failed <count> <code>`                             | Two or more accounts were tried and none was reconciled. `<code>` is the last error                                                 | `account_read_failed 500` or `no_answer` points to Stripe or the network, so check Stripe's status page. `reconcile_unrecognized_answer` points to a release whose application and migrations do not match |
+| `comparison_refused` or `comparison_unrecorded`                   | The database refused a page of payments, or could not record it                                                                     | Read the rest of the reason. Decision 68 in the [money schedule's record](../../tests/docs/adr/0009-wp8a-provider-operation-record.md) explains the refusals                                               |
+| `run_stopped <error name>`                                        | The run stopped before its parts reported. Only a tick that may not fail shows this text                                            | Open the failed run of the half hour before or after it for the error                                                                                                                                      |
+
+A reason ends in `unknown` when the error is not one the schedule names. Its
+text is held back because it can quote part of a key. Look at `parts` in the
+output of the completed run before or after it.
+
+Settings > Payments shows when each connected account's payments were last
+compared with Stripe, and warns after three days without a comparison. The time
+comes from `public.payment_provider_accounts.payments_compared_at`, which moves
+only when a comparison has read the account's payments to the end.
+`reconciled_at` moves whenever an account has had its turn, even when Stripe
+could not be read, so do not use it to judge whether payments were compared.
 
 ### Donor giving backfill
 

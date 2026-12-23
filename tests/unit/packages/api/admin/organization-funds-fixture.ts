@@ -933,44 +933,13 @@ export const POSTED_LINES: Row[] = [
   }),
 ];
 
-export const STAGED_GIFTS: Row[] = [
+export const FUNDS_AWAITING_REVIEW: Row[] = [
   {
-    id: "ffffffff-0000-4000-8000-000000000001",
     tenant_id: TENANT,
-    status: "needs_review",
-    intake_format: "line_based",
-    currency: "usd",
-  },
-  {
-    id: "ffffffff-0000-4000-8000-000000000002",
-    tenant_id: TENANT,
-    status: "posted",
-    intake_format: "line_based",
-    currency: "usd",
-  },
-];
-
-export const STAGED_ALLOCATIONS: Row[] = [
-  {
-    id: "alloc-1",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000001",
     fund_id: ORG_GENERAL,
-    amount: 700,
-  },
-  {
-    id: "alloc-2",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000001",
-    fund_id: FEE_COVER,
-    amount: 100,
-  },
-  {
-    id: "alloc-3",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000002",
-    fund_id: ORG_GENERAL,
-    amount: 900,
+    gift_count: 1,
+    amount_cents: 700,
+    currencies: ["usd"],
   },
 ];
 
@@ -996,6 +965,7 @@ export const POSTED_GIFTS: Row[] = [
 export function givingTables() {
   return {
     funds: FUNDS,
+    missionaries: [],
     donations: [
       LEGACY_SPLIT,
       LEGACY_MOVED,
@@ -1006,8 +976,7 @@ export function givingTables() {
     contribution_adjustments: ADJUSTMENTS,
     posted_gift_effective_lines: POSTED_LINES,
     posted_gifts: POSTED_GIFTS,
-    staged_gifts: STAGED_GIFTS,
-    staged_gift_allocations: STAGED_ALLOCATIONS,
+    staff_organization_funds_awaiting_review: FUNDS_AWAITING_REVIEW,
     donors: [],
   };
 }
