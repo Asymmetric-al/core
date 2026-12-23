@@ -1,0 +1,61 @@
+import { ApiHttpError } from "../../shared/api-http-error";
+
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { SharedContributionDispute } from "@asym/database/types";
+
+const DISPUTE_ID_CHUNK = 150;
+
+export async function loadSharedGiftDisputes(
+  client: Pick<RequestSessionClient, "from">,
+  tenantId: string,
+  donationIds: Iterable<string>,
+): Promise<Map<string, SharedContributionDispute>> {
+  const ids = [...new Set(donationIds)];
+  const chunks: string[][] = [];
+
+  for (let start = 0; start < ids.length; start += DISPUTE_ID_CHUNK) {
+    chunks.push(ids.slice(start, start + DISPUTE_ID_CHUNK));
+  }
+
+  const pages = await Promise.all(
+    chunks.map(async (chunk) => {
+      const { data, error } = await client
+        .from("gift_disputes")
+        .select("donation_id, status, amount_cents, reserved_cents, currency")
+        .eq("tenant_id", tenantId)
+        .in("donation_id", chunk)
+        .in("status", ["open", "lost"]);
+
+      if (error) {
+        throw new ApiHttpError(500, "Could not read the gifts' disputes.");
+      }
+
+      return data;
+    }),
+  );
+
+  const disputes = new Map<string, SharedContributionDispute>();
+
+  for (const row of pages.flat()) {
+    const state = row.status === "open" ? "open" : "lost";
+    const current = disputes.get(row.donation_id);
+
+    if (current?.state === "open" && state === "lost") {
+      continue;
+    }
+
+    const amountCents =
+      state === "open" ? row.reserved_cents : row.amount_cents;
+
+    disputes.set(row.donation_id, {
+      state,
+      amountCents:
+        current?.state === state
+          ? current.amountCents + amountCents
+          : amountCents,
+      currencyCode: row.currency.toUpperCase(),
+    });
+  }
+
+  return disputes;
+}

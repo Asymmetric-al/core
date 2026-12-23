@@ -259,7 +259,10 @@ describe("conversation status menu", () => {
     render(<ConversationStatusMenu conversation={conversation} />);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(4);
+    expect(
+      within(menu).queryByRole("menuitemradio", { name: "Snoozed" }),
+    ).toBeNull();
+    expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(3);
     expect(checked(menu)).toEqual(["Open"]);
 
     fireEvent.click(

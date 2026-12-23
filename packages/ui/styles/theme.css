@@ -1,8 +1,8 @@
 /* Maia Theme — re-exports the shared @asym/ui globals.
  *
  * This file used to redefine color, radius, spacing, scrollbar, touch
- * target, reduced-motion, and `--animate-flip` tokens. Those are now
- * the sole responsibility of `globals.css`. Keep this file as a stable
+ * target, and reduced-motion tokens. Those are now the sole
+ * responsibility of `globals.css`. Keep this file as a stable
  * import path; do not redeclare tokens here.
  */
 @import "./globals.css";

@@ -49,8 +49,8 @@ const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
 const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
 const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
 
-const NOT_ON_RECEIPTS =
-  "Receipts don’t use these answers yet. They still show the full amount as tax-deductible.";
+const ON_NEW_RECEIPTS =
+  "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.";
 
 function fund(
   id: string,
@@ -645,19 +645,19 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     });
   });
 
-  it("AL-575: says beside the defaults and in the dialog that receipts do not use the answers yet", async () => {
+  it("AL-575: says beside the defaults and in the dialog what new receipts do with the answers", async () => {
     const view = await loaded();
 
     const section = await view.findByRole("region", {
       name: "When a fund has no answer",
     });
 
-    expect(section.textContent).toContain(NOT_ON_RECEIPTS);
+    expect(section.textContent).toContain(ON_NEW_RECEIPTS);
     fireEvent.click(
       view.getByRole("button", { name: "What donors receive: General Fund" }),
     );
     const dialog = await view.findByRole("dialog");
-    expect(dialog.textContent).toContain(NOT_ON_RECEIPTS);
+    expect(dialog.textContent).toContain(ON_NEW_RECEIPTS);
     expect(dialog.textContent).not.toContain("Core uses this answer");
   });
 

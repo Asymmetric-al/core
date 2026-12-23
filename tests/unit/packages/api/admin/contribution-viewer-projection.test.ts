@@ -157,6 +157,52 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(projected.shared.refundState).toBe("none");
   });
 
+  it.each([
+    ["a mobilizer", REQUEST_CAPABLE_STAFF, ["manual_review"]],
+    [
+      "a mobilizer who may use provider actions",
+      [...REQUEST_CAPABLE_STAFF, "contributions.use_provider_actions"],
+      ["manual_review"],
+    ],
+    [
+      "finance staff",
+      [...REQUEST_CAPABLE_STAFF, "contributions.apply_corrections"],
+      ["dispute_review", "manual_review"],
+    ],
+  ])(
+    "shows %s a dispute review hold only when they may read disputes (FR-116)",
+    (_viewer, capabilities, reasons) => {
+      const detail = makeDetail();
+
+      const hold = (id: string, reason: string) => ({
+        id,
+        reason,
+        label: null,
+        createdAt: "2026-05-11T00:00:00.000Z",
+        resolvedAt: null,
+        resolutionReason: null,
+      });
+
+      const projected = projectContributionDetailForViewer(
+        {
+          ...detail,
+          stagedGift: detail.stagedGift && {
+            ...detail.stagedGift,
+            holds: [
+              hold("hold-1", "dispute_review"),
+              hold("hold-2", "manual_review"),
+            ],
+          },
+        },
+        capabilities,
+      );
+
+      expect(projected.stagedGift?.holds?.map(({ reason }) => reason)).toEqual(
+        reasons,
+      );
+    },
+  );
+
   it("hides every entry from viewers without any operation capability", () => {
     const detail = makeDetail();
 
