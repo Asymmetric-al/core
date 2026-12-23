@@ -126,6 +126,83 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
   });
 });
 
+describe("AL-2671 FR-33: the scheduled function gives posting its own time", () => {
+  it("posts page after page past the other parts' 45 seconds, stops within 180 more, and reports what is left", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
+
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+
+    const waiting = Array.from({ length: 300 }, (_, n) => ({
+      id: `a1a1a1a1-a1a1-4a1a-8a1a-${String(n).padStart(12, "0")}`,
+      tenant_id: "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2",
+    }));
+
+    const pageSize = z.object({ p_limit: z.number() });
+
+    vi.stubGlobal(
+      "fetch",
+      checkedFetch(async (input, init) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+        );
+
+        const args: unknown = await new Response(init?.body).json();
+
+        switch (pathname) {
+          case "/rest/v1/rpc/purge_intake_attempts": {
+            return Response.json(null);
+          }
+
+          case "/rest/v1/rpc/money_due_work": {
+            return Response.json(
+              waiting
+                .slice(0, pageSize.parse(args).p_limit)
+                .map((gift) => ({ kind: "auto_post", ...gift, detail: null })),
+            );
+          }
+
+          case "/rest/v1/rpc/auto_post_due_work": {
+            return Response.json(
+              waiting.slice(0, pageSize.parse(args).p_limit).map((gift) => ({
+                ...gift,
+                due: waiting.length,
+                oldest_due_seconds: 3600,
+              })),
+            );
+          }
+
+          case "/rest/v1/rpc/auto_post_staged_gift": {
+            now += 1000;
+            waiting.shift();
+
+            return Response.json({ outcome: "posted" });
+          }
+
+          default: {
+            throw new Error(`Unexpected request ${pathname}`);
+          }
+        }
+      }),
+    );
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    const result = z
+      .object({ parts: z.array(z.looseObject({ part: z.string() })) })
+      .parse(await moneyScheduleHandler({ step: {} }));
+
+    expect(result.parts.find((p) => p.part === "posting")).toMatchObject({
+      handled: 175,
+      due: 125,
+      oldestDueSeconds: 3600,
+    });
+    expect(now).toBe(175_000);
+  });
+});
+
 describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the whole step is inside the budget", () => {
   it("the schedule's own runtime hands the bound to the database call as an abort signal", async () => {
     adminClient.rpc.mockClear();

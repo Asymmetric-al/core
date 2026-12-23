@@ -3146,6 +3146,49 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Eve notices: operators only, and no email yet (AL-2910: `20270312004000`)
+
+`20270312004000_al2910_eve_notice_recipients.sql` lets only a platform operator
+who administers the organization be a recipient of Eve's email notices. The
+`apps/admin` build that ships with it sends no Eve email: Core has no mail
+sender of its own yet, and that build never uses an organization's connection.
+The migration replaces three functions and changes no row.
+
+For a release that carries it:
+
+- **Before dispatch**, pause each organization's email channel that is
+  `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
+  build still mails notices through an organization's connection. A verified
+  operator holding that organization's administrator row selects **Pause** in
+  **Eve Operations**. Confirm with the channel query of
+  [the section on the verified operator](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  that no email channel is left unpaused, and let a notification sweep that is
+  already running finish. A pause does not advance Eve's governance state, so
+  Discord and the active launch go on.
+- **After promotion**, leave them paused until task 2.1a of
+  `add-eve-email-discord-notifications` gives Core a sender. If the release also
+  follows the `20270145010000` steps, leave email out of **Save the channels
+  again**.
+- An email notice raised or due while its channel is paused is suppressed. It is
+  not sent later.
+- **If a channel cannot be paused** because no operator administers its
+  organization, use the emergency off instead, with the record and the restore
+  steps of the section on the verified operator. Discord notices raised or due
+  during the stop are lost.
+- After promotion no email channel delivers, whatever `sender_ready`,
+  `recipients` and `db_eligible` say in the query of the section on the
+  verified operator above. Leave email out of the expected set. On a channel
+  that is on, an email notice that comes due ends `terminal_failed` with
+  `platform_sender_unavailable`, or `cancelled` with the class
+  `recipient_ineligible`, and is not sent later. The audit history gives the
+  reason.
+- A stored setting that names an administrator who is not on the operator list
+  sends nothing once this build serves: a notice may still be queued for it, and
+  the worker cancels it. Nobody has to change it.
+- To go back, promote the previous `apps/admin` build first, with email channels
+  paused, then run `rollback_20270312004000_al2910_eve_notice_recipients.sql`.
+  This build's worker cannot read a notice from a database without the new key.
+
 ### Member comments (AL-2671)
 
 **Expansion only in the first release.** Ship
@@ -3525,6 +3568,60 @@ SELECT p.tenant_id, p.id
 Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
 recording. Posting goes on as before, the table and its rows stay, and gifts
 posted meanwhile read as not recorded.
+
+### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
+
+`20270315010000_al2671_fair_posting_and_receipt_queues.sql` makes automatic
+posting and receipt file rendering take one item from each organization before
+a second one from any, counted over the whole run however many pages it reads.
+An item the run tried and could not finish counts as a turn too. The release
+that carries it also works each queue until nothing is due or the run's 180
+seconds for that queue are used, in place of 25 gifts and ten files a run. It
+adds and replaces functions only, so it needs no backfill and takes no table
+lock. The release before it keeps working on the migrated database.
+
+Each run's result gives `due`, how many items the run left due, and
+`oldestDueSeconds`, the age of the oldest of them. The money schedule reports
+them on its `posting` part, and the receipt file schedule on its result. A
+`due` that grows from run to run means the queue receives more than a run can
+finish. A posting run that finds nothing to do reports `due` 0 and
+`oldestDueSeconds` null. `due` null means the run could not read the queue at
+its end, and a part whose status is `failed` has neither figure.
+
+For receipt files, `due` counts only receipts that already have a row in
+`public.gift_receipt_files`. A trigger makes that row when the receipt is
+issued. For receipts it missed, the first claim of each run makes up to 200
+rows, oldest receipt first. While more than 200 are missing, a run can report
+`due` 0 and leave some for the next one. This counts the receipts still
+without a row:
+
+```sql
+SELECT count(*)
+  FROM public.gift_receipt_facts AS f
+ WHERE f.fact_reason <> 'void'
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_files AS r
+          WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
+            AND (r.status = 'ready'
+                 OR r.template_version = private.receipt_file_template(f.facts_version))
+       )
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_facts AS n
+          WHERE n.tenant_id = f.tenant_id
+            AND n.posted_gift_id = f.posted_gift_id
+            AND n.facts_version > f.facts_version
+       );
+```
+
+To go back, first return the application to a release that does not call
+`public.auto_post_due_work` or the three-argument
+`public.gift_receipt_file_claim`. Then run
+`rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql` as role
+`postgres`. Run it before `rollback_20270257020000_al2671_gift_date_at_payment.sql`,
+which also replaces `public.money_due_work`. A later repair that replaces that
+function must keep its `auto_post` rows coming from
+`public.auto_post_due_work`, or automatic posting goes back to taking the
+platform's oldest gifts first.
 
 ### Donor giving backfill
 

@@ -13,9 +13,11 @@ import {
   paymentMethodId,
   productId,
   setupId,
+  skip,
   subscriptionId,
 } from "./contract";
 import { readInvoicePayments } from "./invoice-payments";
+import { skipResumesAt } from "./skip-window";
 import { createStripeClient } from "../../stripe/client";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 
@@ -70,6 +72,43 @@ const unverified = {
   result: "refused",
   errorCode: "setup_unverified",
 } as const satisfies RecurringProviderAnswer;
+
+const refused = (errorCode: string) =>
+  ({ result: "refused", errorCode }) as const satisfies RecurringProviderAnswer;
+
+const skippable = z.enum(["active", "past_due"]);
+
+function dayIn(timeZone: string, seconds: number) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(seconds * 1000));
+
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value;
+
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function pausedUntil(sub: Stripe.Subscription, resumesAt: number) {
+  return (
+    sub.pause_collection?.behavior === "void" &&
+    sub.pause_collection.resumes_at === resumesAt
+  );
+}
+
+function pauseEndsBy(sub: Stripe.Subscription, renewal: number) {
+  const pause = sub.pause_collection;
+
+  return (
+    !pause ||
+    (pause.behavior === "void" &&
+      pause.resumes_at !== null &&
+      pause.resumes_at <= renewal)
+  );
+}
 
 const testMode = z.literal(false);
 const morePages = z.boolean();
@@ -671,6 +710,103 @@ export function createStripeRecurringAdapter({
       );
 
       return { result: "succeeded", providerObjectId: id };
+    }),
+    skipOccurrence: operation(async (given) => {
+      const input = withDeadline(given);
+      const req = skip.parse(input.params);
+
+      const before = await call(
+        input,
+        (s, o) =>
+          s.subscriptions.retrieve(
+            req.sub_id,
+            { expand: ["latest_invoice"] },
+            o,
+          ),
+        "",
+      ).catch(() => null);
+
+      const first = before?.items.data[0];
+
+      if (
+        before?.id !== req.sub_id ||
+        !first ||
+        before.items.data.some(
+          (entry) => entry.current_period_end !== first.current_period_end,
+        )
+      ) {
+        return { result: "not_performed", errorCode: "subscription_unread" };
+      }
+
+      if (!skippable.safeParse(before.status).success) {
+        return refused("subscription_inactive");
+      }
+
+      const renewal = [
+        first.current_period_end,
+        first.current_period_start,
+      ].find((moment) => dayIn(req.giving_tz, moment) === req.gift_date);
+
+      const resumesAt =
+        renewal === undefined ? undefined : skipResumesAt(renewal);
+
+      if (resumesAt !== undefined && pausedUntil(before, resumesAt)) {
+        return {
+          result: "succeeded",
+          providerObjectId: before.id,
+          status: before.status,
+        };
+      }
+
+      if (req.confirm_only) {
+        return refused("skip_not_set");
+      }
+
+      if (resumesAt === undefined || renewal !== first.current_period_end) {
+        return refused("renewal_date_changed");
+      }
+
+      if (!pauseEndsBy(before, renewal)) {
+        return refused("collection_paused");
+      }
+
+      if (requestTimeout(input) < 1) {
+        return { result: "not_performed", errorCode: "lease_budget_spent" };
+      }
+
+      const latest = before.latest_invoice;
+
+      if (latest === null || isReferenceId(latest)) {
+        return { result: "not_performed", errorCode: "subscription_unread" };
+      }
+
+      if (latest.status === "draft") {
+        return { result: "not_performed", errorCode: "invoice_draft" };
+      }
+
+      const after = await call(input, (s, o) =>
+        s.subscriptions.update(
+          req.sub_id,
+          {
+            pause_collection: { behavior: "void", resumes_at: resumesAt },
+            proration_behavior: "none",
+          },
+          o,
+        ),
+      );
+
+      check(
+        after.id === before.id &&
+          pausedUntil(after, resumesAt) &&
+          after.billing_cycle_anchor === before.billing_cycle_anchor &&
+          after.status === before.status,
+      );
+
+      return {
+        result: "succeeded",
+        providerObjectId: after.id,
+        status: after.status,
+      };
     }),
     async createSetupIntent(input) {
       const customer = customerId.parse(input.customerId);

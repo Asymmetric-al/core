@@ -554,25 +554,27 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it.each([
-      ["refused", REFUSED, "unknown"],
-      ["allowed", OPTED_OUT, "submitting"],
+      ["refused", REFUSED, "unknown", "unknown"],
+      ["allowed", OPTED_OUT, "submitting", "queued"],
     ])(
       "keeps the first snapshot when a mail that may have gone out is then %s",
-      async (_case, later, status) => {
+      async (_case, later, status, reads) => {
         const opened = await openNow(a, "correction_notice");
         await claim(a, opened.id, ALLOWED);
         await db.query(
           "UPDATE public.email_send_logs SET claimed_at = now() - interval '11 minutes' WHERE id = $1",
           [opened.id],
         );
-        const before = await history(a);
+        const [before] = await history(a);
         await claim(a, opened.id, later);
 
         await expect(mailRecord(opened.id)).resolves.toEqual({
           status,
           consent: { ...later, at_open: ALLOWED },
         });
-        await expect(history(a)).resolves.toEqual(before);
+        await expect(history(a)).resolves.toEqual([
+          { ...before, status: reads },
+        ]);
       },
     );
 

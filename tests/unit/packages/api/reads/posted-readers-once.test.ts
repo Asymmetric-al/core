@@ -450,7 +450,10 @@ function createFakeClient(
         return new FakeQuery(rows);
       }
 
-      if (fn === "missionary_posted_effective_lines") {
+      if (
+        fn === "missionary_posted_effective_lines" ||
+        fn === "missionary_posted_gift_history"
+      ) {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
             ...args,
@@ -1546,7 +1549,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
@@ -1634,7 +1636,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
         missionaries: [],

@@ -24,6 +24,12 @@ const GIFT_DATE_AT_PAYMENT =
 const GIFT_DATE_AT_PAYMENT_ROLLBACK =
   "supabase/migrations/rollback_20270257020000_al2671_gift_date_at_payment.sql";
 
+const FAIR_QUEUES =
+  "supabase/migrations/20270315010000_al2671_fair_posting_and_receipt_queues.sql";
+
+const FAIR_QUEUES_ROLLBACK =
+  "supabase/migrations/rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql";
+
 function transactionBody(file: string) {
   const sql = readFileSync(file, "utf-8");
 
@@ -34,11 +40,13 @@ function transactionBody(file: string) {
 }
 
 export async function unwindGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(FAIR_QUEUES_ROLLBACK));
   await db.query(transactionBody(GIFT_DATE_AT_PAYMENT_ROLLBACK));
 }
 
 export async function reapplyGiftDateAtPayment(db: pg.Client) {
   await db.query(transactionBody(GIFT_DATE_AT_PAYMENT));
+  await db.query(transactionBody(FAIR_QUEUES));
 }
 
 export type Row = ReturnType<typeof readRow>;
@@ -429,6 +437,14 @@ export async function replica(
     await db.query("ROLLBACK TO SAVEPOINT r1a_replica");
     throw error;
   }
+}
+
+export async function stopAutoPostingElsewhere(db: pg.Client, tenant: string) {
+  await replica(
+    db,
+    "UPDATE public.contribution_approval_policies SET auto_posting_enabled = false WHERE auto_posting_enabled AND tenant_id <> $1",
+    [tenant],
+  );
 }
 
 export async function rowOf(db: pg.Client, operationId: string) {

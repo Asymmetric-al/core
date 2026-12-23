@@ -10,7 +10,10 @@ import {
 import { z } from "zod";
 import { afterAll, afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
+  AUTO_POSTING_BUDGET_MS,
   MONEY_SCHEDULE_PARTS,
+  POSTING_FAILURE_STOP,
+  POSTING_LOST_STOP,
   PROVIDER_REVERSAL_WINDOW_SECONDS,
   runMoneySchedule,
   classifyProviderReadFailure,
@@ -2461,6 +2464,279 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
     expect(calls.filter((c) => c.fn === "auto_post_staged_gift")).toHaveLength(
       2,
     );
+  });
+});
+
+describe("AL-2671 FR-33: one run posts due gifts page after page within its own time, and stops when posting itself is failing", () => {
+  const giftId = (n: number) =>
+    `a1a1a1a1-a1a1-4a1a-8a1a-${String(n).padStart(12, "0")}`;
+
+  const tenantId = (n: number) =>
+    `b2b2b2b2-b2b2-4b2b-8b2b-${String(n).padStart(12, "0")}`;
+
+  type Gift = { id: string; tenant_id: string };
+
+  const gifts = (count: number, tenantOf: (n: number) => number = () => 1) =>
+    Array.from({ length: count }, (_, n) => ({
+      id: giftId(n),
+      tenant_id: tenantId(tenantOf(n)),
+    }));
+
+  function queueRpc(
+    due: Gift[],
+    answer: (id: string) => RpcResult | Promise<RpcResult> = () => ({
+      data: { outcome: "posted" },
+      error: null,
+    }),
+  ) {
+    const waiting = new Map(due.map((gift) => [gift.id, gift]));
+    const posts: string[] = [];
+    const reads: RpcArgs[] = [];
+
+    const rpc = vi.fn(async (fn: string, args: RpcArgs): Promise<RpcResult> => {
+      if (fn === "money_due_work") {
+        return {
+          data: [...waiting.values()]
+            .slice(0, Number(args.p_limit))
+            .map((gift) => ({ kind: "auto_post", ...gift, detail: null })),
+          error: null,
+        };
+      }
+
+      if (fn === "auto_post_due_work") {
+        reads.push(structuredClone(args));
+
+        const tried = new Set(z.array(z.string()).parse(args.p_tried));
+        const all = [...waiting.values()];
+
+        return {
+          data: [
+            ...all.filter((gift) => !tried.has(gift.id)),
+            ...all.filter((gift) => tried.has(gift.id)),
+          ]
+            .slice(0, Number(args.p_limit))
+            .map((gift) => ({
+              ...gift,
+              due: waiting.size,
+              oldest_due_seconds: 7200,
+            })),
+          error: null,
+        };
+      }
+
+      if (fn === "auto_post_staged_gift") {
+        const id = z.string().parse(args.p_staged_gift_id);
+        posts.push(id);
+        const answered = await answer(id);
+
+        if (
+          z
+            .object({ outcome: z.enum(["posted", "held"]) })
+            .safeParse(answered.data).success
+        ) {
+          waiting.delete(id);
+        }
+
+        return answered;
+      }
+
+      return { data: null, error: null };
+    });
+
+    return { rpc, posts, reads };
+  }
+
+  const posting = (result: Awaited<ReturnType<typeof runMoneySchedule>>) =>
+    result.parts.find((p) => p.part === "posting");
+
+  it("a run with nothing to post still says so: none due and no oldest one, and the queue is not read again", async () => {
+    const queue = queueRpc([]);
+    const result = await runMoneySchedule(deps({}, queue.rpc));
+
+    expect(posting(result)).toEqual({
+      part: "posting",
+      status: "idle",
+      handled: 0,
+      failures: 0,
+      deferred: 0,
+      unfinished: 0,
+      due: 0,
+      oldestDueSeconds: null,
+    });
+    expect(queue.reads).toEqual([]);
+  });
+
+  it("reads the next page only while the last one was full, and tries each gift once", async () => {
+    const due = gifts(560);
+    const queue = queueRpc(due);
+    const result = await runMoneySchedule(deps({}, queue.rpc));
+
+    expect(queue.posts).toEqual(due.map((gift) => gift.id));
+    expect(queue.reads).toEqual(
+      [25, 525].map((tried) => ({
+        p_limit: 500,
+        p_tried: due.slice(0, tried).map((gift) => gift.id),
+      })),
+    );
+    expect(posting(result)).toMatchObject({
+      handled: 560,
+      due: 0,
+      oldestDueSeconds: null,
+    });
+  });
+
+  it("names every gift it has tried, posted or not, so each organization's turns go on from one page to the next and none is tried again", async () => {
+    const due = gifts(40);
+
+    const queue = queueRpc(due, (id) =>
+      id === giftId(0)
+        ? {
+            data: { outcome: "failed", failed_sqlstate: "40001" },
+            error: null,
+          }
+        : { data: { outcome: "posted" }, error: null },
+    );
+
+    const result = await runMoneySchedule(deps({}, queue.rpc));
+
+    expect(queue.posts.filter((id) => id === giftId(0))).toHaveLength(1);
+    expect(queue.reads).toEqual([
+      { p_limit: 500, p_tried: due.slice(0, 25).map((gift) => gift.id) },
+      { p_limit: 1, p_tried: due.map((gift) => gift.id) },
+    ]);
+    expect(posting(result)).toMatchObject({
+      handled: 39,
+      failures: 1,
+      due: 1,
+      oldestDueSeconds: 7200,
+    });
+  });
+
+  it("25 failed posts in a row end posting for the run, held ones included, so a broken release puts no more gifts on hold in a run than before; one success starts the count again", async () => {
+    expect(POSTING_FAILURE_STOP).toBe(25);
+
+    const broken = queueRpc(gifts(200), () => ({
+      data: {
+        outcome: "held",
+        recorded: ["auto_post_failed"],
+        failed_sqlstate: "P0001",
+      },
+      error: null,
+    }));
+
+    const stopped = await runMoneySchedule(deps({}, broken.rpc));
+
+    expect(broken.posts).toHaveLength(25);
+    expect(posting(stopped)).toMatchObject({ handled: 25, due: 175 });
+
+    const once = queueRpc(gifts(200), (id) =>
+      id === giftId(20)
+        ? { data: { outcome: "posted" }, error: null }
+        : { data: null, error: { code: "XX000", message: "refused" } },
+    );
+
+    await runMoneySchedule(deps({}, once.rpc));
+
+    expect(once.posts).toHaveLength(46);
+  });
+
+  it("a post lost at its deadline ends the run for that organization alone, never beside a second post in it; three organizations lost end posting", async () => {
+    const never = () => new Promise<never>(() => {});
+
+    const one = queueRpc(
+      gifts(12, (n) => n % 3),
+      (id) =>
+        id === giftId(0)
+          ? never()
+          : { data: { outcome: "posted" }, error: null },
+    );
+
+    const result = await runMoneySchedule(
+      deps({ databaseDeadlineMs: 20 }, one.rpc),
+    );
+
+    expect(one.posts).toEqual(
+      gifts(12)
+        .map((gift) => gift.id)
+        .filter((_id, n) => n === 0 || n % 3 !== 0),
+    );
+    expect(posting(result)).toMatchObject({
+      handled: 8,
+      unfinished: 1,
+      deferred: 3,
+      due: 4,
+    });
+
+    expect(POSTING_LOST_STOP).toBe(3);
+
+    const all = queueRpc(
+      gifts(12, (n) => n),
+      never,
+    );
+
+    await runMoneySchedule(deps({ databaseDeadlineMs: 20 }, all.rpc));
+
+    expect(all.posts).toHaveLength(3);
+  });
+
+  it("posting has its own time: it goes on past the other parts' 45 seconds, and the accounts after it still get theirs", async () => {
+    let now = 0;
+    const queue = queueRpc(gifts(100));
+
+    const rpc: MoneyScheduleRpc = async (fn, args) => {
+      if (fn === "money_due_work") {
+        const page = await queue.rpc(fn, args);
+
+        return {
+          data: [
+            ...z.array(z.json()).parse(page.data),
+            { kind: "account", id: ACCOUNT_ROW, detail: "acct_alpha1" },
+          ],
+          error: null,
+        };
+      }
+
+      if (fn === "auto_post_staged_gift") {
+        now += 2000;
+      }
+
+      return fn === "reconcile_payment_account"
+        ? {
+            data: { outcome: "in_line", payments_cursor: null },
+            error: null,
+          }
+        : await queue.rpc(fn, args);
+    };
+
+    const result = await runMoneySchedule(
+      deps({ clock: () => now, postingBudgetMs: AUTO_POSTING_BUDGET_MS }, rpc),
+    );
+
+    expect(queue.posts).toHaveLength(88);
+    expect(now).toBeLessThan(AUTO_POSTING_BUDGET_MS);
+    expect(posting(result)).toMatchObject({ handled: 88, due: 12 });
+    expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 1, deferred: 0 },
+    );
+  });
+
+  it("a queue read that fails leaves the run's posts in place and says the rest is unknown", async () => {
+    const queue = queueRpc(gifts(60));
+
+    const rpc: MoneyScheduleRpc = async (fn, args) =>
+      fn === "auto_post_due_work"
+        ? { data: null, error: { code: "57014", message: "canceled" } }
+        : await queue.rpc(fn, args);
+
+    const result = await runMoneySchedule(deps({}, rpc));
+
+    expect(posting(result)).toMatchObject({
+      status: "done",
+      handled: 25,
+      due: null,
+      oldestDueSeconds: null,
+      error: "auto_post_due_work_failed canceled",
+    });
   });
 });
 

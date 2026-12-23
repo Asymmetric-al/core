@@ -237,6 +237,11 @@ export default function WorkflowsPageClient() {
             tone={counts.waitingOnStaff > 0 ? "attention" : "default"}
           />
           <MetricCard
+            label="Handed off"
+            value={counts.handedOff}
+            detail="Started; no outcome is recorded here"
+          />
+          <MetricCard
             label="Completed"
             value={counts.completed}
             detail="Finished without errors"
