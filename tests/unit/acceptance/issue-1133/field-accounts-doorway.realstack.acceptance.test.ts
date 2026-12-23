@@ -15,7 +15,6 @@ import {
 } from "../../packages/api/admin/staff-requests";
 import {
   addEntity,
-  callerOf,
   grantAllEntities,
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
@@ -34,6 +33,7 @@ import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import {
   READ_DOORWAY,
   callFieldAccounts,
+  fieldAccountCallerOf,
   fieldAccountsFor,
   storedRows,
 } from "./field-accounts-harness";
@@ -87,7 +87,7 @@ describe.skipIf(!ADMIN_URL)(
       kind: "finance" | "admin" | "development" = "finance",
     ) => {
       signedIn = who;
-      requests.select(callerOf(who, kind));
+      requests.select(fieldAccountCallerOf(who, kind));
     };
 
     const read = async (query = "") =>
@@ -422,7 +422,7 @@ describe.skipIf(!ADMIN_URL)(
           const who = await signedUp(db, org.tenant, kind);
           signedIn = who;
           requests.select({
-            ...callerOf(who, "development"),
+            ...fieldAccountCallerOf(who, "development"),
             role: kind,
             staffRole: null,
           });

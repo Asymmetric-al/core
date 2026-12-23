@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
@@ -11,6 +13,16 @@ import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 
 export type FieldAccountCaller = Omit<Staff, "user"> & { user: string };
+
+export function fieldAccountCallerOf(
+  who: FieldAccountCaller,
+  kind: Parameters<typeof callerOf>[1],
+) {
+  return {
+    ...callerOf({ ...who, user: randomUUID() }, kind),
+    userId: who.user,
+  };
+}
 
 export const READ_DOORWAY =
   "SELECT public.read_field_accounts_doorway(p_tenant_id => $1, p_legal_entity_id => $2) AS r";
@@ -61,11 +73,14 @@ export function fieldAccountsFor(
         "x-asym-tenant": who.tenant,
         "x-asym-assignment": who.assignment,
       },
-      fetch: rpcFetch(callerOf(who, "finance"), async (name, args) => {
-        calls.push(name);
+      fetch: rpcFetch(
+        fieldAccountCallerOf(who, "finance"),
+        async (name, args) => {
+          calls.push(name);
 
-        return await callFieldAccounts(db, who, name, args);
-      }),
+          return await callFieldAccounts(db, who, name, args);
+        },
+      ),
     },
   });
 
