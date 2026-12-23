@@ -37,6 +37,32 @@ test("the cover does not take the focus back once the page is shown again", asyn
   expect(document.activeElement).toBe(field);
 });
 
+test("Back is kept from the page while it is covered, and reaches it again afterwards", async () => {
+  document.body.innerHTML = "<span></span>";
+  const marker = document.querySelector("span");
+  assert.isNotNull(marker);
+
+  const dropShield = shieldPageWhile(marker, "data-concealed");
+  const heard: string[] = [];
+
+  const router = (event: Event) => {
+    heard.push(event.type);
+  };
+
+  window.addEventListener("popstate", router);
+  marker.toggleAttribute("data-concealed", true);
+  await Promise.resolve();
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  expect(heard).toEqual([]);
+  marker.toggleAttribute("data-concealed", false);
+  await Promise.resolve();
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.removeEventListener("popstate", router);
+  dropShield();
+
+  expect(heard).toEqual(["popstate"]);
+});
+
 test.each(["admin", "donor", "missionary"])(
   "the %s app hears Back before its router does, from the entry that runs before hydration",
   (app) => {
