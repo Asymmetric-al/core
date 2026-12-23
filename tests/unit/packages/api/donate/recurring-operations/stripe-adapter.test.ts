@@ -22,7 +22,7 @@ const stripe = {
     cancel: vi.fn(),
   },
   subscriptionItems: { list: vi.fn() },
-  invoices: { retrieve: vi.fn(), update: vi.fn() },
+  invoices: { retrieve: vi.fn(), update: vi.fn(), listLineItems: vi.fn() },
   setupIntents: { create: vi.fn(), retrieve: vi.fn() },
 };
 
@@ -189,6 +189,10 @@ beforeEach(() => {
   vi.spyOn(Stripe.resources.Invoices.prototype, "update").mockImplementation(
     stripe.invoices.update,
   );
+  vi.spyOn(
+    Stripe.resources.Invoices.prototype,
+    "listLineItems",
+  ).mockImplementation(stripe.invoices.listLineItems);
   vi.spyOn(
     Stripe.resources.SetupIntents.prototype,
     "create",
@@ -1192,6 +1196,50 @@ test("passes a parameters object before connected retrieval options and keeps co
     { expand: ["confirmation_secret"] },
     options,
   );
+});
+
+test("reads the rest of a paid invoice's lines when its own list is cut short (AL-3339 ISM-28)", async () => {
+  const first = { id: "il_1", amount: 100 };
+  const all = [first, { id: "il_2", amount: 200 }];
+
+  stripe.invoices.retrieve.mockResolvedValue({
+    id: "in_1",
+    livemode: false,
+    lines: { object: "list", has_more: true, data: [first] },
+  });
+  stripe.invoices.listLineItems.mockResolvedValue({
+    object: "list",
+    has_more: false,
+    data: all,
+  });
+
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).resolves.toMatchObject({
+    id: "in_1",
+    lines: { has_more: false, data: all },
+  });
+  expect(stripe.invoices.listLineItems).toHaveBeenCalledWith(
+    "in_1",
+    { limit: 100 },
+    options,
+  );
+
+  stripe.invoices.listLineItems.mockResolvedValue({
+    object: "list",
+    has_more: true,
+    data: all,
+  });
+
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).resolves.toMatchObject({ lines: { has_more: true, data: [first] } });
+
+  stripe.invoices.listLineItems.mockRejectedValue(new Error("timeout"));
+
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).rejects.toThrow("stripe_unconfirmed");
 });
 
 const savedCard = {
