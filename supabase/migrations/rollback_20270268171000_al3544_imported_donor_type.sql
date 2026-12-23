@@ -1,4 +1,4 @@
--- Rollback of 20270268160700_al3544_imported_donor_type.sql: each patched place
+-- Rollback of 20270268171000_al3544_imported_donor_type.sql: each patched place
 -- in tenant_guard.validate_import_row, private.import_create_person_or_fund and
 -- public.crm_relationships_page returns to the text before it, as its owner and
 -- with the same marks and grants. Any other change to those functions is kept.
