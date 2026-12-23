@@ -158,6 +158,7 @@ export default defineConfig({
     "**/auth-member-care.spec.ts",
     "**/auth-worker-record.spec.ts",
     "**/auth-accounting-doorway.spec.ts",
+    "**/auth-field-accounts-doorway.spec.ts",
     "**/auth-add-partner.spec.ts",
     "**/auth-worker-not-set-up.spec.ts",
     "**/auth-members-invitations.spec.ts",

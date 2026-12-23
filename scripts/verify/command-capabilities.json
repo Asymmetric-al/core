@@ -18,6 +18,7 @@
   "contributions.view_detail",
   "crm.gift_history.manage_view_defaults",
   "eve.manage",
+  "field_accounts.view",
   "imports.commit",
   "partners.add",
   "payments.manage_account",

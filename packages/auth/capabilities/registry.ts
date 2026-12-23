@@ -84,6 +84,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "accounting",
     source: "code",
   },
+  "field_accounts.view": {
+    label: "View Field Accounts",
+    description:
+      "Open Field Accounts and read whether they have started for a legal entity.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",

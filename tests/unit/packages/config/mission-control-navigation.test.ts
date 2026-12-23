@@ -126,6 +126,27 @@ describe("Mission Control navigation", () => {
     });
   });
 
+  it("offers Field Accounts only with field_accounts.view, beside Accounting (AL-1134)", () => {
+    const offered = (role: "finance" | "admin", capabilities: string[]) =>
+      getNavItemsByRole(role, capabilities).some(
+        (item) => item.id === "field-accounts",
+      );
+
+    expect(offered("finance", ["field_accounts.view"])).toBe(true);
+    expect(offered("admin", ["field_accounts.view"])).toBe(true);
+    expect(offered("finance", ["accounting.view"])).toBe(false);
+    expect(offered("admin", [])).toBe(false);
+    expect(findNavDestination("/field-accounts")?.item).toMatchObject({
+      title: "Field Accounts",
+      section: "modules",
+    });
+
+    const order = navigation.map((item) => item.id);
+    expect(order.indexOf("field-accounts")).toBe(
+      order.indexOf("accounting") + 1,
+    );
+  });
+
   it("finds the destination and sub-page for a path", () => {
     expect(findNavDestination("/")?.item.id).toBe("home");
     expect(findNavDestination("/crm")).toMatchObject({
