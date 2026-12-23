@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { postedApprovalFactsSchema } from "./approval-policy-answer";
+
 import type { ContributionProviderData } from "./answers";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 import type { JsonObject } from "@asym/database/types";
@@ -245,6 +247,7 @@ export const postedChangesViewSchema = z.object({
   historyTruncated: z.boolean().nullish(),
   corrected: z.boolean().nullish(),
   originalAmountCents: z.number().int().nullish(),
+  approval: postedApprovalFactsSchema.optional(),
 });
 
 export type PostedChangesView = z.infer<typeof postedChangesViewSchema>;

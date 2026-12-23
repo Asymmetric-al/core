@@ -1,0 +1,16 @@
+{
+  "reasons": [
+    "AL-2896: the commands that refund or correct a posted gift ask postgres-owned private functions how much money the change moves and whether the organization's amount asks for a second person, and the policy screen's read asks whether the organization ever chose its policy. They answer for the entered organization. Only private.reserve_direct_refund writes, through the refund reservation tenant_guard already calls."
+  ],
+  "entries": [
+    "private.contribution_approval_policy_revision(uuid) EXECUTE",
+    "private.contribution_approval_policy_was_chosen(uuid) EXECUTE",
+    "private.posted_change_needs_approval(uuid,text,uuid,bigint,uuid) EXECUTE",
+    "private.posted_correction_was_written(uuid,uuid,uuid) EXECUTE",
+    "private.posted_gift_approval_facts(uuid,uuid,boolean) EXECUTE",
+    "private.posted_gift_present_cents(uuid,uuid) EXECUTE",
+    "private.posted_gift_refunded_cents(uuid,uuid) EXECUTE",
+    "private.proposed_cents(jsonb) EXECUTE",
+    "private.reserve_direct_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer) EXECUTE"
+  ]
+}
