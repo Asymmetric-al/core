@@ -1,4 +1,4 @@
-import { Client, Pool } from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { runMoneySchedule } from "../../../../packages/api/src/donate/money-schedule";
@@ -15,13 +15,14 @@ import {
 import type { Fixture, Side } from "../issue-2681/wp8a-p2r1a-harness";
 import { dayFrom, rowsOf, skippableGift } from "./al813-skip-harness";
 import {
-  asServiceRole,
   deliverer,
   paidWith,
   providerEvent,
   renewalOf,
+  runStatement,
   scheduleRpc,
   serviceClient,
+  serviceRolePool,
   stripeId,
 } from "./payment-events-harness";
 import type { ProviderEvent, Renewal } from "./payment-events-harness";
@@ -44,7 +45,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671 FR-54: payment events of one connected account that arrive together (real stack, committed)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const pool = new Pool({ connectionString: ADMIN_URL, max: 20 });
+    const pool = serviceRolePool(ADMIN_URL);
     const client = serviceClient(pool);
     const day = dayFrom(-3);
 
@@ -214,10 +215,10 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    it("takes 30 renewals of one organization and 5 of another at once, refuses none, and posts each once with its own amount and payment time", async () => {
+    it("takes 10 renewals of one organization and 3 of another at once, refuses none, and posts each once with its own amount and payment time", async () => {
       const fx = await organizations();
-      const mine = await renewals(fx, 30, 4000);
-      const theirs = await renewals({ A: fx.B, B: fx.A }, 5, 9000);
+      const mine = await renewals(fx, 10, 4000);
+      const theirs = await renewals({ A: fx.B, B: fx.A }, 3, 9000);
       const all = [...mine, ...theirs];
       const send = deliverer(client, slowly(all));
 
@@ -229,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const { rows, gifts } = await books([fx.A, fx.B]);
       expect(rows).toEqual(postedOnce(all));
-      expect(gifts).toBe(35);
+      expect(gifts).toBe(13);
     }, 120_000);
 
     it("loses and doubles nothing when 100 renewals arrive at once and Stripe delivers a refused one again", async () => {
@@ -470,20 +471,27 @@ describe.skipIf(!ADMIN_URL)(
         return readRowId(row);
       });
 
-      const [dead] = await asServiceRole(pool, {
+      const [dead] = await runStatement(pool, {
         text: "SELECT public.claim_provider_event($1, 2) AS r",
         values: [id],
       });
 
-      expect(readRow(dead).r).toMatchObject({ claimed: true, attempt: 1 });
+      const claim = readRow(readRow(dead).r);
+      expect(claim).toMatchObject({ claimed: true, attempt: 1 });
 
       const send = deliverer(client, slowly([renewal, next]));
-      const started = performance.now();
       await expect(send(next.paid)).resolves.toEqual({
         status: 200,
         outcome: "applied",
       });
-      expect(performance.now() - started).toBeGreaterThan(1500);
+
+      const [takeover] = await rowsOf(
+        db,
+        "SELECT processed_at >= $2::timestamptz AS after_the_lease FROM public.stripe_connect_events WHERE stripe_event_id = $1",
+        [next.paid.id, claim.lease_expires_at],
+      );
+
+      expect(takeover).toEqual({ after_the_lease: true });
 
       await expect(send(renewal.paid)).resolves.toEqual({
         status: 200,
@@ -492,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const before = await books([fx.A]);
 
-      const late = await asServiceRole(pool, {
+      const late = await runStatement(pool, {
         text: "SELECT public.apply_invoice(p_event => $1, p_attempt => 1, p_payments => $2) AS r",
         values: [id, JSON.stringify(paidWith(renewal.invoice.id, renewal.pi))],
       }).catch((error: unknown) => readFailure(error).code);

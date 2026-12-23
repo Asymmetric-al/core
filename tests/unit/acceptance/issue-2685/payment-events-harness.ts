@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { escapeIdentifier } from "pg";
-import type { Pool } from "pg";
+import { Pool, escapeIdentifier } from "pg";
 import { z } from "zod";
 
 import type { MoneyScheduleRpc } from "../../../../packages/api/src/donate/money-schedule";
@@ -44,22 +43,11 @@ const named = (names: string[]) =>
 const targetOf = (input: RequestInfo | URL) =>
   postgrestRequestUrl(input).pathname.slice("/rest/v1/".length);
 
-export async function asServiceRole(pool: Pool, { text, values }: Statement) {
-  const client = await pool.connect();
+export const serviceRolePool = (connectionString: string) =>
+  new Pool({ connectionString, max: 20, options: "-c role=service_role" });
 
-  try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL ROLE service_role");
-    const { rows } = await client.query(text, values);
-    await client.query("COMMIT");
-
-    return readRows(rows);
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+export async function runStatement(pool: Pool, { text, values }: Statement) {
+  return readRows((await pool.query(text, values)).rows);
 }
 
 async function statementFor(
@@ -114,7 +102,7 @@ export function serviceClient(
     const target = targetOf(input);
 
     try {
-      const rows = await asServiceRole(pool, await statementFor(input, init));
+      const rows = await runStatement(pool, await statementFor(input, init));
       seen(target);
 
       if (init?.method === "GET") {
@@ -147,7 +135,7 @@ export function scheduleRpc(pool: Pool, eventId: string): MoneyScheduleRpc {
     const values = Object.values(args).map(sent);
 
     try {
-      const rows = await asServiceRole(pool, {
+      const rows = await runStatement(pool, {
         text: listing
           ? `SELECT pg_catalog.to_jsonb(w) AS r FROM public.recurring_due_work(${named(Object.keys(args))}) AS w WHERE w.id = $${values.length + 1}`
           : `SELECT public.${escapeIdentifier(fn)}(${named(Object.keys(args))}) AS r`,
