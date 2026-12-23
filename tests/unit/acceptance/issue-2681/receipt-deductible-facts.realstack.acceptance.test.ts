@@ -180,6 +180,19 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
     );
   }
 
+  async function review(who: Staff, gift: Paid, lines: JsonObject[]) {
+    await command(
+      who,
+      "select public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,'Reviewed lines') r",
+      [
+        who.tenant,
+        gift.stage,
+        JSON.stringify(lines),
+        await revisionOf(gift.stage),
+      ],
+    );
+  }
+
   async function post(who: Staff, gift: Paid) {
     const posted = await command(
       who,
@@ -577,7 +590,7 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
         expect(crossed.rows).toEqual([{ r: NOBODY }]);
       }));
 
-    it("does not take an answer for a line that staff renumbered before posting, and marks those lines as not confirmed", () =>
+    it("keeps a line's own answer when staff only put the lines in another order before posting", () =>
       inTx(db, async () => {
         const { A, admin } = await world();
         const second = await newFund(A);
@@ -590,29 +603,20 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
         ]);
 
         await setLine(admin, gift.donation, 1, DINNER);
-        await command(
-          admin,
-          "select public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,'Reviewed lines') r",
-          [
-            A.tenant,
-            gift.stage,
-            JSON.stringify([
-              { fund_id: second, amount: 4000, line_number: 1 },
-              { fund_id: A.fund, amount: 6000, line_number: 2 },
-            ]),
-            await revisionOf(gift.stage),
-          ],
-        );
+        await review(admin, gift, [
+          { fund_id: second, amount: 4000, line_number: 1 },
+          { fund_id: A.fund, amount: 6000, line_number: 2 },
+        ]);
         const posted = await post(admin, gift);
         await expect(stated(posted)).resolves.toEqual([
           "initial",
           10_000,
-          4000,
+          6000,
           "current",
         ]);
         expect((await head(posted)).facts).toMatchObject([
-          { source: "fund", answer: FULL, is_confirmed: false },
-          { source: "fund", answer: NOT, is_confirmed: false },
+          { source: "fund", answer: FULL, is_confirmed: true },
+          { source: "line", answer: DINNER, is_confirmed: true },
         ]);
       }));
 
@@ -629,19 +633,10 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
         ]);
 
         await setLine(admin, gift.donation, 1, DINNER);
-        await command(
-          admin,
-          "select public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,'Reviewed lines') r",
-          [
-            A.tenant,
-            gift.stage,
-            JSON.stringify([
-              { fund_id: A.fund, amount: 6000, line_number: 1 },
-              { fund_id: third, amount: 4000, line_number: 2 },
-            ]),
-            await revisionOf(gift.stage),
-          ],
-        );
+        await review(admin, gift, [
+          { fund_id: A.fund, amount: 6000, line_number: 1 },
+          { fund_id: third, amount: 4000, line_number: 2 },
+        ]);
         const posted = await post(admin, gift);
         await expect(stated(posted)).resolves.toEqual([
           "initial",
@@ -653,6 +648,186 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
           { source: "line", is_confirmed: true },
           { source: "fund", is_confirmed: true },
         ]);
+      }));
+  });
+
+  describe("a line's own answer when staff changed the lines before posting", () => {
+    it.each([
+      ["with its line number", { line_number: 1 }],
+      ["without a line number", {}],
+    ])("keeps it when the line goes to another fund, %s", (_name, number) =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        const gift = await paid(A, [{ amount: 10_000 }]);
+        await setLine(admin, gift.donation, 1, NOT);
+        await review(admin, gift, [
+          { fund_id: second, amount: 10_000, ...number },
+        ]);
+        const posted = await post(admin, gift);
+        await expect(stated(posted)).resolves.toEqual([
+          "initial",
+          10_000,
+          0,
+          "current",
+        ]);
+        expect((await head(posted)).facts).toMatchObject([
+          { source: "line", answer: NOT, is_confirmed: true },
+        ]);
+        await expect(receiptOf(admin, posted)).resolves.toMatchObject({
+          is_before_current_answer: false,
+          leaves_out_an_answer: false,
+        });
+      }),
+    );
+
+    it("takes an answer given after the line went to another fund", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        const gift = await paid(A, [{ amount: 10_000 }]);
+        await review(admin, gift, [{ fund_id: second, amount: 10_000 }]);
+        await setLine(admin, gift.donation, 1, DINNER);
+        const posted = await post(admin, gift);
+        await expect(stated(posted)).resolves.toEqual([
+          "initial",
+          10_000,
+          6000,
+          "current",
+        ]);
+        expect((await head(posted)).facts).toMatchObject([
+          { source: "line", answer: DINNER, is_confirmed: true },
+        ]);
+      }));
+
+    it("never gives the answer to another line that took its number", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        const third = await newFund(A, "Third fund");
+
+        const gift = await paid(A, [
+          { amount: 6000 },
+          { amount: 4000, fund: second },
+        ]);
+
+        await setLine(admin, gift.donation, 1, NOT);
+        await review(admin, gift, [
+          { fund_id: third, amount: 4000, line_number: 1 },
+          { fund_id: A.fund, amount: 6000, line_number: 2 },
+        ]);
+        const posted = await post(admin, gift);
+        await expect(stated(posted)).resolves.toEqual([
+          "initial",
+          10_000,
+          4000,
+          "current",
+        ]);
+        expect((await head(posted)).facts).toMatchObject([
+          NOBODY,
+          { source: "line", answer: NOT, is_confirmed: true },
+        ]);
+      }));
+
+    it("marks the lines as not confirmed when staff swapped their amounts", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        await setFund(admin, second, FULL);
+
+        const gift = await paid(A, [
+          { amount: 6000 },
+          { amount: 4000, fund: second },
+        ]);
+
+        await setLine(admin, gift.donation, 1, DINNER);
+        await review(admin, gift, [
+          { fund_id: A.fund, amount: 4000, line_number: 1 },
+          { fund_id: second, amount: 6000, line_number: 2 },
+        ]);
+        const posted = await post(admin, gift);
+        await expect(stated(posted)).resolves.toEqual([
+          "initial",
+          10_000,
+          6000,
+          "current",
+        ]);
+        expect((await head(posted)).facts).toMatchObject([
+          { source: "line", answer: DINNER, is_confirmed: false },
+          { source: "fund", answer: FULL, is_confirmed: false },
+        ]);
+        await expect(receiptOf(admin, posted)).resolves.toMatchObject({
+          leaves_out_an_answer: false,
+        });
+      }));
+
+    it("finds no line after a merge into another fund, says so, and leaves an untouched line confirmed", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        const third = await newFund(A, "Third fund");
+        const merged = await newFund(A, "Merged fund");
+        await setFund(admin, third, FULL);
+        await setFund(admin, merged, FULL);
+
+        const gift = await paid(A, [
+          { amount: 5000 },
+          { amount: 3000, fund: second },
+          { amount: 2000, fund: third },
+        ]);
+
+        await setLine(admin, gift.donation, 1, NOT);
+        await review(admin, gift, [
+          { fund_id: merged, amount: 8000 },
+          { fund_id: third, amount: 2000, line_number: 3 },
+        ]);
+        const posted = await post(admin, gift);
+        await expect(stated(posted)).resolves.toEqual([
+          "initial",
+          10_000,
+          10_000,
+          "current",
+        ]);
+
+        const facts = linesOf((await versions(posted))[0]?.lines);
+
+        expect(
+          facts.find((line) => line.amount_cents === 8000)?.deductibility,
+        ).toMatchObject({ source: "fund", is_confirmed: false });
+        expect(
+          facts.find((line) => line.amount_cents === 2000)?.deductibility,
+        ).toMatchObject({ source: "fund", is_confirmed: true });
+        await expect(receiptOf(admin, posted)).resolves.toMatchObject({
+          is_before_current_answer: false,
+          leaves_out_an_answer: true,
+        });
+      }));
+
+    it("does not guess after a split into two other funds, and says so", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        const third = await newFund(A, "Third fund");
+        await setFund(admin, second, FULL);
+        await setFund(admin, third, FULL);
+        const gift = await paid(A, [{ amount: 10_000 }]);
+        await setLine(admin, gift.donation, 1, NOT);
+        await review(admin, gift, [
+          { fund_id: second, amount: 6000 },
+          { fund_id: third, amount: 4000 },
+        ]);
+        const posted = await post(admin, gift);
+        expect((await head(posted)).facts).toMatchObject([
+          { source: "fund", is_confirmed: false },
+          { source: "fund", is_confirmed: false },
+        ]);
+        await expect(receiptOf(admin, posted)).resolves.toMatchObject({
+          leaves_out_an_answer: true,
+        });
+        await setLine(admin, gift.donation, 1, null);
+        await expect(receiptOf(admin, posted)).resolves.toMatchObject({
+          leaves_out_an_answer: false,
+        });
       }));
   });
 
@@ -806,6 +981,59 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
         ]);
         expect((await head(posted)).facts).toMatchObject([
           { source: "line", answer: DINNER },
+        ]);
+      }));
+
+    it.each([
+      ["with an answer", MUG],
+      ["without an answer", null],
+    ])(
+      "takes the line's own answer, given after posting, at a correction into a fund %s",
+      (_name, answer) =>
+        inTx(db, async () => {
+          const { A, admin } = await world();
+          const second = await newFund(A);
+          await setFund(admin, second, answer);
+          const gift = await post(admin, await paid(A, [{ amount: 10_000 }]));
+          await setLine(admin, gift.donation, 1, NOT);
+          await moveTo(admin, gift, 1, second);
+          await expect(stated(gift)).resolves.toEqual([
+            "correction",
+            10_000,
+            0,
+            "current",
+          ]);
+          expect((await head(gift)).facts).toMatchObject([
+            { source: "line", answer: NOT, is_confirmed: true },
+          ]);
+          await expect(receiptOf(admin, gift)).resolves.toMatchObject({
+            is_before_current_answer: false,
+          });
+        }),
+    );
+
+    it("takes the own answer of the one line that moved in a split gift, before the answer its new fund already has there", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const second = await newFund(A);
+        await setFund(admin, A.fund, FULL);
+
+        const gift = await post(
+          admin,
+          await paid(A, [{ amount: 5000 }, { amount: 10_000, fund: second }]),
+        );
+
+        await setLine(admin, gift.donation, 2, DINNER);
+        await moveTo(admin, gift, 2, A.fund);
+        await expect(stated(gift)).resolves.toEqual([
+          "correction",
+          15_000,
+          11_000,
+          "current",
+        ]);
+        expect((await head(gift)).facts).toMatchObject([
+          { source: "fund", answer: FULL },
+          { source: "line", answer: DINNER, is_confirmed: true },
         ]);
       }));
 
@@ -1073,6 +1301,50 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
           is_before_current_answer: true,
         });
       }));
+
+    it("sees that a benefit shared by the lines of a fund now belongs to one line", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        await setFund(admin, A.fund, DINNER);
+
+        const gift = await post(
+          admin,
+          await paid(A, [{ amount: 5000 }, { amount: 5000 }]),
+        );
+
+        await expect(receiptOf(admin, gift)).resolves.toMatchObject({
+          deductible_amount: 6000,
+          is_before_current_answer: false,
+        });
+        await setLine(admin, gift.donation, 2, DINNER);
+        await expect(receiptOf(admin, gift)).resolves.toMatchObject({
+          is_before_current_answer: true,
+        });
+      }));
+
+    it("does not call the same answer from another place a difference", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        await setFund(admin, A.fund, FULL);
+        const gift = await post(admin, await paid(A, [{ amount: 10_000 }]));
+        await setLine(admin, gift.donation, 1, FULL);
+        await expect(receiptOf(admin, gift)).resolves.toMatchObject({
+          is_before_current_answer: false,
+        });
+      }));
+
+    it("keeps the line snapshot out of every export", async () => {
+      const rows = await db.query(
+        `select surface::text, visible, exportable from public.field_policies
+          where record_type::text='gift_receipt_facts' and field_key='lines_snapshot' and tenant_id is null
+            and surface::text in ('mission_control','export') order by 1`,
+      );
+
+      expect(rows.rows).toEqual([
+        { surface: "export", visible: false, exportable: false },
+        { surface: "mission_control", visible: true, exportable: false },
+      ]);
+    });
 
     it("compares a corrected line with the answer of the fund it is in now", () =>
       inTx(db, async () => {

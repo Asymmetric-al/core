@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: Replaces four functions in place with the same signature, owner and grants, and adds two private helpers. It revokes SELECT (lines_snapshot) on public.gift_receipt_facts from authenticated: no session client of the running release selects that column, the server and tenant_guard keep it. The REVOKE CREATE statement removes only this transaction's temporary CREATE grant on the tenant_guard schema, and the REVOKEs on the new functions only clear default grants before the intended one. issue=AL-578
+-- EXPAND-EXCEPTION: Replaces four functions in place with the same signature, owner and grants, and adds three private helpers. It revokes SELECT (lines_snapshot) on public.gift_receipt_facts from authenticated: no session client of the running release selects that column, the server and tenant_guard keep it. The REVOKE CREATE statement removes only this transaction's temporary CREATE grant on the tenant_guard schema, and the REVOKEs on the new functions only clear default grants before the intended one. issue=AL-578
 -- AL-578: every new receipt version states the right tax-deductible amount and
 -- keeps the answer behind it.
 --
@@ -11,15 +11,17 @@
 -- 2. private.receipt_fact_lines() puts in the answer in force at posting: the
 --    line, its fund, the issuer's default, the organization's, then fully
 --    deductible and not confirmed (AL-575).
+--    private.gift_line_answers() finds the line the donor gave behind each
+--    posted line, because staff can renumber, redirect and split lines first.
 -- 3. private.serialize_receipt_fact_version() is the one place that sets the
---    amount, for every version and every writer. A fund correction takes the new
---    fund's answer, and staff's own answer for a line stays with the line. A
---    reissue for a restricted worker still changes only names.
+--    amount, for every version and every writer. At a fund correction the line's
+--    own answer comes first, then the new fund's. A reissue for a restricted
+--    worker still changes only names.
 -- 4. private.current_receipt_source() checks the same rule.
 -- 5. tenant_guard.gift_deductibility_inputs() also returns what the current
 --    receipt states.
 -- 6. The line snapshot is read by the server only, because it holds staff's
---    answers.
+--    answers. Its field policy no longer lets it into an export.
 --
 -- Nothing is backfilled and no issued version changes. A version whose lines
 -- have no answers, and each version after it, keeps the amount its writer gives.
@@ -79,6 +81,109 @@ AS $$
              private.deductibility_answer(
                private.tenant_deductibility_default(p_tenant_id), NULL, NULL, NULL) AS tenant
     ) AS a;
+$$;
+
+-- The line the donor gave behind each line of the staged gift, and staff's own
+-- answer for it. In this order: the same number, fund and worker; of the lines
+-- left, the same fund and worker when only one on each side has them; of the
+-- lines left, the same amount when only one on each side has it. Never by number
+-- alone, because a review reuses numbers. A row without a line number is an
+-- answer that no line has. is_confirmed is false for an answer given for another
+-- amount, and for every changed line once an answered line was changed or lost.
+CREATE FUNCTION private.gift_line_answers(
+  p_tenant_id UUID,
+  p_staged_gift_id UUID,
+  p_donation_id UUID
+)
+RETURNS TABLE(line_number INTEGER, answer JSONB, is_confirmed BOOLEAN)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH staged AS (
+    SELECT a.line_number, a.fund_id, a.missionary_id, a.is_fee_cover, a.amount
+      FROM public.staged_gift_allocations AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id
+  ), given AS (
+    SELECT i.line_number, i.fund_id, i.missionary_id, i.is_fee_cover, i.amount,
+           private.deductibility_answer(
+             i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description) AS answer
+      FROM public.donation_intake_lines AS i
+     WHERE i.tenant_id = p_tenant_id
+       AND i.donation_id = p_donation_id
+  ), same_line AS (
+    SELECT s.line_number AS staged_line, g.line_number AS given_line
+      FROM staged AS s
+      JOIN given AS g
+        ON g.line_number = s.line_number
+       AND g.is_fee_cover = s.is_fee_cover
+       AND g.fund_id IS NOT DISTINCT FROM s.fund_id
+       AND g.missionary_id IS NOT DISTINCT FROM s.missionary_id
+  ), staged_by_target AS (
+    SELECT s.*, pg_catalog.count(*) OVER (PARTITION BY s.is_fee_cover, s.fund_id, s.missionary_id) AS alike
+      FROM staged AS s
+     WHERE NOT EXISTS (SELECT 1 FROM same_line AS m WHERE m.staged_line = s.line_number)
+  ), given_by_target AS (
+    SELECT g.*, pg_catalog.count(*) OVER (PARTITION BY g.is_fee_cover, g.fund_id, g.missionary_id) AS alike
+      FROM given AS g
+     WHERE NOT EXISTS (SELECT 1 FROM same_line AS m WHERE m.given_line = g.line_number)
+  ), by_target AS (
+    SELECT m.staged_line, m.given_line FROM same_line AS m
+    UNION ALL
+    SELECT s.line_number, g.line_number
+      FROM staged_by_target AS s
+      JOIN given_by_target AS g
+        ON g.is_fee_cover = s.is_fee_cover
+       AND g.fund_id IS NOT DISTINCT FROM s.fund_id
+       AND g.missionary_id IS NOT DISTINCT FROM s.missionary_id
+     WHERE s.alike = 1
+       AND g.alike = 1
+  ), staged_by_amount AS (
+    SELECT s.*, pg_catalog.count(*) OVER (PARTITION BY s.is_fee_cover, s.amount) AS alike
+      FROM staged AS s
+     WHERE NOT EXISTS (SELECT 1 FROM by_target AS m WHERE m.staged_line = s.line_number)
+  ), given_by_amount AS (
+    SELECT g.*, pg_catalog.count(*) OVER (PARTITION BY g.is_fee_cover, g.amount) AS alike
+      FROM given AS g
+     WHERE NOT EXISTS (SELECT 1 FROM by_target AS m WHERE m.given_line = g.line_number)
+  ), matched AS (
+    SELECT m.staged_line, m.given_line FROM by_target AS m
+    UNION ALL
+    SELECT s.line_number, g.line_number
+      FROM staged_by_amount AS s
+      JOIN given_by_amount AS g
+        ON g.is_fee_cover = s.is_fee_cover
+       AND g.amount = s.amount
+     WHERE s.alike = 1
+       AND g.alike = 1
+  ), pair AS (
+    SELECT s.line_number,
+           g.line_number AS given_line,
+           g.answer,
+           g.amount IS NOT DISTINCT FROM s.amount AS same_amount,
+           g.line_number IS NOT NULL
+             AND g.fund_id IS NOT DISTINCT FROM s.fund_id
+             AND g.missionary_id IS NOT DISTINCT FROM s.missionary_id AS same_target
+      FROM staged AS s
+      LEFT JOIN matched AS m ON m.staged_line = s.line_number
+      LEFT JOIN given AS g ON g.line_number = m.given_line
+  ), lost AS (
+    SELECT g.answer
+      FROM given AS g
+     WHERE g.answer IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM matched AS m WHERE m.given_line = g.line_number)
+  ), disturbed AS (
+    SELECT EXISTS (SELECT 1 FROM lost)
+           OR EXISTS (SELECT 1 FROM pair AS p WHERE p.answer IS NOT NULL AND NOT p.same_amount) AS is_true
+  )
+  SELECT p.line_number, p.answer, (p.same_amount AND p.same_target) OR NOT d.is_true
+    FROM pair AS p
+   CROSS JOIN disturbed AS d
+  UNION ALL
+  SELECT NULL::INTEGER, l.answer, false
+    FROM lost AS l;
 $$;
 
 -- The arithmetic of packages/api/src/receipts/deductibility.ts, from the answers
@@ -202,12 +307,16 @@ END;
 $$;
 
 ALTER FUNCTION private.deductibility_in_force(UUID, UUID, UUID) OWNER TO postgres;
+ALTER FUNCTION private.gift_line_answers(UUID, UUID, UUID) OWNER TO postgres;
 ALTER FUNCTION private.receipt_deductibility(JSONB, BIGINT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.deductibility_in_force(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.gift_line_answers(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.receipt_deductibility(JSONB, BIGINT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.deductibility_in_force(UUID, UUID, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.gift_line_answers(UUID, UUID, UUID) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.receipt_fact_lines(p_tenant_id uuid, p_staged_gift_id uuid)
  RETURNS jsonb
@@ -224,7 +333,6 @@ DECLARE
   v_lines JSONB := '[]'::JSONB;
   v_legal_entity UUID;
   v_donation UUID;
-  v_answer_lost BOOLEAN;
   v_deductibility JSONB;
 BEGIN
   IF (pg_catalog.current_setting('app.current_tenant_id', true) = p_tenant_id::TEXT) IS NOT TRUE THEN
@@ -238,32 +346,10 @@ BEGIN
    WHERE s.tenant_id = p_tenant_id
      AND s.id = p_staged_gift_id;
 
-  -- Staff can renumber and redirect lines before posting. An answer for one
-  -- line follows it only while its number, fund and worker are the same.
-  v_answer_lost := EXISTS (
-    SELECT 1
-      FROM public.donation_intake_lines AS i
-     WHERE i.tenant_id = p_tenant_id
-       AND i.donation_id = v_donation
-       AND i.deductibility_policy IS NOT NULL
-       AND NOT EXISTS (
-         SELECT 1
-           FROM public.staged_gift_allocations AS kept
-          WHERE kept.tenant_id = i.tenant_id
-            AND kept.staged_gift_id = p_staged_gift_id
-            AND kept.line_number = i.line_number
-            AND kept.fund_id IS NOT DISTINCT FROM i.fund_id
-            AND kept.missionary_id IS NOT DISTINCT FROM i.missionary_id
-       )
-  );
-
   FOR v_alloc IN
     SELECT a.line_number, a.fund_id, a.missionary_id, a.is_fee_cover, a.amount,
            l.id IS NOT NULL AS is_posted, l.posted_name,
-           i.id IS NOT NULL AS is_as_given,
-           private.deductibility_answer(
-             i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description
-           ) AS own_answer
+           own.answer AS own_answer, own.is_confirmed
       FROM public.staged_gift_allocations AS a
       LEFT JOIN public.posted_gifts AS g
         ON g.tenant_id = a.tenant_id
@@ -272,12 +358,8 @@ BEGIN
         ON l.tenant_id = g.tenant_id
        AND l.posted_gift_id = g.id
        AND l.line_number = a.line_number
-      LEFT JOIN public.donation_intake_lines AS i
-        ON i.tenant_id = a.tenant_id
-       AND i.donation_id = v_donation
-       AND i.line_number = a.line_number
-       AND i.fund_id IS NOT DISTINCT FROM a.fund_id
-       AND i.missionary_id IS NOT DISTINCT FROM a.missionary_id
+      LEFT JOIN private.gift_line_answers(p_tenant_id, p_staged_gift_id, v_donation) AS own
+        ON own.line_number = a.line_number
      WHERE a.tenant_id = p_tenant_id
        AND a.staged_gift_id = p_staged_gift_id
      ORDER BY a.line_number
@@ -314,12 +396,12 @@ BEGIN
 
     IF v_alloc.own_answer IS NOT NULL THEN
       v_deductibility := pg_catalog.jsonb_build_object(
-        'source', 'line', 'answer', v_alloc.own_answer, 'is_confirmed', true);
+        'source', 'line', 'answer', v_alloc.own_answer, 'is_confirmed', v_alloc.is_confirmed);
     ELSIF v_alloc.is_fee_cover THEN
       v_deductibility := pg_catalog.jsonb_build_object('source', 'fee_cover', 'answer', NULL);
     ELSE
       v_deductibility := private.deductibility_in_force(p_tenant_id, v_legal_entity, v_alloc.fund_id);
-      IF v_answer_lost AND NOT v_alloc.is_as_given THEN
+      IF v_alloc.is_confirmed IS FALSE THEN
         v_deductibility := v_deductibility || '{"is_confirmed": false}'::JSONB;
       END IF;
     END IF;
@@ -385,25 +467,35 @@ BEGIN
     RAISE EXCEPTION 'Invalid successor receipt.' USING ERRCODE='23514';
   END IF;
   IF NEW.fact_reason<>'worker_restricted' THEN
-    -- A line that moved to another fund takes that fund's answer, unless staff
-    -- answered for the line itself. Lines of one receipt share one answer of a fund.
+    -- A line that moved to another fund takes staff's own answer for the line,
+    -- and without one that fund's. Lines of one receipt share one answer of a fund.
     IF prior.id IS NOT NULL THEN
       SELECT pg_catalog.jsonb_agg(
         CASE WHEN l.line->'deductibility'->>'source' IN ('fund','legal_entity','tenant','built_in')
                   AND l.line->>'fund_id' IS DISTINCT FROM p.line->>'fund_id' THEN
-          l.line || pg_catalog.jsonb_build_object('deductibility',COALESCE(
+          l.line || pg_catalog.jsonb_build_object('deductibility',CASE WHEN own.answer IS NOT NULL THEN
+            pg_catalog.jsonb_build_object('source','line','answer',own.answer,'is_confirmed',own.is_confirmed)
+          ELSE COALESCE(
             (SELECT pg_catalog.jsonb_build_object('source','fund','answer',o.line->'deductibility'->'answer','is_confirmed',true)
                FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) WITH ORDINALITY o(line,n)
               WHERE o.n<>l.n AND o.line->'deductibility'->>'source'='fund' AND o.line->>'fund_id'=l.line->>'fund_id'
               ORDER BY o.n LIMIT 1),
-            private.deductibility_in_force(NEW.tenant_id,NEW.legal_entity_id,(l.line->>'fund_id')::uuid)))
+            private.deductibility_in_force(NEW.tenant_id,NEW.legal_entity_id,(l.line->>'fund_id')::uuid))
+            || CASE WHEN own.is_confirmed IS FALSE THEN '{"is_confirmed":false}'::jsonb ELSE '{}'::jsonb END
+          END)
         ELSE l.line END ORDER BY l.n)
         INTO NEW.lines_snapshot
         FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) WITH ORDINALITY l(line,n)
         LEFT JOIN LATERAL (
           SELECT o.line FROM pg_catalog.jsonb_array_elements(prior.lines_snapshot) o(line)
            WHERE o.line->'line_number'=l.line->'line_number' LIMIT 1
-        ) p ON true;
+        ) p ON true
+        LEFT JOIN (
+          SELECT a.line_number,a.answer,a.is_confirmed
+            FROM public.posted_gifts g
+           CROSS JOIN LATERAL private.gift_line_answers(g.tenant_id,g.staged_gift_id,g.donation_id) a
+           WHERE g.tenant_id=NEW.tenant_id AND g.id=NEW.posted_gift_id
+        ) own ON pg_catalog.to_jsonb(own.line_number)=l.line->'line_number';
     END IF;
     SELECT d.* INTO stated FROM private.receipt_deductibility(NEW.lines_snapshot,NEW.total_amount_cents) d;
     IF stated.deductible_cents IS NOT NULL THEN
@@ -676,7 +768,8 @@ BEGIN
              'total_amount', r.total_amount_cents,
              'deductible_amount', r.tax_deductible_amount_cents,
              'uses_answers', r.uses_answers,
-             'is_before_current_answer', r.uses_answers AND r.differs
+             'is_before_current_answer', r.uses_answers AND r.differs,
+             'leaves_out_an_answer', r.uses_answers AND r.leaves_out
            )
       FROM (
         SELECT f.receipt_number, f.facts_version, f.issued_at,
@@ -690,14 +783,16 @@ BEGIN
                (
                  SELECT pg_catalog.bool_or(
                           c.current_answer -> 'answer' IS DISTINCT FROM c.frozen -> 'answer'
-                          OR (c.frozen ->> 'source' = 'built_in' AND c.current_answer ->> 'source' <> 'built_in'))
+                          OR (c.frozen ->> 'source' = 'built_in' AND c.current_answer ->> 'source' <> 'built_in')
+                          -- The lines of a fund share one benefit. A line with its
+                          -- own answer does not share it.
+                          OR (c.frozen #>> '{answer,deductibility_policy}' = 'has_goods_services'
+                              AND (c.frozen ->> 'source' = 'line') <> (c.current_answer ->> 'source' = 'line')))
                    FROM (
                      SELECT x.line -> 'deductibility' AS frozen,
                             CASE
-                              WHEN i.deductibility_policy IS NOT NULL THEN pg_catalog.jsonb_build_object(
-                                'source', 'line',
-                                'answer', private.deductibility_answer(
-                                  i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description))
+                              WHEN own.answer IS NOT NULL THEN pg_catalog.jsonb_build_object(
+                                'source', 'line', 'answer', own.answer)
                               WHEN pl.is_fee_cover THEN '{"source": "fee_cover", "answer": null}'::JSONB
                               ELSE private.deductibility_in_force(
                                 g.tenant_id, g.legal_entity_id, (x.line ->> 'fund_id')::UUID)
@@ -707,14 +802,15 @@ BEGIN
                          ON pl.tenant_id = g.tenant_id
                         AND pl.posted_gift_id = g.id
                         AND pl.line_number = (x.line ->> 'line_number')::INTEGER
-                       LEFT JOIN public.donation_intake_lines AS i
-                         ON i.tenant_id = g.tenant_id
-                        AND i.donation_id = g.donation_id
-                        AND i.line_number = pl.line_number
-                        AND i.fund_id IS NOT DISTINCT FROM pl.fund_id
-                        AND i.missionary_id IS NOT DISTINCT FROM pl.missionary_id
+                       LEFT JOIN private.gift_line_answers(g.tenant_id, g.staged_gift_id, g.donation_id) AS own
+                         ON own.line_number = pl.line_number
                    ) AS c
-               ) AS differs
+               ) AS differs,
+               EXISTS (
+                 SELECT 1
+                   FROM private.gift_line_answers(g.tenant_id, g.staged_gift_id, g.donation_id) AS own
+                  WHERE own.line_number IS NULL
+               ) AS leaves_out
           FROM public.posted_gifts AS g
           JOIN public.gift_receipt_facts AS f
             ON f.tenant_id = g.tenant_id
@@ -732,6 +828,14 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 REVOKE SELECT (lines_snapshot) ON public.gift_receipt_facts FROM authenticated;
+
+UPDATE public.field_policies
+   SET visible = (surface = 'mission_control'),
+       exportable = false
+ WHERE tenant_id IS NULL
+   AND record_type = 'gift_receipt_facts'
+   AND field_key = 'lines_snapshot'
+   AND surface IN ('mission_control', 'export');
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

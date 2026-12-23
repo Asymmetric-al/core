@@ -16,6 +16,7 @@ import type { DeductibilityAnswer } from "@asym/api/receipts/deductibility";
 import type { GiftDeductibilityView } from "@asym/api/receipts/deductibility-answers";
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
+import { invalidateContributionOperationQueries } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
@@ -39,6 +40,7 @@ const RECEIPT = {
   deductible_amount: 6050,
   uses_answers: true,
   is_before_current_answer: false,
+  leaves_out_an_answer: false,
 };
 
 function view(override: DeductibilityAnswer | null): GiftDeductibilityView {
@@ -219,11 +221,12 @@ describe("AL-575: what the donor received, on a gift", () => {
       panel.getByText("Tax-deductible on the receipt").parentElement
         ?.textContent,
     ).toContain("$60.50");
-    expect(panel.queryByText(/issued before the current answer/)).toBeNull();
+    expect(panel.queryByText(/differs from the current one/)).toBeNull();
+    expect(panel.queryByText(/is not in this receipt/)).toBeNull();
     expect(panel.queryByText(/doesn’t use these answers/)).toBeNull();
   });
 
-  it("says when the receipt was issued before the current answer", async () => {
+  it("says when the receipt uses an answer that differs from the current one", async () => {
     stub({
       read: () =>
         Response.json({
@@ -234,9 +237,67 @@ describe("AL-575: what the donor received, on a gift", () => {
     const panel = within(await region());
     await expect(
       panel.findByText(
-        "This receipt was issued before the current answer. A new version after a refund keeps the answer it was issued with.",
+        "This receipt uses an answer that differs from the current one. A new version after a refund keeps the answer it was issued with.",
       ),
     ).resolves.toBeTruthy();
+  });
+
+  it("says when an answer for one line is not in the receipt", async () => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(DINNER),
+          receipt: { ...RECEIPT, leaves_out_an_answer: true },
+        }),
+    });
+    const panel = within(await region());
+    await expect(
+      panel.findByText(
+        "An answer given for one line of this gift is not in this receipt, because the line was changed before posting.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows the next version of the receipt after the gift's shared refresh", async () => {
+    let version = 1;
+
+    stub({
+      read: () =>
+        Response.json({ ...view(DINNER), receipt: { ...RECEIPT, version } }),
+    });
+    const panel = within(await region());
+    await panel.findByText("Receipt 1042, version 1");
+    version = 2;
+    await invalidateContributionOperationQueries(getQueryClient());
+    await expect(
+      panel.findByText("Receipt 1042, version 2"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("lets the shared refresh succeed for a gift without lines, and fail when the answers cannot be read", async () => {
+    let status = 404;
+
+    const { reads } = stub({
+      read: () => Response.json({ error: "Not read" }, { status }),
+    });
+
+    const refresh = () =>
+      invalidateContributionOperationQueries(getQueryClient(), {
+        throwOnError: true,
+      });
+
+    await waitFor(() => expect(reads).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "What the donor received" }),
+      ).toBeNull(),
+    );
+    await expect(refresh()).resolves.toBeUndefined();
+    expect(reads).toHaveLength(2);
+    status = 500;
+    await expect(refresh()).rejects.toThrow(
+      "What the donor received couldn’t be read.",
+    );
   });
 
   it("says when the receipt was issued without the answers, and when there is no receipt", async () => {

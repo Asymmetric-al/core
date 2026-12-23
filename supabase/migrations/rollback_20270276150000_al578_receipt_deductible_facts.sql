@@ -1,13 +1,21 @@
 -- Rollback of 20270276150000_al578_receipt_deductible_facts.sql (AL-578).
--- The four replaced functions get their earlier text back and the two helpers
+-- The four replaced functions get their earlier text back and the three helpers
 -- are dropped. Issued receipt versions never change, so the deductibility key
 -- stays in them; the earlier functions carry it forward and do not read it.
 -- SELECT (lines_snapshot) stays with the server: those versions still hold
--- staff's answers, and no session client reads the column.
+-- staff's answers, and no session client reads the column. For the same reason
+-- the global field policy rows of lines_snapshot stay tight: visible and not
+-- exportable for Mission Control, neither for export.
 --
--- The earlier private.current_receipt_source() can call two kinds of receipt
--- inconsistent, which holds them back: a split gift with answers after a refund,
--- and a gift whose line was corrected to a fund with another answer.
+-- The earlier private.current_receipt_source() can call three kinds of receipt
+-- inconsistent, which holds them back: a split gift with answers after a refund
+-- or a correction; a gift whose line was corrected to a fund with another
+-- answer; and a gift with one line whose receipt stated 0 deductible and whose
+-- amount was then corrected upward.
+--
+-- A version written while the migration is rolled back keeps the previous
+-- version's line amounts under deductibility. Its stated total is right, and the
+-- next version after the migration is applied again is right in full.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -393,6 +401,7 @@ END;
 $function$;
 
 DROP FUNCTION private.receipt_deductibility(JSONB, BIGINT);
+DROP FUNCTION private.gift_line_answers(UUID, UUID, UUID);
 DROP FUNCTION private.deductibility_in_force(UUID, UUID, UUID);
 
 NOTIFY pgrst, 'reload schema';
