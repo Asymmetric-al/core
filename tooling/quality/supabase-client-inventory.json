@@ -9410,9 +9410,19 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/chart-of-accounts-harness.ts",
+    "scope": "test",
+    "line": 108,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
     "scope": "test",
-    "line": 149,
+    "line": 153,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
