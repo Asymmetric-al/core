@@ -169,6 +169,7 @@ export const contributionDetailSchema = z.object({
       organization: nullableString,
     })
     .nullable(),
+  giver: z.object({ isAnonymous: z.boolean(), withheld: z.boolean() }),
   gift: z.object({
     date: z.string(),
     createdAt: z.string(),

@@ -208,6 +208,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
+  "public.staff_contribution_list(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[], p_donation_ids uuid[], p_statuses text[], p_donation_types text[], p_payment_methods text[], p_sources text[], p_gift_date_from date, p_gift_date_to date, p_amount_min numeric, p_amount_max numeric, p_anonymous_only boolean, p_search_pattern text, p_search_donor_ids uuid[], p_sort text, p_descending boolean, p_after_value text, p_after_id uuid, p_limit integer)",
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[])",
   "public.staff_giving_months(p_from_month date, p_to_month date)",

@@ -318,6 +318,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),

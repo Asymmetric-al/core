@@ -8,6 +8,7 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-shared/filters";
 import type { SharedContributionFilter } from "../../../../../packages/api/src/admin/contribution-shared/filters";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
 import type { SharedContributionRowFields } from "../../../../../packages/database/types/contribution-shared";
@@ -223,6 +224,7 @@ describe("admin/contribution-shared/filters", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",
@@ -316,6 +318,7 @@ describe("admin/contribution-shared/filters", () => {
         },
         donor: null,
         profile: null,
+        giver: shownGiver(),
         fund: { id: "fund-1", name: "Clean Water Initiative" },
         missionary: null,
       });
@@ -338,6 +341,7 @@ describe("admin/contribution-shared/filters", () => {
 
   it("keeps the payment_status meaning shared on the Hub row: a fully refunded gift whose donations.status stayed completed matches Refunded, not Completed", () => {
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         id: "donation-10",
         donor_id: "donor-1",
