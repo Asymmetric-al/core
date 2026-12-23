@@ -20,6 +20,11 @@ const binding = z.object({
   updated_at: z.string(),
 });
 
+const currentBinding = binding.extend({
+  payments_compared_at: z.string().nullable().optional(),
+  comparable: z.boolean().optional(),
+});
+
 const openIntent = z.object({
   id: z.string(),
   livemode: z.boolean(),
@@ -35,7 +40,7 @@ const legalEntity = z.object({
   currency: z.string(),
   tax_id: z.string().nullable(),
   tax_time_zone: z.string().nullable(),
-  currentBinding: binding.nullable(),
+  currentBinding: currentBinding.nullable(),
   bindings: z.array(binding),
   openIntent: openIntent.nullable(),
 });

@@ -64,6 +64,12 @@ const paymentAccountBindingRowSchema = z.object({
   updated_at: z.string(),
 });
 
+const providerAccountRowSchema = z.object({
+  provider_account_id: z.string(),
+  livemode: z.boolean(),
+  payments_compared_at: z.string().nullable(),
+});
+
 const onboardingIntentRowSchema = z.object({
   id: z.string(),
   legal_entity_id: z.string(),
@@ -74,6 +80,8 @@ const onboardingIntentRowSchema = z.object({
 });
 
 type PaymentAccountBindingRow = z.infer<typeof paymentAccountBindingRowSchema>;
+
+type ProviderAccountRow = z.infer<typeof providerAccountRowSchema>;
 
 type OnboardingIntentRow = z.infer<typeof onboardingIntentRowSchema>;
 
@@ -127,6 +135,33 @@ const PROGRAM_LIVEMODE = false;
 
 const BINDING_COLUMNS =
   "id, tenant_id, legal_entity_id, version, status, provider_account_ref, livemode, activated_at, restricted_at, disconnected_at, created_at, updated_at";
+
+function withComparison(
+  binding: PaymentAccountBindingRow,
+  bindings: readonly PaymentAccountBindingRow[],
+  accounts: readonly ProviderAccountRow[],
+) {
+  const account = accounts.find(
+    ({ provider_account_id, livemode }) =>
+      provider_account_id === binding.provider_account_ref &&
+      livemode === binding.livemode,
+  );
+
+  if (!account) {
+    return binding;
+  }
+
+  return {
+    ...binding,
+    payments_compared_at: account.payments_compared_at,
+    comparable: !bindings.some(
+      ({ id, provider_account_ref, livemode }) =>
+        id !== binding.id &&
+        provider_account_ref === binding.provider_account_ref &&
+        livemode === binding.livemode,
+    ),
+  };
+}
 
 async function readPaymentRows(
   client: RequestSessionClient,
@@ -449,24 +484,31 @@ export function createPaymentAccountsHandlers(
             p_tenant_id: auth.tenantId,
           });
 
-        const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
-          readEntities(),
-          readPaymentRows(
-            sessionClient,
-            auth.tenantId,
-            "payment_account_bindings",
-          ),
-          readPaymentRows(
-            sessionClient,
-            auth.tenantId,
-            "payment_onboarding_intents",
-          ),
-        ]);
+        const [entitiesRes, bindingsRes, intentsRes, accountsRes] =
+          await Promise.all([
+            readEntities(),
+            readPaymentRows(
+              sessionClient,
+              auth.tenantId,
+              "payment_account_bindings",
+            ),
+            readPaymentRows(
+              sessionClient,
+              auth.tenantId,
+              "payment_onboarding_intents",
+            ),
+            sessionClient
+              .from("payment_provider_accounts")
+              .select("provider_account_id, livemode, payments_compared_at"),
+          ]);
 
         const incomplete = bindingsRes.incomplete || intentsRes.incomplete;
 
         const readError =
-          entitiesRes.error ?? bindingsRes.error ?? intentsRes.error;
+          entitiesRes.error ??
+          bindingsRes.error ??
+          intentsRes.error ??
+          accountsRes.error;
 
         const error =
           readError ?? (incomplete ? (await readEntities()).error : null);
@@ -519,10 +561,15 @@ export function createPaymentAccountsHandlers(
           .array()
           .safeParse(intentsRes.data ?? []);
 
+        const parsedAccounts = providerAccountRowSchema
+          .array()
+          .safeParse(accountsRes.data ?? []);
+
         if (
           !parsedEntities.success ||
           !parsedBindings.success ||
-          !parsedIntents.success
+          !parsedIntents.success ||
+          !parsedAccounts.success
         ) {
           return NextResponse.json(
             {
@@ -558,7 +605,13 @@ export function createPaymentAccountsHandlers(
 
           return {
             ...entity,
-            currentBinding,
+            currentBinding:
+              currentBinding &&
+              withComparison(
+                currentBinding,
+                parsedBindings.data,
+                parsedAccounts.data,
+              ),
             bindings,
             openIntent: openIntentByEntity.get(entity.id) ?? null,
           };
