@@ -667,8 +667,7 @@ the delivery record names one. The receipt version is reachable through the
 delivery record until #558 adds the relation. The row names the donor's Party.
 For password recovery and address-change mail it names the login's Party, or the
 login when no Party is linked. For staff alerts it always names the login. It
-holds no address, and its status stays at the first value until #556. These
-mails leave no row:
+holds no address. These mails leave no row:
 
 - test sends;
 - registration, invitation and account-claim mail;
@@ -676,6 +675,18 @@ mails leave no row:
   a live membership in the organization;
 - staff alerts to a login without a live membership in the organization, whatever
   its Party.
+
+The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
+delivery record's `consent`, the consent gate's own answer, with
+`snapshot_version` and the donor's `preferred_language` as typed. The gate reads
+hard suppressions only for account mail and staff alerts, so there
+`donor_found: false` and the two false flags mean "not read". Text that is not
+code-like becomes `null`, or `other` for a suppression type, so that a snapshot
+never stops a mail. When a later attempt gets another answer before any call,
+the delivery record and the snapshot both take it and keep the first one under
+`at_open`; a refusal also turns the history row `suppressed`. After a call that
+may have reached Resend the snapshot stays as it was. Every other status change
+waits for #556. A later change to a donor or a suppression changes no snapshot.
 
 A new mail purpose must be added to `private.record_mail_communication`; until
 then, opening its record fails. Business code cannot import the provider's send

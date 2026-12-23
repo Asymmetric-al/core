@@ -1,7 +1,11 @@
--- Down for 20270271140000_al555_consent_snapshot.sql.
+-- Down for 20270271140000_al555_consent_snapshot.sql. New mail stops writing
+-- snapshots. The snapshots already written stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+DROP TRIGGER refresh_mail_communication ON public.email_send_logs;
+DROP FUNCTION private.refresh_mail_communication();
 
 DO $patch$
 DECLARE
@@ -11,10 +15,18 @@ BEGIN
   FOR v_edit IN
     SELECT e.target, e.before, e.after
       FROM (VALUES
-        (1, 'public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)',
+        (1, 'private.record_mail_communication()',
+         '    idempotency_key, consent_snapshot
+  ) VALUES (',
+         '    idempotency_key
+  ) VALUES ('),
+        (2, 'private.record_mail_communication()',
+         '    ''email/'' || NEW.id::text, private.mail_consent_snapshot(NEW)',
+         '    ''email/'' || NEW.id::text'),
+        (3, 'public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)',
          'consent = p_consent || pg_catalog.jsonb_build_object(''at_open'', COALESCE(l.consent->''at_open'', l.consent))',
          'consent = p_consent || pg_catalog.jsonb_build_object(''at_open'', l.consent)'),
-        (2, 'public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)',
+        (4, 'public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)',
          '         claimed_at = v_now,
          consent = CASE
            WHEN NOT v_repeat AND p_consent <> l.consent - ''at_open''
@@ -34,4 +46,6 @@ BEGIN
 END
 $patch$;
 
+DROP FUNCTION private.mail_consent_snapshot(public.email_send_logs);
+DROP FUNCTION private.mail_consent_fields(jsonb, text[]);
 COMMIT;
