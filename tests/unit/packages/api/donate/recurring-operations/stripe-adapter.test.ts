@@ -1292,7 +1292,7 @@ test.each([
   },
 );
 
-test.each([
+test.each<[number, Error]>([
   [
     400,
     new Stripe.errors.StripeInvalidRequestError({
