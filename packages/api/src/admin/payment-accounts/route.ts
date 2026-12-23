@@ -55,6 +55,12 @@ const paymentAccountBindingRowSchema = z.object({
   updated_at: z.string(),
 });
 
+const providerAccountRowSchema = z.object({
+  provider_account_id: z.string(),
+  livemode: z.boolean(),
+  payments_compared_at: z.string().nullable(),
+});
+
 const onboardingIntentRowSchema = z.object({
   id: z.string(),
   legal_entity_id: z.string(),
@@ -65,6 +71,8 @@ const onboardingIntentRowSchema = z.object({
 });
 
 type PaymentAccountBindingRow = z.infer<typeof paymentAccountBindingRowSchema>;
+
+type ProviderAccountRow = z.infer<typeof providerAccountRowSchema>;
 
 type OnboardingIntentRow = z.infer<typeof onboardingIntentRowSchema>;
 
@@ -82,6 +90,33 @@ const PROGRAM_LIVEMODE = false;
 
 const BINDING_COLUMNS =
   "id, tenant_id, legal_entity_id, version, status, provider_account_ref, livemode, activated_at, restricted_at, disconnected_at, created_at, updated_at";
+
+function withComparison(
+  binding: PaymentAccountBindingRow,
+  bindings: readonly PaymentAccountBindingRow[],
+  accounts: readonly ProviderAccountRow[],
+) {
+  const account = accounts.find(
+    ({ provider_account_id, livemode }) =>
+      provider_account_id === binding.provider_account_ref &&
+      livemode === binding.livemode,
+  );
+
+  if (!account) {
+    return binding;
+  }
+
+  return {
+    ...binding,
+    payments_compared_at: account.payments_compared_at,
+    comparable: !bindings.some(
+      ({ id, provider_account_ref, livemode }) =>
+        id !== binding.id &&
+        provider_account_ref === binding.provider_account_ref &&
+        livemode === binding.livemode,
+    ),
+  };
+}
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
   if (code === "42501") {
@@ -196,25 +231,29 @@ export function createPaymentAccountsHandlers(
       try {
         const keyState = readKeyState(getSecretKey());
 
-        const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
-          sessionClient.rpc("list_payment_legal_entities", {
-            p_tenant_id: auth.tenantId,
-          }),
-          sessionClient
-            .from("payment_account_bindings")
-            .select(BINDING_COLUMNS)
-            .eq("livemode", PROGRAM_LIVEMODE)
-            .order("version", { ascending: false }),
-          sessionClient
-            .from("payment_onboarding_intents")
-            .select(
-              "id, legal_entity_id, livemode, version, status, created_at",
-            )
-            .eq("livemode", PROGRAM_LIVEMODE)
-            .eq("status", "open"),
-        ]);
+        const [entitiesRes, bindingsRes, intentsRes, accountsRes] =
+          await Promise.all([
+            sessionClient.rpc("list_payment_legal_entities", {
+              p_tenant_id: auth.tenantId,
+            }),
+            sessionClient
+              .from("payment_account_bindings")
+              .select(BINDING_COLUMNS)
+              .eq("livemode", PROGRAM_LIVEMODE)
+              .order("version", { ascending: false }),
+            sessionClient
+              .from("payment_onboarding_intents")
+              .select(
+                "id, legal_entity_id, livemode, version, status, created_at",
+              )
+              .eq("livemode", PROGRAM_LIVEMODE)
+              .eq("status", "open"),
+            sessionClient
+              .from("payment_provider_accounts")
+              .select("provider_account_id, livemode, payments_compared_at"),
+          ]);
 
-        for (const res of [entitiesRes, bindingsRes, intentsRes]) {
+        for (const res of [entitiesRes, bindingsRes, intentsRes, accountsRes]) {
           if (res.error) {
             const staffRefusal = databaseStaffRefusal(res.error);
 
@@ -253,10 +292,15 @@ export function createPaymentAccountsHandlers(
           .array()
           .safeParse(intentsRes.data ?? []);
 
+        const parsedAccounts = providerAccountRowSchema
+          .array()
+          .safeParse(accountsRes.data ?? []);
+
         if (
           !parsedEntities.success ||
           !parsedBindings.success ||
-          !parsedIntents.success
+          !parsedIntents.success ||
+          !parsedAccounts.success
         ) {
           return NextResponse.json(
             {
@@ -291,7 +335,13 @@ export function createPaymentAccountsHandlers(
 
           return {
             ...entity,
-            currentBinding,
+            currentBinding:
+              currentBinding &&
+              withComparison(
+                currentBinding,
+                parsedBindings.data,
+                parsedAccounts.data,
+              ),
             bindings,
             openIntent: openIntentByEntity.get(entity.id) ?? null,
           };

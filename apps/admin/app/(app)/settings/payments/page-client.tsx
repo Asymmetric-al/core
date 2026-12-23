@@ -57,6 +57,7 @@ import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
+import { LastCompared } from "./last-compared";
 import { TaxTimeZoneForm } from "./tax-time-zone-form";
 
 import {
@@ -213,6 +214,7 @@ export default function PaymentAccountsPage() {
   const [configured, setConfigured] = useState(false);
   const [livemode, setLivemode] = useState(false);
   const [entities, setEntities] = useState<LegalEntityPaymentAccount[]>([]);
+  const [readAt, setReadAt] = useState(0);
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(
@@ -264,6 +266,7 @@ export default function PaymentAccountsPage() {
       setConfigured(result.data.configured);
       setLivemode(result.data.livemode);
       setEntities(result.data.legalEntities);
+      setReadAt(Date.now());
       setLoadError(null);
 
       return true;
@@ -610,24 +613,29 @@ export default function PaymentAccountsPage() {
                 );
               } else if (current) {
                 bindingDetails = (
-                  <dl className="grid gap-2 text-sm sm:grid-cols-3">
-                    <div>
-                      <dt className="text-muted-foreground">
-                        Connected account
-                      </dt>
-                      <dd className="font-mono text-xs">
-                        {current.provider_account_ref}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Binding version</dt>
-                      <dd>v{current.version}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Status</dt>
-                      <dd>{STATUS_LABELS[current.status]}</dd>
-                    </div>
-                  </dl>
+                  <>
+                    <dl className="grid gap-2 text-sm sm:grid-cols-3">
+                      <div>
+                        <dt className="text-muted-foreground">
+                          Connected account
+                        </dt>
+                        <dd className="font-mono text-xs">
+                          {current.provider_account_ref}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          Binding version
+                        </dt>
+                        <dd>v{current.version}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Status</dt>
+                        <dd>{STATUS_LABELS[current.status]}</dd>
+                      </div>
+                    </dl>
+                    <LastCompared binding={current} readAt={readAt} />
+                  </>
                 );
               } else {
                 bindingDetails = (
