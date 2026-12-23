@@ -1,0 +1,364 @@
+import "next/dist/server/node-environment-baseline";
+import { appendMutableCookies } from "next/dist/server/web/spec-extension/adapters/request-cookies";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { NextRequest } from "next/server";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+
+import { getAuthContext, scopeRefusedHeaders } from "@asym/auth/context";
+
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { GET as readAssignment } from "../../../../packages/api/src/auth/assignment";
+import { GET as readNotes } from "../../../../packages/api/src/admin/crm/notes";
+import { GET as readMemberCare } from "../../../../packages/api/src/admin/member-care/dashboard";
+import { withSupportHubAccess } from "../../../../packages/api/src/admin/support-hub/route-helpers";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
+
+const ORIGIN = "https://ended-fixture.supabase.co";
+const TENANT = "00000000-0000-0000-0000-000000000001";
+const OTHER_TENANT = "00000000-0000-0000-0000-000000000002";
+const CARE_ROW = "00000000-0000-4000-8000-000000000101";
+const FINANCE_ROW = "00000000-0000-4000-8000-000000000102";
+const OTHER_TENANT_ROW = "00000000-0000-4000-8000-000000000201";
+const DONOR_ROW = "00000000-0000-4000-8000-000000000301";
+const PERSON = "00000000-0000-4000-8000-0000000000a1";
+const COLLEAGUE = "00000000-0000-4000-8000-0000000000b2";
+const MARKER = /^__Host-asym-session-end=expired\.[\w-]+\.\d+;/;
+
+type Role = "donor" | "missionary" | "staff";
+
+const part = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
+
+const tokenOf = (sessionId: string) =>
+  [part({ alg: "HS256" }), part({ session_id: sessionId }), "c2ln"].join(".");
+
+const TOKEN = tokenOf("ended-fixture-session");
+const BEARER = tokenOf("ended-fixture-bearer");
+
+function row(id: string, tenantId: string, role: Role = "staff") {
+  return {
+    id,
+    user_id: PERSON,
+    tenant_id: tenantId,
+    role,
+    staff_role: role === "staff" ? "member_care" : null,
+    is_tenant_admin: false,
+    updated_at: "2026-12-01T00:00:00+00:00",
+  };
+}
+
+const ACTIVE = {
+  state: "active",
+  user_id: PERSON,
+  session_id: "00000000-0000-4000-8000-0000000000f1",
+};
+
+const PAGE_HEADERS = {
+  host: "admin.asymmetric.al",
+  "x-asym-role-class": "staff",
+  "x-asym-tenant": TENANT,
+  "x-asym-assignment": CARE_ROW,
+};
+
+const database = {
+  person: PERSON,
+  rows: [] as ReturnType<typeof row>[],
+  staffSession: { state: "expired" } as Record<string, string> | null,
+};
+
+const checkSchema = z.strictObject({
+  p_tenant_id: z.null(),
+  p_touch: z.literal(false),
+});
+
+const asked: string[] = [];
+const requests = createAuthRequests();
+
+async function answer(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const { pathname } = new URL(request.url);
+  asked.push(pathname);
+
+  switch (pathname) {
+    case "/auth/v1/user": {
+      return Response.json({ id: database.person, email: "care@example.test" });
+    }
+
+    case "/rest/v1/profiles": {
+      return Response.json({ id: database.person });
+    }
+
+    case "/rest/v1/rpc/current_user_assignments": {
+      return Response.json(
+        database.rows.map((r) => ({ ...r, user_id: database.person })),
+      );
+    }
+
+    case "/rest/v1/rpc/check_staff_session": {
+      checkSchema.parse(await request.json());
+
+      return database.staffSession
+        ? Response.json(database.staffSession)
+        : Response.json({ message: "down" }, { status: 500 });
+    }
+
+    default: {
+      throw new Error(`Unexpected request: ${pathname}`);
+    }
+  }
+}
+
+function sessionCookie(token = TOKEN) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: database.person },
+  };
+
+  return `__Host-sb-ended-fixture-auth-token=base64-${part(session)}`;
+}
+
+type Route = (request: NextRequest) => Promise<Response>;
+
+function ask(route: Route, headers: Record<string, string> = {}) {
+  const request = new NextRequest(
+    "https://admin.asymmetric.al/api/admin/read",
+    {
+      headers: { ...PAGE_HEADERS, cookie: sessionCookie(), ...headers },
+    },
+  );
+
+  return requests.inRequest(request, async () => {
+    const response = await route(request);
+    const store = workUnitAsyncStorage.getStore();
+    assert(store?.type === "request");
+    const sent = new Headers(response.headers);
+    appendMutableCookies(sent, store.mutableCookies);
+
+    return new Response(response.body, {
+      status: response.status,
+      headers: sent,
+    });
+  });
+}
+
+const supportHub: Route = (request) =>
+  withSupportHubAccess(request, async () => {
+    throw new Error("the Support Hub admitted the request");
+  });
+
+const ROUTES: [string, Route][] = [
+  ["the assignment read", readAssignment],
+  ["a CRM read", readNotes],
+  ["Member Care's dashboard", readMemberCare],
+  ["the Support Hub's gate", supportHub],
+];
+
+async function toldBy(response: Response) {
+  const body = z.object({ code: z.string().optional() });
+
+  return {
+    status: response.status,
+    refused: response.headers.get("x-asym-scope-refused"),
+    code: body.parse(await response.json()).code,
+    cookies: response.headers.getSetCookie(),
+  };
+}
+
+const scopeRefused = (reason: string) => ({
+  status: 401,
+  refused: reason,
+  code: undefined,
+  cookies: [],
+});
+
+beforeEach(() => {
+  database.person = PERSON;
+  database.rows = [];
+  database.staffSession = { state: "expired" };
+  asked.length = 0;
+  vi.stubGlobal("fetch", answer);
+
+  return stubSupabasePublicEnv(ORIGIN, "fixture-anon-key");
+});
+
+afterEach(async () => {
+  await requests.settle();
+  vi.unstubAllGlobals();
+});
+
+describe.each(ROUTES)(
+  "%s, refused after the proxy let it in",
+  (_name, route) => {
+    it.each([
+      ["no row is left to see", []],
+      [
+        "the person's gifts to another organization are still visible",
+        [row(DONOR_ROW, OTHER_TENANT, "donor")],
+      ],
+    ])("names the staff session that ended, when %s", async (_label, rows) => {
+      database.rows = rows;
+
+      const response = await ask(route);
+
+      expect(response.status).toBe(401);
+      expect(response.headers.has("x-asym-scope-refused")).toBe(false);
+      expect(response.headers.getSetCookie()).toEqual([
+        expect.stringMatching(MARKER),
+      ]);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+        error: "Sign in again.",
+      });
+      expect(asked).not.toContain("/auth/v1/logout");
+    });
+
+    it.each([
+      [
+        "the role changed, which ends the row and starts another",
+        ACTIVE,
+        [row(FINANCE_ROW, TENANT)],
+        "not_owned_or_inactive",
+      ],
+      [
+        "the page names another organization than its assignment",
+        ACTIVE,
+        [row(CARE_ROW, OTHER_TENANT)],
+        "tenant_mismatch",
+      ],
+      [
+        "the membership was removed, with one left in another organization",
+        ACTIVE,
+        [row(OTHER_TENANT_ROW, OTHER_TENANT)],
+        "not_owned_or_inactive",
+      ],
+      [
+        "the last staff membership was removed",
+        { state: "unrestricted" },
+        [],
+        "not_owned_or_inactive",
+      ],
+    ])(
+      "keeps the scope refused when %s",
+      async (_label, state, rows, reason) => {
+        database.staffSession = state;
+        database.rows = rows;
+
+        await expect(toldBy(await ask(route))).resolves.toEqual(
+          scopeRefused(reason),
+        );
+      },
+    );
+
+    it("keeps the scope refused when another person is signed in", async () => {
+      database.person = COLLEAGUE;
+      database.staffSession = { ...ACTIVE, user_id: COLLEAGUE };
+      database.rows = [row(FINANCE_ROW, TENANT)];
+
+      await expect(toldBy(await ask(route))).resolves.toEqual(
+        scopeRefused("not_owned_or_inactive"),
+      );
+    });
+  },
+);
+
+describe("the shared resolver on a refused scope (AL-2671, FR-158)", () => {
+  it("keeps the scope refused when the row it can still see is another kind of membership, although the session ended", async () => {
+    database.rows = [row(CARE_ROW, TENANT, "donor")];
+
+    await expect(toldBy(await ask(readNotes))).resolves.toEqual(
+      scopeRefused("role_class_mismatch"),
+    );
+  });
+
+  it("keeps the scope refused while the staff session cannot be read", async () => {
+    database.staffSession = null;
+
+    await expect(toldBy(await ask(readNotes))).resolves.toEqual(
+      scopeRefused("not_owned_or_inactive"),
+    );
+  });
+
+  it.each(["donor", "missionary"] as const)(
+    "keeps a removed %s membership refused, although the person's staff session has ended",
+    async (role) => {
+      const response = await ask(
+        async (request) => {
+          const context = await getAuthContext(request);
+
+          return Response.json(context, {
+            status: 401,
+            headers: scopeRefusedHeaders(context) ?? {},
+          });
+        },
+        { "x-asym-role-class": role },
+      );
+
+      expect(response.headers.get("x-asym-scope-refused")).toBe(
+        "not_owned_or_inactive",
+      );
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(asked).not.toContain("/rest/v1/rpc/check_staff_session");
+    },
+  );
+
+  it("never names the browser's session for a token sent beside it", async () => {
+    await expect(
+      toldBy(await ask(readNotes, { authorization: `Bearer ${BEARER}` })),
+    ).resolves.toEqual(scopeRefused("not_owned_or_inactive"));
+  });
+
+  it("keeps the scope refused when the cookies do not say which session ended", async () => {
+    const unnamed = [part({ alg: "HS256" }), part({}), "c2ln"].join(".");
+
+    await expect(
+      toldBy(await ask(readNotes, { cookie: sessionCookie(unnamed) })),
+    ).resolves.toEqual(scopeRefused("not_owned_or_inactive"));
+  });
+
+  it("answers a request that names no organization and no assignment as before", async () => {
+    const response = await ask(readNotes, {
+      "x-asym-tenant": "",
+      "x-asym-assignment": "",
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.headers.has("x-asym-scope-refused")).toBe(false);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Unauthorized",
+    });
+  });
+
+  it("keeps the scope refused where the end cannot be written, as while a page renders", async () => {
+    const seen = await requests.inRequest(
+      new Request("https://admin.asymmetric.al/mc", {
+        headers: { ...PAGE_HEADERS, cookie: sessionCookie() },
+      }),
+      async () => {
+        const store = workUnitAsyncStorage.getStore();
+        assert(store?.type === "request");
+        store.phase = "render";
+
+        return Response.json(await getAuthContext());
+      },
+    );
+
+    await expect(seen.json()).resolves.toMatchObject({
+      isAuthenticated: false,
+      scopeRefused: true,
+      assignmentDenial: "not_owned_or_inactive",
+    });
+  });
+});
