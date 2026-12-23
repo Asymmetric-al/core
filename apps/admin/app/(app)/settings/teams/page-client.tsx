@@ -75,6 +75,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode, SubmitEvent } from "react";
+import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
@@ -943,6 +944,11 @@ function ChangeRoleDialog({
       );
       onChanged();
       onClose();
+      toast.success(
+        isSelf
+          ? "You gave up your administrator role."
+          : `${staffName(target)}’s role was saved.`,
+      );
     } catch (error_) {
       const failure = writeFailure(error_, "Could not update member role.");
 
@@ -1155,6 +1161,7 @@ function RevokeMembershipDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`${staffName(target)}’s membership was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke membership.");
 
@@ -1289,6 +1296,7 @@ function RevokeInvitationDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`The invitation for ${target.email} was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke invitation.");
 

@@ -2,6 +2,7 @@
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { withAppBasePath } from "@asym/database/app-base-path";
+import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
@@ -28,6 +29,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { toast } from "../../../../../packages/ui/node_modules/sonner/dist/index.js";
 
 const workspace = {
   role: "admin",
@@ -2095,6 +2097,206 @@ describe("a members write whose outcome is unknown is never offered again until 
       ),
     ).toBe(true);
   });
+});
+
+describe("FR-75 (d): a finished Members change is announced, not only shown by its dialog closing (WCAG 4.1.3)", () => {
+  const MEMBERSHIP = "00000000-0000-4000-8000-00000000a0a3";
+
+  const person = (id: string, name: string, admin = false) => ({
+    id: `u-${id}`,
+    membership_id: id,
+    user_id: `u-${id}`,
+    tenant_id: "t-1",
+    display_name: name,
+    email: `${id}@example.org`,
+    role: "staff",
+    staff_role: "finance",
+    is_tenant_admin: admin,
+    updated_at: "2026-11-23T09:12:34.567890+00:00",
+  });
+
+  const roleReceipt = (id: string) => ({
+    changed: true,
+    tenant_id: "t-1",
+    user_id: `u-${id}`,
+    membership_id: "00000000-0000-4000-8000-00000000a0a4",
+    previous_membership_id: id,
+    role: "staff",
+    staff_role: "finance",
+    is_tenant_admin: false,
+    updated_at: "2026-11-23T10:00:00.000Z",
+  });
+
+  function serve(answers: Record<string, () => MemberReply>) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const answer = init?.method === "POST" ? answers[url] : undefined;
+
+      if (answer) {
+        return answer();
+      }
+
+      if (url.startsWith("/api/admin/members/invitations")) {
+        return {
+          ok: true,
+          json: async () => ({
+            invitations: [
+              {
+                id: "inv-pending-1",
+                tenant_id: "t-1",
+                email: "pending@example.org",
+                role: "missionary",
+                staff_role: null,
+                is_tenant_admin: false,
+                purpose: "member_invite",
+                delivery_mode: "email",
+                status: "issued",
+                expires_at: "2099-01-01T00:00:00.000Z",
+                created_at: "2026-11-23T09:00:00.000Z",
+              },
+            ],
+          }),
+        };
+      }
+
+      return {
+        ok: true,
+        json: async () => ({
+          users: [
+            person(MEMBERSHIP, "Sam Staff"),
+            person(workspace.currentMembershipId, "Ada Admin", true),
+          ],
+        }),
+      };
+    });
+  }
+
+  const accepted =
+    (
+      result: Readonly<Record<string, string | boolean | undefined>>,
+    ): (() => MemberReply) =>
+    () => ({ ok: true, json: async () => ({ result }) });
+
+  const refused = (): MemberReply => ({
+    ok: false,
+    status: 409,
+    json: async () => ({ error: "The last administrator must stay." }),
+  });
+
+  async function send(open: string, submit: string) {
+    render(<Toaster />);
+    const view = show();
+    fireEvent.click(await view.findByRole("button", { name: open }));
+    const dialog = await view.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Left the team" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: submit }));
+
+    return view;
+  }
+
+  function announced() {
+    return [...document.querySelectorAll("[aria-live='polite']")]
+      .map((region) => region.textContent)
+      .join(" ");
+  }
+
+  afterEach(() => {
+    toast.dismiss();
+  });
+
+  it.each([
+    {
+      change: "a revoked invitation",
+      open: "Revoke invitation for pending@example.org",
+      submit: "Revoke invitation",
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+      result: {
+        invitation_id: "inv-pending-1",
+        tenant_id: "t-1",
+        status: "revoked",
+        revoked_at: "2026-11-23T10:00:00.000Z",
+      },
+      says: "The invitation for pending@example.org was revoked.",
+    },
+    {
+      change: "a revoked membership",
+      open: "Revoke Sam Staff",
+      submit: "Revoke membership",
+      url: "/api/admin/members/revoke",
+      result: {
+        changed: true,
+        tenant_id: "t-1",
+        user_id: `u-${MEMBERSHIP}`,
+        membership_id: MEMBERSHIP,
+        revoked_at: "2026-11-23T10:00:00.000Z",
+      },
+      says: "Sam Staff’s membership was revoked.",
+    },
+    {
+      change: "a changed role",
+      open: "Change role for Sam Staff",
+      submit: "Save role",
+      url: "/api/admin/members/role",
+      result: roleReceipt(MEMBERSHIP),
+      says: "Sam Staff’s role was saved.",
+    },
+  ])(
+    "announces $change by name in a polite live region",
+    async ({ open, submit, url, result, says }) => {
+      serve({ [url]: accepted(result) });
+      const view = await send(open, submit);
+
+      await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(announced()).toContain(says));
+    },
+  );
+
+  it("announces a person's own administrator role as given up, not as someone else's change", async () => {
+    workspace.currentMembershipId = "00000000-0000-4000-8000-00000000a0b1";
+    serve({
+      "/api/admin/members/role": accepted(
+        roleReceipt(workspace.currentMembershipId),
+      ),
+    });
+    await send("Give up admin", "Give up administrator role");
+
+    await waitFor(() =>
+      expect(announced()).toContain("You gave up your administrator role."),
+    );
+  });
+
+  it.each([
+    {
+      change: "a membership revocation",
+      open: "Revoke Sam Staff",
+      submit: "Revoke membership",
+      url: "/api/admin/members/revoke",
+    },
+    {
+      change: "an invitation revocation",
+      open: "Revoke invitation for pending@example.org",
+      submit: "Revoke invitation",
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+    },
+    {
+      change: "a role change",
+      open: "Change role for Sam Staff",
+      submit: "Save role",
+      url: "/api/admin/members/role",
+    },
+  ])(
+    "announces no success for $change the server refused",
+    async ({ open, submit, url }) => {
+      serve({ [url]: refused });
+      const view = await send(open, submit);
+
+      expect((await view.findByRole("alert")).textContent).toContain(
+        "The last administrator must stay.",
+      );
+      expect(announced()).not.toMatch(/was revoked|was saved/);
+    },
+  );
 });
 
 describe("AL-2676: Members screen displays revoked invitations and their revocation reason", () => {
