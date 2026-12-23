@@ -33,6 +33,7 @@ export const invalidRequest = z.object({
 export const KEY_REFUSED = "stripe_authentication";
 
 export const keyRefusal = z.object({ statusCode: z.literal(401) });
+export const readRefusal = z.object({ statusCode: z.literal([401, 403]) });
 
 export const failureCode = (otherwise: string) =>
   keyRefusal.transform((): string => KEY_REFUSED).catch(otherwise);

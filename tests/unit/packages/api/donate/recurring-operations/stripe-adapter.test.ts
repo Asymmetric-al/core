@@ -1529,24 +1529,27 @@ test.each<FailedStep>([
   },
 );
 
-test("hands on a key refused at a later page of an invoice's lines", async () => {
-  stripe.invoices.retrieve.mockResolvedValue({
-    id: "in_1",
-    livemode: false,
-    lines: { object: "list", has_more: true, data: [{ id: "il_1" }] },
-  });
-  stripe.invoices.listLineItems.mockRejectedValue(
-    Stripe.errors.StripeError.generate({
-      type: "invalid_request_error",
-      message: "private provider data",
-      statusCode: 401,
-    }),
-  );
+test.each([401, 403])(
+  "hands on a key refused with %i at a later page of an invoice's lines",
+  async (statusCode) => {
+    stripe.invoices.retrieve.mockResolvedValue({
+      id: "in_1",
+      livemode: false,
+      lines: { object: "list", has_more: true, data: [{ id: "il_1" }] },
+    });
+    stripe.invoices.listLineItems.mockRejectedValue(
+      Stripe.errors.StripeError.generate({
+        type: "invalid_request_error",
+        message: "private provider data",
+        statusCode,
+      }),
+    );
 
-  await expect(
-    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
-  ).rejects.toMatchObject({ statusCode: 401 });
-});
+    await expect(
+      adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+    ).rejects.toMatchObject({ statusCode });
+  },
+);
 
 test("an unavailable provider is not asked a second time", async () => {
   stripe.invoices.retrieve.mockRejectedValue(new Error("offline"));

@@ -14,6 +14,7 @@ import {
   paymentMethod,
   paymentMethodId,
   productId,
+  readRefusal,
   setupId,
   skip,
   subscriptionId,
@@ -78,11 +79,14 @@ const unverified = {
 const refused = (errorCode: string) =>
   ({ result: "refused", errorCode }) as const satisfies RecurringProviderAnswer;
 
-async function readablePage<Page>(reading: Promise<Page>) {
+async function readablePage<Page>(
+  reading: Promise<Page>,
+  handedOn: z.ZodType = keyRefusal,
+) {
   try {
     return await reading;
   } catch (error) {
-    if (keyRefusal.safeParse(error).success) {
+    if (handedOn.safeParse(error).success) {
       throw error;
     }
 
@@ -880,6 +884,7 @@ export function createStripeRecurringAdapter({
             (s, o) => s.invoices.listLineItems(id, params, o),
             "",
           ),
+          readRefusal,
         );
 
         check(page !== null);

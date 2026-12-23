@@ -19765,8 +19765,8 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1050,
-    "column": 21,
+    "line": 1056,
+    "column": 23,
     "kind": "call",
     "name": "database",
     "database": "structural"
@@ -19774,7 +19774,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1064,
+    "line": 1071,
     "column": 30,
     "kind": "call",
     "name": "database",
@@ -19783,7 +19783,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1080,
+    "line": 1087,
     "column": 30,
     "kind": "call",
     "name": "database",
@@ -19792,7 +19792,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1124,
+    "line": 1131,
     "column": 28,
     "kind": "call",
     "name": "database",
@@ -19801,7 +19801,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1163,
+    "line": 1170,
     "column": 28,
     "kind": "call",
     "name": "database",
@@ -19810,7 +19810,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1171,
+    "line": 1178,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19819,7 +19819,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1216,
+    "line": 1223,
     "column": 23,
     "kind": "call",
     "name": "database",
@@ -19828,7 +19828,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1227,
+    "line": 1234,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19837,7 +19837,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1252,
+    "line": 1259,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19846,7 +19846,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1277,
+    "line": 1284,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19855,7 +19855,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1296,
+    "line": 1303,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19864,7 +19864,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1340,
+    "line": 1347,
     "column": 34,
     "kind": "call",
     "name": "database",
@@ -19873,7 +19873,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1361,
+    "line": 1368,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19882,7 +19882,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1375,
+    "line": 1382,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19891,7 +19891,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1399,
+    "line": 1406,
     "column": 34,
     "kind": "call",
     "name": "database",
@@ -19900,7 +19900,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1415,
+    "line": 1422,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19909,7 +19909,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1435,
+    "line": 1442,
     "column": 32,
     "kind": "call",
     "name": "database",
@@ -19918,7 +19918,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1514,
+    "line": 1521,
     "column": 23,
     "kind": "call",
     "name": "database",
@@ -19927,7 +19927,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1531,
+    "line": 1538,
     "column": 28,
     "kind": "call",
     "name": "database",
@@ -19936,7 +19936,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1547,
+    "line": 1554,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19945,7 +19945,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1561,
+    "line": 1568,
     "column": 32,
     "kind": "call",
     "name": "database",
@@ -19954,7 +19954,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1578,
+    "line": 1585,
     "column": 23,
     "kind": "call",
     "name": "database",
@@ -19963,7 +19963,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1596,
+    "line": 1603,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19972,7 +19972,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1614,
+    "line": 1621,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19981,7 +19981,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1635,
+    "line": 1642,
     "column": 21,
     "kind": "call",
     "name": "database",
@@ -19990,7 +19990,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1675,
+    "line": 1682,
     "column": 23,
     "kind": "call",
     "name": "database",
@@ -19999,7 +19999,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1701,
+    "line": 1708,
     "column": 23,
     "kind": "call",
     "name": "database",
@@ -20008,7 +20008,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1735,
+    "line": 1742,
     "column": 36,
     "kind": "call",
     "name": "database",
@@ -20017,7 +20017,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule-failures.test.ts",
     "scope": "test",
-    "line": 1746,
+    "line": 1753,
     "column": 41,
     "kind": "call",
     "name": "database",

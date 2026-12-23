@@ -1030,29 +1030,36 @@ describe("AL-2671 FR-149: a refused or missing key is named on every path, and t
     },
   );
 
-  it("a 401 on a later page of a paid invoice's lines is named too", async () => {
-    stripeAnswers(
-      () =>
-        Response.json({
-          id: "in_fr149",
-          object: "invoice",
-          livemode: false,
-          payments: { object: "list", data: [], has_more: false },
-          lines: {
-            object: "list",
-            data: [{ id: "il_fr149", object: "line_item" }],
-            has_more: true,
-          },
-        }),
-      stripeRefusal(revokedKey),
-    );
+  it.each([
+    ["401", revokedKey, "provider_credentials_refused invoice_read 401"],
+    ["403", forbiddenKey, "provider_credentials_refused invoice_read 403"],
+    ["403 of an account that took its access back", lostAccess, "COMPLETED"],
+  ])(
+    "a %s on a later page of a paid invoice's lines ends the run as it does on the invoice",
+    async (_answer, failure, ending) => {
+      stripeAnswers(
+        () =>
+          Response.json({
+            id: "in_fr149",
+            object: "invoice",
+            livemode: false,
+            payments: { object: "list", data: [], has_more: false },
+            lines: {
+              object: "list",
+              data: [{ id: "il_fr149", object: "line_item" }],
+              has_more: true,
+            },
+          }),
+        stripeRefusal(failure),
+      );
 
-    const { rpc } = database([], monthlyDue([invoiceEvent()]));
+      const { rpc } = database([], monthlyDue([invoiceEvent()]));
 
-    await expect(ended(await schedule(rpc, monthlyKey))).resolves.toBe(
-      "provider_credentials_refused invoice_read 401",
-    );
-  });
+      await expect(ended(await schedule(rpc, monthlyKey))).resolves.toBe(
+        ending,
+      );
+    },
+  );
 
   it.each([
     ["500", providerDown],
