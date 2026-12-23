@@ -1,3 +1,4 @@
+import { watchWaitingChange } from "@asym/database/session-hold";
 import { fetchDecodedJsonResult } from "@asym/lib/http/fetch-result";
 import { z } from "zod";
 
@@ -70,6 +71,8 @@ export function writeExistingPost(
     revision,
   };
 
+  const hasLapsed = watchWaitingChange();
+
   const write = async () => {
     if (!canDispatch()) {
       return {
@@ -78,6 +81,18 @@ export function writeExistingPost(
           kind: "network" as const,
           cause: null,
           message: "The editor no longer permits this save.",
+        },
+      };
+    }
+
+    if (hasLapsed()) {
+      return {
+        ok: false as const,
+        error: {
+          kind: "http" as const,
+          status: 401,
+          payload: null,
+          message: "The session ended before this save was sent.",
         },
       };
     }

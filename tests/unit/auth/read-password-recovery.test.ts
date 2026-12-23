@@ -154,7 +154,10 @@ describe("requiring an anonymous visitor", () => {
     expect(auth.getUser).not.toHaveBeenCalled();
 
     releaseConnection();
-    await expect(pending).resolves.toEqual({ nextPath: null });
+    await expect(pending).resolves.toEqual({
+      nextPath: null,
+      endReason: null,
+    });
     expect(createServerClient).toHaveBeenCalledWith(
       "https://example.supabase.co",
       "anon-key",
@@ -178,14 +181,28 @@ describe("requiring an anonymous visitor", () => {
         appId: "admin",
         searchParams: { next: "/settings/eve" },
       }),
-    ).resolves.toEqual({ nextPath: "/settings/eve" });
+    ).resolves.toEqual({ nextPath: "/settings/eve", endReason: null });
 
     await expect(
       requireAnonymousVisitor({
         appId: "admin",
         searchParams: { next: ["https://evil.example/steal"] },
       }),
-    ).resolves.toEqual({ nextPath: null });
+    ).resolves.toEqual({ nextPath: null, endReason: null });
+  });
+
+  it.each([
+    ["expired", "expired"],
+    ["signed_out", "signed_out"],
+    ["revoked", null],
+    ["<b>Call us</b>", null],
+    [undefined, null],
+  ])("reads the reason %s for the sign-in page as %s", async (reason, told) => {
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: null });
+
+    await expect(
+      requireAnonymousVisitor({ appId: "admin", searchParams: { reason } }),
+    ).resolves.toEqual({ nextPath: null, endReason: told });
   });
 
   it("redirects a signed-in visitor to a safe next path or the app default", async () => {

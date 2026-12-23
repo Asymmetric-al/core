@@ -5,12 +5,18 @@ import { StaffIdleLimit } from "./staff-idle-limit";
 
 export async function StaffIdleLimitFromRequest({
   appName,
+  holdTypedWork = false,
 }: {
   appName: string;
+  holdTypedWork?: boolean;
 }) {
   const deadlines = readStaffDeadlines(await headers());
 
   return deadlines ? (
-    <StaffIdleLimit deadlines={deadlines} appName={appName} />
+    <StaffIdleLimit
+      deadlines={deadlines}
+      appName={appName}
+      holdTypedWork={holdTypedWork}
+    />
   ) : null;
 }

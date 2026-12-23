@@ -52,6 +52,8 @@ export type Gift = {
 };
 
 export type GiftOptions = {
+  sides?: { A: Side; B: Side };
+  cents?: [number, number];
   anchorDay?: number;
   timeZone?: string;
   status?: string;
@@ -114,7 +116,7 @@ export async function skippableGift(
   db: Client,
   options: GiftOptions = {},
 ): Promise<Gift> {
-  const { A, B } = await seedTwoTenants(db);
+  const { A, B } = options.sides ?? (await seedTwoTenants(db));
   const timeZone = options.timeZone ?? "UTC";
 
   const anchorDay =
@@ -174,7 +176,7 @@ export async function skippableGift(
 
   const lines: Gift["lines"] = [];
 
-  for (const [index, cents] of [4000, 3500].entries()) {
+  for (const [index, cents] of (options.cents ?? [4000, 3500]).entries()) {
     const id = randomUUID();
     const item = sid("si");
     const fund = index === 0 ? A.fund : null;

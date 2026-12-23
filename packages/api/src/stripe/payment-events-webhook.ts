@@ -11,8 +11,13 @@ import { z } from "zod";
 import { readInvoicePayments } from "../donate/recurring-operations/invoice-payments";
 import { createStripeClient } from "./client";
 import {
+  answerFromStoredEvent,
+  claimWhenAccountFree,
+  readPaidInvoice,
+} from "./payment-event-claim";
+import type { PaidInvoiceRead } from "./payment-event-claim";
+import {
   INVOICE_READ_TIMEOUT_MS,
-  PAYMENT_EVENT_LEASE_SECONDS,
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
   invoiceApplyArgs,
   paymentEventRoute,
@@ -184,28 +189,44 @@ export function createInvoiceReader(
         return { stripeAccount: account, timeout };
       };
 
-      const invoice = await readInvoicePayments(
-        async (expand) =>
-          await stripe.invoices.retrieve(
-            invoiceId,
-            { expand },
-            requestOptions(),
-          ),
-      );
+      const readWhole = async () => {
+        const invoice = await readInvoicePayments(
+          async (expand) =>
+            await stripe.invoices.retrieve(
+              invoiceId,
+              { expand },
+              requestOptions(),
+            ),
+        );
 
-      if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
-        throw new Error("invoice_mismatch");
+        if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
+          throw new Error("invoice_mismatch");
+        }
+
+        return await withAllInvoiceLines(
+          invoice,
+          async (params) =>
+            await stripe.invoices.listLineItems(
+              invoiceId,
+              params,
+              requestOptions(),
+            ),
+        );
+      };
+
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const late = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("invoice_read_deadline_passed"));
+        }, timeoutMs);
+      });
+
+      try {
+        return await Promise.race([readWhole(), late]);
+      } finally {
+        clearTimeout(timer);
       }
-
-      return await withAllInvoiceLines(
-        invoice,
-        async (params) =>
-          await stripe.invoices.listLineItems(
-            invoiceId,
-            params,
-            requestOptions(),
-          ),
-      );
     },
   };
 }
@@ -250,6 +271,7 @@ export function createStripePaymentEventsWebhookHandler(
     (() => createStripeClient("sk_test_webhook_verify_only"));
 
   return async function POST(request: NextRequest) {
+    const requestStarted = Date.now();
     const webhookSecret = getWebhookSecret()?.trim();
 
     if (!webhookSecret) {
@@ -358,6 +380,7 @@ export function createStripePaymentEventsWebhookHandler(
 
     let storedId = insertRes.data?.id ?? null;
     let storedTenant = insertRes.data?.tenant_id ?? null;
+    let settled: ReturnType<typeof answerFromStoredEvent> = null;
 
     if (insertRes.error) {
       if (insertRes.error.code !== "23505") {
@@ -366,7 +389,9 @@ export function createStripePaymentEventsWebhookHandler(
 
       const existing = await db
         .from("stripe_connect_events")
-        .select("id, tenant_id")
+        .select(
+          "id, tenant_id, processing_status, next_attempt_at, lease_expires_at",
+        )
         .eq("stripe_event_id", event.id)
         .maybeSingle();
 
@@ -376,6 +401,7 @@ export function createStripePaymentEventsWebhookHandler(
 
       storedId = existing.data.id;
       storedTenant = existing.data.tenant_id;
+      settled = answerFromStoredEvent(existing.data);
     }
 
     if (modeMismatch || !storedTenant || !storedId) {
@@ -386,10 +412,57 @@ export function createStripePaymentEventsWebhookHandler(
       });
     }
 
-    const claim = await db.rpc("claim_provider_event", {
-      p_event_id: storedId,
-      p_lease_seconds: PAYMENT_EVENT_LEASE_SECONDS,
-    });
+    const invoiceId =
+      event.type === "invoice.paid" ? paidSubscriptionInvoice(verified) : null;
+
+    let read: PaidInvoiceRead = { state: "not_needed" };
+
+    if (invoiceId && accountId) {
+      if (settled?.terminal) {
+        return NextResponse.json({
+          received: true,
+          eventId: event.id,
+          outcome: settled.outcome,
+        });
+      }
+
+      if (settled) {
+        return retryLater(event.id, settled.outcome);
+      }
+
+      const bindings = await db
+        .from("payment_account_bindings")
+        .select("status")
+        .eq("tenant_id", storedTenant)
+        .eq("provider_account_ref", accountId)
+        .eq("livemode", false);
+
+      if (bindings.error) {
+        return retryLater(event.id, "account_lookup_failed");
+      }
+
+      const readable =
+        bindings.data.length > 0 &&
+        bindings.data.every(({ status }) => status !== "disconnected");
+
+      read = readable
+        ? await readPaidInvoice(
+            async (timeoutMs) =>
+              await invoiceReader().retrieveInvoiceWithPayments({
+                account: accountId,
+                invoiceId,
+                timeoutMs,
+              }),
+          )
+        : { state: "not_allowed" };
+    }
+
+    const claim = await claimWhenAccountFree(
+      db,
+      storedId,
+      accountId,
+      requestStarted,
+    );
 
     const parsedClaim = claimPaymentOutcomeSchema.safeParse(claim.data);
 
@@ -430,39 +503,32 @@ export function createStripePaymentEventsWebhookHandler(
     let applied;
 
     if (route === "invoice") {
-      const invoiceId =
-        event.type === "invoice.paid"
-          ? paidSubscriptionInvoice(verified)
-          : null;
+      if (
+        read.state === "not_allowed" ||
+        (read.state !== "not_needed" &&
+          claimData.provider_read_account !== accountId)
+      ) {
+        await recordFailure(
+          "invoice_read_unavailable",
+          "Invoice payments require access to the original account.",
+        );
 
-      let payments: RecurringInvoice | null = null;
+        return retryLater(event.id, "invoice_read_unavailable");
+      }
 
-      if (invoiceId && accountId) {
-        if (claimData.provider_read_account !== accountId) {
-          await recordFailure(
-            "invoice_read_unavailable",
-            "Invoice payments require access to the original account.",
-          );
+      if (read.state === "failed") {
+        await recordFailure("invoice_fetch_failed", "invoice_fetch_failed");
 
-          return retryLater(event.id, "invoice_read_unavailable");
-        }
-
-        try {
-          payments = await invoiceReader().retrieveInvoiceWithPayments({
-            account: accountId,
-            invoiceId,
-            timeoutMs: INVOICE_READ_TIMEOUT_MS,
-          });
-        } catch {
-          await recordFailure("invoice_fetch_failed", "invoice_fetch_failed");
-
-          return retryLater(event.id, "invoice_fetch_failed");
-        }
+        return retryLater(event.id, "invoice_fetch_failed");
       }
 
       applied = await db.rpc(
         "apply_invoice",
-        invoiceApplyArgs(eventId, attempt, payments),
+        invoiceApplyArgs(
+          eventId,
+          attempt,
+          read.state === "read" ? read.invoice : null,
+        ),
       );
     } else if (route === "subscription") {
       applied = await db.rpc(
