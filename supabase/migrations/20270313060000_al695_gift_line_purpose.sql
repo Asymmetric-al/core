@@ -302,6 +302,12 @@ BEGIN
 END;
 $$;
 
+-- Every posted line asks whether staff adopted its payment. Most did not, and
+-- without this index that answer reads all the organization's sealed decisions.
+CREATE INDEX parked_work_adopted_gift
+  ON public.parked_provider_resolutions (tenant_id, donation_id)
+  WHERE outcome = 'adopted';
+
 CREATE OR REPLACE FUNCTION private.name_posted_gift_line()
 RETURNS TRIGGER
 LANGUAGE plpgsql

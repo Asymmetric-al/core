@@ -26,6 +26,7 @@ BEGIN
 END;
 $$;
 
+DROP INDEX public.parked_work_adopted_gift;
 DROP TRIGGER donation_intake_lines_purpose ON public.donation_intake_lines;
 DROP FUNCTION private.purpose_donation_intake_line();
 DROP FUNCTION private.line_purpose_value(JSONB, BIGINT, TEXT, BOOLEAN, BOOLEAN, TEXT, JSONB, TEXT);
