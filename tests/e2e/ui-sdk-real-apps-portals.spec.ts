@@ -2535,7 +2535,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(filter).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole("group")).toHaveCount(1);
+      await expect(menu.getByRole("menuitemradio")).toHaveText([
+        "All",
+        "Gives monthly",
+        "Doesn’t give monthly",
+      ]);
+      await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
       await expect(
         menu.getByRole("group", { name: "Monthly giving" }),
       ).toBeVisible();

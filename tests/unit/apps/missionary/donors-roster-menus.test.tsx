@@ -195,9 +195,11 @@ test.each(["Active", "Lapsed", "New", "At Risk"] as const)(
     expect(screen.queryByText(status)).toBeNull();
 
     await menuGroup("Filter partners", "Monthly giving");
-    expect(within(screen.getByRole("menu")).getAllByRole("group")).toHaveLength(
-      1,
-    );
+    expect(choiceNames(screen.getByRole("menu"))).toEqual([
+      "All",
+      "Gives monthly",
+      "Doesn’t give monthly",
+    ]);
     expect(screen.queryAllByRole("menuitemcheckbox")).toEqual([]);
   },
 );

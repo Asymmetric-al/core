@@ -98,10 +98,6 @@ export function recentGifts(
     });
 }
 
-/**
- * The home page's "Needs you" list: overdue tasks, recent gifts to thank, and
- * people waiting to follow. Most urgent first; each item says what to do.
- */
 export function buildNeedsYou({
   snapshot,
   followRequestCount,
