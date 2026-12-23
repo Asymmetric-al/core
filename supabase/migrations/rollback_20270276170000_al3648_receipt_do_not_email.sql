@@ -4,8 +4,10 @@
 -- public.donor_own_news_opt_out(). This restores the earlier bodies of
 -- public.staff_receipt_delivery_states(uuid[], boolean) and
 -- public.update_donor_portal_profile(uuid, jsonb, jsonb), with the same
--- signatures, owner and grants, and drops the reader. It deletes no row: an
--- opt-out from news that a donor recorded keeps stopping news.
+-- signatures, owner and grants, and drops the reader and the address helper. It
+-- deletes no row and sets no flag. An opt-out from news that a donor recorded
+-- keeps stopping news. The choices the migration converted from do_not_email
+-- stay opt-outs from news too, so those donors keep their receipts.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -21,13 +23,9 @@ BEGIN
       FROM (VALUES
         (1, 'public.update_donor_portal_profile(uuid, jsonb, jsonb)',
 $old$  IF v_news_opt_out IS NOT NULL THEN
-    SELECT public.mail_suppression_key(d.email)
-      INTO v_news_key
-      FROM public.donors AS d
-     WHERE d.tenant_id = p_tenant_id
-       AND d.id = v_donor_id;
+    v_news_key := private.donor_mail_key(p_tenant_id, v_donor_id);
     IF v_news_opt_out AND v_news_key IS NULL THEN
-      RAISE EXCEPTION 'update_donor_portal_profile: the donor record has no email address'
+      RAISE EXCEPTION 'update_donor_portal_profile: no email address for this donor'
         USING ERRCODE = '22023', HINT = 'no_email_address';
     END IF;
     IF v_news_opt_out THEN
@@ -88,5 +86,6 @@ END
 $patch$;
 
 DROP FUNCTION public.donor_own_news_opt_out();
+DROP FUNCTION private.donor_mail_key(UUID, UUID);
 
 COMMIT;

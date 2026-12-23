@@ -138,12 +138,36 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, email, type, group],
       );
 
+    const profileAddress = (user: string, email: string | null) =>
+      db.query(
+        "INSERT INTO public.profiles (id, user_id, email) VALUES ($1, $1, $2) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email",
+        [user, email],
+      );
+
     const newsRow = (email: string) => ({
       email,
       suppression_type: "unsubscribe",
       group_id: null,
       source: "user",
     });
+
+    const receiptAddresses = async (tenantId: string, stagedGiftId: string) => {
+      const p = provider();
+
+      const answer = await sendStagedGiftReceipt({
+        supabaseAdmin: receiptClient({
+          ...serviceClient(replay.url),
+          storage: files.storage,
+        }),
+        tenantId,
+        stagedGiftId,
+        mail: mailDeps(replay.url, p.send),
+      });
+
+      expect(answer.status).toBe("sent");
+
+      return p.calls.map(({ options }) => options.to);
+    };
 
     beforeAll(async () => {
       replay = await openMailReplay(ADMIN_URL);
@@ -170,20 +194,9 @@ describe.skipIf(!ADMIN_URL)(
       });
       await expect(optedOut(s.login)).resolves.toBe(true);
 
-      const p = provider();
-
-      const answer = await sendStagedGiftReceipt({
-        supabaseAdmin: receiptClient({
-          ...serviceClient(replay.url),
-          storage: files.storage,
-        }),
-        tenantId: s.tenant,
-        stagedGiftId: s.gift,
-        mail: mailDeps(replay.url, p.send),
-      });
-
-      expect(answer.status).toBe("sent");
-      expect(p.calls).toHaveLength(1);
+      await expect(receiptAddresses(s.tenant, s.gift)).resolves.toMatchObject([
+        { email: s.email },
+      ]);
     });
 
     it("On removes the opt-out from news, whoever recorded it, and lifts do-not-email", async () => {
@@ -237,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await donorSide("NewsKey");
       await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
         s.donor,
-        ` ${s.email.toUpperCase()} `,
+        s.email.toUpperCase(),
       ]);
 
       await saved(s.login, OFF);
@@ -299,30 +312,67 @@ describe.skipIf(!ADMIN_URL)(
       await expect(optedOut(b.login)).resolves.toBe(false);
     });
 
-    it("refuses Off for a donor record without an address, and saves nothing", async () => {
-      const s = await donorSide("NewsBlank");
-      await db.query("UPDATE public.donors SET email = NULL WHERE id = $1", [
-        s.donor,
-      ]);
+    it.each([
+      ["no address", () => null],
+      ["an address no mail is sent to", (email: string) => `Donor <${email}>`],
+    ])(
+      "with %s on the donor record, keys the login address the receipt is sent to",
+      async (_label, addressOf) => {
+        const s = await donorSide("NewsLogin");
+        const login = `login-${randomUUID()}@example.test`;
+        await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
+          s.donor,
+          addressOf(s.email),
+        ]);
+        await profileAddress(s.login.user, login);
 
-      await expect(
-        save(s.login, { ...OFF, preferred_language: "fr" }),
-      ).resolves.toMatchObject({
-        ok: false,
-        code: "22023",
-        hint: "no_email_address",
-      });
-      await expect(rowsOf(s.tenant)).resolves.toEqual([]);
-      await expect(optedOut(s.login)).resolves.toBe(false);
+        await saved(s.login, OFF);
+        await expect(rowsOf(s.tenant)).resolves.toEqual([newsRow(login)]);
+        await expect(optedOut(s.login)).resolves.toBe(true);
+        await expect(receiptAddresses(s.tenant, s.gift)).resolves.toMatchObject(
+          [{ email: login }],
+        );
 
-      const language = await db.query(
-        "SELECT preferred_language FROM public.donors WHERE id = $1",
-        [s.donor],
-      );
+        await saved(s.login, ON);
+        await expect(rowsOf(s.tenant)).resolves.toEqual([]);
+        await expect(optedOut(s.login)).resolves.toBe(false);
+      },
+    );
 
-      expect(readRow(language.rows[0]).preferred_language).not.toBe("fr");
-      await saved(s.login, ON);
-    });
+    it.each(["a login without a profile address", "two linked logins"])(
+      "refuses Off for a donor record without an address and with %s, and saves nothing",
+      async (login) => {
+        const s = await donorSide("NewsBlank");
+        await db.query("UPDATE public.donors SET email = NULL WHERE id = $1", [
+          s.donor,
+        ]);
+        await profileAddress(s.login.user, null);
+
+        if (login === "two linked logins") {
+          const other = await loginFor(s.tenant, s.donor);
+          await profileAddress(s.login.user, `${s.login.user}@example.test`);
+          await profileAddress(other.user, `${other.user}@example.test`);
+        }
+
+        await expect(
+          save(s.login, { ...OFF, preferred_language: "fr" }),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          hint: "no_email_address",
+        });
+        await expect(rowsOf(s.tenant)).resolves.toEqual([]);
+        await expect(optedOut(s.login)).resolves.toBe(false);
+
+        const language = await db.query(
+          "SELECT preferred_language FROM public.donors WHERE id = $1",
+          [s.donor],
+        );
+
+        expect(readRow(language.rows[0]).preferred_language).not.toBe("fr");
+        await saved(s.login, ON);
+      },
+    );
 
     it.each([null, "true", 1, {}])("refuses %j as a choice", async (value) => {
       const s = await donorSide("NewsShape");
@@ -384,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
       const executors = await db.query(
         `SELECT r.role, f.name
            FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r(role),
-                unnest(ARRAY['public.donor_own_news_opt_out()', 'public.update_donor_portal_profile(uuid,jsonb,jsonb)']) AS f(name)
+                unnest(ARRAY['public.donor_own_news_opt_out()', 'public.update_donor_portal_profile(uuid,jsonb,jsonb)', 'private.donor_mail_key(uuid,uuid)']) AS f(name)
           WHERE has_function_privilege(r.role, f.name, 'EXECUTE') ORDER BY f.name`,
       );
 

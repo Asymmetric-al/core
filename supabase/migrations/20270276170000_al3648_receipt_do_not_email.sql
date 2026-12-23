@@ -2,7 +2,7 @@
 -- donor's "News and appeals" choice is an opt-out from news, not do-not-email.
 --
 -- The email consent gate decides who gets mail, in
--- packages/api/src/email/consent.ts. Three things change here to agree with it.
+-- packages/api/src/email/consent.ts. Four things change here to agree with it.
 --
 -- 1. public.staff_receipt_delivery_states(uuid[], boolean) says that a stopped
 --    receipt can be sent again only when do-not-email is off too. It looked at
@@ -10,10 +10,10 @@
 --
 -- 2. public.update_donor_portal_profile(uuid, jsonb, jsonb) takes the donor's
 --    choice as news_opt_out, a boolean in the donor patch.
---    true  writes one public.email_suppressions row for the address on the
---          donor's own record: unsubscribe, no list, source 'user'. A second
---          time, or two at once, leaves one row. do_not_email stays as it is.
---          A record without an address is refused with 22023 / no_email_address.
+--    true  writes one public.email_suppressions row for the donor's address:
+--          unsubscribe, no list, source 'user'. A second time, or two at once,
+--          leaves one row. do_not_email stays as it is. A donor without a usable
+--          address is refused with 22023 / no_email_address.
 --    false removes the unsubscribe with no list at that address and sets
 --          do_not_email to false, as turning the switch on always did. It
 --          leaves every bounce, complaint, manual block and opt-out from one
@@ -25,14 +25,30 @@
 -- 3. public.donor_own_news_opt_out() is new. It tells the signed-in donor
 --    whether that opt-out exists, as yes or no.
 --
--- The address comes from the donor record and is keyed by
--- public.mail_suppression_key(text), as the gate keys it. No role gains a right
--- on public.email_suppressions. The staff reader is patched from its definition
--- in the database, and the migration stops if the text it replaces is not there
--- exactly once. The profile command is written out in full: it is the body of
--- 20270255030000 with the news choice added. Signatures, owner, marks and grants
--- do not change. The migration writes no row and sends nothing. A donor who is
--- marked do-not-email stays so.
+-- 4. The choices the switch stored before are converted, once, at the end of this
+--    file. Until now the switch stored "off" as do_not_email, while its page said
+--    that receipts always arrive, and no other command in Core sets that flag.
+--    So each donor with do_not_email whose Party has an account link in that
+--    organization, and who has a usable address, gets the opt-out from news
+--    (unsubscribe, no list, source 'user') and do_not_email becomes false.
+--    Their receipts keep coming, as they do today, and news stays off. Nobody
+--    gets a mail they do not get now. Every other flagged donor stays as they
+--    are: without a login they cannot have used the switch, and without an
+--    address there is nothing to key.
+--
+-- private.donor_mail_key(uuid, uuid) is new and gives points 2, 3 and 4 the one
+-- address: the donor's own if a receipt can be sent to it, else the profile
+-- address of the one login linked to the Party, as the receipt sender chooses
+-- (packages/api/src/giving/receipts.ts). If neither can be sent to, it takes
+-- the first of the two that can be keyed. The key is
+-- public.mail_suppression_key(text), as in the gate. Nobody but the owner may
+-- run the helper.
+--
+-- No role gains a right on public.email_suppressions. The staff reader is
+-- patched from its definition in the database, and the migration stops if the
+-- text it replaces is not there exactly once. The profile command is written out
+-- in full: it is the body of 20270255030000 with the news choice added.
+-- Signatures, owner, marks and grants do not change. The migration sends nothing.
 --
 -- The release before this one keeps working. Its settings page does not read
 -- the opt-out, so it shows the switch as on after a donor turned it off. The
@@ -44,7 +60,8 @@
 --     LIKE '%d.do_not_email IS NOT TRUE%'
 --   AND pg_catalog.pg_get_functiondef('public.update_donor_portal_profile(uuid, jsonb, jsonb)'::regprocedure)
 --     LIKE '%invalid_news_choice%'
---   AND pg_catalog.to_regprocedure('public.donor_own_news_opt_out()') IS NOT NULL;
+--   AND pg_catalog.to_regprocedure('public.donor_own_news_opt_out()') IS NOT NULL
+--   AND pg_catalog.to_regprocedure('private.donor_mail_key(uuid, uuid)') IS NOT NULL;
 -- Check ends
 -- Expected: true.
 --
@@ -68,6 +85,45 @@ BEGIN
   EXECUTE pg_catalog.replace(v_definition, v_before, v_after);
 END
 $patch$;
+
+CREATE FUNCTION private.donor_mail_key(p_tenant_id UUID, p_donor_id UUID)
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT keyed.key
+    FROM public.donors AS d
+    CROSS JOIN LATERAL (VALUES
+      (1, d.email),
+      (2, (
+        SELECT pg_catalog.max(p.email)
+          FROM public.account_links AS a
+          LEFT JOIN public.profiles AS p ON p.id = a.user_id
+         WHERE (a.tenant_id, a.party_id) = (d.tenant_id, d.party_id)
+        HAVING pg_catalog.count(*) = 1
+      ))
+    ) AS address(priority, value)
+    CROSS JOIN LATERAL (
+      SELECT public.mail_suppression_key(address.value) AS key
+    ) AS keyed
+   WHERE d.tenant_id = p_tenant_id
+     AND d.id = p_donor_id
+     AND keyed.key IS NOT NULL
+   ORDER BY (
+       address.value = private.mail_bare_address(address.value)
+       AND address.value = pg_catalog.normalize(address.value, 'NFKC')
+     ) DESC,
+     address.priority
+   LIMIT 1
+$$;
+
+ALTER FUNCTION private.donor_mail_key(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.donor_mail_key(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+COMMENT ON FUNCTION private.donor_mail_key(UUID, UUID) IS
+  'The suppression key of the address a donor is mailed at: their own, else the profile address of the one linked login. AL-3648.';
 
 CREATE OR REPLACE FUNCTION public.update_donor_portal_profile(
   p_tenant_id UUID,
@@ -324,13 +380,9 @@ BEGIN
   END IF;
 
   IF v_news_opt_out IS NOT NULL THEN
-    SELECT public.mail_suppression_key(d.email)
-      INTO v_news_key
-      FROM public.donors AS d
-     WHERE d.tenant_id = p_tenant_id
-       AND d.id = v_donor_id;
+    v_news_key := private.donor_mail_key(p_tenant_id, v_donor_id);
     IF v_news_opt_out AND v_news_key IS NULL THEN
-      RAISE EXCEPTION 'update_donor_portal_profile: the donor record has no email address'
+      RAISE EXCEPTION 'update_donor_portal_profile: no email address for this donor'
         USING ERRCODE = '22023', HINT = 'no_email_address';
     END IF;
     IF v_news_opt_out THEN
@@ -416,7 +468,7 @@ BEGIN
        AND d.party_id = l.party_id
       JOIN public.email_suppressions AS s
         ON s.tenant_id = d.tenant_id
-       AND s.email = public.mail_suppression_key(d.email)
+       AND s.email = private.donor_mail_key(d.tenant_id, d.id)
      WHERE l.tenant_id = v_tenant_id
        AND l.user_id = v_user_id
        AND s.suppression_type = 'unsubscribe'
@@ -430,6 +482,32 @@ REVOKE ALL ON FUNCTION public.donor_own_news_opt_out()
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.donor_own_news_opt_out() TO authenticated;
 COMMENT ON FUNCTION public.donor_own_news_opt_out() IS
-  'Whether the signed-in donor opted out of news and appeals: an unsubscribe with no list at the address on their own donor record. It answers yes or no, never a row or an address. AL-3648.';
+  'Whether the signed-in donor opted out of news and appeals: an unsubscribe with no list at the address they are mailed at. It answers yes or no, never a row or an address. AL-3648.';
+
+WITH stored AS MATERIALIZED (
+  SELECT d.tenant_id, d.id, private.donor_mail_key(d.tenant_id, d.id) AS key
+    FROM public.donors AS d
+   WHERE d.do_not_email
+     AND EXISTS (
+       SELECT 1
+         FROM public.account_links AS l
+        WHERE l.tenant_id = d.tenant_id
+          AND l.party_id = d.party_id
+     )
+   ORDER BY d.id
+     FOR UPDATE OF d
+), opted_out AS (
+  INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
+  SELECT DISTINCT s.tenant_id, s.key, 'unsubscribe', 'user'
+    FROM stored AS s
+   WHERE s.key IS NOT NULL
+  ON CONFLICT (tenant_id, email, suppression_type, group_id) DO NOTHING
+)
+UPDATE public.donors AS d
+   SET do_not_email = FALSE
+  FROM stored AS s
+ WHERE d.tenant_id = s.tenant_id
+   AND d.id = s.id
+   AND s.key IS NOT NULL;
 
 COMMIT;
