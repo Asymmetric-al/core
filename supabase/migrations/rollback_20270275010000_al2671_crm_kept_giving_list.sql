@@ -1,4 +1,4 @@
--- Rollback of 20270271010000_al2671_crm_kept_giving_list.sql: drops the CRM
+-- Rollback of 20270275010000_al2671_crm_kept_giving_list.sql: drops the CRM
 -- list's kept giving rows, their pending list, the three triggers that keep them
 -- and the functions that read them. No other object changes:
 -- public.crm_donors_list and public.search_crm_donors were never replaced, and

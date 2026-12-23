@@ -7,6 +7,7 @@ import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
 import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { readAllPages } from "../../../shared/read-all-pages";
+import { CRM_LOOKUP_CHUNK_SIZE } from "../member-labels";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 
@@ -89,19 +90,44 @@ async function readRows<T>(
 async function loadPostedGiftHeaders(
   client: RequestSessionClient,
   tenantId: string,
+  postedGiftIds: readonly string[],
+): Promise<Map<string, PostedGiftHeaderRow>> {
+  const headers = new Map<string, PostedGiftHeaderRow>();
+  const ids = [...new Set(postedGiftIds)];
+
+  for (let offset = 0; offset < ids.length; offset += CRM_LOOKUP_CHUNK_SIZE) {
+    const { data, error } = await client
+      .from("posted_gifts")
+      .select("id, donation_id, amount, fee_cover_amount_cents, posted_at")
+      .eq("tenant_id", tenantId)
+      .in("id", ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE));
+
+    if (error) {
+      throw toApiHttpError(error, "Failed to load the person's posted gifts.");
+    }
+
+    for (const header of data) {
+      headers.set(header.id, header);
+    }
+  }
+
+  return headers;
+}
+
+async function loadPostedGiftRows(
+  client: RequestSessionClient,
+  tenantId: string,
   donorId: string,
-): Promise<PostedGiftHeaderRow[]> {
-  return await readRows<PostedGiftHeaderRow>(
-    (from, to) =>
-      client
-        .from("posted_gifts")
-        .select("id, donation_id, amount, fee_cover_amount_cents, posted_at")
-        .eq("tenant_id", tenantId)
-        .eq("donor_id", donorId)
-        .order("id")
-        .range(from, to),
-    "Failed to load the person's posted gifts.",
+) {
+  const lines = await loadPostedEffectiveLinesForStaff(client, { donorId });
+
+  const headersById = await loadPostedGiftHeaders(
+    client,
+    tenantId,
+    lines.map((line) => line.posted_gift_id),
   );
+
+  return { lines, headersById };
 }
 
 async function loadSettledLegacyGifts(
@@ -158,41 +184,10 @@ export async function loadPersonGivingRecord(
   tenantId: string,
   donorId: string,
 ): Promise<PersonGivingRecord> {
-  const [lines, headers, legacyGifts] = await Promise.all([
-    loadPostedEffectiveLinesForStaff(client, { donorId }),
-    loadPostedGiftHeaders(client, tenantId, donorId),
+  const [{ lines, headersById }, legacyGifts] = await Promise.all([
+    loadPostedGiftRows(client, tenantId, donorId),
     loadSettledLegacyGifts(client, tenantId, donorId),
   ]);
-
-  const headersById = new Map(headers.map((header) => [header.id, header]));
-
-  const missingHeaderIds = [
-    ...new Set(
-      lines
-        .map((line) => line.posted_gift_id)
-        .filter((id) => !headersById.has(id)),
-    ),
-  ];
-
-  if (missingHeaderIds.length > 0) {
-    const { data: retryHeaders, error: retryError } = await client
-      .from("posted_gifts")
-      .select("id, donation_id, amount, fee_cover_amount_cents, posted_at")
-      .eq("tenant_id", tenantId)
-      .eq("donor_id", donorId)
-      .in("id", missingHeaderIds);
-
-    if (retryError) {
-      throw toApiHttpError(
-        retryError,
-        "Failed to load the person's posted gifts.",
-      );
-    }
-
-    for (const header of retryHeaders ?? []) {
-      headersById.set(header.id, header);
-    }
-  }
 
   const giftsById = new Map<string, PersonPostedGift>();
 
