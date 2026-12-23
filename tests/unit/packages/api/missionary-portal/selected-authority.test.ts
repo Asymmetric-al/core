@@ -233,6 +233,7 @@ const tables = new Set([
   "donor_pledges",
   "posts",
   "donations",
+  "posted_gifts",
   "donor_activities",
   "donor_merge_candidates",
   "contribution_approval_policies",
@@ -1109,7 +1110,7 @@ describe("missionary handler delegation", () => {
 
   it("refuses a donor update without a selected missionary row", async () => {
     const response = await unassigned.updateDonor(
-      request("PATCH", { tags: [] }),
+      request("PATCH", { spouse: "Sam" }),
       {
         params: Promise.resolve({ donorId: id }),
       },
@@ -1124,7 +1125,7 @@ describe("missionary handler delegation", () => {
   });
 
   it.each([
-    () => patchDonor(request("PATCH", { tags: [] }), invalid),
+    () => patchDonor(request("PATCH", { spouse: "Sam" }), invalid),
     () =>
       tasks.GET(
         new NextRequest(

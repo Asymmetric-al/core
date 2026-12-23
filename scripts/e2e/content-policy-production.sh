@@ -93,6 +93,8 @@ export EVE_BASE_URL=http://127.0.0.1:9 PLAYWRIGHT_REUSE_EXISTING_SERVER=1
 export PAYLOAD_SECRET="${PAYLOAD_SECRET:-content-policy-e2e-payload-secret}"
 export PDF_STUDIO_NATIVE_BUILDER_ENABLED=true
 export NEXT_PUBLIC_PDF_STUDIO_NATIVE_BUILDER_ENABLED=true
+app_server=--app-server=CORE_SERVE_UNDER_PATHS,NEXT_PUBLIC_SENTRY_DSN,PDF_STUDIO_NATIVE_BUILDER_ENABLED,NEXT_PUBLIC_PDF_STUDIO_NATIVE_BUILDER_ENABLED
+front_server="${app_server},FRONT_ADMIN_ORIGIN,FRONT_MISSIONARY_ORIGIN,FRONT_STAMP_KEY"
 
 status=0
 for app in "${apps[@]}"; do
@@ -115,7 +117,7 @@ for app in "${apps[@]}"; do
   esac
   echo "==> ${app}: production build against the Supabase stub"
   rm -rf "apps/${app}/.next" packages/eve-runtime/.eve
-  if ! node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" build; then
+  if ! node scripts/run-with-ci-env.mjs "$app_server" -- bun run --cwd "apps/${app}" build; then
     status=1
     continue
   fi
@@ -124,7 +126,7 @@ for app in "${apps[@]}"; do
     continue
   fi
   NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first" \
-    setsid node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" start -- \
+    setsid node scripts/run-with-ci-env.mjs "$app_server" -- bun run --cwd "apps/${app}" start -- \
     --port "$port" --hostname localhost &
   server=$!
   pids+=("$server")
@@ -178,13 +180,13 @@ if printf '%s\n' "${apps[@]}" | grep -qx "donor"; then
         FRONT_ADMIN_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
         FRONT_MISSIONARY_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
         FRONT_STAMP_KEY="content-policy-front-stamp-key-0123456789" \
-        node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor build; then
+        node scripts/run-with-ci-env.mjs "$front_server" -- bun run --cwd apps/donor build; then
         NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first" \
           CORE_SERVE_UNDER_PATHS=1 \
           FRONT_ADMIN_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
           FRONT_MISSIONARY_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
           FRONT_STAMP_KEY="content-policy-front-stamp-key-0123456789" \
-          setsid node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- \
+          setsid node scripts/run-with-ci-env.mjs "$front_server" -- bun run --cwd apps/donor start -- \
           --port "$donor_front_port" --hostname localhost &
         donor_front_server=$!
         pids+=("$donor_front_server")

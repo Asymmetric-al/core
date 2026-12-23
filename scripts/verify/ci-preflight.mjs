@@ -177,8 +177,6 @@ const stages = [
   },
 ];
 
-// Fast profile (the pre-push default): the full profile's order without the
-// slow stages that required CI already runs on every pull request.
 // skills:verify (183 s), verify:eslint (54 s) and the Supabase client
 // inventory (65 s) were timed alone on the loaded Windows host.
 const FAST_EXCLUDED = new Set([
@@ -752,7 +750,7 @@ export function completionLines({
   }
 
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, the whole-repository lint, skills:verify, verify:eslint, verify:comments and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole-repository lint, skills:verify, verify:eslint, verify:comments and verify:supabase-client-inventory on every pull request, the build when the change calls for one, and the whole unit and acceptance suites and the oracle laws in the merge queue; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 

@@ -28,6 +28,7 @@ import {
   readText,
 } from "./postgres-result";
 import type { Tables } from "@asym/database/types";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -426,6 +427,11 @@ describe.skipIf(!ADMIN_URL)(
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
       await role(db, null);
+
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       clock += 1;
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
@@ -2346,7 +2352,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("books the same receipt facts, ledger entries and successors with the triggers on and off across posting, refund and correction", () =>
+    it("books the same receipt facts, ledger entries and successors with the triggers on and off across posting, refund and correction (AL-695: without the entry numbers, because a refund books its lines in the order of their random ids)", () =>
       inTx(db, async () => {
         const w = await world();
         const s = await stage(w.A, w.admin);
@@ -2365,7 +2371,7 @@ describe.skipIf(!ADMIN_URL)(
               `SELECT 'fact ' || (to_jsonb(f) - ARRAY['id','created_at','issued_at'])::text AS x
                  FROM public.gift_receipt_facts f WHERE f.tenant_id = ANY($1::uuid[])
                UNION ALL
-               SELECT 'entry ' || l.line_number::text || ' ' || (to_jsonb(e) - ARRAY['id','created_at'])::text
+               SELECT 'entry ' || l.line_number::text || ' ' || (to_jsonb(e) - ARRAY['id','created_at','entry_number'])::text
                  FROM public.posted_gift_entries e
                  LEFT JOIN public.posted_gift_lines l ON l.id = e.posted_gift_line_id
                 WHERE e.tenant_id = ANY($1::uuid[])

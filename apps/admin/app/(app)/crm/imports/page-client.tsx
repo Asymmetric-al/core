@@ -41,6 +41,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
+import { z } from "zod";
 
 import { ImportBatchPanel } from "./import-batch-panel";
 import {
@@ -57,7 +58,7 @@ const TITLE = "Import";
 const DESCRIPTION =
   "Bring donors, workers, funds and past gifts from your previous system. Nothing is written until you confirm the checked file.";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const batchIdSchema = z.uuid().toLowerCase();
 
 function ImportsNoAccess() {
   return (
@@ -81,6 +82,7 @@ function ImportsNoAccess() {
 function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
   const sourceId = useId();
   const fileId = useId();
+  const fileHelpId = useId();
   const queryClient = useQueryClient();
   const pending = useRef<PendingImportStart | null>(null);
   const [source, setSource] = useState("");
@@ -185,12 +187,14 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
               disabled={busy}
               type="file"
               accept=".ndjson,.jsonl,application/x-ndjson"
+              aria-describedby={fileHelpId}
               aria-invalid={fileError ? true : undefined}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />
-            <FieldDescription>
-              One record per line (NDJSON). Each row can contain up to 16 KiB of
-              UTF-8 text, excluding the line ending.
+            <FieldDescription id={fileHelpId}>
+              Choose a UTF-8 file (.ndjson or .jsonl) with one JSON record per
+              line. Each record can be up to 16,384 bytes, excluding the line
+              break. The last record must also end with a line break.
             </FieldDescription>
             {fileError ? <FieldError>{fileError}</FieldError> : null}
           </Field>
@@ -211,10 +215,11 @@ export function BatchView({
   batchId: string;
   onReset: () => void;
 }) {
-  const batch = useImportBatch(batchId);
+  const validBatchId = batchIdSchema.safeParse(batchId).data ?? null;
+  const batch = useImportBatch(validBatchId);
   let body;
 
-  if (importNotFound(batch.error?.status)) {
+  if (validBatchId === null || importNotFound(batch.error?.status)) {
     body = (
       <Alert role="note">
         <AlertTitle>This import was not found</AlertTitle>
@@ -262,8 +267,7 @@ function ImportsScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const param = searchParams.get("batch");
-  const batchId = param && UUID.test(param) ? param.toLowerCase() : null;
+  const batchId = searchParams.get("batch");
 
   function showBatch(next: string | null) {
     const params = new URLSearchParams(searchParams.toString());
@@ -280,10 +284,10 @@ function ImportsScreen() {
     });
   }
 
-  return batchId ? (
-    <BatchView batchId={batchId} onReset={() => showBatch(null)} />
-  ) : (
+  return batchId === null ? (
     <StartImport onStarted={showBatch} />
+  ) : (
+    <BatchView batchId={batchId} onReset={() => showBatch(null)} />
   );
 }
 

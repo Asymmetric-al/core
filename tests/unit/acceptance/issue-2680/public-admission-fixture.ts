@@ -2,6 +2,7 @@ import { readColumn, readText } from "../../../fixtures/pg-results";
 import { createHash, randomUUID } from "node:crypto";
 
 import { claimSql, HOME_SURFACES } from "../issue-2676/site-fixture";
+import { createProviderSession } from "../shared/provider-session";
 
 import type pg from "pg";
 
@@ -439,6 +440,48 @@ export async function seedAdmission(
   });
 
   return { releases, navigationRelease, feeFund };
+}
+
+export async function platformOperator(db: pg.Client) {
+  const operator = randomUUID();
+  await db.query("insert into auth.users (id) values ($1)", [operator]);
+  await db.query("delete from authz.memberships where user_id = $1", [
+    operator,
+  ]);
+  await db.query(
+    "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'admission', 'Public admission status test')",
+    [operator],
+  );
+  const session = await createProviderSession(db, operator);
+
+  return async (tenant: string, status: "active" | "suspended") => {
+    await db.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({
+        sub: operator,
+        role: "authenticated",
+        aal: "aal2",
+        session_id: session,
+      }),
+    ]);
+    await db.query("set local role authenticated");
+    await db.query(
+      "select public.set_tenant_status($1::uuid, $2, 'Public admission status test')",
+      [tenant, status],
+    );
+    await db.query("reset role");
+    await db.query("select set_config('request.jwt.claims', '', true)");
+  };
+}
+
+export async function releaseState(db: pg.Client, tenant: string) {
+  const { rows } = await db.query(
+    `select (select coalesce(jsonb_agg(to_jsonb(r) order by r.id), '[]') from public.site_releases as r where r.tenant_id = $1) as releases,
+            (select coalesce(jsonb_agg(to_jsonb(h) order by h.id), '[]') from public.site_release_heads as h where h.tenant_id = $1) as heads,
+            (select count(*)::int from public.publish_intents as i where i.tenant_id = $1) as intents`,
+    [tenant],
+  );
+
+  return rows[0] as unknown;
 }
 
 export const ADMISSION_TABLES = [

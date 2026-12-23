@@ -12,6 +12,7 @@ import {
   keepAs,
   lit,
   rejectSql,
+  reviewedAsStandardSql,
   versionOf,
   who,
   withdrawOwnSql,
@@ -633,6 +634,7 @@ describe.skipIf(!ADMIN_URL)(
     it("save_ministry_update records automatically approved images and returns the stored revision even with a null expectation", () =>
       inSavepoint(async () => {
         const asset = await ownImage();
+        await command(reviewedAsStandardSql(id.TA, id.pMA));
         await command(
           `select public.set_publication_policy(${lit(id.TA)}, ${lit(id.mA)}, 'update', 'automatic', 'Trusted writer')`,
         );

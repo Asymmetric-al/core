@@ -5,6 +5,7 @@ import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { Client } from "pg";
 
 type Filter =
+  | { kind: "in"; col: string; val: readonly string[] }
   | { kind: "eq"; col: string; val: unknown }
   | { kind: "is"; col: string; val: null };
 
@@ -147,7 +148,11 @@ export function createRealPgSupabaseClient(
                 whereClauses.push(`${col} is null`);
               } else {
                 values.push(filter.val);
-                whereClauses.push(`${col} = $${values.length}`);
+                whereClauses.push(
+                  filter.kind === "in"
+                    ? `${col} = any($${values.length})`
+                    : `${col} = $${values.length}`,
+                );
               }
             }
 
@@ -165,7 +170,14 @@ export function createRealPgSupabaseClient(
             const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
             const res = await pgClient.query(sql, values);
 
-            return readRows(res.rows);
+            return readRows(res.rows).map((row) =>
+              Object.fromEntries(
+                Object.entries(row).map(([key, value]) => [
+                  key,
+                  value instanceof Date ? value.toISOString() : value,
+                ]),
+              ),
+            );
           });
 
           if (singleMode === "maybeSingle") {
@@ -204,6 +216,11 @@ export function createRealPgSupabaseClient(
           filters.push({ kind: "is", col, val });
 
           return chain;
+        },
+        in: (col: string, val: readonly string[]) => {
+          filters.push({ kind: "in", col, val });
+
+          return execute("many");
         },
         limit: (n: number) => {
           limitCount = n;

@@ -105,6 +105,13 @@ const CLASS_ORDER: FundRestrictionClass[] = [
   "purpose_restricted",
 ];
 
+const RESTRICTION_CLASS_HINTS: Record<FundRestrictionClass, string> = {
+  unrestricted:
+    "For general use. Financial activity locks the restriction. You can still rename the fund.",
+  purpose_restricted:
+    "For a specific purpose. Financial activity locks the restriction and the fund name.",
+};
+
 const REASON_TEXT = "Give a reason of at least 3 characters.";
 
 const WEB_STUDIO_WARNING =
@@ -356,6 +363,7 @@ function FundFormDialog({
             value={restrictionClass}
             options={CLASS_ORDER}
             labels={RESTRICTION_CLASS_LABELS}
+            hints={RESTRICTION_CLASS_HINTS}
             onChange={setRestrictionClass}
           />
           {fund ? null : (

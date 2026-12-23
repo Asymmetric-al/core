@@ -5,7 +5,8 @@ CRM, CMS and database plan ([AL-2688](https://github.com/Asymmetric-al/core/issu
 What erasure and closure do to published content about a worker is the plan
 section 15.1 default taken under the implementation record (D-06), not a fresh
 owner ruling: erasure withdraws that content one way, and closure changes no
-organization's records.
+organization's records. Amended 2026-12-22 by
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md).
 
 This records target intent. It does not say that anything is built; see the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md).
@@ -29,6 +30,8 @@ person's folder, and no database row removes them (NR-51).
    stop obligation until the provider confirms. It never changes the profile, the
    login, its sessions or another organization's records, and it is refused for
    the tenant's last administrator. Posted rows and receipt facts are untouched.
+   So are posted journal entries, which name a person only by Party key
+   _(added 2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))_.
 2. **Erasing a worker withdraws what is published about them, one way and in the
    same transaction:** the subject's live releases are withdrawn, as a
    restriction withdraws them, and the approved profile revision and updates are
