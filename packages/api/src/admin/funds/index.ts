@@ -9,30 +9,33 @@ import {
   rpcErrorResponse,
 } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
+import { readAllPages } from "../../shared/read-all-pages";
+import { staffWorkerName } from "../../shared/staff-worker-name";
 import { withOperation } from "../../shared/with-operation";
+import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
 const ORG_FUND_SELECT =
-  "id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, public_note, is_active, shortcut_rank, deductibility_policy, goods_services_fmv, quid_pro_quo, in_kind_description, fund_code, created_at, updated_at";
+  "id, tenant_id, legal_entity_id, name, currency, fund_kind, missionary_id, public_visibility, restriction_class, public_note, is_active, shortcut_rank, deductibility_policy, goods_services_fmv, quid_pro_quo, in_kind_description, fund_code, created_at, updated_at";
 
 export const GET = withOperation(
   async ({ auth, sessionClient, requestId }) => {
     try {
-      const { data, error } = await sessionClient
-        .from("funds")
-        .select(ORG_FUND_SELECT)
-        .eq("tenant_id", auth.tenantId)
-        .eq("fund_kind", "organization")
-        .is("system_purpose", null)
-        .order("shortcut_rank", { ascending: true, nullsFirst: false })
-        .order("name", { ascending: true });
+      const rows = await readAllPages((from, to) =>
+        sessionClient
+          .from("funds")
+          .select(ORG_FUND_SELECT)
+          .eq("tenant_id", auth.tenantId)
+          .neq("fund_kind", "system")
+          .is("system_purpose", null)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
 
-      if (error) {
-        return rpcErrorResponse(
-          error,
-          "Failed to list organization-level funds.",
-          requestId,
-        );
-      }
+      const workerNames = await loadCrmMissionaryLabels(
+        sessionClient,
+        auth.tenantId,
+        rows.flatMap((row) => row.missionary_id ?? []),
+      );
 
       const fixed = await sessionClient.rpc("organization_fund_fixed_codes", {
         p_tenant_id: auth.tenantId,
@@ -41,7 +44,7 @@ export const GET = withOperation(
       if (fixed.error) {
         return rpcErrorResponse(
           fixed.error,
-          "Failed to list organization-level funds.",
+          "Failed to list funds.",
           requestId,
         );
       }
@@ -49,18 +52,28 @@ export const GET = withOperation(
       const fixedIds = new Set(fixed.data);
 
       return noStoreJson({
-        funds: (data ?? []).map((fund) => ({
-          ...fund,
-          fund_code_fixed: fixedIds.has(fund.id),
-        })),
+        funds: rows
+          .map(({ missionary_id: missionaryId, ...fund }) => ({
+            ...fund,
+            ...(missionaryId && {
+              name: workerNames.get(missionaryId) ?? staffWorkerName(null),
+              public_note: null,
+            }),
+            restriction_class:
+              fund.fund_kind === "organization" ? fund.restriction_class : null,
+            fund_code_fixed: fixedIds.has(fund.id),
+          }))
+          .sort(
+            (left, right) =>
+              (left.shortcut_rank ?? Number.MAX_SAFE_INTEGER) -
+                (right.shortcut_rank ?? Number.MAX_SAFE_INTEGER) ||
+              left.name.localeCompare(right.name) ||
+              left.fund_code.localeCompare(right.fund_code),
+          ),
         requestId,
       });
     } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to list organization-level funds.",
-        requestId,
-      );
+      return toErrorResponse(error, "Failed to list funds.", requestId);
     }
   },
   { capability: ORGANIZATION_FUNDS_CAPABILITY },
