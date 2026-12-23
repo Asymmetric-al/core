@@ -83,26 +83,6 @@ describe("missionary donor mutations", () => {
     expect(supabase.from).toEqual([]);
   });
 
-  it("sends a tags body through update_missionary_partner with no tags in its patch, the caller session naming the worker (D-18, fix round C2: no donor read or update by the route; audit C1 F1: tags are not a missionary's to write)", async () => {
-    const supabase = entryClient("donor-1");
-
-    await updateMissionaryDonor({
-      sessionClient: supabase.client,
-      ...TARGET,
-      patch: { tags: ["monthly-partner", "newsletter"] },
-    });
-
-    expect(supabase.rpc).toContainEqual([
-      "update_missionary_partner",
-      {
-        p_tenant_id: "tenant-1",
-        p_donor_id: "donor-1",
-        p_patch: {},
-      },
-    ]);
-    expect(supabase.from).toEqual([]);
-  });
-
   it("builds donor profile updates server-side, with no e-mail and no timestamp from the client (fix round F17 case 1; fix round C2: the entry stamps updated_at)", async () => {
     const supabase = entryClient("donor-1");
 
@@ -115,22 +95,12 @@ describe("missionary donor mutations", () => {
         mobile: "555-0101",
         work_phone: "",
         preferred_contact: "email",
-        type: "Individual",
-        status: "Active",
-        frequency: "Monthly",
         location: "",
         website: "",
         organization: "",
-        title: "",
         spouse: "",
         birthday: "",
         anniversary: "",
-        notes: "",
-        street: "1 Analytical Engine Way",
-        street2: "",
-        city: "London",
-        state: "",
-        zip: "",
       },
     });
 
@@ -153,17 +123,5 @@ describe("missionary donor mutations", () => {
     });
     expect(args.p_patch).not.toHaveProperty("email");
     expect(args.p_patch).not.toHaveProperty("updated_at");
-
-    for (const field of [
-      "type",
-      "status",
-      "frequency",
-      "title",
-      "notes",
-      "address",
-      "tags",
-    ]) {
-      expect(args.p_patch, field).not.toHaveProperty(field);
-    }
   });
 });

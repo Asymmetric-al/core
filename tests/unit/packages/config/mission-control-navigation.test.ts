@@ -123,6 +123,22 @@ describe("Mission Control navigation", () => {
     ).toBe("workers");
   });
 
+  it("offers Accounting only with accounting.view, whatever the role (AL-1041)", () => {
+    const offered = (role: "finance" | "admin", capabilities: string[]) =>
+      getNavItemsByRole(role, capabilities).some(
+        (item) => item.id === "accounting",
+      );
+
+    expect(offered("finance", ["accounting.view"])).toBe(true);
+    expect(offered("admin", ["accounting.view"])).toBe(true);
+    expect(offered("finance", ["contributions.manage_receipts"])).toBe(false);
+    expect(offered("admin", [])).toBe(false);
+    expect(findNavDestination("/accounting")?.item).toMatchObject({
+      title: "Accounting",
+      section: "modules",
+    });
+  });
+
   it("finds the destination and sub-page for a path", () => {
     expect(findNavDestination("/")?.item.id).toBe("home");
     expect(findNavDestination("/crm")).toMatchObject({

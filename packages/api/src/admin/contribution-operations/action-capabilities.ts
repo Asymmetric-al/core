@@ -46,12 +46,6 @@ interface ContributionActionPolicy {
   providerGranular: boolean;
 }
 
-/**
- * Single authority for what every contribution action requires (ADR-CD-024).
- * Adding an action type forces a decision on all three properties here; the
- * route gate, the executor, and the viewer availability projection all
- * derive from this table.
- */
 const CONTRIBUTION_ACTION_POLICY: Record<
   StoredBatchOperation,
   ContributionActionPolicy

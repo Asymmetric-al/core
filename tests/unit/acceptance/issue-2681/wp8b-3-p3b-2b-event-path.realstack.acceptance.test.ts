@@ -2003,9 +2003,9 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(
         (
-          await c
-            .from("email_suppressions")
-            .upsert(row, { onConflict: "tenant_id,email,suppression_type" })
+          await c.from("email_suppressions").upsert(row, {
+            onConflict: "tenant_id,email,suppression_type,group_id",
+          })
         ).error,
       ).toMatchObject({ code: "42501" });
       expect(

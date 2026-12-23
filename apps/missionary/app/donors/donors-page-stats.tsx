@@ -29,7 +29,7 @@ function StatCard({
 }: {
   label: string;
   value: string | number;
-  detail: string;
+  detail?: string;
   reservedDetail?: string;
   /** Its numbers have not loaded: show placeholders, not zeros. */
   loading?: boolean;
@@ -53,20 +53,22 @@ function StatCard({
               {value}
             </p>
           )}
-          <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
-            {(loading || reservedDetail !== detail) && (
-              <span
-                aria-hidden="true"
-                className={styles.reservedDetail}
-                data-reserved-detail={reservedDetail}
-              />
-            )}
-            {loading ? (
-              <Skeleton className="h-5 w-28 max-w-full" />
-            ) : (
-              <p>{detail}</p>
-            )}
-          </div>
+          {reservedDetail ? (
+            <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
+              {(loading || reservedDetail !== detail) && (
+                <span
+                  aria-hidden="true"
+                  className={styles.reservedDetail}
+                  data-reserved-detail={reservedDetail}
+                />
+              )}
+              {loading ? (
+                <Skeleton className="h-5 w-28 max-w-full" />
+              ) : (
+                <p>{detail}</p>
+              )}
+            </div>
+          ) : null}
         </div>
       </CardContent>
     </Card>
@@ -103,21 +105,11 @@ export function PartnerStats({
     selected: selectedDonor,
   } = view.donors;
 
-  const { statusFilter, pledgeFilter, setStatusFilter, setPledgeFilter } =
-    view.filters;
-
-  const { applyStatFilter } = view.actions;
+  const { pledgeFilter, setPledgeFilter } = view.filters;
+  const { showMonthlyPartners } = view.actions;
   const rosterLoading = view.status.isLoading;
-  // Each tile is a toggle: pressing it again clears only its own filter.
   const monthlyActive = pledgeFilter === "Active";
-  const attentionActive = statusFilter === "Needs Attention";
-
-  const { activeCount, activePledgeCount, atRiskCount, lapsedCount } =
-    view.summary;
-
-  // With more pages to load, the roster numbers describe the loaded
-  // partners only.
-  const loaded = hasMoreDonors ? " (loaded so far)" : "";
+  const { activePledgeCount } = view.summary;
   // Committed support comes from the same source as Home, so the two agree
   // and anonymous partners' gifts are counted.
   const portalQuery = useMissionaryPortalSnapshot();
@@ -135,19 +127,27 @@ export function PartnerStats({
     support?.recurringCurrency,
   );
 
+  let committedDetail = `${committedAmount} a month committed`;
+
+  if (support?.monthlyPartnerCount === 0) {
+    committedDetail = "No committed amount to show";
+  } else if (committedAmount === "Unavailable") {
+    committedDetail = COMMITTED_UNAVAILABLE;
+  }
+
   return (
     // Below lg an open partner fills the page: the tiles step aside, like the
     // list does, so the partner starts at the top. "Back" brings both back.
     <div
       className={cn(
-        "grid grid-cols-2 gap-3 *:last:max-lg:col-span-2 sm:gap-4 lg:grid-cols-3",
+        "grid grid-cols-2 gap-3 sm:gap-4",
         selectedDonor && "max-lg:hidden",
       )}
     >
       <StatCard
         label="Partners"
         value={hasMoreDonors ? `${donorRows.length}+` : donorRows.length}
-        detail={`${activeCount} active${loaded}`}
+        detail={hasMoreDonors ? "Loaded so far" : undefined}
         loading={rosterLoading}
       />
       <StatCard
@@ -155,30 +155,12 @@ export function PartnerStats({
         value={monthlyPartners}
         // Without the snapshot's support, the count falls back to the roster.
         loading={portalLoading || (!support && rosterLoading)}
-        detail={
-          committedAmount === "Unavailable"
-            ? COMMITTED_UNAVAILABLE
-            : `${committedAmount} a month committed`
-        }
+        detail={committedDetail}
         reservedDetail={COMMITTED_UNAVAILABLE}
         onClick={() =>
-          monthlyActive
-            ? setPledgeFilter("All")
-            : applyStatFilter("activePledge")
+          monthlyActive ? setPledgeFilter("All") : showMonthlyPartners()
         }
         isActive={monthlyActive}
-      />
-      <StatCard
-        label="Need attention"
-        value={atRiskCount + lapsedCount}
-        detail={`${atRiskCount} at risk · ${lapsedCount} lapsed${loaded}`}
-        loading={rosterLoading}
-        onClick={() =>
-          attentionActive
-            ? setStatusFilter("All")
-            : applyStatFilter("needsAttention")
-        }
-        isActive={attentionActive}
       />
     </div>
   );

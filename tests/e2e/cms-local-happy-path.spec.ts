@@ -10,7 +10,12 @@ import { z } from "zod";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { localLogin } from "./helpers/cms-local-login";
-import { siteOf, writeHeaders } from "./helpers/web-studio";
+import {
+  deleteDocument,
+  NO_IDLE_CONNECTION,
+  siteOf,
+  writeHeaders,
+} from "./helpers/web-studio";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const tenantHeaders = {
@@ -139,7 +144,7 @@ async function expectRetiredPublicCms404(
         const body = await response.text();
         expect(() => {
           JSON.parse(body);
-        }, `${label} ${method} ${path} not JSON`).toThrow();
+        }, `${label} ${method} ${path} not JSON`).toThrow(SyntaxError);
 
         for (const forbidden of [
           "Local CMS Home",
@@ -175,6 +180,7 @@ async function findPayloadDoc(
 
   const response = await request.get(
     `${adminBaseURL}/web-studio/api/${collection}?${params.toString()}`,
+    { headers: NO_IDLE_CONNECTION },
   );
 
   expect(response.ok()).toBe(true);
@@ -615,7 +621,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const createResponse = await page.request.post(
         `${adminBaseURL}/web-studio/api/web-studio/create-from-template`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             starterKey: "standard",
             site,
@@ -684,6 +693,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const thumbnailRead = await page.request.get(
       `${adminBaseURL}/api/media/${id}?variant=w320`,
+      { headers: NO_IDLE_CONNECTION },
     );
 
     expect(thumbnailRead.status()).toBe(200);
@@ -706,7 +716,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const draft = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
       {
-        headers: await writeHeaders(page, adminBaseURL),
+        headers: {
+          ...(await writeHeaders(page, adminBaseURL)),
+          ...NO_IDLE_CONNECTION,
+        },
         data: {
           title: `Preview ${stamp}`,
           slug: `preview-${Date.now()}`,
@@ -755,12 +768,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await page.getByRole("button", { name: /^Save$/ }).click();
     expect((await saved).status()).toBe(200);
 
-    await page.request.delete(
-      `${adminBaseURL}/web-studio/api/pages/${pageId}`,
-      {
-        headers: await writeHeaders(page, adminBaseURL),
-      },
-    );
+    const deleted = await deleteDocument(page, adminBaseURL, "pages", pageId);
+
+    expect(deleted.status()).toBe(200);
     await page.getByRole("button", { name: "Delete image" }).click();
     await page
       .getByRole("alertdialog", { name: "Delete this image?" })

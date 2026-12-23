@@ -184,7 +184,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     );
 
     const entry = adminView.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -207,7 +207,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     );
 
     const entry1 = careView.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry1);

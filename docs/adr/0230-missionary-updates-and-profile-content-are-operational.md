@@ -55,6 +55,17 @@ cross-review.
 - Who may read a partners-only update is ADR-0232. Email to followers when an
   update is approved is deferred with the communication history model.
 
+## Amendments
+
+### 2026-12-22: automatic applies only to a worker reviewed as standard (AL-2911)
+
+- Decision 3 let every submission through under the automatic policy. It now
+  approves a submission at once only when staff have reviewed the worker as
+  standard and the worker is not marked do not publish. Otherwise the
+  submission waits for review, or is refused or withheld as the worker's level
+  requires ([ADR-0242](0242-epistle-style-party-keyed-ministry-update-access.md),
+  decision 1). The stored policy does not change.
+
 ## Source
 
 - [Plan, section 4](../audits/core-crm-cms-database-target-architecture.md#4-ownership-map),

@@ -101,7 +101,7 @@ test.each(["Avery Lopez", "old@example.test"])(
     renderHeader(displayName);
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Account menu for Avery Lopez",
+        name: "Account menu for AL Avery Lopez",
       }),
     );
     const menu = await screen.findByRole("menu");
@@ -127,7 +127,9 @@ test("offers Settings once, so there is no unmarked copy in the account menu", a
   renderHeader();
 
   fireEvent.click(
-    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", {
+      name: "Account menu for AL Avery Lopez",
+    }),
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).queryByRole("menuitem", { name: "Settings" })).toBeNull();
@@ -146,7 +148,7 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
   renderHeader();
 
   const trigger = await screen.findByRole("button", {
-    name: "Account menu for Avery Lopez",
+    name: "Account menu for AL Avery Lopez",
   });
 
   trigger.focus();
@@ -200,4 +202,15 @@ test("fits the header on tablets: short tab names and no brand name below xl", (
   expect(brand.querySelector("span:last-child")?.className).toMatch(
     /md:hidden xl:inline/,
   );
+});
+
+test("FR-95: the brand link's name contains its letter mark and the brand, and stays the donor portal's own", () => {
+  renderHeader();
+
+  const brand = within(screen.getByRole("banner")).getByRole("link", {
+    name: "GH GiveHope donor portal",
+  });
+
+  expect(brand.getAttribute("href")).toBe("/donor-dashboard");
+  expect(brand.textContent).toBe("GH GiveHope");
 });

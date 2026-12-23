@@ -158,12 +158,22 @@ describe("admin/contribution-shared/filters", () => {
     ).toBe(false);
   });
 
+  it.each(["failed", "blocked"] as const)(
+    "keeps a %s CRM post searchable as history without flagging the gift",
+    (crmPostStatus) => {
+      const row = { shared: sharedFields({ crmPostStatus }) };
+
+      expect(
+        matchesSharedContributionFilter(row, {
+          id: "crm_post_state",
+          value: crmPostStatus,
+        }),
+      ).toBe(true);
+      expect(hasSharedContributionIssue(row)).toBe(false);
+    },
+  );
+
   it("composes compact issue filters from the shared definitions", () => {
-    expect(
-      hasSharedContributionIssue({
-        shared: sharedFields({ crmPostStatus: "failed" }),
-      }),
-    ).toBe(true);
     expect(
       hasSharedContributionIssue({
         shared: sharedFields({ recurringLinkState: "provider_only" }),
@@ -266,6 +276,65 @@ describe("admin/contribution-shared/filters", () => {
       expect(crmMatch).toHaveLength(1);
     }
   });
+
+  it.each([
+    ["line_based", "agreement_linked", false],
+    ["legacy_header", "provider_only", true],
+  ] as const)(
+    "a recurring %s gift without a pledge reads %s on the Contributions row",
+    (intakeFormat, linkState, providerOnly) => {
+      const row = buildContributionGridRow({
+        donation: {
+          id: "donation-11",
+          donor_id: "donor-1",
+          missionary_id: null,
+          fund_id: "fund-1",
+          amount: 25_000,
+          currency: "usd",
+          status: "completed",
+          donation_type: "one_time",
+          payment_method: "card",
+          is_recurring: true,
+          recurring_interval: null,
+          notes: null,
+          stripe_payment_intent_id: "pi_11",
+          gift_date: "2026-05-01",
+          campaign_id: null,
+          pledge_id: null,
+          processed_at: null,
+          completed_at: null,
+          failed_at: null,
+          error_code: null,
+          error_message: null,
+          stripe_charge_id: "ch_11",
+          refunded_at: null,
+          refund_amount: 0,
+          source: "online",
+          intake_format: intakeFormat,
+          created_at: "2026-05-01T00:00:00.000Z",
+          updated_at: "2026-05-01T00:00:00.000Z",
+        },
+        donor: null,
+        profile: null,
+        fund: { id: "fund-1", name: "Clean Water Initiative" },
+        missionary: null,
+      });
+
+      expect(
+        filterSharedContributions(
+          [row],
+          [{ id: "recurring_link", value: "provider_only" }],
+        ),
+      ).toHaveLength(providerOnly ? 1 : 0);
+      expect(
+        filterSharedContributions(
+          [row],
+          [{ id: "recurring_link", value: linkState }],
+        ),
+      ).toEqual([row]);
+      expect(hasSharedContributionIssue(row)).toBe(providerOnly);
+    },
+  );
 
   it("keeps the payment_status meaning shared on the Hub row: a fully refunded gift whose donations.status stayed completed matches Refunded, not Completed", () => {
     const hubRow = buildContributionGridRow({

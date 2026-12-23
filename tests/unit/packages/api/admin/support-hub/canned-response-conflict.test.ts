@@ -48,7 +48,7 @@ test("maps the atomic shortcode index conflict to a safe typed API error", async
   ).catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(SupportCannedResponseError);
-  expect(upsert).toHaveBeenCalledWith(
+  expect(upsert).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ tenant_id: "tenant-a" }),
     { onConflict: "tenant_id,id" },
   );

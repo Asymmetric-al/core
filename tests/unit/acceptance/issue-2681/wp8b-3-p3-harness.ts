@@ -525,7 +525,12 @@ type ReceiptData = {
 };
 
 const consent = {
-  tables: ["email_suppressions", "donors", "account_links"],
+  tables: [
+    "email_suppressions",
+    "email_suppression_groups",
+    "donors",
+    "account_links",
+  ],
   commands: ["mail_suppression_key", "normalize_email", "login_ids_at_address"],
 };
 
@@ -1241,9 +1246,12 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
     await db.query("SET LOCAL session_replication_role = replica");
 
     for (const table of [
+      "communication_event_relations",
+      "communication_events",
       "account_links",
       "email_events",
       "email_suppressions",
+      "email_suppression_groups",
       "staged_gifts",
       "email_send_logs",
       "audit_logs",
@@ -1261,6 +1269,10 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
 
     await db.query(
       "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
+      [tenants],
+    );
+    await db.query(
+      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
       [tenants],
     );
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [

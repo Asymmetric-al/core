@@ -36,6 +36,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   existingDonor,
   feeFund,
   giftOf,
@@ -125,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       vi.unstubAllGlobals();
-      await db.end();
+      await endClean(db);
     });
 
     async function asService(sql: string, params: unknown[] = []) {
@@ -1914,6 +1915,28 @@ describe.skipIf(!ADMIN_URL)(
             [renewal.staged_gift_id],
           ),
         ).resolves.toEqual([{ donor_id: giver.donor, receipted: true }]);
+
+        await expect(
+          rows(
+            `SELECT f.revision, f.delivery_basis, f.settlement_at = s.paid_at AS paid_then,
+                    f.evidence_ref = s.stripe_event_id AS from_event,
+                    f.gift_date = p.gift_date AS as_posted, f.time_zone = p.gift_date_time_zone AS same_zone
+               FROM public.contribution_dating_facts AS f
+               JOIN public.posted_gifts AS p ON p.id = f.posted_gift_id
+               JOIN public.staged_gifts AS s ON s.id = p.staged_gift_id
+              WHERE p.staged_gift_id = $1`,
+            [renewal.staged_gift_id],
+          ),
+        ).resolves.toEqual([
+          {
+            revision: 1,
+            delivery_basis: "settlement",
+            paid_then: true,
+            from_event: true,
+            as_posted: true,
+            same_zone: true,
+          },
+        ]);
       }));
 
     it("a monthly renewal is dated by its paid invoice's payment time in the issuer's tax time zone, however late its event is applied (AL-2671 FR-01)", () =>
@@ -2095,6 +2118,173 @@ describe.skipIf(!ADMIN_URL)(
           ended_reason: "staff_cancelled",
           revision: 3,
         });
+      }));
+
+    async function donorStop(c: Commitment) {
+      const owner = await person(db, c.side, { link: true, donor: true });
+
+      const [membership] = await rows(
+        `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
+         VALUES ($1, $2, 'donor', true) RETURNING id`,
+        [c.side.tenant, owner.user],
+      );
+
+      await rows(
+        "UPDATE public.recurring_groups SET party_id = $3, donor_id = $4 WHERE tenant_id = $1 AND id = $2",
+        [c.side.tenant, c.group, owner.party, owner.donor],
+      );
+
+      return outcomeOf(
+        await asCaller(
+          db,
+          {
+            user: owner.user,
+            tenant: c.side.tenant,
+            assignment: readRowId(membership),
+          },
+          "SELECT public.cancel_recurring($1, $2, 1, $3) AS r",
+          [c.side.tenant, c.group, randomUUID()],
+        ),
+      );
+    }
+
+    async function legOf(c: Commitment) {
+      return await rows(
+        `SELECT p_status, floor(extract(epoch FROM last_event_at))::integer AS last_event
+           FROM public.recurring_execution_legs WHERE tenant_id = $1 AND id = $2`,
+        [c.side.tenant, c.leg],
+      );
+    }
+
+    it("a late active report never revives a donor's pending stop: the cancellation stays queued, nothing is charged, and only the provider's cancellation ends the gift (AL-2671 FR-19)", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+
+        const stopped = await commitment(A, {
+          status: "active",
+          amounts: [4150, 3025],
+        });
+
+        const sibling = await commitment(A, {
+          status: "active",
+          amounts: [2075, 1050],
+        });
+
+        const foreign = await commitment(B, {
+          status: "active",
+          amounts: [5150, 1475],
+        });
+
+        for (const c of [stopped, sibling, foreign]) {
+          await expect(
+            subscriptionEvent(c, "active", { created: T0 + 1 }),
+          ).resolves.toMatchObject({ outcome: "applied", status: "active" });
+        }
+
+        await expect(donorStop(stopped)).resolves.toMatchObject({
+          outcome: "queued",
+          status: "stop_pending",
+          revision: 2,
+        });
+
+        const pendingStop = {
+          status: "stop_pending",
+          cancel_kind: "donor",
+          ended_reason: null,
+          revision: 2,
+        };
+
+        for (const late of [
+          { created: T0 + 60, cycle: 0 },
+          { created: T0 + MONTH + 60, cycle: 1 },
+        ]) {
+          await expect(
+            subscriptionEvent(stopped, "active", late),
+          ).resolves.toMatchObject({
+            outcome: "applied",
+            p_status: "active",
+            status: "stop_pending",
+          });
+          await expect(legOf(stopped)).resolves.toEqual([
+            { p_status: "active", last_event: late.created },
+          ]);
+          await expect(groupOf(stopped)).resolves.toMatchObject(pendingStop);
+        }
+
+        await expect(opsOf(A)).resolves.toMatchObject([
+          {
+            request_kind: "cancel_subscription",
+            idem_key: `rec:${stopped.group}:cancel`,
+            status: "queued",
+            req_params: { sub_id: stopped.sub },
+          },
+        ]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
+
+        await expect(
+          subscriptionEvent(stopped, "canceled", {
+            type: "customer.subscription.deleted",
+            created: T0 + MONTH + 120,
+          }),
+        ).resolves.toMatchObject({
+          outcome: "applied",
+          p_status: "canceled",
+          status: "cancelled",
+        });
+        await expect(
+          subscriptionEvent(stopped, "active", { created: T0 + MONTH + 180 }),
+        ).resolves.toMatchObject({ outcome: "stale", status: "cancelled" });
+        await expect(groupOf(stopped)).resolves.toMatchObject({
+          status: "cancelled",
+          cancel_kind: "donor",
+          ended_reason: "donor_cancelled",
+          revision: 3,
+        });
+
+        for (const c of [sibling, foreign]) {
+          await expect(groupOf(c)).resolves.toMatchObject({
+            status: "active",
+            cancel_kind: null,
+            ended_reason: null,
+            revision: 1,
+          });
+          await expect(legOf(c)).resolves.toEqual([
+            { p_status: "active", last_event: T0 + 1 },
+          ]);
+        }
+
+        await expect(opsOf(B)).resolves.toEqual([]);
+      }));
+
+    it("a renewal paid while a donor's stop is pending is recorded as a gift and does not revive the monthly gift (AL-2671 FR-19)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+
+        const c = await commitment(A, {
+          status: "past_due",
+          amounts: [4150, 3025],
+        });
+
+        await expect(donorStop(c)).resolves.toMatchObject({
+          status: "stop_pending",
+          revision: 2,
+        });
+
+        const renewal = await paid(c, { cycle: 1 });
+
+        expect(renewal.outcome).toBe("applied");
+        await expect(giftsOf(A)).resolves.toMatchObject([
+          { amount: "7175", status: "completed", pi: renewal.pi },
+        ]);
+        await expect(groupOf(c)).resolves.toMatchObject({
+          status: "stop_pending",
+          cancel_kind: "donor",
+          ended_reason: null,
+          revision: 2,
+        });
+        await expect(opsOf(A)).resolves.toMatchObject([
+          { request_kind: "cancel_subscription", status: "queued" },
+        ]);
       }));
 
     it("a subscription that goes past due, recovers and goes past due again shows each state; trialing and paused change nothing; the provider's cancellation after failed renewals ends the commitment", () =>
@@ -2738,6 +2928,160 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([
           { donor_id: linked.donor, customer_id: member.customer },
         ]);
+      }));
+
+    async function recurringLinksOf(side: Side) {
+      return await rows(
+        `SELECT d.id, d.amount, d.intake_format, d.is_recurring, d.recurring_interval, d.pledge_id,
+                (SELECT pg_catalog.array_agg(i.invoice_id ORDER BY i.invoice_id)
+                   FROM public.recurring_invoices AS i
+                  WHERE i.tenant_id = d.tenant_id AND i.donation_id = d.id AND i.group_id IS NOT NULL) AS invoices
+           FROM public.donations AS d
+          WHERE d.tenant_id = $1
+          ORDER BY d.amount`,
+        [side.tenant],
+      );
+    }
+
+    it("a paid invoice and an adopted one each write a line-based recurring gift with exactly one invoice link (AL-2671 FR-115)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const c = await commitment(A, { status: "active" });
+
+        const linked = (id: unknown, amount: string, invoice: string) => ({
+          id,
+          amount,
+          intake_format: "line_based",
+          is_recurring: true,
+          recurring_interval: null,
+          pledge_id: null,
+          invoices: [invoice],
+        });
+
+        const collected = await paid(c);
+        expect(collected.outcome).toBe("applied");
+
+        const paidGift = linked(
+          collected.donation_id,
+          "7000",
+          collected.invoice,
+        );
+
+        await expect(recurringLinksOf(A)).resolves.toEqual([paidGift]);
+
+        const held = await paid(c, {
+          cycle: 1,
+          lines: [
+            { si: lineAt(c, 0).si, amount: 6000 },
+            { si: lineAt(c, 1).si, amount: 3000 },
+          ],
+        });
+
+        expect(held.outcome).toBe("reconciliation");
+        await expect(recurringLinksOf(A)).resolves.toEqual([paidGift]);
+
+        const split = [
+          { line_id: lineAt(c, 0).id, amount_cents: 6000 },
+          { line_id: lineAt(c, 1).id, amount_cents: 3000 },
+        ];
+
+        const adopted = outcomeOf(await adoptSplit(admin, held, split));
+        expect(adopted.outcome).toBe("adopted");
+
+        const both = [
+          paidGift,
+          linked(adopted.donation_id, "9000", held.invoice),
+        ];
+
+        await expect(recurringLinksOf(A)).resolves.toEqual(both);
+
+        expect(outcomeOf(await adoptSplit(admin, held, split)).outcome).toBe(
+          "already_adopted",
+        );
+        await expect(recurringLinksOf(A)).resolves.toEqual(both);
+      }));
+
+    async function recurringGiftWriters() {
+      return (
+        await rows(
+          `SELECT f.name
+             FROM (SELECT pg_catalog.format('%I.%I', n.nspname, p.proname) AS name,
+                          pg_catalog.regexp_replace(
+                            pg_catalog.regexp_replace(pg_catalog.pg_get_functiondef(p.oid),
+                              '/[*].*?[*]/', '', 'g'),
+                            '--[^\\n]*', '', 'g') AS body
+                     FROM pg_catalog.pg_proc AS p
+                     JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+                    WHERE p.prokind IN ('f', 'p')
+                      AND n.nspname <> 'information_schema'
+                      AND n.nspname !~ '^pg_') AS f
+            WHERE (f.body ~* '\\mis_recurring\\M'
+                   AND f.body ~* '\\m(insert\\s+into|update|update\\s+only|merge\\s+into)\\s+("?public"?\\s*[.]\\s*)?"?donations\\M')
+               OR f.body ~* '\\mnew\\s*[.]\\s*"?is_recurring"?\\s*:?='
+               OR f.body ~* '\\minsert\\s+into\\s+("?public"?\\s*[.]\\s*)?"?donations"?\\s*[(]?\\s*\\m(select|values|table|with)\\M'
+            ORDER BY 1`,
+        )
+      ).map((row) => readText(row.name));
+    }
+
+    it("only the invoice reducer's gift writer can mark a gift recurring, and only a paid or adopted invoice calls it (AL-2671 FR-115)", () =>
+      inTx(db, async () => {
+        await expect(recurringGiftWriters()).resolves.toEqual([
+          "private.recurring_gift",
+        ]);
+        await expect(
+          rows(
+            `SELECT pg_catalog.format('%I.%I', n.nspname, p.proname) AS name
+               FROM pg_catalog.pg_proc AS p
+               JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+              WHERE p.prokind IN ('f', 'p')
+                AND n.nspname <> 'information_schema'
+                AND n.nspname !~ '^pg_'
+                AND pg_catalog.format('%I.%I', n.nspname, p.proname) <> 'private.recurring_gift'
+                AND pg_catalog.pg_get_functiondef(p.oid) ~* '\\mrecurring_gift\\s*[(]'
+              ORDER BY 1`,
+          ),
+        ).resolves.toEqual([
+          { name: "tenant_guard.adopt_recurring_invoice_case" },
+          { name: "tenant_guard.apply_invoice" },
+        ]);
+
+        const probes = {
+          fr115_a_names_the_column:
+            "BEGIN INSERT INTO public.donations (tenant_id, is_recurring) SELECT NULL, true; END",
+          fr115_b_names_no_column:
+            "BEGIN INSERT INTO donations SELECT * FROM public.donations; END",
+          fr115_c_updates:
+            "BEGIN UPDATE public.donations SET is_recurring = true WHERE false; END",
+          fr115_d_builds_text:
+            "BEGIN EXECUTE 'INSERT INTO public.donations (is_recurring) VALUES (true)'; END",
+          fr115_f_between_comments:
+            "/* one */ BEGIN UPDATE ONLY public.donations SET is_recurring = true WHERE false; END /* two */",
+        };
+
+        for (const [name, body] of Object.entries(probes)) {
+          await rows(
+            `CREATE FUNCTION private.${name}() RETURNS void LANGUAGE plpgsql AS $probe$ ${body} $probe$`,
+          );
+        }
+
+        await rows(
+          "CREATE FUNCTION private.fr115_e_trigger() RETURNS trigger LANGUAGE plpgsql AS $probe$ BEGIN NEW.is_recurring := true; RETURN NEW; END $probe$",
+        );
+        await rows(
+          `CREATE FUNCTION private.fr115_reader() RETURNS bigint LANGUAGE sql AS $probe$
+             -- INSERT INTO public.donations (is_recurring)
+             SELECT count(*) FROM public.donations WHERE is_recurring $probe$`,
+        );
+
+        await expect(recurringGiftWriters()).resolves.toEqual(
+          [
+            ...Object.keys(probes).map((name) => `private.${name}`),
+            "private.fr115_e_trigger",
+            "private.recurring_gift",
+          ].sort(),
+        );
       }));
 
     it("a reducer reaches only its own tenant's commitments and events", () =>
