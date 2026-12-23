@@ -170,14 +170,13 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     m.updateError = {
       code: "22023",
       hint: "no_email_address",
-      message:
-        "update_donor_portal_profile: the donor record has no email address",
+      message: "update_donor_portal_profile: no email address for this donor",
     };
     const r = await patch({ newsOptOut: true });
     expect(r.status).toBe(400);
     expect(r.body).toMatchObject({
       code: "no_email_address",
-      error: "Your giving record has no email address. Nothing was saved.",
+      error: "We have no email address for you, so this choice can’t be saved.",
     });
     expect(m.refresh).not.toHaveBeenCalled();
   });

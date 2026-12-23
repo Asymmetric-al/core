@@ -151,12 +151,12 @@ const NEWS_DESCRIPTION =
   "Stories, newsletters and the occasional appeal from the organization.";
 
 const RECEIPTS_NOT_EMAILED =
-  "Receipts are not emailed to you at the moment. Turning this on changes that. You can still download your receipts.";
+  "Receipts are not emailed to you while your record is marked do-not-email. Turning this on removes that mark. You can still download your receipts.";
 
 const SAVE_FAILED_MESSAGE = "Couldn’t save that change. Try again.";
 
 const NO_EMAIL_ADDRESS_MESSAGE =
-  "Your giving record has no email address, so there is no news to turn off.";
+  "We have no email address for you, so this choice can’t be saved.";
 
 type SettingsRetry = ReturnType<typeof useLoadRetry>;
 
@@ -929,7 +929,11 @@ function EmailPrivacyTab() {
     >
       <SettingsCard
         title="Email"
-        description="Receipts and account emails don’t depend on this choice."
+        description={
+          receiptsNotEmailed
+            ? "Account emails don’t depend on this choice."
+            : "Receipts and account emails don’t depend on this choice."
+        }
       >
         <PreferenceSwitch
           label="News and appeals"

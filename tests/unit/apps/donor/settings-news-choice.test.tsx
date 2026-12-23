@@ -129,23 +129,27 @@ test("shows news as off after the donor's own choice, without a word about recei
 });
 
 test("shows news as off for do-not-email, and says what that means for receipts", async () => {
-  const { news, description } = await openEmailTab({
+  const { panel, news, description } = await openEmailTab({
     doNotEmail: true,
     newsOptOut: false,
   });
 
   expect(news.getAttribute("aria-checked")).toBe("false");
   expect(description).toBe(
-    `${NEWS} Receipts are not emailed to you at the moment. Turning this on changes that. You can still download your receipts.`,
+    `${NEWS} Receipts are not emailed to you while your record is marked do-not-email. Turning this on removes that mark. You can still download your receipts.`,
   );
+  expect(
+    within(panel).getByText("Account emails don’t depend on this choice."),
+  ).toBeTruthy();
+  expect(within(panel).queryByText(/Receipts and account emails/)).toBeNull();
 
   fireEvent.click(news);
   await waitFor(() => expect(sent).toEqual([{ newsOptOut: false }]));
 });
 
-test("says why nothing was saved when the giving record has no address", async () => {
+test("says why nothing was saved when Core has no address for the donor", async () => {
   refusals.push({
-    error: "Your giving record has no email address. Nothing was saved.",
+    error: "We have no email address for you, so this choice can’t be saved.",
     code: "no_email_address",
   });
 
@@ -158,7 +162,7 @@ test("says why nothing was saved when the giving record has no address", async (
 
   const alert = await within(panel).findByRole("alert");
   expect(alert.textContent).toBe(
-    "Your giving record has no email address, so there is no news to turn off.",
+    "We have no email address for you, so this choice can’t be saved.",
   );
   expect(news.getAttribute("aria-checked")).toBe("true");
 });
