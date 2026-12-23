@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { isObjectValue, isText } from "../shared/json-coerce";
 import {
+  ACCOUNT_READ_DEADLINE_MS,
   PAYMENT_EVENT_LEASE_SECONDS,
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
   invoiceApplyArgs,
@@ -18,10 +19,12 @@ import type {
   RecurringInvoiceReader,
   RecurringProviderAdapter,
 } from "./recurring-contract";
+import { KEY_REFUSED } from "./recurring-operations/contract";
 import { runRecurringOperation } from "./recurring-operations/run";
 import type {
   PaymentProviderAdapter,
   ProviderOperationRpc,
+  ProviderOperationRun,
   ProviderOperationRpcName,
   RpcResponse,
 } from "./provider-operations/run";
@@ -178,7 +181,6 @@ export const AUTO_POSTING_BUDGET_MS = 180_000;
 const POSTING_PAGE = 500;
 export const POSTING_FAILURE_STOP = 25;
 export const POSTING_LOST_STOP = 3;
-export const ACCOUNT_READ_DEADLINE_MS = 10_000;
 export const DATABASE_CALL_DEADLINE_MS = 5000;
 const EVENT_CALLS = 3;
 export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
@@ -424,6 +426,8 @@ const failureMessage = z
 const REPEATED_CURSOR = "comparison_refused repeated_cursor";
 const PROVIDER_CREDENTIALS_REFUSED = "provider_credentials_refused";
 const NO_USABLE_KEY = `${PROVIDER_CREDENTIALS_REFUSED} no_usable_key`;
+const OPERATION_REFUSED = `${PROVIDER_CREDENTIALS_REFUSED} operation 401`;
+const RECURRING_REFUSED = `${PROVIDER_CREDENTIALS_REFUSED} recurring_operation 401`;
 const COMPARISON_FAILURE = /^comparison_(?:refused|unrecorded)/;
 const CREDENTIALS_FAILURE = /^provider_credentials_refused [a-z_]+(?: \d+)?$/;
 
@@ -436,7 +440,7 @@ function runFailureRank(error = ""): 0 | 1 | 2 {
 }
 
 const REASON_CODE =
-  /^(?:provider_listing_malformed|reconcile_unrecognized_answer|recurring_due_work_failed|comparison_unfinished unknown_anchor|deadline_passed [a-z_]+|money_due_work_failed \w{1,10}|(?:account_read|payment_list|refund_list|dispute_list|ended_payment_read)_failed (?:\d{3}|no_answer))(?= |$)/;
+  /^(?:provider_listing_malformed|reconcile_unrecognized_answer|recurring_due_work_failed|comparison_unfinished unknown_anchor|deadline_passed [a-z_]+|(?:money|auto_post)_due_work_failed \w{1,10}|(?:account_read|payment_list|refund_list|dispute_list|ended_payment_read)_failed (?:\d{3}|no_answer))(?= |$)/;
 
 const reasonCode = (error = "") => REASON_CODE.exec(error)?.[0] ?? "unknown";
 
@@ -483,14 +487,15 @@ const answeredStatus = providerFailure
   )
   .catch(null);
 
-function providerReadError(
-  read:
-    | "account_read"
-    | "payment_list"
-    | `${ReversalKind}_list`
-    | "ended_payment_read",
-  cause: unknown,
-): Error {
+type ProviderRead =
+  | "account_read"
+  | "payment_list"
+  | `${ReversalKind}_list`
+  | "ended_payment_read"
+  | "invoice_read"
+  | "refund_read";
+
+function providerReadError(read: ProviderRead, cause: unknown): Error {
   const status = answeredStatus.parse(cause);
 
   const keyRefused =
@@ -664,6 +669,29 @@ function recordPartError(
   }
 }
 
+function mergePart(part: PartResult, extra: PartResult) {
+  part.handled += extra.handled;
+  part.failures += extra.failures;
+  part.deferred += extra.deferred;
+  part.unfinished += extra.unfinished;
+  part.status = part.status === "failed" ? "failed" : extra.status;
+
+  if (
+    part.error === undefined ||
+    runFailureRank(extra.error) > runFailureRank(part.error)
+  ) {
+    part.error = extra.error;
+  }
+}
+
+const dueWorkFailure = (
+  source: "money_due_work" | "recurring_due_work" | "auto_post_due_work",
+  error: RpcResponse["error"],
+) =>
+  new Error(
+    `${source}_failed ${error ? error.code || "no_code" : "malformed"}`,
+  );
+
 async function runDueRows(
   deps: MoneyScheduleDeps,
   rows: Due[],
@@ -713,6 +741,35 @@ async function runDueRows(
     return lost;
   };
 
+  let keyRefusal: string | null = null;
+
+  const noteRefusal = (error: Error) => {
+    if (CREDENTIALS_FAILURE.test(error.message)) {
+      keyRefusal ??= error.message;
+    }
+
+    return error;
+  };
+
+  const readError = (read: ProviderRead, cause: unknown) =>
+    noteRefusal(providerReadError(read, cause));
+
+  function keepRefusal(result: PartResult) {
+    if (keyRefusal !== null && runFailureRank(result.error) === 0) {
+      result.error = keyRefusal;
+    }
+
+    keyRefusal = null;
+  }
+
+  function withKey<Opened>(open: () => Opened): Opened {
+    try {
+      return open();
+    } catch (error) {
+      throw noteRefusal(new Error(NO_USABLE_KEY, { cause: error }));
+    }
+  }
+
   let recurring:
     | (RecurringProviderAdapter & RecurringInvoiceReader)
     | undefined;
@@ -722,7 +779,7 @@ async function runDueRows(
       throw new Error("recurring_adapter_missing");
     }
 
-    recurring ??= deps.recurringAdapter();
+    recurring ??= withKey(deps.recurringAdapter);
 
     return recurring;
   }
@@ -734,19 +791,48 @@ async function runDueRows(
       opId,
       clock,
       budgetMs: budget - (clock() - started),
+      onAnswer: (answer) => {
+        if ("errorCode" in answer && answer.errorCode === KEY_REFUSED) {
+          noteRefusal(new Error(RECURRING_REFUSED));
+        }
+      },
     });
+
+    if (keyRefusal !== null) {
+      throw new Error(keyRefusal);
+    }
 
     return LINKED.has(report.outcome) ? true : ("deferred" as const);
   }
 
   let openedAccountReader: AccountReader | null = null;
-  const accountReader = () => (openedAccountReader ??= deps.accountReader());
+
+  const accountReader = () =>
+    (openedAccountReader ??= withKey(deps.accountReader));
+
   let openedPaymentReader: PaymentReader | null = null;
   const openPaymentReader = deps.paymentReader;
 
   const paymentReader = openPaymentReader
-    ? () => (openedPaymentReader ??= openPaymentReader())
+    ? () => (openedPaymentReader ??= withKey(openPaymentReader))
     : null;
+
+  const giftRefusal = (run: ProviderOperationRun): Error | null => {
+    if (
+      "answer" in run &&
+      run.answer.result !== "succeeded" &&
+      run.answer.errorCode === KEY_REFUSED
+    ) {
+      return noteRefusal(new Error(OPERATION_REFUSED));
+    }
+
+    const failed =
+      "readFailure" in run && run.readFailure
+        ? readError("refund_read", run.readFailure.cause)
+        : null;
+
+    return runFailureRank(failed?.message) > 0 ? failed : null;
+  };
 
   async function flagLostAccess(
     accountRow: string,
@@ -808,7 +894,7 @@ async function runDueRows(
             throw new Error(`comparison_refused ${text}`, { cause: error });
           }
 
-          throw providerReadError("payment_list", error);
+          throw readError("payment_list", error);
         }
 
         return await flagLostAccess(accountRow, account);
@@ -981,7 +1067,7 @@ async function runDueRows(
 
           return OWN_LISTING_ERROR.test(text)
             ? new Error(text, { cause: error })
-            : providerReadError(`${kind}_list`, error);
+            : readError(`${kind}_list`, error);
         }
 
         return await flagLostAccess(accountRow, account);
@@ -1207,14 +1293,7 @@ async function runDueRows(
       return "deferred";
     }
 
-    let reader: PaymentReader;
-
-    try {
-      reader = paymentReader();
-    } catch (error) {
-      throw new Error(NO_USABLE_KEY, { cause: error });
-    }
-
+    const reader = paymentReader();
     const nowMs = Date.now();
 
     if (nowMs >= expiresAt) {
@@ -1280,7 +1359,7 @@ async function runDueRows(
 
         throw error instanceof CallUnfinishedError
           ? error
-          : providerReadError("ended_payment_read", error);
+          : readError("ended_payment_read", error);
       }
     }
 
@@ -1328,12 +1407,12 @@ async function runDueRows(
     try {
       each = start();
     } catch (error) {
-      return {
-        ...result,
-        status: "failed",
-        failures: mine.length,
-        error: failureMessage.parse(error),
-      };
+      result.status = "failed";
+      result.failures = mine.length;
+      result.error = failureMessage.parse(error);
+      keepRefusal(result);
+
+      return result;
     }
 
     result.status = "done";
@@ -1359,6 +1438,8 @@ async function runDueRows(
           failureMessage.parse(error),
         );
       }
+
+      keepRefusal(result);
     }
 
     return result;
@@ -1403,9 +1484,7 @@ async function runDueRows(
       const queue = postingQueue.safeParse(reply.data);
 
       if (reply.error || !queue.success) {
-        throw new Error(
-          `auto_post_due_work_failed ${reply.error?.message ?? "malformed"}`,
-        );
+        throw dueWorkFailure("auto_post_due_work", reply.error);
       }
 
       return queue.data;
@@ -1478,13 +1557,20 @@ async function runDueRows(
           break;
         }
 
-        page = await readQueue(pageSize);
+        try {
+          page = await readQueue(pageSize);
+        } catch (error) {
+          result.status = "failed";
+          result.error = failureMessage.parse(error);
+          break;
+        }
+
         more = page.length >= pageSize;
       }
 
       if (!more && left === 0) {
         result.due = 0;
-      } else if (!tickEnded) {
+      } else if (!tickEnded && result.status !== "failed") {
         const [oldest] = await readQueue(1);
         result.due = oldest?.due ?? 0;
         result.oldestDueSeconds = oldest?.oldestDueSeconds ?? null;
@@ -1519,13 +1605,16 @@ async function runDueRows(
     }
 
     try {
-      adapter ??= deps.paymentAdapter();
-      await runOperation({
-        rpc: operationRpc,
-        adapter,
-        operationId,
-        budgetMs: budget - (clock() - started),
-      });
+      adapter ??= withKey(deps.paymentAdapter);
+
+      giftRefusal(
+        await runOperation({
+          rpc: operationRpc,
+          adapter,
+          operationId,
+          budgetMs: budget - (clock() - started),
+        }),
+      );
     } catch {
       takeCarried();
 
@@ -1646,6 +1735,7 @@ async function runDueRows(
           recordPartError(worker, error instanceof CallUnfinishedError, () =>
             failureMessage.parse(error),
           );
+          keepRefusal(worker);
         }
       }
     }
@@ -1664,11 +1754,7 @@ async function runDueRows(
           (row) => row.kind === "operation" || row.kind === "refund_operation",
         )
       ) {
-        try {
-          workerAdapter = deps.paymentAdapter();
-        } catch (error) {
-          throw new Error(NO_USABLE_KEY, { cause: error });
-        }
+        workerAdapter = withKey(deps.paymentAdapter);
       }
 
       adapter = workerAdapter;
@@ -1689,6 +1775,7 @@ async function runDueRows(
           budgetMs: budget - (clock() - started),
         });
 
+        const refused = giftRefusal(run);
         const lost = takeCarried();
 
         if (lost) {
@@ -1713,12 +1800,8 @@ async function runDueRows(
           return false;
         }
 
-        if (
-          "answer" in run &&
-          run.answer.result !== "succeeded" &&
-          run.answer.errorCode === "stripe_authentication"
-        ) {
-          throw new Error(`${PROVIDER_CREDENTIALS_REFUSED} operation 401`);
+        if (refused) {
+          throw refused;
         }
 
         return (
@@ -1757,6 +1840,10 @@ async function runDueRows(
       ],
       () => async (row) => {
         if (row.kind === "subscription_event" || row.kind === "invoice_event") {
+          if (row.invoice) {
+            monthly();
+          }
+
           return await settleEvent(row, async (attempt, readAccount) => {
             if (row.kind === "subscription_event") {
               return await bounded(
@@ -1788,7 +1875,9 @@ async function runDueRows(
                   timeoutMs: readerReserve,
                 });
               }
-            } catch {
+            } catch (error) {
+              readError("invoice_read", error);
+
               return {
                 error: {
                   code: "invoice_fetch_failed",
@@ -1876,7 +1965,7 @@ async function runDueRows(
             return {
               error: {
                 code: "account_fetch_failed",
-                message: failureMessage.parse(error),
+                message: readError("account_read", error).message,
               },
             };
           }
@@ -1917,7 +2006,7 @@ async function runDueRows(
             readFailure =
               openedAccountReader === null
                 ? new Error(NO_USABLE_KEY, { cause: error })
-                : providerReadError("account_read", error);
+                : readError("account_read", error);
 
             snapshot = { id: row.detail, livemode: false, read_failed: true };
           }
@@ -2004,9 +2093,7 @@ export async function runMoneySchedule(
     const listed = dueWork.safeParse(reply.data);
 
     if (reply.error || !listed.success) {
-      throw new Error(
-        `${source}_failed ${reply.error ? reply.error.code || "no_code" : "malformed"}`,
-      );
+      throw dueWorkFailure(source, reply.error);
     }
 
     return listed.data;
@@ -2085,12 +2172,7 @@ export async function runMoneySchedule(
       throw new Error("missing_schedule_part");
     }
 
-    part.handled += extra.handled;
-    part.failures += extra.failures;
-    part.deferred += extra.deferred;
-    part.unfinished += extra.unfinished;
-    part.status = part.status === "failed" ? "failed" : extra.status;
-    part.error ??= extra.error;
+    mergePart(part, extra);
   }
 
   return { parts };
