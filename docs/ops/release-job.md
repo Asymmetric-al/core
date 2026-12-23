@@ -3565,10 +3565,35 @@ Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 shard, kept from the release on by the same ledger triggers, with the
 owner-only rebuild `private.rebuild_giving_month` and the bucket law
 `private.check_giving_month_coverage`. The migration creates the table empty.
-No reader may use `private.giving_month` until the months backfill has
-printed `coverage: complete` for every organization after the release. A
-ledger write after the release touches only its own bucket (one currency, one
-month, one of the 16 shards). A bucket that is missing or not ready is filled
+No reader uses an organization's months in `private.giving_month` until the
+months backfill has printed its counts line with `complete=true` after the
+release: that check runs through `private.record_giving_month_coverage`
+(`20270270010000`), which writes the organization's row in
+`private.giving_month_coverage` when the bucket law answers complete and
+removes it when it does not. Until an organization has that row, the Mission
+Control home trend and the Contributions summary read its posted lines as
+before (`public.staff_giving_months` answers `ready = false`), so a partial
+total is never shown as the total; from then on they read its kept months.
+Both screens count the gifts whose designated part is above zero, which
+`20270270008000` keeps in each bucket as `designated_gift_count` beside the
+gross `gift_count`. It adds that count as null in every bucket it finds, a
+null count is filled only by a rebuild of its bucket from the ledger, and the
+bucket law counts a bucket whose count is null as not ready. After the release
+that applies `20270270008000` and `20270270010000`, run
+`node scripts/db/backfill-donor-giving.mjs --months --all-tenants` once, even
+where an earlier run printed `coverage: complete`: that earlier run neither
+filled the count nor recorded anything, and `--verify-only` alone answers
+`complete=false` until every bucket of the organization was rebuilt. Until
+this run every existing organization keeps the posted-line reads; organizations
+created after `20270270010000` receive their coverage row automatically via the
+`tenants_giving_month_coverage` trigger on `public.tenants` and start on the
+kept-months path immediately. Run the same full
+command again after a Down and second apply of `20270270008000`, which adds
+the count as null again; after a Down and second apply of `20270270010000`
+alone, which drops only the recorded rows, `--verify-only` is enough. While `private.giving_month`
+is missing, after a Down of `20270211010000`, no row counts and both screens
+read the posted lines. A ledger write after the release touches only its own
+bucket (one currency, one month, one of the 16 shards). A bucket that is missing or not ready is filled
 from the whole ledger at that write. A bucket that is ready moves by the
 amounts of the write from then on; the upkeep computes it again from the
 ledger only for a change it marks inexact. A write therefore does not repair a
@@ -3606,7 +3631,11 @@ no-password rules as the donor run. On a database that keeps meeting
 - `organization <uuid>: rebuilt in 12 batches.`: no bucket of that
   organization is left to rebuild.
 - `organization <uuid>: complete=true expected=12 stored=12 missing=0 extra=0 unready=0 mismatched=0`:
-  the counts of `private.check_giving_month_coverage`, in buckets.
+  the counts of `private.check_giving_month_coverage`, in buckets, as
+  `private.record_giving_month_coverage` returns them after recording the
+  answer: with `complete=true` the screens read that organization's kept
+  months from then on; with `complete=false` they keep reading its posted
+  lines.
 - `coverage: complete` and exit `0`: every organization of the run is
   complete. `coverage: NOT complete` and exit `1`: at least one is not, and
   its counts line names it.
