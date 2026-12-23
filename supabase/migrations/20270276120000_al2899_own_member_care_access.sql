@@ -24,7 +24,7 @@
 --
 -- EXPAND-EXCEPTION: the REVOKE takes back the schema CREATE this same transaction grants to tenant_guard for the owner of the new function; no lasting privilege is removed. issue=AL-2899
 --
--- Down: rollback_20270271120000_al2899_own_member_care_access.sql.
+-- Down: rollback_20270276120000_al2899_own_member_care_access.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
