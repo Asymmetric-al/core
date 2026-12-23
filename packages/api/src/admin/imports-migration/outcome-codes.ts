@@ -76,6 +76,11 @@ export const OUTCOMES = {
     reason: "Only a named Asym operator can change this.",
     nextStep: "Sign in as an Asym operator with your second factor.",
   },
+  organization_unknown: {
+    status: 404,
+    reason: "No organization has this ID.",
+    nextStep: "Check the ID.",
+  },
   monitor_refused: {
     status: 403,
     reason: "This monitor isn't allowed to make this change.",

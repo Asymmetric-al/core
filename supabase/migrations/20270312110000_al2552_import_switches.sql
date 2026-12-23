@@ -29,6 +29,7 @@
 -- 7. Platform commands, on an operator's own token: change_imports_switch,
 --    record_imports_gate_evidence, set_import_reversal_everywhere,
 --    record_global_imports_gate_evidence and imports_switches.
+--    The three that name an organization refuse an ID no organization has.
 -- 8. tenant_guard.read_imports_switches (staff) and read_job_imports_switches
 --    (a job, by its dispatch request).
 -- 9. tenant_guard.halt_imports_kind: a registered monitor switches People
@@ -59,7 +60,8 @@ CREATE TABLE public.imports_migration_switch_changes (
   revision integer NOT NULL CHECK (revision > 0),
   was_on boolean NOT NULL,
   is_on boolean NOT NULL,
-  checked_gates text[] NOT NULL,
+  checked_gates text[] NOT NULL
+    CHECK (pg_catalog.array_position(checked_gates, NULL) IS NULL),
   operator_id uuid CHECK (operator_id <> '00000000-0000-0000-0000-000000000000'),
   monitor_id text CHECK (monitor_id ~ '^M-Q[1-9][0-9]*-[1-9][0-9]*$'),
   changed_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
@@ -386,6 +388,17 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  IF p_on AND p_target <> 'import_reversal' AND EXISTS (
+    SELECT 1
+      FROM pg_catalog.jsonb_array_elements(p_gates) AS g (gate)
+     WHERE (pg_catalog.jsonb_typeof(g.gate -> 'id') = 'string'
+            AND pg_catalog.jsonb_typeof(g.gate -> 'scope') = 'string'
+            AND pg_catalog.jsonb_typeof(g.gate -> 'target') = 'string') IS NOT TRUE
+  ) THEN
+    RAISE EXCEPTION 'imports: each gate needs its id, scope and target'
+      USING ERRCODE = '22023';
+  END IF;
+
   v_environment := private.imports_environment();
 
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(
@@ -628,6 +641,14 @@ AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
 BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'platform: tenant_id is required' USING ERRCODE = '22004';
+  END IF;
+
+  IF private.share_lock_tenant(p_tenant_id) IS NULL THEN
+    RAISE EXCEPTION 'platform: organization not found' USING ERRCODE = 'P0002';
+  END IF;
+
   PERFORM private.lock_platform_operator_row(v_operator);
 
   RETURN tenant_guard.write_imports_switch(
@@ -678,6 +699,14 @@ AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
 BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'platform: tenant_id is required' USING ERRCODE = '22004';
+  END IF;
+
+  IF private.share_lock_tenant(p_tenant_id) IS NULL THEN
+    RAISE EXCEPTION 'platform: organization not found' USING ERRCODE = 'P0002';
+  END IF;
+
   PERFORM private.lock_platform_operator_row(v_operator);
 
   RETURN tenant_guard.write_imports_gate_evidence(
@@ -723,6 +752,14 @@ AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
 BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'platform: tenant_id is required' USING ERRCODE = '22004';
+  END IF;
+
+  IF private.share_lock_tenant(p_tenant_id) IS NULL THEN
+    RAISE EXCEPTION 'platform: organization not found' USING ERRCODE = 'P0002';
+  END IF;
+
   PERFORM private.lock_platform_operator_row(v_operator);
 
   RETURN tenant_guard.imports_switch_states(p_tenant_id);

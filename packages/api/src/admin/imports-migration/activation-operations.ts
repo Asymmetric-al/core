@@ -62,6 +62,10 @@ export type EvidenceResult =
   | { readonly outcome: "recorded"; readonly evidenceId: string }
   | Refused;
 
+export type OperatorRead =
+  | { readonly outcome: "read"; readonly states: SwitchStates }
+  | Refused;
+
 const answerSchema = z.discriminatedUnion("outcome", [
   z.looseObject({ outcome: z.literal("changed"), revision: z.int() }),
   z.looseObject({ outcome: z.literal("unchanged"), revision: z.int() }),
@@ -87,9 +91,15 @@ const refuse = (
   missing: readonly string[] = [],
 ): Refused => ({ outcome: "refused", code, missing });
 
+const UNKNOWN_ORGANIZATION = "P0002";
+
 function failureCode(code: string, actor: ActivationActor): OutcomeCode {
   if (code === "42501" || code.startsWith("PGRST3")) {
     return actor.kind === "operator" ? "operator_needed" : "monitor_refused";
+  }
+
+  if (code === UNKNOWN_ORGANIZATION) {
+    return "organization_unknown";
   }
 
   return /^2[23]/.test(code) ? "request_refused" : "temporarily_unavailable";
@@ -293,15 +303,21 @@ export async function recordGateEvidence(
 export async function readSwitchesAsOperator(
   client: RpcClient,
   tenantId: string,
-): Promise<SwitchStates | undefined> {
-  return await readSwitchStates(
-    async () =>
-      parseSwitchStates(
-        await client.rpc(
-          "imports_switches",
-          rpcArgs("imports_switches", { p_tenant_id: tenantId }),
-        ),
-      ),
-    tenantId,
-  );
+): Promise<OperatorRead> {
+  let code: OutcomeCode = "switch_unreadable";
+
+  const states = await readSwitchStates(async () => {
+    const reply = await client.rpc(
+      "imports_switches",
+      rpcArgs("imports_switches", { p_tenant_id: tenantId }),
+    );
+
+    if (reply.error?.code === UNKNOWN_ORGANIZATION) {
+      code = "organization_unknown";
+    }
+
+    return parseSwitchStates(reply);
+  }, tenantId);
+
+  return states === undefined ? refuse(code) : { outcome: "read", states };
 }

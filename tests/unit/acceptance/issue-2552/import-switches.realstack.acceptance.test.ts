@@ -441,6 +441,80 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
     ).resolves.toMatchObject({ code: "22023" });
   });
 
+  it("refuses a missing organization ID in the database itself", async () => {
+    const world = await realWorld();
+
+    for (const [name, args] of [
+      ["imports_switches", {}],
+      [
+        "change_imports_switch",
+        {
+          p_target: "people_import",
+          p_on: false,
+          p_expected_revision: 0,
+          p_gates: [],
+          p_needs_reversal: true,
+        },
+      ],
+      [
+        "record_imports_gate_evidence",
+        {
+          p_target: "switch",
+          p_gate_id: "o29",
+          p_evidence_reference: "docs/o29.md",
+        },
+      ],
+    ] as const) {
+      await expect(
+        world.backend("operator", name, { ...args, p_tenant_id: null }),
+        name,
+      ).resolves.toMatchObject({ code: "22004" });
+    }
+  });
+
+  it("refuses a gate that is not fully named, so later reads still answer", async () => {
+    const world = await realWorld();
+    await switchOn(world, world.A, "switch");
+    const named = { id: "switch_on", scope: "switch", target: "switch" };
+
+    for (const gate of [
+      { scope: "switch", target: "switch" },
+      { ...named, id: null },
+      { ...named, id: 7 },
+      { id: "switch_on", target: "switch" },
+      { ...named, scope: ["switch"] },
+      { id: "switch_on", scope: "switch" },
+      { ...named, target: null },
+      "switch_on",
+      null,
+    ]) {
+      await expect(
+        world.backend("operator", "change_imports_switch", {
+          p_tenant_id: world.A,
+          p_target: "switch_scheduling",
+          p_on: true,
+          p_expected_revision: 0,
+          p_gates: [named, gate],
+          p_needs_reversal: false,
+        }),
+        JSON.stringify(gate),
+      ).resolves.toMatchObject({ code: "22023" });
+    }
+
+    await expect(
+      attempt(
+        "postgres",
+        `insert into public.imports_migration_switch_changes
+           (tenant_id, environment, target, revision, was_on, is_on, checked_gates, operator_id, retention_class)
+         values ($1, 'preview', 'switch_scheduling', 1, false, true, array['switch_on', null], $2, 'run_evidence')`,
+        [world.A, world.operatorId],
+      ),
+    ).resolves.toBe("23514");
+    await expect(
+      checkTarget(job(world, world.A), world.A, "switch", REGISTRY),
+    ).resolves.toMatchObject({ on: true });
+  });
+
   it("an operator without a second factor is refused", async () => {
     const world = await realWorld();
     const session = await createProviderSession(db, world.operatorId);
