@@ -61,7 +61,8 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   2. every test file that names a file you changed:
      `node scripts/verify/tests-naming-changes.mjs --run` finds them,
      uncommitted changes included, and runs the ones the root Vitest
-     configuration includes. It prints each other one as "not run here": run
+     configuration includes. The required `affected-tests` job runs the same
+     command on the pull request. It prints each other one as "not run here": run
      each of those with its own runner (a browser spec as item 3 says).
      `docs/ci.md`, "Local checks before a handback", says how a file is named;
   3. when you changed a screen or a route a person sees, the browser spec
