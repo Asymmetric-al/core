@@ -11,7 +11,7 @@
 | `private.accounting_posting_intent_complete()`                                  | DEFINER  | `postgres` (owner)                 |
 | `tenant_guard.admit_posted_gift_to_accounting(uuid, uuid, uuid, integer, uuid)` | INVOKER  | `postgres` (owner), `tenant_guard` |
 
-Migration `20270350060000_al1053_accounting_effects.sql` adds one step that a guarded command runs after it entered the organization. No command runs it yet: #1063 brings the caller, its capability and its audit row, and runs the step only inside its release transaction, so a refused release rolls the intent back. #1062 reads `private.accounting_gift_kind` and `private.accounting_gift_content`, which store nothing. No request role can run it, the service role included, and it has no `public` wrapper. It refuses to run for an organization that was not entered.
+Migration `20270356910000_al1053_accounting_effects.sql` adds one step that a guarded command runs after it entered the organization. No command runs it yet: #1063 brings the caller, its capability and its audit row, and runs the step only inside its release transaction, so a refused release rolls the intent back. #1062 reads `private.accounting_gift_kind` and `private.accounting_gift_content`, which store nothing. No request role can run it, the service role included, and it has no `public` wrapper. It refuses to run for an organization that was not entered.
 
 The step appends one intent, its effect lines and its coverage units, or writes nothing and answers why. Triggers that stay on in replica mode refuse a change, a removal and a later addition for every role, and prove at commit that the effect equals the gift and books every line of it once.
 

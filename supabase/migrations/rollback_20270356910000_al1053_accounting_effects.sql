@@ -1,4 +1,4 @@
--- Rollback of 20270350060000_al1053_accounting_effects.sql. Operator use only;
+-- Rollback of 20270356910000_al1053_accounting_effects.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied. It refuses while any gift was admitted to the books.
 BEGIN;

@@ -79,7 +79,7 @@
 -- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
 -- changes nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.accounting_posting_intents') IS NOT NULL;
--- Down: rollback_20270350060000_al1053_accounting_effects.sql, which refuses
+-- Down: rollback_20270356910000_al1053_accounting_effects.sql, which refuses
 -- while any intent exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
