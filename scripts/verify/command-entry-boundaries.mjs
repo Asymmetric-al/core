@@ -106,7 +106,27 @@ const readOfferedStartingGuide =
 const readOfferedStartingGuideReason =
   "AL-2147: a missionary reads the starting guide their organization offers. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the offered release's text or not_offered, never a draft, an earlier release or who wrote it; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
 
+const readOfferedResource =
+  "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
+
+const readOfferedResourceReason =
+  "AL-2145: a missionary opens one resource of their organization's library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the current publication's text when its audience names missionaries, and with one not_available answer for a withdrawn, unpublished, staff-only or unknown id; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const readOfferedResources =
+  "tenant_guard.read_offered_resources(p_tenant_id uuid, p_search text, p_category text, p_after_title text, p_after_id uuid, p_limit integer)";
+
+const readOfferedResourcesReason =
+  "AL-2145: a missionary searches their organization's resource library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. Search, categories, totals and the next page come only from current publications whose audience names missionaries, never from a draft or a withdrawn one; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 export const reviewedOwnMinistry = Object.freeze({
+  [readOfferedResource]: Object.freeze({
+    reason: readOfferedResourceReason,
+    digest: "72558097c012bffb8f6c0219b70b0ea6ca6e7f05b89b0907e0376dea64802ec0",
+  }),
+  [readOfferedResources]: Object.freeze({
+    reason: readOfferedResourcesReason,
+    digest: "8f313ef95040926c4e56b5c789cbb613f5c1eeefdb1e52d38c2966b0b8731b81",
+  }),
   [readOfferedStartingGuide]: Object.freeze({
     reason: readOfferedStartingGuideReason,
     digest: "198d764b4c7c5e0639907a821e3fc7ef5a5b049278ea99b00492183f46b7331f",
@@ -142,6 +162,14 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: readOfferedResource,
+    reason: readOfferedResourceReason,
+  }),
+  Object.freeze({
+    function: readOfferedResources,
+    reason: readOfferedResourcesReason,
+  }),
   Object.freeze({
     function: readOfferedStartingGuide,
     reason: readOfferedStartingGuideReason,

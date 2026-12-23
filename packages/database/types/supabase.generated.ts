@@ -17227,6 +17227,179 @@ export type Database = {
           },
         ];
       };
+      workspace_resource_publications: {
+        Row: {
+          accessible_confirmed: boolean;
+          command_id: string;
+          publication_number: number;
+          published_at: string;
+          published_by: string;
+          published_by_assignment_id: string;
+          resource_id: string;
+          resource_text: NonNullable<Json>;
+          revision: number;
+          sharing_confirmed: boolean;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          accessible_confirmed: boolean;
+          command_id: string;
+          publication_number: number;
+          published_at?: string;
+          published_by: string;
+          published_by_assignment_id: string;
+          resource_id: string;
+          resource_text: NonNullable<Json>;
+          revision: number;
+          sharing_confirmed: boolean;
+          tenant_id: string;
+        };
+        Update: {
+          accessible_confirmed?: boolean;
+          command_id?: string;
+          publication_number?: number;
+          published_at?: string;
+          published_by?: string;
+          published_by_assignment_id?: string;
+          resource_id?: string;
+          resource_text?: NonNullable<Json>;
+          revision?: number;
+          sharing_confirmed?: boolean;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workspace_resource_publications_resource_fk";
+            columns: ["tenant_id", "resource_id"];
+            isOneToOne: false;
+            referencedRelation: "workspace_resources";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "workspace_resource_publications_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workspace_resource_withdrawals: {
+        Row: {
+          command_id: string;
+          publication_number: number;
+          resource_id: string;
+          revision: number;
+          tenant_id: string;
+          withdrawn_at: string;
+          withdrawn_by: string;
+          withdrawn_by_assignment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          command_id: string;
+          publication_number: number;
+          resource_id: string;
+          revision: number;
+          tenant_id: string;
+          withdrawn_at?: string;
+          withdrawn_by: string;
+          withdrawn_by_assignment_id: string;
+        };
+        Update: {
+          command_id?: string;
+          publication_number?: number;
+          resource_id?: string;
+          revision?: number;
+          tenant_id?: string;
+          withdrawn_at?: string;
+          withdrawn_by?: string;
+          withdrawn_by_assignment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workspace_resource_withdrawals_publication_fk";
+            columns: ["tenant_id", "resource_id", "publication_number"];
+            isOneToOne: true;
+            referencedRelation: "workspace_resource_publications";
+            referencedColumns: [
+              "tenant_id",
+              "resource_id",
+              "publication_number",
+            ];
+          },
+          {
+            foreignKeyName: "workspace_resource_withdrawals_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      workspace_resources: {
+        Row: {
+          current_publication: number | null;
+          draft: NonNullable<Json>;
+          draft_command_id: string;
+          draft_revision: number;
+          draft_saved_at: string;
+          draft_saved_by: string;
+          draft_saved_by_assignment_id: string;
+          id: string;
+          publication_state: string;
+          revision: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          current_publication?: number | null;
+          draft: NonNullable<Json>;
+          draft_command_id: string;
+          draft_revision: number;
+          draft_saved_at?: string;
+          draft_saved_by: string;
+          draft_saved_by_assignment_id: string;
+          id: string;
+          publication_state?: string;
+          revision: number;
+          tenant_id: string;
+        };
+        Update: {
+          current_publication?: number | null;
+          draft?: NonNullable<Json>;
+          draft_command_id?: string;
+          draft_revision?: number;
+          draft_saved_at?: string;
+          draft_saved_by?: string;
+          draft_saved_by_assignment_id?: string;
+          id?: string;
+          publication_state?: string;
+          revision?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workspace_resources_current_publication_fk";
+            columns: ["tenant_id", "id", "current_publication"];
+            isOneToOne: false;
+            referencedRelation: "workspace_resource_publications";
+            referencedColumns: [
+              "tenant_id",
+              "resource_id",
+              "publication_number",
+            ];
+          },
+          {
+            foreignKeyName: "workspace_resources_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       posted_gift_effective_lines: {
@@ -21419,6 +21592,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      publish_workspace_resource: {
+        Args: {
+          p_accessible_confirmed: boolean | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_resource_id: string | null;
+          p_sharing_confirmed: boolean | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       purge_import_chunk: {
         Args: {
           p_attempt: number | null;
@@ -21515,6 +21700,21 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_offered_resource: {
+        Args: { p_resource_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_offered_resources: {
+        Args: {
+          p_after_id: string | null;
+          p_after_title: string | null;
+          p_category: string | null;
+          p_limit: number | null;
+          p_search: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_offered_starting_guide: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -21595,6 +21795,20 @@ export type Database = {
         Returns: Json;
       };
       read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
+      read_workspace_resource: {
+        Args: { p_resource_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_workspace_resources: {
+        Args: {
+          p_after_id: string | null;
+          p_after_title: string | null;
+          p_limit: number | null;
+          p_search: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       receipt_attempt_can_project: {
         Args: { p_candidate: string | null; p_current: string | null };
         Returns: boolean;
@@ -22412,6 +22626,16 @@ export type Database = {
           p_command_id: string | null;
           p_draft: Json | null;
           p_expected_revision: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      save_workspace_resource_draft: {
+        Args: {
+          p_command_id: string | null;
+          p_draft: Json | null;
+          p_expected_revision: number | null;
+          p_resource_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -23936,6 +24160,15 @@ export type Database = {
           p_locale: string | null;
           p_reason: string | null;
           p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      withdraw_workspace_resource: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_resource_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
