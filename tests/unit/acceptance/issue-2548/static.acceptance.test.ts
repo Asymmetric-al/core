@@ -270,13 +270,13 @@ describe("#2548 level placement", () => {
 
     it.each(MISPLACED)("does not build with $key on $level", (mutant) => {
       expect(mutant.text).not.toBe(text);
-      expect(errorsIn(mutant.file)).toEqual([
-        expect.objectContaining({
-          message: expect.stringContaining(
+      expect(
+        errorsIn(mutant.file).map(({ message }) =>
+          message.startsWith(
             `Type '"${mutant.key}"' is not assignable to type`,
           ),
-        }),
-      ]);
+        ),
+      ).toEqual([true]);
     });
   });
 
