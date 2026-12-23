@@ -6,7 +6,7 @@ import { Badge } from "../shadcn/badge";
 import { ButtonLink } from "../shadcn/button";
 import { Item, ItemActions, ItemContent, ItemTitle } from "../shadcn/item";
 
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 const BADGE_VARIANTS = {
   neutral: "secondary",
@@ -27,7 +27,7 @@ export type TaskListTask = {
   title: string;
   summary: string;
   status: TaskListStatus;
-  updated: ReactNode;
+  updated: string;
 } & (
   | { link: { text: string; render: ReactElement }; blockedReason?: never }
   | { link?: never; blockedReason: string }

@@ -198,14 +198,14 @@ const press = async (name: string) => {
   });
 };
 
-const zoneProps: FileDropZoneProps = {
+const zoneProps = {
   "aria-label": "Your list",
   accept: [".csv", ".tsv"],
   maxSize: 10,
   words: WORDS,
-};
+} satisfies FileDropZoneProps;
 
-function mount(props: Partial<FileDropZoneProps> = {}) {
+function mount(props: Pick<FileDropZoneProps, "transfer"> = {}) {
   const onFileChange = vi.fn<(file: File | null) => void>();
   const all = { ...zoneProps, onFileChange, ...props };
 
