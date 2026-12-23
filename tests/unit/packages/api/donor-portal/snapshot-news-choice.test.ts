@@ -50,6 +50,7 @@ const snapshotWith = (input: { optedOut: unknown; doNotEmail: boolean }) => {
     sessionClient: client,
     profileId: "p-1",
     tenantId: "t-1",
+    loginEmail: null,
   });
 };
 
