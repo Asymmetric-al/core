@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 
-import { rulesInWords } from "./gift-rules-words";
+import { NOT_COVERED, rulesInWords } from "./gift-rules-words";
 
 import type { PolicyRules } from "@asym/api/admin/accounting/answer";
 
@@ -28,6 +28,35 @@ export function RuleList({
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+export function NotCovered({
+  rules,
+}: {
+  rules: Pick<PolicyRules, "notCovered">;
+}) {
+  const headingId = useId();
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h3 id={headingId} className="text-sm font-medium">
+        Not covered yet
+      </h3>
+      <p className="text-sm text-muted-foreground">
+        Asym has no rule for these yet, so keep recording them the way you do
+        today. The date for refunds and disputes isn’t decided yet either.
+      </p>
+      <ul className="list-disc gap-x-8 pl-5 text-sm sm:columns-2">
+        {rules.notCovered.map((name) => (
+          <li key={name}>{NOT_COVERED[name]}</li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted-foreground">
+        Gifts you only recorded in Asym, and received somewhere else, are never
+        added to your books.
+      </p>
     </section>
   );
 }

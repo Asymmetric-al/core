@@ -248,7 +248,7 @@ describe("AL-1041: the Accounting page", () => {
     const button = await view.findByRole("button", { name: "Start setup" });
     answers.read = () => Promise.resolve(Response.json(found(true)));
     fireEvent.click(button);
-    await view.findByText(/The next step is setting up your books/);
+    await view.findByText(/The rules for your gifts are below/);
     expect(sent()).toMatchObject([
       { expectedRevision: 0, legalEntityId: ENTITY },
     ]);
@@ -266,9 +266,7 @@ describe("AL-1041: the Accounting page", () => {
     answers.read = refused(503, "x");
     fireEvent.click(button);
     await expect(view.findByText("Couldn’t refresh")).resolves.toBeTruthy();
-    expect(
-      view.getByText(/The next step is setting up your books/),
-    ).toBeTruthy();
+    expect(view.getByText(/The rules for your gifts are below/)).toBeTruthy();
     expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
   });
 

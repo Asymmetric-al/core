@@ -21,52 +21,21 @@ import {
   policyQueryKey,
 } from "./accounting-api";
 import { GiftRulesForm } from "./gift-rules-form";
-import {
-  ANSWERS,
-  CHOICES,
-  CHOICE_WORDS,
-  NOT_COVERED,
-} from "./gift-rules-words";
+import { ANSWERS, CHOICES, CHOICE_WORDS } from "./gift-rules-words";
 import { Moment } from "./moment";
-import { RuleList } from "./rule-list";
+import { NotCovered, RuleList } from "./rule-list";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 import type { Confirmation } from "./gift-rules-form";
 import type {
   PolicyConfirmed,
-  PolicyRules,
   PolicyVersion,
   PostingSetup,
   PostingSetupAnswer,
 } from "@asym/api/admin/accounting/answer";
 
 const CURRENT = policyQueryKey(null);
-
-function NotCovered({ rules }: { rules: PolicyRules }) {
-  const headingId = useId();
-
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h3 id={headingId} className="text-sm font-medium">
-        Not covered yet
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        Asym has no rule for these yet, so keep recording them the way you do
-        today. The date for refunds and disputes isn’t decided yet either.
-      </p>
-      <ul className="list-disc gap-x-8 pl-5 text-sm sm:columns-2">
-        {rules.notCovered.map((name) => (
-          <li key={name}>{NOT_COVERED[name]}</li>
-        ))}
-      </ul>
-      <p className="text-sm text-muted-foreground">
-        Gifts you only recorded in Asym, and received somewhere else, are never
-        added to your books.
-      </p>
-    </section>
-  );
-}
 
 function VersionLine({ version }: { version: PolicyVersion }) {
   return (
@@ -75,6 +44,14 @@ function VersionLine({ version }: { version: PolicyVersion }) {
       {version.confirmedByName ? ` by ${version.confirmedByName}` : null}
     </>
   );
+}
+
+function WhyItChanged({ version }: { version: PolicyVersion }) {
+  return version.reason ? (
+    <p className="text-muted-foreground wrap-anywhere">
+      Why it changed: {version.reason}
+    </p>
+  ) : null;
 }
 
 function EarlierVersions({ versions }: { versions: readonly PolicyVersion[] }) {
@@ -101,11 +78,7 @@ function EarlierVersions({ versions }: { versions: readonly PolicyVersion[] }) {
                 {ANSWERS[version.choices[choice]].title}
               </p>
             ))}
-            {version.reason ? (
-              <p className="text-muted-foreground wrap-anywhere">
-                Why it changed: {version.reason}
-              </p>
-            ) : null}
+            <WhyItChanged version={version} />
           </li>
         ))}
       </ol>
@@ -231,9 +204,12 @@ function Rules({
   return (
     <div className="flex flex-col gap-6">
       {inForce ? (
-        <p className="text-sm wrap-anywhere">
-          <VersionLine version={inForce} />
-        </p>
+        <div className="flex flex-col gap-0.5 text-sm">
+          <p className="wrap-anywhere">
+            <VersionLine version={inForce} />
+          </p>
+          <WhyItChanged version={inForce} />
+        </div>
       ) : null}
       {open ? (
         <GiftRulesForm
@@ -260,6 +236,7 @@ function Rules({
             rules={inForce ?? setup.proposed}
             title={inForce ? "Your rules" : "Suggested rules"}
           />
+          <NotCovered rules={inForce ?? setup.proposed} />
           {canConfirm ? (
             <Button
               variant="outline"
@@ -279,7 +256,6 @@ function Rules({
           )}
         </>
       )}
-      <NotCovered rules={inForce ?? setup.proposed} />
       <EarlierVersions versions={earlier} />
     </div>
   );

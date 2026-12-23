@@ -256,6 +256,8 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     fireEvent.click(await confirmButton(view));
     const earlier = await view.findByRole("list", { name: "Earlier versions" });
     expect(earlier.textContent).toContain("Version 1");
+    expect(earlier.textContent).not.toContain("New accountant");
+    expect(view.getByText("Why it changed: New accountant")).toBeTruthy();
     expect(sent).toMatchObject([
       { expectedVersion: 1, reason: "New accountant" },
     ]);

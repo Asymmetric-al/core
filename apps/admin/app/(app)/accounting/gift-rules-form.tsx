@@ -40,7 +40,7 @@ import {
   CHOICE_WORDS,
   changesBetween,
 } from "./gift-rules-words";
-import { RuleList } from "./rule-list";
+import { NotCovered, RuleList } from "./rule-list";
 
 import type { ConfirmPolicy } from "./accounting-api";
 import type { Answer, Choice } from "./gift-rules-words";
@@ -305,7 +305,13 @@ export function GiftRulesForm({
         />
       ))}
       {shown ? (
-        <RuleList rules={shown.proposed} title="The rules you’re confirming" />
+        <>
+          <RuleList
+            rules={shown.proposed}
+            title="The rules you’re confirming"
+          />
+          <NotCovered rules={shown.proposed} />
+        </>
       ) : (
         <RulesNotShown
           failed={other.isError}

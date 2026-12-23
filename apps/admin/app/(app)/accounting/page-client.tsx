@@ -438,8 +438,8 @@ function Doorway({
             <EmptyDescription>
               {setup.startedAt ? (
                 <>
-                  Setup started <Moment at={setup.startedAt} />. The next step
-                  is setting up your books, which isn’t available yet.
+                  Setup started <Moment at={setup.startedAt} />. The rules for
+                  your gifts are below. Asym can’t set up your books yet.
                 </>
               ) : (
                 "Start setup to prepare for your books. This doesn’t send anything or change any gift."
