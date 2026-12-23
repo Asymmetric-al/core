@@ -1,16 +1,18 @@
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-
 import ts from "typescript";
 import { z } from "zod";
 
 import { collectRetiredTwentyRuntimeViolationsFromSource } from "../../../../scripts/verify/data-boundary-check.mjs";
-import { read, ROOT } from "./harness";
-
-export type Sources = ReadonlyMap<string, string>;
-
-export const DOMAIN = "packages/api/src/admin/imports-migration/";
-export const WRAPPER = `${DOMAIN}with-imports-operation.ts`;
+import {
+  calledName,
+  DOMAIN,
+  importsOf,
+  operationCalls,
+  parse,
+  phase30Files,
+  resolve,
+  WRAPPER,
+} from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
 
 const HELPER = `${DOMAIN}telemetry.ts`;
 const WRAPPER_NAME = "withImportsOperation";
@@ -26,10 +28,6 @@ const ERROR_BUILDERS = new Set([
   `${DOMAIN}outcome-codes.ts`,
   `${DOMAIN}job-step.ts`,
 ]);
-
-const PHASE_30_FOLDER = /(?:^|\/)(?:imports-migration|data-tools)(?:\/|$)/;
-const ROUTE_FILE = /^apps\/[^/]+\/app\/(?:.+\/)?route\.tsx?$/;
-const TEST_FILE = /(?:^|\/)(?:tests|__tests__|e2e)\/|\.(?:test|spec)\./;
 
 const METHODS = new Set([
   "GET",
@@ -66,171 +64,6 @@ const TWENTY_NAME = /twenty/i;
 
 const TWENTY_TEXT =
   /twenty[_-]|[_-]twenty|twenty crm|^twenty$|\bcrm_(?:sync|projection)_|\bcrm_record_links\b/i;
-
-const manifest = z.looseObject({
-  exports: z.record(
-    z.string(),
-    z.union([z.string(), z.record(z.string(), z.string())]),
-  ),
-});
-
-const packageExports = new Map(
-  ["api", "lib"].map((name) => [
-    name,
-    manifest.parse(JSON.parse(read(`packages/${name}/package.json`))).exports,
-  ]),
-);
-
-function findPackageTarget(specifier: string): string | undefined {
-  const [, name = "", rest = ""] =
-    /^@asym\/([^/]+)(\/.*)?$/.exec(specifier) ?? [];
-
-  for (const [key, target] of Object.entries(packageExports.get(name) ?? {})) {
-    const file = z.string().safeParse(target).data;
-    const [before = "", after] = key.slice(1).split("*");
-
-    if (file !== undefined && after === undefined && before === rest) {
-      return path.posix.join("packages", name, file);
-    }
-
-    if (
-      file !== undefined &&
-      after !== undefined &&
-      rest.startsWith(before) &&
-      rest.endsWith(after)
-    ) {
-      const matched = rest.slice(before.length, rest.length - after.length);
-
-      return path.posix.join("packages", name, file.replace("*", matched));
-    }
-  }
-
-  return undefined;
-}
-
-const targetsBySpecifier = new Map<string, string | undefined>();
-
-function packageTarget(specifier: string): string | undefined {
-  if (!targetsBySpecifier.has(specifier)) {
-    targetsBySpecifier.set(specifier, findPackageTarget(specifier));
-  }
-
-  return targetsBySpecifier.get(specifier);
-}
-
-function importPath(from: string, specifier: string): string {
-  if (specifier.startsWith(".")) {
-    return path.posix.join(path.posix.dirname(from), specifier);
-  }
-
-  if (specifier.startsWith("@/")) {
-    return path.posix.join(
-      from.split("/").slice(0, 2).join("/"),
-      specifier.slice(2),
-    );
-  }
-
-  return packageTarget(specifier) ?? specifier;
-}
-
-function resolve(
-  sources: Sources,
-  from: string,
-  specifier: string,
-): string | undefined {
-  const base = importPath(from, specifier);
-
-  return [
-    base,
-    `${base}.ts`,
-    `${base}.tsx`,
-    `${base}/index.ts`,
-    `${base}/index.tsx`,
-    base.replace(/\.js$/, ".ts"),
-  ].find((file) => sources.has(file));
-}
-
-const parse = (file: string, text: string) =>
-  ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
-
-const importsByText = new Map<string, readonly string[]>();
-
-function importsOf(text: string): readonly string[] {
-  const known = importsByText.get(text);
-
-  if (known !== undefined) {
-    return known;
-  }
-
-  const found = ts
-    .preProcessFile(text, true, true)
-    .importedFiles.map((file) => file.fileName);
-
-  importsByText.set(text, found);
-
-  return found;
-}
-
-export function repositorySources(): Sources {
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-co", "--exclude-standard", "--", "apps", "packages"],
-    { cwd: ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 },
-  )
-    .split("\n")
-    .filter(
-      (file) =>
-        /\.tsx?$/.test(file) &&
-        !file.endsWith(".d.ts") &&
-        !file.endsWith(".generated.ts") &&
-        !TEST_FILE.test(file) &&
-        ts.sys.fileExists(path.join(ROOT, file)),
-    );
-
-  return new Map(files.map((file) => [file, read(file)]));
-}
-
-function phase30Files(sources: Sources) {
-  const importers = new Map<string, string[]>();
-  const modules = new Set<string>();
-
-  for (const [file, text] of sources) {
-    if (PHASE_30_FOLDER.test(path.posix.dirname(file))) {
-      modules.add(file);
-    }
-
-    for (const specifier of importsOf(text)) {
-      const imported = resolve(sources, file, specifier);
-
-      if (imported !== undefined) {
-        importers.set(imported, [...(importers.get(imported) ?? []), file]);
-
-        if (imported.startsWith(DOMAIN)) {
-          modules.add(file);
-        }
-      }
-    }
-  }
-
-  const reaching = new Set(modules);
-
-  for (const file of reaching) {
-    for (const importer of importers.get(file) ?? []) {
-      reaching.add(importer);
-    }
-  }
-
-  return {
-    modules,
-    routes: [...reaching].filter((file) => ROUTE_FILE.test(file)),
-  };
-}
 
 function isFixed(node: ts.Expression): boolean {
   return (
@@ -320,14 +153,6 @@ function isBuiltText(node: ts.Expression, followNames = true): boolean {
     ts.isIdentifier(node) &&
     constantsNamed(node).some((value) => isBuiltText(value, false))
   );
-}
-
-function calledName(node: ts.Expression): string {
-  if (ts.isIdentifier(node)) {
-    return node.text;
-  }
-
-  return ts.isPropertyAccessExpression(node) ? node.name.text : "";
 }
 
 function extendsError(node: ts.Node): boolean {
@@ -658,48 +483,31 @@ export function confinementProblems(sources: Sources): string[] {
 
 export function wrapperCallProblems(text: string): string[] {
   const allowed = ["audit", "auth", "request", "requestId"];
-  const calls: string[] = [];
-  const problems: string[] = [];
 
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      calledName(node.expression) === "withOperation"
-    ) {
-      calls.push("withOperation");
+  const calls = operationCalls(
+    parse(WRAPPER, text),
+    new Set(["withOperation"]),
+  );
 
-      const [handler] = node.arguments;
-
-      if (
-        handler === undefined ||
-        !(ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
-      ) {
-        problems.push("withOperation is not given an inline handler");
-      } else {
-        const [context, ...others] = handler.parameters;
-
-        const taken =
-          context !== undefined && ts.isObjectBindingPattern(context.name)
-            ? context.name.elements
-                .map((element) => element.getText())
-                .sort((a, b) => (a < b ? -1 : 1))
-            : [];
-
-        if (
-          others.length > 0 ||
-          JSON.stringify(taken) !== JSON.stringify(allowed)
-        ) {
-          problems.push(
-            `the inline handler must take only ${allowed.join(", ")}`,
-          );
-        }
-      }
+  const problems = calls.flatMap(({ handler }) => {
+    if (handler === undefined) {
+      return ["withOperation is not given an inline handler"];
     }
 
-    ts.forEachChild(node, visit);
-  };
+    const [context, ...others] = handler.parameters;
 
-  visit(parse(WRAPPER, text));
+    const taken =
+      context !== undefined && ts.isObjectBindingPattern(context.name)
+        ? context.name.elements
+            .map((element) => element.getText())
+            .sort((a, b) => (a < b ? -1 : 1))
+        : [];
+
+    return others.length > 0 ||
+      JSON.stringify(taken) !== JSON.stringify(allowed)
+      ? [`the inline handler must take only ${allowed.join(", ")}`]
+      : [];
+  });
 
   return calls.length === 1
     ? problems
