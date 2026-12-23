@@ -1,12 +1,19 @@
 ## AL-2671 FR-41: the home trend and the Contributions summary read the kept giving months
 
-| Function                                               | Security | EXECUTE grantees (exact)            |
-| ------------------------------------------------------ | -------- | ----------------------------------- |
-| `public.staff_giving_months(date, date)`               | DEFINER  | `postgres` (owner), `authenticated` |
-| `public.staff_home_counts(uuid)`                       | INVOKER  | `postgres` (owner), `authenticated` |
-| `public.staff_contributions_summary()`                 | INVOKER  | `postgres` (owner), `authenticated` |
-| `private.record_giving_month_coverage(uuid)`           | INVOKER  | `postgres` (owner)                  |
-| `private.giving_month_coverage_after_tenants()`        | DEFINER  | `postgres` (owner)                  |
-| `private.giving_month_coverage_before_tenant_delete()` | DEFINER  | `postgres` (owner)                  |
+| Function                                                             | Security | EXECUTE grantees (exact)            |
+| -------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `private.compute_giving_month_figures(uuid, text, date, smallint)`   | INVOKER  | `postgres` (owner)                  |
+| `private.compute_giving_month_bucket(uuid, text, date, smallint)`    | INVOKER  | `postgres` (owner)                  |
+| `private.maintain_giving_month(uuid, private.donor_giving_change[])` | INVOKER  | `postgres` (owner)                  |
+| `private.rebuild_giving_month_bucket(uuid, text, date, smallint)`    | INVOKER  | `postgres` (owner)                  |
+| `private.check_giving_month_coverage(uuid)`                          | INVOKER  | `postgres` (owner)                  |
+| `public.staff_giving_months(date, date)`                             | DEFINER  | `postgres` (owner), `authenticated` |
+| `public.staff_home_counts(uuid)`                                     | INVOKER  | `postgres` (owner), `authenticated` |
+| `public.staff_contributions_summary()`                               | INVOKER  | `postgres` (owner), `authenticated` |
+| `private.record_giving_month_coverage(uuid)`                         | INVOKER  | `postgres` (owner)                  |
+| `private.giving_month_coverage_after_tenants()`                      | DEFINER  | `postgres` (owner)                  |
+| `private.giving_month_coverage_before_tenant_delete()`               | DEFINER  | `postgres` (owner)                  |
+
+`20270270008000_al2671_giving_month_designated_count.sql` adds `private.compute_giving_month_figures(uuid, text, date, smallint)` as a `postgres`-owned `STABLE` `SECURITY INVOKER` helper with an empty search path, revoking `EXECUTE` from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` and granting no one. It replaces `private.compute_giving_month_bucket(uuid, text, date, smallint)`, `private.maintain_giving_month(uuid, private.donor_giving_change[])`, `private.rebuild_giving_month_bucket(uuid, text, date, smallint)` and `private.check_giving_month_coverage(uuid)` in place with `CREATE OR REPLACE`, preserving their existing `postgres` ownership, `SECURITY INVOKER` marks and owner-only `EXECUTE` grants; no grantee changes.
 
 `20270270010000_al2671_kept_giving_readers.sql` adds `public.staff_giving_months(date, date)`, a `postgres`-owned `STABLE` definer with an empty search path. It reads only `private.giving_month` and `private.giving_month_coverage`, which no request role can read, and only for `authz.current_tenant_id()`, the organization of the request's selected assignment; it answers no row unless `authz.staff_read()` is true, the same check as `public.posted_gift_effective_lines_for_staff`, the reader it replaces on the home trend. It takes no organization argument, so a caller cannot name another organization. It revokes `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by name and grants `EXECUTE` to `authenticated` alone; it is listed in `AUTHENTICATED_DEFINERS` (`scripts/verify/tenant-rls-catalog.mjs`). `public.staff_home_counts(uuid)` is an invoker SQL function that counts donors, workers and active non-system funds under the caller's own row security, as the three head requests it replaces did; it grants `EXECUTE` to `authenticated` alone. `private.record_giving_month_coverage(uuid)` is the owner's check run by the months backfill (`scripts/db/backfill-donor-giving.mjs --months`); it revokes every request role and grants no one. `private.giving_month_coverage_after_tenants()` and `private.giving_month_coverage_before_tenant_delete()` are `postgres`-owned `SECURITY DEFINER` triggers on `public.tenants` that record a coverage row for each organization created after the migration (with zero posted gifts) and remove it before an empty tenant delete while keeping `ON DELETE RESTRICT` on the foreign key; both revoke every request role and grant no one. The delete trigger is `ENABLE ALWAYS`, so it also runs in replica mode, where no foreign key is checked; the insert trigger runs in origin mode only, so a logical restore keeps the coverage rows it copies. `public.staff_contributions_summary()` is replaced in place with `CREATE OR REPLACE`, which keeps its owner, marks and grants; no grantee changes.
