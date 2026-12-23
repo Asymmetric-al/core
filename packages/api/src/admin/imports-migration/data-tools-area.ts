@@ -1,0 +1,158 @@
+import { z } from "zod";
+
+import { createDataToolsAccess } from "./data-tools-access";
+import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { DATA_TOOLS_KEYS } from "./data-tools-levels";
+import type { DataToolsKey } from "./data-tools-levels";
+import { DATA_TOOLS_WORDS } from "./data-tools-words";
+import type { ActivationRegistry } from "./activation-registry";
+import { checkAnyDataToolsKind } from "./switch-state";
+import type { SwitchReader } from "./switch-state";
+import { identifier } from "./telemetry";
+import type { Identifier } from "./telemetry";
+
+export type AreaDecision =
+  | { readonly state: "absent" }
+  | { readonly state: "no_access" }
+  | { readonly state: "open"; readonly held: readonly DataToolsKey[] };
+
+export interface FoundImport {
+  readonly tenantId: string;
+  readonly name: string;
+}
+
+export interface ImportIdentity {
+  readonly id: Identifier;
+  readonly name: string;
+}
+
+export type FindImport = (
+  subject: AccessSubject,
+  importId: Identifier,
+) => Promise<FoundImport | undefined>;
+
+export interface AccessRequest extends AccessSubject {
+  readonly title: typeof DATA_TOOLS_WORDS.accessRequest;
+}
+
+export interface AccessRequests {
+  readonly create: (request: AccessRequest) => Promise<void>;
+}
+
+export interface DataToolsPorts {
+  readonly access: AccessPorts;
+  readonly readSwitches: SwitchReader;
+  readonly registry?: ActivationRegistry;
+  readonly findImport: FindImport;
+  readonly accessRequests: AccessRequests;
+}
+
+export type RequestResult = "absent" | "has_access" | "requested";
+
+export type ValuesProjection<Values> =
+  | { readonly shown: true; readonly values: Values }
+  | { readonly shown: false; readonly because: "hidden" | "not_permitted" };
+
+export interface ValuesView {
+  readonly held: readonly DataToolsKey[];
+  readonly hidden: boolean;
+}
+
+export async function projectValues<Values>(
+  { held, hidden }: ValuesView,
+  need: DataToolsKey,
+  read: () => Promise<Values>,
+): Promise<ValuesProjection<Values>> {
+  if (!held.includes(need)) {
+    return { shown: false, because: "not_permitted" };
+  }
+
+  return hidden
+    ? { shown: false, because: "hidden" }
+    : { shown: true, values: await read() };
+}
+
+export function createDataToolsArea(ports: DataToolsPorts) {
+  const decide = async (subject: AccessSubject): Promise<AreaDecision> => {
+    const found = ports.access.readAccess(subject);
+
+    const access = createDataToolsAccess({
+      ...ports.access,
+      readAccess: async () => await found,
+    });
+
+    const decisions = await Promise.all(
+      DATA_TOOLS_KEYS.map(async (key) => ({
+        key,
+        decision: await access.decide(subject, { key }),
+      })),
+    );
+
+    const held = decisions.flatMap(({ key, decision }) =>
+      decision.allowed ? [key] : [],
+    );
+
+    if (held.length > 0) {
+      return { state: "open", held };
+    }
+
+    return decisions.some(
+      ({ decision }) =>
+        !decision.allowed && decision.reason === "module_absent",
+    )
+      ? { state: "absent" }
+      : { state: "no_access" };
+  };
+
+  return {
+    decide,
+
+    async showsEntry(
+      { tenantId }: AccessSubject,
+      decision: AreaDecision,
+    ): Promise<boolean> {
+      if (decision.state !== "open") {
+        return false;
+      }
+
+      const { on } = await checkAnyDataToolsKind(
+        ports.readSwitches,
+        tenantId,
+        ports.registry,
+      );
+
+      return on;
+    },
+
+    async findImport(
+      subject: AccessSubject,
+      given: string,
+    ): Promise<ImportIdentity | undefined> {
+      if (!z.guid().safeParse(given).success) {
+        return undefined;
+      }
+
+      const id = identifier(given);
+      const found = await ports.findImport(subject, id);
+
+      return found?.tenantId === subject.tenantId
+        ? { id, name: found.name }
+        : undefined;
+    },
+
+    async requestAccess(subject: AccessSubject): Promise<RequestResult> {
+      const { state } = await decide(subject);
+
+      if (state !== "no_access") {
+        return state === "absent" ? "absent" : "has_access";
+      }
+
+      await ports.accessRequests.create({
+        ...subject,
+        title: DATA_TOOLS_WORDS.accessRequest,
+      });
+
+      return "requested";
+    },
+  };
+}

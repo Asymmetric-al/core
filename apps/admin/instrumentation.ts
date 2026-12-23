@@ -14,4 +14,19 @@ export async function register() {
   }
 }
 
-export const onRequestError = Sentry.captureRequestError;
+export async function onRequestError(
+  ...failure: Parameters<typeof Sentry.captureRequestError>
+) {
+  const [, request] = failure;
+
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { reportDataToolsFailure } =
+      await import("./features/data-tools/server-failure");
+
+    if (reportDataToolsFailure(request.path)) {
+      return;
+    }
+  }
+
+  Sentry.captureRequestError(...failure);
+}

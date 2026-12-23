@@ -12,6 +12,7 @@ import {
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
+import { getAuthContext } from "@asym/auth/context";
 import { createAuthMiddleware } from "@asym/auth/middleware";
 import {
   admitOperationsSignIn,
@@ -33,6 +34,8 @@ import {
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { resolveDataToolsPage } from "../features/data-tools/page-address";
+import { requestCookie } from "../features/data-tools/request-cookie";
 import { readWebStudioTenantCookie } from "../src/cms/web-studio-tenant-cookie";
 import { legacyRedirects } from "./legacy-redirects";
 import { isString } from "./value-guards";
@@ -59,6 +62,13 @@ const authProxy = createAuthMiddleware({
   resolveUserRole: resolveUserRoleFromDatabase,
   tenantAddress: true,
   webStudio: { readCookie: readWebStudioTenantCookie },
+  resolvePage: async ({ pathname, request }) =>
+    await resolveDataToolsPage({
+      pathname,
+      readAuth: async () =>
+        await getAuthContext(request, { roleClass: "staff" }),
+      readCookie: requestCookie(request),
+    }),
 });
 
 function refuseServiceWorker(request: NextRequest): NextResponse | null {

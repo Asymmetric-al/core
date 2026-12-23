@@ -208,10 +208,12 @@ function NavigationResultsWithFunds(props: NavigationResultsProps) {
 export function MissionControlNavigationSearch({
   role,
   capabilities,
+  granted,
   onNavigate,
 }: {
   role: Role;
   capabilities?: readonly string[];
+  granted?: readonly NavItem[];
   onNavigate: (href: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -219,7 +221,7 @@ export function MissionControlNavigationSearch({
   const returnFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const items = getNavItemsByRole(role, capabilities);
+  const items = getNavItemsByRole(role, capabilities, granted);
 
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
