@@ -571,19 +571,21 @@ describe.skipIf(!ADMIN_URL)(
           const open = conflict();
           await expect(append(second, open)).resolves.toBe("accepted");
 
+          const resolution = (more: Changes = {}) => ({
+            id: randomUUID(),
+            tenant_id: who.tenant,
+            conflict_id: open.id,
+            resolver_actor_id: who.user,
+            policy_id: "eve-shared-context-v1",
+            selected_claim_ids: [second.id],
+            evidence: [{ kind: "review" }],
+            outcome: "Chosen",
+            created_at: "2026-01-01T00:00:00Z",
+            ...more,
+          });
+
           const resolve = (more: Changes = {}) =>
-            call("resolve_eve_shared_context_conflict", {
-              id: randomUUID(),
-              tenant_id: who.tenant,
-              conflict_id: open.id,
-              resolver_actor_id: who.user,
-              policy_id: "eve-shared-context-v1",
-              selected_claim_ids: [second.id],
-              evidence: [{ kind: "review" }],
-              outcome: "Chosen",
-              created_at: "2026-01-01T00:00:00Z",
-              ...more,
-            });
+            call("resolve_eve_shared_context_conflict", resolution(more));
 
           const wrongResolutions: Changes[] = [
             { selected_claim_ids: [second.id, otherField.id] },
@@ -596,6 +598,27 @@ describe.skipIf(!ADMIN_URL)(
               "invalid_eve_shared_context_resolution",
             );
           }
+
+          await expect(
+            asCaller(
+              db,
+              B,
+              "SELECT public.resolve_eve_shared_context_conflict_for_session($1::uuid, $2::jsonb)",
+              [
+                B.tenant,
+                JSON.stringify(
+                  resolution({
+                    tenant_id: B.tenant,
+                    resolver_actor_id: B.user,
+                  }),
+                ),
+              ],
+            ),
+            "another organization's operator, naming their own organization",
+          ).resolves.toMatchObject({
+            ok: false,
+            message: "invalid_eve_shared_context_resolution",
+          });
 
           await expect(resolve()).resolves.toBe("accepted");
           await expect(resolve()).resolves.toMatch(
