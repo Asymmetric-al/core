@@ -71,12 +71,14 @@ export interface CrmGiftHistoryRow {
   postedOnly?: true;
   recordedOutsideAsym?: true;
   voided?: true;
+  receiptLabel?: string;
 }
 
 export interface CrmTimelineEntry {
   id: string;
   kind: CrmTimelineEntryKind;
   occurredAt: string;
+  dateKind?: "started";
   title: string;
   description: string | null;
   amountCents: number | null;

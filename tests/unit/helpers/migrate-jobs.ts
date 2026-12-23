@@ -9,7 +9,7 @@ export const PROGRAM_SHARDS = [
   {
     shard: "2",
     files:
-      "tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-267[5-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2147/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1133/*.realstack.acceptance.test.ts",
   },
   {
     shard: "3",
@@ -24,8 +24,10 @@ export const MIGRATION_JOBS = [
   ...PROGRAM_SHARDS.map(({ shard }) => `migrate-program-${shard}`),
 ];
 
+export const DATABASE_JOBS = [...MIGRATION_JOBS, "affected-database"];
+
 export const IN_MIGRATE_JOB =
   process.env.GITHUB_ACTIONS === "true" &&
-  MIGRATION_JOBS.includes(process.env.GITHUB_JOB ?? "");
+  DATABASE_JOBS.includes(process.env.GITHUB_JOB ?? "");
 
 export const SMOKE_GATE_NEEDS = [...MIGRATION_JOBS, "smoke", "test-e2e-smoke"];

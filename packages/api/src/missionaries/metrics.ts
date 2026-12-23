@@ -17,7 +17,7 @@ import {
 } from "../shared/effective-legacy-gifts";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import {
-  loadPostedEffectiveLinesForMissionary,
+  loadMissionaryPostedGiftHistory,
   loadPostedEffectiveLinesForStaff,
   loadPostedEffectiveLinesForTenant,
   loadPostedGiftAnonymityForStaff,
@@ -586,7 +586,7 @@ export async function readMissionaryGiftHistory(
 
       let postedLines:
         | Awaited<ReturnType<typeof loadPostedEffectiveLinesForStaff>>
-        | Awaited<ReturnType<typeof loadPostedEffectiveLinesForMissionary>>;
+        | Awaited<ReturnType<typeof loadMissionaryPostedGiftHistory>>;
 
       if (options?.useStaffReader) {
         postedLines = await loadPostedEffectiveLinesForStaff(reader, {
@@ -594,9 +594,7 @@ export async function readMissionaryGiftHistory(
           dateFrom,
         });
       } else if (options?.useMissionaryReader) {
-        postedLines = await loadPostedEffectiveLinesForMissionary(reader, {
-          dateFrom,
-        });
+        postedLines = await loadMissionaryPostedGiftHistory(reader, dateFrom);
       } else if (tenantId) {
         postedLines = await loadPostedEffectiveLinesForTenant(reader, {
           tenantId,
@@ -658,7 +656,10 @@ export async function readMissionaryGiftHistory(
             amount: Math.max(0, line.effective_amount_cents),
             refund_amount: 0,
             currency: line.currency,
-            donation_type: "one_time",
+            donation_type:
+              "is_recurring" in line && line.is_recurring
+                ? "recurring"
+                : "one_time",
             created_at: postedAt,
             gift_date: line.gift_date,
             status: "completed",

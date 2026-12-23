@@ -244,6 +244,137 @@ describe("Web Studio editor state adapter", () => {
     expect(glanceNativeDocumentStateItems(direct)).toEqual([]);
   });
 
+  describe("AL-2671: which version is public", () => {
+    const LOADED = "2026-12-01T08:00:00.000Z";
+    const LATER = "2026-12-01T08:05:00.000Z";
+
+    const publicationOf = (
+      input: Partial<Parameters<typeof buildNativeDocumentStateItems>[0]>,
+    ) =>
+      buildNativeDocumentStateItems({
+        ...baseInput,
+        currentUpdatedAt: LOADED,
+        currentVersionId: "v1",
+        hasPublishedDoc: false,
+        previewSupported: true,
+        previewURL: "/web-studio/preview/pages/42",
+        unpublishedVersionCount: 0,
+        ...input,
+      }).find((item) => item.id === "publication")?.label;
+
+    const live = (
+      sourceVersionId: string | null,
+      sourceUpdatedAt: string | null,
+    ) => ({
+      status: "live" as const,
+      reach: "listed" as const,
+      sourceVersionId,
+      sourceUpdatedAt,
+    });
+
+    it.each([
+      ["the open save", "v1", live("v1", LOADED), "Public"],
+      [
+        "the open save, written as Postgres writes it",
+        "v1",
+        live("v1", "2026-12-01T08:00:00+00:00"),
+        "Public",
+      ],
+      [
+        "an earlier save of the same version row",
+        "v1",
+        live("v1", "2026-12-01T07:59:59.999Z"),
+        "Older version public",
+      ],
+      [
+        "another version saved at the same time",
+        "v2",
+        live("v1", LOADED),
+        "Older version public",
+      ],
+      [
+        "a later save of the same version row",
+        "v1",
+        live("v1", LATER),
+        "Newer version public",
+      ],
+      [
+        "a later save whose version is not known here",
+        null,
+        live("v2", LATER),
+        "Newer version public",
+      ],
+      [
+        "the open version, from a release that recorded no save",
+        "v1",
+        live("v1", null),
+        "Public",
+      ],
+      [
+        "another version, from a release that recorded no save",
+        "v2",
+        live("v1", null),
+        "Older version public",
+      ],
+      [
+        "a version not known here, from a release that recorded no save",
+        null,
+        live("v1", null),
+        "Older version public",
+      ],
+      [
+        "the open save, whose version is not known here",
+        null,
+        live("v1", LOADED),
+        "Public",
+      ],
+    ])(
+      "compares both the version and its save: %s",
+      (_name, currentVersionId, coreHead, label) => {
+        expect(publicationOf({ coreHead, currentVersionId })).toBe(label);
+      },
+    );
+
+    it("tells a menu editor when a later save of the menu is public", () => {
+      expect(
+        publicationOf({
+          coreHead: live(null, LATER),
+          currentVersionId: null,
+          hasDrafts: false,
+        }),
+      ).toBe("Newer version public");
+    });
+  });
+
+  it("AL-2671: never says saved after a save was refused, whatever else is true", () => {
+    for (const other of [
+      { mostRecentVersionIsAutosaved: true },
+      { backgroundProcessing: true },
+      { processing: true },
+      { modified: true },
+      { documentIsLocked: true },
+      { hasDrafts: false },
+    ]) {
+      const items = buildNativeDocumentStateItems({
+        ...baseInput,
+        ...other,
+        hasPublishedDoc: false,
+        previewSupported: true,
+        previewURL: "/web-studio/preview/pages/42",
+        saveRefused: true,
+        unpublishedVersionCount: 0,
+      });
+
+      expect(items.find((item) => item.id === "editing")).toMatchObject({
+        label: "Not saved",
+        tone: "danger",
+      });
+      expect(items.find((item) => item.id === "autosave")?.label).not.toMatch(
+        /^sav/i,
+      );
+    }
+  });
+
   it("R5a: marks a live navigation as changed when updatedAt moves past the live release sourceUpdatedAt", () => {
     const editedNav = buildNativeDocumentStateItems({
       ...baseInput,

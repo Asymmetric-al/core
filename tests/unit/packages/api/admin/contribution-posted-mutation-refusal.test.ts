@@ -374,7 +374,6 @@ function stubContributionSession(options: {
         "contribution_operation_audit_events",
         "contribution_corrections",
         "contribution_correction_requests",
-        "donation_crm_links",
         "audit_logs",
         "staged_gift_holds",
         "staged_gift_allocations",

@@ -42,7 +42,7 @@
 -- Expected: true.
 --
 -- Down: roll back the application first, then run
--- rollback_20270312050000_al813_skip_monthly_gift.sql as the migrating postgres
+-- rollback_20270313070000_al813_skip_monthly_gift.sql as the migrating postgres
 -- role while no skip was requested. Once one exists the rollback stops at the
 -- narrower checks: keep this migration and repair forward.
 -- Directly after rolling back the application, set
@@ -180,9 +180,10 @@ AS $$
     SELECT n.gift,
            CASE
              WHEN p_next IS NULL THEN NULL
-             WHEN n.unknown_out OR n.status = 'parked' THEN 'uncertain'
+             WHEN n.unknown_out THEN 'uncertain'
              WHEN n.gift < e.today - 14
                OR n.invoice_status IN ('paid', 'payment_failed', 'void', 'zero_due', 'reconciliation_needed') THEN NULL
+             WHEN n.status = 'parked' THEN 'uncertain'
              WHEN n.status = 'linked' THEN 'confirmed'
              WHEN n.status = 'sending' OR (n.status IN ('queued', 'retry_wait') AND n.gift > e.today) THEN 'requested'
              WHEN n.gift >= e.today THEN 'failed'

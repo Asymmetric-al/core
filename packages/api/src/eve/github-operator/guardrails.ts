@@ -98,7 +98,7 @@ export function eveGithubOperationTargetKey(
 
 export function prepareEveGithubOperation(
   input: EveGithubOperatorInput,
-): EveGithubOperatorInput {
+): EveGithubOperatorInput & { requiresApproval: boolean } {
   if (input.owner !== "Asymmetric-al" || input.repo !== "core") {
     throw new Error(
       "Eve's GitHub operator is restricted to Asymmetric-al/core.",
@@ -108,6 +108,7 @@ export function prepareEveGithubOperation(
   positiveInteger.parse(input.installationId);
   const request = input.request;
   const exposedText: string[] = [];
+  let requiresApproval = false;
 
   switch (request.operation) {
     case "create_issue": {
@@ -195,7 +196,6 @@ export function prepareEveGithubOperation(
         throw new Error("A safe fix must contain between one and fifty files.");
       }
 
-      let requiresApproval = false;
       let totalBytes = 0;
 
       for (const file of request.changedFiles) {
@@ -261,5 +261,5 @@ export function prepareEveGithubOperation(
     }
   }
 
-  return input;
+  return { ...input, requiresApproval };
 }

@@ -139,6 +139,15 @@ describe("donor history rows", () => {
     }
   });
 
+  it("names a receipt without a date when the gift has none", () => {
+    renderCell("receipt", { ...monthlyGift, date: "" });
+    expect(
+      screen.getByRole("button", {
+        name: "Download receipt for Jordan Hale, $30.00",
+      }),
+    ).toBeTruthy();
+  });
+
   it("names the fund, or says a gift to a worker has none", () => {
     renderCell("fund", { ...monthlyGift, fund: "Nairobi Water Wells" });
     expect(screen.getByText("Nairobi Water Wells")).toBeTruthy();

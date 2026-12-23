@@ -207,10 +207,10 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function dueAutoPost(limit = 500) {
+    async function dueAutoPost() {
       const listed = await asService(
-        "SELECT d.id FROM public.money_due_work($1) AS d WHERE d.kind = 'auto_post'",
-        [limit],
+        "SELECT d.id FROM public.money_due_work(NULL) AS d WHERE d.kind = 'auto_post'",
+        [],
       );
 
       if (!listed.ok) {

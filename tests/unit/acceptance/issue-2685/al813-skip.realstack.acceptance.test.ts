@@ -1042,6 +1042,47 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([
+      ["was paid", "paid", 0],
+      ["failed", "payment_failed", 0],
+      ["passed without an answer", null, SKIP_RESUME_DAYS + 1],
+    ] as const)(
+      "stops naming a skip that lost control of the gift unsent once its date %s",
+      (_name, event, days) =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          const op = await skipOp(db, gift);
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_cohorts SET ctrl_state='control_lost' WHERE tenant_id=$1",
+            [gift.side.tenant],
+          );
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "parked",
+          });
+          await expect(operation(db, op)).resolves.toMatchObject({
+            status: "parked",
+            unknown_out: false,
+          });
+          await expect(donorGift(db, gift)).resolves.toMatchObject({
+            skip: { date: gift.next, state: "uncertain" },
+          });
+
+          await dateSkip(db, gift, op, days);
+
+          if (event) {
+            await invoiceEvent(db, gift, event, invoiceFor(gift, dayFrom(0)));
+          }
+
+          await expect(donorGift(db, gift)).resolves.toMatchObject({
+            skip: null,
+          });
+          await expect(staffGift(db, gift)).resolves.toMatchObject({
+            skip: null,
+          });
+        }),
+    );
+
     it("ends a confirmed skip when the payment of its date was tried and failed, and lets the donor skip again", () =>
       inTx(db, async () => {
         const gift = await skippableGift(db);

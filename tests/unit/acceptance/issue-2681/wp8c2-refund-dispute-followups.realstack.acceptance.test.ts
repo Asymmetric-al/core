@@ -1061,6 +1061,90 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       await expect(available(f)).resolves.toBe(10_000);
     }));
 
+  it.each([
+    {
+      initial: "needs_response",
+      next: "under_review",
+      availableCents: 8673,
+      posting: { waiting_on: "dispute_reserved" },
+    },
+    {
+      initial: "warning_closed",
+      next: "prevented",
+      availableCents: 10_000,
+      posting: { outcome: "posted" },
+    },
+  ])(
+    "reconciles an expired final dispute claim when $next advances the observation without changing the case status",
+    ({ initial, next, availableCents, posting }) =>
+      inTx(db, async () => {
+        const f = await gift(true);
+        const id = `dp_${randomUUID().replaceAll("-", "")}`;
+
+        const observe = (status: string, created: number) =>
+          dispute(f, id, status, 1327, created);
+
+        expect((await observe(initial, 1_700_000_000)).outcome).toBe("applied");
+
+        const event = await queueEvent(
+          f,
+          "charge.dispute.updated",
+          { object: "dispute", id, status: "needs_response", amount: 1327 },
+          1_700_000_020,
+        );
+
+        const claim = () =>
+          machine("select public.claim_deferred_dispute($1) r", [event]);
+
+        await db.query(
+          "update public.stripe_connect_events set process_attempts=max_attempts-1 where id=$1",
+          [event],
+        );
+        await expect(claim()).resolves.toMatchObject({
+          claimed: true,
+          attempt: 8,
+        });
+        await db.query(
+          "update public.stripe_connect_events set next_attempt_at=now()-interval '1 minute' where id=$1",
+          [event],
+        );
+        await expect(claim()).resolves.toMatchObject({
+          terminal: true,
+          outcome: "needs_review",
+          awaiting_stage: false,
+        });
+
+        const reviewed = async () =>
+          readRow(
+            (
+              await db.query(
+                `select processing_status, processing_outcome->>'reconciled_by' as reconciled_by,
+                        process_attempts from public.stripe_connect_events where id=$1`,
+                [event],
+              )
+            ).rows[0],
+          );
+
+        expect((await observe(next, 1_700_000_010)).outcome).toBe("applied");
+        await expect(reviewed()).resolves.toMatchObject({
+          processing_status: "deferred",
+          reconciled_by: null,
+        });
+        await expect(available(f)).resolves.toBe(8673);
+        const accepted = await observe(next, 1_700_000_030);
+        expect(accepted.outcome).toBe("applied");
+        await expect(available(f)).resolves.toBe(availableCents);
+        await expect(reviewed()).resolves.toEqual({
+          processing_status: "processed",
+          reconciled_by: accepted.eventId,
+          process_attempts: 8,
+        });
+        await expect(
+          machine("select public.auto_post_staged_gift($1) r", [f.stage]),
+        ).resolves.toMatchObject(posting);
+      }),
+  );
+
   it("reserves a reviewed loss until a matching win, even after a warning closure", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -1190,7 +1274,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       const due = () =>
         machine(
-          "select coalesce(jsonb_agg(kind order by kind),'[]') r from public.money_due_work(1000) where id in ($1,$2)",
+          "select coalesce(jsonb_agg(kind order by kind),'[]') r from public.money_due_work(null) where id in ($1,$2)",
           [rid, did],
         );
 

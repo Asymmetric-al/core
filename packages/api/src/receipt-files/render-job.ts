@@ -25,8 +25,8 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Json, JsonObject } from "@asym/database/types";
 import type { DocRaptorClient } from "@asym/docraptor-client";
 
-export const RECEIPT_FILE_JOB_LIMIT = 10;
 export const RECEIPT_FILE_JOB_BUDGET_MS = 180_000;
+export const RECEIPT_FILE_FAILURE_STOP = 10;
 
 type RenderingEnv = Record<string, string | undefined>;
 
@@ -90,7 +90,11 @@ type ReceiptFileRpcCall =
   | { fn: "gift_receipt_file_hold"; args: Record<string, never> }
   | {
       fn: "gift_receipt_file_claim";
-      args: { p_limit: number; p_max_template: number };
+      args: {
+        p_limit: number;
+        p_max_template: number;
+        p_claimed: string[];
+      };
     }
   | {
       fn: "gift_receipt_file_finish";
@@ -123,7 +127,18 @@ export type ReceiptFileJobResult =
       ready: number;
       failed: number;
       skipped: number;
+      due?: number | null;
+      oldestDueSeconds?: number | null;
     };
+
+const claimAnswerSchema = z.object({
+  rows: z.array(z.json()).catch([]),
+  put_off: z.number().catch(0),
+  due: z.number().optional(),
+  oldest_due_seconds: z.number().nullish(),
+});
+
+const claimedIdSchema = z.object({ id: z.string() });
 
 const claimIdentitySchema = z.object({
   id: z.string().min(1),
@@ -404,8 +419,21 @@ export async function runReceiptFileJob(input: {
   }
 
   const now = input.now ?? Date.now;
-  const limit = input.limit ?? RECEIPT_FILE_JOB_LIMIT;
+  const limit = input.limit ?? Number.POSITIVE_INFINITY;
   const deadline = now() + (input.budgetMs ?? RECEIPT_FILE_JOB_BUDGET_MS);
+  const claimedFiles: string[] = [];
+
+  const claim = async (files: 0 | 1) =>
+    claimAnswerSchema.parse(
+      await call(client, {
+        fn: "gift_receipt_file_claim",
+        args: {
+          p_limit: files,
+          p_max_template: RECEIPT_FILE_HIGHEST_TEMPLATE,
+          p_claimed: [...claimedFiles],
+        },
+      }),
+    );
 
   const result = {
     outcome: "ran" as const,
@@ -415,24 +443,41 @@ export async function runReceiptFileJob(input: {
     skipped: 0,
   };
 
-  while (result.claimed < limit && now() < deadline) {
-    const claim = await call(client, {
-      fn: "gift_receipt_file_claim",
-      args: { p_limit: 1, p_max_template: RECEIPT_FILE_HIGHEST_TEMPLATE },
-    });
+  let failuresInARow = 0;
+  let queue: z.infer<typeof claimAnswerSchema> | null = null;
 
-    const rows = Array.isArray(claim.rows) ? claim.rows : [];
+  while (
+    result.claimed < limit &&
+    failuresInARow < RECEIPT_FILE_FAILURE_STOP &&
+    now() < deadline
+  ) {
+    const answer = await claim(1);
 
-    if (rows.length === 0) {
+    if (answer.rows.length === 0 && answer.put_off === 0) {
+      queue = answer;
       break;
     }
 
-    result.claimed += rows.length;
+    result.claimed += answer.rows.length;
 
-    for (const value of rows) {
-      result[await makeFile(client, renderer, value)] += 1;
+    for (const value of answer.rows) {
+      const file = claimedIdSchema.safeParse(value);
+
+      if (file.success) {
+        claimedFiles.push(file.data.id);
+      }
+
+      const outcome = await makeFile(client, renderer, value);
+      result[outcome] += 1;
+      failuresInARow = outcome === "failed" ? failuresInARow + 1 : 0;
     }
   }
 
-  return result;
+  queue ??= await claim(0).catch(() => null);
+
+  return {
+    ...result,
+    due: queue ? queue.due : null,
+    oldestDueSeconds: queue ? queue.oldest_due_seconds : null,
+  };
 }

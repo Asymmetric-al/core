@@ -1,4 +1,4 @@
--- Down for 20270312050000_al813_skip_monthly_gift.sql. Roll back the application
+-- Down for 20270313070000_al813_skip_monthly_gift.sql. Roll back the application
 -- that calls skip_recurring_gift first. A requested skip or a skipped_date_paid
 -- case makes the narrower checks fail: keep the migration and repair forward.
 -- Directly after rolling back the application, set

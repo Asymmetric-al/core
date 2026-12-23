@@ -588,10 +588,14 @@ describe("mission control automation preview and evaluation", () => {
     });
 
     expect(result.plannedActions).toEqual([
-      expect.objectContaining({
+      {
+        kind: "contribution_action",
         service: "contribution_operations",
-        method: "executeContributionAction",
-      }),
+        input: {
+          actionType: "amount_correction",
+          contributionId: "donation_1",
+        },
+      },
     ]);
   });
 
@@ -603,7 +607,7 @@ describe("mission control automation preview and evaluation", () => {
       }),
     ).toMatchObject({
       service: "contribution_operations",
-      method: "executeContributionAction",
+      input: { actionType: "amount_correction", contributionId: "donation_1" },
     });
 
     expect(
