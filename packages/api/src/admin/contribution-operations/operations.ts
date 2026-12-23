@@ -3,6 +3,7 @@ import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import { isCompletedContributionPaymentStatus } from "./catalog";
 import { buildContributionDetail } from "./detail-read-model";
+import { loadGiftCommitment } from "./gift-commitment";
 import { resolveTenantReceiptDeliveryPolicy } from "./receipt-delivery";
 import type { ContributionActionType } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
@@ -588,6 +589,7 @@ async function loadContributionOperationDetail(
     correctionResult,
     correctionRequestResult,
     pledgeRow,
+    giftCommitment,
   ] = await Promise.all([
     maybeFetchDonorRow({
       reader,
@@ -628,6 +630,11 @@ async function loadContributionOperationDetail(
       .order("created_at", { ascending: false })
       .limit(50),
     maybeFetchAgreement(input, donation.pledgeId),
+    input.sessionClient &&
+    donation.isRecurring &&
+    donation.intakeFormat === "line_based"
+      ? loadGiftCommitment(input.sessionClient, input.contributionId)
+      : null,
   ]);
 
   assertNoError(stagedGiftResult.error, "Failed to load staged gift.");
@@ -842,7 +849,8 @@ async function loadContributionOperationDetail(
           linkedGiftCount: asNullableNumber(pledgeRow.linked_gift_count) ?? 0,
           lastLinkedGiftAt: asString(pledgeRow.last_linked_gift_date),
         }
-      : null,
+      : (giftCommitment?.agreement ?? null),
+    commitmentLinked: giftCommitment?.linked,
     isLineBasedGift,
     isPostedLineBasedGift,
   });

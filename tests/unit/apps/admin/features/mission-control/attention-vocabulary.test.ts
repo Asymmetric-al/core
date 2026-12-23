@@ -58,4 +58,20 @@ describe("Mission Control attention vocabulary", () => {
       followUpLink({ contributionId: null, donorId: null, destination: null }),
     ).toBeNull();
   });
+
+  it.each([
+    [
+      "stopping_monthly_gifts",
+      "/contributions?monthlyGifts=stopping",
+      "Open requested stops",
+    ],
+    ["monthly_gifts", "/contributions?monthlyGifts=all", "Open monthly gifts"],
+  ] as const)(
+    "links %s to that list in Contributions",
+    (destination, href, label) => {
+      expect(
+        followUpLink({ contributionId: null, donorId: null, destination }),
+      ).toEqual({ href, label });
+    },
+  );
 });
