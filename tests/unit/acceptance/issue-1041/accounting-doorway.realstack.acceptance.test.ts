@@ -39,6 +39,7 @@ import {
   callDoorway,
   callerOf,
   effectsOf,
+  grantAllEntities,
   oneEntityTenant,
   rootsOf,
   serviceFor,
@@ -304,7 +305,9 @@ describe.skipIf(!ADMIN_URL)(
         const none = await effectsOf(db, [A, B]);
 
         for (const side of [A, B]) {
-          const { service } = serviceFor(db, await staff(db, side, "finance"));
+          const finance = await staff(db, side, "finance");
+          await grantAllEntities(db, finance);
+          const { service } = serviceFor(db, finance);
 
           for (const scope of [
             {},
@@ -331,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = start();
         await service.startSetup(first);
         const second = await addEntity(db, org.tenant);
+        await grantAllEntities(db, org.finance);
         const after = await effectsOf(db, [org]);
 
         for (const scope of [{}, { legalEntityId: org.entity }]) {

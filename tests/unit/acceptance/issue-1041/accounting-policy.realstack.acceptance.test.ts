@@ -46,6 +46,7 @@ import {
   addEntity,
   callerOf,
   oneEntityTenant,
+  grantAllEntities,
 } from "./accounting-doorway-harness";
 import {
   admissions,
@@ -758,6 +759,10 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await startedOrg(db);
         const second = await addEntity(db, org.tenant);
+        expect(
+          (await confirm(db, org, START, { p_legal_entity_id: second })).data,
+        ).toEqual({ outcome: "not_found" });
+        await grantAllEntities(db, org.finance);
         expect(
           (await confirm(db, org, START, { p_legal_entity_id: second })).data,
         ).toEqual({ outcome: "multi_entity_not_ready" });

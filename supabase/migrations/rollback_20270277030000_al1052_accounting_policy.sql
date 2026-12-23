@@ -1,4 +1,4 @@
--- Rollback of 20270276110000_al1052_accounting_policy.sql. Operator use only;
+-- Rollback of 20270277030000_al1052_accounting_policy.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any policy version exists.

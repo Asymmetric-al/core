@@ -1,20 +1,14 @@
 import typescript from "@typescript-eslint/eslint-plugin";
 import parser from "@typescript-eslint/parser";
-import next from "eslint-config-next/core-web-vitals";
+import react from "eslint-plugin-react";
 import hooks from "eslint-plugin-react-hooks";
-import turbo from "ultracite/eslint/turborepo";
+import { version } from "react";
 
 import oxlint from "../../oxlint.config.mts";
 import {
   oraclesConfig,
   ORACLE_GAP_WORKING_COPIES,
 } from "../eslint-config/oracles.mjs";
-
-const react = next.find((block) => block.plugins?.react)?.plugins.react;
-
-if (!react) {
-  throw new Error("Missing incumbent React lint plugin");
-}
 
 const nestedOracleIgnores = oxlint.ignorePatterns.flatMap((pattern) =>
   pattern.startsWith("**/") && !pattern.endsWith("/**")
@@ -33,11 +27,6 @@ export default [
     ],
   },
   ...oraclesConfig.map((block) => ({ ...block, languageOptions: { parser } })),
-  ...turbo.map((block) => ({
-    ...block,
-    files: ["apps/*/next.config.{js,mjs,ts,mts}"],
-    languageOptions: { parser },
-  })),
   {
     files: ["**/*.{js,jsx,mjs,cjs}"],
     languageOptions: { parser },
@@ -53,7 +42,7 @@ export default [
     languageOptions: { parser },
     ignores: ["**/*.config.mjs"],
     plugins: { react, "react-hooks": hooks },
-    settings: { react: { version: "detect" } },
+    settings: { react: { version } },
     rules: {
       "react-hooks/config": "error",
       "react-hooks/gating": "error",
