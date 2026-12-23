@@ -1,6 +1,4 @@
-import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
-import type { TenantPageRequest } from "@asym/auth/middleware";
 import { decodedOnce } from "@asym/auth/tenant-address";
 
 import { bindDataTools } from "@/features/data-tools/bindings";
@@ -8,7 +6,6 @@ import { bindDataTools } from "@/features/data-tools/bindings";
 import type { BindDataTools, ReadCookie } from "./binding-types";
 import { openDataTools } from "./open-data-tools";
 import type { OpenedDataTools } from "./open-data-tools";
-import { requestCookie } from "./request-cookie";
 import { DATA_TOOLS_TABS } from "./tabs";
 
 export const GRANTED_PAGES = "/granted";
@@ -71,20 +68,4 @@ export async function resolveDataToolsPage({
     (opened.decision.state === "no_access" || (await isKnown(address, opened)))
     ? `${GRANTED_PAGES}${address}`
     : pathname;
-}
-
-export async function dataToolsPage(
-  { pathname, request }: TenantPageRequest,
-  bind?: BindDataTools,
-): Promise<string> {
-  return await resolveDataToolsPage({
-    pathname,
-    readAuth: async () =>
-      await getAuthContext(request, {
-        roleClass: "staff",
-        allowAbsentScopeGeneration: true,
-      }),
-    readCookie: requestCookie(request),
-    bind,
-  });
 }

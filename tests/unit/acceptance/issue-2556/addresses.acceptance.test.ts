@@ -6,7 +6,6 @@ import type { BindDataTools } from "../../../../apps/admin/features/data-tools/b
 import { bindDataTools } from "../../../../apps/admin/features/data-tools/bindings";
 import { grantedDestinations } from "../../../../apps/admin/features/data-tools/menu";
 import {
-  dataToolsPage,
   GRANTED_PAGES,
   resolveDataToolsPage,
   UNKNOWN_PAGE,
@@ -27,7 +26,8 @@ import {
   UNKNOWN_IMPORT,
 } from "./shell-world";
 
-const { runProxy } = await import("../../../../apps/admin/lib/proxy-pipeline");
+const { dataToolsPage, runProxy } =
+  await import("../../../../apps/admin/lib/proxy-pipeline");
 
 const TABS = [
   "/data-tools",
