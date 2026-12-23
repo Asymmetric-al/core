@@ -391,6 +391,33 @@ describe("a session that expires while a person is typing", () => {
     },
   );
 
+  it.each([
+    ["counts text a person typed before the page was ready", NOTE, HELD],
+    ["does not count text the server rendered", "", WIPED],
+  ])("%s", async (_label, typed, expected) => {
+    const field = document.createElement("textarea");
+    field.defaultValue = "From the server";
+    document.body.append(field);
+    undo.push(() => field.remove());
+
+    if (typed) {
+      field.value = typed;
+    }
+
+    await openPage();
+    await elapse(HOUR);
+
+    expect({
+      covered: covered(),
+      signIn: heldDialog() !== null,
+      reloads: reload.mock.calls.length,
+    }).toEqual({
+      covered: expected.covered,
+      signIn: expected.signIn,
+      reloads: expected.reloads,
+    });
+  });
+
   it("counts text typed into an editable region", async () => {
     await openPage({
       children: (

@@ -656,8 +656,17 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     const { author: person } = requirePeople();
     await signIn(page, person.email, person.password);
     await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
-    await page.goto(NOTES);
-    await waitForHydratedForm(page);
+
+    const [list] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/admin/crm/notes" &&
+          response.request().method() === "GET",
+      ),
+      page.goto(NOTES),
+    ]);
+
+    expect(list.status(), "the page reads its list once it is ready").toBe(200);
     await page.getByLabel("Title").pressSequentially(title);
     await page.getByLabel("Body").pressSequentially(BODY);
   }

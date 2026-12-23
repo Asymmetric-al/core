@@ -60,8 +60,8 @@ function typedFieldOf(target: EventTarget | null): HTMLElement | null {
     : target.closest<HTMLElement>(EDITABLE);
 }
 
-function recordTyping(event: Event): void {
-  const field = event.isTrusted ? typedFieldOf(event.target) : null;
+function recordField(target: EventTarget | null): void {
+  const field = typedFieldOf(target);
 
   if (field) {
     forgetEmptyFields();
@@ -69,8 +69,27 @@ function recordTyping(event: Event): void {
   }
 }
 
+function recordTyping(event: Event): void {
+  if (event.isTrusted) {
+    recordField(event.target);
+  }
+}
+
+function recordEarlierTyping(): void {
+  const fields = document.querySelectorAll<
+    HTMLInputElement | HTMLTextAreaElement
+  >("input, textarea");
+
+  for (const field of fields) {
+    if (field.value !== field.defaultValue) {
+      recordField(field);
+    }
+  }
+}
+
 export function watchTyping(): () => void {
   document.addEventListener("input", recordTyping, true);
+  recordEarlierTyping();
 
   return () => {
     document.removeEventListener("input", recordTyping, true);
