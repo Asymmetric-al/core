@@ -8,6 +8,8 @@ import {
 import { readableCreatedMembershipInvitationSchema } from "@asym/api/admin/members/invitation-answer";
 import type { InvitationAnswerReason } from "@asym/api/admin/members/invitation-answer";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
+import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import {
@@ -82,6 +84,19 @@ import {
   InviteMissionarySubmit,
 } from "./invite-missionary-fields";
 import {
+  MemberCareAccessDialog,
+  MemberCareAccessSection,
+  MemberCareRoleHint,
+  OWN_MEMBER_CARE,
+  canGiveUpMemberCare,
+  isStaffRow,
+  opensMemberCare,
+  ownRolePrefix,
+} from "./member-care-access";
+import type { MemberCareStep } from "./member-care-access";
+import { ReadAfterWriteFailed, writeFailure } from "./member-write";
+import type { AfterUnknownWrite } from "./member-write";
+import {
   STAFF_SUBROLE_OPTIONS,
   loadPendingInvitations,
   loadStaffAccounts,
@@ -111,7 +126,6 @@ import {
 } from "@/features/mission-control/route-answer";
 import {
   NOT_CONFIRMED,
-  READ_FAILED_TOO,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
@@ -123,35 +137,6 @@ import {
 
 const MEMBERS_QUERY_KEY = ["admin", "members-directory"] as const;
 const INVITATIONS_QUERY_KEY = ["admin", "member-invitations"] as const;
-
-interface AfterUnknownWrite {
-  held: UnconfirmedWrite | undefined;
-  readFailed: boolean;
-  onReadAgain: () => void;
-  onUnknown: (error: Error, thing?: string) => void;
-}
-
-function ReadAfterWriteFailed({
-  readFailed,
-  onReadAgain,
-}: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
-  if (!readFailed) {
-    return null;
-  }
-
-  return (
-    <>
-      <p>{READ_FAILED_TOO}</p>
-      <Button type="button" variant="outline" size="sm" onClick={onReadAgain}>
-        Read again
-      </Button>
-    </>
-  );
-}
-
-function writeFailure(cause: unknown, fallback: string): Error {
-  return cause instanceof Error ? cause : new Error(fallback);
-}
 
 function isStaffSubrole(
   value: string | null | undefined,
@@ -354,6 +339,7 @@ function memberColumns({
   membersHeld,
   onChangeRole,
   onRevoke,
+  onGiveUpCare,
 }: {
   canManage: boolean;
   isOwnRow: (account: StaffAccount) => boolean;
@@ -362,6 +348,7 @@ function memberColumns({
   membersHeld: boolean;
   onChangeRole: (key: string) => void;
   onRevoke: (key: string) => void;
+  onGiveUpCare: () => void;
 }): DataGridColumnDef<StaffAccount>[] {
   const base: DataGridColumnDef<StaffAccount>[] = [
     {
@@ -448,6 +435,7 @@ function memberColumns({
           Boolean(account.is_tenant_admin) || account.role === "admin";
 
         const canGiveUpAdmin = isStaff && isCurrentRow(account) && isAdmin;
+        const canGiveUpCare = canGiveUpMemberCare(account, self);
         const name = staffName(account);
 
         return (
@@ -475,7 +463,20 @@ function memberColumns({
                 Give up admin
               </Button>
             ) : null}
-            {self && !canGiveUpAdmin ? <OwnMembershipNotice /> : null}
+            {canGiveUpCare ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={membersHeld}
+                onClick={onGiveUpCare}
+              >
+                Give up Member Care
+              </Button>
+            ) : null}
+            {self && !canGiveUpAdmin && !canGiveUpCare ? (
+              <OwnMembershipNotice />
+            ) : null}
             {self ? null : (
               <Button
                 type="button"
@@ -512,6 +513,7 @@ function InviteMemberDialog({
   const emailId = useId();
   const roleId = useId();
   const subroleId = useId();
+  const subroleHintId = useId();
   const adminId = useId();
   const reasonId = useId();
 
@@ -843,7 +845,13 @@ function InviteMemberDialog({
                       }
                     }}
                   >
-                    <SelectTrigger id={subroleId} className="w-full">
+                    <SelectTrigger
+                      id={subroleId}
+                      aria-describedby={
+                        staffRole === "member_care" ? subroleHintId : undefined
+                      }
+                      className="w-full"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -854,6 +862,10 @@ function InviteMemberDialog({
                       ))}
                     </SelectContent>
                   </Select>
+                  <MemberCareRoleHint
+                    id={subroleHintId}
+                    staffRole={staffRole}
+                  />
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -925,6 +937,7 @@ function ChangeRoleDialog({
   onChanged: () => void;
 } & AfterUnknownWrite) {
   const subroleId = useId();
+  const subroleHintId = useId();
   const adminId = useId();
   const reasonId = useId();
 
@@ -1096,7 +1109,13 @@ function ChangeRoleDialog({
                     }
                   }}
                 >
-                  <SelectTrigger id={subroleId} className="w-full">
+                  <SelectTrigger
+                    id={subroleId}
+                    aria-describedby={
+                      staffRole === "member_care" ? subroleHintId : undefined
+                    }
+                    className="w-full"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1107,6 +1126,7 @@ function ChangeRoleDialog({
                     ))}
                   </SelectContent>
                 </Select>
+                <MemberCareRoleHint id={subroleHintId} staffRole={staffRole} />
               </div>
 
               <div className="flex items-center gap-2">
@@ -1454,7 +1474,74 @@ function MembersDirectory({
     retry: false,
   });
 
-  const peopleReread = useRereadAfterUnknown(MEMBERS_QUERY_KEY, people);
+  const [careStep, setCareStep] = useState<MemberCareStep | null>(null);
+  const documentPrefix = useDocumentScope()?.addressPrefix;
+
+  const isOwnRow = useCallback(
+    (account: StaffAccount): boolean =>
+      Boolean(
+        (currentMembershipId &&
+          account.membership_id === currentMembershipId) ||
+        (currentUserId &&
+          (account.user_id === currentUserId || account.id === currentUserId)),
+      ),
+    [currentMembershipId, currentUserId],
+  );
+
+  const isCurrentRow = useCallback(
+    (account: StaffAccount): boolean =>
+      currentMembershipId
+        ? account.membership_id === currentMembershipId
+        : isOwnRow(account),
+    [currentMembershipId, isOwnRow],
+  );
+
+  const isOwnStaffRow = (account: StaffAccount) =>
+    isOwnRow(account) && isStaffRow(account);
+
+  const ownStaffRows = (people.data ?? []).filter(isOwnStaffRow);
+  const currentStaffRole = ownStaffRows.find(isCurrentRow)?.staff_role;
+
+  const administratorRole = isStaffSubrole(currentStaffRole)
+    ? currentStaffRole
+    : "development";
+
+  const openOwnAddress = (ownStaffRoles: number): boolean => {
+    if (documentPrefix === undefined) {
+      return false;
+    }
+
+    const prefix = ownRolePrefix(
+      documentPrefix,
+      administratorRole,
+      ownStaffRoles,
+    );
+
+    if (prefix === documentPrefix) {
+      return false;
+    }
+
+    loadDocument(withAppBasePath(`${prefix}/settings/teams`));
+
+    return true;
+  };
+
+  const peopleReread = useRereadAfterUnknown(
+    MEMBERS_QUERY_KEY,
+    people,
+    (things, accounts) => {
+      if (!things.includes(OWN_MEMBER_CARE) || !accounts) {
+        return;
+      }
+
+      const own = accounts.filter(isOwnStaffRow);
+      const done = own.some(opensMemberCare) === (careStep === "give");
+
+      if (openOwnAddress(own.length) || done) {
+        setCareStep(null);
+      }
+    },
+  );
 
   const invitationsReread = useRereadAfterUnknown(
     INVITATIONS_QUERY_KEY,
@@ -1520,37 +1607,28 @@ function MembersDirectory({
       (invitation) => invitation.id === revokeInviteTargetId,
     ) ?? null;
 
-  const memberDialogOpen = roleTarget !== null || revokeTarget !== null;
+  const memberDialogOpen =
+    roleTarget !== null || revokeTarget !== null || careStep !== null;
+
   const invitationDialogOpen = inviteOpen || revokeInviteTarget !== null;
 
   const headingId = useId();
   const invitationsHeadingId = useId();
   const revokedInvitationsHeadingId = useId();
 
-  const isOwnRow = useCallback(
-    (account: StaffAccount): boolean =>
-      Boolean(
-        (currentMembershipId &&
-          account.membership_id === currentMembershipId) ||
-        (currentUserId &&
-          (account.user_id === currentUserId || account.id === currentUserId)),
-      ),
-    [currentMembershipId, currentUserId],
-  );
-
-  const isCurrentRow = useCallback(
-    (account: StaffAccount): boolean =>
-      currentMembershipId
-        ? account.membership_id === currentMembershipId
-        : isOwnRow(account),
-    [currentMembershipId, isOwnRow],
-  );
-
   const refreshAll = async () => {
     await queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
 
     if (canManage) {
       await queryClient.invalidateQueries({ queryKey: INVITATIONS_QUERY_KEY });
+    }
+  };
+
+  const memberCareChanged = (enabled: boolean) => {
+    const others = ownStaffRows.filter((account) => !opensMemberCare(account));
+
+    if (!openOwnAddress(others.length + (enabled ? 1 : 0))) {
+      runDetached(refreshAll());
     }
   };
 
@@ -1564,6 +1642,7 @@ function MembersDirectory({
         membersHeld,
         onChangeRole: setRoleTargetKey,
         onRevoke: setRevokeTargetKey,
+        onGiveUpCare: () => setCareStep("give-up"),
       }),
     [canManage, isCurrentRow, isOwnRow, memberHolds, membersHeld],
   );
@@ -1759,6 +1838,8 @@ function MembersDirectory({
                 const canGiveUpAdmin =
                   isStaff && isCurrentRow(original) && isAdmin;
 
+                const canGiveUpCare = canGiveUpMemberCare(original, self);
+
                 return (
                   <Item variant="outline" render={<div />}>
                     <ItemContent className="min-w-0 basis-48">
@@ -1811,7 +1892,18 @@ function MembersDirectory({
                             Give up admin
                           </Button>
                         ) : null}
-                        {self && !canGiveUpAdmin ? (
+                        {canGiveUpCare ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={membersHeld}
+                            onClick={() => setCareStep("give-up")}
+                          >
+                            Give up Member Care
+                          </Button>
+                        ) : null}
+                        {self && !canGiveUpAdmin && !canGiveUpCare ? (
                           <OwnMembershipNotice />
                         ) : null}
                         {self ? null : (
@@ -1849,6 +1941,16 @@ function MembersDirectory({
             />
           )}
         </section>
+
+        {canManage ? (
+          <MemberCareAccessSection
+            accounts={people.data}
+            failed={people.isError}
+            held={membersHeld}
+            isOwnRow={isOwnRow}
+            onGive={() => setCareStep("give")}
+          />
+        ) : null}
 
         {canManage ? (
           <section
@@ -1956,6 +2058,18 @@ function MembersDirectory({
             onRevoked={() => runDetached(refreshAll())}
             {...afterMembersWrite}
           />
+          {careStep === null ? null : (
+            <MemberCareAccessDialog
+              step={careStep}
+              administratorRole={administratorRole}
+              onClose={() => setCareStep(null)}
+              onChanged={memberCareChanged}
+              {...afterMembersWrite}
+              onUnknown={(error) =>
+                peopleReread.afterWriteError(error, OWN_MEMBER_CARE)
+              }
+            />
+          )}
           <RevokeInvitationDialog
             target={revokeInviteTarget}
             onClose={() => setRevokeInviteTargetId(null)}

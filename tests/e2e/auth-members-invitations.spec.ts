@@ -1999,4 +1999,133 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       { party_id: worker.partyId, linked_via: "invitation" },
     ]);
   });
+
+  test("an only administrator takes Member Care access, opens it through the role choice and gives it up (AL-2899)", async ({
+    page,
+  }) => {
+    test.skip(
+      test.info().project.name !== "auth-mail-admin",
+      "runs once on the admin project",
+    );
+    test.skip(
+      !env?.dbUrl,
+      "requires local Supabase stack (bun run test:e2e:auth-mail)",
+    );
+    test.slow();
+    const { stack } = requireState();
+    const careTenant = randomUUID();
+    const careOrganization = `Care Org ${careTenant.slice(0, 8)}`;
+    const administrator = await createConfirmedLogin(stack, "care-admin");
+    const plain = `${ADMIN_ORIGIN}/${careTenant}`;
+    const asAdministrator = `${ADMIN_ORIGIN}/${careTenant}~development`;
+    const asMemberCare = `${ADMIN_ORIGIN}/${careTenant}~member_care`;
+
+    try {
+      await withOwner(stack, async (db) => {
+        await db.query(
+          "insert into public.tenants (id, name, slug, status) values ($1, $2, $3, 'active')",
+          [careTenant, careOrganization, `care-${careTenant}`],
+        );
+        await db.query(
+          "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'development', true)",
+          [administrator.userId, careTenant],
+        );
+      });
+      await signInOnOrigin(
+        page,
+        ADMIN_ORIGIN,
+        administrator.email,
+        administrator.password,
+      );
+      await page.goto(`${plain}/care`);
+      await expect(
+        page.getByText("No access to Member Care", { exact: true }),
+      ).toBeVisible();
+
+      await page.goto(`${plain}/settings/teams`);
+      const access = page.getByRole("region", { name: "Member Care access" });
+      await expect(access.getByRole("status")).toHaveText(
+        "Nobody has Member Care access",
+      );
+      await proveStaffPassword(page, administrator.password);
+      await access
+        .getByRole("button", { name: "Give me Member Care access" })
+        .click();
+      const give = page.getByRole("dialog");
+      await give.getByLabel("Reason").fill("I look after our families");
+      await give.getByRole("button", { name: "Give me access" }).click();
+
+      await expect(page).toHaveURL(`${asAdministrator}/settings/teams`);
+      await expect(access.getByRole("status")).toHaveText(
+        "1 person has Member Care access",
+      );
+      await expect(access.getByRole("listitem")).toHaveText(
+        `${administrator.name} (you)`,
+      );
+      await page
+        .getByRole("link", { name: "Contributions", exact: true })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`${asAdministrator}/`));
+      await expect(page).not.toHaveURL(/settings\/teams/);
+
+      await page.goto("/choose-organization");
+      await page
+        .getByRole("link", { name: `${careOrganization}: Member care` })
+        .click();
+      await expect(page).toHaveURL(new RegExp(asMemberCare));
+      await page.goto(`${asMemberCare}/care`);
+      await expect(
+        page.getByRole("link", { name: "Open directory" }),
+      ).toBeVisible();
+
+      await page.goto("/choose-organization");
+      await page
+        .getByRole("link", { name: `${careOrganization}: Development` })
+        .click();
+      await expect(page).toHaveURL(new RegExp(asAdministrator));
+      await page.goto(`${asAdministrator}/settings/teams`);
+      await page.getByRole("button", { name: "Give up Member Care" }).click();
+      const giveUp = page.getByRole("dialog");
+      await giveUp.getByLabel("Reason").fill("A colleague serves now");
+      await giveUp.getByRole("button", { name: "Give up Member Care" }).click();
+      await expect(page).toHaveURL(`${plain}/settings/teams`);
+      await expect(access.getByRole("status")).toHaveText(
+        "Nobody has Member Care access",
+      );
+      await page.goto(`${plain}/care`);
+      await expect(
+        page.getByText("No access to Member Care", { exact: true }),
+      ).toBeVisible();
+      await withOwner(stack, async (db) =>
+        expect(
+          (
+            await db.query(
+              "select action, details->>'reason' as reason from public.audit_logs where tenant_id = $1 and user_id = $2 and action like 'membership_%' order by created_at",
+              [careTenant, administrator.userId],
+            )
+          ).rows,
+        ).toEqual([
+          { action: "membership_granted", reason: "I look after our families" },
+          { action: "membership_revoked", reason: "A colleague serves now" },
+        ]),
+      );
+    } finally {
+      await withOwner(stack, async (db) => {
+        for (const table of [
+          "authz.memberships",
+          "public.audit_logs",
+          "private.staff_session_proofs",
+        ]) {
+          await db.query(`delete from ${table} where tenant_id = $1`, [
+            careTenant,
+          ]);
+        }
+
+        await db.query("delete from public.tenants where id = $1", [
+          careTenant,
+        ]);
+      });
+      await deleteUser(stack, administrator.userId);
+    }
+  });
 });

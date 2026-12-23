@@ -1360,14 +1360,18 @@ describe("Members screen", () => {
         return within(row);
       };
 
-      for (const label of ["Missionary", "Member care"]) {
-        const own = membership(label);
-        expect(own.queryByRole("button")).toBeNull();
-        expect(
-          own.getByText("You can’t revoke your own membership."),
-        ).toBeTruthy();
-        expect(own.getByText("You")).toBeTruthy();
-      }
+      const missionary = membership("Missionary");
+      expect(missionary.queryByRole("button")).toBeNull();
+      expect(
+        missionary.getByText("You can’t revoke your own membership."),
+      ).toBeTruthy();
+      expect(missionary.getByText("You")).toBeTruthy();
+
+      const care = membership("Member care");
+      expect(
+        care.getAllByRole("button").map((button) => button.textContent),
+      ).toEqual(["Give up Member Care"]);
+      expect(care.getByText("You")).toBeTruthy();
 
       const current = membership("Give up admin");
       expect(current.getByText("You")).toBeTruthy();
