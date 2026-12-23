@@ -85,7 +85,11 @@ afterEach(() => {
 test("names the signed-in giver and explains which offline gifts can be missing", () => {
   render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(screen.getByText(/giving activity for Avery Donor/i)).toBeTruthy();
-  expect(screen.getByText(/checks and bank transfers.*import/i)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+    ),
+  ).toBeTruthy();
 });
 
 /** What the page's polite live regions currently say. */

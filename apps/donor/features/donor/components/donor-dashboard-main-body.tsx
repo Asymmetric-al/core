@@ -5,9 +5,11 @@ import {
   mapToRecentUpdate,
   useDonorFeedPosts,
   useDonorPortalSnapshot,
+  useDonorRecurring,
   useDonorWallet,
 } from "@asym/database/hooks";
 import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -44,9 +46,10 @@ import { FeaturedUpdateHero } from "./featured-update-hero";
 import {
   giveHref,
   givenThisYear,
+  hasPassedGiftDate,
   lastSupported,
   nextScheduledGift,
-  noNextGiftNote,
+  noNextGift,
   overviewAlerts,
   statementPromptYear,
   statementSeasonYear,
@@ -57,6 +60,7 @@ import { UpdateRailThumbnail } from "./update-rail-thumbnail";
 import type { OverviewAlert } from "./overview/overview-model";
 
 import { formatGiftMoney } from "@/lib/gift-status";
+import { parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -139,6 +143,7 @@ function StatCard({
   href,
   linkLabel,
   loading,
+  failure,
 }: {
   title: string;
   value: React.ReactNode;
@@ -146,6 +151,7 @@ function StatCard({
   href: string;
   linkLabel: string;
   loading: boolean;
+  failure?: React.ReactNode;
 }) {
   const titleId = React.useId();
 
@@ -182,14 +188,16 @@ function StatCard({
         </CardAction>
       </CardHeader>
       <CardContent>
-        <div className="@container flex flex-col gap-1">
-          <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[8rem]:text-base sm:min-h-8 sm:text-2xl">
-            {loading ? <Skeleton className="h-lh w-16" /> : value}
+        {failure ?? (
+          <div className="@container flex flex-col gap-1">
+            <div className="min-h-14 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[8rem]:text-base sm:min-h-8 sm:text-2xl">
+              {loading ? <Skeleton className="h-lh w-16" /> : value}
+            </div>
+            <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
+              {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
+            </div>
           </div>
-          <div className="min-h-15 text-sm text-muted-foreground max-[380px]:min-h-25 sm:min-h-10">
-            {loading ? <Skeleton className="h-lh w-24 max-w-full" /> : detail}
-          </div>
-        </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -454,23 +462,75 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   const today = dayKey === null ? null : calendarStart(dayKey);
   const portal = portalQuery.data;
   const firstName = portal?.profile?.displayName?.split(" ")[0];
+  const donorId = portal?.donor?.id;
+  const monthlyQuery = useDonorRecurring(donorId, parseMonthlyGifts);
+  const monthlyRefused = readRefusalKind(monthlyQuery.error) !== null;
+  const monthlyGifts = monthlyRefused ? undefined : monthlyQuery.data;
+  const dayStart = today?.getTime() ?? 0;
+
+  const monthlyRereadDue =
+    monthlyQuery.data !== undefined &&
+    Math.max(monthlyQuery.dataUpdatedAt, monthlyQuery.errorUpdatedAt) <
+      dayStart;
+
+  const monthlyDatePassed =
+    today !== null &&
+    monthlyGifts !== undefined &&
+    monthlyQuery.dataUpdatedAt < dayStart &&
+    hasPassedGiftDate(monthlyGifts, today);
+
+  const monthlyFailed =
+    monthlyQuery.isError &&
+    (monthlyGifts === undefined ||
+      monthlyQuery.hasNextPage ||
+      (monthlyDatePassed && !monthlyRereadDue));
+
+  const monthlyLoading =
+    donorId !== undefined &&
+    !monthlyQuery.isError &&
+    (monthlyQuery.isPending || monthlyQuery.hasNextPage);
+
+  React.useEffect(() => {
+    if (monthlyRereadDue && monthlyQuery.fetchStatus === "idle") {
+      monthlyQuery.refetch({ cancelRefetch: false }).catch(() => undefined);
+    }
+  });
+
+  React.useEffect(() => {
+    if (
+      monthlyQuery.hasNextPage &&
+      !monthlyRereadDue &&
+      !monthlyQuery.isFetching &&
+      !monthlyQuery.isError
+    ) {
+      monthlyQuery
+        .fetchNextPage({ cancelRefetch: false })
+        .catch(() => undefined);
+    }
+  });
 
   const alerts =
     today === null
       ? []
       : overviewAlerts({
           snapshot: portal,
+          monthlyGifts,
           wallet: walletQuery.data,
           now: today,
         });
 
   const year = today === null ? null : givenThisYear(portal, today);
-  const next = today === null ? null : nextScheduledGift(portal, today);
 
-  const nextDetail =
+  const next =
+    today === null ? null : nextScheduledGift(portal, today, monthlyGifts);
+
+  const nextGift =
     next === null || today === null
-      ? noNextGiftNote(portal)
-      : `To ${next.name} ${whenFrom(next.date, today)}`;
+      ? noNextGift(portal, monthlyGifts)
+      : {
+          value: next.amount,
+          note: `To ${next.name} ${whenFrom(next.date, today)}`,
+        };
 
   const showStatementSlot =
     today !== null && statementSeasonYear(today) !== null;
@@ -484,7 +544,20 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
   // still loading, not failed or empty.
   const portalLoading = portalQuery.isPending;
 
+  const pageRef = React.useRef<HTMLDivElement>(null);
+  const heading = () => pageRef.current?.querySelector("h1");
+
+  const { failureView: monthlyView, ...monthlyRetry } = useLoadRetry({
+    error: monthlyFailed && monthlyQuery.error,
+    loading: monthlyLoading,
+    onRetry: monthlyQuery.isFetchNextPageError
+      ? monthlyQuery.fetchNextPage
+      : monthlyQuery.refetch,
+    landing: heading,
+  });
+
   const attentionPending =
+    (monthlyLoading && !monthlyRetry.retrying) ||
     (portalLoading && !portalQuery.isFetched) ||
     (walletQuery.isPending && !walletQuery.isFetched);
 
@@ -492,11 +565,6 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
 
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
-
-  // Both retries, and any recovery, land on the same page heading: however a
-  // load recovers, focus on its error view moves there.
-  const pageRef = React.useRef<HTMLDivElement>(null);
-  const heading = () => pageRef.current?.querySelector("h1");
 
   const summaryError =
     Boolean(portalQuery.error) || !portal?.donations || !portal.recurringGifts;
@@ -674,11 +742,36 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
           />
           <StatCard
             title="Next gift"
-            value={next ? next.amount : "None scheduled"}
-            detail={nextDetail}
+            value={nextGift.value}
+            detail={nextGift.note}
             href="/donor-dashboard/pledges"
             linkLabel="Recurring gifts"
-            loading={summaryLoading}
+            loading={summaryLoading || (monthlyDatePassed && monthlyRereadDue)}
+            failure={
+              monthlyRetry.retrying || (!summaryLoading && monthlyFailed) ? (
+                <div
+                  ref={monthlyView}
+                  className="flex flex-col items-start gap-3"
+                >
+                  <p
+                    key={monthlyRetry.failedRetries}
+                    role="alert"
+                    className="text-sm text-foreground"
+                  >
+                    We couldn’t load monthly gifts.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={monthlyRetry.retrying}
+                    focusableWhenDisabled
+                    onClick={monthlyRetry.retry}
+                  >
+                    {monthlyRetry.retrying ? "Trying again…" : "Try again"}
+                  </Button>
+                </div>
+              ) : null
+            }
           />
           <SupportedCard
             snapshot={portal}
