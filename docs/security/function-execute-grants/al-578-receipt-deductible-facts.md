@@ -10,7 +10,7 @@
 | `private.serialize_receipt_fact_version()` (replaced)           | DEFINER  | `postgres` (owner)                      |
 | `tenant_guard.gift_deductibility_inputs(uuid, uuid)` (replaced) | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270276150000_al578_receipt_deductible_facts.sql` freezes, on each
+Migration `20270277070000_al578_receipt_deductible_facts.sql` freezes, on each
 line of a new receipt version, the answer to "what did the donor receive in
 return" and the amount that follows from it. The four replaced functions keep
 their signature, owner, mode and grants.
