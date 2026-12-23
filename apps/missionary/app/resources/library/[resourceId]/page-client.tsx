@@ -34,9 +34,10 @@ export default function ResourcePage() {
 
   useEffect(() => {
     const goingBack = () => rememberOpened(resourceId);
-    window.addEventListener("popstate", goingBack);
+    window.addEventListener("popstate", goingBack, { capture: true });
 
-    return () => window.removeEventListener("popstate", goingBack);
+    return () =>
+      window.removeEventListener("popstate", goingBack, { capture: true });
   }, [resourceId]);
 
   return (

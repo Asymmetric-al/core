@@ -319,10 +319,14 @@ describe("AL-2145: finding a resource", () => {
   });
 
   it("returns to the resource that was open, with the list read again", async () => {
+    const routed = { leave() {} };
+    const routerListener = () => routed.leave();
+    window.addEventListener("popstate", routerListener);
     const one = showOne("q=home");
+    routed.leave = one.unmount;
     await one.findByRole("heading", { level: 1, name: "Writing home" });
     fireEvent.popState(window);
-    one.unmount();
+    window.removeEventListener("popstate", routerListener);
     const view = show(<ResourcesPage />, "q=home");
     const link = await view.findByRole("link", { name: /Writing home/ });
     await waitFor(() => expect(document.activeElement).toBe(link));
