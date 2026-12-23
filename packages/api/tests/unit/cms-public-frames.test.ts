@@ -123,6 +123,7 @@ describe("readPublicWorkerFrame", () => {
           paragraphs: ["A new well."],
           images: [],
           createdAt: "2026-12-01T10:00:00+00:00",
+          timeZone: null,
         },
       ],
     });
@@ -335,7 +336,34 @@ describe("readPublicWorkerFrame", () => {
         paragraphs: ["Still here."],
         images: [],
         createdAt: null,
+        timeZone: null,
       },
+    ]);
+  });
+
+  it("carries each update's own time zone, and reads a missing, empty or malformed one as none without dropping the update", async () => {
+    const zones = async (...values: unknown[]) => {
+      state.answer.data = [
+        {
+          ...WORKER_ROW,
+          updates: values.map((time_zone) => ({
+            ...WORKER_ROW.updates[0],
+            time_zone,
+          })),
+        },
+      ];
+      const frame = await readPublicWorkerFrame(HOST, "/w-ok", R1);
+
+      return frame?.updates.map((update) => update.timeZone);
+    };
+
+    await expect(zones("Asia/Bangkok", "America/Los_Angeles")).resolves.toEqual(
+      ["Asia/Bangkok", "America/Los_Angeles"],
+    );
+    await expect(zones(null, undefined, 7)).resolves.toEqual([
+      null,
+      null,
+      null,
     ]);
   });
 

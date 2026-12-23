@@ -7,6 +7,14 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
 
+const DESTINATIONS = [
+  "payment_settings",
+  "monthly_gifts",
+  "stopping_monthly_gifts",
+] as const;
+
+export type MissionControlAttentionDestination = (typeof DESTINATIONS)[number];
+
 export interface MissionControlNeedsAttentionItem {
   id: string;
   taskId: string | null;
@@ -17,6 +25,7 @@ export interface MissionControlNeedsAttentionItem {
   summary: string;
   contributionId: string | null;
   donorId: string | null;
+  destination?: MissionControlAttentionDestination | null;
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -42,6 +51,7 @@ const attentionItemsSchema = z.array(
     summary: z.string(),
     contributionId: z.string().nullable(),
     donorId: z.string().nullable(),
+    destination: z.enum(DESTINATIONS).nullish(),
     firstSeenAt: z.string(),
     lastSeenAt: z.string(),
   }),

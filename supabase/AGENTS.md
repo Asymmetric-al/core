@@ -25,7 +25,7 @@ Use this doc when a task touches:
 3. Ensure seed data satisfies relational constraints and required columns.
 4. Keep secrets out of SQL and docs (env vars only).
 5. Tenant tables keep RLS enabled and forced, with tenant-scoped policies; `anon` and `PUBLIC` get no reads. Making any read public needs a new owner ruling (`docs/security/tenant-read-floor.md`). Every policy for signed-in users on a tenant table requires `tenant_id = (SELECT authz.current_tenant_id())` plus its role-class or own-row condition, each helper call a whole sub-select, such as `(SELECT authz.assignment_is('staff'))`, and no helper given a column of the row. `authz.current_tenant_id()` returns the tenant the request's `x-asym-tenant` header names only when the request's one assignment resolves there; it reads no token claim. Write a policy that has no tenant condition only as a reviewed entry in `docs/security/tenant-policy-exceptions.json`; the catalog gate enforces both (`docs/security/tenant-guard.md`, CI gates). No-JWT server work that must stay inside one tenant uses `withTenant` (`docs/security/tenant-guard.md`). Tenant commands, worker entry points, platform commands and their `public` wrappers follow "Command lane" in the same document.
-6. New objects in `public` get no default grant: `postgres`'s default privileges there grant nothing to `anon` or `authenticated` (`20261117034926`). Each migration grants exactly what it needs, by name, and a table grant to either role needs a policy that admits it; the catalog gate fails one that none admits.
+6. New objects in `public` get no default grant: `postgres`'s default privileges there grant nothing to `anon` or `authenticated` (`20261117034926`), and a function `postgres` or `tenant_guard` creates in any schema starts without EXECUTE for `PUBLIC` (`20270320010000`). Revoke by name all the same; `ALTER DEFAULT PRIVILEGES IN SCHEMA … REVOKE … FROM PUBLIC` does nothing. Each migration grants exactly what it needs, by name, and a table grant to either role needs a policy that admits it; the catalog gate fails one that none admits.
 7. Run migration + seed + count checks before finalizing. CI (`.github/workflows/ci-integration.yml`) also runs `node scripts/verify/supabase-migrations.mjs` (`bun run verify:supabase-migrations`; needs `DATABASE_URL` for a disposable Postgres), which applies the migrations, refuses any index they leave invalid in a schema they own, and runs the tenant RLS catalog gate: every public tenant table needs RLS enabled and forced plus a policy or a reviewed entry in `docs/security/rls-deny-by-default-exceptions.json`, every request-callable `SECURITY DEFINER` function in a request-USAGE schema must call an approved caller-resolution helper or be listed in `docs/security/definer-caller-check-exceptions.json`, and every request-role `storage.objects` policy must constrain `bucket_id` to literal bucket names and bind a path segment to `authz.caller_tenant_ids()`.
 8. A new migration takes no long lock on a large table, or carries a reviewed header: see "Locks on large tables" below.
 9. Name a function argument that carries a tenant id so that it ends in `_tenant_id` (`p_tenant_id`). The generated types read a tenant id from its name: one that ends in `_tenant_id`, or is exactly `p_tenant` or `target_tenant`, stays non-null, except in the functions `scripts/db/sql-argument-rules.mts` lists as accepting a null tenant, each with what null means there. Every other argument accepts null, so a tenant id under another name (`p_tenant_uuid`, `p_org_id`) would too. `tests/unit/packages/database/rpc-args-compiler.test.ts` fails on a new argument name that mentions a tenant or an organization until it is decided.
@@ -78,6 +78,25 @@ What the check does not see, so the reviewer reads for it: a listed table rename
 
 After the migrations run, the replay (`scripts/verify/supabase-migrations.mjs`) and the release job's gates refuse any index left invalid in a schema the migrations own (`scripts/lib/invalid-indexes.mjs`; the platform's own schemas, `EXCLUDED_SCHEMA_PATTERN`, are left out, as the name-collision gate leaves them out).
 
+## Database collation
+
+Both hosted Supabase databases (`development` and `preview`) sort and case-fold text with ICU locale `en-US` and `LC_COLLATE` / `LC_CTYPE` `en_US.UTF-8` (`datlocprovider = 'i'`, `datlocale = 'en-US'`, `datcollate = 'en_US.UTF-8'`, `datctype = 'en_US.UTF-8'`). Read the live setting on any project with:
+
+```sql
+SELECT datlocprovider, coalesce(datlocale, '') AS datlocale, datcollate, datctype
+FROM pg_catalog.pg_database
+WHERE datname = pg_catalog.current_database();
+```
+
+Every disposable migration-replay or test database must match hosted so CI and local runs see the same text order and case folding:
+
+- Creating a database on an existing server: `CREATE DATABASE <name> TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US' LC_COLLATE 'en_US.UTF-8' LC_CTYPE 'en_US.UTF-8';`
+- Initializing a fresh cluster or Docker Postgres container: `initdb --locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8` (for Docker, `POSTGRES_INITDB_ARGS="--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"`).
+
+Suites that create their own databases with a plain `CREATE DATABASE` (such as the CMS clean baseline and release schema-fingerprint suites) require a server initialized like hosted (the second option) so `template0` and newly created databases inherit ICU `en-US`.
+
+`scripts/verify/supabase-migrations.mjs` refuses to run on a target database whose collation does not match hosted. In tests that compare catalog-ordered text against a code-point literal list, add an explicit `COLLATE "C"` or sort in TypeScript.
+
 ## Demo dataset
 
 - Seed file: `supabase/seed.sql`
@@ -112,7 +131,7 @@ The migration writes `disposable` only on a database whose profiles, donors and 
   (`docs/ops/release-job.md`).
 - Generated types: after a migration that changes `public`, run `bun run db:types` (needs Docker) and commit
   `packages/database/types/supabase.generated.ts`. `bun run db:types --check` fails when the committed file is
-  stale; the required `local-supabase` job runs it on every pull request (#3298).
+  stale; the required `local-supabase` job runs it in the merge queue (#3298).
 - Row-count verification:
   - `bash ./scripts/seed-demo.sh verify`
 

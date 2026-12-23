@@ -41,7 +41,9 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { ASKED_TO_BE_ANONYMOUS } from "./hub-model";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { useSingleFlight } from "./single-flight";
 
 import {
   isUnknownOutcome,
@@ -61,8 +63,15 @@ const listAnswer = z.object({
   canAdopt: z.boolean(),
 });
 
+const STOP_OUTCOMES = [
+  "stop_requested",
+  "already_stopping",
+  "already_ended",
+  "stop_recorded",
+] as const;
+
 const cancelAnswer = z.object({
-  result: z.object({ outcome: z.string(), group_id: z.uuid() }),
+  result: z.object({ outcome: z.enum(STOP_OUTCOMES), group_id: z.uuid() }),
 });
 
 const adoptAnswer = z.object({
@@ -78,6 +87,11 @@ const STATUS_LABELS: Record<StaffCommitmentRow["status"], string> = {
   not_started: "Not started",
 };
 
+const CONTROL_LABELS = {
+  control_lost: "Can’t stop payments here",
+  quarantined: "View only",
+};
+
 const AMOUNT_STATUS = {
   failed: "The amount change failed. The monthly amount is unchanged.",
   pending: "Amount change pending. The last confirmed amount is shown.",
@@ -85,14 +99,47 @@ const AMOUNT_STATUS = {
     "Amount change unconfirmed. The last confirmed amount is shown. Check the subscription with the payment provider.",
 };
 
+const SKIP_STATUS = {
+  requested: (date: string) =>
+    `The donor asked to skip the gift on ${date}. It is not set yet.`,
+  confirmed: (date: string) =>
+    `The gift on ${date} will be skipped, as the donor asked. It is set at the payment provider.`,
+  uncertain: (date: string) =>
+    `The donor asked to skip the gift on ${date}. We could not confirm it. Check the subscription with the payment provider.`,
+  failed: (date: string) =>
+    `The donor asked to skip the gift on ${date}, but the skip failed. The gift is still planned.`,
+};
+
 const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
   {
     amount_mismatch: "Paid amount differs from the commitment",
     retry_fired_anyway: "Payment collected after the gift stopped",
     unexpected_period: "Payment for an unexpected month",
+    skipped_date_paid: "Payment for a date the donor asked to skip",
   };
 
+export type MonthlyGiftsView = "all" | "stopping";
+
 const CANCELLABLE = new Set(["pending", "active", "past_due"]);
+
+const STOP_REQUESTED =
+  "Stop requested. Payments may continue until the provider confirms.";
+
+const STOP_TOASTS = {
+  already_ended: "This monthly gift has already ended.",
+  already_stopping: STOP_REQUESTED,
+  stop_recorded:
+    "Stop recorded. Core cannot send it while the account is outside its control. Payments may continue. Confirm the stop with the payment provider.",
+  stop_requested: STOP_REQUESTED,
+} satisfies Record<(typeof STOP_OUTCOMES)[number], string>;
+
+function stopLabel(recordOnly: boolean, status: string) {
+  if (recordOnly) {
+    return "Record stop";
+  }
+
+  return status === "stop_pending" ? "Retry stop" : "Cancel monthly gift";
+}
 
 function shouldRefresh(error: Error) {
   return (
@@ -120,6 +167,7 @@ function statusVariant(status: StaffCommitmentRow["status"]) {
 
 function loadCommitments(
   donorId: string | undefined,
+  stopping: boolean,
   after: string | undefined,
   signal: AbortSignal,
 ) {
@@ -127,6 +175,10 @@ function loadCommitments(
 
   if (donorId) {
     query.set("donorId", donorId);
+  }
+
+  if (stopping) {
+    query.set("status", "stop_pending");
   }
 
   if (after) {
@@ -268,8 +320,13 @@ function CancelCommitmentForm({
   const queryClient = useQueryClient();
   const field = useReasonField();
   const [requestKey] = useState(() => crypto.randomUUID());
+  const recordOnly = commitment.ctrl_state !== "managed";
+  const noticeId = useId();
+
+  const flight = useSingleFlight();
 
   const cancel = useMutation({
+    onSettled: flight.settle,
     mutationFn: (reason: string) =>
       writeRoute(
         () =>
@@ -294,11 +351,7 @@ function CancelCommitmentForm({
     },
     async onSuccess({ result }) {
       field.setReason("");
-      toast.success(
-        result.outcome === "already_ended"
-          ? "This monthly gift has already ended."
-          : "Stop requested. Payments may continue until the provider confirms.",
-      );
+      toast.success(STOP_TOASTS[result.outcome]);
       await queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
     },
   });
@@ -313,11 +366,21 @@ function CancelCommitmentForm({
         const reason = field.check();
 
         if (reason && !cancel.isPending) {
-          cancel.mutate(reason);
+          flight.start(() => cancel.mutate(reason));
         }
       }}
     >
-      <ReasonField label="Reason to cancel" field={field} />
+      {recordOnly ? (
+        <p id={noticeId} className="text-sm text-muted-foreground">
+          Core cannot reach this payment account. Recording the stop sends
+          nothing to the payment provider. Payments may continue, so confirm the
+          stop with the payment provider.
+        </p>
+      ) : null}
+      <ReasonField
+        label={recordOnly ? "Reason to stop" : "Reason to cancel"}
+        field={field}
+      />
       {cancel.isError ? (
         <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
@@ -325,14 +388,10 @@ function CancelCommitmentForm({
         </Alert>
       ) : null}
       <SubmitButton
-        describedBy={titleId}
+        describedBy={recordOnly ? `${titleId} ${noticeId}` : titleId}
         pending={cancel.isPending}
-        idle={
-          commitment.status === "stop_pending"
-            ? "Retry stop"
-            : "Cancel monthly gift"
-        }
-        busy="Requesting stop…"
+        idle={stopLabel(recordOnly, commitment.status)}
+        busy={recordOnly ? "Recording stop…" : "Requesting stop…"}
       />
     </form>
   );
@@ -431,7 +490,10 @@ function AdoptCaseForm({
     );
   };
 
+  const flight = useSingleFlight();
+
   const adopt = useMutation({
+    onSettled: flight.settle,
     mutationFn: (input: {
       lines: { line_id: string; amount_cents: number }[];
       reason: string;
@@ -538,7 +600,9 @@ function AdoptCaseForm({
 
       if (lines && !adopt.isPending) {
         onIssue(null);
-        adopt.mutate({ lines, reason: value.reason.trim() });
+        flight.start(() =>
+          adopt.mutate({ lines, reason: value.reason.trim() }),
+        );
       }
     },
   });
@@ -661,8 +725,13 @@ function CommitmentCard({
               {commitment.needs_proof ? (
                 <Badge variant="warning">Needs proof</Badge>
               ) : null}
+              {commitment.is_anonymous ? (
+                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+              ) : null}
               {commitment.ctrl_state === "managed" ? null : (
-                <Badge variant="warning">Not controlled by Core</Badge>
+                <Badge variant="warning">
+                  {CONTROL_LABELS[commitment.ctrl_state]}
+                </Badge>
               )}
             </div>
           </div>
@@ -677,11 +746,24 @@ function CommitmentCard({
           {commitment.amount_change ? (
             <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
           ) : null}
+          {commitment.skip ? (
+            <p role="status">
+              {SKIP_STATUS[commitment.skip.state](
+                formatGiftDate(commitment.skip.date),
+              )}
+            </p>
+          ) : null}
           <p className="text-sm text-muted-foreground">
             {commitment.next_date
               ? `Next gift ${formatGiftDate(commitment.next_date)}`
               : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
           </p>
+          {commitment.skipped_dates && commitment.skipped_dates.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Skipped by the donor ·{" "}
+              {commitment.skipped_dates.map(formatGiftDate).join(", ")}
+            </p>
+          ) : null}
         </div>
         {adoptionIssue ? (
           <Alert variant="warning">
@@ -734,8 +816,10 @@ function CommitmentCard({
         })}
         {canCancel &&
         !awaitingSubscription &&
-        (CANCELLABLE.has(commitment.status) || stopFailed) &&
-        commitment.ctrl_state === "managed" ? (
+        ((commitment.ctrl_state === "managed" &&
+          (CANCELLABLE.has(commitment.status) || stopFailed)) ||
+          (commitment.ctrl_state === "control_lost" &&
+            CANCELLABLE.has(commitment.status))) ? (
           <CancelCommitmentForm commitment={commitment} titleId={titleId} />
         ) : null}
       </CardContent>
@@ -743,13 +827,45 @@ function CommitmentCard({
   );
 }
 
-function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
+const DONOR_RECORD_HINT =
+  "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+
+function emptyMessage(
+  donorId: string | undefined,
+  stopping: boolean,
+  after: string | undefined,
+) {
+  if (after) {
+    return "No older monthly gifts.";
+  }
+
+  if (stopping) {
+    return "No monthly gifts are waiting to be stopped.";
+  }
+
+  return donorId
+    ? "No monthly gifts to show for this donor."
+    : "No monthly gifts.";
+}
+
+function RecurringCommitmentsList({
+  donorId,
+  stopping,
+}: {
+  donorId?: string;
+  stopping: boolean;
+}) {
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
 
   const list = useQuery({
-    queryKey: [...RECURRING_KEY, donorId ?? "all", after],
-    queryFn: ({ signal }) => loadCommitments(donorId, after, signal),
+    queryKey: [
+      ...RECURRING_KEY,
+      donorId ?? "all",
+      stopping ? "stopping" : "every",
+      after,
+    ],
+    queryFn: ({ signal }) => loadCommitments(donorId, stopping, after, signal),
     retry: false,
     refetchOnMount: "always",
     refetchInterval: ({ state }) =>
@@ -759,6 +875,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
           gift.ctrl_state === "managed" &&
           ((gift.status === "stop_pending" && !gift.stop_failed) ||
             gift.amount_change === "pending" ||
+            gift.skip?.state === "requested" ||
             (gift.status === "pending" && !gift.has_subscription)),
       )
         ? 5000
@@ -805,13 +922,15 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
 
   const { commitments, canCancel, canAdopt, nextCursor } = list.data;
 
+  const note = [
+    commitments.length === 0 ? emptyMessage(donorId, stopping, after) : null,
+    donorId ? DONOR_RECORD_HINT : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div className="flex flex-col gap-3">
-      {commitments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {after ? "No older monthly gifts." : "No monthly gifts."}
-        </p>
-      ) : null}
       {commitments.map((commitment) => (
         <CommitmentCard
           key={commitment.group_id}
@@ -820,6 +939,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
           canAdopt={canAdopt}
         />
       ))}
+      {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
       {newer || nextCursor ? (
         <div className="flex flex-wrap justify-end gap-2">
           {newer}
@@ -838,13 +958,35 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
   );
 }
 
-export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
-  const [open, setOpen] = useState(false);
+export function RecurringCommitmentsPanel({
+  donorId,
+  view = null,
+  onViewChange,
+}: {
+  donorId?: string;
+  view?: MonthlyGiftsView | null;
+  onViewChange?: (view: "all" | null) => void;
+}) {
+  const [open, setOpen] = useState(view !== null);
+  const [shownView, setShownView] = useState(view);
+
+  if (shownView !== view) {
+    setShownView(view);
+    setOpen(view !== null);
+  }
+
+  const stopping = view === "stopping";
 
   return (
     <Collapsible
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+
+        if (!next && view !== null) {
+          onViewChange?.(null);
+        }
+      }}
       className="flex flex-col gap-3"
       data-testid="recurring-commitments-panel"
     >
@@ -859,9 +1001,28 @@ export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
           </Button>
         }
       />
-      <CollapsibleContent>
+      <CollapsibleContent className="flex flex-col gap-3">
+        {open && stopping ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              Showing only requested stops.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onViewChange?.("all")}
+            >
+              Show all monthly gifts
+            </Button>
+          </div>
+        ) : null}
         {open ? (
-          <RecurringCommitmentsList key={donorId} donorId={donorId} />
+          <RecurringCommitmentsList
+            key={`${donorId}:${stopping}`}
+            donorId={donorId}
+            stopping={stopping}
+          />
         ) : null}
       </CollapsibleContent>
     </Collapsible>

@@ -92,7 +92,7 @@ const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
 
 const submitProfileRevisionReason =
-  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no post-restriction review hold stands in private.profile_review_holds.";
+  "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no post-restriction review hold stands in private.profile_review_holds and private.worker_may_publish_without_review answers true for the caller’s own ministry (AL-2911, ADR-0242 decision 1: staff have reviewed the worker as standard).";
 
 const withdrawOwnProfileRevision =
   "tenant_guard.withdraw_own_profile_revision(p_tenant_id uuid, p_revision_id uuid)";
@@ -100,14 +100,24 @@ const withdrawOwnProfileRevision =
 const withdrawOwnProfileRevisionReason =
   "AL-2680 WP7 Profile: the live missionary withdraws only their own submitted or approved revision, under the same Party lock and without a reason. The action records the actor and assignment.";
 
+const readOfferedStartingGuide =
+  "tenant_guard.read_offered_starting_guide(p_tenant_id uuid)";
+
+const readOfferedStartingGuideReason =
+  "AL-2147: a missionary reads the starting guide their organization offers. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the offered release's text or not_offered, never a draft, an earlier release or who wrote it; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 export const reviewedOwnMinistry = Object.freeze({
+  [readOfferedStartingGuide]: Object.freeze({
+    reason: readOfferedStartingGuideReason,
+    digest: "198d764b4c7c5e0639907a821e3fc7ef5a5b049278ea99b00492183f46b7331f",
+  }),
   [withdrawOwnProfileRevision]: Object.freeze({
     reason: withdrawOwnProfileRevisionReason,
     digest: "319cbe99c86e6671d511adfe0b45df81ea4d2d9842d7deac2baad1dc7e1637d9",
   }),
   [submitProfileRevision]: Object.freeze({
     reason: submitProfileRevisionReason,
-    digest: "6bda89acda68f4af0da021982261c489d3cdbcddf04fbe572920672183a1c903",
+    digest: "6313a27e5194b5665602652331888d5aa73cf729d3c6478bda24c03cfc71ba3d",
   }),
   [submitMinistryUpdate]: Object.freeze({
     reason: submitMinistryUpdateReason,
@@ -132,6 +142,10 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: readOfferedStartingGuide,
+    reason: readOfferedStartingGuideReason,
+  }),
   Object.freeze({
     function: withdrawOwnProfileRevision,
     reason: withdrawOwnProfileRevisionReason,
@@ -496,6 +510,8 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "3b1e2b3ed9b2e19336203f85079b2757423913135d127c70153561b70dd08631",
   "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)":
     "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
+  "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)":
+    "115f4e6756d267fc1736c37aeb66e4e43a0b5e37decdb494ab2e72ce1280d51e",
 });
 
 export function protectedEntry(command, frame, outerBlockHasHandler) {

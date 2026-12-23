@@ -52,7 +52,7 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
-import { serviceClient } from "./wp8b-3-p3-harness";
+import { receiptAuditRequest, serviceClient } from "./wp8b-3-p3-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   donorReceiptFileProjectionsArgs,
@@ -90,6 +90,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const MIGRATION = "20270216010000_al2681_receipt_pdf_state_download.sql";
+const AUDIT_COMMAND = "record_export_audit";
 
 const sha = (bytes: Uint8Array | null) =>
   createHash("sha256").update(requiredFixture(bytes)).digest("hex");
@@ -382,12 +383,23 @@ async function receiptRequest(
   actor: SessionActor | null,
   input: RequestInfo | URL,
   init?: RequestInit,
+  beforeAudit?: () => Promise<void>,
 ) {
   const { origin, pathname, searchParams } = postgrestRequestUrl(input);
   const headers = new Headers(init?.headers);
 
   if (origin !== FAKE_SUPABASE_URL || !actor) {
     throw new Error("Unexpected receipt request");
+  }
+
+  if (
+    headers.get("apikey") === "receipt-service" &&
+    actor.role === "staff" &&
+    pathname === `/rest/v1/rpc/${AUDIT_COMMAND}`
+  ) {
+    await beforeAudit?.();
+
+    return await receiptAuditRequest(ADMIN_URL, "receipt-service", input, init);
   }
 
   if (headers.get("apikey") === "receipt-service") {
@@ -402,7 +414,7 @@ async function receiptRequest(
       searchParams.size !== 0
     ) {
       throw new Error(
-        "The receipt route may only use the service role for Storage reads",
+        "The receipt route may only use the service role for Storage reads and the staff download audit",
       );
     }
 
@@ -511,6 +523,7 @@ describe.skipIf(!ADMIN_URL)(
     const users: string[] = [];
     const tenants: string[] = [];
     let activeActor: SessionActor | null = null;
+    let beforeAudit: (() => Promise<void>) | undefined;
     const transportFailures: unknown[] = [];
 
     function beginRequest(actor: SessionActor | null) {
@@ -559,7 +572,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query(
         `UPDATE public.gift_receipt_files
-            SET created_at = timestamptz '2000-01-01', next_attempt_at = NULL
+            SET created_at = timestamptz '1900-01-01', next_attempt_at = NULL
           WHERE tenant_id = $1 AND status <> 'ready'`,
         [tenantId],
       );
@@ -908,8 +921,31 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
+    async function receiptAudits(contributionId: string) {
+      const c = new Client({ connectionString: ADMIN_URL });
+      await c.connect();
+
+      try {
+        return readRows(
+          (
+            await c.query(
+              `SELECT tenant_id, user_id, action, resource_type, resource_id,
+                      details, ip_address, user_agent
+                 FROM public.audit_logs
+                WHERE details ->> 'contributionId' = $1
+                ORDER BY created_at, id`,
+              [contributionId],
+            )
+          ).rows,
+        );
+      } finally {
+        await c.end();
+      }
+    }
+
     async function callStaffPdf(actor: SessionActor, contributionId: string) {
       const { headers, adminDbCalls } = beginRequest(actor);
+      const recorded = (await receiptAudits(contributionId)).length;
 
       const response = await GET_RECEIPT_FILE_PDF(
         new NextRequest(
@@ -925,12 +961,18 @@ describe.skipIf(!ADMIN_URL)(
           : null;
 
       const json: unknown = bytes ? null : await response.json();
+      const audits = (await receiptAudits(contributionId)).slice(recorded);
+      expect(audits).toHaveLength(bytes ? 1 : 0);
+      expect(adminDbCalls()).toEqual(
+        bytes || beforeAudit ? [`rpc:${AUDIT_COMMAND}`] : [],
+      );
 
       return {
         status: response.status,
         headers: response.headers,
         bytes,
         json,
+        audits,
         adminDbCalls: adminDbCalls(),
       };
     }
@@ -938,7 +980,13 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       const transport: typeof fetch = async (input, init) => {
         try {
-          return await receiptRequest(bucket, activeActor, input, init);
+          return await receiptRequest(
+            bucket,
+            activeActor,
+            input,
+            init,
+            beforeAudit,
+          );
         } catch (error) {
           transportFailures.push(error);
           throw error;
@@ -963,6 +1011,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterEach(() => {
       activeActor = null;
+      beforeAudit = undefined;
       vi.restoreAllMocks();
 
       if (transportFailures.length > 0) {
@@ -1601,6 +1650,89 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         (await callStaffState(staffA, ineligibleGift.donationId)).status,
       ).toBe(404);
+    }, 60_000);
+
+    it("records each staff download in the caller's organization before the file leaves, records no donor detail, and sends nothing when the record is refused", async () => {
+      const contact = {
+        email: uniqueEmail("audited"),
+        first: "Audited",
+        last: "Giver",
+      };
+
+      const gift = await postOnlineGift(A, {
+        lines: [{ amount: 4200 }],
+        contact,
+      });
+
+      await runWorkerForTenant(A.tenant);
+
+      await role(db, null);
+
+      const facts = readRow(
+        (
+          await db.query(
+            `SELECT id, receipt_number, facts_version
+               FROM public.gift_receipt_facts
+              WHERE tenant_id = $1 AND posted_gift_id = $2`,
+            [A.tenant, gift.postedGiftId],
+          )
+        ).rows[0],
+      );
+
+      const expected = {
+        tenant_id: A.tenant,
+        user_id: staffA.user,
+        action: "receipt_file_downloaded",
+        resource_type: "receipt_file",
+        resource_id: readText(facts.id),
+        details: {
+          contributionId: gift.donationId,
+          receiptNumber: Number(readText(facts.receipt_number)),
+          factsVersion: readInteger(facts.facts_version),
+        },
+        ip_address: null,
+        user_agent: null,
+      };
+
+      const first = await callStaffPdf(staffA, gift.donationId);
+      const second = await callStaffPdf(staffA, gift.donationId);
+      expect(first.status).toBe(200);
+      expect(first.audits).toEqual([expected]);
+      expect(second.audits).toEqual([expected]);
+
+      for (const detail of [contact.email, contact.first, contact.last]) {
+        expect(JSON.stringify(first.audits)).not.toContain(detail);
+      }
+
+      expect((await callStaffPdf(staffB, gift.donationId)).status).toBe(404);
+      expect((await callStaffPdf(staffAReadOnly, gift.donationId)).status).toBe(
+        403,
+      );
+
+      const removed = await createStaffActor(A, "finance");
+      const cancelled = bucket.cancelledKeys.length;
+
+      beforeAudit = async () => {
+        await role(db, null);
+        await db.query(
+          "UPDATE authz.memberships SET is_active = false, revoked_at = now() WHERE id = $1",
+          [removed.assignment],
+        );
+      };
+
+      const refused = await callStaffPdf(removed, gift.donationId);
+      expect(refused.status).toBe(500);
+      expect(refused.bytes).toBeNull();
+      expect(refused.json).toMatchObject({ error: "Internal error" });
+      expect(Object.keys(readRow(refused.json))).toEqual([
+        "error",
+        "requestId",
+      ]);
+      expect(bucket.cancelledKeys).toHaveLength(cancelled + 1);
+      await expect(receiptAudits(gift.donationId)).resolves.toEqual([
+        expected,
+        expected,
+      ]);
     }, 60_000);
 
     it("reproves currentness after storage lookup before releasing the stream on both donor and staff download routes", async () => {

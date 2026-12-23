@@ -21,6 +21,12 @@ import {
   listMissionaryTasks,
   resolveMissionaryPortalContext,
 } from "../../../packages/api/src/missionary-portal/service";
+import {
+  readTaskBoard,
+  readTaskCounts,
+  readTaskPage,
+  readTaskSortKey,
+} from "../../../packages/api/src/missionary-portal/task-pages";
 
 import type { RequestSessionClient } from "../../../packages/api/src/shared/request-session-client";
 import type pg from "pg";
@@ -96,6 +102,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       profileId: SEED_USER_A,
       tenantId: TENANT_A,
       assignmentId: aAssignmentId,
+      loginEmail: null,
     });
 
     const strings = collectStrings(snapshot);
@@ -113,6 +120,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       profileId: b.userId,
       tenantId: b.tenantId,
       assignmentId: bAssignmentId,
+      loginEmail: null,
     });
 
     const strings = collectStrings(snapshot);
@@ -133,9 +141,57 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
         profileId: b.userId,
         tenantId: TENANT_A,
         assignmentId: bAssignmentId,
+        loginEmail: null,
       }),
     ).rejects.toMatchObject({
       status: 403,
+    });
+  });
+
+  test("pages through every task of A one at a time, and through none of B's", async () => {
+    const read: string[] = [];
+    let cursor: string | undefined;
+
+    do {
+      const page = await readTaskPage(clientA, {
+        view: "all",
+        limit: 1,
+        cursor,
+      });
+
+      read.push(...page.tasks.map(({ id }) => id));
+      cursor = page.next ?? undefined;
+    } while (cursor !== undefined && read.length <= aTaskIds.length);
+
+    expect(read.toSorted()).toEqual(aTaskIds.toSorted());
+  });
+
+  test("answers B's board, totals and places from B's one task", async () => {
+    const board = await readTaskBoard(clientB, { view: "board" });
+
+    expect(
+      Object.values(board.columns).flatMap(({ tasks }) =>
+        tasks.map(({ id }) => id),
+      ),
+    ).toEqual([b.taskId]);
+
+    const day = {
+      dayStart: "2026-12-23T00:00:00Z",
+      dayEnd: "2026-12-24T00:00:00Z",
+    };
+
+    const { by_status } = await readTaskCounts(clientB, day);
+    expect(Object.values(by_status).reduce((sum, n) => sum + n, 0)).toBe(1);
+
+    const place = (before_id: string) =>
+      readTaskSortKey(clientB, "not_started", null, {
+        before_id,
+        after_id: null,
+      });
+
+    await expect(place(b.taskId)).resolves.toEqual(expect.any(Number));
+    await expect(place(aTaskIds[0] ?? "")).rejects.toMatchObject({
+      status: 409,
     });
   });
 

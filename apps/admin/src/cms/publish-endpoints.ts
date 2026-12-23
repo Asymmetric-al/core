@@ -1,5 +1,9 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+import {
+  pagePublicationState,
+  readPagePublicationHeads,
+} from "@asym/api/cms/publish/page-publication";
 import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
@@ -15,7 +19,7 @@ import {
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { readPublishDocuments } from "./ports/service-port";
+import { pageVersionSave, readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
   serializeNavigationForPublish,
@@ -32,6 +36,7 @@ import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
 } from "./publish-serializer";
+import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
 import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -92,6 +97,10 @@ const uuid = z
   .regex(HEX_UUID)
   .transform((value) => value.toLowerCase());
 
+const savedAt = z.iso
+  .datetime({ offset: true })
+  .transform((value) => new Date(value).toISOString());
+
 const publishBodySchema = z
   .object({
     siteId: uuid,
@@ -99,6 +108,7 @@ const publishBodySchema = z
       .object({
         docId: uuid,
         versionId: uuid,
+        versionUpdatedAt: savedAt.nullish(),
       })
       .strict()
       .nullish(),
@@ -376,6 +386,14 @@ function publishHandler({
       return mapReadRefusal(initialRead.reason);
     }
 
+    const chosenPage = page
+      ? {
+          ...page,
+          versionUpdatedAt:
+            page.versionUpdatedAt ?? initialRead.pageVersion?.updatedAt ?? null,
+        }
+      : null;
+
     const initialPagePaths = new Map<string, string>(liveSitePages);
 
     for (const [docId, docPath] of initialRead.sitePagePaths.entries()) {
@@ -427,6 +445,7 @@ function publishHandler({
         p_site_id: siteId,
         p_page_doc_id: page?.docId ?? null,
         p_page_version_id: page?.versionId ?? null,
+        p_page_version_updated_at: chosenPage?.versionUpdatedAt ?? null,
         p_page_slug: serializedPage?.slug ?? null,
         p_subject_kind: serializedPage?.subjectKind ?? null,
         p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
@@ -475,7 +494,7 @@ function publishHandler({
     const verifiedRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
-      page: page ?? null,
+      page: chosenPage,
       navigation: navigation ?? null,
       verifySourceLock: true,
     });
@@ -552,6 +571,7 @@ function publishHandler({
         intentId,
         pageDocId: page?.docId ?? null,
         pageVersionId: page?.versionId ?? null,
+        pageVersionUpdatedAt: chosenPage?.versionUpdatedAt ?? null,
         pageSlug: serializedPage?.slug ?? null,
         pageBody: serializedPage?.body ?? null,
         pageMediaAssetIds: serializedPage?.mediaAssetIds ?? [],
@@ -706,9 +726,14 @@ function headsHandler({
               },
             })
             .then((result) => {
-              const latestId = result.docs[0]?.id;
+              const newest = result.docs[0];
 
-              return isString(latestId) ? latestId.toLowerCase() : null;
+              return newest && isString(newest.id)
+                ? {
+                    id: newest.id.toLowerCase(),
+                    updatedAt: pageVersionSave.parse(newest),
+                  }
+                : null;
             })
             .catch(() => null)
         : Promise.resolve(null),
@@ -721,7 +746,8 @@ function headsHandler({
     return json({
       canPublish: canPublishWebStudio(actor),
       orgDefaultReach: headRead.value.orgDefaultReach,
-      latestVersionId: latestPageVersion,
+      latestVersionId: latestPageVersion?.id ?? null,
+      latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
@@ -730,6 +756,136 @@ function headsHandler({
         updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
       })),
     });
+  };
+}
+
+const PAGE_PUBLICATION_MAX_IDS = 100;
+
+const latestPageVersionSchema = z.object({
+  id: uuid,
+  parent: z.union([uuid, z.object({ id: uuid })]),
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+
+function parsePageIds(raw: string | null): string[] | null {
+  const ids = [
+    ...new Set(
+      (raw ?? "")
+        .split(",")
+        .map((id) => id.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+
+  return ids.length > 0 &&
+    ids.length <= PAGE_PUBLICATION_MAX_IDS &&
+    ids.every((id) => HEX_UUID.test(id))
+    ? ids
+    : null;
+}
+
+async function readLatestPageVersions(
+  req: PayloadRequest,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<Map<string, { id: string; updatedAt: string }> | null> {
+  if (!isCallable(req.payload?.findVersions)) {
+    return null;
+  }
+
+  try {
+    const result = await req.payload.findVersions({
+      collection: "pages",
+      depth: 0,
+      limit: 0,
+      overrideAccess: false,
+      pagination: false,
+      req,
+      select: { parent: true, updatedAt: true },
+      user: req.user,
+      where: {
+        and: [
+          { parent: { in: [...ids] } },
+          { latest: { equals: true } },
+          { "version.tenant": { equals: tenantId } },
+        ],
+      },
+    });
+
+    return new Map(
+      result.docs.flatMap((doc) => {
+        const parsed = latestPageVersionSchema.safeParse(doc);
+
+        if (!parsed.success) {
+          return [];
+        }
+
+        const { parent, id, updatedAt } = parsed.data;
+        const parentId = isString(parent) ? parent : parent.id;
+
+        return [[parentId, { id, updatedAt }]];
+      }),
+    );
+  } catch {
+    return null;
+  }
+}
+
+function pagePublicationHandler({
+  open,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
+    const actor = requireEditingActor(req);
+
+    const url = new URL(
+      req.url ??
+        "https://admin.local/web-studio/api/web-studio/page-publication",
+    );
+
+    const ids = parsePageIds(url.searchParams.get("ids"));
+    const locale = url.searchParams.get("locale")?.trim() || "en";
+
+    if (!ids) {
+      return json(
+        {
+          error: `Between 1 and ${PAGE_PUBLICATION_MAX_IDS} page IDs are required.`,
+        },
+        400,
+      );
+    }
+
+    const session = await open(req);
+
+    if (!session) {
+      return json(
+        {
+          error:
+            "Publication state is unavailable without a signed-in Core session.",
+        },
+        503,
+      );
+    }
+
+    const [heads, latest] = await Promise.all([
+      readPagePublicationHeads(session.client, {
+        tenantId: actor.tenantId,
+        docIds: ids,
+        locale,
+      }),
+      readLatestPageVersions(req, actor.tenantId, ids),
+    ]);
+
+    if (!heads.ok || !latest) {
+      return json({ error: "Could not read publication state." }, 503);
+    }
+
+    const states: Record<string, PagePublicationState> = {};
+
+    for (const [id, version] of latest) {
+      states[id] = pagePublicationState(heads.value.get(id) ?? null, version);
+    }
+
+    return json({ states });
   };
 }
 
@@ -752,10 +908,17 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
     handler: headsHandler(ports),
   };
 
+  const webStudioPagePublicationEndpoint: Endpoint = {
+    method: "get",
+    path: "/web-studio/page-publication",
+    handler: pagePublicationHandler(ports),
+  };
+
   return {
     webStudioPublishEndpoint,
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
+    webStudioPagePublicationEndpoint,
   };
 }
 
@@ -763,4 +926,5 @@ export const {
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
   webStudioHeadsEndpoint,
+  webStudioPagePublicationEndpoint,
 } = createPublishEndpoints(publishPorts);

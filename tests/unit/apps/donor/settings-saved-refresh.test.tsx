@@ -41,6 +41,7 @@ function makeSnapshot() {
       preferredLanguage: "en",
       doNotContact: false,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {
         causes: ["water"],
         defaultAnonymousToRecipient: true,
@@ -107,6 +108,10 @@ function makeTransport(): SettingsTransport {
 let transport = makeTransport();
 
 async function respond(path: string, init?: RequestInit) {
+  if (path === "/api/auth/session?profile=1" && init?.method === "GET") {
+    return Response.json({ user: { id: "donor", email: null } });
+  }
+
   if (path !== "/api/donor/portal") {
     throw new Error(`Unexpected route ${path}`);
   }

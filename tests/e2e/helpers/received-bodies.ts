@@ -31,3 +31,23 @@ export function bodyFromPageCopy(
 
   return { ...response, text: copy.text };
 }
+
+export function trackOpenDocument<Call>() {
+  const callerOf = new Map<Call, number>();
+  let callingDocument = 0;
+  let openDocument = 0;
+
+  return {
+    called: (call: Call) => {
+      callerOf.set(call, callingDocument);
+    },
+    leaving: () => {
+      openDocument += 1;
+    },
+    opened: () => {
+      openDocument += 1;
+      callingDocument = openDocument;
+    },
+    isFromOpenDocument: (call: Call) => callerOf.get(call) === openDocument,
+  };
+}

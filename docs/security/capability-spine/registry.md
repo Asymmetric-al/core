@@ -25,37 +25,49 @@ change both together. There are no capability tables.
 error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 `label`, `description`, `domain` and `source: "code"`.
 
-| Capability                               | Domain        | Origin                               |
-| ---------------------------------------- | ------------- | ------------------------------------ |
-| `contributions.view_detail`              | contributions | `ContributionCapability`             |
-| `contributions.request_corrections`      | contributions | `ContributionCapability`             |
-| `contributions.manage_table_preferences` | contributions | `ContributionCapability`             |
-| `contributions.apply_corrections`        | contributions | `ContributionCapability`             |
-| `contributions.manage_receipts`          | contributions | `ContributionCapability`             |
-| `contributions.approve_corrections`      | contributions | `ContributionCapability`             |
-| `contributions.run_refunds`              | contributions | `ContributionCapability`             |
-| `contributions.use_provider_actions`     | contributions | `ContributionCapability`             |
-| `contributions.manage_settings`          | contributions | `ContributionCapability`             |
-| `crm.gift_history.manage_view_defaults`  | crm           | `ContributionCapability`             |
-| `admin.dashboard.access`                 | admin         | `StaffCapability` (retired)          |
-| `admin.crm.manage`                       | admin         | `StaffCapability` (retired)          |
-| `admin.gifts.manage`                     | admin         | `StaffCapability` (retired)          |
-| `admin.reports.view`                     | admin         | `StaffCapability` (retired)          |
-| `permissions.view`                       | permissions   | Meta-capability (Phase 3 Module 5)   |
-| `permissions.propose_widening`           | permissions   | Meta-capability (maker)              |
-| `permissions.approve_widening`           | permissions   | Meta-capability (checker)            |
-| `people.manage_members`                  | people        | Plan 5.4 (AL-2675)                   |
-| `people.erase`                           | people        | Plan 5.4 (AL-2675)                   |
-| `sites.manage`                           | sites         | Plan 5.4 (AL-2675)                   |
-| `payments.manage_account`                | payments      | Plan 5.4 (AL-2675)                   |
-| `web_studio.edit`                        | web_studio    | Plan 5.4 (AL-2675)                   |
-| `web_studio.publish`                     | web_studio    | Plan 5.4 (AL-2675)                   |
-| `updates.review`                         | updates       | Plan 5.4 (AL-2675)                   |
-| `safety.restrict_publication`            | safety        | Plan 5.4 (AL-2675)                   |
-| `care.access`                            | care          | Plan 5.4 (AL-2675)                   |
-| `imports.commit`                         | imports       | Plan 5.4 (AL-2675)                   |
-| `partners.add`                           | partners      | D-16 ruling on Add Partner (AL-2678) |
-| `eve.manage`                             | eve           | No holder since AL-2910 (ADR-0241)   |
+| Capability                               | Domain          | Origin                               |
+| ---------------------------------------- | --------------- | ------------------------------------ |
+| `contributions.view_detail`              | contributions   | `ContributionCapability`             |
+| `contributions.request_corrections`      | contributions   | `ContributionCapability`             |
+| `contributions.manage_table_preferences` | contributions   | `ContributionCapability`             |
+| `contributions.apply_corrections`        | contributions   | `ContributionCapability`             |
+| `contributions.manage_receipts`          | contributions   | `ContributionCapability`             |
+| `contributions.approve_corrections`      | contributions   | `ContributionCapability`             |
+| `contributions.run_refunds`              | contributions   | `ContributionCapability`             |
+| `contributions.use_provider_actions`     | contributions   | `ContributionCapability`             |
+| `contributions.manage_settings`          | contributions   | `ContributionCapability`             |
+| `accounting.view`                        | accounting      | Phase 20, P20-01 (AL-1041)           |
+| `accounting.manage_setup`                | accounting      | Phase 20, P20-01 (AL-1041)           |
+| `accounting.confirm_policy`              | accounting      | Phase 20, P20-12 (AL-1052)           |
+| `field_accounts.view`                    | field_accounts  | Phase 21, P21-02 (AL-1134)           |
+| `crm.gift_history.manage_view_defaults`  | crm             | `ContributionCapability`             |
+| `admin.dashboard.access`                 | admin           | `StaffCapability` (retired)          |
+| `admin.crm.manage`                       | admin           | `StaffCapability` (retired)          |
+| `admin.gifts.manage`                     | admin           | `StaffCapability` (retired)          |
+| `admin.reports.view`                     | admin           | `StaffCapability` (retired)          |
+| `permissions.view`                       | permissions     | Meta-capability (Phase 3 Module 5)   |
+| `permissions.propose_widening`           | permissions     | Meta-capability (maker)              |
+| `permissions.approve_widening`           | permissions     | Meta-capability (checker)            |
+| `people.manage_members`                  | people          | Plan 5.4 (AL-2675)                   |
+| `people.erase`                           | people          | Plan 5.4 (AL-2675)                   |
+| `sites.manage`                           | sites           | Plan 5.4 (AL-2675)                   |
+| `payments.manage_account`                | payments        | Plan 5.4 (AL-2675)                   |
+| `web_studio.edit`                        | web_studio      | Plan 5.4 (AL-2675)                   |
+| `web_studio.publish`                     | web_studio      | Plan 5.4 (AL-2675)                   |
+| `updates.review`                         | updates         | Plan 5.4 (AL-2675)                   |
+| `safety.restrict_publication`            | safety          | Plan 5.4 (AL-2675)                   |
+| `care.access`                            | care            | Plan 5.4 (AL-2675)                   |
+| `workspace_guide.manage`                 | workspace_guide | Workspace depth (AL-2147)            |
+| `imports.commit`                         | imports         | Plan 5.4 (AL-2675)                   |
+| `imports.view`                           | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.prepare`                        | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.run`                            | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.replace_values`                 | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.clear_values`                   | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.reverse`                        | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.switch`                         | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `partners.add`                           | partners        | D-16 ruling on Add Partner (AL-2678) |
+| `eve.manage`                             | eve             | No holder since AL-2910 (ADR-0241)   |
 
 ## Bundles
 
@@ -63,23 +75,23 @@ Each chain is a strict superset at every step. The contribution chain
 reproduces the incumbent tiers less the retired CRM posting atom (3 / 5 / 8 /
 10 atoms).
 
-| Bundle                  | Atoms                                                                                                                                                     |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `staff_base`            | the four `admin.*` atoms (once the retired `STAFF_SUBROLE_CAPABILITIES`)                                                                                  |
-| `donor_care`            | `view_detail`, `request_corrections`, `manage_table_preferences`                                                                                          |
-| `finance_staff`         | `donor_care` + `apply_corrections`, `manage_receipts`                                                                                                     |
-| `finance_approver`      | `finance_staff` + `approve_corrections`, `run_refunds`, `use_provider_actions`                                                                            |
-| `contribution_admin`    | `finance_approver` + `manage_settings`, `crm.gift_history.manage_view_defaults`                                                                           |
-| `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff`                                                                                                     |
-| `staff_mobilizer`       | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                        |
-| `staff_development`     | `web_studio.edit`, `updates.review` + `donor_care` + `web_studio.publish`                                                                                 |
-| `staff_hr`              | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                        |
-| `staff_member_care`     | `web_studio.edit`, `updates.review` + `donor_care` + `care.access`                                                                                        |
-| `tenant_administration` | `people.manage_members`, `people.erase`, `sites.manage`, `payments.manage_account`, `web_studio.publish`, `safety.restrict_publication`, `imports.commit` |
-| `permissions_viewer`    | `permissions.view`                                                                                                                                        |
-| `permissions_proposer`  | `permissions_viewer` + `permissions.propose_widening`                                                                                                     |
-| `permissions_approver`  | `permissions_proposer` + `permissions.approve_widening`; held by no subject until Phase 12                                                                |
-| `missionary_partners`   | `partners.add`; held by `member:missionary` alone, never by a staff subject or `tenant_admin`                                                             |
+| Bundle                  | Atoms                                                                                                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff_base`            | the four `admin.*` atoms (once the retired `STAFF_SUBROLE_CAPABILITIES`)                                                                                                                                                                                                              |
+| `donor_care`            | `view_detail`, `request_corrections`, `manage_table_preferences`                                                                                                                                                                                                                      |
+| `finance_staff`         | `donor_care` + `apply_corrections`, `manage_receipts`                                                                                                                                                                                                                                 |
+| `finance_approver`      | `finance_staff` + `approve_corrections`, `run_refunds`, `use_provider_actions`                                                                                                                                                                                                        |
+| `contribution_admin`    | `finance_approver` + `manage_settings`, `crm.gift_history.manage_view_defaults`                                                                                                                                                                                                       |
+| `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff` + `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `field_accounts.view`                                                                                                                              |
+| `staff_mobilizer`       | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                    |
+| `staff_development`     | `web_studio.edit`, `updates.review` + `donor_care` + `web_studio.publish`                                                                                                                                                                                                             |
+| `staff_hr`              | `web_studio.edit`, `updates.review` + `donor_care`                                                                                                                                                                                                                                    |
+| `staff_member_care`     | `web_studio.edit`, `updates.review` + `donor_care` + `care.access`                                                                                                                                                                                                                    |
+| `tenant_administration` | `people.manage_members`, `people.erase`, `sites.manage`, `payments.manage_account`, `web_studio.publish`, `safety.restrict_publication`, `imports.commit`, `accounting.view`, `accounting.manage_setup`, `accounting.confirm_policy`, `workspace_guide.manage`, `field_accounts.view` |
+| `permissions_viewer`    | `permissions.view`                                                                                                                                                                                                                                                                    |
+| `permissions_proposer`  | `permissions_viewer` + `permissions.propose_widening`                                                                                                                                                                                                                                 |
+| `permissions_approver`  | `permissions_proposer` + `permissions.approve_widening`; held by no subject until Phase 12                                                                                                                                                                                            |
+| `missionary_partners`   | `partners.add`; held by `member:missionary` alone, never by a staff subject or `tenant_admin`                                                                                                                                                                                         |
 
 No bundle holds `eve.manage`. AL-2681 put it in `tenant_administration` for
 the Eve human commands; AL-2910 took it out under ADR-0241 ("`tenantAdministrator`
@@ -106,6 +118,48 @@ and the only actions that asked for it, `retry_staged_gift` and `crm_repost`,
 are refused before any write. A stored batch of either is still closed without
 claiming its items, behind `contributions.apply_corrections`, which the same
 finance staff and tenant administrators hold.
+
+AL-1041 added `accounting.view` (open Accounting and read where setup stands)
+and `accounting.manage_setup` (start setup for one Legal Entity), with
+`20270268113000_al1041_accounting_doorway.sql`. Finance staff and tenant
+administrators hold both. Neither gives a right over a gift, a payout, a bank
+fact, a release or an external provider.
+
+AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
+are recorded in its books), with
+`20270277030000_al1052_accounting_policy.sql`. The same two subjects hold it.
+Confirming also needs a fresh sign-in proof, and it posts nothing.
+
+AL-2147 added `workspace_guide.manage` (write, preview, publish, change and
+disable the one starting guide missionaries read under Resources), with
+`20270312005000_al2147_starting_guide.sql`. Tenant administrators hold it. A
+missionary needs no capability to read the offered guide, only the missionary
+role in the same organization.
+
+AL-1134 added `field_accounts.view` (open Field Accounts and read whether they
+have started for one Legal Entity), with
+`20270313036000_al1134_field_accounts_doorway.sql`. The same two subjects hold
+it. It opens the start status only. Each later command, and each view of an
+assignment or an account, brings a right of its own (Phase 21, D17 and D19).
+
+AL-2548 added the seven Data Tools keys: `imports.view`, `imports.prepare`,
+`imports.run`, `imports.replace_values`, `imports.clear_values`,
+`imports.reverse` and `imports.switch`. No bundle, role or default subject holds
+them, so nobody gains anything today. Phase 12's Data Tools module will grant
+them, one at a time or by level:
+
+| Level  | Keys it adds                                                                             |
+| ------ | ---------------------------------------------------------------------------------------- |
+| View   | `imports.view`                                                                           |
+| Manage | `imports.prepare`, `imports.run`                                                         |
+| Admin  | `imports.replace_values`, `imports.clear_values`, `imports.reverse` and `imports.switch` |
+
+The four Admin keys are sensitive and never sit on View or Manage. Data Tools
+asks one place,
+`packages/api/src/admin/imports-migration/data-tools-access.ts`. It answers for
+one organization at that moment and refuses everyone until Phase 12 delivers the
+module. `imports.commit` is not a Data Tools key: it stays the tenant
+administrator's key for the older import screen.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
 sub-role is an edit to its bundle. Mobilizer and hr hold the same atoms today:

@@ -3544,6 +3544,7 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
     "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)",
     "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)",
     "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)",
+    "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)",
     "tenant_guard.donor_live_recurring_commitments(p_tenant uuid, p_limit integer)",
   ];
 
@@ -3998,6 +3999,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "posted_gift_entries",
       "gift_receipt_facts",
       "posted_gift_successors",
+      "contribution_dating_facts",
     ]);
 
     const res = evaluateTenantRlsCatalog(
@@ -5018,6 +5020,27 @@ describe("every-policy snapshot (AL-2671 lane A3, B1-S4)", () => {
     expect(TENANT_RLS_CATALOG_SQL.slice(start, end)).toMatch(
       /'roles', \(select jsonb_agg\(case r when 0 then 'public' else r::regrole::text end order by 1\)\s+from unnest\(p\.polroles\) r\)/,
     );
+  });
+});
+
+describe("locked-column snapshot (AL-2671)", () => {
+  it("are read by the column's effective privilege, which a table grant and a grant to PUBLIC also give", () => {
+    const start = TENANT_RLS_CATALOG_SQL.indexOf("'locked_read_columns', ");
+
+    const sql = TENANT_RLS_CATALOG_SQL.slice(
+      start,
+      TENANT_RLS_CATALOG_SQL.indexOf("'policies', coalesce((", start),
+    );
+
+    expect(start).toBeGreaterThan(-1);
+    expect(sql).toContain(
+      "has_column_privilege(g.r, a.attrelid, a.attnum, 'SELECT')",
+    );
+    expect(sql).toContain("array['authenticated', 'anon']");
+
+    for (const column of tenantRlsCatalog.LOCKED_READ_COLUMNS) {
+      expect(sql).toContain(`'${column}'`);
+    }
   });
 });
 

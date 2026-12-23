@@ -4,6 +4,7 @@ import { offlineFetch } from "../../../../packages/api/tests/unit/offline-supaba
 import { readText } from "../../../fixtures/pg-results";
 import { asCaller } from "../issue-2681/wp8a-rest1-harness";
 
+import type { AssignmentRow } from "../../../../packages/auth/principal/types";
 import type pg from "pg";
 import { z } from "zod";
 
@@ -100,6 +101,47 @@ function filterSql(column: string, value: string, params: unknown[]) {
   return `${target} ${sql} $${params.length}`;
 }
 
+function splitTerms(list: string) {
+  const terms: string[] = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let index = 0; index < list.length; index += 1) {
+    const character = list.charAt(index);
+
+    if (character === "(") {
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+    } else if (character === "," && depth === 0) {
+      terms.push(list.slice(start, index));
+      start = index + 1;
+    }
+  }
+
+  return [...terms, list.slice(start)];
+}
+
+function logicSql(
+  operator: "or" | "and",
+  group: string,
+  params: unknown[],
+): string {
+  const terms = splitTerms(group.slice(1, -1)).map((term) => {
+    const nested = /^(or|and)(\(.*\))$/s.exec(term);
+
+    if (nested?.[1] && nested[2]) {
+      return logicSql(nested[1] === "or" ? "or" : "and", nested[2], params);
+    }
+
+    const dot = term.indexOf(".");
+
+    return filterSql(term.slice(0, dot), term.slice(dot + 1), params);
+  });
+
+  return `(${terms.join(operator === "or" ? " OR " : " AND ")})`;
+}
+
 function readClauses(
   search: URLSearchParams,
   maxRows: number,
@@ -108,7 +150,9 @@ function readClauses(
   const where: string[] = [];
 
   for (const [column, value] of search) {
-    if (!READ_PARAMS.has(column)) {
+    if (column === "or" || column === "and") {
+      where.push(logicSql(column, value, params));
+    } else if (!READ_PARAMS.has(column)) {
       where.push(filterSql(column, value, params));
     }
   }
@@ -141,10 +185,11 @@ export function postgrestOverPg(options: {
   caller: PostgrestCaller;
   maxRows: number;
   seen?: URL[];
+  refusals?: string[];
 }) {
-  const { db, caller, maxRows, seen } = options;
+  const { db, caller, maxRows, seen, refusals } = options;
 
-  return async (address: URL, request: Request): Promise<Response> => {
+  const answer = async (address: URL, request: Request): Promise<Response> => {
     seen?.push(address);
     const params: unknown[] = [];
     const path = address.pathname.replace(/^\/rest\/v1\//, "");
@@ -181,6 +226,8 @@ export function postgrestOverPg(options: {
     const outcome = await asCaller(db, caller, sql, params);
 
     if (!outcome.ok) {
+      refusals?.push(`${path}: ${outcome.code} ${outcome.message}`);
+
       return Response.json(
         {
           code: outcome.code,
@@ -218,11 +265,23 @@ export function postgrestOverPg(options: {
 
     return Response.json(rows[0]);
   };
+
+  let previous: Promise<unknown> = Promise.resolve();
+
+  return (address: URL, request: Request): Promise<Response> => {
+    const next = previous.then(() => answer(address, request));
+    previous = next.catch(() => null);
+
+    return next;
+  };
 }
 
-export function missionaryOverPg(
+type Respond = (address: URL, request: Request) => Promise<Response>;
+
+function memberOverPg(
   caller: PostgrestCaller,
-  respond: (address: URL, request: Request) => Promise<Response>,
+  membership: Pick<AssignmentRow, "role" | "staff_role" | "is_tenant_admin">,
+  respond: Respond,
   bearer: string,
 ) {
   offlineFetch((address, request) => {
@@ -238,17 +297,74 @@ export function missionaryOverPg(
           id: caller.assignment,
           user_id: caller.user,
           tenant_id: caller.tenant,
-          role: "missionary",
-          staff_role: null,
-          is_tenant_admin: false,
+          ...membership,
           updated_at: "1",
-        },
+        } satisfies AssignmentRow,
       ]);
     }
 
-    expect(request.headers.get("x-asym-tenant")).toBe(caller.tenant);
+    if (
+      address.pathname ===
+      "/rest/v1/rpc/current_user_suspended_donor_assignments"
+    ) {
+      return Response.json([]);
+    }
+
+    if (
+      membership.role === "staff" &&
+      address.pathname === "/rest/v1/profiles" &&
+      !request.headers.has("x-asym-tenant")
+    ) {
+      expect(address.searchParams.get("user_id")).toBe(`eq.${caller.user}`);
+
+      return Response.json({ id: caller.user });
+    }
+
+    if (address.pathname === "/rest/v1/profiles") {
+      return respond(address, request);
+    }
+
+    expect(
+      request.headers.get("x-asym-tenant"),
+      `${address.pathname} is not scoped`,
+    ).toBe(caller.tenant);
     expect(request.headers.get("x-asym-assignment")).toBe(caller.assignment);
 
     return respond(address, request);
   });
+}
+
+export function missionaryOverPg(
+  caller: PostgrestCaller,
+  respond: Respond,
+  bearer: string,
+) {
+  memberOverPg(
+    caller,
+    { role: "missionary", staff_role: null, is_tenant_admin: false },
+    respond,
+    bearer,
+  );
+}
+
+export type StaffOverPg = PostgrestCaller & {
+  staffRole: string;
+  isTenantAdmin: boolean;
+};
+
+export function staffOverPg(
+  caller: StaffOverPg,
+  respond: Respond,
+  bearer: string,
+) {
+  memberOverPg(
+    caller,
+    {
+      role: "staff",
+      staff_role: caller.staffRole,
+      is_tenant_admin: caller.isTenantAdmin,
+    },
+    respond,
+    bearer,
+  );
 }

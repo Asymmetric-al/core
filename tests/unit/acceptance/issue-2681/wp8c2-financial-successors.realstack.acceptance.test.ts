@@ -9,6 +9,7 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
+  endClean,
   existingDonor,
   feeFund,
   giftIntake,
@@ -30,6 +31,7 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -43,7 +45,8 @@ const call = "select pg_temp.apply_successor($1,$2,$3,$4,$5,$6,true) as id";
 async function installCaller(db: Client) {
   await db.query(`create function pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
     returns uuid language plpgsql security definer set search_path='' as $$
-    begin return private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7); end $$`);
+    begin return private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7); end $$;
+    grant execute on function pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) to authenticated`);
 }
 
 async function gift(db: Client, side: Side, imported = false) {
@@ -174,9 +177,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }
   });
 
-  afterAll(async () => {
-    await db.end();
-  });
+  afterAll(() => endClean(db));
 
   const write = (
     action: string,
@@ -492,6 +493,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
   it("keeps a positive historic gift-level residual on its original designated line", () =>
     inTx(db, async () => {
+      await allowOlderEntriesWithoutLine(db);
       await db.query(
         "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,posted_gift_line_id,amount_delta_cents) values ($1,$2,$3,'usd','correction_delta','historic-adjustment',NULL,200),($1,$2,$3,'usd','refund_reversal','historic-refund',$4,-1000)",
         [fx.A.tenant, original.id, fx.A.entity, original.line],

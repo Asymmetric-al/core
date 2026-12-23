@@ -9,7 +9,7 @@ New pull requests record function additions, replacements and drops in [work-pac
 
 ## Why `REVOKE … FROM PUBLIC` is not enough
 
-CI keeps two different local controls. The plain PG17 `migrate` database checks that the application does not depend on implicit hosted grants; it is not privilege-identical to hosted Supabase. The stage-1 privilege acceptance suite in that job and the release fingerprint replay separately start with `scripts/sql/hosted-default-privileges.sql`. On a disposable replay after WP4a's export migration, plain defaults granted `service_role` SELECT on future public tables only; hosted-style defaults still granted it all table and sequence privileges and function EXECUTE. The field census and tenant catalog passed with the hosted defaults. Keep both initial states rather than replacing the plain control. Do not infer least privilege for `service_role` from either gate. The 21 November 2026 ruling (D-111) retains service_role's default table, sequence and function privileges until WP4 exit, except TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on relations in `public` and CREATE on schema `authz`: the 26 November 2026 ruling on #2832 amends D-111 for those only, and `20261126190000_wp8a2_service_role_privileges.sql` (issue 2841) revokes them, from the default privileges of `postgres` in `public` too, so that `TRUNCATE` and trigger DDL cannot step around the seals of the line-based money rows. The tenant catalog gate keeps them closed. SELECT, INSERT, UPDATE, DELETE, the sequence privileges and EXECUTE stay as D-111 ruled (but for `service_role`'s INSERT and UPDATE on `public.parties`, narrowed to named columns by `20261126180000`, below, and its INSERT, UPDATE and DELETE on `public.email_suppressions` and `public.email_events`, revoked by `20261218010100` so that a suppression and an event row are written only by `public.mail_delivery_apply_event`, run as its owner, in the organization of the delivery record), and WP4 exit revisits them with a grant inventory of the remaining service and worker callers.
+CI keeps two different local controls. The plain PG17 `migrate` database checks that the application does not depend on implicit hosted grants; it is not privilege-identical to hosted Supabase. The stage-1 privilege acceptance suite in that job and the release fingerprint replay separately start with `scripts/sql/hosted-default-privileges.sql`. On a disposable replay after WP4a's export migration, plain defaults granted `service_role` SELECT on future public tables only; hosted-style defaults still granted it all table and sequence privileges and function EXECUTE. The field census and tenant catalog passed with the hosted defaults. Keep both initial states rather than replacing the plain control. Do not infer least privilege for `service_role` from either gate. The 21 November 2026 ruling (D-111) retains service_role's default table, sequence and function privileges until WP4 exit, except TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on relations in `public` and CREATE on schema `authz`: the 26 November 2026 ruling on #2832 amends D-111 for those only, and `20261126190000_wp8a2_service_role_privileges.sql` (issue 2841) revokes them, from the default privileges of `postgres` in `public` too, so that `TRUNCATE` and trigger DDL cannot step around the seals of the line-based money rows. The tenant catalog gate keeps them closed. SELECT, INSERT, UPDATE, DELETE, the sequence privileges and EXECUTE stay as D-111 ruled (but for `service_role`'s INSERT and UPDATE on `public.parties`, narrowed to named columns by `20261126180000`, below, and its INSERT, UPDATE and DELETE on `public.email_suppressions` and `public.email_events`, revoked by `20261218010100` so that a suppression and an event row are written only by `public.mail_delivery_apply_event`, run as its owner, in the organization of the delivery record, and its DELETE on six tables of permanent money records, revoked by `20270268112000` (issue 3569)), and WP4 exit revisits them with a grant inventory of the remaining service and worker callers.
 
 Postgres grants EXECUTE on a new function to `PUBLIC`. Hosted Supabase goes
 further: the `postgres` role has default privileges that grant EXECUTE on new
@@ -28,6 +28,15 @@ such defaults, so a test there passes while the hosted database stays open.
 
 The fix is to revoke `PUBLIC` **and** `anon` (and any other role that should
 not call the function) by name, then grant the exact list.
+
+Since `20270320010000_al2671_drop_tenant_stripe_keys_and_default_privs.sql` a
+function that `postgres` or `tenant_guard` creates, in any schema, no longer
+starts with EXECUTE for `PUBLIC`. That is a second line of defence, not the
+rule. It covers no other creating role, no grant by name, and no function that
+already exists. The earlier `ALTER DEFAULT PRIVILEGES IN SCHEMA … REVOKE …
+FROM PUBLIC` statements in the chain never had an effect, because a default for
+one schema can only add privileges to the default for every schema. So each
+migration still names its revokes and grants.
 
 ## Contract
 
@@ -124,6 +133,14 @@ After the migration, on any database whatever its default privileges:
   It is owned by `postgres`, has an empty search path, is revoked from
   `PUBLIC`, `anon`, `authenticated` and `service_role` by name, and is
   executable by `authenticated` and `service_role` only.
+- The gated readers (AL-2671,
+  `20270324010000_al2671_donor_and_missionary_gated_readers.sql`) add its
+  donor counterpart, `authz.caller_donor_ids()`: the donors the signed-in
+  caller is linked to through `account_links` in the request's tenant, for the
+  own-donor branches of the `donor_feed_preferences`, `follows` and `posts`
+  policies. It is owned by `postgres`, has an empty search path, is revoked
+  from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by
+  name, and is executable by `authenticated` only.
 - The 8 `authz staff tenant …` policies on `crm_command_logs`,
   `crm_record_links` and `crm_merge_candidates` were `TO public` and call these
   helpers. They are now `TO authenticated`, with USING and WITH CHECK
@@ -464,8 +481,8 @@ a donor insert names its Party (`begin_donation_saga`,
 `atomic_create_donation_with_audit`, `tenant_guard.add_partner`, and WP8a's
 next donor writer); it reads nothing from `auth` and writes only in the
 tenant the transaction entered. The two page functions run on the caller's
-token under row security; the relationships page reads member-care activity
-only for an assignment holding `care.access`. `begin_donation_saga` and
+token under row security; the relationships page reads no Member Care table
+(AL-2899). `begin_donation_saga` and
 `atomic_create_donation_with_audit` are replaced with their grants
 (`service_role`) unchanged, and `authz.assignment_capabilities(uuid)` with
 its owner and grantee (`tenant_guard`) unchanged.
@@ -1118,49 +1135,49 @@ column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
 
 ## Functions added by AL-2680 (WP7 pull request 3, Publish)
 
-| Function                                                                                                                                                                         | Security | EXECUTE grantees (exact)                |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
-| `public.set_publication_reach_default(uuid, text, text)`                                                                                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb)`       | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.fulfil_site_publish(uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[])`                              | INVOKER  | `postgres` (owner), `service_role`      |
-| `public.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                                                               | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.reveal_site_release(uuid, uuid, text)`                                                                                                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.contain_media_asset(uuid, uuid, text)`                                                                                                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_missionary_subject(uuid, uuid)`                                                                                                                               | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_fund_subject(uuid, uuid)`                                                                                                                                     | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_publish_hosts(uuid)`                                                                                                                                          | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_live_site_pages(uuid, uuid, text)`                                                                                                                            | DEFINER  | `postgres` (owner), `authenticated`     |
-| `public.web_studio_publish_hold(uuid, text, uuid)`                                                                                                                               | DEFINER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.set_publication_reach_default(uuid, text, text)`                                                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[])`                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
-| `tenant_guard.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.reveal_site_release(uuid, uuid, text)`                                                                                                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.contain_media_asset(uuid, uuid, text)`                                                                                                                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `private.normalize_site_page_path(text)`                                                                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.is_core_publish_host(uuid, text)`                                                                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.extract_core_links_from_body(uuid, jsonb)`                                                                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.resolve_referenced_page_targets(uuid, uuid, text, text[])`                                                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.fold_name_for_screening(text)`                                                                                                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.web_address_segment_for_screening(text)`                                                                                                                                | INVOKER  | `postgres` (owner)                      |
-| `private.screened_address_lines(text)`                                                                                                                                           | INVOKER  | `postgres` (owner)                      |
-| `private.withheld_folded_names_for_parties(uuid, uuid[])`                                                                                                                        | DEFINER  | `postgres` (owner)                      |
-| `private.lexical_inline_text(jsonb)`                                                                                                                                             | INVOKER  | `postgres` (owner)                      |
-| `private.walk_lexical_screened(jsonb)`                                                                                                                                           | INVOKER  | `postgres` (owner)                      |
-| `private.walk_screened_json(text, integer, text, jsonb)`                                                                                                                         | INVOKER  | `postgres` (owner)                      |
-| `private.extract_screened_entries(text, text, jsonb)`                                                                                                                            | INVOKER  | `postgres` (owner)                      |
-| `private.extract_release_screened_text(text, jsonb)`                                                                                                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.screen_publish_withheld_names(uuid, text, jsonb, jsonb)`                                                                                                                | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.check_publish_worker_safety(uuid, uuid[], uuid[], text)`                                                                                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.media_asset_has_live_use(uuid, uuid)`                                                                                                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.withdraw_site_releases_for_parties(uuid, uuid[], boolean)`                                                                                                              | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_restricted_site_releases()`                                                                                                                                    | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_site_releases_on_party_restricted()`                                                                                                                           | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_site_releases_on_profile_name()`                                                                                                                               | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_site_releases_on_profile_revision()`                                                                                                                           | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_site_releases_on_fund_name()`                                                                                                                                  | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_site_releases_on_account_link()`                                                                                                                               | DEFINER  | `postgres` (owner)                      |
-| `private.withdraw_site_releases_on_missionary_link()`                                                                                                                            | DEFINER  | `postgres` (owner)                      |
+| Function                                                                                                                                                                                      | Security | EXECUTE grantees (exact)                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `public.set_publication_reach_default(uuid, text, text)`                                                                                                                                      | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamptz)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.fulfil_site_publish(uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[], timestamptz)`                              | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                                                                            | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.reveal_site_release(uuid, uuid, text)`                                                                                                                                                | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.contain_media_asset(uuid, uuid, text)`                                                                                                                                                | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_missionary_subject(uuid, uuid)`                                                                                                                                            | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_fund_subject(uuid, uuid)`                                                                                                                                                  | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_publish_hosts(uuid)`                                                                                                                                                       | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_live_site_pages(uuid, uuid, text)`                                                                                                                                         | DEFINER  | `postgres` (owner), `authenticated`     |
+| `public.web_studio_publish_hold(uuid, text, uuid)`                                                                                                                                            | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_publication_reach_default(uuid, text, text)`                                                                                                                                | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamptz, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamptz)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[], timestamptz)`                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.withdraw_site_release(uuid, uuid, text, uuid, text, text)`                                                                                                                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.reveal_site_release(uuid, uuid, text)`                                                                                                                                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.contain_media_asset(uuid, uuid, text)`                                                                                                                                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `private.normalize_site_page_path(text)`                                                                                                                                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.is_core_publish_host(uuid, text)`                                                                                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.extract_core_links_from_body(uuid, jsonb)`                                                                                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.resolve_referenced_page_targets(uuid, uuid, text, text[])`                                                                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.fold_name_for_screening(text)`                                                                                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.web_address_segment_for_screening(text)`                                                                                                                                             | INVOKER  | `postgres` (owner)                      |
+| `private.screened_address_lines(text)`                                                                                                                                                        | INVOKER  | `postgres` (owner)                      |
+| `private.withheld_folded_names_for_parties(uuid, uuid[])`                                                                                                                                     | DEFINER  | `postgres` (owner)                      |
+| `private.lexical_inline_text(jsonb)`                                                                                                                                                          | INVOKER  | `postgres` (owner)                      |
+| `private.walk_lexical_screened(jsonb)`                                                                                                                                                        | INVOKER  | `postgres` (owner)                      |
+| `private.walk_screened_json(text, integer, text, jsonb)`                                                                                                                                      | INVOKER  | `postgres` (owner)                      |
+| `private.extract_screened_entries(text, text, jsonb)`                                                                                                                                         | INVOKER  | `postgres` (owner)                      |
+| `private.extract_release_screened_text(text, jsonb)`                                                                                                                                          | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.screen_publish_withheld_names(uuid, text, jsonb, jsonb)`                                                                                                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.check_publish_worker_safety(uuid, uuid[], uuid[], text)`                                                                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.media_asset_has_live_use(uuid, uuid)`                                                                                                                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.withdraw_site_releases_for_parties(uuid, uuid[], boolean)`                                                                                                                           | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_restricted_site_releases()`                                                                                                                                                 | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_site_releases_on_party_restricted()`                                                                                                                                        | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_site_releases_on_profile_name()`                                                                                                                                            | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_site_releases_on_profile_revision()`                                                                                                                                        | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_site_releases_on_fund_name()`                                                                                                                                               | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_site_releases_on_account_link()`                                                                                                                                            | DEFINER  | `postgres` (owner)                      |
+| `private.withdraw_site_releases_on_missionary_link()`                                                                                                                                         | DEFINER  | `postgres` (owner)                      |
 
 `20261202011100_wp7_3_publish_commands.sql` creates all five new `tenant_guard` commands under `SET LOCAL ROLE tenant_guard` and sets their `REVOKE`/`GRANT` before `RESET ROLE`, replaces `tenant_guard.delete_media_asset` in place to enforce `private.media_asset_has_live_use`, and exposes `public.fulfil_site_publish` to `service_role` only with no tenant parameter (resolving `tenant_id` once from `public.publish_intents` where `service_role` holds `SELECT` only). `public.web_studio_missionary_subject` and `public.web_studio_fund_subject` are `postgres`-owned `SECURITY DEFINER` readers gated by `authz.current_tenant_id()` and `authz.assignment_holds('web_studio.edit')` that refuse `do_not_publish` workers and mask restricted/high-risk fund names and descriptions via `private.worker_published_name`.
 
@@ -1178,7 +1195,7 @@ column `SELECT (id, tenant_id)`) and `public.site_domains` (existing
 | `public.crm_donor_posted_summaries(uuid, uuid[])`                                                                             | DEFINER                                          | `postgres` (owner), `authenticated`                |
 | `public.crm_donors_list(uuid)`                                                                                                | INVOKER                                          | `postgres` (owner), `authenticated`                |
 | `public.search_crm_donors(uuid, text)`                                                                                        | INVOKER                                          | `postgres` (owner), `authenticated`                |
-| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                                    | INVOKER                                          | `postgres` (owner), `authenticated`                |
+| `public.crm_donor_text_page(uuid, text, boolean, integer)`                                                                    | DEFINER                                          | `postgres` (owner), `authenticated`                |
 | `public.missionary_workspace_follower_requests(uuid, uuid)`                                                                   | INVOKER                                          | `postgres` (owner), `service_role`                 |
 | `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)`                                   | DEFINER                                          | `postgres` (owner), `service_role`                 |
 | `public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)`                                                       | DEFINER                                          | `postgres` (owner), `service_role`, `tenant_guard` |
@@ -1213,8 +1230,9 @@ so they can lock `public.contribution_correction_requests`, `public.donations`, 
 and `public.missionary_workspace_follower_requests` are `SECURITY INVOKER` granted to
 `service_role` only; `public.crm_donor_posted_summaries` is `SECURITY DEFINER` (`authenticated` only, gated by
 `authz.current_tenant_id()` and `authz.assignment_is('staff')`) so indexed CRM pages can
-aggregate posted totals and last-gift dates for only the page's donor IDs; `public.crm_donors_list`, `public.search_crm_donors`, and
-`public.crm_donor_text_page` are `SECURITY INVOKER` granted to `authenticated` only.
+aggregate posted totals and last-gift dates for only the page's donor IDs; `public.crm_donors_list` and `public.search_crm_donors`
+are `SECURITY INVOKER`, and `public.crm_donor_text_page` is `SECURITY DEFINER` since migration
+`20270325010000_al2671_r50a_staff_gift_readers.sql`; all three are granted to `authenticated` only.
 
 ## Functions added or changed by AL-2681 (WP8d, pull request 1)
 

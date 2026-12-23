@@ -32,8 +32,6 @@ It is a Bun + Turborepo monorepo with three Next.js App Router applications carr
 - `apps/donor` (`@asym/donor`) — the donor portal (authenticated self-service, `apps/donor/app/(dashboard)`) and the public ministry website (discovery, stories and public giving, `apps/donor/app/(public)`)
 - `apps/missionary` (`@asym/missionary-app`) — the missionary workspace for support raising and communication
 
-A fourth app, `apps/factory-console`, is the private operator Console of the Core software factory (`scripts/archon-factory`). It runs only on the factory VM and is not a product app.
-
 Apps own surface-specific routes and UI. Shared behavior belongs in workspace packages such as `packages/api`, `packages/auth`, `packages/database`, `packages/env`, and `packages/ui`. Each fact has one owner; surfaces show role-appropriate projections of it, so trace a shared record's consumers across apps before changing it.
 
 `docs/guides/architecture/overview.md` maps current routes and data flow. Use `package.json`, `turbo.json`, and `docs/ai/monorepo-architecture.md` for the current workspace and command details; do not duplicate volatile package versions here.
@@ -62,7 +60,6 @@ Open the closest file for the path being changed:
 | Admin app                           | `apps/admin/AGENTS.md`           |
 | Donor app                           | `apps/donor/AGENTS.md`           |
 | Missionary app                      | `apps/missionary/AGENTS.md`      |
-| Factory operator Console            | `apps/factory-console/AGENTS.md` |
 | Server APIs and mutations           | `packages/api/AGENTS.md`         |
 | Auth and sessions                   | `packages/auth/AGENTS.md`        |
 | Database types and browser data     | `packages/database/AGENTS.md`    |
@@ -124,9 +121,9 @@ Use Bun and the scripts declared in the current root `package.json`.
 - Workspace contract: `bun run verify:workspace-contract`
 - Docs, skills and specs: `bun run skills:verify`, `bun run openspec:validate`, `bun run verify:openspec-deltas`, then `bunx vitest run tests/unit/docs`
 - Before a handback or a push: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile (`bun run ci:preflight -- --fast`) itself, so do not run it separately. `docs/ai/rules/general.md` (CI gate) has the rule; `docs/ci.md` has the searches.
-- PR readiness: the required checks green on the exact head, read from GitHub. Required CI runs the whole unit and acceptance suites on every push to a same-repository pull request. The full local profile, `bun run ci:preflight`, is what a push to `production` and the factory's publish step run; it is not a step before a pull request.
+- PR readiness: the required checks green on the exact head, read from GitHub. Except into `production` or from a fork, a pull request runs only the fast checks; the merge queue runs the whole suites once, so green checks on the pull request do not prove the tests pass. The full local profile, `bun run ci:preflight`, is what a push to `production` and the Samson workflow's publish step run; it is not a step before a pull request.
 
-Run the smallest relevant checks while iterating, then the local checks above. Do not run a whole suite (`bun run test:unit`, `bun run test:acceptance`, `bun run check`, the full profile) on a machine you share with other agents. These runs can fail under load. CI runs the unit and acceptance suites on every push to a same-repository pull request. That sizes what you re-run, never whether your change has a test: red before green stays the rule.
+Run the smallest relevant checks while iterating, then the local checks above. Do not run a whole suite (`bun run test:unit`, `bun run test:acceptance`, `bun run check`, the full profile) on a machine you share with other agents. These runs can fail under load. The merge queue runs them before every merge. That sizes what you re-run, never whether your change has a test: red before green stays the rule.
 
 Parallel worktrees: port and name variables (`PLAYWRIGHT_*`, `API_CONTRACT_*`, `AUTH_MAIL_*_PORT`, `CORE_DEV_<APP>_PORT`) are per worktree. When several agents test at once, cap workers with `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS`. `docs/ai/rules/testing.md` (Parallel worktrees) lists them.
 

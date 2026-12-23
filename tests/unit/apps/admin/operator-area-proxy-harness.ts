@@ -25,6 +25,7 @@ interface ProxyState {
     data: unknown;
     error: { code: string; message: string } | null;
   };
+  assignments: unknown[];
   rpcThrows: boolean;
   refresh: boolean;
   stampKey: string;
@@ -41,6 +42,7 @@ export const state: ProxyState = {
     data: true,
     error: null,
   },
+  assignments: [],
   rpcThrows: false,
   refresh: false,
 };
@@ -91,6 +93,10 @@ export function supabaseSsrModule() {
         },
         rpc: async (fn: string) => {
           state.rpcCalls.push(fn);
+
+          if (fn === "current_user_assignments") {
+            return { data: state.assignments, error: null };
+          }
 
           if (fn !== "caller_is_platform_operator") {
             return { data: [], error: null };
@@ -192,6 +198,7 @@ export function installProxyHarness() {
     state.rpcCalls = [];
     state.user = null;
     state.listAnswer = { data: true, error: null };
+    state.assignments = [];
     state.rpcThrows = false;
     state.refresh = false;
     state.stampKey = randomBytes(32).toString("hex").slice(0, 32);

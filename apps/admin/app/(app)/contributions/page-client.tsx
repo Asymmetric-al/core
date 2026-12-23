@@ -39,9 +39,10 @@ import {
   scopeContributionsToFund,
   useContributionFundScope,
 } from "./fund-filter";
-import { ContributionsMainBody } from "./main-body";
+import { ContributionJumpToGifts, ContributionsMainBody } from "./main-body";
 import { ParkedProviderWorkPanel } from "./needs-attention-panel";
 import { RecurringCommitmentsPanel } from "./recurring-commitments-panel";
+import type { MonthlyGiftsView } from "./recurring-commitments-panel";
 import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
 import { runDetached } from "../_lib/route-guards";
@@ -130,6 +131,10 @@ type ContributionAccess = {
   canChooseOrganizationFunds?: boolean;
 };
 
+function monthlyGiftsView(value: string | null): MonthlyGiftsView | null {
+  return value === "all" || value === "stopping" ? value : null;
+}
+
 export function ContributionsWorkspace({
   canUseProviderActions = false,
   canChooseOrganizationFunds = false,
@@ -155,6 +160,7 @@ export function ContributionsWorkspace({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const fundScope = useContributionFundScope(searchParams);
+  const jumpTargetRef = useRef<HTMLDivElement>(null);
   const giftParam = searchParams.get("gift");
   // Home links to one needs-attention kind with ?attention=<group key>.
   const attentionKeys = searchParams.getAll("attention").filter(Boolean);
@@ -232,6 +238,24 @@ export function ContributionsWorkspace({
     [pathname, router, searchParams],
   );
 
+  const changeMonthlyGiftsView = useCallback(
+    (view: MonthlyGiftsView | null) => {
+      const params = new URLSearchParams(searchParams.toString());
+
+      if (view) {
+        params.set("monthlyGifts", view);
+      } else {
+        params.delete("monthlyGifts");
+      }
+
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    },
+    [pathname, router, searchParams],
+  );
+
   const handleSelectContribution = useCallback(
     (contribution: Contribution) => openGift(contribution.id),
     [openGift],
@@ -299,15 +323,31 @@ export function ContributionsWorkspace({
     ? null
     : (contributionsQuery.loadIssue ?? null);
 
+  const jumpWithFundChoice =
+    canChooseOrganizationFunds &&
+    !fundScope.selection &&
+    !isPagePending &&
+    contributionRows.length > 0;
+
   return (
     <PageShell
       title={CONTRIBUTIONS_PAGE_META.title}
       description={CONTRIBUTIONS_PAGE_META.description}
       density={CONTRIBUTIONS_PAGE_META.density}
     >
-      <div data-testid="mc-contributions-live" className="flex flex-col gap-6">
-        {canUseProviderActions && <ParkedProviderWorkPanel />}
-        {USE_MOCK_CONTRIBUTIONS_UI ? null : <RecurringCommitmentsPanel />}
+      <div
+        data-testid="mc-contributions-live"
+        className="flex flex-col gap-1 md:gap-6"
+      >
+        <div className="flex flex-wrap gap-x-2 gap-y-1 empty:hidden has-aria-expanded:flex-col md:contents">
+          {canUseProviderActions && <ParkedProviderWorkPanel />}
+          {USE_MOCK_CONTRIBUTIONS_UI ? null : (
+            <RecurringCommitmentsPanel
+              view={monthlyGiftsView(searchParams.get("monthlyGifts"))}
+              onViewChange={changeMonthlyGiftsView}
+            />
+          )}
+        </div>
         {isError ? (
           <ContributionsLoadError
             error={contributionsQuery.error}
@@ -316,12 +356,23 @@ export function ContributionsWorkspace({
             }}
           />
         ) : (
-          <ContributionsFundFilterBar
-            scope={fundScope}
-            shownCount={contributionRows.length}
-            canChooseOrganizationFunds={canChooseOrganizationFunds}
-            onChange={changeFundSelection}
-          />
+          <div
+            className={
+              jumpWithFundChoice
+                ? "flex flex-wrap gap-x-2 gap-y-1 pb-3 md:contents"
+                : "contents"
+            }
+          >
+            <ContributionsFundFilterBar
+              scope={fundScope}
+              shownCount={contributionRows.length}
+              canChooseOrganizationFunds={canChooseOrganizationFunds}
+              onChange={changeFundSelection}
+            />
+            {jumpWithFundChoice ? (
+              <ContributionJumpToGifts targetRef={jumpTargetRef} />
+            ) : null}
+          </div>
         )}
         {isError || fundScope.isError ? null : (
           <BoneyardSkeleton
@@ -343,6 +394,7 @@ export function ContributionsWorkspace({
           >
             <MainBody
               data={contributionRows}
+              canUseProviderActions={canUseProviderActions}
               hasFundGifts={(fundScope.gifts?.giftCount ?? 0) > 0}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}
@@ -360,6 +412,9 @@ export function ContributionsWorkspace({
               onOpenContributionById={openGift}
               onBulkReceiptSuccess={handleBulkReceiptSuccess}
               initialNeedsAttentionKeys={attentionKeys}
+              externalJumpTargetRef={
+                jumpWithFundChoice ? jumpTargetRef : undefined
+              }
             />
           </BoneyardSkeleton>
         )}

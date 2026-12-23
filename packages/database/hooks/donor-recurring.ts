@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  skipToken,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -21,7 +22,7 @@ const sources = {
   },
 } as const;
 
-const key = (donorId: string, source: MonthlyGiftSource) =>
+const key = (donorId: string | undefined, source: MonthlyGiftSource) =>
   ["donor", sources[source].list, donorId] as const;
 
 const pageSchema = z.object({
@@ -43,6 +44,7 @@ type MonthlyGift = {
   stop_failed?: boolean;
   amount_change?: string | null;
   card_change?: string | null;
+  skip?: { state: string } | null;
 };
 
 function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
@@ -64,37 +66,41 @@ function awaitingProvider(gift: MonthlyGift) {
 
   return (
     (gift.status === "active" || gift.status === "past_due") &&
-    (gift.amount_change === "pending" || gift.card_change === "pending")
+    (gift.amount_change === "pending" ||
+      gift.card_change === "pending" ||
+      gift.skip?.state === "requested")
   );
 }
 
 export function useDonorRecurring<T extends MonthlyGift>(
-  donorId: string,
+  donorId: string | undefined,
   parse: (rows: MonthlyPage["commitments"]) => T[],
   source: MonthlyGiftSource = "portal",
 ) {
+  async function readPage({
+    signal,
+    pageParam,
+  }: QueryFunctionContext<QueryKey, string | null>) {
+    const { root } = sources[source];
+
+    const path = pageParam
+      ? `${root}?after=${encodeURIComponent(pageParam)}`
+      : root;
+
+    const response = await ownApiFetch(path, { signal, cache: "no-store" });
+
+    const { commitments, nextCursor } = await parseJsonResponse(
+      response,
+      pageSchema,
+    );
+
+    return { gifts: parse(commitments), nextCursor };
+  }
+
   return useInfiniteQuery({
     queryKey: key(donorId, source),
     initialPageParam: null,
-    queryFn: async ({
-      signal,
-      pageParam,
-    }: QueryFunctionContext<QueryKey, string | null>) => {
-      const { root } = sources[source];
-
-      const path = pageParam
-        ? `${root}?after=${encodeURIComponent(pageParam)}`
-        : root;
-
-      const response = await ownApiFetch(path, { signal, cache: "no-store" });
-
-      const { commitments, nextCursor } = await parseJsonResponse(
-        response,
-        pageSchema,
-      );
-
-      return { gifts: parse(commitments), nextCursor };
-    },
+    queryFn: donorId ? readPage : skipToken,
     getNextPageParam: (page) => page.nextCursor,
     select: (data) => currentGifts(data.pages),
     refetchInterval: ({ state }) => {
@@ -139,6 +145,7 @@ interface ChangeIdentity {
 
 type MonthlyChange =
   | { action: "cancel"; body: ChangeIdentity }
+  | { action: "skip"; body: ChangeIdentity & { date: string } }
   | {
       action: "amount";
       body: ChangeIdentity & { lineId: string; cents: number; fee: number };
@@ -180,6 +187,15 @@ export function useMonthlyChange(
     },
     onSuccess: async (_, input) => {
       if (input.action !== "payment-method/setup") {
+        await client.invalidateQueries({ queryKey: key(donorId, source) });
+      }
+    },
+    onError: async (error, input) => {
+      if (
+        input.action === "skip" &&
+        "status" in error &&
+        error.status === 409
+      ) {
         await client.invalidateQueries({ queryKey: key(donorId, source) });
       }
     },

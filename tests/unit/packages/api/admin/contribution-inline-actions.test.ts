@@ -40,6 +40,15 @@ const FINANCE_STAFF_CAPABILITIES = [
 
 const APPLY_ONLY_CAPABILITIES = ["contributions.apply_corrections"];
 
+const DIRECT_APPROVER_CAPABILITIES = [
+  "contributions.apply_corrections",
+  "contributions.approve_corrections",
+];
+
+const SEPARATION_OF_DUTIES_POLICY = resolveCorrectionApprovalPolicy({
+  ownership_mode: "separation_of_duties",
+});
+
 const APPROVAL_SUPPRESSED_POLICY = resolveCorrectionApprovalPolicy({
   ownership_mode: "no_approval_required",
   suppressed_gates: [],
@@ -126,7 +135,6 @@ describe("admin/contribution-operations/inline-actions", () => {
 
     const inline = buildInlineContributionActions({
       availability,
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -157,6 +165,20 @@ describe("admin/contribution-operations/inline-actions", () => {
         approvalPolicy: undefined,
         expectedActionTypes: ["approve_staged_gift"],
         viewerCapabilities: APPLY_ONLY_CAPABILITIES,
+      },
+      {
+        approvalPolicy: undefined,
+        expectedActionTypes: [
+          "amount_correction",
+          "approve_staged_gift",
+          "fund_correction",
+        ],
+        viewerCapabilities: DIRECT_APPROVER_CAPABILITIES,
+      },
+      {
+        approvalPolicy: SEPARATION_OF_DUTIES_POLICY,
+        expectedActionTypes: ["approve_staged_gift"],
+        viewerCapabilities: DIRECT_APPROVER_CAPABILITIES,
       },
       {
         approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
@@ -213,7 +235,6 @@ describe("admin/contribution-operations/inline-actions", () => {
 
       const inline = buildInlineContributionActions({
         availability: availabilityFor(),
-        providerPaymentIntentId: "pi_1",
         approvalPolicy,
         viewerCapabilities: [...viewerCapabilities],
       });
@@ -258,7 +279,6 @@ describe("admin/contribution-operations/inline-actions", () => {
         staleAmountCorrection,
         staleFundCorrection,
       ],
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -287,7 +307,6 @@ describe("admin/contribution-operations/inline-actions", () => {
   it("marks high-risk legacy correction operations unavailable with retired guidance", () => {
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -309,7 +328,6 @@ describe("admin/contribution-operations/inline-actions", () => {
   it("allows donor-care staff to request non-provider approval-gated inline actions", () => {
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: DONOR_CARE_CAPABILITIES,
     });
 
@@ -326,7 +344,6 @@ describe("admin/contribution-operations/inline-actions", () => {
     (actionType, directCapability) => {
       const inline = buildInlineContributionActions({
         availability: availabilityFor(),
-        providerPaymentIntentId: "pi_1",
         viewerCapabilities: [directCapability],
       });
 
@@ -343,7 +360,6 @@ describe("admin/contribution-operations/inline-actions", () => {
     // the entries must not be advertised.
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: APPLY_ONLY_CAPABILITIES,
     });
 
@@ -355,7 +371,6 @@ describe("admin/contribution-operations/inline-actions", () => {
   it("hides request-only correction entries when approval policy allows direct apply", () => {
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
-      providerPaymentIntentId: "pi_1",
       approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
       viewerCapabilities: DONOR_CARE_CAPABILITIES,
     });
@@ -367,7 +382,6 @@ describe("admin/contribution-operations/inline-actions", () => {
   it("filters refund and provider actions away from finance staff when approval is suppressed", () => {
     const inline = buildInlineContributionActions({
       availability: availabilityFor(),
-      providerPaymentIntentId: "pi_1",
       approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
       viewerCapabilities: FINANCE_STAFF_CAPABILITIES,
     });
@@ -391,7 +405,6 @@ describe("admin/contribution-operations/inline-actions", () => {
       availability: availabilityFor({
         stagedGift: { ...postedStagedGift, status: "needs_review" },
       }),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -414,7 +427,6 @@ describe("admin/contribution-operations/inline-actions", () => {
           crmPostStatus: "failed",
         },
       }),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -443,7 +455,6 @@ describe("admin/contribution-operations/inline-actions", () => {
       }),
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -458,7 +469,6 @@ describe("admin/contribution-operations/inline-actions", () => {
         stagedGift: null,
         paymentStatus: "completed",
       }),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
@@ -498,7 +508,6 @@ describe("admin/contribution-operations/inline-actions", () => {
       availability: availabilityFor({
         stagedGift: { ...postedStagedGift, status: "needs_review" },
       }),
-      providerPaymentIntentId: "pi_1",
       viewerCapabilities: DONOR_CARE_CAPABILITIES,
     });
 

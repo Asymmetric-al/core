@@ -678,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     it("names its columns, the email among them, and shows a two-tenant member only by that tenant's row (D-18: AL-2676, D-16 ruling on caller_assignment Q3: member directory call sends x-asym-tenant matching TB)", () =>
       tx(async () => {
         await db.query(
-          "update public.profiles set email = 'drew@example.org' where user_id = $1",
+          "update auth.users set email = 'drew@example.org' where id = $1",
           [id.UDON],
         );
 
@@ -1188,6 +1188,11 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
     it("refuses a profile with no live membership in the row's tenant", () =>
       tx(async () => {
+        await db.query(
+          "insert into public.contribution_notification_settings (tenant_id, action_type) values ($1, 'refund')",
+          [id.TB],
+        );
+
         for (const [user, tenant, sql, message] of [
           [
             "UDEV",
@@ -1205,6 +1210,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             "UDEV",
             "TB",
             "insert into public.contribution_notification_settings (tenant_id, action_type, updated_by) values ($1, 'resend_receipt', $2)",
+            "contribution notification updater profile tenant mismatch",
+          ],
+          [
+            "UDEV",
+            "TB",
+            "update public.contribution_notification_settings set updated_by = $2 where tenant_id = $1",
             "contribution notification updater profile tenant mismatch",
           ],
         ] as const) {

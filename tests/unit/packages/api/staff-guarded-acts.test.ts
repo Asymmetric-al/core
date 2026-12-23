@@ -9,9 +9,11 @@ import { GET as report } from "../../../../packages/api/src/admin/crm/reports/ex
 import { createAdminDomainRouteHandlers } from "../../../../packages/api/src/domains/admin-routes";
 
 import { POST as revokeMember } from "../../../../packages/api/src/admin/members/revoke";
+import { POST as ownMemberCare } from "../../../../packages/api/src/admin/members/member-care";
 import { POST as revokeInvitation } from "../../../../packages/api/src/admin/members/revoke-invitation";
 import { POST_INVITE as inviteWorker } from "../../../../packages/api/src/admin/workers/commands";
 import { PATCH as taxId } from "../../../../packages/api/src/admin/payment-accounts/tax-id";
+import { PATCH as taxTimeZone } from "../../../../packages/api/src/admin/payment-accounts/tax-time-zone";
 import { POST as createSite } from "../../../../packages/api/src/admin/sites/settings";
 import { POST as siteStatus } from "../../../../packages/api/src/admin/sites/status";
 import { POST as siteBrand } from "../../../../packages/api/src/admin/sites/brand";
@@ -38,9 +40,11 @@ const cases = [
   ["role", role, {}],
   ["invitation", invite, {}],
   ["revoke membership", revokeMember, {}],
+  ["own Member Care access", ownMemberCare, {}],
   ["revoke invitation", revokeInvitation, {}],
   ["worker invitation", inviteWorker, {}],
   ["tax ID", taxId, {}],
+  ["tax time zone", taxTimeZone, {}],
   ["create site", createSite, {}],
   ["site status", siteStatus, {}],
   ["site brand", siteBrand, {}],
@@ -141,7 +145,10 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
       const defaultMethod = body ? "POST" : "GET";
 
       const request = new NextRequest(`http://${host}/api/admin/action`, {
-        method: label === "tax ID" ? "PATCH" : defaultMethod,
+        method:
+          label === "tax ID" || label === "tax time zone"
+            ? "PATCH"
+            : defaultMethod,
         headers: {
           host,
           authorization: "Bearer fixture",

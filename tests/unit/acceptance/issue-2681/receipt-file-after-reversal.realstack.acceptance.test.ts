@@ -848,18 +848,18 @@ describe.skipIf(!ADMIN_URL)(
       return blocked;
     }
 
-    it("keeps the five file functions on the service role alone and the four helpers on the owner alone, adds two nullable columns behind a validated check", () =>
+    it("keeps the six file functions on the service role alone and the four helpers on the owner alone, adds two nullable columns behind a validated check", () =>
       inTx(db, async () => {
         const fns = (
           await db.query(
-            `select p.oid::regprocedure::text sig, p.prosecdef definer, p.provolatile v,
+            `select p.oid::regprocedure::text collate "C" sig, p.prosecdef definer, p.provolatile v,
                     p.proconfig config, pg_get_userbyid(p.proowner) owner,
                     array(select r from unnest(array['anon','authenticated','service_role','tenant_guard']) r
                            where has_function_privilege(r, p.oid, 'EXECUTE') order by r) callers,
                     has_function_privilege('public', p.oid, 'EXECUTE') public_call
                from pg_proc p join pg_namespace n on n.oid=p.pronamespace
               where (n.nspname,p.proname) in (${CATALOG_FUNCTIONS})
-              order by sig`,
+              order by p.oid::regprocedure::text collate "C"`,
           )
         ).rows;
 
@@ -878,6 +878,14 @@ describe.skipIf(!ADMIN_URL)(
           },
           {
             sig: "gift_receipt_file_claim(integer,integer)",
+            definer: true,
+            v: "v",
+            config: searchPath,
+            owner: "postgres",
+            ...svc,
+          },
+          {
+            sig: "gift_receipt_file_claim(integer,integer,uuid[])",
             definer: true,
             v: "v",
             config: searchPath,

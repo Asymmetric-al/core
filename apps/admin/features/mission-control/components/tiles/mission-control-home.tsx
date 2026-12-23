@@ -33,7 +33,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronDown, LayoutGrid } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 
-import { QuickActionsRow } from "./quick-actions-row";
+import { getHomeTasks, QuickActionsRow } from "./quick-actions-row";
 import { TileCard } from "./tile-card";
 import { WorkflowsPanel } from "./workflows-panel";
 import { GivingTrendCard, mixedCurrencyNotice } from "../giving-trend-card";
@@ -109,16 +109,20 @@ function buildOverviewMetrics(stats: DashboardStats): OverviewMetric[] {
   ];
 }
 
-function moduleCountSummary(role: Role, capabilities: readonly string[]) {
-  const inRole = TILES.filter((tile) =>
+function moduleCountSummary(
+  tiles: readonly Tile[],
+  role: Role,
+  capabilities: readonly string[],
+) {
+  const inRole = tiles.filter((tile) =>
     isTileAllowed(tile, role, capabilities),
   );
 
   const notSetUp = inRole.filter((tile) => tile.unavailableReason).length;
-  const outsideRole = TILES.length - inRole.length;
+  const outsideRole = tiles.length - inRole.length;
 
   const parts = [
-    `You can open ${inRole.length - notSetUp} of ${TILES.length} modules.`,
+    `You can open ${inRole.length - notSetUp} of ${tiles.length} modules.`,
   ];
 
   if (notSetUp > 0) {
@@ -315,12 +319,8 @@ function DashboardFiguresUnavailable() {
 }
 
 export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
-  const { role, capabilities } = useMC();
-
-  const canOpenContributions = TILES.some(
-    (tile) =>
-      tile.id === "contributions" && isTileAllowed(tile, role, capabilities),
-  );
+  const { role, capabilities, granted } = useMC();
+  const tiles = [...TILES, ...granted.map(({ tile }) => tile)];
 
   const [showAllTools, setShowAllTools] = useState(false);
   const [modulesExpanded, setModulesExpanded] = useState(false);
@@ -328,12 +328,17 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   const modulesHeadingId = useId();
   const modulesListId = useId();
 
-  const visibleTiles = TILES.filter(
+  const visibleTiles = tiles.filter(
     (tile) =>
       isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
   );
 
-  const allTiles = [...TILES].sort(
+  const canOpen = (tileId: string) =>
+    visibleTiles.some((tile) => tile.id === tileId);
+
+  const { actions, workflows } = getHomeTasks(role, capabilities, visibleTiles);
+
+  const allTiles = [...tiles].sort(
     (a, b) =>
       Number(
         Boolean(a.unavailableReason) || !isTileAllowed(a, role, capabilities),
@@ -350,33 +355,23 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   return (
     <div className="min-h-full px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-col gap-6">
-        <header className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground wrap-break-word sm:text-3xl lg:text-4xl">
-            Mission Control
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Your workspace for giving, people, and ministry operations.
-          </p>
-        </header>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground wrap-break-word sm:text-3xl lg:text-4xl">
+          Mission Control
+        </h1>
 
-        {canOpenContributions ? <NeedsAttentionSummary /> : null}
+        {canOpen("contributions") ? <NeedsAttentionSummary /> : null}
 
         <section
           aria-labelledby={quickActionsHeadingId}
           className="flex flex-col gap-4"
         >
-          <div className="flex flex-col gap-1">
-            <h2
-              id={quickActionsHeadingId}
-              className="text-lg font-semibold text-foreground"
-            >
-              Quick actions
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Start a common task.
-            </p>
-          </div>
-          <QuickActionsRow />
+          <h2
+            id={quickActionsHeadingId}
+            className="text-lg font-semibold text-foreground"
+          >
+            Quick actions
+          </h2>
+          <QuickActionsRow actions={actions} />
         </section>
 
         {capabilities.includes("admin.reports.view") ? (
@@ -390,9 +385,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           <>
             <MissionControlMetrics
               overviewMetrics={buildOverviewMetrics(stats)}
-              canOpenCrm={navigation.some(
-                (item) => item.href === "/crm" && item.roles.includes(role),
-              )}
+              canOpenCrm={canOpen("crm")}
             />
             <GivingTrendCard trend={stats.givingTrend} />
           </>
@@ -402,7 +395,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           <DashboardFiguresUnavailable />
         )}
 
-        <WorkflowsPanel />
+        <WorkflowsPanel workflows={workflows} />
 
         <ModuleCatalogDialog
           open={showAllTools}
@@ -416,20 +409,15 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
             className="flex flex-col gap-4"
           >
             <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-              <div className="flex flex-col gap-1">
-                <h2
-                  id={modulesHeadingId}
-                  className="text-lg font-semibold text-foreground"
-                >
-                  Your modules
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Open a module or jump straight to a page inside it.
-                </p>
-              </div>
+              <h2
+                id={modulesHeadingId}
+                className="text-lg font-semibold text-foreground"
+              >
+                Your modules
+              </h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <p className="text-xs text-muted-foreground">
-                  {moduleCountSummary(role, capabilities)}
+                  {moduleCountSummary(tiles, role, capabilities)}
                 </p>
                 <ModuleCatalogTrigger />
               </div>

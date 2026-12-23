@@ -66,12 +66,6 @@ export function pickNextBestInlineContributionAction(
 export interface BuildInlineContributionActionsInput {
   /** Shared state availability — the same derivation contribution detail uses. */
   availability: ContributionActionAvailability[];
-  providerPaymentIntentId: string | null;
-  providerChargeId?: string | null;
-  /**
-   * Tenant correction approval policy. When omitted, use the same conservative
-   * default as the executor so request-only inline actions do not overpromise.
-   */
   approvalPolicy?: CorrectionApprovalPolicy | null;
   viewerCapabilities: string[];
   isLineBasedGift?: boolean;

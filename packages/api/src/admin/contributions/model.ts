@@ -1,3 +1,4 @@
+import { openReviewReason } from "../contribution-shared/gift-state";
 import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
@@ -7,13 +8,17 @@ import type {
   BuildSharedContributionRowFieldsInput,
   SharedContributionCorrectionInput,
   SharedContributionCrmPostStatus,
+  SharedContributionGiverInput,
   SharedContributionPaymentStatus,
   SharedContributionReceiptStatus,
   SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
 import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
-import type { ContributionDesignationSet } from "@asym/database/types";
+import type {
+  ContributionDesignationSet,
+  SharedContributionDispute,
+} from "@asym/database/types";
 
 export type ContributionGridStatus =
   | SharedContributionPaymentStatus
@@ -107,6 +112,7 @@ export interface ContributionGridRow {
   notes: string | null;
   notesPreview: string | null;
   isAnonymous: boolean;
+  giverWithheld: boolean;
 }
 
 type RawDonation = {
@@ -172,6 +178,7 @@ type RawStagedGift = {
   review_reason: string | null;
   receipt_status: string | null;
   crm_post_status: string | null;
+  gift_date?: string | null;
 } | null;
 
 /**
@@ -336,8 +343,9 @@ function normalizeReconciliationStatus(
 
 export function buildContributionGridRow({
   donation,
-  donor,
-  profile,
+  donor: donorRecord,
+  profile: donorProfile,
+  giver,
   fund,
   missionary,
   stagedGift,
@@ -345,10 +353,13 @@ export function buildContributionGridRow({
   designationSet,
   refundBasis,
   amountNetOfRefunds,
+  isPosted,
+  dispute,
 }: {
   donation: RawDonation;
   donor: RawDonor;
   profile: RawProfile;
+  giver: SharedContributionGiverInput;
   fund: RawFund;
   missionary: RawMissionary;
   stagedGift?: RawStagedGift;
@@ -356,11 +367,17 @@ export function buildContributionGridRow({
   designationSet?: ContributionDesignationSet;
   refundBasis?: BuildSharedContributionRowFieldsInput["refundBasis"];
   amountNetOfRefunds?: boolean;
+  isPosted?: boolean;
+  dispute?: SharedContributionDispute;
 }): ContributionGridRow {
+  const donor = giver.withheld ? null : donorRecord;
+  const profile = giver.withheld ? null : donorProfile;
+
   const shared = buildSharedContributionRowFields({
     donation,
     donor,
     profile: profile ? { ...profile, first_name: null, last_name: null } : null,
+    giver,
     fund,
     missionary,
     stagedGift: stagedGift ?? null,
@@ -368,9 +385,16 @@ export function buildContributionGridRow({
     designationSet,
     refundBasis,
     amountNetOfRefunds,
+    isPosted,
+    dispute,
   });
 
-  const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
+  const donorEmail =
+    donor?.email?.trim() ||
+    profile?.email?.trim() ||
+    giver.intakeContact?.email ||
+    "";
+
   const receiptStatus = shared.receiptStatus;
   const receiptSent = receiptStatus === "sent";
 
@@ -415,7 +439,7 @@ export function buildContributionGridRow({
     receiptSentAt: receiptSent ? donation.completed_at : null,
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus: normalizeStagedGiftStatus(stagedGift?.status),
-    stagedGiftReviewReason: stagedGift?.review_reason ?? null,
+    stagedGiftReviewReason: openReviewReason(shared, stagedGift?.review_reason),
   };
 
   const afterLineBased = {
@@ -431,7 +455,8 @@ export function buildContributionGridRow({
     processorTransactionId: donation.stripe_payment_intent_id,
     notes: donation.notes,
     notesPreview: donation.notes?.trim() || donor?.notes?.trim() || null,
-    isAnonymous: !donation.donor_id,
+    isAnonymous: giver.isAnonymous,
+    giverWithheld: giver.withheld,
   };
 
   if (donation.intake_format === "line_based") {

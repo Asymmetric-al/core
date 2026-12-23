@@ -36,6 +36,7 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { readInstant } from "../../../../../cms/stale-document";
 
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
 
@@ -47,9 +48,11 @@ export type DocumentPublishControlsProps = {
   locale: string;
   latestVersionId: string | null;
   navigationUpdatedAt: string | null;
+  pageUpdatedAt?: string | null;
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
+  onAccessDenied?: () => void;
   onChanged: () => void;
 };
 
@@ -59,7 +62,7 @@ type PublishRequestPayload = {
   siteId: string;
   locale: string;
   reach: "listed" | "link_only" | null;
-  page?: { docId: string; versionId: string };
+  page?: { docId: string; versionId: string; versionUpdatedAt?: string };
   navigation?: { docId: string; updatedAt: string };
 };
 
@@ -98,6 +101,24 @@ async function readErrorMessage(
   return fallback;
 }
 
+function compareLatestSave(
+  open: string | null | undefined,
+  latest: string | null | undefined,
+): "newer" | "older" | "same" {
+  const openInstant = readInstant(open);
+  const latestInstant = readInstant(latest);
+
+  if (
+    openInstant === null ||
+    latestInstant === null ||
+    openInstant === latestInstant
+  ) {
+    return "same";
+  }
+
+  return latestInstant > openInstant ? "newer" : "older";
+}
+
 export function DocumentPublishControls({
   apiRoute,
   docKind,
@@ -106,9 +127,11 @@ export function DocumentPublishControls({
   locale,
   latestVersionId,
   navigationUpdatedAt,
+  pageUpdatedAt,
   modified,
   headState,
   headAvailable,
+  onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps) {
   const [publishOpen, setPublishOpen] = useState(false);
@@ -150,8 +173,17 @@ export function DocumentPublishControls({
     confirmedReleaseId !== null &&
     liveReleaseId !== confirmedReleaseId;
 
+  const withdrawDisabled =
+    busy || !headAvailable || !liveReleaseId || !confirmedReleaseId;
+
+  const latestSave =
+    docKind === "page"
+      ? compareLatestSave(pageUpdatedAt, headState.latestVersionUpdatedAt)
+      : "same";
+
   const missingTarget =
     (docKind === "page" && !latestVersionId) ||
+    latestSave !== "same" ||
     (docKind === "navigation" && !navigationUpdatedAt);
 
   const resetPublish = () => {
@@ -200,7 +232,11 @@ export function DocumentPublishControls({
         return;
       }
 
-      payload.page = { docId, versionId: latestVersionId };
+      payload.page = {
+        docId,
+        versionId: latestVersionId,
+        ...(pageUpdatedAt ? { versionUpdatedAt: pageUpdatedAt } : undefined),
+      };
 
       if (pairedNav) {
         payload.navigation = {
@@ -251,7 +287,7 @@ export function DocumentPublishControls({
   };
 
   const handleWithdraw = async () => {
-    if (busy) {
+    if (withdrawDisabled) {
       return;
     }
 
@@ -292,7 +328,13 @@ export function DocumentPublishControls({
           await readErrorMessage(response, "Could not withdraw this document."),
         );
 
-        if (response.status === 409) {
+        const denied = response.status === 401 || response.status === 403;
+
+        if (denied) {
+          onAccessDenied?.();
+        }
+
+        if (denied || response.status === 404 || response.status === 409) {
           onChanged();
         }
 
@@ -362,6 +404,20 @@ export function DocumentPublishControls({
                   Save your latest draft changes before publishing.
                 </AlertDescription>
               </Alert>
+            ) : null}
+            {latestSave === "newer" ? (
+              <Alert>
+                <AlertTitle>A newer version was saved</AlertTitle>
+                <AlertDescription>
+                  This page was saved somewhere else after you opened it. Reload
+                  to review that version before publishing.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {latestSave === "older" ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Checking your latest save…
+              </p>
             ) : null}
             {docKind === "page" ? (
               <fieldset className="flex flex-col gap-2">
@@ -433,6 +489,13 @@ export function DocumentPublishControls({
                   Publish navigation together (optional)
                 </Label>
                 <Select
+                  items={[
+                    { value: "none", label: "Don't publish navigation" },
+                    ...headState.siteNavigations.map((nav) => ({
+                      value: nav.id,
+                      label: nav.label,
+                    })),
+                  ]}
                   value={pairedNavId}
                   onValueChange={(value) => setPairedNavId(value ?? "none")}
                   disabled={busy}
@@ -441,7 +504,9 @@ export function DocumentPublishControls({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Publish page only</SelectItem>
+                    <SelectItem value="none">
+                      Don&apos;t publish navigation
+                    </SelectItem>
                     {headState.siteNavigations.map((nav) => (
                       <SelectItem key={nav.id} value={nav.id}>
                         {nav.label}
@@ -551,7 +616,16 @@ export function DocumentPublishControls({
                   </p>
                 ) : null}
               </div>
-              {liveReleaseMoved ? (
+              {headAvailable ? null : (
+                <Alert>
+                  <AlertTitle>Publication state unconfirmed</AlertTitle>
+                  <AlertDescription>
+                    Close this dialog and retry the publication check before
+                    withdrawing.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {headAvailable && liveReleaseMoved ? (
                 <Alert>
                   <AlertTitle>
                     {liveReleaseId
@@ -578,7 +652,11 @@ export function DocumentPublishControls({
                 >
                   Cancel
                 </DialogClose>
-                <Button type="submit" variant="destructive" disabled={busy}>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={withdrawDisabled}
+                >
                   {busy ? <Spinner aria-hidden="true" /> : null}
                   {busy ? "Withdrawing…" : "Withdraw now"}
                 </Button>

@@ -90,6 +90,12 @@ function median(values: number[]): number | null {
     : Math.round((previousValue + middleValue) / 2);
 }
 
+export function hasGiftsToReport(gifts: AnalyticsGift[], now: Date): boolean {
+  const { priorStart, end } = periods(now);
+
+  return between(completed(gifts), priorStart, end).length > 0;
+}
+
 /** The last 12 months of giving against the 12 months before. */
 export function givingYear(gifts: AnalyticsGift[], now: Date) {
   const done = completed(gifts);

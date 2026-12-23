@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  SHARED_NO_GIFT_DATE_LABEL,
+} from "@asym/api/admin/contribution-shared";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import {
   useAdminCrmRecordDetail,
@@ -64,7 +67,7 @@ import {
   crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
-  toCrmLabel,
+  crmRecordTypeLabel,
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
@@ -88,6 +91,7 @@ type DrawerTimelineEntry = {
   description: string | null;
   id: string;
   occurredAt: string;
+  dateKind?: CrmDonorDetailResponse["timeline"][number]["dateKind"];
   title: string;
 };
 
@@ -171,51 +175,24 @@ function DetailDrawerStat({
   );
 }
 
-/**
- * Lifetime giving is the donor record's stored total, which can include
- * giving from before the tracked gifts (an import's baseline). Says how much
- * of it the gift list below does not show, so the two never seem to
- * disagree. Null when the list accounts for it, or can't be compared.
- */
 function lifetimeGivingNote(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  if (!detail) {
-    return null;
-  }
+  const unlistedCents = detail?.support.unlistedGivingCents ?? 0;
 
-  if (detail.giftHistoryTruncated) {
-    return "Includes gifts beyond the 100 listed";
-  }
-
-  let listedCents = 0;
-
-  for (const gift of detail.giftHistory) {
-    // Lifetime giving is shown in USD; another currency can't be compared.
-    if (gift.shared.currencyCode.toUpperCase() !== "USD") {
-      return null;
-    }
-
-    if (gift.shared.paymentStatus !== "completed") {
-      continue;
-    }
-
-    listedCents += gift.shared.amountNetOfRefunds
-      ? gift.shared.amountCents
-      : gift.shared.amountCents - gift.shared.refundedAmountCents;
-  }
-
-  const beyondCents = detail.support.lifetimeGivingCents - listedCents;
-
-  return beyondCents > 0
-    ? `Includes ${formatCrmMoneyCents(beyondCents)} not in the gift list`
+  return unlistedCents > 0
+    ? `Includes ${formatCrmMoneyCents(unlistedCents)} not in the gift list`
     : null;
 }
 
 function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
   switch (owner.status) {
     case "named": {
-      return owner.label;
+      return (
+        <span className="block whitespace-normal wrap-anywhere">
+          {owner.label}
+        </span>
+      );
     }
 
     case "unavailable": {
@@ -243,12 +220,10 @@ function DetailDrawerIdentity({
   contact,
   detail,
   display,
-  owner,
 }: {
   contact: CrmRecord;
   detail: CrmDonorDetailResponse | undefined;
   display: string;
-  owner: CrmRecordOwner;
 }) {
   const lifetimeGivingCents =
     detail?.support.lifetimeGivingCents ?? contact.lifetimeGiving;
@@ -286,9 +261,9 @@ function DetailDrawerIdentity({
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <CrmStatusBadge status={contact.lifecycleStatus} />
-            {contact.recordType ? (
-              <Badge variant="outline">{toCrmLabel(contact.recordType)}</Badge>
-            ) : null}
+            <Badge variant="outline">
+              {crmRecordTypeLabel(contact.recordType)}
+            </Badge>
             <Badge variant="outline">
               {contact.portalAccessLabel === "linked" ? (
                 <>
@@ -314,10 +289,10 @@ function DetailDrawerIdentity({
           {lastGift ?? <CrmEmptyValue />}
         </DetailDrawerStat>
         <DetailDrawerStat
-          label="Owner"
+          label="Owner (assigned missionary)"
           className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1"
         >
-          <DetailDrawerOwner owner={owner} />
+          <DetailDrawerOwner owner={crmRecordOwner(contact)} />
         </DetailDrawerStat>
       </dl>
     </div>
@@ -520,12 +495,18 @@ function DetailDrawerTimeline({
                 <p className="text-sm font-medium text-foreground">
                   {entry.title}
                 </p>
-                <time
-                  dateTime={entry.occurredAt}
-                  className="text-xs text-muted-foreground tabular-nums"
-                >
-                  {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
-                </time>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {entry.dateKind === "started" && entry.occurredAt
+                    ? "Started "
+                    : null}
+                  {entry.occurredAt ? (
+                    <time dateTime={entry.occurredAt}>
+                      {formatCrmDate(entry.occurredAt) ?? entry.occurredAt}
+                    </time>
+                  ) : (
+                    SHARED_NO_GIFT_DATE_LABEL
+                  )}
+                </span>
               </div>
               {entry.description ? (
                 <p className="text-sm text-muted-foreground">
@@ -682,16 +663,11 @@ function DetailDrawerSupportedMissionaries({
 
   return (
     <span className="flex flex-col gap-0.5">
-      <ul className="flex flex-col gap-0.5 font-medium">
+      <ul className="flex flex-col gap-0.5 font-medium wrap-anywhere">
         {supported.map((row) => (
           <li key={row.missionaryId}>{row.missionaryName}</li>
         ))}
       </ul>
-      {detail.giftHistoryTruncated ? (
-        <span className="text-xs text-muted-foreground">
-          From the most recent 100 gifts
-        </span>
-      ) : null}
     </span>
   );
 }
@@ -700,12 +676,10 @@ function DetailDrawerProperties({
   contact,
   detail,
   detailState,
-  owner,
 }: {
   contact: CrmRecord;
   detail: CrmDonorDetailResponse | undefined;
   detailState: DetailState;
-  owner: CrmRecordOwner;
 }) {
   const tags = contact.tags ?? [];
 
@@ -739,10 +713,14 @@ function DetailDrawerProperties({
         <DetailDrawerProperty label="Location">
           {contact.location ?? <CrmEmptyValue />}
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Assigned missionary">
-          <DetailDrawerOwner owner={owner} />
+        <DetailDrawerProperty label="Privacy">
+          <span className="text-muted-foreground">
+            {detail?.privacy.missionaryContactDataExposed === false
+              ? "Missionary users do not receive restricted donor contact data."
+              : "Staff-only donor data."}
+          </span>
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Supported missionaries">
+        <DetailDrawerProperty label="Missionaries supported by gifts">
           <DetailDrawerSupportedMissionaries
             detail={detail}
             detailState={detailState}
@@ -753,13 +731,6 @@ function DetailDrawerProperties({
             detail={detail}
             detailState={detailState}
           />
-        </DetailDrawerProperty>
-        <DetailDrawerProperty label="Privacy">
-          <span className="text-muted-foreground">
-            {detail?.privacy.missionaryContactDataExposed === false
-              ? "Missionary users do not receive restricted donor contact data."
-              : "Staff-only donor data."}
-          </span>
         </DetailDrawerProperty>
         <DetailDrawerProperty
           label="Tags"
@@ -915,7 +886,6 @@ export function RecordDrawer({
 }) {
   const [noteBody, setNoteBody] = useState("");
   const noteFieldId = useId();
-  const owner = crmRecordOwner(contact);
 
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -1012,7 +982,6 @@ export function RecordDrawer({
                 contact={contact}
                 detail={detail}
                 display={display}
-                owner={owner}
               />
               <DetailDrawerHighlights
                 notes={detail?.donor.notesPreview ?? contact.notesPreview}
@@ -1059,7 +1028,6 @@ export function RecordDrawer({
                   contact={contact}
                   detail={detail}
                   detailState={detailState}
-                  owner={owner}
                 />
               </Tabs>
             </div>

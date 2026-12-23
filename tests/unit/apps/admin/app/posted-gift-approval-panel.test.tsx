@@ -531,10 +531,12 @@ test("retains the draft and key when a successful execution response is indeterm
 
   const input = await view.findByLabelText("Amount (USD)");
   fireEvent.change(input, { target: { value: "8.00" } });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed amount" },
   });
-  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this request" }));
+  fireEvent.click(
+    view.getByRole("checkbox", { name: "Confirm this correction" }),
+  );
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   expect((await view.findByRole("alert")).textContent).toMatch(
     /could not confirm/i,
@@ -593,12 +595,12 @@ test.each([false, true])(
     const named = await view.findByRole("option", { name: "Named" });
     fireEvent.pointerDown(named, { pointerType: "mouse", buttons: 1 });
     fireEvent.click(named);
-    fireEvent.change(view.getByLabelText("Request reason"), {
+    fireEvent.change(view.getByLabelText("Reason"), {
       target: { value: "Reviewed donor visibility" },
     });
 
     const checkbox = view.getByRole("checkbox", {
-      name: "Confirm this request",
+      name: "Confirm this correction",
     });
 
     const submit = view.getByRole("button", { name: "Apply correction" });
@@ -685,10 +687,12 @@ test("refreshes the CRM contribution list after applying a posted correction", a
   fireEvent.change(await view.findByLabelText("Amount (USD)"), {
     target: { value: "10.00" },
   });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed amount" },
   });
-  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this request" }));
+  fireEvent.click(
+    view.getByRole("checkbox", { name: "Confirm this correction" }),
+  );
   fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
   await view.findByText("Correction applied.");
   expect(client.getQueryState(list)?.isInvalidated).toBe(true);
@@ -717,10 +721,10 @@ test("starts on the permitted refund and switches away when the refreshed choice
   fireEvent.change(await view.findByLabelText("Amount (USD)"), {
     target: { value: "2.50" },
   });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed refund" },
   });
-  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this request" }));
+  fireEvent.click(view.getByRole("checkbox", { name: "Confirm this refund" }));
   fireEvent.click(await view.findByRole("button", { name: "Queue refund" }));
   await expect(
     view.findByRole("button", { name: "Apply correction" }),
@@ -756,10 +760,14 @@ test("keeps a posted conflict message, reloads the gift revision and requires a 
   fireEvent.change(await view.findByLabelText("Amount (USD)"), {
     target: { value: "12.50" },
   });
-  fireEvent.change(view.getByLabelText("Request reason"), {
+  fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Reviewed amount" },
   });
-  const confirm = view.getByRole("checkbox", { name: "Confirm this request" });
+
+  const confirm = view.getByRole("checkbox", {
+    name: "Confirm this correction",
+  });
+
   fireEvent.click(confirm);
   const submit = view.getByRole("button", { name: "Apply correction" });
   fireEvent.click(submit);
@@ -783,8 +791,6 @@ test("keeps a posted conflict message, reloads the gift revision and requires a 
   ).toEqual([1, 2]);
 });
 
-const titles = { amount_correction: "Change amount", refund: "Request refund" };
-
 function postedBodies(fetchMock: ReturnType<typeof show>) {
   return fetchMock.mock.calls
     .filter(([, init]) => init?.method === "POST")
@@ -800,7 +806,9 @@ test.each([
     pending: "Submitting request…",
     typed: "125",
     cents: 12_500,
-    preview: "$125.00",
+    preview: "Change amount: $125.00",
+    reason: "Request reason",
+    confirm: "Confirm this request",
     execute: undefined,
   },
   {
@@ -811,7 +819,9 @@ test.each([
     pending: "Applying correction…",
     typed: "1250.5",
     cents: 125_050,
-    preview: "$1,250.50",
+    preview: "Change amount: $1,250.50",
+    reason: "Reason",
+    confirm: "Confirm this correction",
     execute: true,
   },
   {
@@ -822,25 +832,36 @@ test.each([
     pending: "Queueing refund…",
     typed: "2.50",
     cents: 250,
-    preview: "$2.50",
+    preview: "Refund gift: $2.50",
+    reason: "Reason",
+    confirm: "Confirm this refund",
     execute: true,
   },
 ])(
   "takes the $name in dollars and sends minor units",
-  async ({ view, action, button, pending, typed, cents, preview, execute }) => {
+  async ({
+    view,
+    action,
+    button,
+    pending,
+    typed,
+    cents,
+    preview,
+    reason,
+    confirm,
+    execute,
+  }) => {
     const gate = delayed();
     const fetchMock = show(gate.write, view);
     const amount = await screen.findByLabelText("Amount (USD)");
     expect(screen.queryByLabelText("Amount in cents")).toBeNull();
     expect(amount.getAttribute("inputmode")).toBe("decimal");
     fireEvent.change(amount, { target: { value: typed } });
-    expect(screen.getByText(`${titles[action]}: ${preview}`)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Request reason"), {
+    expect(screen.getByText(preview)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(reason), {
       target: { value: "Reviewed amount" },
     });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Confirm this request" }),
-    );
+    fireEvent.click(screen.getByRole("checkbox", { name: confirm }));
     fireEvent.click(screen.getByRole("button", { name: button }));
     await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
     expect(screen.getByRole("button", { name: pending })).toBeTruthy();
@@ -858,6 +879,58 @@ test.each([
         }),
       ),
     );
+  },
+);
+
+test.each([
+  {
+    kind: "direct",
+    directActions: ["refund"],
+    option: "Refund gift",
+    reason: "Reason",
+    confirm: "Confirm this refund",
+    button: "Queue refund",
+  },
+  {
+    kind: "requested",
+    directActions: [],
+    option: "Request refund",
+    reason: "Request reason",
+    confirm: "Confirm this request",
+    button: "Submit for approval",
+  },
+])(
+  "words a $kind refund as what it does and leaves a recorded request as a request",
+  async ({ directActions, option, reason, confirm, button }) => {
+    show(vi.fn(), {
+      ...directView,
+      canRequest: true,
+      directActions,
+      requests: [
+        {
+          ...gift.requests[0],
+          action: "refund",
+          proposal: { amountCents: 400 },
+        },
+      ],
+    });
+    expect((await screen.findByRole("listitem")).textContent).toContain(
+      "Request refund · $4.00",
+    );
+    const change = screen.getByLabelText("Proposed change");
+    expect(change.textContent).toContain("Change amount");
+    fireEvent.mouseDown(change);
+    const refund = await screen.findByRole("option", { name: option });
+    fireEvent.pointerDown(refund, { pointerType: "mouse", buttons: 1 });
+    fireEvent.click(refund);
+    await waitFor(() => expect(change.textContent).toContain(option));
+    fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+      target: { value: "2.50" },
+    });
+    expect(screen.getByText(`${option}: $2.50`)).toBeTruthy();
+    expect(screen.getByLabelText(reason)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: confirm })).toBeTruthy();
+    expect(screen.getByRole("button", { name: button })).toBeTruthy();
   },
 );
 
@@ -935,6 +1008,19 @@ test("uses the gift's own minor unit for a zero-decimal currency", async () => {
   });
 });
 
+test("offers no decision on a pending request the viewer cannot decide", async () => {
+  show(vi.fn(), {
+    ...gift,
+    requests: [{ ...gift.requests[0], canDecide: false }],
+  });
+  const request = within(await screen.findByRole("listitem"));
+  expect(request.getByRole("status").textContent).toBe("Awaiting a decision.");
+  expect(screen.queryByLabelText("Decision reason")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /approve request|refuse request/i }),
+  ).toBeNull();
+});
+
 test("shows pending amount requests in the gift's currency", async () => {
   show(vi.fn(), {
     ...gift,
@@ -959,3 +1045,274 @@ test("names the unit before an amount is typed and blocks a currency without kno
     screen.getByText("Amount changes are not available for XYZ gifts."),
   ).toBeTruthy();
 });
+
+const quiet = { ...gift, requests: [], revision: 0 };
+
+const change = {
+  id: nextId,
+  at: "2026-12-01T15:00:00Z",
+  kind: "amount_correction",
+  deltaCents: null,
+  lineNumber: null,
+  fromFund: null,
+  toFund: null,
+  designation: null,
+  anonymous: null,
+  reason: null,
+  author: null,
+};
+
+async function changeHistory() {
+  return within(await screen.findByRole("region", { name: "Change history" }));
+}
+
+test("shows each change since posting with its amounts, reason and author, newest first", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    lines: [
+      { id: giftId, number: 1 },
+      { id: nextId, number: 2 },
+    ],
+    corrected: true,
+    historyTruncated: false,
+    originalAmountCents: 5000,
+    history: [
+      { ...change, id: "7", kind: "refund_reinstatement", deltaCents: 1050 },
+      { ...change, id: "6", kind: "refund_reversal", deltaCents: -1050 },
+      {
+        ...change,
+        id: "5",
+        kind: "anonymity_correction",
+        anonymous: true,
+        reason: "Donor asked",
+        author: null,
+      },
+      {
+        ...change,
+        id: "4",
+        kind: "designation_correction",
+        designation: "School roof",
+        lineNumber: 2,
+        reason: "Memo named the roof",
+        author: "Ada Admin",
+      },
+      {
+        ...change,
+        id: "3",
+        kind: "fund_correction",
+        fromFund: "Water",
+        toFund: "Education",
+        lineNumber: 1,
+        reason: "Donor chose Education",
+        author: "Ada Admin",
+      },
+      { ...change, id: "2", kind: "dispute_reversal", deltaCents: -125 },
+      {
+        ...change,
+        id: "1",
+        deltaCents: -500,
+        reason: "Bank showed 45",
+        author: "Fay Ledger",
+      },
+    ],
+  });
+  const history = await changeHistory();
+
+  const rows = history
+    .getAllByRole("listitem")
+    .map((row) => row.textContent ?? "");
+
+  expect(rows).toHaveLength(7);
+  expect(rows[6]).toContain("$50.00 → $45.00");
+  expect(rows[6]).toContain("Bank showed 45");
+  expect(rows[6]).toContain("Fay Ledger");
+  expect(rows[6]).toContain("2026");
+  expect(rows[5]).toContain("$45.00 → $43.75");
+  expect(rows[5]).toContain("From the payment provider");
+  expect(rows[5]).not.toContain("Name not available");
+  expect(rows[4]).toContain("Water → Education");
+  expect(rows[4]).toContain("Allocation 1");
+  expect(rows[4]).not.toContain("$");
+  expect(rows[3]).toContain("School roof");
+  expect(rows[3]).toContain("Allocation 2");
+  expect(rows[2]).toContain("Anonymous");
+  expect(rows[2]).toContain("Name not available");
+  expect(rows[1]).toContain("$43.75 → $33.25");
+  expect(rows[1]).toContain("From the payment provider");
+  expect(rows[0]).toContain("$33.25 → $43.75");
+  expect(screen.getByText("No change requests.")).toBeTruthy();
+});
+
+test("voids an imported gift to zero and names a donor made visible again", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    imported: true,
+    originalAmountCents: 1050,
+    corrected: true,
+    historyTruncated: false,
+    history: [
+      { ...change, id: "2", kind: "imported_void", deltaCents: -1050 },
+      { ...change, id: "1", kind: "anonymity_correction", anonymous: false },
+    ],
+  });
+  const [voided, visible] = (await changeHistory()).getAllByRole("listitem");
+  expect(voided?.textContent).toContain("$10.50 → $0.00");
+  expect(visible?.textContent).toContain("Named");
+});
+
+test("says a gift has not changed only when its history was read and is empty", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    history: [],
+    historyTruncated: false,
+    corrected: false,
+    originalAmountCents: 5000,
+  });
+  expect(
+    (await changeHistory()).getByText("No changes since posting."),
+  ).toBeTruthy();
+  expect(screen.getByText("No change requests.")).toBeTruthy();
+});
+
+test("points staff outside finance to finance when the gift was changed", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    history: null,
+    historyTruncated: null,
+    corrected: true,
+    originalAmountCents: 5000,
+  });
+  expect(
+    (await changeHistory()).getByText(
+      "This gift was changed after posting. Finance can see the details.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("No changes since posting.")).toBeNull();
+});
+
+test.each([
+  ["an older server sends no history", {}],
+  [
+    "staff outside finance open a gift with no correction",
+    {
+      history: null,
+      historyTruncated: null,
+      corrected: false,
+      originalAmountCents: 5000,
+    },
+  ],
+])("leaves the change history out when %s", async (_case, answer) => {
+  show(vi.fn(), { ...quiet, ...answer });
+  await expect(screen.findByText("No change requests.")).resolves.toBeTruthy();
+  expect(screen.queryByText("Change history")).toBeNull();
+  expect(screen.queryByText("No changes since posting.")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("names a kind of change it does not know Other change", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    originalAmountCents: 5000,
+    corrected: true,
+    historyTruncated: false,
+    history: [{ ...change, kind: "statement_reprint", reason: "Asked twice" }],
+  });
+  const [row] = (await changeHistory()).getAllByRole("listitem");
+  expect(row?.textContent).toContain("Other change");
+  expect(row?.textContent).toContain("Asked twice");
+  expect(row?.textContent).not.toContain("statement_reprint");
+});
+
+test("shows signed amounts instead of running totals when older changes are left out", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    originalAmountCents: 5000,
+    corrected: true,
+    historyTruncated: true,
+    history: [
+      { ...change, id: "2", kind: "refund_reinstatement", deltaCents: 1050 },
+      { ...change, id: "1", deltaCents: -500 },
+    ],
+  });
+  const history = await changeHistory();
+  const [returned, corrected] = history.getAllByRole("listitem");
+  expect(returned?.textContent).toContain("+$10.50");
+  expect(corrected?.textContent).toMatch(/[-\u2212]\$5\.00/u);
+  expect(corrected?.textContent).not.toContain("→");
+  expect(history.getByText("Showing the newest 2 changes.")).toBeTruthy();
+});
+
+test("says a fund name is not available when the answer holds none", async () => {
+  show(vi.fn(), {
+    ...quiet,
+    originalAmountCents: 5000,
+    corrected: true,
+    historyTruncated: false,
+    history: [
+      {
+        ...change,
+        id: "2",
+        kind: "fund_correction",
+        toFund: "Education",
+        lineNumber: 1,
+      },
+      { ...change, id: "1", kind: "designation_correction", lineNumber: 1 },
+    ],
+  });
+  const [moved, labelled] = (await changeHistory()).getAllByRole("listitem");
+  expect(moved?.textContent).toContain("Name not available → Education");
+  expect(moved?.textContent).not.toContain("Allocation");
+  expect(labelled?.textContent).toContain("Name not available");
+});
+
+test.each(["amount_correction", "refund"] as const)(
+  "reads a %s amount in currency units: 12.00 is 1200 cents and 12.005 is refused",
+  async (action) => {
+    const confirmLabel =
+      action === "refund" ? "Confirm this refund" : "Confirm this correction";
+
+    const fetchMock = show(
+      vi.fn(async () => Response.json({ id: requestId, status: "pending" })),
+      {
+        ...quiet,
+        canRequest: false,
+        canRefund: true,
+        directActions: [action],
+      },
+    );
+
+    const amount = await screen.findByLabelText("Amount (USD)");
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.change(amount, { target: { value: "12.005" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: confirmLabel }));
+
+    const submit = screen.getByRole("button", {
+      name: action === "refund" ? "Queue refund" : "Apply correction",
+    });
+
+    const problem = screen.getByText(
+      "Enter an amount above zero in USD, like 12.50.",
+    );
+
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(amount.getAttribute("aria-describedby")).toBe(
+      problem.closest("[id]")?.id,
+    );
+    expect(submit).toHaveProperty("disabled", true);
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+    expect(postedBodies(fetchMock)).toHaveLength(0);
+
+    fireEvent.change(amount, { target: { value: "12.00" } });
+    expect(amount.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(screen.getByRole("checkbox", { name: confirmLabel }));
+    fireEvent.click(submit);
+    await screen.findByText("Request recorded.");
+    expect(postedBodies(fetchMock)).toMatchObject([
+      { action, proposal: { amountCents: 1200 } },
+    ]);
+  },
+);

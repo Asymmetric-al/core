@@ -439,6 +439,167 @@ describe("approve availability for a gift with no linked donor (ISM-20)", () => 
   });
 });
 
+describe("approve availability for a line-based gift whose date is not resolved yet (AL-2671 FR-01)", () => {
+  const ZONE_MISSING_REASON =
+    /date cannot be set yet because its legal entity has no tax time zone/i;
+
+  const PAYMENT_TIME_UNKNOWN_REASON =
+    /date cannot be set because no payment record says when it was paid/i;
+
+  function approveFor(
+    stagedGift: {
+      giftDate: string | null;
+      paidAt: string | null;
+      status?: string;
+    },
+    isLineBasedGift = true,
+  ) {
+    return availabilityFor(
+      buildContributionActionAvailability({
+        stagedGift: {
+          id: "staged-1",
+          status: stagedGift.status ?? "needs_review",
+          receiptStatus: "pending",
+          giftDate: stagedGift.giftDate,
+          paidAt: stagedGift.paidAt,
+        },
+        donorId: "donor-1",
+        paymentStatus: "completed",
+        isLineBasedGift,
+      }),
+      "approve_staged_gift",
+    );
+  }
+
+  it.each(["received", "needs_review"])(
+    "blocks approval of a %s paid gift until its legal entity has a tax time zone, and says where to set it",
+    (status) => {
+      const approve = approveFor({
+        giftDate: null,
+        paidAt: "2027-01-01T07:30:00+00:00",
+        status,
+      });
+
+      expect(approve.available).toBe(false);
+      expect(approve.blockedReason).toMatch(ZONE_MISSING_REASON);
+      expect(approve.nextStep).toMatch(/payments settings/i);
+      expect(approve.nextStep).toMatch(/own payment time/i);
+    },
+  );
+
+  it("blocks approval when no payment record gives the payment time", () => {
+    const approve = approveFor({ giftDate: null, paidAt: null });
+
+    expect(approve.available).toBe(false);
+    expect(approve.blockedReason).toMatch(PAYMENT_TIME_UNKNOWN_REASON);
+    expect(approve.nextStep).toMatch(/payment provider/i);
+  });
+
+  it("offers approval once the gift is dated", () => {
+    expect(
+      approveFor({
+        giftDate: "2026-12-31",
+        paidAt: "2027-01-01T07:30:00+00:00",
+      }),
+    ).toMatchObject({ available: true, blockedReason: null, nextStep: null });
+  });
+
+  it("leaves a legacy gift's approval as it was, since its date is not resolved at payment", () => {
+    expect(approveFor({ giftDate: null, paidAt: null }, false)).toMatchObject({
+      available: true,
+    });
+  });
+
+  it("keeps the donor block first, as the posting command checks the donor before the date", () => {
+    const approve = availabilityFor(
+      buildContributionActionAvailability({
+        stagedGift: {
+          id: "staged-1",
+          status: "needs_review",
+          receiptStatus: "pending",
+          giftDate: null,
+          paidAt: "2027-01-01T07:30:00+00:00",
+        },
+        donorId: null,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+      }),
+      "approve_staged_gift",
+    );
+
+    expect(approve.blockedReason).toMatch(/needs a linked donor/i);
+  });
+
+  it("derives the block from the staged gift's date and payment time in the detail read model", () => {
+    const donation: ContributionDetailInput["donation"] = {
+      id: "donation-undated",
+      tenantId: "tenant-1",
+      donorId: "donor-1",
+      missionaryId: null,
+      fundId: null,
+      amount: 5000,
+      currency: "usd",
+      status: "completed",
+      donationType: "one_time",
+      paymentMethod: "card",
+      isRecurring: false,
+      recurringInterval: null,
+      notes: null,
+      stripePaymentIntentId: "pi_undated",
+      stripeChargeId: "ch_undated",
+      giftDate: "2026-12-31",
+      campaignId: null,
+      pledgeId: null,
+      processedAt: null,
+      completedAt: "2027-01-01T07:30:00.000Z",
+      failedAt: null,
+      errorCode: null,
+      errorMessage: null,
+      refundedAt: null,
+      refundAmount: 0,
+      source: "online",
+      intakeFormat: "line_based",
+      createdAt: "2027-01-01T07:29:00.000Z",
+      updatedAt: "2027-01-01T07:30:00.000Z",
+    };
+
+    const stagedGift = (
+      giftDate: string | null,
+    ): ContributionDetailInput["stagedGift"] => ({
+      id: "staged-undated",
+      status: "needs_review",
+      receiptStatus: "pending",
+      crmPostStatus: null,
+      reviewReason: null,
+      twentyRecordId: null,
+      updatedAt: "2027-01-01T07:30:00.000Z",
+      holds: [],
+      giftDate,
+      paidAt: "2027-01-01T07:30:00+00:00",
+    });
+
+    const undated = buildContributionDetail({
+      donation,
+      stagedGift: stagedGift(null),
+    });
+
+    expect(
+      availabilityFor(undated.actionAvailability, "approve_staged_gift")
+        .blockedReason,
+    ).toMatch(ZONE_MISSING_REASON);
+
+    const dated = buildContributionDetail({
+      donation,
+      stagedGift: stagedGift("2026-12-31"),
+    });
+
+    expect(
+      availabilityFor(dated.actionAvailability, "approve_staged_gift")
+        .available,
+    ).toBe(true);
+  });
+});
+
 describe("admin/contribution-operations/catalog receipt send eligibility", () => {
   it("is the same rule the resend_receipt availability entry applies", async () => {
     const { getContributionReceiptSendBlock } =
@@ -527,7 +688,6 @@ describe("posted line-based gift availability guidance", () => {
 
     const inline = buildInlineContributionActions({
       availability,
-      providerPaymentIntentId: "pi_posted_1",
       viewerCapabilities: [
         "contributions.request_corrections",
         "contributions.run_refunds",
@@ -623,7 +783,6 @@ describe("posted line-based gift availability guidance", () => {
 
     const inlineOffline = buildInlineContributionActions({
       availability: offline,
-      providerPaymentIntentId: null,
       viewerCapabilities: [
         "contributions.request_corrections",
         "contributions.run_refunds",

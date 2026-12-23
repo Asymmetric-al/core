@@ -72,6 +72,10 @@
       "types": "./missionary-tasks.ts",
       "default": "./missionary-tasks.ts"
     },
+    "./missionary-task-views": {
+      "types": "./missionary-task-views.ts",
+      "default": "./missionary-task-views.ts"
+    },
     "./worker-record-state": {
       "types": "./worker-record-state.ts",
       "default": "./worker-record-state.ts"
@@ -99,6 +103,10 @@
     "./load-failure": {
       "types": "./load-failure.ts",
       "default": "./load-failure.ts"
+    },
+    "./assignment-watch": {
+      "types": "./assignment-watch.tsx",
+      "default": "./assignment-watch.tsx"
     },
     "./own-api": {
       "types": "./own-api.ts",

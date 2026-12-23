@@ -42,6 +42,7 @@ import {
   crmInitials,
   crmPanelError,
   crmRecordOwner,
+  crmRecordTypeLabel,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
   toCrmLabel,
@@ -214,7 +215,7 @@ function KanbanLanes({
       ) : null}
       <div
         ref={scrollerRef}
-        className="relative flex gap-4 overflow-x-auto px-4 pb-1"
+        className="relative flex gap-2 overflow-x-auto px-4 pb-1 max-md:snap-x max-md:snap-mandatory md:gap-4"
       >
         {children}
       </div>
@@ -251,9 +252,7 @@ function KanbanCard({
       : null;
 
   const subline =
-    organization ??
-    record.title ??
-    (record.recordType ? toCrmLabel(record.recordType) : null);
+    organization ?? record.title ?? crmRecordTypeLabel(record.recordType);
 
   return (
     // The name button stretches over the card, so the whole card opens it.
@@ -326,7 +325,7 @@ function KanbanColumn({
     <section
       aria-labelledby={headingId}
       // relative: the visually hidden count stays inside the scrolling board.
-      className="relative flex w-72 shrink-0 grow basis-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+      className="relative flex w-72 shrink-0 grow basis-full flex-col gap-2 rounded-lg bg-muted/50 p-2 max-md:snap-center md:basis-0"
     >
       <div className="flex items-center justify-between gap-2 px-1 py-0.5">
         <h3 id={headingId} className="text-sm font-medium">
@@ -432,11 +431,14 @@ export function KanbanView({
     );
   } else if (isLoading && rows.length === 0) {
     body = (
-      <div aria-busy="true" className="flex gap-4 overflow-hidden px-4">
+      <div
+        aria-busy="true"
+        className="flex gap-2 overflow-hidden px-4 md:gap-4"
+      >
         {Array.from({ length: 3 }, (_, index) => (
           <div
             key={index}
-            className="flex w-72 shrink-0 grow basis-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+            className="flex w-72 shrink-0 grow basis-full flex-col gap-2 rounded-lg bg-muted/50 p-2 md:basis-0"
           >
             <Skeleton className="h-5 w-24" />
             <Skeleton className="h-20 w-full" />

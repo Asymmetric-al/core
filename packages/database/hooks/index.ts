@@ -17,6 +17,7 @@ export {
   importBatchIsActive,
   importBatchQueryKey,
   putImportFile,
+  useActiveImport,
   useImportBatch,
 } from "./use-import-batch";
 
@@ -95,6 +96,7 @@ export {
   useCareDashboard,
   useMemberCareDashboardQuery,
   useMemberCareDetailQuery,
+  useMemberCareHistory,
   useCarePersonnel,
   useCareActivity,
   useCareProfile,
@@ -118,6 +120,7 @@ export {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
+  type MissionControlAttentionDestination,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 
@@ -127,7 +130,6 @@ export {
   type MissionControlAutomationActivationStatus,
   type MissionControlAutomationRuleDto,
   type MissionControlAutomationSummary,
-  type MissionControlAutomationsResponse,
 } from "./mission-control-automations";
 
 export {
@@ -147,6 +149,14 @@ export {
 } from "./donor-portal";
 
 export type { DonorWallet, DonorWalletPaymentMethod } from "./donor-portal";
+
+export {
+  useMissionaryTaskCache,
+  useMissionaryTaskCounts,
+  useMissionaryTaskView,
+} from "./missionary-tasks";
+
+export type { MissionaryTaskCache } from "./missionary-tasks";
 
 export {
   PENDING_FOLLOW_REQUESTS_QUERY_KEY,
@@ -253,11 +263,8 @@ export type { CrmNoteRow } from "@asym/database/types";
 export type { CrmRelationshipRow } from "@asym/database/types";
 
 export type {
-  ActivityType,
-  GiftType,
   MissionaryDonorActivity,
   MissionaryDonorAddress,
   MissionaryDonorRow,
   MissionaryRecurringDonation,
-  RecurringStatus,
 } from "./missionary-donors";

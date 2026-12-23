@@ -92,20 +92,6 @@ const TABLE_FILES: readonly {
     reason: "reads the listed gifts' lines",
   },
   {
-    file: "packages/api/src/admin/funds/summary.ts",
-    tableCalls: 1,
-    writes: 0,
-    reason:
-      "reads the open line-based gifts' lines to count organization-fund gifts awaiting review (AL-2681 WP8d PR 2)",
-  },
-  {
-    file: "packages/api/src/auth/cleanup-demo-users.ts",
-    tableCalls: 1,
-    writes: 0,
-    reason:
-      "counts a demo user's rows through typed reads per money table and writes none of them",
-  },
-  {
     file: STAGED_GIFTS,
     tableCalls: 2,
     writes: 1,
@@ -320,6 +306,24 @@ describe.skipIf(!ADMIN_URL)(
         "private.parked_held_collection",
         "private.recurring_gift",
         "tenant_guard.begin_line_gift",
+        "tenant_guard.set_gift_line_deductibility",
+      ]);
+
+      const [answer] = await bodiesOf(
+        "tenant_guard.set_gift_line_deductibility",
+      );
+
+      const assigned = answer?.match(
+        /UPDATE public\.donation_intake_lines AS l\s+SET([\s\S]*?)WHERE/,
+      )?.[1];
+
+      expect(
+        [...(assigned ?? "").matchAll(/(\w+) = /g)].map(([, column]) => column),
+      ).toEqual([
+        "deductibility_policy",
+        "goods_services_fmv",
+        "quid_pro_quo",
+        "in_kind_description",
       ]);
       await expect(
         functionsWhere(String.raw`private\.parked_held_collection\M`),

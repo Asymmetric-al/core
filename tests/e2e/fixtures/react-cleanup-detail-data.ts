@@ -45,6 +45,7 @@ export function makeDetailPayload(
         location: null,
         organization: null,
       },
+      giver: { isAnonymous: false, withheld: false },
       gift: {
         date: "2026-05-26T00:00:00.000Z",
         createdAt: "2026-05-26T00:00:00.000Z",
@@ -107,14 +108,6 @@ export function makeDetailPayload(
         providerRecurrenceWithoutAgreement: false,
       },
       stagedGift: null,
-      crm: {
-        postStatus: null,
-        twentyRecordId: null,
-        parent: { status: null, twentyRecordId: null, lastError: null },
-        designationRecords: [],
-        failedScopes: [],
-        adapterLimitation: null,
-      },
       auditEvents: [],
       corrections: [],
       correctionRequests: [],

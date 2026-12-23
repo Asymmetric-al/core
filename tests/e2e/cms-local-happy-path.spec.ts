@@ -2,15 +2,24 @@ import { expect, test } from "@playwright/test";
 import type {
   APIRequestContext,
   Browser,
+  Dialog,
   Locator,
   Page,
+  Request,
 } from "@playwright/test";
 import sharp from "sharp";
 import { z } from "zod";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { localLogin } from "./helpers/cms-local-login";
-import { siteOf, writeHeaders } from "./helpers/web-studio";
+import {
+  createDraftPage,
+  deleteDocument,
+  NO_IDLE_CONNECTION,
+  restTitles,
+  siteOf,
+  writeHeaders,
+} from "./helpers/web-studio";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const tenantHeaders = {
@@ -139,7 +148,7 @@ async function expectRetiredPublicCms404(
         const body = await response.text();
         expect(() => {
           JSON.parse(body);
-        }, `${label} ${method} ${path} not JSON`).toThrow();
+        }, `${label} ${method} ${path} not JSON`).toThrow(SyntaxError);
 
         for (const forbidden of [
           "Local CMS Home",
@@ -175,6 +184,7 @@ async function findPayloadDoc(
 
   const response = await request.get(
     `${adminBaseURL}/web-studio/api/${collection}?${params.toString()}`,
+    { headers: NO_IDLE_CONNECTION },
   );
 
   expect(response.ok()).toBe(true);
@@ -259,6 +269,18 @@ async function verifyCollectionRouteExpectation(
       .filter({ visible: true })
       .first(),
   ).toBeVisible();
+}
+
+const dialogType = (dialog: Dialog) => dialog.type();
+
+const editorBadge = (page: Page) =>
+  page.locator("header h1 + span").filter({ visible: true });
+
+function isSaveOf(request: Request, id: string) {
+  return (
+    request.method() === "PATCH" &&
+    new URL(request.url()).pathname === `/web-studio/api/pages/${id}`
+  );
 }
 
 test.use({ trace: "off" });
@@ -440,6 +462,143 @@ test.describe("@cms-local strict local CMS happy path", () => {
     }
   });
 
+  test("FR-88: a page typed offline says it is not saved, asks once before the person leaves, and is saved once when the connection returns", async ({
+    page,
+  }) => {
+    await signInToStudio(page);
+    const opened = `Before the drop ${Date.now()}`;
+    const typed = `Typed offline ${Date.now()}`;
+    const id = await createDraftPage(page, adminBaseURL, opened);
+    const answered: number[] = [];
+
+    page.on("response", (response) => {
+      if (isSaveOf(response.request(), id)) {
+        answered.push(response.status());
+      }
+    });
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+    const field = page.getByRole("textbox", { name: /^Title/ });
+    await expect(field).toHaveValue(opened);
+    await expect(
+      page.locator('[data-lexical-editor="true"]').first(),
+    ).toBeVisible();
+
+    await page.context().setOffline(true);
+    await field.fill(typed);
+    await expect(editorBadge(page)).toHaveText("Not saved");
+
+    const spoken = page.locator(
+      "[data-web-studio-save-announcer] [role=status]",
+    );
+
+    await expect(spoken).toHaveText(
+      "Your latest changes are not saved. We'll keep trying.",
+    );
+
+    const listLink = page
+      .getByRole("navigation", { name: "breadcrumb" })
+      .getByRole("link", { name: "Pages" });
+
+    await listLink.click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(1);
+    await page.getByRole("button", { name: "Stay on this page" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+    const asked = page.waitForEvent("dialog");
+    await page.close({ runBeforeUnload: true });
+    const question = await asked;
+    expect(dialogType(question)).toBe("beforeunload");
+    await question.dismiss();
+    await expect(field).toHaveValue(typed);
+    expect(answered).toEqual([]);
+
+    await page.context().setOffline(false);
+    await expect(spoken).toHaveText("Your changes are saved.");
+    expect(answered).toEqual([200]);
+    expect(await restTitles(page, adminBaseURL, "pages", typed)).toEqual([
+      typed,
+    ]);
+
+    await listLink.click();
+    await page.waitForURL((url) =>
+      url.pathname.endsWith("/web-studio/collections/pages"),
+    );
+    expect(
+      (await deleteDocument(page, adminBaseURL, "pages", id)).status(),
+    ).toBe(200);
+  });
+
+  test("FR-88: the browser asks nothing when the person reloads a page saved somewhere else, or when their session ends", async ({
+    page,
+  }) => {
+    await signInToStudio(page);
+    const opened = `Opened first ${Date.now()}`;
+    const newest = `Saved somewhere else ${Date.now()}`;
+    const id = await createDraftPage(page, adminBaseURL, opened);
+    const questions: string[] = [];
+
+    page.on("dialog", async (dialog) => {
+      questions.push(dialogType(dialog));
+      await dialog.accept();
+    });
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+    const field = page.getByRole("textbox", { name: /^Title/ });
+    await expect(field).toHaveValue(opened);
+
+    const elsewhere = await page.request.patch(
+      `${adminBaseURL}/web-studio/api/pages/${id}?draft=true`,
+      {
+        headers: await writeHeaders(page, adminBaseURL),
+        data: { title: newest, _status: "draft" },
+      },
+    );
+
+    expect(elsewhere.status(), await elsewhere.text()).toBe(200);
+    await field.fill("Typed on the older text");
+
+    const notice = page
+      .getByRole("alert")
+      .filter({ hasText: "Your changes are not being saved" });
+
+    await expect(notice).toBeVisible();
+    await expect(field).toHaveValue("Typed on the older text");
+    await notice.getByRole("button", { name: "Reload" }).click();
+    await expect(field).toHaveValue(newest);
+    expect(questions).toEqual([]);
+
+    let sent = 0;
+
+    await page.route(
+      (url) => url.pathname === `/web-studio/api/pages/${id}`,
+      async (route) => {
+        if (!isSaveOf(route.request(), id)) {
+          await route.continue();
+
+          return;
+        }
+
+        sent += 1;
+        await route.fulfill({ status: 503, json: { errors: [] } });
+      },
+    );
+    await field.fill("Typed before the session ended");
+    await expect(editorBadge(page)).toHaveText("Not saved");
+    expect(sent).toBeGreaterThan(0);
+
+    const before = sent;
+    await page.context().clearCookies();
+    await page.waitForURL(/\/login/);
+    expect(questions).toEqual([]);
+    expect(sent).toBe(before);
+
+    await signInToStudio(page);
+    expect(
+      (await deleteDocument(page, adminBaseURL, "pages", id)).status(),
+    ).toBe(200);
+  });
+
   test("the signed-in Reports screen downloads its same-origin CSV", async ({
     page,
   }) => {
@@ -615,7 +774,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       const createResponse = await page.request.post(
         `${adminBaseURL}/web-studio/api/web-studio/create-from-template`,
         {
-          headers: await writeHeaders(page, adminBaseURL),
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
           data: {
             starterKey: "standard",
             site,
@@ -684,6 +846,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const thumbnailRead = await page.request.get(
       `${adminBaseURL}/api/media/${id}?variant=w320`,
+      { headers: NO_IDLE_CONNECTION },
     );
 
     expect(thumbnailRead.status()).toBe(200);
@@ -706,7 +869,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const draft = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
       {
-        headers: await writeHeaders(page, adminBaseURL),
+        headers: {
+          ...(await writeHeaders(page, adminBaseURL)),
+          ...NO_IDLE_CONNECTION,
+        },
         data: {
           title: `Preview ${stamp}`,
           slug: `preview-${Date.now()}`,
@@ -755,12 +921,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await page.getByRole("button", { name: /^Save$/ }).click();
     expect((await saved).status()).toBe(200);
 
-    await page.request.delete(
-      `${adminBaseURL}/web-studio/api/pages/${pageId}`,
-      {
-        headers: await writeHeaders(page, adminBaseURL),
-      },
-    );
+    const deleted = await deleteDocument(page, adminBaseURL, "pages", pageId);
+
+    expect(deleted.status()).toBe(200);
     await page.getByRole("button", { name: "Delete image" }).click();
     await page
       .getByRole("alertdialog", { name: "Delete this image?" })

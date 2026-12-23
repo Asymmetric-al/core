@@ -4,13 +4,15 @@ import {
   WORKERS_CAPABILITY,
   assignmentIdOf,
   readWorkerRows,
+  refusal,
   rpcClient,
   toWorker,
   workerError,
   workersFailure,
 } from "./contract";
 import type { RpcError } from "./contract";
-import { legalEntitySchema } from "./envelopes";
+import { aliasWarningRowsSchema, legalEntitySchema } from "./envelopes";
+import { readAllPages } from "../../shared/read-all-pages";
 import { withOperation } from "../../shared/with-operation";
 import { withNoStore } from "../sites/contract";
 
@@ -48,6 +50,41 @@ export const GET_UNREVIEWED_COUNT = withNoStore(
 
     return NextResponse.json({ count });
   }, STAFF),
+);
+
+export const GET_ALIAS_WARNINGS = withNoStore(
+  withOperation(
+    async ({ sessionClient, requestId }) => {
+      const client = rpcClient(sessionClient);
+      let failed: RpcError | null = null;
+
+      const read = await readAllPages(async (from, to) => {
+        const page = await client
+          .rpc("worker_alias_warnings", {})
+          .order("assignment_id")
+          .range(from, to);
+
+        failed = page.error;
+        const rows = aliasWarningRowsSchema.safeParse(page.data);
+
+        return rows.success
+          ? { data: rows.data, error: null }
+          : { data: null, error: { message: "worker_alias_warnings page" } };
+      }).catch(() => null);
+
+      if (read === null) {
+        return await refusal("aliasWarnings", failed ?? {}, requestId);
+      }
+
+      return NextResponse.json({
+        warnings: read.map((row) => ({
+          assignmentId: row.assignment_id,
+          sources: row.sources,
+        })),
+      });
+    },
+    { capability: WORKERS_CAPABILITY },
+  ),
 );
 
 export const GET_RECORD = withNoStore(

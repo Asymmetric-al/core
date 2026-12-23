@@ -328,7 +328,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     const required = ownFile
       ? ["auth.uid()"]
       : [
-          "account_links",
+          "authz.caller_donor_ids()",
           "authz.assignment_is('donor'::authz.membership_role)",
         ];
 

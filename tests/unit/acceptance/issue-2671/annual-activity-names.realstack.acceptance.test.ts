@@ -33,6 +33,7 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 const MIGRATION =
   "supabase/migrations/20270150010000_al2671_annual_activity_names.sql";
@@ -311,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
           [...ordinary, ...backed],
         ],
       );
+      await allowOlderEntriesWithoutLine(db);
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
          SELECT $1,t.id,$2,'usd','refund_reversal',-100,'refund' FROM unnest($3::uuid[]) AS t(id)`,
@@ -525,7 +527,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeLessThanOrEqual(40 * large.inputs);
       }));
 
-    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly", () =>
+    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly (AL-695: a later definition also counts voids and write-offs, so this one is applied first)", () =>
       inTx(db, async () => {
         const definition = async () =>
           readRow(
@@ -539,6 +541,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const check = async () =>
           readRow((await db.query(block("Check", ADJUSTMENTS))).rows[0]);
+
+        await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf-8")));
 
         const deployed = await definition();
         await expect(check()).resolves.toEqual({
@@ -676,6 +680,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',1,$4,1250,false)",
           [A.tenant, posted, A.entity, A.fund],
         );
+        await allowOlderEntriesWithoutLine(db);
         await db.query(
           "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd','refund_reversal',-300,'partial-refund')",
           [A.tenant, posted, A.entity],
@@ -913,6 +918,8 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
+        await allowOlderEntriesWithoutLine(db);
+
         for (const [kind, delta] of [
           ["refund_reversal", -2000],
           ["refund_reinstatement", 500],
@@ -961,7 +968,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
         await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
           RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
-            SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+            SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$;
+        GRANT EXECUTE ON FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated`);
 
         const apply = async (
           giftId: string,

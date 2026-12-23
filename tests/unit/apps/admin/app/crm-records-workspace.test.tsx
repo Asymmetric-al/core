@@ -87,6 +87,39 @@ function subscribe(listener: () => void) {
   };
 }
 
+function deliverSearchParams(search: string) {
+  route.search = search;
+
+  for (const listener of route.listeners) {
+    listener();
+  }
+}
+
+function placeBrowserAtSearchParams() {
+  const { pathname } = window.location;
+  window.history.pushState(
+    null,
+    "",
+    route.search ? `${pathname}?${route.search}` : pathname,
+  );
+}
+
+function openAddress(address: string) {
+  window.history.pushState(null, "", address);
+  deliverSearchParams(window.location.search.slice(1));
+}
+
+function followReplaceState() {
+  const write = window.history.replaceState.bind(window.history);
+
+  return vi
+    .spyOn(window.history, "replaceState")
+    .mockImplementation((data, unused, url) => {
+      write(data, unused, url);
+      deliverSearchParams(window.location.search.slice(1));
+    });
+}
+
 function Workspace() {
   const search = useSyncExternalStore(subscribe, () => route.search);
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
@@ -228,6 +261,7 @@ function seed(next: GridState | IncompleteGridState) {
       sorting: next.sorting,
       view: "table",
     }).toString();
+    placeBrowserAtSearchParams();
   }
 
   const { columnFilters: filters, sorting } = readCrmUrlState(
@@ -368,6 +402,8 @@ const clientHeight = Object.getOwnPropertyDescriptor(
 );
 
 function renderWorkspace() {
+  placeBrowserAtSearchParams();
+
   return render(<Workspace />);
 }
 
@@ -413,20 +449,8 @@ describe("CRM records workspace", () => {
     });
     vi.stubGlobal("fetch", transport);
     route.search = "";
-    route.push.mockImplementation((url: string) => {
-      route.search = url.split("?")[1] ?? "";
-
-      for (const listener of route.listeners) {
-        listener();
-      }
-    });
-    route.replace.mockImplementation((url: string) => {
-      route.search = url.split("?")[1] ?? "";
-
-      for (const listener of route.listeners) {
-        listener();
-      }
-    });
+    route.push.mockImplementation(openAddress);
+    route.replace.mockImplementation(openAddress);
     seed(gridState());
     detailStatus = null;
     // A desktop viewport: wide enough for the full default column set.
@@ -471,6 +495,7 @@ describe("CRM records workspace", () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     client.clear();
     client.setDefaultOptions(defaults);
@@ -507,6 +532,23 @@ describe("CRM records workspace", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Couldn't load CRM records");
     expect(screen.queryByText("$0.00")).toBeNull();
+  });
+
+  it("replaces desktop table placeholders with records when the first page arrives", async () => {
+    seed(gridState({ rows: [], isLoading: true }));
+    renderWorkspace();
+    const region = await screen.findByRole("region", { name: "CRM records" });
+    const cells = region.querySelectorAll("tbody td");
+    expect(cells.length).toBeGreaterThan(0);
+    expect(
+      region.querySelectorAll("tbody td:has([data-slot='skeleton'])"),
+    ).toHaveLength(cells.length);
+
+    pending.resolve(
+      Response.json({ rows: [makeRow(0)], hasMore: false, nextCursor: null }),
+    );
+    await within(region).findByRole("button", { name: "Record person 01" });
+    expect(region.querySelector("tbody [data-slot='skeleton']")).toBeNull();
   });
 
   it("renders every loaded record instead of a ten-row page", async () => {
@@ -693,6 +735,35 @@ describe("CRM records workspace", () => {
     expect(table.innerHTML).not.toContain("worker-");
   });
 
+  it("says a missing record type is not known, in the table and on the board (AL-3544)", async () => {
+    seed(
+      gridState({
+        rows: [
+          makeRow(0, { recordType: "church" }),
+          makeRow(1, { recordType: null }),
+          makeRow(2, { recordType: " " }),
+        ],
+      }),
+    );
+    renderWorkspace();
+    const table = await screen.findByRole("table");
+    const header = within(table).getByText("Type").closest("th");
+    assert.isNotNull(header);
+
+    const cells = (await waitFor(() => recordButtons())).map(
+      (button) => button.closest("tr")?.cells[header.cellIndex]?.textContent,
+    );
+
+    expect(cells).toEqual(["Church", "Not known", "Not known"]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+    );
+    const board = await screen.findByRole("region", { name: "CRM board" });
+    expect(within(board).getByText("Church")).toBeTruthy();
+    expect(within(board).getAllByText("Type not known")).toHaveLength(2);
+  });
+
   it("opens a record from its row primary through the donor URL contract", async () => {
     renderWorkspace();
     const [first] = await waitFor(() => recordButtons());
@@ -712,13 +783,7 @@ describe("CRM records workspace", () => {
     assert.isDefined(first);
     fireEvent.click(first);
 
-    act(() => {
-      route.search = "donor=record-01&q=hale";
-
-      for (const listener of route.listeners) {
-        listener();
-      }
-    });
+    act(() => openAddress("/crm?donor=record-01&q=hale"));
 
     const [afterOpen, second] = screen.getAllByRole("button", {
       name: /^Record person \d+/,
@@ -1117,6 +1182,13 @@ describe("CRM records workspace", () => {
         "St. Andrew's Presbyterian Church of the Lakes",
       );
       expect(within(card).getByText("Active")).toBeTruthy();
+    });
+
+    it("says on a phone card that the record type is not known (AL-3544)", async () => {
+      seed(gridState({ rows: [makeRow(0, { recordType: null })] }));
+      renderWorkspace();
+      const list = await screen.findByRole("list", { name: "CRM records" });
+      expect(within(list).getByText("Type not known")).toBeTruthy();
     });
 
     it("orders the card's line as the table does: type, owner, then the title", async () => {
@@ -1550,21 +1622,56 @@ describe("CRM records workspace", () => {
   });
 
   describe("list state in the address", () => {
-    function followReplaceState() {
-      return vi
-        .spyOn(window.history, "replaceState")
-        .mockImplementation((_data, _unused, url) => {
-          route.search = String(url ?? "").split("?")[1] ?? "";
+    function holdSearchParamsBack() {
+      const write = window.history.replaceState.bind(window.history);
+      const held: string[] = [];
+      vi.spyOn(window.history, "replaceState").mockImplementation(
+        (data, unused, url) => {
+          write(data, unused, url);
+          held.push(window.location.search.slice(1));
+        },
+      );
 
-          for (const listener of route.listeners) {
-            listener();
+      return {
+        deliverNext: () => {
+          const next = held.shift();
+          assert.isDefined(next);
+          act(() => deliverSearchParams(next));
+        },
+        deliverAll: () => {
+          for (const search of held.splice(0)) {
+            act(() => deliverSearchParams(search));
           }
-        });
+        },
+      };
     }
 
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
+    async function openWorkspaceAheadOfSearchParams(address: string) {
+      openAddress(address);
+      seed(gridState({ rows: SIXTY_ROWS.slice(0, 2) }));
+      renderWorkspace();
+      const searchParams = holdSearchParamsBack();
+      await screen.findByRole("searchbox", { name: "Search CRM records" });
+
+      return searchParams;
+    }
+
+    function liveAddress() {
+      return `${window.location.pathname}${window.location.search}`;
+    }
+
+    function searchFor(value: string) {
+      fireEvent.change(
+        screen.getByRole("searchbox", { name: "Search CRM records" }),
+        { target: { value } },
+      );
+    }
+
+    function searchBoxText() {
+      return screen.getByRole<HTMLInputElement>("searchbox", {
+        name: "Search CRM records",
+      }).value;
+    }
 
     it("restores search, filters, sort and the board view from the address", async () => {
       route.search =
@@ -1585,7 +1692,7 @@ describe("CRM records workspace", () => {
 
     it("writes list changes to the address and keeps the open donor", async () => {
       const replaceState = followReplaceState();
-      route.search = "donor=record-01";
+      openAddress("/crm?donor=record-01");
       renderWorkspace();
 
       const search = await screen.findByRole("searchbox", {
@@ -1659,19 +1766,171 @@ describe("CRM records workspace", () => {
       }
     });
 
+    it.each([
+      { moment: "before", inStep: false },
+      { moment: "after", inStep: true },
+    ])(
+      "keeps a search cleared when Clear is pressed $moment useSearchParams has it",
+      async ({ inStep }) => {
+        const tenantCrm = "/00000000-0000-0000-0000-000000000002/crm";
+
+        const searchParams = await openWorkspaceAheadOfSearchParams(
+          `${tenantCrm}?ref=welcome`,
+        );
+
+        searchFor("missing");
+        expect(liveAddress()).toBe(`${tenantCrm}?ref=welcome&q=missing`);
+
+        if (inStep) {
+          searchParams.deliverAll();
+        }
+
+        fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        const cleared = { address: liveAddress(), text: searchBoxText() };
+        searchParams.deliverAll();
+        const settled = { address: liveAddress(), text: searchBoxText() };
+
+        const expected = { address: `${tenantCrm}?ref=welcome`, text: "" };
+        expect({ cleared, settled }).toEqual({
+          cleared: expected,
+          settled: expected,
+        });
+      },
+    );
+
+    it("keeps the newest search when useSearchParams arrives with an older one, and still clears it", async () => {
+      const searchParams =
+        await openWorkspaceAheadOfSearchParams("/crm?ref=welcome");
+
+      searchFor("hale");
+      searchFor("nair");
+      searchParams.deliverNext();
+      expect(route.search).toBe("ref=welcome&q=hale");
+      expect(searchBoxText()).toBe("nair");
+      expect(liveAddress()).toBe("/crm?ref=welcome&q=nair");
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      searchParams.deliverNext();
+      expect(route.search).toBe("ref=welcome&q=nair");
+      expect(searchBoxText()).toBe("");
+      expect(liveAddress()).toBe("/crm?ref=welcome");
+
+      searchParams.deliverAll();
+      expect(route.search).toBe("ref=welcome");
+      expect(searchBoxText()).toBe("");
+      expect(liveAddress()).toBe("/crm?ref=welcome");
+    });
+
+    it("keeps a filter, sort and view changed before useSearchParams has the search", async () => {
+      const searchParams = await openWorkspaceAheadOfSearchParams(
+        "/crm?ref=welcome&status=active",
+      );
+
+      searchFor("person");
+      fireEvent.click(screen.getByRole("button", { name: /^Lifetime giving/ }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show CRM kanban view" }),
+      );
+
+      const boardViewPressed = () =>
+        screen
+          .getByRole("button", { name: "Show CRM kanban view" })
+          .getAttribute("aria-pressed");
+
+      const chosen =
+        "/crm?ref=welcome&q=person&status=active&sort=lifetimeGiving&dir=asc&view=board";
+
+      expect(liveAddress()).toBe(chosen);
+      searchParams.deliverNext();
+      expect(route.search).toBe("ref=welcome&q=person&status=active");
+      expect(boardViewPressed()).toBe("true");
+      searchParams.deliverAll();
+      expect(liveAddress()).toBe(chosen);
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          {
+            filters: [
+              { id: "lifecycleStatus", value: ["active"] },
+              { id: "displayName", value: "person" },
+            ],
+            sorting: [{ id: "lifetimeGiving", desc: false }],
+          },
+        ]),
+      );
+      expect(boardViewPressed()).toBe("true");
+    });
+
+    it("keeps a parameter that reached the address before useSearchParams", async () => {
+      await openWorkspaceAheadOfSearchParams("/crm");
+
+      window.history.replaceState(null, "", "/crm?ref=welcome");
+      searchFor("hale");
+      expect(liveAddress()).toBe("/crm?ref=welcome&q=hale");
+    });
+
+    it.each([
+      { change: "a search", clear: false, opened: "&q=person" },
+      { change: "a Clear", clear: true, opened: "" },
+    ])(
+      "opens a record with the list $change left, before useSearchParams has it",
+      async ({ clear, opened }) => {
+        const searchParams =
+          await openWorkspaceAheadOfSearchParams("/crm?ref=welcome");
+
+        searchFor("person");
+
+        if (clear) {
+          searchParams.deliverAll();
+          fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        }
+
+        const [record] = recordButtons();
+        assert.isDefined(record);
+        fireEvent.click(record);
+        expect(route.replace).toHaveBeenLastCalledWith(
+          `/crm?ref=welcome${opened}&donor=record-01`,
+          { scroll: false },
+        );
+      },
+    );
+
+    it("follows a navigation to another search, and to none, after its own search", async () => {
+      const searchParams = await openWorkspaceAheadOfSearchParams("/crm");
+      searchFor("hale");
+      searchParams.deliverAll();
+
+      act(() => openAddress("/crm?q=nair&status=active"));
+      expect(searchBoxText()).toBe("nair");
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          {
+            filters: [
+              { id: "displayName", value: "nair" },
+              { id: "lifecycleStatus", value: ["active"] },
+            ],
+            sorting: [{ id: "lastTouchAt", desc: true }],
+          },
+        ]),
+      );
+      expect(liveAddress()).toBe("/crm?q=nair&status=active");
+
+      act(() => openAddress("/crm"));
+      expect(searchBoxText()).toBe("");
+      await waitFor(() =>
+        expect(currentList()).toEqual([
+          { filters: [], sorting: [{ id: "lastTouchAt", desc: true }] },
+        ]),
+      );
+      expect(liveAddress()).toBe("/crm");
+    });
+
     it("follows Back and Forward to another list state", async () => {
       const state = gridState();
       seed(state);
       renderWorkspace();
       await screen.findByRole("searchbox", { name: "Search CRM records" });
 
-      act(() => {
-        route.search = "q=back&sort=lastGiftAt&dir=asc&view=board";
-
-        for (const listener of route.listeners) {
-          listener();
-        }
-      });
+      act(() => openAddress("/crm?q=back&sort=lastGiftAt&dir=asc&view=board"));
 
       await waitFor(() =>
         expect(currentList()).toContainEqual({
@@ -1931,6 +2190,7 @@ describe("CRM records workspace", () => {
         ],
       }),
     );
+    followReplaceState();
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
@@ -1945,9 +2205,10 @@ describe("CRM records workspace", () => {
         within(active).getByRole("button", { name: /Record person Theodore/ }),
       );
     });
-    expect(route.replace).toHaveBeenLastCalledWith("/crm?donor=record-01", {
-      scroll: false,
-    });
+    expect(route.replace).toHaveBeenLastCalledWith(
+      "/crm?view=board&donor=record-01",
+      { scroll: false },
+    );
   });
 
   it("puts every spelling of a status in one board lane", async () => {

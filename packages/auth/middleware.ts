@@ -34,6 +34,7 @@ import {
   anonymousRequest,
   isOrganizationNameRequest,
 } from "./organization-name";
+import { isOperationsAddress, operationsNamesFromEnv } from "./operator-area";
 import { hasAnyRole } from "./permissions";
 import type { RoleSnapshot } from "./permissions";
 import { readActiveAssignments } from "./principal/assignment";
@@ -60,7 +61,11 @@ import {
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
 import type { VerifiedNameFacts } from "./request-headers";
-import { isSuspendedTenantDonor, isUnassignedGiver } from "./resolve-user-role";
+import {
+  isListedOperator,
+  isSuspendedTenantDonor,
+  isUnassignedGiver,
+} from "./resolve-user-role";
 import {
   isListedRouteMatch,
   matchesListedRoute,
@@ -113,6 +118,7 @@ export interface AuthMiddlewareOptions {
   unauthorizedRedirectTo?: string;
   unassignedDonorRedirectTo?: string;
   suspendedDonorRedirectTo?: string;
+  operatorRedirectTo?: string;
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
   allowApi?: boolean;
@@ -122,6 +128,12 @@ export interface AuthMiddlewareOptions {
     readCookie: (value: string | undefined) => Promise<WebStudioCookieState>;
   };
   rootRedirect?: { signedOut: string };
+  resolvePage?: (page: TenantPageRequest) => Promise<string>;
+}
+
+export interface TenantPageRequest {
+  readonly pathname: string;
+  readonly request: Request;
 }
 
 export type SupabaseUserRoleReader = SupabaseClient<Database>;
@@ -1072,6 +1084,34 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         );
       }
 
+      const rewriteToPage = async (
+        assignment: ActiveAssignment,
+        prefix: string,
+      ) => {
+        requestHeaders.set(TENANT_HEADER, assignment.tenantId);
+        requestHeaders.set(ASSIGNMENT_HEADER, assignment.assignmentId);
+        requestHeaders.set(ADDRESS_PREFIX_HEADER, prefix);
+        requestHeaders.set(TENANT_REWRITE_HEADER, TENANT_REWRITE_MARKER);
+
+        const page = options.resolvePage
+          ? await options.resolvePage({
+              pathname,
+              request: new Request(request.url, { headers: requestHeaders }),
+            })
+          : pathname;
+
+        const target = ownOriginUrl(request, withSearch(request, page));
+
+        return target
+          ? withSessionFrom(
+              NextResponse.rewrite(target, {
+                request: { headers: requestHeaders },
+              }),
+              supabaseResponse,
+            )
+          : refusedAddress();
+      };
+
       if (onName && nameTenantId) {
         const decision = decideNameAddress({
           assignments,
@@ -1109,26 +1149,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           }
 
           case "allow": {
-            const target = ownOriginUrl(request, withSearch(request, pathname));
-
-            if (!target) {
-              return refusedAddress();
-            }
-
-            requestHeaders.set(TENANT_HEADER, decision.assignment.tenantId);
-            requestHeaders.set(
-              ASSIGNMENT_HEADER,
-              decision.assignment.assignmentId,
-            );
-            requestHeaders.set(ADDRESS_PREFIX_HEADER, decision.prefix);
-            requestHeaders.set(TENANT_REWRITE_HEADER, TENANT_REWRITE_MARKER);
-
-            return withSessionFrom(
-              NextResponse.rewrite(target, {
-                request: { headers: requestHeaders },
-              }),
-              supabaseResponse,
-            );
+            return await rewriteToPage(decision.assignment, decision.prefix);
           }
 
           default: {
@@ -1148,6 +1169,22 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
 
         if (landing.kind === "refuse") {
+          if (
+            options.operatorRedirectTo &&
+            user &&
+            assignments.length === 0 &&
+            isOperationsAddress(
+              request.headers,
+              operationsNamesFromEnv(process.env),
+            ) &&
+            (await isListedOperator(supabase))
+          ) {
+            return redirectWithCookies(
+              buildRedirectUrl(request, options.operatorRedirectTo),
+              supabaseResponse,
+            );
+          }
+
           reportAccessDiagnostic("no_assignment");
 
           return redirectWithCookies(
@@ -1223,26 +1260,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         }
 
         case "allow": {
-          const target = ownOriginUrl(request, withSearch(request, pathname));
-
-          if (!target) {
-            return refusedAddress();
-          }
-
-          requestHeaders.set(TENANT_HEADER, decision.assignment.tenantId);
-          requestHeaders.set(
-            ASSIGNMENT_HEADER,
-            decision.assignment.assignmentId,
-          );
-          requestHeaders.set(ADDRESS_PREFIX_HEADER, decision.prefix);
-          requestHeaders.set(TENANT_REWRITE_HEADER, TENANT_REWRITE_MARKER);
-
-          return withSessionFrom(
-            NextResponse.rewrite(target, {
-              request: { headers: requestHeaders },
-            }),
-            supabaseResponse,
-          );
+          return await rewriteToPage(decision.assignment, decision.prefix);
         }
 
         default: {

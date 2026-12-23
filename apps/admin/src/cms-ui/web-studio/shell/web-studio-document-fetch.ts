@@ -9,6 +9,10 @@ import {
   readDocumentScopeForSend,
   sendAfterSessionCommit,
 } from "@asym/database/document-scope";
+import type {
+  DocumentScope,
+  DocumentScopeForSend,
+} from "@asym/database/document-scope";
 import { retiredScopeResponse } from "@asym/database/request-scope-headers";
 
 import { isString } from "../../../../lib/value-guards";
@@ -19,6 +23,11 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
+import {
+  documentSaveOf,
+  refuseDocumentSave,
+  sendDocumentSave,
+} from "./web-studio-document-save";
 import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
 
 /**
@@ -97,6 +106,31 @@ function withoutMessage(response: Response): Response {
   );
 }
 
+type ScopeToSend = {
+  readonly retired: boolean;
+  readonly scope: DocumentScope | null;
+};
+
+const WITHOUT_SCOPE: Record<
+  Exclude<DocumentScopeForSend["kind"], "scoped">,
+  ScopeToSend
+> = {
+  retired: { retired: true, scope: null },
+  unscoped: { retired: false, scope: null },
+};
+
+const scopeToSend = (state: DocumentScopeForSend): ScopeToSend =>
+  state.kind === "scoped"
+    ? { retired: false, scope: state.scope }
+    : WITHOUT_SCOPE[state.kind];
+
+function savedText(init: RequestInit | undefined): string | null {
+  const text =
+    init?.body instanceof FormData ? init.body.get("_payload") : null;
+
+  return isString(text) ? text : null;
+}
+
 /** The method a call is made with: its init's, else its request's, else GET. */
 function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return (
@@ -139,9 +173,7 @@ export function installWebStudioDocumentFetch(
 
   target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     // One decision for this call (L1).
-    const state = readDocumentScopeForSend();
-    const retired = state.kind === "retired";
-    const scope = state.kind === "scoped" ? state.scope : null;
+    const { retired, scope } = scopeToSend(readDocumentScopeForSend());
     let url: URL;
 
     try {
@@ -166,13 +198,30 @@ export function installWebStudioDocumentFetch(
       requestMethod(input, init) === "POST" &&
       headers.has("next-action");
 
+    const save = isWebStudioApiPath(pathname)
+      ? documentSaveOf({
+          method: requestMethod(input, init),
+          pagePath: target.location.pathname,
+          pathname,
+          searchParams: url.searchParams,
+        })
+      : null;
+
     if (!scope) {
       // Retired (JR1): a call that would carry the claims is not sent.
       if (!serverFunction && !isWebStudioApiPath(pathname)) {
         return original(input, init);
       }
 
-      return retired ? Promise.resolve(refused()) : send(input, init);
+      if (!retired) {
+        return send(input, init);
+      }
+
+      if (save) {
+        refuseDocumentSave(save);
+      }
+
+      return Promise.resolve(refused());
     }
 
     if (serverFunction) {
@@ -204,7 +253,27 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    return send(input, { ...init, headers }).then((response) => {
+    const sendWith = (named: Headers, signal?: AbortSignal) =>
+      send(input, {
+        ...init,
+        headers: named,
+        signal:
+          signal && init?.signal
+            ? AbortSignal.any([init.signal, signal])
+            : (signal ?? init?.signal),
+      });
+
+    const answered = save
+      ? sendDocumentSave(
+          save,
+          savedText(init),
+          headers,
+          sendWith,
+          withoutMessage,
+        )
+      : sendWith(headers);
+
+    return answered.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal);
 

@@ -15,12 +15,14 @@ import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { z } from "zod";
 
+import { grantedDestinations } from "../features/data-tools/menu";
+
 import type { DocumentScope } from "@asym/database/document-scope";
 import type { Tables } from "@asym/database/types";
 
 type AdminShellProfile = Pick<
   Tables<"profiles">,
-  "avatar_url" | "email" | "first_name" | "last_name"
+  "avatar_url" | "first_name" | "last_name"
 >;
 
 const adminShellTenantRowSchema = z.object({
@@ -85,6 +87,7 @@ const adminAccessDefaults = {
   redirectInTenant,
   readDocumentScope,
   createClient,
+  grantedDestinations,
 };
 
 type AdminAccessDependencies = typeof adminAccessDefaults;
@@ -151,6 +154,7 @@ async function loadShellState(
       capabilities: Array.isArray(auth.memberships)
         ? [...contextCapabilities(auth)]
         : [],
+      granted: await dependencies.grantedDestinations(auth),
       canManageMembers: hasContextCapability(auth, "people.manage_members"),
       currentMembershipId: auth.assignment.assignmentId,
       tenantId,
@@ -180,7 +184,7 @@ async function loadShellState(
     const [profileResult, tenantResult] = await Promise.all([
       serverClient
         .from("profiles")
-        .select("email, first_name, last_name, avatar_url")
+        .select("first_name, last_name, avatar_url")
         .eq("user_id", userId)
         .maybeSingle(),
       serverClient.rpc("current_tenant_shell"),
@@ -218,7 +222,8 @@ async function loadShellState(
 
   return createMCBootstrapState({
     userId,
-    email: profile?.email ?? "",
+    email: auth.email ?? "",
+    signInEmail: auth.email,
     firstName: profile?.first_name,
     lastName: profile?.last_name,
     avatarUrl: profile?.avatar_url,
@@ -226,6 +231,7 @@ async function loadShellState(
     capabilities: Array.isArray(auth.memberships)
       ? [...contextCapabilities(auth)]
       : [],
+    granted: await dependencies.grantedDestinations(auth),
     canManageMembers: hasContextCapability(auth, "people.manage_members"),
     currentMembershipId: auth.assignment?.assignmentId ?? null,
     tenantId,

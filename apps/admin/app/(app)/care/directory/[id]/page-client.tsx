@@ -35,10 +35,7 @@ import type {
   ActivityLogEntry,
   CarePersonnel,
 } from "@/features/mission-control/care/types";
-import type {
-  MemberCareGoal,
-  MemberCareRequirement,
-} from "@asym/database/hooks";
+import type { MemberCareRequirement } from "@asym/database/hooks";
 
 import {
   CareStatusBadge,
@@ -53,7 +50,10 @@ import {
   PersonnelProfile,
   PersonnelProfileActions,
 } from "@/features/mission-control/care/components/PersonnelProfile";
-import { useMemberCareDetailQuery } from "@/features/mission-control/care/hooks/use-care";
+import {
+  useMemberCareDetailQuery,
+  useMemberCareHistory,
+} from "@/features/mission-control/care/hooks/use-care";
 import {
   getLastContactDate,
   DEFAULT_ROUTINE_INTERVAL_DAYS,
@@ -144,14 +144,25 @@ function CareDetailsCard({
   personnel,
   activities,
   requirements,
-  goals,
+  openGoalCount,
+  moreSchedules,
 }: {
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
   requirements: MemberCareRequirement[];
-  goals: MemberCareGoal[];
+  openGoalCount: number;
+  moreSchedules: boolean;
 }) {
   const local = useLocalTime(personnel.timezone);
+
+  const schedules = requirements.length
+    ? toCareRequirements(requirements).map((requirement) => (
+        <div key={requirement.id}>
+          {ACTIVITY_TYPE_LABELS[requirement.activityType]} every{" "}
+          {requirement.intervalDays} days
+        </div>
+      ))
+    : `Check-in every ${DEFAULT_ROUTINE_INTERVAL_DAYS} days (default)`;
 
   return (
     <CareFactsCard
@@ -171,19 +182,9 @@ function CareDetailsCard({
         ],
         [
           "Contact schedule",
-          requirements.length
-            ? toCareRequirements(requirements).map((requirement) => (
-                <div key={requirement.id}>
-                  {ACTIVITY_TYPE_LABELS[requirement.activityType]} every{" "}
-                  {requirement.intervalDays} days
-                </div>
-              ))
-            : `Check-in every ${DEFAULT_ROUTINE_INTERVAL_DAYS} days (default)`,
+          moreSchedules ? "See Care plan for all schedules" : schedules,
         ],
-        [
-          "Open goals",
-          goals.filter((goal) => goal.status !== "completed").length,
-        ],
+        ["Open goals", openGoalCount],
         [
           "Last contact",
           formatLastContact(getLastContactDate(personnel, activities)),
@@ -215,8 +216,15 @@ function CareAssignmentCard({ personnel }: { personnel: CarePersonnel }) {
 
 function CareProfileContent({ id }: { id: string }) {
   const profile = useMemberCareDetailQuery(id);
+  const history = useMemberCareHistory(id, profile);
   const personnel = profile.data?.personnel;
-  const activities = profile.data?.activities ?? [];
+
+  const unavailable = Object.values(history).find(
+    ({ error }) =>
+      error &&
+      "status" in error &&
+      [401, 403, 404].includes(Number(error.status)),
+  )?.error;
 
   if (profile.isPending) {
     return (
@@ -228,6 +236,10 @@ function CareProfileContent({ id }: { id: string }) {
         </div>
       </div>
     );
+  }
+
+  if (unavailable && "status" in unavailable && unavailable.status !== 404) {
+    return <CareNoAccessState title="Care profile" />;
   }
 
   if (profile.isError) {
@@ -255,7 +267,7 @@ function CareProfileContent({ id }: { id: string }) {
     );
   }
 
-  if (!personnel) {
+  if (!personnel || unavailable) {
     return (
       <PageShell title="Person not found" density="compact">
         <div className="rounded-xl border">
@@ -283,9 +295,19 @@ function CareProfileContent({ id }: { id: string }) {
     );
   }
 
+  const { data } = profile;
+
+  const activities = [
+    ...data.activities,
+    ...history.activities.items,
+    ...history.thread.items,
+  ];
+
+  const requirements = [...data.requirements, ...history.requirements.items];
+
   return (
     <PageShell
-      title={personnel.nameMissing ? "Member profile" : personnel.name}
+      title={personnel.nameMissing ? "Care profile" : personnel.name}
       description={`${personnel.nameMissing ? "Name not set · " : ""}${personnel.role} · ${personnel.location}`}
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}
@@ -295,8 +317,9 @@ function CareProfileContent({ id }: { id: string }) {
           <CareDetailsCard
             personnel={personnel}
             activities={activities}
-            requirements={profile.data?.requirements ?? []}
-            goals={profile.data?.goals ?? []}
+            requirements={requirements}
+            moreSchedules={history.requirements.hasMore}
+            openGoalCount={data.openGoalCount}
           />
           <div className="hidden xl:block">
             <CareAssignmentCard personnel={personnel} />
@@ -306,9 +329,11 @@ function CareProfileContent({ id }: { id: string }) {
           <PersonnelProfile
             personnel={personnel}
             activities={activities}
-            privateNotes={profile.data?.privateNotes ?? []}
-            goals={profile.data?.goals ?? []}
-            requirements={profile.data?.requirements ?? []}
+            privateNotes={[...data.privateNotes, ...history.privateNotes.items]}
+            goals={[...data.goals, ...history.goals.items]}
+            requirements={requirements}
+            history={history}
+            partialNeeds={Boolean(data.next.goals ?? data.next.requirements)}
           />
         </div>
         <div className="min-w-0 xl:hidden">

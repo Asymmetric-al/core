@@ -27,6 +27,7 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { cn } from "@asym/ui/lib/utils";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -43,6 +44,12 @@ import {
   WHOLE,
 } from "../use-reread-after-unknown";
 import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
+import {
+  PseudonymConfirmation,
+  StoredAliasChoice,
+  useAliasConfirmation,
+} from "./worker-alias";
+import styles from "./worker-dialogs.module.css";
 import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
@@ -79,6 +86,10 @@ const REASON_MAX = 500;
 const FAILURE_TEXT = "Something went wrong. Nothing was changed.";
 const REASON_MISSING = "Give a reason.";
 const ALIAS_MISSING = "A restricted or high-risk worker needs a public alias.";
+
+const ALIAS_CHOICE_MISSING =
+  "Choose whether to keep this public alias or use a different one.";
+
 const NOTHING_CHOSEN = "Choose what to change.";
 const DISPLAY_NAME_MISSING = "Give a display name.";
 const LEGAL_NAME_MISSING = "Give the worker's legal name.";
@@ -156,15 +167,34 @@ function useFieldErrors() {
   return { errors, check, clear, reset: () => setErrors({}) };
 }
 
+function useFocusAfterPending(pending: boolean) {
+  const target = useRef<string | null>(null);
+  useEffect(() => {
+    if (pending || !target.current) {
+      return;
+    }
+
+    document.querySelector<HTMLElement>(`[id="${target.current}"]`)?.focus();
+    target.current = null;
+  }, [pending]);
+
+  return target;
+}
+
 const reasonProblem = (reason: string, id: string): Problem[] =>
   normalizesToNothing(reason)
     ? [{ field: "reason", message: REASON_MISSING, focus: id }]
     : [];
 
-function messageOf(cause: unknown) {
-  return cause instanceof WorkerRequestError || isUnknownOutcome(cause)
-    ? cause.message
-    : FAILURE_TEXT;
+function submissionError(cause: unknown) {
+  if (cause instanceof WorkerRequestError) {
+    return { code: cause.code, message: cause.message };
+  }
+
+  return {
+    code: null,
+    message: isUnknownOutcome(cause) ? cause.message : FAILURE_TEXT,
+  };
 }
 
 type Reread = Pick<
@@ -191,7 +221,10 @@ function useLatchedSubmit(
 ) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const [error, setError] = useState<ReturnType<typeof submissionError> | null>(
+    null,
+  );
 
   const run = async (action: () => Promise<void>) => {
     if (inFlightRef.current) {
@@ -209,7 +242,7 @@ function useLatchedSubmit(
         const written = "thingNow" in target ? target.thingNow() : target.thing;
         reread.afterWriteError(error_, written, shownBy?.(written));
       } else {
-        setError(messageOf(error_));
+        setError(submissionError(error_));
       }
     } finally {
       inFlightRef.current = false;
@@ -402,7 +435,7 @@ function ActionDialog({
           ) : null}
           {error ? (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {error.message}
             </p>
           ) : null}
           <DialogFooter>
@@ -443,9 +476,21 @@ function useCommandDialog(worker: Worker, read: ReadSource) {
   const fields = useFieldErrors();
   const command = useWorkerCommand(worker.assignmentId);
 
-  const send = (next: WorkerCommand) =>
+  const send = (
+    next: WorkerCommand,
+    showsRefusal?: (error: WorkerRequestError) => boolean,
+  ) =>
     latch.run(async () => {
-      await command.mutateAsync(next);
+      try {
+        await command.mutateAsync(next);
+      } catch (error) {
+        if (error instanceof WorkerRequestError && showsRefusal?.(error)) {
+          return;
+        }
+
+        throw error;
+      }
+
       setOpen(false);
       setReason("");
     });
@@ -547,7 +592,11 @@ export function ConfirmLevelDialog({
       description={
         dialog.latch.held
           ? "The current level is not confirmed yet. Confirm it once what is stored has been read."
-          : `The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.`
+          : `The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.${
+              worker.securityLevel === "standard" && !worker.doNotPublish
+                ? " Their updates and profile revisions may then publish without review, if their publication policy allows it."
+                : ""
+            }`
       }
       submitLabel={dialog.latch.pending ? "Confirming…" : "Confirm level"}
       latch={dialog.latch}
@@ -580,6 +629,70 @@ export function ConfirmLevelDialog({
   );
 }
 
+function restrictionSummary(worker: Worker, body: RestrictBody) {
+  if (!body.level && !body.alias && !body.doNotPublish) {
+    return null;
+  }
+
+  const level = body.level ?? worker.securityLevel;
+
+  const summary = [
+    body.level
+      ? `Raise the level to ${LEVEL_LABELS[level]}.`
+      : `The level stays ${LEVEL_LABELS[level]}.`,
+  ];
+
+  if (body.alias) {
+    summary.push(
+      body.alias === worker.publicAlias
+        ? "Keep the public alias."
+        : "Save the public alias.",
+    );
+  }
+
+  if (body.aliasIsPseudonym) {
+    summary.push("Confirm it as a pseudonym.");
+  }
+
+  if (body.doNotPublish) {
+    summary.push("Turn on Do not publish.");
+  } else if (
+    !worker.doNotPublish &&
+    (level === "standard" || level === "sensitive")
+  ) {
+    summary.push("This won’t withdraw the public profile or updates.");
+  }
+
+  return summary.join(" ");
+}
+
+const isRestricted = (level: SecurityLevel | null) =>
+  level === "restricted" || level === "high_risk";
+
+type AliasChoice = { keeps: string } | "other" | null;
+
+function chosenAlias(
+  stored: string | null,
+  choice: AliasChoice,
+  typed: string | undefined,
+): "keep" | "other" | null {
+  if (choice !== null && choice !== "other" && choice.keeps === stored) {
+    return "keep";
+  }
+
+  return choice === "other" || typed !== undefined ? "other" : null;
+}
+
+function donorSentence(worker: Worker) {
+  if (worker.doNotPublish) {
+    return null;
+  }
+
+  return worker.publicAlias
+    ? `Donors see this worker as ${worker.publicAlias} today.`
+    : "Donors see this worker's own name today, because no public alias is stored.";
+}
+
 export function RestrictDialog({
   worker,
   read,
@@ -604,22 +717,72 @@ export function RestrictDialog({
       ? choice.level
       : worker.securityLevel;
 
-  const choose = (next: SecurityLevel) =>
-    setChoice({ level: next, basis: worker.securityLevel });
-
   const [alias, setAlias] = useState("");
+  const [aliasChoice, setAliasChoice] = useState<AliasChoice>(null);
   const [doNotPublish, setDoNotPublish] = useState(false);
 
+  const typedAlias = normalizesToNothing(alias) ? undefined : alias;
+  const rises = level !== worker.securityLevel && isRestricted(level);
+
+  const storedAlias =
+    rises && !dialog.latch.held ? worker.publicAlias || null : null;
+
+  const kept =
+    storedAlias === null
+      ? "other"
+      : chosenAlias(storedAlias, aliasChoice, typedAlias);
+
+  const nextAlias =
+    kept === "keep" && storedAlias !== null ? storedAlias : typedAlias;
+
+  const confirmation = useAliasConfirmation(nextAlias, level);
+  const focusAfterPending = useFocusAfterPending(dialog.latch.pending);
+
+  const clearAliasRefusal = () => {
+    confirmation.clear();
+    dialog.fields.clear("alias");
+  };
+
+  const choose = (next: SecurityLevel) => {
+    setChoice({ level: next, basis: worker.securityLevel });
+    clearAliasRefusal();
+  };
+
+  const body: RestrictBody = { reason: dialog.reason };
+
+  if (level !== worker.securityLevel) {
+    body.level = level;
+  }
+
+  if (nextAlias !== undefined) {
+    body.alias = nextAlias;
+  }
+
+  if (confirmation.confirmed) {
+    body.aliasIsPseudonym = true;
+  }
+
+  if (doNotPublish) {
+    body.doNotPublish = true;
+  }
+
+  const summary = restrictionSummary(worker, body);
+
   const needsAlias =
-    (level === "restricted" || level === "high_risk") &&
-    !worker.publicAlias &&
-    normalizesToNothing(alias);
+    isRestricted(level) && !body.alias && (rises || !worker.publicAlias);
+
+  const aliasFocus =
+    storedAlias !== null && kept !== "other"
+      ? `${id}-stored-alias-keep`
+      : `${id}-alias`;
+
+  const donorsSee = rises && !dialog.latch.held ? donorSentence(worker) : null;
 
   let aliasHelp = "Required for a restricted or high-risk worker.";
 
   if (dialog.latch.held) {
     aliasHelp = "Leave empty to keep the alias that is stored.";
-  } else if (worker.publicAlias) {
+  } else if (worker.publicAlias && !rises) {
     aliasHelp = `Leave empty to keep ${worker.publicAlias}.`;
   }
 
@@ -627,6 +790,7 @@ export function RestrictDialog({
     if (next) {
       choose(worker.securityLevel);
       setAlias("");
+      setAliasChoice(null);
       setDoNotPublish(false);
     }
 
@@ -639,7 +803,11 @@ export function RestrictDialog({
       triggerLabel={`Restrict ${worker.displayName}`}
       title={`Restrict ${worker.displayName}`}
       submitLabel={dialog.latch.pending ? "Saving…" : "Restrict"}
-      latch={dialog.latch}
+      latch={
+        summary && dialog.latch.error?.code === "NOTHING_TO_CHANGE"
+          ? { ...dialog.latch, error: null }
+          : dialog.latch
+      }
       heldTitle={CHANGE_UNKNOWN_TITLE}
       open={dialog.open}
       onOpenChange={openChange}
@@ -649,8 +817,8 @@ export function RestrictDialog({
             ? [
                 {
                   field: "alias" as const,
-                  message: ALIAS_MISSING,
-                  focus: `${id}-alias`,
+                  message: kept === null ? ALIAS_CHOICE_MISSING : ALIAS_MISSING,
+                  focus: aliasFocus,
                 },
               ]
             : []),
@@ -661,57 +829,70 @@ export function RestrictDialog({
           return;
         }
 
-        const body: RestrictBody = { reason: dialog.reason };
+        dialog
+          .send({ kind: "restrict", body }, (refusal) => {
+            if (!confirmation.refused(refusal)) {
+              return false;
+            }
 
-        if (level !== worker.securityLevel) {
-          body.level = level;
-        }
+            focusAfterPending.current = aliasFocus;
+            dialog.fields.check([
+              { field: "alias", message: refusal.message, focus: aliasFocus },
+            ]);
 
-        if (!normalizesToNothing(alias)) {
-          body.alias = alias;
-        }
-
-        if (doNotPublish) {
-          body.doNotPublish = true;
-        }
-
-        dialog.send({ kind: "restrict", body }).catch(globalThis.reportError);
+            return true;
+          })
+          .catch(globalThis.reportError);
       }}
     >
       <LevelChoice
         id={`${id}-level`}
-        legend="Level"
+        legend={
+          dialog.latch.held
+            ? "Level"
+            : `Level (currently ${LEVEL_LABELS[worker.securityLevel]})`
+        }
         levels={levels}
         value={level}
         onChange={choose}
         disabled={dialog.latch.pending}
       />
-      <Field data-invalid={dialog.fields.errors.alias ? true : undefined}>
-        <FieldLabel htmlFor={`${id}-alias`}>Public alias</FieldLabel>
-        <Input
-          id={`${id}-alias`}
-          value={alias}
-          maxLength={200}
-          autoComplete="off"
-          disabled={dialog.latch.pending}
-          aria-invalid={dialog.fields.errors.alias ? true : undefined}
-          aria-describedby={
-            dialog.fields.errors.alias
-              ? `${id}-alias-help ${id}-alias-error`
-              : `${id}-alias-help`
-          }
-          onChange={(event) => {
-            setAlias(event.target.value);
-            dialog.fields.clear("alias");
+      {donorsSee ? <p className="text-sm wrap-anywhere">{donorsSee}</p> : null}
+      {storedAlias === null ? null : (
+        <StoredAliasChoice
+          id={`${id}-stored-alias`}
+          alias={storedAlias}
+          value={kept}
+          onChange={(next) => {
+            setAliasChoice(next === "keep" ? { keeps: storedAlias } : "other");
+            clearAliasRefusal();
           }}
+          disabled={dialog.latch.pending}
+          error={kept === "other" ? undefined : dialog.fields.errors.alias}
         />
-        <FieldDescription id={`${id}-alias-help`}>{aliasHelp}</FieldDescription>
-        {dialog.fields.errors.alias ? (
-          <FieldError id={`${id}-alias-error`}>
-            {dialog.fields.errors.alias}
-          </FieldError>
-        ) : null}
-      </Field>
+      )}
+      {kept === "other" ? (
+        <TextField
+          id={`${id}-alias`}
+          label={
+            storedAlias === null ? "Public alias" : "Different public alias"
+          }
+          value={alias}
+          onChange={(next) => {
+            setAlias(next);
+            clearAliasRefusal();
+          }}
+          disabled={dialog.latch.pending}
+          maxLength={NAME_MAX}
+          description={aliasHelp}
+          error={dialog.fields.errors.alias}
+        />
+      ) : null}
+      <PseudonymConfirmation
+        id={`${id}-pseudonym`}
+        confirmation={confirmation}
+        disabled={dialog.latch.pending}
+      />
       {worker.doNotPublish ? null : (
         <Field orientation="horizontal">
           <Checkbox
@@ -737,6 +918,12 @@ export function RestrictDialog({
         disabled={dialog.latch.pending}
         error={dialog.fields.errors.reason}
       />
+      {dialog.latch.held ? null : (
+        <p role="status" className="text-sm">
+          {summary ??
+            "No change selected. A reason alone won’t change these settings."}
+        </p>
+      )}
     </ActionDialog>
   );
 }
@@ -784,6 +971,7 @@ export function LiftDialog({
       trigger="Lift restriction"
       triggerLabel={`Lift restriction for ${worker.displayName}`}
       title={`Lift ${worker.displayName}'s restriction`}
+      description="Once a missionary is confirmed as Standard and not marked do not publish, their updates can publish without review if their publication policy allows it."
       submitLabel={dialog.latch.pending ? "Saving…" : "Lift restriction"}
       latch={dialog.latch}
       heldTitle={CHANGE_UNKNOWN_TITLE}
@@ -994,6 +1182,7 @@ function EntityChoice({
       <p id={`${id}-legend`} className="text-sm font-medium">
         Legal entity
       </p>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
       <RadioGroup
         aria-labelledby={`${id}-legend`}
         aria-invalid={error ? true : undefined}
@@ -1020,7 +1209,6 @@ function EntityChoice({
           </Field>
         ))}
       </RadioGroup>
-      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
     </div>
   );
 }
@@ -1084,19 +1272,18 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
     entityFocus = `${id}-entity-${firstEntity.id}`;
   }
 
-  const focusAfterPending = useRef<string | null>(null);
-  useEffect(() => {
-    if (latch.pending || !focusAfterPending.current) {
-      return;
-    }
+  const focusAfterPending = useFocusAfterPending(latch.pending);
 
-    document
-      .querySelector<HTMLElement>(`[id="${focusAfterPending.current}"]`)
-      ?.focus();
-    focusAfterPending.current = null;
-  }, [latch.pending]);
+  const nextAlias = filled(form.alias) ? form.alias : undefined;
+  const confirmation = useAliasConfirmation(nextAlias, level);
+
+  const clearAliasRefusal = () => {
+    confirmation.clear();
+    fields.clear("alias");
+  };
 
   const reset = () => {
+    confirmation.clear();
     setForm(NEW_WORKER);
     setLevel(null);
     setChosenEntity(null);
@@ -1111,11 +1298,11 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
 
       if (field) {
         fields.clear(field);
+        clearAliasRefusal();
       }
     };
 
-  const needsAlias =
-    (level === "restricted" || level === "high_risk") && !filled(form.alias);
+  const needsAlias = isRestricted(level) && nextAlias === undefined;
 
   let entityArea: ReactNode = (
     <div className="flex flex-col gap-2 text-sm">
@@ -1256,8 +1443,8 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
                 },
               ]
             : []),
-          ...entityProblems,
           ...reasonProblem(reason, `${id}-reason`),
+          ...entityProblems,
         ];
 
         if (!fields.check(problems)) {
@@ -1282,8 +1469,12 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           body.level = level;
         }
 
-        if (filled(form.alias)) {
-          body.alias = form.alias;
+        if (nextAlias !== undefined) {
+          body.alias = nextAlias;
+        }
+
+        if (confirmation.confirmed) {
+          body.aliasIsPseudonym = true;
         }
 
         if (entity !== null) {
@@ -1295,6 +1486,22 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
             try {
               await create.mutateAsync(body);
             } catch (error) {
+              if (
+                error instanceof WorkerRequestError &&
+                confirmation.refused(error)
+              ) {
+                focusAfterPending.current = `${id}-alias`;
+                fields.check([
+                  {
+                    field: "alias",
+                    message: error.message,
+                    focus: focusAfterPending.current,
+                  },
+                ]);
+
+                return;
+              }
+
               if (
                 error instanceof WorkerRequestError &&
                 error.code !== null &&
@@ -1326,80 +1533,90 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           .catch(globalThis.reportError);
       }}
     >
-      <TextField
-        id={`${id}-display`}
-        label="Display name"
-        value={form.displayName}
-        onChange={edit("displayName", "displayName")}
-        disabled={latch.pending}
-        maxLength={NAME_MAX}
-        description="The name staff see in Mission Control."
-        error={fields.errors.displayName}
-        required
-      />
-      <div data-sentry-block className="flex flex-col gap-4">
+      <div
+        className={cn(
+          styles.createFields,
+          "-mx-1 flex scroll-py-20 flex-col gap-4 overflow-y-auto p-1",
+        )}
+      >
         <TextField
-          id={`${id}-legal`}
-          label="Legal name"
-          value={form.legalName}
-          onChange={edit("legalName", "legalName")}
+          id={`${id}-display`}
+          label="Display name"
+          value={form.displayName}
+          onChange={edit("displayName", "displayName")}
           disabled={latch.pending}
           maxLength={NAME_MAX}
-          description="Shown again only through Show legal name, which is recorded."
-          error={fields.errors.legalName}
+          description="The name staff see in Mission Control."
+          error={fields.errors.displayName}
           required
         />
+        <div data-sentry-block className="flex flex-col gap-4">
+          <TextField
+            id={`${id}-legal`}
+            label="Legal name"
+            value={form.legalName}
+            onChange={edit("legalName", "legalName")}
+            disabled={latch.pending}
+            maxLength={NAME_MAX}
+            description="Shown again only through Show legal name, which is recorded."
+            error={fields.errors.legalName}
+            required
+          />
+          <TextField
+            id={`${id}-country`}
+            label="Country (optional)"
+            value={form.realCountry}
+            onChange={edit("realCountry")}
+            disabled={latch.pending}
+            maxLength={NAME_MAX}
+          />
+          <TextField
+            id={`${id}-location`}
+            label="Precise location (optional)"
+            value={form.preciseLocation}
+            onChange={edit("preciseLocation")}
+            disabled={latch.pending}
+            maxLength={REASON_MAX}
+          />
+        </div>
+        <LevelChoice
+          id={`${id}-level`}
+          legend="Security level (optional)"
+          levels={SECURITY_LEVELS}
+          value={level}
+          onChange={(next) => {
+            setLevel(next);
+            clearAliasRefusal();
+          }}
+          disabled={latch.pending}
+        />
         <TextField
-          id={`${id}-country`}
-          label="Country (optional)"
-          value={form.realCountry}
-          onChange={edit("realCountry")}
+          id={`${id}-alias`}
+          label="Public alias"
+          value={form.alias}
+          onChange={edit("alias", "alias")}
           disabled={latch.pending}
           maxLength={NAME_MAX}
+          description="Required for a restricted or high-risk worker."
+          error={fields.errors.alias}
         />
-        <TextField
-          id={`${id}-location`}
-          label="Precise location (optional)"
-          value={form.preciseLocation}
-          onChange={edit("preciseLocation")}
+        <PseudonymConfirmation
+          id={`${id}-pseudonym`}
+          confirmation={confirmation}
           disabled={latch.pending}
-          maxLength={REASON_MAX}
         />
+        <ReasonField
+          id={`${id}-reason`}
+          value={reason}
+          onChange={(next) => {
+            setReason(next);
+            fields.clear("reason");
+          }}
+          disabled={latch.pending}
+          error={fields.errors.reason}
+        />
+        <div className="min-h-24 shrink-0 wrap-anywhere">{entityArea}</div>
       </div>
-      <div className="-mx-1 h-24 shrink-0 overflow-y-auto px-1 wrap-anywhere">
-        {entityArea}
-      </div>
-      <LevelChoice
-        id={`${id}-level`}
-        legend="Security level (optional)"
-        levels={SECURITY_LEVELS}
-        value={level}
-        onChange={(next) => {
-          setLevel(next);
-          fields.clear("alias");
-        }}
-        disabled={latch.pending}
-      />
-      <TextField
-        id={`${id}-alias`}
-        label="Public alias"
-        value={form.alias}
-        onChange={edit("alias", "alias")}
-        disabled={latch.pending}
-        maxLength={NAME_MAX}
-        description="Required for a restricted or high-risk worker."
-        error={fields.errors.alias}
-      />
-      <ReasonField
-        id={`${id}-reason`}
-        value={reason}
-        onChange={(next) => {
-          setReason(next);
-          fields.clear("reason");
-        }}
-        disabled={latch.pending}
-        error={fields.errors.reason}
-      />
     </ActionDialog>
   );
 }

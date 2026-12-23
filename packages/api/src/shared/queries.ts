@@ -36,23 +36,30 @@ function hasOneRow<Row>(rows: Row[]): rows is [Row] {
 
 type DonorLogin = { userId: string; tenantId: string };
 
-async function readOwnDonor<Columns extends string>(
-  supabase: DonorReader,
+async function linkedPartyId(
+  supabase: AccountLinkReader,
   person: DonorLogin,
-  columns: Columns,
-) {
-  const { data: link, error: linkError } = await supabase
+): Promise<string | null> {
+  const { data: link, error } = await supabase
     .from("account_links")
     .select("party_id")
     .eq("tenant_id", person.tenantId)
     .eq("user_id", person.userId)
     .maybeSingle();
 
-  if (linkError) {
-    throw new Error(linkError.message || "Failed to read the account link.");
+  if (error) {
+    throw new Error(error.message || "Failed to read the account link.");
   }
 
-  const partyId = link?.party_id;
+  return link?.party_id || null;
+}
+
+async function readOwnDonor<Columns extends string>(
+  supabase: DonorReader,
+  person: DonorLogin,
+  columns: Columns,
+) {
+  const partyId = await linkedPartyId(supabase, person);
 
   if (!partyId) {
     return { status: "none" } as const;
@@ -99,6 +106,35 @@ export function findOwnDonor<Columns extends string>(
   return columns === undefined
     ? readOwnDonor(supabase, person, "id")
     : readOwnDonor(supabase, person, columns);
+}
+
+const MULTIPLE_DONOR_RECORDS = "21000";
+
+export async function findOwnDonorRecord(
+  sessionClient: Pick<RequestSessionClient, "from" | "rpc">,
+  person: DonorLogin,
+) {
+  if (!(await linkedPartyId(sessionClient, person))) {
+    return { status: "none" } as const;
+  }
+
+  const { data: donor, error } = await sessionClient
+    .rpc("donor_own_record")
+    .maybeSingle();
+
+  if (error?.code === MULTIPLE_DONOR_RECORDS) {
+    return { status: "multiple" } as const;
+  }
+
+  if (error) {
+    throw new Error(error.message || "Failed to read the donor record.");
+  }
+
+  if (!donor) {
+    return { status: "none" } as const;
+  }
+
+  return { status: "found", donor } as const;
 }
 
 export const ACCOUNT_LINK_CHUNK = 150;
@@ -167,86 +203,28 @@ export async function linkedLoginsByParty(
   return logins;
 }
 
-export type LoginProfileLabel = {
-  display_name: string | null;
-  full_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  email: string | null;
-};
-
-export async function missionariesWithLoginProfiles(
-  supabase: DonorReader,
+export async function loginEmails(
+  supabase: Pick<AdminSupabaseClient, "rpc">,
   tenantId: string,
-  missionaryIds: string[],
-): Promise<{
-  data: { id: string; profile: LoginProfileLabel | null }[];
-  error: { message: string } | null;
-}> {
-  const workers = await supabase
-    .from("missionaries")
-    .select("id, party_id")
-    .eq("tenant_id", tenantId)
-    .in("id", missionaryIds);
+  userIds: Iterable<string>,
+): Promise<Map<string, string>> {
+  const unique = [...new Set([...userIds].filter(Boolean))];
+  const emails = new Map<string, string>();
 
-  if (workers.error) {
-    return { data: [], error: workers.error };
-  }
+  for (let offset = 0; offset < unique.length; offset += ACCOUNT_LINK_CHUNK) {
+    const { data, error } = await supabase.rpc("tenant_login_emails", {
+      p_tenant_id: tenantId,
+      p_user_ids: unique.slice(offset, offset + ACCOUNT_LINK_CHUNK),
+    });
 
-  const rows = workers.data ?? [];
-
-  let loginByParty: Map<string, string>;
-
-  try {
-    loginByParty = await linkedLoginsByParty(
-      supabase,
-      tenantId,
-      rows.map((row) => row.party_id ?? ""),
-    );
-  } catch (error) {
-    if (!(error instanceof Error)) {
-      throw error;
+    if (error) {
+      throw new Error(`Failed to load login addresses: ${error.message}`);
     }
 
-    return { data: [], error: { message: error.message } };
+    for (const login of data) {
+      emails.set(login.user_id, login.email);
+    }
   }
 
-  const loginIds = [...new Set(loginByParty.values())];
-
-  const profiles =
-    loginIds.length > 0
-      ? await supabase
-          .from("profiles")
-          .select("id, display_name, full_name, first_name, last_name, email")
-          .in("id", loginIds)
-      : { data: [], error: null };
-
-  if (profiles.error) {
-    return { data: [], error: profiles.error };
-  }
-
-  const byId = new Map(
-    (profiles.data ?? []).map((profile) => [profile.id, profile]),
-  );
-
-  return {
-    data: rows.map((row) => {
-      const login = row.party_id ? loginByParty.get(row.party_id) : undefined;
-      const profile = login ? byId.get(login) : undefined;
-
-      return {
-        id: row.id,
-        profile: profile
-          ? {
-              display_name: profile.display_name,
-              full_name: profile.full_name,
-              first_name: profile.first_name,
-              last_name: profile.last_name,
-              email: profile.email,
-            }
-          : null,
-      };
-    }),
-    error: null,
-  };
+  return emails;
 }

@@ -310,7 +310,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
 
     expect(view.getByRole("note").textContent).toContain(
-      "only the most recent 50000 gifts",
+      "only the most recent 50,000 gifts",
     );
     expect(view.queryByRole("figure")).toBeNull();
     expect(
@@ -409,6 +409,86 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       view.getByRole("combobox", { name: "Period" }).textContent,
     ).toContain("All time");
   });
+
+  it("opens the default report from an old link to the removed sync-failures report, and says it is gone", async () => {
+    reportResponse = Response.json(createReport());
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures&period=30d",
+    );
+
+    expect(requests).toHaveBeenLastCalledWith("funds", {
+      dateFrom: dateString,
+      dateTo: null,
+    });
+    expect(view.getByText("That report no longer exists.")).toBeTruthy();
+    expect(view.queryByText("Could not load reports")).toBeNull();
+    expect(
+      within(view.getByRole("group", { name: "Group by" }))
+        .getByRole("button", { name: "Fund" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(view.getByRole("button", { name: "Donor" }));
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+  });
+
+  it("stops saying the old report is gone once the reader sets up the funds report", async () => {
+    reportResponse = Response.json(createReport());
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures&period=30d",
+      onUrlUpdate,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Organization funds" }));
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+
+    const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(address?.get("group")).toBeNull();
+    expect(address?.get("funds")).toBe("organization");
+    expect(address?.get("period")).toBe("30d");
+  });
+
+  it("stops saying the old report is gone once the reader picks a period", async () => {
+    reportResponse = Response.json(createReport());
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+
+    const view = await renderWithUrl(
+      <ReportsPage />,
+      "?group=sync-failures",
+      onUrlUpdate,
+    );
+
+    fireEvent.click(view.getByRole("combobox", { name: "Period" }));
+    fireEvent.keyDown(
+      await view.findByRole("option", { name: "Last 90 days" }),
+      { key: "Enter" },
+    );
+    await waitFor(() =>
+      expect(view.queryByText("That report no longer exists.")).toBeNull(),
+    );
+
+    const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(address?.get("group")).toBeNull();
+    expect(address?.get("period")).toBe("90d");
+  });
+
+  it.each(["", "?group=donors", "?group=regions"])(
+    "says nothing about a removed report at %j",
+    async (search) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />, search);
+      expect(view.queryByText("That report no longer exists.")).toBeNull();
+    },
+  );
 
   it("feeds grouping and period controls to the hook and exports the applied report", async () => {
     reportResponse = Response.json(createReport());
@@ -643,6 +723,41 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         value: innerWidth,
       });
     }
+  });
+
+  it("wraps a long fund name in the table, so it does not push the other columns off the panel", () => {
+    const view = render(
+      <ReportsPageView
+        hasLoadedData
+        isError={false}
+        isLoading={false}
+        report={createReport()}
+      />,
+    );
+
+    const name = view.getByText("Clean Water Initiative");
+    expect(name.closest("tr")).not.toBeNull();
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("whitespace-normal");
+    expect(name.className).toContain("wrap-anywhere");
+  });
+
+  it("gives each total the full row until two fit side by side, so an amount never breaks inside the number", () => {
+    const view = render(
+      <ReportsPageView
+        hasLoadedData
+        isError={false}
+        isLoading={false}
+        report={createReport()}
+      />,
+    );
+
+    const summary = view.getByRole("region", { name: "Giving summary" });
+    expect(summary.className).toContain("@container/metric-grid");
+    const columns = summary.firstElementChild?.classList;
+    expect(columns).toContain("grid-cols-1");
+    expect(columns).toContain("@md/metric-grid:grid-cols-2");
+    expect(columns).not.toContain("grid-cols-2");
   });
 
   it("describes the funds list in the order it is sorted", async () => {
@@ -989,6 +1104,18 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     });
     expect(view.getByText("Could not load reports")).toBeTruthy();
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
+  });
+
+  it("says a period is too large to add up, with no figure beside it", async () => {
+    const tooLarge =
+      "This period holds too much giving to add up at once. Choose a shorter period.";
+
+    reportResponse = Response.json({ error: tooLarge }, { status: 422 });
+
+    const view = await renderWithUrl(<ReportsPage />);
+
+    expect(view.getByText(tooLarge)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/\$\d/);
   });
 
   it("does not keep mock report data or fake AI generation in the page source", () => {

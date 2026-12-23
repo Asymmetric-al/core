@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "../own-api";
 
 import type {
+  ActiveImport,
   CommitImportArgs,
   ImportApi,
   ImportBatchState,
@@ -57,6 +58,10 @@ const summarySchema = z.object({
   unchanged: z.number().int().nonnegative(),
 });
 
+const activeImportSchema: z.ZodType<ActiveImport> = z.object({
+  batch_id: z.uuid().nullable(),
+});
+
 const statusSchema: z.ZodType<Status> = z.object({
   batch_id: z.uuid(),
   state: z.enum([
@@ -84,7 +89,10 @@ const statusSchema: z.ZodType<Status> = z.object({
     z.object({ row_no: z.number().int().positive(), code: safeCode }),
   ),
   problem: safeCode.nullable(),
+  purge_problem: safeCode.nullable(),
   reverse_until: z.string().nullable(),
+  discard_at: z.string().nullable(),
+  discarded: z.boolean(),
 });
 
 const signedUploadSchema: z.ZodType<SignedUpload> = z.object({
@@ -152,6 +160,14 @@ async function readImportBatch(args: ReadImportBatchArgs): Promise<Status> {
 }
 
 export const importApi: ImportApi = {
+  async read_active_import() {
+    const response = await ownApiFetch(`${IMPORTS_API_PATH}?active=true`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+    });
+
+    return await readAnswer(response, activeImportSchema);
+  },
   issue_import_upload: (args: IssueImportUploadArgs) =>
     post({ method: "issue_import_upload", args }, signedUploadSchema),
   start_import_dry_run: (args: StartImportDryRunArgs) =>
@@ -206,6 +222,17 @@ export function importBatchIsActive(status: Status): boolean {
 
 export function importBatchQueryKey(batchId: string | null) {
   return [...IMPORT_BATCH_QUERY_KEY, batchId] as const;
+}
+
+export function useActiveImport() {
+  return useQuery<ActiveImport, ImportRequestError>({
+    queryKey: [...IMPORT_BATCH_QUERY_KEY, "active"],
+    queryFn: importApi.read_active_import,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+  });
 }
 
 export function useImportBatch(

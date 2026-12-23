@@ -16,11 +16,15 @@ import {
   it,
   vi,
 } from "vitest";
+import { POST } from "../../../packages/api/src/auth/doorway";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import {
   landingDigest,
   newLandingId,
+  newLinkSecrets,
   sealWithLanding,
+  sealWithVerifier,
+  verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 
 vi.hoisted(() => {
@@ -29,8 +33,11 @@ vi.hoisted(() => {
 });
 
 let sessionUser: { id: string; email: string } | null = null;
+let sessionDown = false;
+let pressed: string | null = null;
 
 const h = {
+  press: vi.fn<(args: unknown) => Record<string, string | number | null>>(),
   open: vi.fn<() => Promise<ReturnType<typeof opening> | { status: string }>>(),
   confirm:
     vi.fn<(key: unknown, kind: string, userId: string) => Promise<boolean>>(),
@@ -59,15 +66,20 @@ const SOMEONE = {
   email: "else@example.test",
 };
 
+const OTHER_ACCOUNT_MESSAGE =
+  "This link is for another account. Sign out, sign in with the account it was sent to, then open the link in your email again.";
+
 const TOKEN = "t".repeat(43);
 const SELECTOR = "s".repeat(43);
+const CSRF = "c".repeat(43);
+const HOST = "give.asymmetric.al";
 const LANDING = newLandingId();
 
-function context() {
+function context(cookie = "") {
   return {
     request: new Request(`https://donor.example.test/auth/link/${SELECTOR}`, {
       method: "POST",
-      headers: { "x-asym-front-visitor": "198.51.100.40" },
+      headers: { "x-asym-front-visitor": "198.51.100.40", cookie },
     }),
     selector: SELECTOR,
     path: `/auth/link/${SELECTOR}`,
@@ -76,7 +88,7 @@ function context() {
     nameGeneration: 0,
     surface: "donor_account" as const,
     landingId: LANDING,
-    csrf: "c".repeat(43),
+    csrf: CSRF,
   };
 }
 
@@ -174,10 +186,28 @@ const recipient = landing.extend({ p_recipient_user_id: z.literal(USER.id) });
 const epoch = z.strictObject({ p_user_id: z.literal(USER.id) });
 const RPC = "POST https://links.example.test/rest/v1/rpc/";
 
+const pressedLanding = z.strictObject({
+  p_selector: z.string().refine((selector) => selector === pressed),
+  p_surface: z.literal("donor_account"),
+  p_landing_digest: z.string().startsWith("\\x"),
+  p_name_generation: z.literal(0),
+  p_kind: z.literal("account_claim"),
+});
+
 async function linkResponse(endpoint: string, args: unknown) {
+  if (endpoint === `${RPC}protected_link_origin`) {
+    return Response.json([
+      { tenant_id: TENANT, host: HOST, surface: "donor_account" },
+    ]);
+  }
+
+  if (endpoint === `${RPC}press_protected_link`) {
+    return Response.json(h.press(args));
+  }
+
   if (
     endpoint === `${RPC}open_protected_landing` &&
-    landing.safeParse(args).success
+    (landing.safeParse(args).success || pressedLanding.safeParse(args).success)
   ) {
     const opened = await h.open();
 
@@ -242,6 +272,10 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
     request.headers.get("authorization") === "Bearer unit-session"
   ) {
     if (endpoint === "GET https://example.supabase.co/auth/v1/user") {
+      if (sessionDown) {
+        return Response.json({ message: "Unavailable" }, { status: 503 });
+      }
+
       return sessionUser
         ? Response.json(sessionUser)
         : Response.json({ message: "Signed out" }, { status: 403 });
@@ -280,11 +314,20 @@ beforeEach(() => {
   h.calls.length = 0;
   h.order.length = 0;
 
-  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.answer]) {
+  for (const fn of [
+    h.press,
+    h.open,
+    h.confirm,
+    h.consume,
+    h.advance,
+    h.answer,
+  ]) {
     fn.mockReset();
   }
 
   sessionUser = USER;
+  sessionDown = false;
+  pressed = null;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
     h.order.push("confirm");
@@ -315,7 +358,7 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     expect(producer().kind).toBe("account_claim");
   });
 
-  it("asks the login signed in here only to add the history, with no password, and anyone else to sign in with that login first", async () => {
+  it("asks the login signed in here only to add the history, with no password, a signed-out browser to sign in with that login first, and anyone else to sign out and continue", async () => {
     const view = await producer().landing(context());
     expect(view.title).toBe("Add your giving history");
     expect(view.form).toMatchObject({
@@ -324,13 +367,26 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     });
     expect(view.form?.password).toBeUndefined();
 
-    for (const someone of [null, SOMEONE]) {
-      sessionUser = someone;
-      const signIn = await producer().landing(context());
-      expect(signIn.form).toBeUndefined();
-      expect(signIn.link).toEqual({ href: "/login", label: "Sign in" });
-    }
+    sessionUser = null;
+    const signIn = await producer().landing(context());
+    expect(signIn.form).toBeUndefined();
+    expect(signIn.link).toEqual({ href: "/login", label: "Sign in" });
 
+    sessionUser = SOMEONE;
+    await expect(producer().landing(context())).resolves.toEqual({
+      title: "You’re signed in with a different account",
+      message: OTHER_ACCOUNT_MESSAGE,
+      form: {
+        action: `/auth/link/${SELECTOR}`,
+        csrf: CSRF,
+        step: "switch",
+        button: "Sign out and continue",
+      },
+    });
+
+    sessionDown = true;
+    const down = await producer().landing(context());
+    expect(down.title).toBe("We can’t open this link right now");
     expect(h.calls).toEqual([]);
   });
 
@@ -373,6 +429,60 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     expect(clearsLanding(response)).toBe(true);
   });
 
+  describe("with a gift kept from registration (FR-102)", () => {
+    const FUND = "40000000-0000-4000-8000-000000000001";
+    const SITE = "a1a1a1a1-0000-4000-8000-000000000001";
+    const encoded = (text: string) => Buffer.from(text).toString("base64url");
+
+    it("goes back to that gift, for the entry Site, and ends the kept gift", async () => {
+      const response = await producer().act(
+        context(
+          `asym-entry-site=v1.${SITE}.; asym-entry-gift=${encoded(`/checkout?fund_id=${FUND}&amount=25.00&coverFees=1`)}`,
+        ),
+        form({ step: "claim" }),
+      );
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        `/checkout?fund_id=${FUND}&amount=25.00&coverFees=1&sourceSiteId=${SITE}`,
+      );
+      expect(clearsLanding(response)).toBe(true);
+      expect(response.headers.getSetCookie()).toContain(
+        "asym-entry-gift=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
+      );
+    });
+
+    it.each([
+      `https://evil.test/checkout?fund_id=${FUND}`,
+      `//evil.test/checkout?fund_id=${FUND}`,
+      ["javascript", "alert(1)"].join(":"),
+      "/no-access",
+    ])("ignores a kept value it would not have written: %s", async (value) => {
+      const response = await producer().act(
+        context(`asym-entry-gift=${encoded(value)}`),
+        form({ step: "claim" }),
+      );
+
+      expect(response.headers.get("location")).toBe("/donor-dashboard");
+    });
+
+    it("a refused redemption goes nowhere and keeps the gift", async () => {
+      h.answer.mockReturnValue({ data: { status: "refused" }, error: null });
+
+      const response = await producer().act(
+        context(
+          `asym-entry-gift=${encoded(`/checkout?fund_id=${FUND}&coverFees=0`)}`,
+        ),
+        form({ step: "claim" }),
+      );
+
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.getSetCookie().join("\n")).not.toContain(
+        "asym-entry-gift",
+      );
+    });
+  });
+
   it.each(["expired", "unavailable"])(
     "keeps a committed redemption successful when landing confirmation is %s",
     async (failure) => {
@@ -406,6 +516,26 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     expect(h.consume).not.toHaveBeenCalled();
   });
 
+  it("lets the recipient check the claim after a lost reply without accepting a refused retry", async () => {
+    h.answer
+      .mockReturnValueOnce({ data: null, error: { message: "Lost reply" } })
+      .mockReturnValueOnce({ data: { status: "refused" }, error: null });
+    const submit = () => producer().act(context(), form({ step: "claim" }));
+    const lost = await submit();
+    expect(lost.status).toBe(503);
+    expect(clearsLanding(lost)).toBe(false);
+
+    const retry = await submit();
+    expect(retry.status).toBe(410);
+    expect(clearsLanding(retry)).toBe(true);
+    expect(retry.headers.get("location")).toBeNull();
+    const html = await retry.text();
+    expect(html).toContain('href="/auth/claim">Check your request</a>');
+    expect(html).not.toMatch(/donor-dashboard|already_redeemed|verified/);
+    expect(h.order).toEqual(["redeem_account_claim", "redeem_account_claim"]);
+    expect(h.advance).not.toHaveBeenCalled();
+  });
+
   it("answers an outage as unavailable and keeps the landing for a retry", async () => {
     h.answer.mockReturnValue({
       data: null,
@@ -418,12 +548,22 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   });
 
   it("redeems nothing for a browser signed in as anyone else or not at all, or for another step, and keeps the landing for after sign-in", async () => {
-    for (const someone of [null, SOMEONE]) {
+    for (const [someone, control] of [
+      [null, '<a href="/login">Sign in</a>'],
+      [SOMEONE, 'name="step" value="switch"'],
+    ] as const) {
       sessionUser = someone;
       const response = await producer().act(context(), form({ step: "claim" }));
       expect(response.status).toBe(401);
       expect(clearsLanding(response)).toBe(false);
+      await expect(response.text()).resolves.toContain(control);
     }
+
+    sessionDown = true;
+    const down = await producer().act(context(), form({ step: "claim" }));
+    expect(down.status).toBe(503);
+    expect(clearsLanding(down)).toBe(false);
+    sessionDown = false;
 
     sessionUser = USER;
     expect(
@@ -438,5 +578,161 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     const response = await producer().act(context(), form({ step: "claim" }));
     expect(response.status).toBe(303);
     expect(h.advance).toHaveBeenCalledWith(USER.id);
+  });
+});
+
+describe("AL-2671 R49b (FR-110): a press binds the claim link only when the account it was sent to is signed in", () => {
+  const pressArgs = z.looseObject({
+    p_selector: z.string(),
+    p_verifier_digest: z.string(),
+    p_landing_sealed: z.string().nullable(),
+  });
+
+  function mailed(answer: Record<string, string | number | null> = {}) {
+    const { selector, verifier } = newLinkSecrets();
+    pressed = selector;
+
+    const sealed = sealWithVerifier(TOKEN, verifier, {
+      tenantId: TENANT,
+      nameGeneration: 0,
+      surface: "donor_account",
+      kind: "account_claim",
+      selector,
+    });
+
+    const link = { kind: "account_claim", surface: "donor_account" };
+
+    h.press.mockImplementation((args) => {
+      const key = pressArgs.parse(args);
+      expect(key.p_selector).toBe(selector);
+      expect(key.p_verifier_digest).toBe(
+        `\\x${verifierDigest(selector, verifier).toString("hex")}`,
+      );
+
+      return key.p_landing_sealed === null
+        ? {
+            ...link,
+            status: "sealable",
+            sealed_credential: sealed.toString("base64"),
+            recipient_user_id: USER.id,
+            ...answer,
+          }
+        : { ...link, status: "redeemed", landing_seconds: 900 };
+    });
+
+    const press = (landingId?: string) =>
+      POST(
+        new Request(`https://${HOST}/auth/link/${selector}`, {
+          method: "POST",
+          headers: {
+            host: HOST,
+            origin: `https://${HOST}`,
+            "x-asym-role-class": "donor",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/x-www-form-urlencoded",
+            cookie: [
+              `asym_doorway_csrf=${CSRF}`,
+              ...(landingId === undefined ? [] : [`asym_landing=${landingId}`]),
+            ].join("; "),
+          },
+          body: new URLSearchParams({
+            csrf: CSRF,
+            step: "redeem",
+            verifier,
+          }).toString(),
+        }),
+        { params: Promise.resolve({ selector }) },
+      );
+
+    return { selector, verifier, press };
+  }
+
+  function expectUnbound(response: Response) {
+    expect(h.press).toHaveBeenCalledOnce();
+    expect(h.press).toHaveBeenCalledWith(
+      expect.objectContaining({ p_landing_sealed: null }),
+    );
+    expect(h.open).not.toHaveBeenCalled();
+    expect(
+      response.headers
+        .getSetCookie()
+        .filter((cookie) => /^asym_landing=[^;]/.test(cookie)),
+    ).toEqual([]);
+  }
+
+  it("leaves the link unbound for someone else's session and offers to sign out and continue, naming neither account", async () => {
+    sessionUser = SOMEONE;
+    const { selector, verifier, press } = mailed();
+    const response = await press();
+    expect(response.status).toBe(401);
+    expectUnbound(response);
+    const html = await response.text();
+    expect(html).toContain(
+      "<h1>You’re signed in with a different account</h1>",
+    );
+    expect(html).toContain(`<p>${OTHER_ACCOUNT_MESSAGE}</p>`);
+    expect(html).toContain(
+      `<form method="post" action="/auth/link/${selector}">`,
+    );
+    expect(html).toContain('name="step" value="switch"');
+    expect(html).not.toContain("/login");
+    expect(html).not.toContain(verifier);
+
+    for (const { id, email } of [USER, SOMEONE]) {
+      expect(html).not.toContain(id);
+      expect(html).not.toContain(email);
+    }
+  });
+
+  it("leaves the link unbound for a signed-out browser and asks it to sign in", async () => {
+    sessionUser = null;
+    const { press } = mailed();
+    const response = await press();
+    expect(response.status).toBe(401);
+    expectUnbound(response);
+    const html = await response.text();
+    expect(html).toContain("<h1>Sign in to add your giving history</h1>");
+    expect(html).toContain('<a href="/login">Sign in</a>');
+    expect(html).not.toContain("<form");
+  });
+
+  it("binds the link for the account it was sent to", async () => {
+    const { press } = mailed();
+    const response = await press();
+    expect(response.status).toBe(200);
+    expect(h.press).toHaveBeenCalledTimes(2);
+    await expect(response.text()).resolves.toContain(
+      'name="step" value="claim"',
+    );
+  });
+
+  it("answers 503 and binds nothing while the session cannot be read, and points at the claim page", async () => {
+    sessionDown = true;
+    const { press } = mailed();
+    const response = await press();
+    expect(response.status).toBe(503);
+    expectUnbound(response);
+    await expect(response.text()).resolves.toContain('href="/auth/claim"');
+  });
+
+  it("refuses a link that names no account, and binds nothing", async () => {
+    const { press } = mailed({ recipient_user_id: null });
+    const response = await press();
+    expect(response.status).toBe(410);
+    expectUnbound(response);
+    await expect(response.text()).resolves.toContain('href="/auth/claim"');
+  });
+
+  it("resumes a link this browser already holds, so its account can sign in and go on", async () => {
+    sessionUser = SOMEONE;
+    const { press } = mailed({ status: "resumed", landing_seconds: 600 });
+    const response = await press(LANDING);
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([
+      expect.stringMatching(new RegExp(`^asym_landing=${LANDING};`)),
+    ]);
+    await expect(response.text()).resolves.toContain(
+      'name="step" value="switch"',
+    );
   });
 });

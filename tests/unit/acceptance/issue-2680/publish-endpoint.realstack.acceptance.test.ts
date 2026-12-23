@@ -34,6 +34,7 @@ const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 
 let failNextFulfil = false;
 let beforeFulfil: (() => Promise<void>) | null = null;
+let afterIntent: (() => Promise<void>) | null = null;
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publish race runs on Postgres without Auth or PostgREST, so the test cookie selects the caller's real SQL session.
 vi.mock("@supabase/ssr", () => ({
@@ -67,10 +68,27 @@ vi.mock("@supabase/ssr", () => ({
         };
       }
 
-      return createRealPgSupabaseClient(ADMIN_URL, {
+      const client = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: spec,
       });
+
+      const rpc = client.rpc.bind(client);
+
+      return {
+        ...client,
+        rpc: async (...args: Parameters<typeof rpc>) => {
+          const answer = await rpc(...args);
+
+          if (args[0] === "request_site_publish" && afterIntent) {
+            const hook = afterIntent;
+            afterIntent = null;
+            await hook();
+          }
+
+          return answer;
+        },
+      };
     },
   ),
 }));
@@ -216,6 +234,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       SESSION_SPECS.clear();
       failNextFulfil = false;
       beforeFulfil = null;
+      afterIntent = null;
 
       if (s?.admin !== undefined) {
         await s.admin
@@ -252,6 +271,84 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       await s?.cleanup();
       vi.unstubAllEnvs();
     });
+
+    it.each([
+      ["listed", "public", "older_version_public"],
+      ["link_only", "shared_by_link", "older_version_shared_by_link"],
+    ])(
+      "the Pages list distinguishes a later autosave of the same %s version",
+      async (reach, initial, edited) => {
+        const { webStudioPagePublicationEndpoint, webStudioPublishEndpoint } =
+          await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+        const page = await s.page(A, SITE_A);
+
+        const autosave = (title: string) =>
+          s.payload.update({
+            collection: "pages",
+            id: page.id,
+            data: { title },
+            draft: true,
+            autosave: true,
+            overrideAccess: false,
+            user: publisherA,
+          });
+
+        const latestVersion = async () => {
+          const result = await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest and autosave",
+            [page.id],
+          );
+
+          return readRowId(result.rows[0]);
+        };
+
+        const base = "https://admin.example.org/web-studio/api/web-studio";
+
+        const headers = {
+          cookie: "sb-test-user=pub-a",
+          "content-type": "application/json",
+        };
+
+        const readList = async () => {
+          const req = await publishRequest(
+            new Request(`${base}/page-publication?ids=${page.id}`, { headers }),
+          );
+
+          const result = await webStudioPagePublicationEndpoint.handler(req);
+          expect(result.status).toBe(200);
+
+          return readRow(await result.json());
+        };
+
+        await autosave("First draft");
+        const versionId = await latestVersion();
+
+        const request = await publishRequest(
+          new Request(`${base}/publish`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              siteId: SITE_A,
+              page: { docId: page.id, versionId },
+              reach,
+            }),
+          }),
+        );
+
+        const response = await webStudioPublishEndpoint.handler(request);
+        expect(response.status).toBe(200);
+        await expect(readList()).resolves.toEqual({
+          states: { [page.id]: initial },
+        });
+
+        await autosave("Later draft");
+        await expect(latestVersion()).resolves.toBe(versionId);
+        await expect(readList()).resolves.toEqual({
+          states: { [page.id]: edited },
+        });
+      },
+    );
 
     it("publishes a real page and navigation pair end-to-end, and a failed fulfil leaves an expiring pending intent that never blocks a retry", async () => {
       const { webStudioPublishEndpoint } =
@@ -348,6 +445,11 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         [failedIntentId],
       );
 
+      const failedIntent = await s.admin.query(
+        "select to_json(page_version_updated_at) as saved_at from public.publish_intents where id = $1",
+        [failedIntentId],
+      );
+
       const serviceClient = createRealPgSupabaseClient(ADMIN_URL, {
         role: "service_role",
       });
@@ -356,6 +458,9 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         p_intent_id: failedIntentId,
         p_page_doc_id: page.id,
         p_page_version_id: versionId,
+        p_page_version_updated_at: readText(
+          readRow(failedIntent.rows[0]).saved_at,
+        ),
         p_page_slug: readText(page.slug),
         p_page_body: { title: "Expired" },
         p_page_media_asset_ids: [],
@@ -752,5 +857,227 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       await runBothOrders("first");
       await runBothOrders("after_withdrawal");
     }, 60_000);
+
+    describe("AL-2671: a page is published from the exact save the person had open", () => {
+      const autosavedPage = async () => {
+        const page = await s.page(A, SITE_A, {
+          title: "Opened",
+          slug: `exact-${randomUUID().slice(0, 8)}`,
+        });
+
+        const newest = async () => {
+          const { rows } = await s.admin.query(
+            `select id, version_title as title, version_updated_at as saved_at
+               from cms._pages_v
+              where parent_id = $1 and latest = true`,
+            [page.id],
+          );
+
+          expect(rows).toHaveLength(1);
+          const savedAt = readColumn(rows[0], "saved_at");
+
+          if (!(savedAt instanceof Date)) {
+            throw new TypeError("Expected the version's save time");
+          }
+
+          return {
+            versionId: readRowId(rows[0]),
+            title: readText(readColumn(rows[0], "title")),
+            updatedAt: savedAt.toISOString(),
+          };
+        };
+
+        const autosave = async (title: string) => {
+          await s.payload.update({
+            collection: "pages",
+            id: page.id,
+            data: { title },
+            autosave: true,
+            draft: true,
+            overrideAccess: false,
+            user: publisherA,
+          });
+
+          return await newest();
+        };
+
+        const seen = await autosave("What the publisher saw");
+
+        return { page, seen, newest, autosave };
+      };
+
+      const publishPage = async (
+        docId: number | string,
+        version: { versionId: string; updatedAt?: number | string },
+      ) => {
+        const { webStudioPublishEndpoint } =
+          await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+        const req = await publishRequest(
+          new Request(
+            "https://admin.example.org/web-studio/api/web-studio/publish",
+            {
+              method: "POST",
+              headers: {
+                cookie: "sb-test-user=pub-a",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({
+                siteId: SITE_A,
+                page: {
+                  docId,
+                  versionId: version.versionId,
+                  versionUpdatedAt: version.updatedAt,
+                },
+                reach: "listed",
+              }),
+            },
+          ),
+        );
+
+        const response = await webStudioPublishEndpoint.handler(req);
+
+        return {
+          status: response.status,
+          body: readRow(await response.json()),
+        };
+      };
+
+      const releasesOf = async (docId: number | string) =>
+        (
+          await s.admin.query<{
+            doc_updated_at: Date | null;
+            doc_version_id: string;
+            page_version_updated_at: Date | null;
+            title: string;
+          }>(
+            `select r.doc_version_id, r.doc_updated_at, r.body ->> 'title' as title,
+                    i.page_version_updated_at
+               from public.site_releases as r
+               join public.publish_intents as i on i.id = r.intent_id
+              where r.tenant_id = $1 and r.doc_id = $2
+              order by r.published_at`,
+            [A, docId],
+          )
+        ).rows;
+
+      const readHeads = async (docId: number | string) => {
+        const { webStudioHeadsEndpoint } =
+          await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+        const req = await publishRequest(
+          new Request(
+            `https://admin.example.org/web-studio/api/web-studio/heads?docKind=page&docId=${docId}&siteId=${SITE_A}`,
+            { headers: { cookie: "sb-test-user=pub-a" } },
+          ),
+        );
+
+        const response = await webStudioHeadsEndpoint.handler(req);
+        expect(response.status).toBe(200);
+
+        return readRow(await response.json());
+      };
+
+      it("refuses the save the person had open once an autosave replaced its text under the same version id", async () => {
+        const { page, seen, autosave } = await autosavedPage();
+        const replaced = await autosave("Typed by somebody else since");
+
+        expect(replaced.versionId).toBe(seen.versionId);
+        expect(replaced.updatedAt).not.toBe(seen.updatedAt);
+
+        const refused = await publishPage(page.id, seen);
+
+        expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+        expect(refused.body.error).toMatch(/changed since you opened it/);
+        await expect(releasesOf(page.id)).resolves.toEqual([]);
+
+        const published = await publishPage(page.id, replaced);
+
+        expect(published.status, JSON.stringify(published.body)).toBe(200);
+        await expect(releasesOf(page.id)).resolves.toEqual([
+          {
+            doc_version_id: replaced.versionId,
+            doc_updated_at: new Date(replaced.updatedAt),
+            title: "Typed by somebody else since",
+            page_version_updated_at: new Date(replaced.updatedAt),
+          },
+        ]);
+      });
+
+      it.each([
+        ["names the save it had open", true],
+        ["is a build that names the version id alone", false],
+      ])(
+        "refuses when the text is replaced in place after the intent opened and the caller %s",
+        async (_case, namesSave) => {
+          const { page, seen, newest, autosave } = await autosavedPage();
+
+          afterIntent = async () => {
+            await autosave("Typed while publishing");
+          };
+
+          const refused = await publishPage(
+            page.id,
+            namesSave ? seen : { versionId: seen.versionId },
+          );
+
+          expect(afterIntent).toBeNull();
+          expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+          await expect(newest()).resolves.toMatchObject({
+            versionId: seen.versionId,
+            title: "Typed while publishing",
+          });
+          await expect(releasesOf(page.id)).resolves.toEqual([]);
+        },
+      );
+
+      it("reports the published save and the newest save apart after a later autosave under the same version id", async () => {
+        const { page, seen, autosave } = await autosavedPage();
+        const published = await publishPage(page.id, seen);
+
+        const seenInstant: unknown = expect.toSatisfy(
+          (value) => Date.parse(String(value)) === Date.parse(seen.updatedAt),
+        );
+
+        expect(published.status, JSON.stringify(published.body)).toBe(200);
+        await expect(readHeads(page.id)).resolves.toMatchObject({
+          latestVersionId: seen.versionId,
+          latestVersionUpdatedAt: seen.updatedAt,
+          head: {
+            sourceVersionId: seen.versionId,
+            sourceUpdatedAt: seenInstant,
+          },
+        });
+
+        const later = await autosave("Typed after publishing");
+
+        expect(later.versionId).toBe(seen.versionId);
+        const heads = await readHeads(page.id);
+
+        expect(heads).toMatchObject({
+          latestVersionId: seen.versionId,
+          latestVersionUpdatedAt: later.updatedAt,
+          head: { sourceVersionId: seen.versionId },
+        });
+        expect(
+          Date.parse(String(readColumn(heads, "head", "sourceUpdatedAt"))),
+        ).toBe(Date.parse(seen.updatedAt));
+      });
+
+      it.each(["", "yesterday", 5])(
+        "refuses a save time of %j before it reads or opens anything",
+        async (updatedAt) => {
+          const { page, seen } = await autosavedPage();
+
+          const refused = await publishPage(page.id, {
+            versionId: seen.versionId,
+            updatedAt,
+          });
+
+          expect(refused.status).toBe(400);
+          await expect(releasesOf(page.id)).resolves.toEqual([]);
+        },
+      );
+    });
   });
 });

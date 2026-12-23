@@ -40,6 +40,7 @@ function snapshot() {
       ...portal.donor,
       name: null,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {},
     },
   } satisfies DonorPortalSnapshot;
@@ -140,6 +141,10 @@ function renderPage() {
   }
 
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Response.json({ user: { id: "donor", email: null } });
+    }
+
     try {
       z.literal("/api/donor/portal").parse(path);
 

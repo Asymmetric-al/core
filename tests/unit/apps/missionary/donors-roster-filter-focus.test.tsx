@@ -140,19 +140,10 @@ function shownPartners() {
     .map((name) => name.textContent);
 }
 
-/** Applies filters through the roster's filter menu, then closes it. */
-async function applyFilters(choices: { radio?: string[]; tags?: string[] }) {
+async function filterByMonthlyGiving(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "Filter partners" }));
   const menu = await screen.findByRole("menu");
-
-  for (const name of choices.radio ?? []) {
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name }));
-  }
-
-  for (const name of choices.tags ?? []) {
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name }));
-  }
-
+  fireEvent.click(within(menu).getByRole("menuitemradio", { name }));
   fireEvent.keyDown(menu, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }
@@ -166,46 +157,24 @@ function searchBox() {
 }
 
 describe("roster filter chips", () => {
-  it("moves focus to the next chip as each is removed, then to the search box", async () => {
+  it("moves focus to the search box when the chip is removed", async () => {
     await renderPartners();
-    await applyFilters({
-      radio: ["Lapsed", "Gives monthly"],
-      tags: ["Major Donor"],
-    });
+    await filterByMonthlyGiving("Gives monthly");
 
-    const status = chip("Clear Lapsed status filter");
-    act(() => status.focus());
-    fireEvent.click(status);
-    await waitFor(() =>
-      expect(document.activeElement).toBe(chip("Clear recurring filter")),
-    );
+    const monthly = chip("Clear recurring filter");
+    act(() => monthly.focus());
+    fireEvent.click(monthly);
 
-    fireEvent.click(chip("Clear recurring filter"));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(chip("Clear Major Donor tag filter")),
-    );
-
-    fireEvent.click(chip("Clear Major Donor tag filter"));
     await waitFor(() => expect(document.activeElement).toBe(searchBox()));
-    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
-  });
-
-  it("moves focus back to the previous chip when the last chip is removed", async () => {
-    await renderPartners();
-    await applyFilters({ radio: ["Lapsed"], tags: ["Major Donor"] });
-
-    const tag = chip("Clear Major Donor tag filter");
-    act(() => tag.focus());
-    fireEvent.click(tag);
-
     await waitFor(() =>
-      expect(document.activeElement).toBe(chip("Clear Lapsed status filter")),
+      expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull(),
     );
+    expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]);
   });
 
   it("returns focus to the search box after Clear all", async () => {
     await renderPartners();
-    await applyFilters({ radio: ["Lapsed"], tags: ["Major Donor"] });
+    await filterByMonthlyGiving("Gives monthly");
 
     const clearAll = chip("Clear all");
     act(() => clearAll.focus());
@@ -234,11 +203,11 @@ describe("roster filter chips", () => {
   it("moves focus to the search box when only a search is left", async () => {
     await renderPartners();
     fireEvent.change(searchBox(), { target: { value: "Blake" } });
-    await applyFilters({ radio: ["Lapsed"] });
+    await filterByMonthlyGiving("Doesn’t give monthly");
 
-    const status = chip("Clear Lapsed status filter");
-    act(() => status.focus());
-    fireEvent.click(status);
+    const monthly = chip("Clear recurring filter");
+    act(() => monthly.focus());
+    fireEvent.click(monthly);
 
     await waitFor(() => expect(document.activeElement).toBe(searchBox()));
     expect(chip("Clear all")).toBeTruthy();
@@ -269,21 +238,13 @@ describe("stat tiles that filter the roster", () => {
     );
   });
 
-  it("turns the Need attention filter off when pressed again", async () => {
+  it("replaces an earlier search when turned on", async () => {
     await renderPartners();
-    const attention = tile("Need attention");
+    fireEvent.change(searchBox(), { target: { value: "Blake" } });
+    fireEvent.click(tile("Monthly partners"));
 
-    fireEvent.click(attention);
-    expect(attention.getAttribute("aria-pressed")).toBe("true");
-    expect(chip("Clear Needs Attention status filter")).toBeTruthy();
-
-    fireEvent.click(attention);
-    expect(attention.getAttribute("aria-pressed")).toBe("false");
-    expect(
-      screen.queryByRole("button", {
-        name: "Clear Needs Attention status filter",
-      }),
-    ).toBeNull();
+    expect(searchBox()).toHaveProperty("value", "");
+    await waitFor(() => expect(shownPartners()).toEqual(["Avery Stone"]));
   });
 
   it("clears only its own filter when turned off, keeping a later search", async () => {

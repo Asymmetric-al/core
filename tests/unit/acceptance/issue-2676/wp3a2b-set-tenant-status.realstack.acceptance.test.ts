@@ -22,6 +22,7 @@ import {
   read,
 } from "../issue-2675/harness";
 import type { Outcome } from "../issue-2675/harness";
+import { jsonInstant } from "../shared/json-instant";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   claim,
@@ -403,7 +404,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(statusAuditRows(id.TA)).resolves.toEqual([]);
       }));
 
-    it("suspends an active tenant, cuts off staff/donor/missionary access while keeping Tenant B unaffected, handles idempotent no-op, and reactivates access", () =>
+    it("suspends an active tenant, cuts off staff/donor/missionary access while keeping Tenant B unaffected, handles idempotent no-op, and reactivates access (AL-2671: donors and missionaries read their gifts through donor_own_donations and missionary_own_legacy_gifts, which refuse a suspended tenant)", () =>
       tx(async () => {
         const staffA: Who = {
           sub: "UADM",
@@ -433,7 +434,21 @@ describe.skipIf(!ADMIN_URL)(
           headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mDonB },
         };
 
-        for (const caller of [staffA, donorA, missionaryA]) {
+        const staffGifts = "select id from public.donations";
+
+        const donorGifts =
+          "select gift ->> 'id' as id from jsonb_array_elements(public.donor_own_donations()) as gift";
+
+        const missionaryGifts =
+          "select id from public.missionary_own_legacy_gifts()";
+
+        const readersOfA = [
+          { caller: staffA, sql: staffGifts, suspendedCode: null },
+          { caller: donorA, sql: donorGifts, suspendedCode: "42501" },
+          { caller: missionaryA, sql: missionaryGifts, suspendedCode: "42501" },
+        ];
+
+        for (const { caller, sql } of readersOfA) {
           const current = await act(
             "authenticated",
             caller,
@@ -443,12 +458,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: id.TA }]);
 
-          const gifts = await act(
-            "authenticated",
-            caller,
-            "select id from public.donations where tenant_id = $1",
-            [id.TA],
-          );
+          const gifts = await act("authenticated", caller, sql);
 
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([{ id: id.donA }]);
@@ -495,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
           previousStatus: "suspended",
           status: "suspended",
           changed: false,
-          updatedAt: "2001-02-03T04:05:06+00:00",
+          updatedAt: await jsonInstant(db, "2001-02-03T04:05:06Z"),
         });
         expect((await tenantState(id.TA)).updated_at.toISOString()).toBe(
           "2001-02-03T04:05:06.000Z",
@@ -517,7 +527,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        for (const caller of [staffA, donorA, missionaryA]) {
+        for (const { caller, sql, suspendedCode } of readersOfA) {
           const current = await act(
             "authenticated",
             caller,
@@ -527,15 +537,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: null }]);
 
-          const gifts = await act(
-            "authenticated",
-            caller,
-            "select id from public.donations where tenant_id = $1",
-            [id.TA],
-          );
+          const gifts = await act("authenticated", caller, sql);
 
-          expect(gifts.code).toBeNull();
-          expect(gifts.rows).toEqual([]);
+          expect(gifts.code, sql).toBe(suspendedCode);
+          expect(gifts.rows, sql).toEqual([]);
         }
 
         const guardSuspended = await act(
@@ -546,7 +551,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(guardSuspended.code).toBe("42501");
 
-        for (const caller of [staffB, donorB]) {
+        for (const { caller, sql } of [
+          { caller: staffB, sql: staffGifts },
+          { caller: donorB, sql: donorGifts },
+        ]) {
           const current = await act(
             "authenticated",
             caller,
@@ -556,12 +564,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: id.TB }]);
 
-          const gifts = await act(
-            "authenticated",
-            caller,
-            "select id from public.donations where tenant_id = $1",
-            [id.TB],
-          );
+          const gifts = await act("authenticated", caller, sql);
 
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([{ id: id.donB }]);
@@ -594,7 +597,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(guardReactivated.code, guardReactivated.message).toBeNull();
 
-        for (const caller of [staffA, donorA, missionaryA]) {
+        for (const { caller, sql } of readersOfA) {
           const current = await act(
             "authenticated",
             caller,
@@ -604,12 +607,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: id.TA }]);
 
-          const gifts = await act(
-            "authenticated",
-            caller,
-            "select id from public.donations where tenant_id = $1",
-            [id.TA],
-          );
+          const gifts = await act("authenticated", caller, sql);
 
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([{ id: id.donA }]);

@@ -1,9 +1,9 @@
-import playwright from "eslint-plugin-playwright";
 import { defineConfig } from "oxlint";
 import type { DummyRuleMap, OxlintOverride, RuleCategories } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";
+import { scopePlaywright } from "ultracite/oxlint/playwright/js-plugins";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
@@ -17,15 +17,12 @@ import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 const typescript = "**/*.{ts,tsx,mts,cts}";
 
-const apps = ["admin", "donor", "factory-console", "missionary"].map(
-  (app) => `apps/${app}`,
-);
+const apps = ["admin", "donor", "missionary"].map((app) => `apps/${app}`);
 
 const e2e = [
   "tests/e2e",
   "tests/perf",
   "tests/fixtures/base-ui-compliance/specs",
-  "apps/factory-console/tests/e2e",
 ].map((dir) => `${dir}/**/*.{spec,test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`);
 
 const tests = ["**/tests/**", "**/__tests__/**", "**/*.{test,spec}.*"];
@@ -162,6 +159,42 @@ const adaptationGroups: { reason: string; rules: DummyRuleMap }[] = [
   },
   {
     reason:
+      "AL-3582: these are the Playwright twins of the Vitest rules Core and Ultracite leave off, so a browser spec keeps exact matchers, one long journey per test, its own title case and typed state above its hooks.",
+    rules: off([
+      "playwright/max-expects",
+      "playwright/prefer-lowercase-title",
+      "playwright/prefer-strict-equal",
+      "playwright/require-hook",
+      "playwright/require-top-level-describe",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: browser specs measure layout, repeated rows, clipped labels and data-slot parts, which have no accessible role of their own to select.",
+    rules: off([
+      "playwright/no-get-by-title",
+      "playwright/no-nth-methods",
+      "playwright/no-raw-locators",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: a slow compile, a payment frame or one attempt of a retry loop needs its own limit, stated at the wait it bounds.",
+    rules: off([
+      "playwright/no-action-timeout",
+      "playwright/no-magic-timeouts",
+    ]),
+  },
+  {
+    reason:
+      "AL-3582: a case built from a table needs its values in its title, and a named assertion helper is a sound last step.",
+    rules: off([
+      "playwright/no-template-literal-title",
+      "playwright/prefer-ending-with-an-expect",
+    ]),
+  },
+  {
+    reason:
       "Design 4.2: nullable strings and booleans may be tested directly, nullable numbers never; primitives may keep ||; arrow shorthand may return void; void never handles a promise; a returned promise is awaited; constructor-named functions keep their long form.",
     rules: {
       "typescript/strict-boolean-expressions": [
@@ -266,7 +299,7 @@ const vendoredGrid = [
 ].map((name) => `packages/ui/components/reui/data-grid/${name}.tsx`);
 
 type Restriction = {
-  patterns: { group: string[]; message: string }[];
+  patterns: { group: string[]; message: string; importNames?: string[] }[];
   paths: { name: string; message: string }[];
 };
 
@@ -299,7 +332,7 @@ const crossApp = {
       "../../../apps/*",
       "../../../../apps/*",
     ),
-    ...["admin", "donor", "missionary", "factory-console"].map((app) =>
+    ...["admin", "donor", "missionary"].map((app) =>
       banned(
         `Cannot import from apps/${app}. Use @asym/* packages instead.`,
         `**/apps/${app}/**`,
@@ -344,6 +377,36 @@ const fulfilPublish = {
       "./fulfil",
       "../publish/fulfil",
     ),
+  ],
+};
+
+const mailSender = {
+  patterns: [
+    {
+      message:
+        "Only the mail gateway may send through the provider. Use deliverMail from @asym/api/email/gateway (ADR-0218).",
+      group: [
+        "@asym/email",
+        "@asym/email/resend",
+        "**/packages/email",
+        "**/packages/email/**",
+        "../**/email",
+        "../**/email/**",
+      ],
+      importNames: [
+        "sendEmail",
+        "sendTestEmail",
+        "createResendClient",
+        "createResendClientInstance",
+      ],
+    },
+  ],
+  paths: [
+    {
+      name: "resend",
+      message:
+        "The provider SDK is imported only in packages/email. Use deliverMail from @asym/api/email/gateway (ADR-0218).",
+    },
   ],
 };
 
@@ -409,15 +472,9 @@ const publicContract = {
 
 const firstParty = ["apps", "packages", "tooling"];
 
-const uiLayer = [
-  "apps/*/components",
-  "apps/*/features",
-  "apps/*/src/components",
-  "apps/*/src/features",
-  "packages/ui",
-];
+const uiLayer = ["apps/*/components", "apps/*/features", "packages/ui"];
 
-const routeHandlers = ["apps/*/app/api", "apps/*/src/app/api"];
+const routeHandlers = ["apps/*/app/api"];
 
 const tableBoundary = [
   "packages/ui/components/shadcn/data-table/tanstack.ts",
@@ -425,8 +482,22 @@ const tableBoundary = [
   "packages/ui/components/data-grid-panel/data-grid-engine.ts",
 ];
 
-const appTier = [crossApp, fulfilPublish, twentyClient, motion, tableEngine];
+const appTier = [
+  crossApp,
+  fulfilPublish,
+  twentyClient,
+  motion,
+  tableEngine,
+  mailSender,
+];
+
 const appTierWithoutFulfil = appTier.filter((part) => part !== fulfilPublish);
+
+const mailGateway = [
+  "packages/api/src/email/gateway-core.ts",
+  "packages/api/src/identity/auth-mail-store.ts",
+  "packages/api/src/eve/notifications/delivery.ts",
+];
 
 const publishEndpoint = "apps/admin/src/cms/publish-endpoints.ts";
 const unitTests = (area: string) => `${area}/**/*.test.{ts,tsx}`;
@@ -438,6 +509,21 @@ const importTiers: Reasoned[] = [
     override: {
       files: firstParty.map((area) => `${area}/${source}`),
       rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          fulfilPublish,
+          motion,
+          mailSender,
+        ),
+      },
+    },
+  },
+  {
+    reason:
+      "ADR-0218: the mail gateway is the one place that sends through the provider; packages/email wraps the SDK, and the sign-in mail store and the operator notifications hand the sender to the gateway.",
+    override: {
+      files: [`packages/email/${source}`, ...mailGateway],
+      rules: {
         "no-restricted-imports": restriction(crossApp, fulfilPublish, motion),
       },
     },
@@ -447,7 +533,13 @@ const importTiers: Reasoned[] = [
       "Design 4.3: the motion re-export and the provider that mounts LazyMotion and MotionConfig import motion directly and retain the cross-app and publish bans.",
     override: {
       files: ["packages/lib/motion.ts", "packages/lib/motion-provider.tsx"],
-      rules: { "no-restricted-imports": restriction(crossApp, fulfilPublish) },
+      rules: {
+        "no-restricted-imports": restriction(
+          crossApp,
+          fulfilPublish,
+          mailSender,
+        ),
+      },
     },
   },
   {
@@ -485,6 +577,7 @@ const importTiers: Reasoned[] = [
           fulfilPublish,
           twentyClient,
           tableEngine,
+          mailSender,
         ),
       },
     },
@@ -501,6 +594,7 @@ const importTiers: Reasoned[] = [
           twentyClient,
           motion,
           uiClients,
+          mailSender,
         ),
       },
     },
@@ -516,6 +610,7 @@ const importTiers: Reasoned[] = [
           twentyClient,
           motion,
           publicContract,
+          mailSender,
         ),
       },
     },
@@ -557,21 +652,90 @@ const queryRules: DummyRuleMap = Object.fromEntries(
   ].map((rule) => [`query/${rule}`, "error"]),
 );
 
+const playwright = scopePlaywright({ files: e2e });
+
 const playwrightRules: DummyRuleMap = {
-  ...Object.fromEntries(
-    Object.entries(playwright.configs["flat/recommended"].rules ?? {})
-      .filter(
-        ([name, value]) => name.startsWith("playwright/") && value !== "off",
-      )
-      .map(([name]) => [name, "error"]),
-  ),
+  ...playwright.overrides[0]?.rules,
   "playwright/missing-playwright-await": [
     "error",
     { includePageLocatorMethods: true },
   ],
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
-  "playwright/no-test-return-statement": "error",
 };
+
+const runtimeEnv: { reason: string; names: string[] }[] = [
+  {
+    reason:
+      "AL-3582: Next.js sets this itself for each server entry, so it is never a setting of the build.",
+    names: ["NEXT_RUNTIME"],
+  },
+  {
+    reason:
+      "AL-3582: each app's Next config writes these into its build from files and settings its Turbo task already declares.",
+    names: ["CORE_APP_BASE_PATH", "CORE_BUILD_MIGRATION_HEADS"],
+  },
+  {
+    reason:
+      "AL-3582: a shared package is compiled inside an app, and the build task of each app that needs these declares them.",
+    names: [
+      "FRONT_ADMIN_ORIGIN",
+      "FRONT_MISSIONARY_ORIGIN",
+      "GITHUB_SHA",
+      "GIT_SHA",
+      "VERCEL_GIT_COMMIT_SHA",
+    ],
+  },
+  {
+    reason:
+      "AL-3582: request handlers, proxies and background jobs read these secrets, switches and addresses when they run, so a change needs a restart and no new build.",
+    names: [
+      "CORE_LOCAL_NAME_PORT",
+      "CRON_SECRET",
+      "DOCRAPTOR_API_KEY",
+      "FRONT_STAMP_KEY",
+      "FRONT_STAMP_KEY_ADMIN",
+      "FRONT_STAMP_KEY_MISSIONARY",
+      "FRONT_STAMP_KEY_PREVIOUS",
+      "GUEST_GIVING_ENABLED",
+      "INNGEST_*",
+      "OPERATIONS_NAMES",
+      "PAYOUTS_*",
+      "PDF_STUDIO_*",
+      "RECEIPT_FILE_RENDERING_ENABLED",
+      "STRIPE_*",
+      "TURNSTILE_SECRET_KEY",
+      "VERCEL_AUTOMATION_BYPASS_SECRET",
+      "VERCEL_DEPLOYMENT_ID",
+    ],
+  },
+  {
+    reason:
+      "AL-3582: the Eve service and its notifications read these when they run, and Turbo never caches the Eve build.",
+    names: ["EVE_*", "GITHUB_APP_*"],
+  },
+  {
+    reason:
+      "AL-3582: only the browser suites, the demo seed and the sign-in seam that serves them read these.",
+    names: [
+      "ASYM_E2E_*",
+      "DEMO_ADMIN_EMAIL",
+      "DEMO_DELIVERY_EMAIL",
+      "DEMO_DONOR_EMAIL",
+      "DEMO_MACHINERY_EMAIL",
+      "DEMO_MISSIONARY_EMAIL",
+      "DEMO_PASSWORD",
+      "DEMO_TICKETING_EMAIL",
+      "E2E_AUTH_*",
+      "PLAYWRIGHT_BASE_URL",
+      "PLAYWRIGHT_PORT",
+      "VERIFY_E2E_PROJECTS",
+    ],
+  },
+];
+
+const allowList = runtimeEnv.flatMap((group) =>
+  group.names.map((name) => `^${name.replace("*", "[A-Z0-9_]+")}$`),
+);
 
 const vitestRules: DummyRuleMap = {
   ...vitest.overrides[0]?.rules,
@@ -607,6 +771,7 @@ const profiles: DummyRuleMap[] = [
   mockEvasionRules,
   queryRules,
   playwrightRules,
+  { "turbo/no-undeclared-env-vars": "error" },
 ];
 
 const enabled = (rules: DummyRuleMap) =>
@@ -641,44 +806,32 @@ export const policyRules = new Set([
   ...profiles.flatMap((profile) => enabled({ ...profile, ...adaptations })),
 ]);
 
-const jsApplicableRules = new Set([
-  "typescript/ban-ts-comment",
-  "typescript/ban-tslint-comment",
-  "typescript/class-literal-property-style",
-  "typescript/no-dynamic-delete",
-  "typescript/no-extraneous-class",
-  "typescript/no-floating-promises",
-  "typescript/no-misused-promises",
-  "typescript/no-require-imports",
-  "typescript/no-this-alias",
-  "typescript/no-useless-empty-export",
-  "typescript/no-var-requires",
-  "typescript/prefer-for-of",
-  "typescript/prefer-ts-expect-error",
-  "typescript/triple-slash-reference",
+const javascript = "**/*.{js,mjs,cjs,jsx}";
+
+const jsSyntaxExceptions = off([
+  "anti-slop/no-chained-type-assertions",
+  "anti-slop/no-known-value-widening",
+  "anti-slop/no-object-parameters",
+  "anti-slop/no-runtime-typeof",
+  "anti-slop/no-unknown-parameters",
+  "anti-slop/no-unknown-returns",
+  "anti-slop/no-unknown-type-aliases",
+  "anti-slop/no-unsafe-dictionary-type",
+  "anti-slop/no-widen-then-assert",
+  "typescript/no-duplicate-enum-values",
+  "typescript/no-empty-object-type",
+  "typescript/no-explicit-any",
+  "typescript/no-extra-non-null-assertion",
+  "typescript/no-misused-new",
+  "typescript/no-namespace",
+  "typescript/no-non-null-asserted-optional-chain",
+  "typescript/no-unnecessary-type-constraint",
+  "typescript/no-unsafe-declaration-merging",
+  "typescript/no-unsafe-function-type",
+  "typescript/no-wrapper-object-types",
+  "typescript/prefer-as-const",
+  "typescript/prefer-namespace-keyword",
 ]);
-
-const jsRules: Record<string, "off"> = {};
-
-for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
-  if (rule.startsWith("typescript/") && !jsApplicableRules.has(rule)) {
-    jsRules[rule] = "off";
-  }
-}
-
-for (const rule of [
-  "no-chained-type-assertions",
-  "no-known-value-widening",
-  "no-object-parameters",
-  "no-runtime-typeof",
-  "no-unknown-parameters",
-  "no-unknown-returns",
-  "no-unknown-type-aliases",
-  "no-unsafe-dictionary-type",
-  "no-widen-then-assert",
-]) {
-  jsRules[`anti-slop/${rule}`] = "off";
-}
 
 const { ignorePatterns: presetIgnores, ...corePolicy } = core;
 
@@ -751,11 +904,6 @@ const ignores: { patterns: string[]; reason: string }[] = [
       "The negative compiler suite asserts the unmodified native diagnostics of these files.",
   },
   {
-    patterns: ["scripts/archon-factory/pack/**"],
-    reason:
-      "The released factory pack: a change is a new pack release under its own review.",
-  },
-  {
     patterns: ["vendor/react-pdf-packages/**"],
     reason: "Unpacked third-party PDF distributions.",
   },
@@ -793,7 +941,7 @@ const scoped: Reasoned[] = [
     },
   },
   {
-    reason: "Design 4.2: the Next preset applies to the four apps.",
+    reason: "Design 4.2: the Next preset applies to the three apps.",
     override: {
       files: apps.map((dir) => `${dir}/${source}`),
       rules: next.rules,
@@ -807,10 +955,8 @@ const scoped: Reasoned[] = [
         "tests/unit/**/*.test.{ts,tsx}",
         "packages/api/tests/unit/**/*.test.{ts,tsx}",
         "packages/auth/**/*.test.ts",
-        "apps/factory-console/tests/**/*.test.ts",
         "tests/integration/api-contract/**/*.test.ts",
         "packages/{api,auth}/tests/oracles/**/*.oracle.ts",
-        "tests/unit/acceptance/issue-2206/probe/*.probe.ts",
       ],
       excludeFiles: e2e,
       rules: vitestRules,
@@ -842,8 +988,25 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "AL-3506: only browser specs and tests use the recommended Playwright rules and reject explicit returns from tests.",
+      "AL-3582: browser specs alone run Ultracite's Playwright preset, because its rules misread the tests of any other runner.",
     override: { files: e2e, rules: playwrightRules },
+  },
+  {
+    reason:
+      "AL-3582: app and package source reads an environment variable only if a Turbo task lists it or the run-time record names it, so nobody adds a setting without deciding whether the build cache must know about it.",
+    override: {
+      files: ["apps", "packages"].map((area) => `${area}/${source}`),
+      excludeFiles: tests,
+      rules: { "turbo/no-undeclared-env-vars": ["error", { allowList }] },
+    },
+  },
+  {
+    reason:
+      "AL-3582: a Next config runs only during a build, so every variable it reads is a build input and the run-time record does not apply; quality-build-env.test.ts also holds each name to that app's own build task.",
+    override: {
+      files: ["apps/*/next.config.{js,mjs,ts,mts}"],
+      rules: { "turbo/no-undeclared-env-vars": "error" },
+    },
   },
   {
     reason:
@@ -860,8 +1023,52 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "AL-3506: JavaScript can infer promises, but rules that require annotations or TypeScript syntax cannot reliably check plain JavaScript.",
-    override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
+      "Design 4.1: JavaScript cannot express TypeScript declarations or add parameter and return annotations to satisfy these checks.",
+    override: { files: [javascript], rules: jsSyntaxExceptions },
+  },
+  {
+    reason:
+      "AL-3506: untyped subprocess results, SDK inputs and mixed tuples leave boolean, enum, method and error contracts ambiguous even after runtime checks.",
+    override: {
+      files: [javascript],
+      rules: off([
+        "typescript/no-base-to-string",
+        "typescript/no-misused-spread",
+        "typescript/no-unnecessary-boolean-literal-compare",
+        "typescript/no-unnecessary-type-conversion",
+        "typescript/no-unsafe-enum-assignment",
+        "typescript/no-unsafe-enum-comparison",
+        "typescript/no-unsafe-type-assertion",
+        "typescript/no-unsafe-unary-minus",
+        "typescript/only-throw-error",
+        "typescript/prefer-nullish-coalescing",
+        "typescript/restrict-template-expressions",
+        "typescript/strict-boolean-expressions",
+        "typescript/unbound-method",
+      ]),
+    },
+  },
+  {
+    reason:
+      "AL-3506: JavaScript runners still use supported Vitest and TypeScript compatibility APIs and inference can mistake string slices for deprecated Buffer slices.",
+    override: { files: [javascript], rules: off(["typescript/no-deprecated"]) },
+  },
+  {
+    reason:
+      "Design 4.2: JavaScript scripts intentionally forward callback results and use default lexical sorting, string matches and direct promise returns.",
+    override: {
+      files: [javascript],
+      rules: off([
+        "typescript/consistent-return",
+        "typescript/no-confusing-void-expression",
+        "typescript/no-unnecessary-template-expression",
+        "typescript/prefer-regexp-exec",
+        "typescript/prefer-string-starts-ends-with",
+        "typescript/require-array-sort-compare",
+        "typescript/return-await",
+        "typescript/strict-void-return",
+      ]),
+    },
   },
   {
     reason:
@@ -992,18 +1199,20 @@ const category = {
 const sources = {
   "AL-3506":
     "Use inferred promise types in JavaScript, check Next build variables and returned Playwright test values, and retain Core's existing spacing conventions on Ultracite 8.4.",
+  "AL-3582":
+    "Start from Ultracite's whole Playwright preset and record each rule left off, and check every environment variable app and package source reads against the Turborepo task graph, because a build input Turbo does not know can be served stale from its cache.",
   "Design 4.1":
     "Anti-slop rules: each anti-slop rule has a scope and a repair, its scope is a starting proposal rather than an exemption, and a rule stays on in the test and script profiles unless a recorded reason would hold for a new, clean file of that kind (L6).",
   "Design 4.2":
     "Adaptations to the Ultracite preset: Core turns a preset rule off or configures it when its repair changes behavior with no defect to show for it, when it contradicts a Core convention or another rule, when it is an arbitrary metric or style, or when it weakens tests, keeps each adaptation in the final override block with its reason as data (L2), and scopes the React, Next, Vitest and Playwright presets to the files they inspect.",
   "Design 4.3":
-    "Import boundaries: four tiers of bans, composed as the union of the bans that apply to a path because a later no-restricted-imports setting replaces an earlier one: packages never import apps and motion/react is imported only in packages/lib/motion (tier 0), apps import no other app, no raw Twenty client and no direct @tanstack/react-table (tier 1), the UI layer imports no @supabase/* and no admin or server database client (tier 2), and route handlers import no Supabase client except the health route's probe (tier 3). Across tiers 0 and 1, fulfilSitePublish is imported only by the admin publish endpoint and by unit tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers, and every first-party unit test carries tier 1's other bans. Every incumbent ban is ported with its file-specific exceptions (the motion modules, Payload's admin UI, the table boundary and the vendored grid files, the health route, the public-content contract), and the motion modules retain the publish ban while they import motion directly.",
+    "Import boundaries: four tiers of bans, composed as the union of the bans that apply to a path because a later no-restricted-imports setting replaces an earlier one: packages never import apps and motion/react is imported only in packages/lib/motion (tier 0), apps import no other app, no raw Twenty client and no direct @tanstack/react-table (tier 1), the UI layer imports no @supabase/* and no admin or server database client (tier 2), and route handlers import no Supabase client except the health route's probe (tier 3). Across tiers 0 and 1, fulfilSitePublish is imported only by the admin publish endpoint and by unit tests outside the UI layer, Payload's admin UI, the table boundary, the public-content contract and route handlers, and every first-party unit test carries tier 1's other bans. Every incumbent ban is ported with its file-specific exceptions (the motion modules, Payload's admin UI, the table boundary and the vendored grid files, the health route, the public-content contract), and the motion modules retain the publish ban while they import motion directly. Every tier also bans the provider's mail sender, which only packages/email, the mail gateway and the two modules that hand it the sender may import (ADR-0218).",
   "Design 4.4":
     "TanStack libraries: Query runs five rules in Oxlint and two on the ESLint bridge, the table engine is reached only through its boundary, and a repair in a file that imports a TanStack library runs that library's existing suites, so keys, invalidation, cancellation and the shared table adapter keep working.",
   "Design 4.5":
     "Repairs: no finding is repaired with any, a disguised assertion or cast helper, an always-true guard, a boilerplate directive reason, a way around mock detection, a loosened negative test or a removed runtime check, and MK-1 closes the known ways around mock detection with the stock vi method deny list and one small JS-plugin rule before any mock is repaired.",
   "Design L2":
-    "One lint config: oxlint.config.mts is the only lint policy, every ignore, adaptation and scoped override carries its reason as data the config reads rather than as a source comment, the vendored ReUI grid files get no new-policy rule, and in JavaScript the typed rules, the type-only anti-slop rules and the rules for syntax only TypeScript has are off because they have no types to work with or cannot report.",
+    "One lint config: oxlint.config.mts owns the policy and records the reason for each ignore, adaptation and scoped override as data. The vendored ReUI grid files get no new-policy rule. JavaScript uses inferred types subject to the preset and the documented JavaScript exceptions.",
   "Design L5":
     "Existing violations: at the linter cutover the root policy and the ESLint bridges preserve every incumbent error rule in its scope, the parity blocks are built from tooling/quality/parity-rules.json, and a rule the repository enforces is never pending on the paths where it is enforced.",
   "Design L10":
@@ -1011,7 +1220,7 @@ const sources = {
   "Decision 6.1":
     "The owner's decision turns anti-slop/require-safety-comment-for-type-assertion off as a Core adaptation, because it only demands a SAFETY comment that the comment ban forbids, while typescript/no-unsafe-type-assertion, no-chained-type-assertions and no-widen-then-assert still catch unsafe casts and a necessary one carries a disable directive that states its invariant and a tracking reference.",
   "Decision 6.7":
-    "typescript/no-deprecated, which upstream names as the successor of react/no-deprecated, is cleared in the four app workspaces so that it covers the apps, and react/no-deprecated stays on the ESLint bridge in its app scopes because native lifecycle checks alone miss legacy APIs (design L10).",
+    "typescript/no-deprecated, which upstream names as the successor of react/no-deprecated, is cleared in the three app workspaces so that it covers the apps, and react/no-deprecated stays on the ESLint bridge in its app scopes because native lifecycle checks alone miss legacy APIs (design L10).",
   "Decision 6.8":
     "react/hook-use-state joins the group that preserves Core's conventions, because Core's useState naming does not follow it, the useSyncExternalStore clock avoids it anyway, and keeping it would mean repairing two accepted sites again.",
   "Decision 6.13":
@@ -1024,33 +1233,88 @@ const sources = {
     "Task PL-0 lists every rule the incumbent ESLint configs enforced at error, with its scope and its Oxlint equivalent, bridge or stated gap, and sees one seeded violation per rule fail through Oxlint before ESLint is retired (tooling/quality/eslint-parity.json).",
 } satisfies Record<string, string>;
 
+const omittedLandminesByPresetLevel = {
+  error: {
+    "landmines/colocated-tests":
+      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
+    "landmines/no-clipboard-read-text":
+      "Decision 6.13: Core runs browser checks in Playwright and has no browser-mode Vitest files sharing a clipboard.",
+    "landmines/no-cold-import-in-test":
+      "Decision 6.13: module initialization tests set up their environment before importing the code under test.",
+    "landmines/no-cold-start-in-test":
+      "Decision 6.13: CLI tests must start the actual command with each case's inputs and environment.",
+    "landmines/no-comments":
+      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
+    "landmines/no-conditional-expect":
+      "Decision 6.13: Vitest and Playwright already reject conditional assertions in their respective test files.",
+    "landmines/no-elapsed-time-bound":
+      "Decision 6.13: subprocess deadline tests must detect a command that fails to terminate within a real time limit.",
+    "landmines/no-explicit-return-types":
+      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
+    "landmines/no-fixed-sleep":
+      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
+    "landmines/no-flake-masking":
+      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
+    "landmines/no-imported-mutation":
+      "Decision 6.13: the rule also rejects scoped changes to imported fixtures that tests restore after each case.",
+    "landmines/no-parameter-branch":
+      "Decision 6.13: a table can drive common assertions and additional checks specific to a single case.",
+    "landmines/no-self-container-query":
+      "Decision 6.13: an element can legitimately query an ancestor while providing a container for its children.",
+    "landmines/no-shared-signal":
+      "Decision 6.13: the rule treats a controller that protects a suite fixture as if each test could abort it.",
+    "landmines/no-silent-catch":
+      "Decision 6.13: a cleanup chain can safely consume its own rejection while the caller handles the original promise.",
+    "landmines/no-stale-render-assertion":
+      "Decision 6.13: the rule only inspects Vitest browser-mode files and misses Core's jsdom hook tests.",
+    "landmines/no-styling-class-assertion":
+      "Decision 6.13: the rule only inspects browser-mode Vitest tests and cannot check Core's Playwright assertions.",
+    "landmines/no-test-doubles":
+      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
+    "landmines/no-unsignaled-poll":
+      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
+    "landmines/package-exports":
+      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
+    "landmines/strict-msw":
+      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
+    "landmines/test-file-names":
+      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
+  },
+  off: {
+    "landmines/declared-test-inputs":
+      "Decision 6.13: Turbo does not cache Core's root Vitest runs, so cross-workspace fixtures need no task inputs.",
+    "landmines/max-exports-per-module":
+      "Decision 6.13: a public package entry point must expose the related APIs its consumers import.",
+    "landmines/max-file-lines":
+      "Decision 6.13: splitting a cohesive module at a fixed line count can scatter its invariants.",
+    "landmines/max-files-per-directory":
+      "Decision 6.13: the number of sibling files says little about the boundaries of a component library.",
+    "landmines/no-github-scripts":
+      "Decision 6.13: a path-only ban flags even reviewed CI helpers without checking which workflow invokes them.",
+    "landmines/no-inline-hex-encoding":
+      "Decision 6.13: the rule also flags the implementation of a shared encoding helper on Core's pinned Node runtime.",
+    "landmines/no-prefix-cluster":
+      "Decision 6.13: the shared prefix of sibling files alone does not establish a new module boundary.",
+    "landmines/no-project-max-workers":
+      "Decision 6.13: the rule mistakes a named root Vitest configuration for a nested project with ignored worker settings.",
+    "landmines/no-scripts-directory":
+      "Decision 6.13: Core keeps its CLI entry points and their focused tests in dedicated scripts directories.",
+    "landmines/package-scripts":
+      "Decision 6.13: the required task names exclude Core's scoped checks and the rule rejects our Node launchers.",
+    "landmines/padding-between-statements":
+      "Decision 6.13: anti-slop already checks readable spacing and the stricter blank lines would reformat unrelated code.",
+    "landmines/test-dir-only-cross-functional":
+      "Decision 6.13: the rule treats unit tests in a local test directory as misplaced even beside their implementation.",
+  },
+};
+
 export const reasons = {
   sources,
-  landmines: {
-    "landmines-structure/colocated-tests":
-      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
-    "landmines-structure/package-exports":
-      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
-    "landmines-structure/test-file-names":
-      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
-    "landmines-style/no-comments":
-      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
-    "landmines-testing/no-fixed-sleep":
-      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
-    "landmines-testing/no-flake-masking":
-      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
-    "landmines-testing/no-test-doubles":
-      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
-    "landmines-testing/no-unsignaled-poll":
-      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
-    "landmines-testing/strict-msw":
-      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
-    "landmines-types/no-explicit-return-types":
-      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
-  },
+  landmines: omittedLandminesByPresetLevel,
   ignores,
   category,
   adaptations: adaptationGroups,
+  runtimeEnv,
   overrides: scoped,
 };
 
@@ -1071,7 +1335,8 @@ export default defineConfig({
       specifier: "./tooling/quality/no-mock-evasion.mjs",
     },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
-    { name: "playwright", specifier: "eslint-plugin-playwright" },
+    ...playwright.jsPlugins,
+    { name: "turbo", specifier: "eslint-plugin-turbo" },
   ],
   settings: {
     next: { rootDir: apps },

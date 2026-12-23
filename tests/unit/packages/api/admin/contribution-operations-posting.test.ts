@@ -4,7 +4,11 @@ import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "@asym/auth/e2e-auth";
-import { administrator, callerHeaders } from "./organization-funds-fixture";
+import {
+  administrator,
+  callerHeaders,
+  contributionListRows,
+} from "./organization-funds-fixture";
 import {
   getAdminClient,
   inContributionRequest,
@@ -26,7 +30,6 @@ import {
   contributionActionName,
   OPERATION_DEFINITIONS,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { POST as submit } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { JsonObject } from "@asym/database/types";
 import {
@@ -183,7 +186,6 @@ function makeAdminStub(options: {
     ["audit_logs", []],
     ["staged_gift_allocations", []],
     ["posted_gifts", []],
-    ["donation_crm_links", []],
   ]);
 
   const inserts = new Map([
@@ -205,6 +207,25 @@ function makeAdminStub(options: {
     if (pathname.includes("/rpc/")) {
       if (name === "mail_read_tenant_sender") {
         return Response.json(null);
+      }
+
+      if (name === "staff_contribution_list") {
+        const params = await parsePostgrestJsonBody(
+          init,
+          z.record(z.string(), z.json()),
+        );
+
+        const rows = contributionListRows(
+          tables.get("donations") ?? [],
+          params,
+        );
+
+        return Response.json(
+          new Headers(init?.headers).get("accept") ===
+            "application/vnd.pgrst.object+json"
+            ? (rows[0] ?? null)
+            : rows,
+        );
       }
 
       throw new Error(`Unexpected RPC ${name}`);
@@ -259,13 +280,19 @@ function stubSession(
   const dispatch = vi.fn<typeof fetch>(async (input, init) => {
     const { pathname } = postgrestRequestUrl(input);
 
-    if (!pathname.includes("/rpc/")) {
+    if (
+      !pathname.includes("/rpc/") ||
+      pathname.endsWith("/rpc/staff_contribution_list")
+    ) {
       return await tables.read(input, init);
     }
 
     const fn = z.string().parse(pathname.split("/").at(-1));
 
-    if (fn === "staff_staged_gift_holds") {
+    if (
+      fn === "staff_staged_gift_holds" ||
+      fn === "staff_gift_command_history"
+    ) {
       return Response.json([]);
     }
 
@@ -359,14 +386,10 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     );
   });
 
-  it("leaves approval and relink out of the shared action dependencies and maps their SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself, so the dependency factory no longer takes a session)", async () => {
+  it("maps the approval and relink SQLSTATEs on the caller's session (D-18, AL-2681: the single gift route calls approve_and_post_staged_gift and the six-argument relink_staged_gift_donor itself)", async () => {
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
-
-    const shared = createContributionActionDependencies(admin);
-    expect("approveStagedGift" in shared).toBe(false);
-    expect("relinkDonor" in shared).toBe(false);
 
     const rpc = vi
       .fn()
@@ -547,7 +570,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     expect(getAdminClient).not.toHaveBeenCalled();
   });
 
-  it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
+  it("executes POST donor_relink directly via caller session RPC under a separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
     const {
       client: admin,
       correctionInserts,

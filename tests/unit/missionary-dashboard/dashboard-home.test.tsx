@@ -23,6 +23,11 @@ import {
 import { DashboardHome } from "../../../packages/missionary/components/dashboard-home";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../apps/missionary/task-server";
+import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
 
 function session(id: string) {
@@ -48,9 +53,31 @@ const sessionRequests = vi.fn<() => void>();
 const refetch = vi.fn<() => void>();
 let signingIn = false;
 let metricFailure: Error | null = null;
+
+let countsAnswer: ((path: string) => Response | Promise<Response>) | null =
+  null;
+
 let pending: ReturnType<typeof Promise.withResolvers<Response>>;
 const client = getQueryClient();
 const defaults = client.getDefaultOptions();
+
+const overdueTask: Task = {
+  id: "1",
+  title: "Call partner",
+  task_type: "call",
+  status: "not_started",
+  priority: "high",
+  due_date: "2026-01-01T00:00:00.000Z",
+  sort_key: 1,
+  is_auto_generated: false,
+  created_at: null,
+  updated_at: null,
+};
+
+const tasks: Task[] = [
+  overdueTask,
+  { ...overdueTask, id: "2", title: "Completed task", status: "completed" },
+];
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
   if ((init.method ?? "GET") === "GET") {
@@ -64,6 +91,12 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
       refetch();
 
       return await pending.promise;
+    }
+
+    if (isTaskCountsRead(path)) {
+      return await (countsAnswer ?? ((read) => taskCountsAnswer(read, tasks)))(
+        path,
+      );
     }
 
     for (const id of ["auth-fixture", "explicit-fixture"]) {
@@ -146,6 +179,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 15, 12));
   signingIn = false;
   metricFailure = null;
+  countsAnswer = null;
   pending = Promise.withResolvers<Response>();
   vi.stubGlobal("fetch", transport);
   client.setDefaultOptions({
@@ -208,22 +242,6 @@ const snapshot = {
       type: "Recurring",
     },
   ],
-  tasks: [
-    {
-      id: "1",
-      title: "Call partner",
-      status: "not_started",
-      priority: "high",
-      due_date: "2026-01-01",
-    },
-    {
-      id: "2",
-      title: "Completed task",
-      status: "completed",
-      priority: "low",
-      due_date: "2026-01-01",
-    },
-  ],
   ministryUpdates: [
     {
       id: "u1",
@@ -253,8 +271,9 @@ const snapshot = {
 type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
   support: Omit<
     typeof snapshot.support,
-    "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
+    "goalCents" | "goalCurrency" | "recurringCurrency" | "recurringMonthlyCents"
   > & {
+    goalCents: number | null;
     goalCurrency: string | null;
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
@@ -391,20 +410,27 @@ describe("missionary home", () => {
     );
   });
 
-  it("explains an unavailable goal comparison without a settings link", async () => {
-    setup({
-      data: { ...snapshot, support: { ...snapshot.support, goalCents: 0 } },
-    });
-    await show();
-    const card = screen.getByRole("region", { name: "Monthly support" });
-    expect(within(card).queryByRole("meter")).toBeNull();
-    expect(
-      within(card).getByText(
-        "Goal comparison unavailable: the goal and commitments need the same known currency.",
-      ),
-    ).toBeTruthy();
-    expect(within(card).queryByRole("link")).toBeNull();
-  });
+  it.each([
+    { goalCents: null, goalCurrency: null },
+    { goalCents: null, goalCurrency: "JPY" },
+    { goalCents: 0, goalCurrency: "USD" },
+    { goalCents: 0, goalCurrency: "JPY" },
+  ])(
+    "says goal progress isn't available yet when there is no goal ($goalCents $goalCurrency)",
+    async (goal) => {
+      setup({
+        data: { ...snapshot, support: { ...snapshot.support, ...goal } },
+      });
+      await show();
+      const card = screen.getByRole("region", { name: "Monthly support" });
+      expect(within(card).queryByRole("meter")).toBeNull();
+      expect(
+        within(card).getByText("Goal progress isn’t available yet."),
+      ).toBeTruthy();
+      expect(within(card).queryByText(/currency/)).toBeNull();
+      expect(within(card).queryByRole("link")).toBeNull();
+    },
+  );
 
   it("says no partner has committed yet instead of an unavailable amount", async () => {
     setup({
@@ -424,7 +450,7 @@ describe("missionary home", () => {
       within(card).getByText("No partners have committed monthly support yet."),
     ).toBeTruthy();
     expect(within(card).queryByText("Unavailable")).toBeNull();
-    expect(within(card).queryByText(/Goal comparison unavailable/)).toBeNull();
+    expect(within(card).queryByText(/^Goal /)).toBeNull();
     expect(within(card).queryByRole("meter")).toBeNull();
   });
 
@@ -461,7 +487,9 @@ describe("missionary home", () => {
     setup();
     await show();
     const card = screen.getByRole("region", { name: "Needs you" });
-    expect(within(card).getByText("1 overdue task")).toBeTruthy();
+    await expect(
+      within(card).findByText("1 overdue task"),
+    ).resolves.toBeTruthy();
     expect(within(card).getByText("Oldest: Call partner")).toBeTruthy();
     expect(within(card).queryByText(/Completed task/)).toBeNull();
     expect(
@@ -472,6 +500,50 @@ describe("missionary home", () => {
         .getByRole("link", { name: "Open tasks" })
         .getAttribute("href"),
     ).toBe("/tasks");
+  });
+
+  it("says it is checking tasks, never that nothing needs doing, while the task counts are on their way", async () => {
+    setup();
+    client.setQueryData(followers, 0);
+    const counts = Promise.withResolvers<null>();
+    countsAnswer = async (path) => {
+      await counts.promise;
+
+      return taskCountsAnswer(path, []);
+    };
+
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    expect(within(card).getByText("Checking your tasks…")).toBeTruthy();
+    expect(within(card).queryByText(/overdue/)).toBeNull();
+    const busy = card.textContent;
+    counts.resolve(null);
+    await waitFor(() =>
+      expect(within(card).queryByText("Checking your tasks…")).toBeNull(),
+    );
+    expect(card.textContent).not.toBe(busy);
+    expect(within(card).queryByText(/overdue/)).toBeNull();
+  });
+
+  it("says overdue tasks couldn’t be checked when the task counts fail, and keeps the rest of Home", async () => {
+    setup();
+    countsAnswer = () =>
+      Response.json({ error: "Local fixture failure" }, { status: 500 });
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    await waitFor(
+      () =>
+        expect(
+          within(card).getByText("Couldn’t check for overdue tasks"),
+        ).toBeTruthy(),
+      { timeout: 4000 },
+    );
+    expect(
+      within(card).getByText("2 people want to follow your updates"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Monthly support" }),
+    ).toBeTruthy();
   });
 
   it("shows recent gifts with the partner's name and the latest published updates", async () => {
@@ -657,8 +729,11 @@ describe("Home currency containment", () => {
       const card = screen.getByRole("region", { name: "Monthly support" });
       expect(within(card).queryByRole("meter")).toBeNull();
       expect(
-        within(card).getByText(/Goal comparison unavailable/),
+        within(card).getByText(
+          "Goal comparison unavailable: the goal and commitments need the same known currency.",
+        ),
       ).toBeTruthy();
+      expect(within(card).queryByText(/isn’t available yet/)).toBeNull();
       expect(card.textContent).not.toContain("40%");
     },
   );

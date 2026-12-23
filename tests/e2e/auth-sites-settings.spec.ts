@@ -96,8 +96,7 @@ async function openSites(page: Page, tenant: string) {
 }
 
 const FILED_SHELL_CONTROLS = [
-  'button[aria-label="Open Mission Control search"]',
-  'button[aria-label="Open profile menu"]',
+  'button[aria-label="Search pages in Mission Control"]',
 ];
 
 async function seriousViolations(page: Page, include?: string) {
@@ -210,7 +209,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
       expect(defaultSite.is_default).toBe(true);
       await expect(
         table.getByRole("row").nth(1).getByRole("cell").first(),
-      ).toHaveText(defaultSite.name);
+      ).toHaveAccessibleName(defaultSite.name);
       await expect(
         page.getByRole("textbox", { name: "Donor account name" }),
       ).toHaveValue(originalBrand ?? "");
@@ -388,6 +387,81 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     expect(await statusOf(requireValue(fixtureSiteId, "fixtureSiteId"))).toBe(
       "active",
     );
+  });
+
+  test("J3b: at 390px every row's actions show on screen with no hidden sideways scroll (UI-018)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+    await openSites(page, DEMO);
+
+    const region = page.getByRole("region", { name: "Sites" });
+
+    const table = region.getByRole("table", {
+      name: "Sites in this organization",
+    });
+
+    await expect(table).toBeVisible();
+
+    const container = table.locator("xpath=..");
+    const sites = await sitesOf(DEMO);
+
+    const defaultSite = requireValue(
+      sites.find((site) => site.is_default),
+      "the demo default Site",
+    );
+
+    const onScreen = [
+      region.getByRole("button", {
+        name: `Edit ${defaultSite.name}`,
+        exact: true,
+      }),
+      region.getByText("Always active", { exact: true }),
+      region.getByRole("button", {
+        name: `Edit ${fixtureName}`,
+        exact: true,
+      }),
+      region.getByRole("button", {
+        name: `Deactivate ${fixtureName}`,
+        exact: true,
+      }),
+    ];
+
+    async function expectActionsOnScreen() {
+      const overflow = await container.evaluate((element) => ({
+        client: element.clientWidth,
+        scroll: element.scrollWidth,
+      }));
+
+      expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
+
+      for (const target of onScreen) {
+        const box = requireValue(await target.boundingBox(), "a bounding box");
+
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+      }
+    }
+
+    await expectActionsOnScreen();
+
+    const longestUnbrokenName = "NorthAtlanticMissionaryPartnershipNetwork"
+      .repeat(4)
+      .slice(0, 160);
+
+    await table
+      .locator("td > span", { hasText: fixtureName })
+      .first()
+      .evaluate((element, shown) => {
+        element.textContent = shown;
+      }, longestUnbrokenName);
+    await expectActionsOnScreen();
+
+    await onScreen[0]?.click();
+    await expect(
+      page.getByRole("dialog", { name: "Edit Site identity" }),
+    ).toBeVisible();
   });
 
   test("J4: a Member Care worker sees no Sites link, the no-access note, and a 403 from the read", async ({

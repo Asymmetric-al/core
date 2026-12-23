@@ -428,7 +428,8 @@ writes a line-based intake, a provider request or a connected payment event.
     `ignored` with reason `mode_mismatch`, and receives 200 without a claim
     or task. The account in test mode supplies the organization for a matching
     event, which the handler stores, claims and applies or defers in its own
-    request. It is mounted and answers `503` while
+    request; for a paid subscription invoice it reads the invoice between
+    storing and claiming (decision 71). It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
 53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
     the signed event under its event and account lease. The money schedule
@@ -668,8 +669,8 @@ writes a line-based intake, a provider request or a connected payment event.
     - `purge_intake_attempts` deletes expired rows only, and the next tick's
       purge removes what this one did not; its passed bound ends the tick
       before the due read.
-    - `money_due_work` only reads; every part fails quietly for the next
-      tick, as a failed read does.
+    - `money_due_work` only reads; every part fails for the next tick, as a
+      failed read does, and the run fails with them (decision 70).
     - `claim_provider_operation` and `record_provider_operation_result` (the
       worker and the queued cancel): the claim holds a 120-second lease
       with an attempt number. A claim whose answer was lost stays claimed
@@ -680,9 +681,10 @@ writes a line-based intake, a provider request or a connected payment event.
     - `abandon_unpaid_intake` closes the intake under its row lock: a late
       commit leaves it closed, so it is no longer due, and a second call
       answers `closed`.
-    - `claim_provider_event` holds a 120-second lease with an attempt
-      number: a claim whose answer was lost stays claimed until its lease
-      ends, and the event is then due again.
+    - `claim_provider_event` holds a 30-second lease (decision 71) with an
+      attempt number: a claim whose answer was lost stays claimed until its
+      lease ends, and the event is then due again. The slowest event of the
+      schedule takes 25 seconds: three database calls and one account read.
     - `apply_payment_outcome` and `apply_account_event` lock the event row,
       refuse a stale attempt or a lost lease (`55000`), and replay an
       attempt already processed: a late commit leaves the event processed,
@@ -727,6 +729,117 @@ writes a line-based intake, a provider request or a connected payment event.
       still applies, and staff cannot enqueue a refund on an ended binding.
       An active tick that receives `no_binding` leaves comparison to the ended
       binding. Pausing the ended worker retains its cursor and staff tasks.
+
+70. **A money schedule run whose parts failed is a failed run (AL-2671
+    FR-117).** Before this, a run ended as completed whatever its parts
+    reported, unless the database refused a comparison. A run now fails for
+    the first of these that holds, and its error names it:
+    - a comparison the database refused or could not record
+      (`comparison_refused`, `comparison_unrecorded`), as before;
+    - Stripe refused our key, or no usable test-mode key is set
+      (`provider_credentials_refused`). One account is enough, because one
+      key serves every account, and any read of the reconciliation counts:
+      the account, its payment, refund or dispute listing, or an ended
+      account's payments. A `403` with the code `account_invalid` is that
+      account taking its access back (decision 55), not a refused key. A gift
+      or refund request counts for a `401` only: the adapter answers every
+      `403` with `stripe_permission` (case A9 of
+      `provider-operations-stripe.test.ts`), which can also be the account
+      taking its access back. That request ends `parked` with a staff task;
+    - a part could not start, or the due work could not be read
+      (`part_failed`);
+    - no account was reconciled and two or more failed
+      (`every_account_failed`). One account's timeout or server error alone
+      stays in the counts, because the next tick reads that account again.
+
+    A failure changes no money state. An operation's result is recorded and
+    `reconcile_payment_account` has moved the account's turn before the
+    error is raised, so a failing account still goes to the back of the
+    queue, and `reconciled_at` still means only that turn.
+
+    A reason holds codes only: a name from a closed list, with an HTTP
+    status, a database error code or a count. Stripe's text for a refused
+    key quotes the end of the key, and the run's error is stored and shown
+    outside Core. Anything that is not on the list is reported as
+    `unknown`. The two comparison reasons keep the detail they already
+    carried.
+
+    Inngest can pause a function whose runs keep failing (20 in a row on the
+    plan in use), and a paused money schedule would stop taking up gifts. So
+    only the ticks of every other half hour may fail. In the other half hour
+    the run completes and its output carries the same reason in `failed`
+    beside its parts. The tick's own scheduled time decides which half hour
+    it is, so ticks that wait and then start together cannot all fail. Every
+    bad tick logs `[money-schedule] run_failed` with its reason.
+
+    Settings > Payments shows `payments_compared_at`, the time a comparison
+    last read an account's payments to the end. It does not show
+    `reconciled_at`, which moves on a failed read too. The page reads it with
+    the staff member's own session, so row security decides which accounts it
+    returns. After three days without a comparison it shows a warning. An
+    account with more than one connection is never compared, and the page
+    says so.
+
+71. **The payment-event destination reads an invoice before it takes the
+    account lease (AL-2671 FR-54).** The lease of `claim_provider_event`
+    lets one event of an account through at a time. Held during a Stripe
+    read, it limited an account to about two paid renewals a second and
+    refused the rest, and Stripe sends the renewals of one hour together.
+    For a paid subscription invoice the destination now:
+    1. stores the event. An event already stored as final, leased or not
+       yet due is answered from its row, without Stripe;
+    2. reads the account's test-mode connections. It asks Stripe only if
+       there is at least one and none is disconnected;
+    3. reads the invoice, within 8 seconds in total. Only a `429` is
+       repeated, after a random wait that grows. An answer Stripe has not
+       finished by then is given up and counts as a failed read;
+    4. claims the event for 30 seconds. On `account_busy` it looks at the
+       lease until the account is free and claims again. It waits for at
+       most 5 seconds and never past 10 seconds after the request began. A
+       look that is still open at that limit is cancelled, and the event is
+       not claimed again after it. The limit ends the waiting only: the
+       first claim is always sent, because without it the invoice, or the
+       failure of its read, would be lost. A claim already sent is never
+       cancelled: the database could still commit it, and nobody would use
+       the lease it took. Every event type waits the same way. A busy answer
+       uses no attempt;
+    5. applies the invoice, or records the failure, under that lease.
+
+    **The claim still authorizes the read.** It decides under its locks
+    whether every connection of the account is still connected. The read is
+    used only if the claim returns this same account; otherwise it is
+    discarded and the event records `invoice_read_unavailable`. A read that
+    failed is recorded under the claim too, as `invoice_fetch_failed`, so
+    the event keeps its attempt count and its next due time.
+
+    For the payment, an invoice read earlier is as good as one read under
+    the lease: a paid invoice keeps its payment and lines. The card it names
+    can change. A card event processed between the read and the claim is the
+    newer report, so the donor must see its details.
+    `private.record_recurring_card` decides this (`20270356010000`). It looks
+    up the newest processed event of that card from the payment's second on.
+    A commitment that already shows the card keeps it. One that takes the
+    card from the payment takes the event's details. The lookup runs under
+    the lease, so card events have their own index (`20270356005000`): with
+    100,000 stored events on the account it takes under a millisecond, and
+    about 70 without the index.
+
+    **Thirty seconds are enough** because the lease covers database calls
+    only. Every function that applies, defers or fails an event locks the
+    event and the account, checks the lease and holds both locks until it
+    commits. One that starts after its lease ended is refused with `55000`.
+    A process that ends between the claim and the apply blocks its account
+    for 30 seconds instead of 120.
+
+    **Two readers keep the order "claim, then read":**
+    - the money schedule. It works through the database's functions only and
+      cannot check the connections before the claim, and a read of a
+      disconnected account is not allowed. It takes one event at a time, so
+      it holds an account for one read (10 seconds at most);
+    - an account event, in the schedule and in the Connect destination. Its
+      snapshot is the account's state at that moment, so an older one must
+      not be stored after a newer one. The Connect destination keeps its own
+      120-second lease.
 
 ## Pins moved (D-18), each with the reason in the edited title
 
@@ -789,6 +902,13 @@ writes a line-based intake, a provider request or a connected payment event.
 | `issue-2681/wp8b-3-p3b-2a-auth-mail.realstack…`, fix 8 (comparison pass review)                                       | The title said a submitting notice is answered as it is; it gets no call only while its claim is under ten minutes old, and after them one more under the same key, as ruled and pinned by the case after it                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `packages/api/workflows/money-schedule.test.ts`, the slow comparison and slow reconcile (decision 69)                 | A call past its bound is counted `unfinished`, not a failure, with the error `deadline_passed` and the call's name, as every bounded call of the schedule is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `packages/api/workflows/money-schedule.test.ts`, the default runner's client (decision 69)                            | Every call of the schedule now hands its bound to the call, so the fake client answers as the Supabase builder does, with `abortSignal`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `packages/api/workflows/money-schedule.test.ts`, a refund cursor whose every read fails (decision 70)                 | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `refund_list_failed 500`. A malformed item keeps the schedule's own text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/api/workflows/money-schedule.test.ts`, failed refund reads and the next account (decision 70)               | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `refund_list_failed 500`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/api/workflows/money-schedule.test.ts`, follow-up C's slow refund listing (decision 70)                      | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `refund_list_failed 500`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/api/workflows/money-schedule.test.ts`, follow-up E's connected account (decision 70)                        | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `payment_list_failed 500` on the account whose listing fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `packages/api/workflows/money-schedule.test.ts`, follow-up E's ended binding (decision 70)                            | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `ended_payment_read_failed 500` on the binding whose read fails                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `packages/api/workflows/money-schedule.test.ts`, review 1(c)'s ordinary listing error (decision 70)                   | A provider error is named by a code (decision 70), because Stripe's text can quote the end of a key: `payment_list_failed no_answer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `packages/api/stripe/payment-events-webhook-recurring.test.ts`, a claim for another account (decision 71)             | The invoice is read before the claim (decision 71). The test asserts one discarded read, `invoice_read_unavailable` and no apply. An already disconnected account has its own test: Stripe is never asked                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Staff decisions on parked work
 

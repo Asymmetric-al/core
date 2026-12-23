@@ -152,9 +152,50 @@ test("shows real follow-ups with gift and donor links and no sample board", () =
     screen.getByRole("link", { name: "Open donor" }).getAttribute("href"),
   ).toBe("/crm?donor=donor%2F1");
   expect(screen.getByText("Not linked to a gift or donor yet")).toBeTruthy();
+  expect(screen.getByText(/when a record is linked/i)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "New task" })).toBeNull();
   expect(screen.queryByText("Sample tasks")).toBeNull();
   expect(screen.getByText(/up to 100/i)).toBeTruthy();
+});
+
+test("counts the list once and keeps urgency totals independent of search", () => {
+  const items = ["critical", "high", "high", "normal"].map((urgency, i) => ({
+    id: `follow-up-${i}`,
+    summary: `Follow-up ${i}`,
+    issueLabel: i === 3 ? "Receipt" : "Refund",
+    urgency,
+    contributionId: `gift-${i}`,
+    donorId: null,
+    firstSeenAt: "2026-11-01T00:00:00Z",
+  }));
+
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items,
+    groups: [],
+  });
+  showFollowUps();
+  expect(screen.getByText("4 listed")).toBeTruthy();
+
+  const summary = screen.getByRole("region", {
+    name: "Urgency of listed follow-ups",
+  });
+
+  expect(within(summary).queryByText("4")).toBeNull();
+
+  const search = screen.getByRole("searchbox", {
+    name: "Search listed follow-ups",
+  });
+
+  fireEvent.change(search, { target: { value: "follow-up" } });
+  expect(screen.getByText("4 listed")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "receipt" } });
+  expect(screen.getByText("1 of 4 listed")).toBeTruthy();
+  expect(summary.textContent).toMatch(/Critical\s*1/);
+  expect(summary.textContent).toMatch(/High\s*2/);
+  fireEvent.change(search, { target: { value: "missing" } });
+  expect(screen.getByText("0 of 4 listed")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "" } });
+  expect(screen.getByText("4 listed")).toBeTruthy();
 });
 
 test("lists more than ten follow-ups and orders urgent work before normal work", () => {
@@ -203,4 +244,45 @@ test("keeps loading distinct from an empty queue", () => {
     screen.getByRole("status", { name: "Loading follow-ups" }),
   ).toBeTruthy();
   expect(screen.queryByText("Nothing needs follow-up")).toBeNull();
+});
+
+test("sends a payment account follow-up to payment settings and names what the empty list holds", () => {
+  const items = [
+    {
+      id: "account",
+      summary: "The payment account was disconnected.",
+      issueLabel: "Payment account disconnected",
+      urgency: "critical",
+      contributionId: null,
+      donorId: null,
+      destination: "payment_settings",
+      firstSeenAt: "2026-11-01T00:00:00Z",
+    },
+  ];
+
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items,
+    groups: [],
+  });
+  const { unmount } = showFollowUps();
+
+  expect(
+    screen
+      .getByRole("link", { name: "Open payment settings" })
+      .getAttribute("href"),
+  ).toBe("/settings/payments");
+  expect(screen.queryByText("Not linked to a gift or donor yet")).toBeNull();
+  unmount();
+
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items: [],
+    groups: [],
+  });
+  showFollowUps();
+  expect(screen.getByText("Nothing needs follow-up")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Failed receipt resends, payment reviews, unconfirmed monthly gift requests and payment account problems appear here.",
+    ),
+  ).toBeTruthy();
 });

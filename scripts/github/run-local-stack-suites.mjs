@@ -7,7 +7,13 @@ import { z } from "zod";
 import { localStackProfiles } from "./local-stack-suite-profiles.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
-const ROOT = "tests/unit/acceptance";
+export const ROOT = "tests/unit/acceptance";
+
+export const SUITE_GLOBS = [
+  "**/*.postgrest.acceptance.test.ts",
+  "**/*.localstack.test.ts",
+];
+
 const profileName = z.enum(Object.keys(localStackProfiles));
 
 const fixtureConfig = z.strictObject({
@@ -17,17 +23,13 @@ const fixtureConfig = z.strictObject({
 });
 
 const separatelyVerified = new Set([
-  "issue-2269/donations-embed.postgrest.acceptance.test.ts",
   "issue-2675/operator-mfa.localstack.test.ts",
 ]);
 
 export function discoverSuites(root = ROOT) {
   const selected = new Map();
 
-  const relativeFiles = globSync(
-    ["**/*.postgrest.acceptance.test.ts", "**/*.localstack.test.ts"],
-    { cwd: root },
-  )
+  const relativeFiles = globSync(SUITE_GLOBS, { cwd: root })
     .map((f) => f.split(path.sep).join("/"))
     .filter((f) => !separatelyVerified.has(f));
 

@@ -17,9 +17,27 @@ Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio`
 | `collections/config.ts` | Per-collection labels, paths, preview hints, preference keys, nav groups                                                   |
 | `collections/shared/`   | `NativeCollectionListView` + ReUI `NativeCollectionGrid`, `NativeCollectionEditView`, workspace dialogs                    |
 | `flows/`                | TanStack Form wizards on `StudioFlowFrame` + template gallery + missionaries hub (top-level Payload admin views)           |
+| `sites/`                | Site names from `/web-studio/sites` (live web address, else "Site 1") and the Site field, hidden while there is one Site   |
 | `adapters/`             | Interim authenticated preview + published public URL helpers (`preview-url.ts`)                                            |
 | `feature-flags.ts`      | `CMS_WEB_STUDIO_NATIVE_*` kill switches                                                                                    |
 | `preferences/`          | Payload preference keys; `pinned-documents.ts` reads/writes Payload's own `pinned-documents` preference                    |
+
+## Saves that fail
+
+One module owns each part; use it rather than a second copy.
+
+| File                                               | Owns                                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `shell/web-studio-document-save.ts`                | One save at a time per document, the 30-second limit for an autosave, what the form is told  |
+| `shell/web-studio-save-status.ts`                  | What the last save's answer means, and when the next try is due                              |
+| `shell/web-studio-open-text.ts`                    | Whether the form still holds text the last save did not send                                 |
+| `…/document-workspace/document-undone-text.ts`     | Calling a page saved again when a change was typed and undone                                |
+| `…/document-workspace/use-autosave-retry.ts`       | Sending the form's current text again; never from a second timer elsewhere                   |
+| `…/document-workspace/editor-state.ts`             | The words in the badge and the Autosave row                                                  |
+| `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                 |
+| `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text; a deliberate reload uses `reloadWebStudioDocument` |
+
+The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/architecture/cms-runtime.md) ("A page save that fails is shown, repeated and guarded").
 
 ## Rules of engagement
 

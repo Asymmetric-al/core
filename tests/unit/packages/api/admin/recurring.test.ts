@@ -222,6 +222,25 @@ describe("staff monthly commitments", () => {
     });
   });
 
+  it.each([true, false, null])(
+    "answers whether the giver asked to be anonymous (%s) and drops a key it does not know",
+    async (isAnonymous) => {
+      const { get, rpc } = staff("finance");
+      const row = { ...COMMITMENT, is_anonymous: isAnonymous };
+
+      rpc.mockResolvedValue({
+        data: [{ ...row, a_later_key: "not read" }],
+        error: null,
+      });
+      const response = await recurringCommitmentsGET(get());
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        commitments: [row],
+      });
+    },
+  );
+
   it("continues from the last displayed gift and keeps the donor and status filters", async () => {
     const { get, rpc } = staff("finance");
 
@@ -328,6 +347,34 @@ describe("staff cancel", () => {
       p_key: KEY,
     });
     expect(dispatch.sendOperation).toHaveBeenCalledWith(OP);
+  });
+
+  it("returns a stop recorded for a lost payment account without trying to send it", async () => {
+    const dispatch = { sendOperation: vi.fn().mockResolvedValue(undefined) };
+    const { cancelPOST } = recurringRoutes({ dispatch });
+    const { post, rpc } = staff("finance");
+
+    const answer = {
+      outcome: "stop_recorded",
+      group_id: GROUP,
+      status: "stop_pending",
+      revision: 4,
+      op_id: OP,
+    };
+
+    rpc.mockResolvedValue({ data: answer, error: null });
+
+    const response = await cancelPOST(
+      post(path, { reason: "Guest asked by phone", revision: 3 }),
+      groupParams,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ result: answer });
+    expect(
+      dispatch.sendOperation,
+      "Core makes no call on an account it no longer controls",
+    ).not.toHaveBeenCalled();
   });
 
   it("keeps the recorded stop when the immediate send fails", async () => {

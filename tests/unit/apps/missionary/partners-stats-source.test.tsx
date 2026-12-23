@@ -32,6 +32,7 @@ const currencyState = vi.hoisted(() => {
 beforeEach(() => {
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";
+  currencyState.support.monthlyPartnerCount = 7;
 });
 
 function Stats() {
@@ -50,16 +51,12 @@ function Stats() {
   );
 }
 
-function inactiveStatus(index: number) {
-  return index === 13 ? "At Risk" : "Lapsed";
-}
-
 async function renderStats() {
   const rows = Array.from({ length: 15 }, (_, index): Donor => ({
     ...partner,
     id: String(index),
     has_active_pledge: index < 6,
-    status: index < 13 ? "Active" : inactiveStatus(index),
+    status: index < 13 ? "Active" : "Lapsed",
     total_given: index === 0 ? 2_487_700 : 0,
   }));
 
@@ -80,7 +77,7 @@ async function renderStats() {
       </QueryClientProvider>,
     ),
   );
-  await screen.findByText("13 active");
+  await screen.findByText("15");
 }
 
 afterEach(cleanup);
@@ -96,12 +93,37 @@ describe("Partners summary", () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
+  it("neither blames the currency nor claims there are no monthly gifts when the count is zero, because the count leaves out newer recurring gifts (FR-99, FR-04)", async () => {
+    currencyState.support.recurringMonthlyCents = null;
+    currencyState.support.recurringCurrency = null;
+    currencyState.support.monthlyPartnerCount = 0;
+    await renderStats();
+    const monthly = screen.getByRole("button", { name: /Monthly partners/ });
+    expect(monthly.textContent).toContain("0No committed amount to show");
+    expect(document.body.textContent).not.toMatch(
+      /unavailable|currenc|no monthly gifts/iu,
+    );
+  });
+
   it("has no lifetime giving tile, even when a roster row carries a scalar total", async () => {
     await renderStats();
     expect(screen.queryByText("Given, all time")).toBeNull();
     expect(screen.queryByText(/Lifetime giving/i)).toBeNull();
     expect(screen.queryByText("Unavailable")).toBeNull();
     expect(screen.queryByText(/\$24,877/)).toBeNull();
+  });
+
+  it("shows only what Core knows: no partner status and no attention tile", async () => {
+    await renderStats();
+    expect(
+      Array.from(
+        document.querySelectorAll('[data-slot="card-description"]'),
+        (label) => label.textContent,
+      ),
+    ).toEqual(["Partners", "Monthly partners"]);
+    expect(document.body.textContent).not.toMatch(
+      /\bactive\b|at risk|lapsed|attention/iu,
+    );
   });
 
   it("uses the snapshot currency for monthly commitments", async () => {

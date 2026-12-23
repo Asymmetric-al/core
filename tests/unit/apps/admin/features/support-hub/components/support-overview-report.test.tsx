@@ -202,6 +202,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 
   if (unexpected.length > 0) {
@@ -212,7 +213,7 @@ afterEach(() => {
 });
 
 describe("Support overview report", () => {
-  it("exports all five raw series and names the waiting duration unit", () => {
+  it("passes the original series to export and identifies average minutes and count", () => {
     render(<OverviewReport />);
     expect(exportMenu).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -222,7 +223,7 @@ describe("Support overview report", () => {
           { label: "First reply", series: SERIES["first-response"] },
           { label: "Resolution", series: SERIES.resolution },
           {
-            label: "Customer waiting (minutes)",
+            label: "Customer waiting (avg. minutes, count)",
             series: SERIES["customer-waiting"],
           },
         ],
@@ -272,12 +273,14 @@ describe("Support overview report", () => {
     expect(formatSupportDuration(0)).toBe("—");
   });
 
-  it("charts only wait times and states the waiting count in words", () => {
+  it("charts only wait times and counts conversations awaiting a reply", () => {
     render(<OverviewReport />);
     const chart = screen.getByRole("figure", { name: "Customer waiting" });
     expect(within(chart).queryByText(/Conversations waiting/)).toBeNull();
     expect(within(chart).getByText("Average wait")).toBeTruthy();
-    expect(within(chart).getByText(/3 donors are waiting/)).toBeTruthy();
+    expect(
+      within(chart).getByText(/3 conversations awaiting a reply/),
+    ).toBeTruthy();
   });
 
   it("plots wait times in hours, like the table and cards beside it", () => {
@@ -291,6 +294,65 @@ describe("Support overview report", () => {
       within(chart).getByText("Longest wait").getAttribute("data-value"),
     ).toBe("5");
     expect(within(chart).getByText(/Wait times in hours/)).toBeTruthy();
+  });
+
+  it("shows a two-minute wait in the chart and table instead of reporting no activity", () => {
+    vi.setSystemTime(new Date("2026-04-15T12:02:00.000Z"));
+    render(<ConnectedOverviewReport />, [supportConversation]);
+
+    const chart = screen.getByRole("figure", { name: "Customer waiting" });
+    expect(
+      within(chart).getByText(
+        "Average wait: 2 minutes. Longest wait: 2 minutes.",
+      ),
+    ).toBeTruthy();
+    const table = screen.getByRole("region", { name: "Customer waiting" });
+    expect(within(table).getAllByText("2 min")).toHaveLength(2);
+  });
+
+  it("distinguishes a wait under a minute from no waiting conversations", () => {
+    vi.setSystemTime(new Date("2026-04-15T12:00:12.000Z"));
+
+    const { unmount } = render(<ConnectedOverviewReport />, [
+      supportConversation,
+    ]);
+
+    const table = screen.getByRole("region", { name: "Customer waiting" });
+    expect(within(table).getAllByText("<1 min")).toHaveLength(2);
+    expect(
+      screen.getByText(/average and longest wait.*under 1 minute/i),
+    ).toBeTruthy();
+    unmount();
+
+    render(<ConnectedOverviewReport />, []);
+    const emptyTable = screen.getByRole("region", { name: "Customer waiting" });
+    expect(within(emptyTable).getAllByText("—")).toHaveLength(2);
+    expect(screen.queryByText(/under 1 minute/i)).toBeNull();
+  });
+
+  it("separates short waits from the same customer and explains the export columns", () => {
+    vi.setSystemTime(new Date("2026-04-15T12:20:00.000Z"));
+    render(<ConnectedOverviewReport />, [
+      supportConversation,
+      {
+        ...supportConversation,
+        id: "conv-2",
+        lastCustomerMessageAt: "2026-04-15T12:10:00.000Z",
+      },
+    ]);
+
+    expect(screen.getByText(/2 conversations awaiting a reply/)).toBeTruthy();
+    const chart = screen.getByRole("figure", { name: "Customer waiting" });
+    expect(
+      within(chart).getByText(
+        "Average wait: 15 minutes. Longest wait: 20 minutes.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(chart).getByText(
+        /week.*value.*average wait in minutes.*secondary.*conversations/i,
+      ),
+    ).toBeTruthy();
   });
 
   it("gives the customer waiting chart a table of the same values with named columns", () => {
@@ -412,7 +474,7 @@ describe("Support overview report", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("1 open · 1 pending")).toBeTruthy();
-    expect(screen.getByText(/1 donor is waiting on a reply/)).toBeTruthy();
+    expect(screen.getByText(/1 conversation awaiting a reply/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
     expect(
       screen.getByRole("switch", { name: "Hide weeks with no activity" }),
