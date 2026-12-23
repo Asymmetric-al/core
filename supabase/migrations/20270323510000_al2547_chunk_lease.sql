@@ -30,7 +30,7 @@
 -- 3. public.workflow_dispatch_requests.lease_expires_at follows the lease that
 --    the request holds, so the recovery scan finds lost chunks on the ledger.
 --    The column exists; no code used it for a dispatched request.
---    20270350051000 adds the index for that read.
+--    20270323511000 adds the index for that read.
 -- 4. The guard's insert rule on the ledger admits one more kind of request:
 --    a pending 'workflows/chunk.requested' with its own key and only the plan
 --    revision and the chunk in its context.

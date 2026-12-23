@@ -1,5 +1,5 @@
 -- Rollback of 20270323510000_al2547_chunk_lease.sql. Run
--- rollback_20270350051000_al2547_expired_lease_index.sql first, and only after
+-- rollback_20270323511000_al2547_expired_lease_index.sql first, and only after
 -- the build that calls the lease is rolled back.
 -- It refuses while a lease is recorded: dropping the table would forget which
 -- chunks are complete, and a job could write them again.

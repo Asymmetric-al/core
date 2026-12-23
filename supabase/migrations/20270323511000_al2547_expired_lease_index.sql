@@ -2,7 +2,7 @@
 -- has expired, oldest first, from this index. It holds one entry for each chunk
 -- in progress. Built without blocking writes to the ledger. The drop first
 -- clears an invalid index that an interrupted build left.
--- Down: rollback_20270350051000_al2547_expired_lease_index.sql
+-- Down: rollback_20270323511000_al2547_expired_lease_index.sql
 
 DROP INDEX CONCURRENTLY IF EXISTS public.workflow_dispatch_requests_expired_lease_idx;
 CREATE INDEX CONCURRENTLY workflow_dispatch_requests_expired_lease_idx

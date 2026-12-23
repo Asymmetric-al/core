@@ -19,7 +19,7 @@ const FUNCTIONS = `${FOLDER}functions/dispatch-recovery-scan.ts`;
 const SERVE = `${FOLDER}serve.ts`;
 const ROUTE = "apps/admin/app/api/inngest/route.ts";
 const MIGRATION = "20270323510000_al2547_chunk_lease.sql";
-const INDEX = "20270350051000_al2547_expired_lease_index.sql";
+const INDEX = "20270323511000_al2547_expired_lease_index.sql";
 
 const MODULES = [
   "chunk-job.ts",
