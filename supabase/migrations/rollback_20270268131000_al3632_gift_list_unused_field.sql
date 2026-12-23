@@ -1,38 +1,6 @@
--- AL-3632. A donor's gift list no longer carries mission_field, and a
--- missionary's own profile save no longer sets it.
---
--- public.donor_own_donations(integer, integer) returned mission_field in the
--- worker object of each gift. No donor or missionary screen reads it there.
--- The key is gone from both forms of that object, for a publishable worker
--- and for a withheld one. Every other key and its value is that of
--- 20270151010000.
---
--- public.update_own_profile(uuid, jsonb, jsonb) stored mission_field from the
--- missionary patch, while public.field_policies says a missionary may not
--- edit it (20261005050728). The key now gets the answer the function gives
--- any other field a missionary may not save directly: 42501, nothing written.
--- The rest is that of 20270138010000. Staff do not use this function for a
--- worker's record, so nothing changes for them.
---
--- Both keep their signature, result type, owner, marks and grants, which are
--- restated below. No row is rewritten and no table is locked. The running
--- release reads the gift list without the key, and no screen sends the field.
---
--- Read-only check:
--- Check begins
--- SELECT pg_catalog.pg_get_functiondef('public.donor_own_donations(integer,integer)'::regprocedure) NOT LIKE '%mission_field%'
---   AND pg_catalog.pg_get_functiondef('public.update_own_profile(uuid,jsonb,jsonb)'::regprocedure) NOT LIKE '%mission_field%'
---   AND pg_catalog.has_function_privilege('authenticated', 'public.donor_own_donations(integer,integer)', 'EXECUTE')
---   AND NOT pg_catalog.has_function_privilege('anon', 'public.donor_own_donations(integer,integer)', 'EXECUTE')
---   AND pg_catalog.has_function_privilege('authenticated', 'public.update_own_profile(uuid,jsonb,jsonb)', 'EXECUTE')
---   AND NOT pg_catalog.has_function_privilege('anon', 'public.update_own_profile(uuid,jsonb,jsonb)', 'EXECUTE');
--- Check ends
--- Expected: true.
---
--- Down: run rollback_20270268170000_al3632_gift_list_unused_field.sql as the
--- migrating postgres role. It restores both functions. The application works
--- with either, so it can stay.
-
+-- Down for 20270268131000_al3632_gift_list_unused_field.sql. Restores
+-- public.donor_own_donations of 20270151010000 and public.update_own_profile
+-- of 20270138010000. The application works with either, so it can stay.
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
@@ -120,6 +88,7 @@ BEGIN
                    'id', m.id,
                    'tenant_id', m.tenant_id,
                    'worker_public_profile', public.worker_public_profile(m),
+                   'mission_field', m.mission_field,
                    'funding_goal', m.funding_goal,
                    'current_funding', m.current_funding,
                    'created_at', m.created_at,
@@ -134,6 +103,7 @@ BEGIN
                    'id', m.id,
                    'tenant_id', NULL,
                    'worker_public_profile', NULL,
+                   'mission_field', NULL,
                    'funding_goal', NULL,
                    'current_funding', NULL,
                    'created_at', m.created_at,
@@ -302,7 +272,7 @@ BEGIN
     IF EXISTS (
       SELECT 1
         FROM pg_catalog.jsonb_object_keys(v_missionary_patch) AS k
-       WHERE k NOT IN ('phone', 'location', 'social_links')
+       WHERE k NOT IN ('phone', 'location', 'mission_field', 'social_links')
     ) THEN
       RAISE EXCEPTION 'Missionary public profile fields must be submitted for review'
         USING ERRCODE = '42501';
@@ -330,6 +300,7 @@ BEGIN
 
     UPDATE public.missionaries AS missionary
        SET phone = CASE WHEN v_missionary_patch ? 'phone' THEN v_missionary_patch->>'phone' ELSE missionary.phone END,
+           mission_field = CASE WHEN v_missionary_patch ? 'mission_field' THEN v_missionary_patch->>'mission_field' ELSE missionary.mission_field END,
            location = CASE WHEN v_missionary_patch ? 'location' THEN v_missionary_patch->>'location' ELSE missionary.location END,
            social_links = CASE
              WHEN v_missionary_patch ? 'social_links' THEN
@@ -407,7 +378,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.update_own_profile(UUID, JSONB, JSONB)
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.update_own_profile(UUID, JSONB, JSONB)
   TO authenticated;
 

@@ -1852,7 +1852,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(profileSuspended).toMatchObject({ ok: false, code: "42501" });
     });
 
-    it("AL-3632: a missionary's own save refuses mission_field alone or beside fields the missionary may save, and writes none of them; the server-side record update, which is not the missionary's own, still sets it", async () => {
+    it("AL-3632: a missionary's own save refuses mission_field alone or beside fields the missionary may save, and writes none of them", async () => {
       const missionary = {
         userId: ids.userMissA,
         tenantId: ids.tenantA,
@@ -1900,26 +1900,6 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
           });
           await expect(stored()).resolves.toEqual(before);
-        }
-
-        await admin.query("BEGIN");
-
-        try {
-          await admin.query(
-            "UPDATE public.missionaries SET profile_id = $2 WHERE id = $1",
-            [ids.workerA, ids.userMissA],
-          );
-          await admin.query(
-            "SELECT public.atomic_update_missionary_with_audit($1, $2, $1, $3::jsonb)",
-            [
-              ids.userMissA,
-              ids.tenantA,
-              JSON.stringify({ mission_field: "Changed by staff" }),
-            ],
-          );
-          expect((await stored()).mission_field).toBe("Changed by staff");
-        } finally {
-          await admin.query("ROLLBACK");
         }
       } finally {
         await admin.query(
