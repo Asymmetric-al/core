@@ -1,10 +1,7 @@
 import { z } from "zod";
 
 import type { ContributionProviderData } from "./answers";
-import type { CorrectionApprovalPolicy } from "./approval-policy";
-import type { ContributionCommand } from "./command";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
-import type { ReceiptSendStatus } from "../../giving/receipts";
 import type { JsonObject } from "@asym/database/types";
 
 export type { ReceiptDeliveryOutcome } from "./receipt-delivery";
@@ -97,12 +94,6 @@ export interface ContributionProviderOutcome {
   raw?: ContributionProviderData;
 }
 
-/**
- * Provider-outcome statuses recorded as failed corrections. Shared by the
- * action executor and UI surfaces so both sides classify outcomes the same
- * way: `local_update_failed` means the provider action succeeded but the
- * local record did not converge, which still requires staff attention.
- */
 const FAILED_PROVIDER_OUTCOME_STATUSES: ReadonlySet<string> = new Set([
   "failed",
   "local_update_failed",
@@ -140,20 +131,6 @@ export function correctionStatusForProviderOutcome(
   return "applied";
 }
 
-export interface ContributionCorrectionRecordInput {
-  tenantId: string;
-  contributionId: string;
-  stagedGiftId?: string | null;
-  actorProfileId: string | null;
-  sourceSurface: ContributionSourceSurface;
-  correctionType: ContributionActionType;
-  status?: "pending" | "applied" | "failed" | "voided";
-  reason: string;
-  beforeSummary?: JsonObject | null;
-  afterSummary?: JsonObject | null;
-  providerOutcome?: ContributionProviderOutcome | null;
-}
-
 export interface ContributionActionResult<TContribution = unknown> {
   receiptRequest?: { state: string | null; factsVersion: number | null };
   canonicalContribution: TContribution;
@@ -172,69 +149,6 @@ export interface ContributionActionResult<TContribution = unknown> {
   decisionRecorded?: boolean;
   taskIds: string[];
   providerOutcome?: ContributionProviderOutcome | null;
-}
-
-export interface ContributionActionDependencies<TContribution = unknown> {
-  sendReceipt?: (input: {
-    resendOf?: string;
-    tenantId: string;
-    contributionId: string;
-    stagedGiftId: string;
-  }) => Promise<{ status: ReceiptSendStatus; sendLogId?: string | null }>;
-  relinkDonor?: (input: {
-    tenantId: string;
-    contributionId: string;
-    donorId: string;
-    expectedRevision?: string | null;
-    expectedStagedGiftUpdatedAt?: string | null;
-    idempotencyKey: string;
-    reason?: string | null;
-    stagedGiftId?: string | null;
-  }) => Promise<{
-    before?: JsonObject | null;
-    after?: JsonObject | null;
-  }>;
-  appendAuditEvent?: (
-    input: ContributionOperationAuditEventInput,
-  ) => Promise<string>;
-  createCorrectionRecord?: (
-    input: ContributionCorrectionRecordInput,
-  ) => Promise<string>;
-  loadContributionDetail?: (input: {
-    tenantId: string;
-    contributionId: string;
-  }) => Promise<TContribution>;
-}
-
-export interface ExecuteContributionActionInput<TContribution = unknown> {
-  tenantId: string;
-  actorProfileId: string | null;
-  actorPermissions: ContributionPermission[];
-  /** Granular backend capabilities for the actor (ADR-CD-024). */
-  actorCapabilities?: string[];
-  approvalPolicy?: CorrectionApprovalPolicy;
-  sourceSurface: ContributionSourceSurface;
-  contributionId: string;
-  stagedGiftId?: string | null;
-  /**
-   * Typed Contribution command. HTTP routes and stored correction requests
-   * still carry `actionType` plus a JSON payload bag; adapters parse that
-   * bag at this Core seam.
-   */
-  command: ContributionCommand;
-  reason?: string | null;
-  confirmationToken?: string | null;
-  /**
-   * Optimistic-concurrency token from the detail payload (`detail.revision`).
-   * Stale saves are rejected server-side with a recovery path (ADR-CD-022).
-   */
-  expectedRevision?: string | null;
-  expectedStagedGiftUpdatedAt?: string | null;
-  /** Caller idempotency key so retried saves cannot double-apply. */
-  idempotencyKey?: string | null;
-  organizationSettings?: ContributionOperationOrganizationSettings;
-  userPreferences?: ContributionOperationUserPreferences;
-  dependencies?: ContributionActionDependencies<TContribution>;
 }
 
 export const POSTED_CHANGE_ACTIONS = [

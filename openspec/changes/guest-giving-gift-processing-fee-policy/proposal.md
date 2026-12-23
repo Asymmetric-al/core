@@ -30,6 +30,6 @@ saga creation. Checkout must stay a thin adapter; charged cents belong in Core.
 
 - Affected specs: `donation-lifecycle`
 - Affected code: `packages/api/src/donate/fee-policy.ts`, Gift intake
-  `packages/api/src/donate/index.ts`, checkout adapter
+  `packages/api/src/donate/guest/intake-handler.ts`, checkout adapter
   `apps/donor/app/(public)/(solid)/checkout/`
 - Distinct from ADR-0060 tenant processor-cost attribution
