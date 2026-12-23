@@ -437,7 +437,7 @@ describe.skipIf(!ADMIN_URL)(
         [row.storage_key, row.id],
       );
 
-      return asService(
+      return await asService(
         "select public.gift_receipt_file_finish($1,$2,$3,1000) r",
         [row.id, row.claim_token, HASH],
       );
