@@ -1283,10 +1283,11 @@ AS $$
     'skip',skips.facts->'skip','skipped_dates',skips.facts->'skipped_dates',
     'pause',skips.facts->'pause',
     'can_pause',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due')
-      AND (skips.facts->'can_change')::boolean,
+      AND (skips.facts->'can_change')::boolean AND private.share_lock_tenant(p_tenant)='active',
     'can_resume',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due')
       AND (skips.facts->'can_change')::boolean
-      AND coalesce(skips.facts#>>'{pause,state}','')=ANY(ARRAY['requested','paused','resume_blocked']),
+      AND coalesce(skips.facts#>>'{pause,state}','')=ANY(ARRAY['requested','paused','resume_blocked'])
+      AND private.share_lock_tenant(p_tenant)='active',
     'can_skip',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due')
       AND skips.facts->>'next_date' IS NOT NULL
       AND coalesce(skips.facts#>>'{pause,state}','failed')='failed'

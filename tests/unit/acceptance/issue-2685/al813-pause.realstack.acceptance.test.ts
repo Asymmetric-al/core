@@ -1168,6 +1168,37 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           pause: { state: "paused" },
         });
       }));
+
+    it("offers no pause and no resume while the organization is suspended", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db);
+
+        const live = async () =>
+          (
+            await asCaller(
+              db,
+              gift.donor,
+              "SELECT public.donor_live_recurring_commitments($1,50)->0 AS r",
+              [gift.side.tenant],
+            )
+          ).rows[0];
+
+        await expect(live()).resolves.toMatchObject({
+          r: { can_pause: true, can_resume: true },
+        });
+        await rowsOf(
+          db,
+          "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+          [gift.side.tenant],
+        );
+        await expect(live()).resolves.toMatchObject({
+          r: {
+            can_pause: false,
+            can_resume: false,
+            pause: { state: "paused" },
+          },
+        });
+      }));
   });
 
   describe("a change made in Stripe", () => {

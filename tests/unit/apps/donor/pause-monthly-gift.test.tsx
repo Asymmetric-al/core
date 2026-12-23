@@ -130,15 +130,18 @@ const list = (row: GiftRow) =>
   Response.json({ commitments: [row], nextCursor: null });
 
 async function open(row: GiftRow = gift, wallet = false) {
+  const client = new QueryClient();
   send.mockResolvedValueOnce(list(row));
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MonthlyGifts donorId="donor" hasLegacy={false} wallet={wallet}>
         <p>Earlier page</p>
       </MonthlyGifts>
     </QueryClientProvider>,
   );
   await screen.findByRole("heading", { name: "$75.00 a month" });
+
+  return client;
 }
 
 function press(name: string) {
@@ -559,6 +562,24 @@ test("keeps amount and card changes, and never offers a skip, while paused", asy
     "from the next gift after your pause.",
   );
 });
+
+test.each([
+  ["requested", "uncertain"],
+  ["resume_requested", "resume_uncertain"],
+] as const)(
+  "closes an open form when a pause that was %s becomes %s",
+  async (before, after) => {
+    const client = await open(pausedGift({ state: before }));
+    press("Change card");
+    expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+    send.mockResolvedValueOnce(list(pausedGift({ state: after })));
+    await client.invalidateQueries();
+
+    await waitFor(() => {
+      expect(buttons()).toEqual(["Stop monthly gift"]);
+    });
+  },
+);
 
 test.each(["uncertain", "resume_uncertain"] as const)(
   "offers only the stop while a pause is %s",
