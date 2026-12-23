@@ -1529,6 +1529,51 @@ describe.skipIf(!ADMIN_URL)("the monthly commitment behind a gift", () => {
     60_000,
   );
 
+  it("gives no latest gift date from a gift whose date is not set yet, and still counts that gift", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Waiting giver" });
+
+      const setZone = (zone: string | null) =>
+        db.query(
+          "UPDATE public.legal_entities SET tax_time_zone = $3 WHERE tenant_id = $1 AND id = $2",
+          [A.tenant, A.entity, zone],
+        );
+
+      await setZone(null);
+      const waiting = await commitment(db, A, { donor, invoice: null });
+
+      const undated = await collect(db, A, waiting, {
+        donor,
+        paidAt: "2026-10-05T17:00:00Z",
+      });
+
+      await expect(
+        commitmentOf(db, finance, undated.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 1, last_gift_date: null },
+      });
+
+      await role(db, null);
+      await setZone("America/Chicago");
+      await expect(
+        commitmentOf(db, finance, undated.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 1, last_gift_date: "2026-10-05" },
+      });
+
+      await role(db, null);
+      await setZone(null);
+      await collect(db, A, waiting, { donor, paidAt: "2026-11-05T17:00:00Z" });
+
+      await expect(
+        commitmentOf(db, finance, undated.donation),
+      ).resolves.toMatchObject({
+        commitment: { gift_count: 2, last_gift_date: "2026-10-05" },
+      });
+    }));
+
   it("withholds an anonymous monthly gift's commitment from staff outside finance and not from finance or the administrator", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
