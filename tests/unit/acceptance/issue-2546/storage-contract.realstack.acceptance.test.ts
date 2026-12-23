@@ -15,9 +15,12 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import { withTenant } from "../../../../packages/api/src/identity/tenant-guard";
-import type { WorkflowClaimsClient } from "../../../../packages/api/src/workflows/ledger-client";
+import {
+  AUTHENTICATED_DEFINERS,
+  runTenantRlsCatalogGate,
+} from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { fixtureSessionId } from "../shared/provider-session";
 import {
   PHASE_30_TABLE_PREFIX,
   RETENTION_TYPE,
@@ -61,7 +64,7 @@ const stateGuard = (name: string, rule = STATE_RULE) => `
 
 const tenantTable = (name: string, extra = "") => `
   create table ${table(name)} (
-    tenant_id uuid not null references public.tenants (id),
+    tenant_id uuid not null references public.tenants (id) on delete restrict,
     environment text not null check (environment in ('production', 'preview')),
     id uuid not null default gen_random_uuid(),
     parent_id uuid,
@@ -99,12 +102,26 @@ const globalTable = (name: string, extra = "") => `
   alter table ${table(name)} enable always trigger no_truncate;
   ${extra}`;
 
-const guardedFunction = `
-  create function tenant_guard.acc2546_step(p_tenant_id uuid, p_action text, p_id uuid)
-  returns jsonb language plpgsql security definer set search_path = '' as $$
-  declare v_changed integer := 0; v_seen integer;
+const entryPoint = (signature: string, role: string, ending: string) => `
+  revoke all on function tenant_guard.${signature}, public.${ending}
+    from public, anon, authenticated, service_role;
+  grant execute on function tenant_guard.${signature}, public.${ending} to ${role};
+  grant create on schema tenant_guard to tenant_guard;
+  alter function tenant_guard.${signature} owner to tenant_guard;
+  revoke create on schema tenant_guard from tenant_guard;`;
+
+const LANES = `
+  create function tenant_guard.acc2546_step(
+    p_tenant_id uuid, p_request_id uuid, p_action text, p_id uuid
+  ) returns jsonb language plpgsql security definer set search_path = '' as $$
+  declare v_changed integer; v_seen integer;
   begin
     perform tenant_guard.enter(p_tenant_id);
+    perform from public.workflow_dispatch_requests as r
+      where r.id = p_request_id and r.tenant_id = p_tenant_id for no key update;
+    if not found then
+      raise exception 'the request is not in the entered tenant' using errcode = '42501';
+    end if;
     if p_action = 'add' then
       insert into ${table("fx_good")} (tenant_id, environment, id, retention_class)
       values (tenant_guard.current_tenant_id(), 'preview', p_id, 'run_evidence');
@@ -115,20 +132,111 @@ const guardedFunction = `
     end if;
     select count(*) into v_seen from ${table("fx_good")};
     return pg_catalog.jsonb_build_object('tenant_id', tenant_guard.current_tenant_id(),
-      'changed', v_changed, 'seen', v_seen);
+      'changed', coalesce(v_changed, 0), 'seen', v_seen);
   end $$;
-  revoke all on function tenant_guard.acc2546_step(uuid, text, uuid)
-    from public, anon, authenticated, service_role;
-  grant execute on function tenant_guard.acc2546_step(uuid, text, uuid) to service_role;
-  grant create on schema tenant_guard to tenant_guard;
-  alter function tenant_guard.acc2546_step(uuid, text, uuid) owner to tenant_guard;
-  revoke create on schema tenant_guard from tenant_guard;
-  create function public.acc2546_step(p_tenant_id uuid, p_action text, p_id uuid)
+  create function public.acc2546_step(p_request_id uuid, p_action text, p_id uuid)
+  returns jsonb language plpgsql set search_path = '' as $$
+  declare v_tenant uuid;
+  begin
+    select r.tenant_id into v_tenant
+      from public.workflow_dispatch_requests as r where r.id = p_request_id;
+    if v_tenant is null then
+      return pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
+    end if;
+    return tenant_guard.acc2546_step(v_tenant, p_request_id, p_action, p_id);
+  end $$;
+  ${entryPoint("acc2546_step(uuid, uuid, text, uuid)", "service_role", "acc2546_step(uuid, text, uuid)")}
+  create function tenant_guard.acc2546_add(p_tenant_id uuid, p_id uuid)
+  returns jsonb language plpgsql security definer set search_path = '' as $$
+  declare v_ctx tenant_guard.command_context; v_seen integer;
+  begin
+    v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+    insert into ${table("fx_good")} (tenant_id, environment, id, retention_class)
+    values (v_ctx.tenant_id, 'preview', p_id, 'run_evidence');
+    select count(*) into v_seen from ${table("fx_good")};
+    return pg_catalog.jsonb_build_object('tenant_id', v_ctx.tenant_id, 'seen', v_seen);
+  end $$;
+  create function public.acc2546_add(p_tenant_id uuid, p_id uuid)
   returns jsonb language sql set search_path = '' as
-    $$ select tenant_guard.acc2546_step(p_tenant_id, p_action, p_id) $$;
-  revoke all on function public.acc2546_step(uuid, text, uuid)
-    from public, anon, authenticated, service_role;
-  grant execute on function public.acc2546_step(uuid, text, uuid) to service_role;`;
+    $$ select tenant_guard.acc2546_add(p_tenant_id, p_id) $$;
+  ${entryPoint("acc2546_add(uuid, uuid)", "authenticated", "acc2546_add(uuid, uuid)")}`;
+
+const LANE_SIGNATURES = [
+  "public.acc2546_add(p_tenant_id uuid, p_id uuid)",
+  "public.acc2546_step(p_request_id uuid, p_action text, p_id uuid)",
+  "tenant_guard.acc2546_add(p_tenant_id uuid, p_id uuid)",
+  "tenant_guard.acc2546_step(p_tenant_id uuid, p_request_id uuid, p_action text, p_id uuid)",
+];
+
+const count = (name: string) => `select count(*) from ${table(name)}`;
+
+const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
+  [
+    [
+      "a worker wrapper that takes the tenant as an argument",
+      "public.acc2546_tenant(p_tenant_id uuid, p_id uuid)",
+      `create function public.acc2546_tenant(p_tenant_id uuid, p_id uuid) returns jsonb
+         language sql set search_path = '' as
+         $$ select tenant_guard.acc2546_step(p_tenant_id, p_id, 'add', p_id) $$;
+       revoke all on function public.acc2546_tenant(uuid, uuid) from public, anon, authenticated;
+       grant execute on function public.acc2546_tenant(uuid, uuid) to service_role;`,
+      "WORKER_WRAPPER_TENANT_ARGUMENT",
+    ],
+    [
+      "a worker wrapper that a signed-in user may call",
+      "public.acc2546_signed_in(p_id uuid)",
+      `create function public.acc2546_signed_in(p_id uuid) returns jsonb
+         language sql set search_path = '' as
+         $$ select tenant_guard.acc2546_step(p_id, p_id, 'add', p_id) $$;
+       revoke all on function public.acc2546_signed_in(uuid) from public, anon, service_role;
+       grant execute on function public.acc2546_signed_in(uuid) to authenticated;`,
+      "WRAPPER_GRANTS_WORKER",
+    ],
+    [
+      "a human wrapper that the service key may call",
+      "public.acc2546_service(p_tenant_id uuid)",
+      `create function public.acc2546_service(p_tenant_id uuid) returns jsonb
+         language sql set search_path = '' as
+         $$ select tenant_guard.acc2546_add(p_tenant_id, p_tenant_id) $$;
+       revoke all on function public.acc2546_service(uuid) from public, anon, authenticated;
+       grant execute on function public.acc2546_service(uuid) to service_role;`,
+      "WRAPPER_GRANTS_HUMAN",
+    ],
+    [
+      "a human entry point that does not open the command",
+      "tenant_guard.acc2546_open(p_tenant_id uuid)",
+      `create function tenant_guard.acc2546_open(p_tenant_id uuid) returns bigint
+         language sql security definer set search_path = '' as $$ ${count("fx_good")} $$;
+       revoke all on function tenant_guard.acc2546_open(uuid) from public, anon, service_role;
+       grant execute on function tenant_guard.acc2546_open(uuid) to authenticated;`,
+      "COMMAND_HUMAN_NO_PREAMBLE",
+    ],
+    [
+      "a worker entry point that does not enter the guard",
+      "tenant_guard.acc2546_unguarded(p_tenant_id uuid)",
+      `create function tenant_guard.acc2546_unguarded(p_tenant_id uuid) returns bigint
+         language sql security definer set search_path = '' as $$ ${count("fx_good")} $$;
+       revoke all on function tenant_guard.acc2546_unguarded(uuid) from public, anon, authenticated;
+       grant execute on function tenant_guard.acc2546_unguarded(uuid) to service_role;`,
+      "COMMAND_HELPER_EXPOSED",
+    ],
+    [
+      "a helper in the guard's schema that runs as its owner",
+      "tenant_guard.acc2546_helper()",
+      `create function tenant_guard.acc2546_helper() returns bigint
+         language sql security definer set search_path = '' as $$ ${count("fx_good")} $$;
+       revoke all on function tenant_guard.acc2546_helper() from public, anon, authenticated, service_role;
+       grant execute on function tenant_guard.acc2546_helper() to tenant_guard;`,
+      "does not run as tenant_guard",
+    ],
+    [
+      "a function outside the guard",
+      "public.acc2546_bypass()",
+      `create function public.acc2546_bypass() returns bigint
+         language sql security definer set search_path = '' as $$ ${count("fx_good")} $$;`,
+      "does not run as tenant_guard",
+    ],
+  ];
 
 const GLOBAL_FIXTURES: readonly GlobalScopeTable[] = [
   { table: "fx_global", reason: "fixture", appendOnly: true },
@@ -174,6 +282,11 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
     "unscoped_key",
     `alter table ${table("fx_unscoped_key")} add foreign key (tenant_id, parent_id) references ${table("fx_good")} (tenant_id, id);`,
     "does not carry its scope",
+  ],
+  [
+    "tenant_delete",
+    `alter table ${table("fx_tenant_delete")} drop constraint imports_migration_fx_tenant_delete_tenant_id_fkey, add foreign key (tenant_id) references public.tenants (id) on delete cascade;`,
+    "TENANT_DELETE_ACTION",
   ],
   [
     "no_rls",
@@ -290,14 +403,8 @@ const FIXTURES = [
   ),
   globalTable("fx_unlisted"),
   `create table private.${HIDDEN} (id uuid);`,
-  guardedFunction,
-  `create function tenant_guard.acc2546_open(p_tenant_id uuid) returns bigint
-     language sql security definer set search_path = '' as
-     $$ select count(*) from ${table("fx_good")} $$;
-   grant execute on function tenant_guard.acc2546_open(uuid) to authenticated;
-   create function public.acc2546_bypass() returns bigint
-     language sql security definer set search_path = '' as
-     $$ select count(*) from ${table("fx_good")} $$;`,
+  LANES,
+  ...BROKEN_FUNCTIONS.map((fixture) => fixture[2]),
 ].join("\n");
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -461,28 +568,64 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toContain(problem);
     });
 
-    it("accepts the guarded function and its wrapper, and refuses the others", () => {
+    it("finds the human and the worker entry point with their wrappers, and both lanes pass", () => {
       expect(contract.functions).toEqual(
-        expect.arrayContaining([
-          "public.acc2546_step",
-          "tenant_guard.acc2546_step",
-        ]),
+        expect.arrayContaining(LANE_SIGNATURES),
       );
-      expect(problemsOf("tenant_guard.acc2546_step")).toBe("");
-      expect(problemsOf("public.acc2546_step")).toBe("");
-      expect(problemsOf("tenant_guard.acc2546_open")).toContain(
-        "is not a tenant_guard-owned definer",
-      );
-      expect(problemsOf("tenant_guard.acc2546_open")).toContain(
-        "is not executable by service_role alone",
-      );
-      expect(problemsOf("tenant_guard.acc2546_open")).toContain(
-        "does not enter the guard first",
-      );
-      expect(problemsOf("public.acc2546_bypass")).toContain(
-        "reaches a table outside the guard",
-      );
+
+      for (const signature of LANE_SIGNATURES) {
+        expect(problemsOf(signature), signature).toBe("");
+      }
     });
+
+    it.each(BROKEN_FUNCTIONS)(
+      "%s fails",
+      (_label, signature, _sql, problem) => {
+        expect(problemsOf(signature)).toContain(problem);
+      },
+    );
+
+    it("the required catalogue gate accepts both lanes and refuses a broken one", async () => {
+      const gate = () =>
+        runTenantRlsCatalogGate({
+          databaseUrl: url.toString(),
+          authenticatedDefiners: AUTHENTICATED_DEFINERS,
+          appliedThrough: undefined,
+        });
+
+      await db.query("rollback");
+
+      try {
+        const before = gate();
+        await db.query(`${tenantTable("fx_good")} ${LANES}`);
+        const lanes = gate();
+
+        expect(lanes).toMatchObject({ ok: true, failures: [] });
+        expect(lanes.counts.humanEntryPoints).toBe(
+          before.counts.humanEntryPoints + 1,
+        );
+        expect(lanes.counts.wrappers).toBe(before.counts.wrappers + 2);
+
+        await db.query(BROKEN_FUNCTIONS[0]?.[2] ?? "");
+
+        expect(gate()).toMatchObject({
+          ok: false,
+          failures: [
+            {
+              code: BROKEN_FUNCTIONS[0]?.[3],
+              function: BROKEN_FUNCTIONS[0]?.[1],
+            },
+          ],
+        });
+      } finally {
+        await db.query(`drop function if exists public.acc2546_tenant(uuid, uuid);
+          drop function if exists public.acc2546_step(uuid, text, uuid);
+          drop function if exists tenant_guard.acc2546_step(uuid, uuid, text, uuid);
+          drop function if exists public.acc2546_add(uuid, uuid);
+          drop function if exists tenant_guard.acc2546_add(uuid, uuid);
+          drop table if exists ${table("fx_good")}`);
+      }
+    }, 240_000);
   });
 
   describe("another organization", () => {
@@ -543,67 +686,142 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
   });
 
   describe("guarded data path", () => {
-    const client: WorkflowClaimsClient = {
-      rpc: async (
-        _name: string,
-        args: Record<string, string | number | null | undefined>,
-      ) => {
-        const input = z
-          .object({
-            p_tenant_id: z.string(),
-            p_subject_type: z.string(),
-            p_subject_id: z.string(),
-          })
-          .parse(args);
+    const users = new Map([
+      [A, randomUUID()],
+      [B, randomUUID()],
+    ]);
 
-        await db.query("set local role service_role");
+    const requests = new Map([
+      [A, randomUUID()],
+      [B, randomUUID()],
+    ]);
 
-        const result = await db.query(
-          "select public.acc2546_step($1, $2, $3) as data",
-          [input.p_tenant_id, input.p_subject_type, input.p_subject_id],
+    beforeEach(async () => {
+      await db.query(FIXTURES);
+
+      for (const [tenant, user] of users) {
+        await db.query("insert into auth.users (id) values ($1)", [user]);
+        await db.query("delete from authz.memberships where user_id = $1", [
+          user,
+        ]);
+        await db.query(
+          "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true)",
+          [user, tenant],
         );
+        await db.query(
+          "insert into public.workflow_dispatch_requests (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key) values ($1, $2, 'imports', 'acc2546', 'acc2546', 'acc2546', 'acc2546')",
+          [requests.get(tenant), tenant],
+        );
+      }
+    });
 
+    const call = async (
+      role: string,
+      sql: string,
+      values: unknown[],
+      { user = "", tenant = "" } = {},
+    ) => {
+      await db.query("savepoint lane");
+
+      try {
+        const session = await fixtureSessionId(db, role, user, tenant);
+        await db.query(
+          "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true), set_config('app.current_tenant_id', '', true)",
+          [
+            user === ""
+              ? ""
+              : JSON.stringify({ sub: user, role, session_id: session }),
+            tenant === "" ? "" : JSON.stringify({ "x-asym-tenant": tenant }),
+          ],
+        );
+        await db.query(`set local role ${role}`);
+        const { rows } = await db.query(sql, values);
         await db.query("reset role");
-        await db.query("select set_config('app.current_tenant_id', '', true)");
 
-        return {
-          data: z.object({ data: z.json() }).parse(result.rows[0]).data,
-          error: null,
-        };
-      },
+        return z.object({ data: z.json() }).parse(rows[0]).data;
+      } catch (error) {
+        await db.query("rollback to savepoint lane");
+
+        return z.looseObject({ code: z.string() }).parse(error).code;
+      }
     };
 
-    const step = (tenant: string, action: string, id: string) =>
-      withTenant(
-        tenant,
-        (guarded) =>
-          guarded.rpc("acquire_workflow_work_claim", {
-            p_subject_type: action,
-            p_subject_id: id,
-            p_claimed_by: "acc2546",
-          }),
-        client,
-      );
+    const step = (request: string | undefined, action: string, id: string) =>
+      call("service_role", "select public.acc2546_step($1, $2, $3) as data", [
+        request,
+        action,
+        id,
+      ]);
 
-    it("reads and writes only for the organization it was given", async () => {
-      await db.query(FIXTURES);
+    const ADD = "select public.acc2546_add($1, $2) as data";
+
+    it("a job reads and writes only for the organization of its stored request", async () => {
       const id = randomUUID();
 
-      await expect(step(A, "add", id)).resolves.toEqual({
+      await expect(step(requests.get(A), "add", id)).resolves.toEqual({
         tenant_id: A,
         changed: 1,
         seen: 1,
       });
-      await expect(step(B, "start", id)).resolves.toEqual({
+      await expect(step(requests.get(B), "start", id)).resolves.toEqual({
         tenant_id: B,
         changed: 0,
         seen: 0,
       });
-      await expect(step(A, "start", id)).resolves.toEqual({
+      await expect(step(requests.get(A), "start", id)).resolves.toEqual({
         tenant_id: A,
         changed: 1,
         seen: 1,
       });
+      await expect(step(randomUUID(), "add", id)).resolves.toEqual({
+        outcome: "unknown_anchor",
+      });
+    });
+
+    it("a job that names one organization with another's request is refused", async () => {
+      await expect(
+        call(
+          "service_role",
+          "select tenant_guard.acc2546_step($1, $2, 'add', $3) as data",
+          [B, requests.get(A), randomUUID()],
+        ),
+      ).resolves.toBe("42501");
+    });
+
+    it("a signed-in administrator reads and writes only in their own organization", async () => {
+      await addRow(B);
+      const user = users.get(A);
+
+      await expect(
+        call("authenticated", ADD, [A, randomUUID()], { user, tenant: A }),
+      ).resolves.toEqual({ tenant_id: A, seen: 1 });
+
+      for (const tenant of [A, B]) {
+        await expect(
+          call("authenticated", ADD, [B, randomUUID()], { user, tenant }),
+        ).resolves.toBe("42501");
+      }
+    });
+
+    it("each lane refuses the other lane's role, and anon", async () => {
+      const user = users.get(A);
+
+      for (const role of ["anon", "service_role"]) {
+        await expect(
+          call(role, ADD, [A, randomUUID()], { user, tenant: A }),
+        ).resolves.toBe("42501");
+      }
+
+      for (const role of ["anon", "authenticated"]) {
+        await expect(
+          call(
+            role,
+            "select public.acc2546_step($1, 'add', $2) as data",
+            [requests.get(A), randomUUID()],
+            { user, tenant: A },
+          ),
+        ).resolves.toBe("42501");
+      }
     });
 
     it("sees no row with the guard unset and refuses another organization's row", async () => {

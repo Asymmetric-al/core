@@ -1,20 +1,16 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
 import { z } from "zod";
 
 import { scanSource } from "../../../../scripts/verify/service-role-client-gate.mjs";
+import { calledName, operationCalls, parse } from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
 import { PHASE_30_TABLE_PREFIX } from "./harness";
-
-export type Sources = ReadonlyMap<string, string>;
 
 const MIGRATIONS = "supabase/migrations";
 const GUARD = "packages/api/src/identity/tenant-guard.ts";
-
-const PHASE_30_FOLDER = /(?:^|\/)(?:imports-migration|data-tools)(?:\/|$)/;
-const TEST_FILE = /(?:^|\/)(?:tests|__tests__|e2e)\/|\.(?:test|spec)\./;
 
 const PHASE_30_MIGRATION = new RegExp(
   String.raw`\bphase[ -]?30\b|\bP30-|${PHASE_30_TABLE_PREFIX}`,
@@ -69,47 +65,6 @@ export function prefixProblems(migrations: Sources): string[] {
     );
 }
 
-export function repositorySources(): Sources {
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-co", "--exclude-standard", "--", "apps", "packages"],
-    { encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 },
-  )
-    .split("\n")
-    .filter(
-      (file) =>
-        /\.tsx?$/.test(file) &&
-        !/\.(?:d|generated)\.ts$/.test(file) &&
-        !TEST_FILE.test(file) &&
-        existsSync(file),
-    );
-
-  return new Map(files.map((file) => [file, read(file)]));
-}
-
-export function phase30Files(sources: Sources): string[] {
-  return [...sources].flatMap(([file, text]) =>
-    PHASE_30_FOLDER.test(path.posix.dirname(file)) ||
-    ts
-      .preProcessFile(text, true, true)
-      .importedFiles.some((imported) => PHASE_30_FOLDER.test(imported.fileName))
-      ? [file]
-      : [],
-  );
-}
-
-const parse = (file: string, text: string) =>
-  ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
-
-const calledName = (node: ts.Expression) =>
-  ts.isIdentifier(node) ? node.text : "";
-
 export function guardedRpcNames(text = read(GUARD)): string[] {
   const names: string[] = [];
 
@@ -140,124 +95,137 @@ export function guardedRpcNames(text = read(GUARD)): string[] {
   return names;
 }
 
-function contextProblems(handler: ts.Expression | undefined): string[] {
-  if (
-    handler === undefined ||
-    !(ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
-  ) {
-    return ["gives an operation a handler this check cannot read"];
-  }
+interface Context {
+  readonly problems: readonly string[];
+  readonly clients: ReadonlySet<string>;
+}
 
-  const [context] = handler.parameters;
-
+function readContext(context: ts.ParameterDeclaration | undefined): Context {
   if (context === undefined) {
-    return [];
+    return { problems: [], clients: new Set() };
   }
 
-  if (ts.isObjectBindingPattern(context.name)) {
-    return context.name.elements.flatMap((element) => {
-      if (element.dotDotDotToken !== undefined) {
-        return ["takes the rest of the operation context"];
-      }
+  if (ts.isIdentifier(context.name)) {
+    const name = context.name.text;
+    const problems: string[] = [];
 
-      const field = element.propertyName ?? element.name;
-
-      if (!ts.isIdentifier(field)) {
-        return ["reads an operation context field by a computed name"];
-      }
-
-      return field.text === "supabaseAdmin" ? ["reads supabaseAdmin"] : [];
-    });
-  }
-
-  const name = context.name.getText();
-  const problems: string[] = [];
-
-  const visit = (node: ts.Node) => {
-    if (ts.isIdentifier(node) && node.text === name) {
+    const visit = (node: ts.Node) => {
       const { parent } = node;
 
-      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) {
-        if (parent.name.text === "supabaseAdmin") {
+      if (
+        ts.isIdentifier(node) &&
+        node.text === name &&
+        !(ts.isPropertyAccessExpression(parent) && parent.name === node)
+      ) {
+        if (!ts.isPropertyAccessExpression(parent)) {
+          problems.push("passes the operation context on whole");
+        } else if (parent.name.text === "supabaseAdmin") {
           problems.push("reads supabaseAdmin");
         }
-      } else if (!(
-        ts.isPropertyAccessExpression(parent) && parent.name === node
-      )) {
-        problems.push("passes the operation context on whole");
       }
+
+      ts.forEachChild(node, visit);
+    };
+
+    const { parent: handler } = context;
+
+    if (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler)) {
+      visit(handler.body);
+    }
+
+    return { problems, clients: new Set([`${name}.sessionClient`]) };
+  }
+
+  const problems: string[] = [];
+  const clients = new Set<string>();
+
+  for (const element of context.name.elements) {
+    if (ts.isBindingElement(element)) {
+      const field = (element.propertyName ?? element.name).getText();
+
+      if (element.dotDotDotToken !== undefined) {
+        problems.push("takes the rest of the operation context");
+      } else if (field === "supabaseAdmin") {
+        problems.push("reads supabaseAdmin");
+      } else if (field === "sessionClient") {
+        clients.add(element.name.getText());
+      } else if (!/^\w+$/.test(field)) {
+        problems.push("reads an operation context field by a computed name");
+      }
+    }
+  }
+
+  return { problems, clients };
+}
+
+function rpcCalls(root: ts.Node) {
+  const calls: { client: string; name: ts.Expression | undefined }[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "rpc"
+    ) {
+      calls.push({
+        client: node.expression.expression.getText(),
+        name: node.arguments[0],
+      });
     }
 
     ts.forEachChild(node, visit);
   };
 
-  visit(handler.body);
+  visit(root);
 
-  return problems;
+  return calls;
 }
 
-function guardParameter(node: ts.Node): string | undefined {
-  for (
-    let current: ts.Node | undefined = node;
-    current !== undefined;
-    current = current.parent
-  ) {
-    if (
-      (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) &&
-      ts.isCallExpression(current.parent) &&
-      calledName(current.parent.expression) === "withTenant" &&
-      current.parent.arguments[1] === current
-    ) {
-      return current.parameters[0]?.name.getText();
-    }
-  }
+function handlerProblems(handler: ts.ArrowFunction | ts.FunctionExpression) {
+  const { problems, clients } = readContext(handler.parameters[0]);
 
-  return undefined;
+  return [
+    ...problems,
+    ...rpcCalls(handler.body).flatMap(({ client }) =>
+      clients.has(client) ? [] : ["calls an RPC that is not on sessionClient"],
+    ),
+  ];
 }
 
-function rpcProblems(
-  node: ts.CallExpression,
+const guardProblems = (
+  handler: ts.Expression | undefined,
   guarded: readonly string[],
-): string[] {
-  if (
-    !ts.isPropertyAccessExpression(node.expression) ||
-    node.expression.name.text !== "rpc"
-  ) {
-    return [];
-  }
-
-  const problems: string[] = [];
-  const [name] = node.arguments;
-
-  if (
-    name === undefined ||
-    !ts.isStringLiteralLike(name) ||
-    !guarded.includes(name.text)
-  ) {
-    problems.push(
-      `calls ${name?.getText() ?? "an RPC"}, which is not in GUARDED_RPCS`,
-    );
-  }
-
-  if (node.expression.expression.getText() !== guardParameter(node)) {
-    problems.push("calls an RPC outside withTenant");
-  }
-
-  return problems;
-}
+) =>
+  handler !== undefined &&
+  (ts.isArrowFunction(handler) || ts.isFunctionExpression(handler))
+    ? rpcCalls(handler.body).flatMap(({ name }) =>
+        name !== undefined &&
+        ts.isStringLiteralLike(name) &&
+        guarded.includes(name.text)
+          ? []
+          : ["calls an RPC through withTenant, which takes no new name"],
+      )
+    : ["gives withTenant a function this check cannot read"];
 
 export function fileProblems(
   file: string,
   text: string,
   guarded: readonly string[] = guardedRpcNames(),
 ): string[] {
+  const tree = parse(file, text);
+
   const { sites } = z
     .looseObject({ sites: z.array(z.looseObject({ kind: z.string() })) })
     .parse(scanSource(file, text));
 
-  const problems = sites.map(
-    ({ kind }) => `is a service-role client site (${kind})`,
-  );
+  const problems = [
+    ...sites.map(({ kind }) => `is a service-role client site (${kind})`),
+    ...operationCalls(tree, OPERATIONS).flatMap(({ handler }) =>
+      handler === undefined
+        ? ["gives an operation a handler this check cannot read"]
+        : handlerProblems(handler),
+    ),
+  ];
 
   const visit = (node: ts.Node) => {
     if (ts.isImportSpecifier(node)) {
@@ -268,24 +236,17 @@ export function fileProblems(
       }
     }
 
-    if (ts.isCallExpression(node)) {
-      const name = calledName(node.expression);
-
-      if (OPERATIONS.has(name)) {
-        problems.push(...contextProblems(node.arguments[0]));
-      }
-
-      if (name === "withTenant" && node.arguments.length !== 2) {
-        problems.push("gives withTenant a client");
-      }
-
-      problems.push(...rpcProblems(node, guarded));
+    if (
+      ts.isCallExpression(node) &&
+      calledName(node.expression) === "withTenant"
+    ) {
+      problems.push(...guardProblems(node.arguments[1], guarded));
     }
 
     ts.forEachChild(node, visit);
   };
 
-  visit(parse(file, text));
+  visit(tree);
 
   return [...new Set(problems)].map((problem) => `${file}: ${problem}`);
 }

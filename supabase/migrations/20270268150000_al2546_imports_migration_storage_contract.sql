@@ -19,8 +19,13 @@
 --   * PUBLIC, anon, authenticated and service_role hold nothing. tenant_guard
 --     holds what a comment declares, in the form
 --     "tenant_guard grants: SELECT, INSERT on public.<table>": the comment of
---     the table or of a guarded function. Only a guarded function can declare
---     DELETE.
+--     the table or of a function. Only a function can declare DELETE.
+--   * a function that reads or writes one follows one of the two lanes of
+--     docs/security/tenant-guard.md. A human entry point opens with
+--     tenant_guard.begin_human_command, for authenticated only. A worker entry
+--     point opens with tenant_guard.enter, for service_role only, and its
+--     public wrapper takes the ID of a stored row, never a tenant. The
+--     catalogue gate judges both.
 -- A table without a tenant needs a reviewed entry in the harness's list.
 --
 -- This file adds:

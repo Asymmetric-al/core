@@ -4,6 +4,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
+import {
+  DOMAIN,
+  phase30Files,
+  repositorySources,
+} from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 import {
   GLOBAL_SCOPE_TABLES,
@@ -16,11 +21,9 @@ import {
   fileProblems,
   guardedRpcNames,
   migrationSources,
-  phase30Files,
   phase30Tables,
   prefixProblems,
   read,
-  repositorySources,
   withoutComments,
 } from "./source-rules";
 
@@ -31,7 +34,7 @@ const ROLLBACK = `supabase/migrations/rollback_${NAME}`;
 const REALSTACK =
   "tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts";
 
-const DOMAIN_FILE = "packages/api/src/admin/imports-migration/fixture.ts";
+const DOMAIN_FILE = `${DOMAIN}fixture.ts`;
 
 describe("#2546 migration text", () => {
   const sql = readFileSync(FORWARD, "utf-8");
@@ -110,7 +113,7 @@ describe("#2546 guarded data path", () => {
 
   it("holds for every Phase 30 source file", () => {
     expect(
-      phase30Files(sources).flatMap((file) =>
+      [...phase30Files(sources).modules].flatMap((file) =>
         fileProblems(file, sources.get(file) ?? ""),
       ),
     ).toEqual([]);
@@ -156,21 +159,21 @@ describe("#2546 guarded data path", () => {
       ["packages/api/src/admin/data-tools/list.ts", ""],
       [
         "packages/api/src/workflows/functions/run.ts",
-        'import { run } from "../../admin/imports-migration/run";',
+        'import { run } from "../../admin/imports-migration/fixture";',
       ],
       ["packages/api/src/workflows/functions/other.ts", 'import "inngest";'],
     ]);
 
-    expect(phase30Files(files)).toEqual([...files.keys()].slice(0, 3));
+    expect([...phase30Files(files).modules]).toEqual(
+      [...files.keys()].slice(0, 3),
+    );
   });
 
-  it("reads GUARDED_RPCS from the guard", () => {
-    expect(guardedRpcNames()).toEqual(
-      expect.arrayContaining([
-        "acquire_workflow_work_claim",
-        "release_workflow_work_claim",
-      ]),
-    );
+  it("leaves GUARDED_RPCS closed to every name but the workflow claim pair", () => {
+    expect(guardedRpcNames()).toEqual([
+      "acquire_workflow_work_claim",
+      "release_workflow_work_claim",
+    ]);
   });
 
   it.each([
@@ -178,7 +181,10 @@ describe("#2546 guarded data path", () => {
     "withOperation(async (context) => respond(context.requestId));",
     "withOperation(async () => respond());",
     'withTenant(tenantId, (guarded) => guarded.rpc("known", {}));',
-    'withTenant(tenantId, async (g) => { await g.rpc("known"); });',
+    'withOperation(async ({ sessionClient }) => sessionClient.rpc("start_import", {}));',
+    'withOperation(async ({ sessionClient: db }) => db.rpc("start_import", {}));',
+    'withOperation(async (context) => context.sessionClient.rpc("start_import", {}));',
+    'const run = (client: JobClient) => client.rpc("run_import_step", {});',
   ])("accepts %s", (text) => {
     expect(fileProblems(DOMAIN_FILE, text, ["known"])).toEqual([]);
   });
@@ -213,21 +219,21 @@ describe("#2546 guarded data path", () => {
       "admin_client",
     ],
     [
-      'withTenant(tenantId, (guarded) => guarded.rpc("unknown", {}));',
-      "not in GUARDED_RPCS",
+      'withTenant(tenantId, (guarded) => guarded.rpc("start_import", {}));',
+      "takes no new name",
     ],
     [
       "withTenant(tenantId, (guarded) => guarded.rpc(name, {}));",
-      "not in GUARDED_RPCS",
+      "takes no new name",
     ],
-    ['client.rpc("known", {});', "outside withTenant"],
+    ["withTenant(tenantId, run);", "cannot read"],
     [
-      'withTenant(tenantId, (guarded) => client.rpc("known", {}));',
-      "outside withTenant",
+      'withOperation(async ({ auth }) => client.rpc("start_import", auth));',
+      "not on sessionClient",
     ],
     [
-      'withTenant(tenantId, (guarded) => guarded.rpc("known", {}), client);',
-      "gives withTenant a client",
+      'withOperation(async (context) => context.db.rpc("start_import", {}));',
+      "not on sessionClient",
     ],
   ])("refuses %s", (text, problem) => {
     expect(fileProblems(DOMAIN_FILE, text, ["known"]).join("\n")).toContain(

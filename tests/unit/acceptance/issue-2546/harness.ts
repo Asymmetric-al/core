@@ -98,17 +98,12 @@ select jsonb_build_object(
       where g.tgrelid = t.oid and not g.tgisinternal), '[]')
   ) order by t.name) from tables t), '[]'),
   'functions', (select jsonb_agg(jsonb_build_object(
-      'name', n.nspname || '.' || p.proname, 'schema', n.nspname,
-      'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
-      'searchPath', coalesce((select setting from unnest(p.proconfig) setting
-        where starts_with(setting, 'search_path=')), ''),
+      'name', n.nspname || '.' || p.proname,
+      'signature', format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)),
+      'schema', n.nspname, 'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
       'trigger', p.prorettype = 'trigger'::regtype,
       'body', p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''),
-      'comment', coalesce(obj_description(p.oid, 'pg_proc'), ''),
-      'callers', coalesce((select jsonb_agg(distinct
-          case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end)
-        from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-        where a.grantee <> p.proowner), '[]')
+      'comment', coalesce(obj_description(p.oid, 'pg_proc'), '')
     ) order by n.nspname, p.proname)
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname not in ('pg_catalog', 'information_schema')
@@ -161,14 +156,13 @@ const tableSchema = z.object({
 
 const functionSchema = z.object({
   name: z.string(),
+  signature: z.string(),
   schema: z.string(),
   owner: z.string(),
   definer: z.boolean(),
-  searchPath: z.string(),
   trigger: z.boolean(),
   body: z.string(),
   comment: z.string(),
-  callers: z.array(z.string()),
 });
 
 const catalogSchema = z.object({
@@ -382,10 +376,10 @@ const declaredGrants = (comment: string, table: string) =>
 
 function grantProblems(
   table: Table,
-  guarded: readonly Routine[],
+  lane: ReadonlySet<Routine>,
   serverGrants: readonly string[],
 ): string[] {
-  const declaredByFunctions = guarded.flatMap((routine) =>
+  const declaredByFunctions = [...lane].flatMap((routine) =>
     declaredGrants(routine.comment, table.name),
   );
 
@@ -465,48 +459,15 @@ function tenantProblems(table: Table): string[] {
   return problems;
 }
 
-function guardedFunctionProblems(routine: Routine): string[] {
-  const problems: string[] = [];
-
-  if (
-    routine.owner !== "tenant_guard" ||
-    !routine.definer ||
-    routine.searchPath !== 'search_path=""'
-  ) {
-    problems.push(
-      "is not a tenant_guard-owned definer with an empty search path",
-    );
-  }
-
-  if (!same(routine.callers, ["service_role"])) {
-    problems.push("is not executable by service_role alone");
-  }
-
-  if (
-    !/\bbegin\s+perform\s+tenant_guard\.enter\(\s*p_tenant_id\s*\)\s*;/i.test(
-      routine.body,
-    )
-  ) {
-    problems.push("does not enter the guard first");
-  }
-
-  return problems;
-}
-
-function wrapperProblems(routine: Routine): string[] {
-  return routine.schema === "public" &&
-    !routine.definer &&
-    routine.searchPath === 'search_path=""' &&
-    same(routine.callers, ["service_role"])
-    ? []
-    : ["is not an invoker wrapper for service_role alone"];
-}
-
 function gateFailures(snapshot: unknown) {
   return z
     .looseObject({
       failures: z.array(
-        z.looseObject({ code: z.string(), table: z.string().optional() }),
+        z.looseObject({
+          code: z.string(),
+          table: z.string().optional(),
+          function: z.string().optional(),
+        }),
       ),
     })
     .parse(
@@ -525,6 +486,32 @@ function gateFailures(snapshot: unknown) {
         jsonFile(DEFINER_CALLER_CHECK_EXCEPTIONS_PATH),
       ),
     ).failures;
+}
+
+function laneFunctions(
+  routines: readonly Routine[],
+  reading: readonly Routine[],
+): ReadonlySet<Routine> {
+  const lane = new Set(
+    reading.filter((routine) => routine.schema === "tenant_guard"),
+  );
+
+  const calls = new Map(
+    routines.map((routine) => [
+      routine,
+      z.array(z.string()).parse(callsIntoCommandSchemas(routine.body)),
+    ]),
+  );
+
+  for (const { name } of lane) {
+    for (const [caller, called] of calls) {
+      if (called.includes(name)) {
+        lane.add(caller);
+      }
+    }
+  }
+
+  return lane;
 }
 
 export const denyByDefaultTables = () =>
@@ -559,15 +546,13 @@ export async function readPhase30Contract(
   const globalNames = new Set(globals.keys());
   const problems = new Map<string, string[]>();
 
-  const guarded = functions.filter(
-    (routine) =>
-      !routine.trigger &&
-      routine.schema === "tenant_guard" &&
-      tables.some((table) => routine.body.includes(`public.${table.name}`)),
+  const routines = functions.filter((routine) => !routine.trigger);
+
+  const reading = routines.filter((routine) =>
+    tables.some((table) => routine.body.includes(table.name)),
   );
 
-  const guardedNames = new Set(guarded.map((routine) => routine.name));
-  const wrappers: Routine[] = [];
+  const lane = laneFunctions(routines, reading);
 
   for (const table of tables) {
     const entry = globals.get(table.name);
@@ -580,14 +565,18 @@ export async function readPhase30Contract(
     problems.set(table.name, [
       ...found,
       ...failures
-        .filter((failure) => failure.table === table.name)
+        .filter((failure) =>
+          [table.name, `${table.schema}.${table.name}`].includes(
+            failure.table ?? "",
+          ),
+        )
         .map((failure) => failure.code),
       ...(denyByDefault.has(table.name)
         ? ["is on the deny-by-default list"]
         : []),
       ...scopeProblems(table, globalNames),
       ...stateGuardProblems(table, entry?.stateColumn),
-      ...grantProblems(table, guarded, entry?.serverGrants ?? []),
+      ...grantProblems(table, lane, entry?.serverGrants ?? []),
       ...(entry === undefined
         ? tenantProblems(table)
         : [
@@ -604,28 +593,22 @@ export async function readPhase30Contract(
     }
   }
 
-  for (const routine of functions) {
-    if (guardedNames.has(routine.name)) {
-      problems.set(routine.name, guardedFunctionProblems(routine));
-    } else if (
-      z
-        .array(z.string())
-        .parse(callsIntoCommandSchemas(routine.body))
-        .some((name) => guardedNames.has(name))
-    ) {
-      wrappers.push(routine);
-      problems.set(routine.name, wrapperProblems(routine));
-    } else if (
-      !routine.trigger &&
-      tables.some((table) => routine.body.includes(table.name))
-    ) {
-      problems.set(routine.name, ["reaches a table outside the guard"]);
-    }
+  for (const routine of new Set([...lane, ...reading])) {
+    const guarded = routine.definer
+      ? routine.owner === "tenant_guard"
+      : lane.has(routine);
+
+    problems.set(routine.signature, [
+      ...failures
+        .filter((failure) => failure.function === routine.signature)
+        .map((failure) => failure.code),
+      ...(guarded ? [] : ["does not run as tenant_guard"]),
+    ]);
   }
 
   return {
     tables: tables.map((table) => table.name),
-    functions: [...guarded, ...wrappers].map((routine) => routine.name).sort(),
+    functions: [...lane].map((routine) => routine.signature).sort(),
     problems: Object.fromEntries(problems),
   };
 }
