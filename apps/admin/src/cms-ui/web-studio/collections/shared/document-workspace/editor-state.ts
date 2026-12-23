@@ -345,11 +345,11 @@ export function describeStoppedSave({
     : `${STOP_REASON_TEXT[reason]} ${KEEP_THEN_RELOAD}`;
 }
 
-function needsFixes({
+export function needsFixes({
   isValid,
   saveOutcome,
   submitted,
-}: SaveStateInput): boolean {
+}: Pick<SaveStateInput, "isValid" | "saveOutcome" | "submitted">): boolean {
   return (submitted && !isValid) || saveOutcome?.kind === "invalid";
 }
 

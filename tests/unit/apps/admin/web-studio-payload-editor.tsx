@@ -187,6 +187,21 @@ export const disconnected: Answer = () => {
   throw new TypeError("Failed to fetch");
 };
 
+export const after =
+  (ms: number, answer: Answer): Answer =>
+  async (save) => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+    return await answer(save);
+  };
+
+export const savedAs =
+  (change: (body: SaveBody) => SaveBody): Answer =>
+  (save) =>
+    saved({ ...save, body: change(save.body) });
+
 const openGates = new Set<(answer: Answer) => void>();
 
 export function held() {
@@ -282,6 +297,8 @@ export async function closeStudio() {
   }
 
   openGates.clear();
+  formStatePace.ms = 0;
+  refusedFields.clear();
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -299,6 +316,11 @@ export function connectStudio() {
   return network;
 }
 
+const refusedFields = new Map<
+  string,
+  { errorMessage: string; passesCondition: boolean; valid: false }
+>();
+
 const fieldStateSchema = z.looseObject({ value: z.json().optional() });
 
 const formStateRequestSchema = z.object({
@@ -315,6 +337,11 @@ function fieldAnswer(
   const value = data && path in data ? data[path] : sent.value;
   const required = path === "title" || path === "label";
   const isEmpty = value === undefined || value === null || value === "";
+  const refused = refusedFields.get(path);
+
+  if (refused) {
+    return { ...sent, ...refused, value };
+  }
 
   return required && !skipValidation && isEmpty
     ? {
@@ -328,10 +355,18 @@ function fieldAnswer(
 
 export const serverFunctions: { args: unknown; name: string }[] = [];
 
+export const formStatePace = { ms: 0 };
+
 const serverFunction: ComponentProps<
   typeof RootProviders
->["serverFunction"] = ({ args, name }) => {
+>["serverFunction"] = async ({ args, name }) => {
   serverFunctions.push({ args, name });
+
+  if (formStatePace.ms > 0) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, formStatePace.ms);
+    });
+  }
 
   if (name !== "form-state") {
     return { items: [], page: 1, totalDocs: 0 };
@@ -388,6 +423,8 @@ type OpenForm = { current: PayloadForm | null };
 
 const openForm: OpenForm = { current: null };
 
+export const modifiedSeen: boolean[] = [];
+
 function FormReader() {
   const form = useForm();
   const modified = useFormModified();
@@ -395,6 +432,10 @@ function FormReader() {
   useEffect(() => {
     openForm.current = { ...form, modified };
   });
+
+  useEffect(() => {
+    modifiedSeen.push(modified);
+  }, [modified]);
 
   return null;
 }
@@ -405,6 +446,24 @@ export function payloadForm(): PayloadForm {
   }
 
   return openForm.current;
+}
+
+export function refuseField(path: string, passesCondition: boolean) {
+  const refused = {
+    errorMessage: "Not allowed.",
+    passesCondition,
+    valid: false as const,
+  };
+
+  refusedFields.set(path, refused);
+  act(() => {
+    payloadForm().dispatchFields({
+      type: "UPDATE_MANY",
+      formState: {
+        [path]: { ...payloadForm().getField(path), ...refused },
+      },
+    });
+  });
 }
 
 export const LEAVE_LINK = "/web-studio/collections/media";
@@ -483,6 +542,7 @@ function Editor({
               />
             ) : (
               <NativeCollectionEditView
+                BeforeDocumentMeta={<FormReader />}
                 documentSubViewType="default"
                 formState={{}}
                 studioCollection={collection}
@@ -541,6 +601,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   installBrowser();
   clock.savedAt = Date.parse(OPENED);
   serverFunctions.length = 0;
+  modifiedSeen.length = 0;
   window.history.replaceState(
     null,
     "",

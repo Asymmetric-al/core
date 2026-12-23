@@ -197,6 +197,33 @@ describe("FR-88: leaving a page with unsaved text", () => {
     expect(leaveButtons()).toHaveLength(0);
   });
 
+  it.each([
+    ["a place on this page", { href: "#summary" }],
+    [
+      "an address that opens in a new tab",
+      { href: LEAVE_LINK, target: "_blank" },
+    ],
+    ["a download", { download: "", href: LEAVE_LINK }],
+  ])("does not ask for a link to %s", async (_name, attributes) => {
+    await openStudioEditor();
+    type("title", "One");
+    await pass(100);
+    const link = document.createElement("a");
+
+    for (const [name, value] of Object.entries(attributes)) {
+      link.setAttribute(name, value);
+    }
+
+    link.addEventListener("click", (event) => event.preventDefault());
+    document.body.append(link);
+    fireEvent.click(link);
+    await pass(300);
+    link.remove();
+
+    expect(leaveButtons()).toHaveLength(0);
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
   it("leaves a collection without drafts to Payload's one guard", async () => {
     await openStudioEditor({ collection: "navigation" });
     type("label", "Main menu");

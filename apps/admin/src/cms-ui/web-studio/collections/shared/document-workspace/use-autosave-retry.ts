@@ -3,6 +3,7 @@ import {
   useConfig,
   useDocumentInfo,
   useForm,
+  useFormModified,
   useFormProcessing,
   useLocale,
 } from "@payloadcms/ui";
@@ -10,20 +11,20 @@ import { formatAdminURL, hasDraftValidationEnabled } from "payload/shared";
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
-import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { openText } from "../../../shell/web-studio-open-text";
 import {
   hurryRetry,
   readSaveStatus,
 } from "../../../shell/web-studio-save-status";
 
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
-import type { Data, FormState } from "payload";
+import type { FormState } from "payload";
 
 const QUIET_AFTER_TYPING_MS = 2500;
 
@@ -39,19 +40,6 @@ function holdsOtherValues(before: FormState, after: FormState): boolean {
   return (
     paths.length !== Object.keys(before).length ||
     paths.some((path) => before[path]?.value !== after[path]?.value)
-  );
-}
-
-const sentTextSchema = z.looseObject({});
-
-const comparableText = (data: Data): string =>
-  JSON.stringify({ ...data, _status: undefined, updatedAt: undefined });
-
-function isTextUnsent(data: Data, sentText: string | null): boolean {
-  return (
-    sentText !== null &&
-    comparableText(data) !==
-      comparableText(sentTextSchema.parse(JSON.parse(sentText)))
   );
 }
 
@@ -76,6 +64,7 @@ export function useAutosaveRetry({
 }): void {
   const form = useForm();
   const [fields] = useAllFormFields();
+  const modified = useFormModified();
   const processing = useFormProcessing();
   const locale = useLocale()?.code;
 
@@ -98,22 +87,14 @@ export function useAutosaveRetry({
     () => true,
   );
 
-  const [unsentAttempt, setUnsentAttempt] = useState<number | null>(null);
   const typedAt = useRef(0);
   const lastFields = useRef(fields);
-  const isInFlight = status.inFlight.size > 0;
-
-  const holdsUnsentText =
-    status.outcome.kind === "saved" && unsentAttempt === status.attempt;
-
-  const isWanted = status.outcome.kind === "retrying" || holdsUnsentText;
+  const { hasUnsentText } = status;
+  const isWanted = status.outcome.kind === "retrying" || hasUnsentText;
   const isAllowed = isOnline || status.retry.isAsked;
 
   const isReady =
     isWanted && isAllowed && !processing && !hasInvalidField(fields);
-
-  const closesOverlap =
-    status.overlapped && !isInFlight && status.outcome.kind === "saved";
 
   const send = useEffectEvent(async () => {
     if (readSaveStatus(saveKey)?.inFlight.size !== 0) {
@@ -159,9 +140,7 @@ export function useAutosaveRetry({
     }
   });
 
-  const findUnsentText = useEffectEvent(() =>
-    isTextUnsent(form.getData(), status.sentText),
-  );
+  useEffect(() => openText(saveKey, form.getData), [form, saveKey]);
 
   useEffect(() => {
     if (holdsOtherValues(lastFields.current, fields)) {
@@ -175,7 +154,7 @@ export function useAutosaveRetry({
     }
 
     const due = Math.max(
-      holdsUnsentText ? 0 : status.retry.at,
+      hasUnsentText ? 0 : status.retry.at,
       typedAt.current + QUIET_AFTER_TYPING_MS,
     );
 
@@ -185,20 +164,13 @@ export function useAutosaveRetry({
     );
 
     return () => clearTimeout(timer);
-  }, [fields, holdsUnsentText, isReady, status.retry.at]);
+  }, [fields, hasUnsentText, isReady, status.retry.at]);
 
-  useEffect(() => {
-    if (!closesOverlap || !findUnsentText()) {
-      return () => undefined;
-    }
-
-    const timer = setTimeout(() => {
+  useLayoutEffect(() => {
+    if (hasUnsentText && !modified) {
       form.setModified(true);
-      setUnsentAttempt(status.attempt);
-    }, 0);
-
-    return () => clearTimeout(timer);
-  }, [closesOverlap, form, status.attempt]);
+    }
+  }, [form, hasUnsentText, modified]);
 
   useEffect(() => {
     const hurry = () => hurryRetry(saveKey);

@@ -29,6 +29,8 @@ One module owns each part; use it rather than a second copy.
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `shell/web-studio-document-save.ts`                | One save at a time per document, the 30-second limit for an autosave, what the form is told  |
 | `shell/web-studio-save-status.ts`                  | What the last save's answer means, and when the next try is due                              |
+| `shell/web-studio-open-text.ts`                    | Whether the form still holds text the last save did not send                                 |
+| `…/document-workspace/document-undone-text.ts`     | Calling a page saved again when a change was typed and undone                                |
 | `…/document-workspace/use-autosave-retry.ts`       | Sending the form's current text again; never from a second timer elsewhere                   |
 | `…/document-workspace/editor-state.ts`             | The words in the badge and the Autosave row                                                  |
 | `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                 |

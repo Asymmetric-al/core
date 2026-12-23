@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, renderHook } from "@testing-library/react";
+import { cleanup, fireEvent, renderHook } from "@testing-library/react";
+import { useEffect } from "react";
 import {
   afterEach,
   assert,
@@ -12,6 +13,7 @@ import {
 } from "vitest";
 
 import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { openText } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-open-text";
 import {
   fieldRefusalSchema,
   hurryRetry,
@@ -133,7 +135,6 @@ describe("FR-88: which answer decides", () => {
         attempt: second,
         failures: kind === "retrying" ? 1 : 0,
         outcome: { kind },
-        overlapped: true,
         sentText: "two",
       });
       expect(current().inFlight.size).toBe(0);
@@ -179,6 +180,69 @@ describe("FR-88: which answer decides", () => {
     second.unmount();
     settleSave(other, attempt, FAILED);
     expect(readSaveStatus(other)).toBeNull();
+  });
+});
+
+describe("FR-88: text the last save did not send", () => {
+  const form = { title: "one" };
+
+  function save(during: () => void) {
+    const attempt = startSave(KEY, JSON.stringify(form));
+    vi.advanceTimersByTime(100);
+    during();
+    settleSave(KEY, attempt, SAVED);
+
+    return current().hasUnsentText;
+  }
+
+  const rewrite = () => {
+    form.title += "!";
+  };
+
+  const typeMore = () => {
+    fireEvent.keyDown(document.body, { key: "a" });
+    rewrite();
+  };
+
+  beforeEach(() => {
+    form.title = "one";
+    renderHook(() =>
+      useEffect(() => openText(KEY, () => ({ ...form, updatedAt: NOW })), []),
+    );
+  });
+
+  it("asks for at most three saves in a row that no person caused", () => {
+    expect([1, 2, 3, 4, 5].map(() => save(rewrite))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("counts from the start again after a save that held everything", () => {
+    for (let round = 0; round < 5; round += 1) {
+      save(rewrite);
+    }
+
+    expect(save(() => undefined)).toBe(false);
+    expect(save(rewrite)).toBe(true);
+  });
+
+  it("never stops asking while a person types", () => {
+    expect([1, 2, 3, 4, 5, 6].map(() => save(typeMore))).not.toContain(false);
+  });
+
+  it("asks for nothing when the save failed, when no text was sent, and once the editor is closed", () => {
+    settleSave(KEY, startSave(KEY, '{"title":"two"}'), FAILED);
+    expect(current().hasUnsentText).toBe(false);
+    settleSave(KEY, startSave(KEY, null), SAVED);
+    expect(current().hasUnsentText).toBe(false);
+
+    cleanup();
+    renderHook(() => useOpenSaveStatus(KEY));
+    expect(save(rewrite)).toBe(false);
   });
 });
 

@@ -1,0 +1,65 @@
+import { useAllFormFields, useForm, useFormModified } from "@payloadcms/ui";
+import { getDataFromFormState } from "payload/shared";
+import { useEffect, useRef } from "react";
+
+import {
+  comparableSentText,
+  comparableText,
+} from "../../../shell/web-studio-open-text";
+
+import type { SaveStatus } from "../../../shell/web-studio-save-status";
+
+const QUIET_AFTER_UNDOING_MS = 500;
+
+const isSettled = ({ hasUnsentText, inFlight, outcome }: SaveStatus) =>
+  inFlight.size === 0 &&
+  !hasUnsentText &&
+  (outcome.kind === "none" || outcome.kind === "saved");
+
+export function DocumentUndoneText({
+  status,
+}: {
+  status: SaveStatus | null;
+}): null {
+  const form = useForm();
+  const [fields] = useAllFormFields();
+  const modified = useFormModified();
+  const savedText = useRef<string | null>(null);
+  const savedBy = useRef(0);
+
+  useEffect(() => {
+    if (status && !isSettled(status)) {
+      return () => undefined;
+    }
+
+    if (
+      status?.outcome.kind === "saved" &&
+      savedBy.current !== status.decidedBy
+    ) {
+      savedBy.current = status.decidedBy;
+      savedText.current =
+        status.sentText === null ? null : comparableSentText(status.sentText);
+    }
+
+    const text = comparableText(getDataFromFormState(fields, true));
+
+    if (!modified) {
+      savedText.current = text;
+
+      return () => undefined;
+    }
+
+    if (text !== savedText.current) {
+      return () => undefined;
+    }
+
+    const timer = setTimeout(
+      () => form.setModified(false),
+      QUIET_AFTER_UNDOING_MS,
+    );
+
+    return () => clearTimeout(timer);
+  }, [fields, form, modified, status]);
+
+  return null;
+}

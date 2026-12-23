@@ -10,6 +10,7 @@ import {
   disconnected,
   DOC,
   failed,
+  held,
   openStudioEditor,
   OPENED,
   pass,
@@ -24,6 +25,10 @@ import {
 const KEEP = "Copy anything you want to keep, then reload.";
 const MAYBE_SAVED = "An earlier save may have gone through";
 const MINUTES = 60_000;
+const FAILING = "Your latest changes are not saved. We'll keep trying.";
+
+const PAUSED =
+  "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
 
 let network: ReturnType<typeof connectStudio>;
 
@@ -309,20 +314,87 @@ describe("FR-88: what a screen reader hears", () => {
     await typeAndWait("Two");
     await pass(3 * MINUTES);
     expect(network.saves.length).toBeGreaterThan(5);
-    expect(heard()).toEqual([
-      "Your latest changes are not saved. We'll keep trying.",
-    ]);
+    expect(heard()).toEqual([FAILING]);
 
     network.otherwise = saved;
     await pass(2 * MINUTES);
     await typeAndWait("Three");
     await typeAndWait("Four");
-    expect(heard()).toEqual([
-      "Your latest changes are not saved. We'll keep trying.",
-      "Your changes are saved.",
-    ]);
+    expect(heard()).toEqual([FAILING, "Your changes are saved."]);
     observer.disconnect();
     expect(statusRegion()).toBe(region);
+  });
+
+  it.each([
+    ["the server refuses a field on a later try", [invalid], "Two"],
+    ["a required field is emptied between tries", [], ""],
+  ])(
+    "says what the row says, Paused, when %s",
+    async (_name, answers, title) => {
+      await openStudioEditor();
+      network.answers.push(failed(503), ...answers);
+      await typeAndWait("One");
+      expect(statusRegion()?.textContent).toBe(FAILING);
+      type("title", title);
+      await pass(6000);
+      expect(state().autosave).toEqual([
+        "Paused",
+        "Fix the marked fields and autosave will continue.",
+      ]);
+      expect(statusRegion()?.textContent).toBe(PAUSED);
+
+      await typeAndWait("Three");
+      expect(state().autosave[0]).toBe("Saved");
+      expect(statusRegion()?.textContent).toBe("Your changes are saved.");
+    },
+  );
+
+  it("speaks of a refused field that follows a good save", async () => {
+    await openStudioEditor();
+    network.answers.push(saved, invalid);
+    await typeAndWait("One");
+    expect(statusRegion()?.textContent).toBe("");
+    await typeAndWait("Two");
+    expect(statusRegion()?.textContent).toBe(PAUSED);
+  });
+
+  it("does not say the changes are saved while a newer save is still in flight", async () => {
+    await openStudioEditor();
+    const retry = held();
+    const next = held();
+    network.answers.push(failed(503), retry.answer, next.answer);
+    await typeAndWait("One");
+    await pass(5100);
+    type("title", "Two");
+    await pass(2500);
+    retry.release(saved);
+    await pass(300);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+    expect(state().autosave[0]).toBe("Saving");
+    expect(statusRegion()?.textContent).toBe(FAILING);
+
+    next.release(saved);
+    await pass(300);
+    expect(state().autosave[0]).toBe("Saved");
+    expect(statusRegion()?.textContent).toBe("Your changes are saved.");
+  });
+
+  it("does not say the changes are saved while newer text still waits", async () => {
+    await openStudioEditor();
+    const retry = held();
+    network.answers.push(failed(503), retry.answer);
+    await typeAndWait("One");
+    await pass(5100);
+    type("title", "Two");
+    await pass(500);
+    retry.release(saved);
+    await pass(300);
+    expect(state().autosave[0]).toBe("Waiting");
+    expect(statusRegion()?.textContent).toBe(FAILING);
+
+    await pass(5000);
+    expect(titles()).toEqual(["One", "One", "Two"]);
+    expect(statusRegion()?.textContent).toBe("Your changes are saved.");
   });
 
   it.each([

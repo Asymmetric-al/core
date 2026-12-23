@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
+import { hasPersonActedSince, isTextUnsent } from "./web-studio-open-text";
 
 export type SaveFailureCause = "connection" | "server";
 
@@ -40,34 +41,39 @@ type SaveRetry = {
 
 export type SaveStatus = {
   readonly attempt: number;
+  readonly corrections: number;
   readonly decidedBy: number;
   readonly failures: number;
+  readonly hasUnsentText: boolean;
   readonly inFlight: ReadonlySet<number>;
   readonly isOutcomeUnknown: boolean;
   readonly outcome: SaveOutcome;
-  readonly overlapped: boolean;
   readonly retry: SaveRetry;
   readonly sentText: string | null;
   readonly spoken: "failing" | "nothing" | "recovered" | "stopped";
+  readonly startedAt: number;
 };
 
 const BACKOFF_MS = [5000, 10_000, 20_000, 40_000, 60_000] as const;
 const JITTER = 0.2;
 const LONGEST_WAIT_MS = 300_000;
+const MOST_CORRECTIONS = 3;
 
 const NO_RETRY: SaveRetry = { at: 0, isAsked: false, notBefore: 0 };
 
 const NEVER_SAVED: SaveStatus = {
   attempt: 0,
+  corrections: 0,
   decidedBy: 0,
   failures: 0,
+  hasUnsentText: false,
   inFlight: new Set(),
   isOutcomeUnknown: false,
   outcome: { kind: "none" },
-  overlapped: false,
   retry: NO_RETRY,
   sentText: null,
   spoken: "nothing",
+  startedAt: 0,
 };
 
 const statuses = new Map<string, SaveStatus>();
@@ -119,12 +125,13 @@ export const STALE_SAVE = decided({
 
 export const ENDED_SCOPE = decided({ kind: "ended", noticed: true });
 
+const isFinal = ({ kind }: SaveOutcome): boolean =>
+  kind === "ended" || kind === "stopped";
+
 export function readFinalRefusal(key: string): SaveResult | null {
   const outcome = statuses.get(key)?.outcome;
 
-  return outcome?.kind === "ended" || outcome?.kind === "stopped"
-    ? decided(outcome)
-    : null;
+  return outcome && isFinal(outcome) ? decided(outcome) : null;
 }
 
 const RETRIED_CLIENT_STATUSES = new Set([408, 425, 429]);
@@ -206,9 +213,10 @@ export function startSave(key: string, sentText: string | null): number {
     publish(key, {
       ...current,
       attempt: lastAttempt,
+      hasUnsentText: false,
       inFlight: new Set([...current.inFlight, lastAttempt]),
-      overlapped: current.inFlight.size > 0,
       sentText,
+      startedAt: Date.now(),
     });
   }
 
@@ -232,7 +240,7 @@ const SPOKEN_AFTER: Record<
   SaveStatus["spoken"] | null
 > = {
   ended: "stopped",
-  invalid: null,
+  invalid: "failing",
   none: null,
   retrying: "failing",
   stopped: "stopped",
@@ -249,10 +257,59 @@ function spokenAfter(
   return SPOKEN_AFTER[kind] ?? spoken;
 }
 
+function decide(
+  current: SaveStatus,
+  attempt: number,
+  { isUnknown, outcome: answered, retryAfterMs }: SaveResult,
+): SaveStatus {
+  const staysStopped =
+    isFinal(current.outcome) && !isFinal(answered) && answered.kind !== "saved";
+
+  const outcome = staysStopped ? current.outcome : answered;
+  const failures = outcome.kind === "retrying" ? current.failures + 1 : 0;
+
+  return {
+    ...current,
+    decidedBy: attempt,
+    failures,
+    isOutcomeUnknown:
+      outcome.kind !== "saved" && (isUnknown || current.isOutcomeUnknown),
+    outcome,
+    retry: failures > 0 ? retryAfterFailure(failures, retryAfterMs) : NO_RETRY,
+    spoken: spokenAfter(outcome, current.spoken),
+  };
+}
+
+function checkText(
+  key: string,
+  settled: SaveStatus,
+  spokenBefore: SaveStatus["spoken"],
+): SaveStatus {
+  if (settled.outcome.kind !== "saved") {
+    return settled;
+  }
+
+  if (settled.inFlight.size > 0) {
+    return { ...settled, spoken: spokenBefore };
+  }
+
+  if (!isTextUnsent(key, settled.sentText)) {
+    return { ...settled, corrections: 0 };
+  }
+
+  const corrections = hasPersonActedSince(settled.startedAt)
+    ? 1
+    : settled.corrections + 1;
+
+  return corrections > MOST_CORRECTIONS
+    ? settled
+    : { ...settled, corrections, hasUnsentText: true, spoken: spokenBefore };
+}
+
 export function settleSave(
   key: string,
   attempt: number,
-  { isUnknown, outcome, retryAfterMs }: SaveResult,
+  result: SaveResult,
 ): void {
   const current = statuses.get(key);
 
@@ -263,25 +320,14 @@ export function settleSave(
   const inFlight = new Set(current.inFlight);
   inFlight.delete(attempt);
 
-  if (attempt < current.decidedBy) {
-    publish(key, { ...current, inFlight });
-
-    return;
-  }
-
-  const failures = outcome.kind === "retrying" ? current.failures + 1 : 0;
-
-  publish(key, {
-    ...current,
-    decidedBy: attempt,
-    failures,
+  const settled = {
+    ...(attempt < current.decidedBy
+      ? current
+      : decide(current, attempt, result)),
     inFlight,
-    isOutcomeUnknown:
-      outcome.kind !== "saved" && (isUnknown || current.isOutcomeUnknown),
-    outcome,
-    retry: failures > 0 ? retryAfterFailure(failures, retryAfterMs) : NO_RETRY,
-    spoken: spokenAfter(outcome, current.spoken),
-  });
+  };
+
+  publish(key, checkText(key, settled, current.spoken));
 }
 
 export function refuseSave(key: string, result: SaveResult): void {

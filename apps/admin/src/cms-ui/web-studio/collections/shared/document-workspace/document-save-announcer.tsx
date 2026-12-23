@@ -11,12 +11,18 @@ const SPOKEN: Record<SaveStatus["spoken"], string> = {
   stopped: "",
 };
 
+const SPOKEN_WHILE_PAUSED =
+  "Your latest changes are not saved. Fix the marked fields and autosave will continue.";
+
 export function DocumentSaveAnnouncer({
+  isPaused,
   status,
 }: {
+  isPaused: boolean;
   status: SaveStatus | null;
 }) {
   const outcome = status?.outcome;
+  const spoken = status?.spoken ?? "nothing";
 
   const alert =
     outcome &&
@@ -27,7 +33,11 @@ export function DocumentSaveAnnouncer({
 
   return (
     <div data-web-studio-save-announcer="" className="sr-only">
-      <p role="status">{SPOKEN[status?.spoken ?? "nothing"]}</p>
+      <p role="status">
+        {spoken === "failing" && isPaused
+          ? SPOKEN_WHILE_PAUSED
+          : SPOKEN[spoken]}
+      </p>
       {alert ? (
         <p role="alert">Your latest changes are not saved. {alert}</p>
       ) : null}

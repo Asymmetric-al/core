@@ -56,12 +56,14 @@ import {
 } from "./document-preview-links";
 import { DocumentSaveAnnouncer } from "./document-save-announcer";
 import { NativeDocumentSubtitle } from "./document-subtitle";
+import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
   describeUnpublishedVersions,
   isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
+  needsFixes,
 } from "./editor-state";
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
@@ -990,7 +992,14 @@ function NativeDocumentFormBridge({
 
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
+  const saveState = {
+    isValid: !hasInvalidFields,
+    saveOutcome: saveStatus?.outcome,
+    submitted,
+  };
+
   const stateItems = buildNativeDocumentStateItems({
+    ...saveState,
     backgroundProcessing,
     coreHead,
     coreHeadStatus,
@@ -1005,17 +1014,14 @@ function NativeDocumentFormBridge({
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
-    isValid: !hasInvalidFields,
     modified,
     mostRecentVersionIsAutosaved,
     previewSupported,
     previewURL: model.authenticatedPreviewURL,
     processing: processing || documentIsInitializing || formInitializing,
-    saveOutcome: saveStatus?.outcome,
     saveOutcomeUnknown: saveStatus?.isOutcomeUnknown,
     saveRefused: Boolean(loadedSave?.conflict),
     status: documentData?._status,
-    submitted,
     unpublishedVersionCount,
     uploadStatus,
   });
@@ -1034,7 +1040,11 @@ function NativeDocumentFormBridge({
       {studioConfig.hasDrafts ? (
         <>
           <DocumentLeaveGuard />
-          <DocumentSaveAnnouncer status={saveStatus} />
+          <DocumentUndoneText status={saveStatus} />
+          <DocumentSaveAnnouncer
+            isPaused={needsFixes(saveState)}
+            status={saveStatus}
+          />
         </>
       ) : null}
       {studioConfig.hasDrafts && documentId && saveKey && saveStatus ? (
