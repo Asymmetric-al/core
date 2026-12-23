@@ -2614,7 +2614,9 @@ test("@cms Log out in Web Studio ends the session as Mission Control's sign-out 
 
   // The login page, as a new document, and it stays there: a signed-in
   // person who opens /login is sent on.
-  await page.waitForURL((url) => url.pathname === "/login");
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/, {
+    timeout: 60_000,
+  });
   await page.waitForLoadState("load");
   expect(new URL(page.url()).pathname).toBe("/login");
 

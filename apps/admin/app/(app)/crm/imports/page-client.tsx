@@ -43,7 +43,7 @@ import { useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 import { z } from "zod";
 
-import { ImportBatchPanel } from "./import-batch-panel";
+import { ActiveImportNotice, ImportBatchPanel } from "./import-batch-panel";
 import {
   IMPORT_CAPABILITY,
   IMPORT_SOURCE_PATTERN,
@@ -285,9 +285,16 @@ function ImportsScreen() {
   }
 
   return batchId === null ? (
-    <StartImport onStarted={showBatch} />
+    <div className="flex flex-col gap-4">
+      <ActiveImportNotice />
+      <StartImport onStarted={showBatch} />
+    </div>
   ) : (
-    <BatchView batchId={batchId} onReset={() => showBatch(null)} />
+    <BatchView
+      key={batchId}
+      batchId={batchId}
+      onReset={() => showBatch(null)}
+    />
   );
 }
 

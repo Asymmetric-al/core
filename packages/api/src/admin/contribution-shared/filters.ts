@@ -1,3 +1,5 @@
+import { sharedGiftMoneyBucket } from "./gift-state";
+
 import type {
   SharedContributionCorrectionState,
   SharedContributionCrmPostStatus,
@@ -71,6 +73,14 @@ function isReceiptAffected(input: SharedContributionFilterInput): boolean {
   );
 }
 
+function sharedPaymentFilterValue(
+  shared: SharedContributionRowFields,
+): SharedContributionPaymentStatus {
+  return sharedGiftMoneyBucket(shared) === "pending"
+    ? "pending"
+    : shared.paymentStatus;
+}
+
 export function matchesSharedContributionFilter(
   input: SharedContributionFilterInput,
   filter: SharedContributionFilter,
@@ -107,7 +117,7 @@ export function matchesSharedContributionFilter(
     }
 
     case "payment_status": {
-      return input.shared.paymentStatus === filter.value;
+      return sharedPaymentFilterValue(input.shared) === filter.value;
     }
 
     default: {

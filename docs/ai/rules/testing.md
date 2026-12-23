@@ -523,7 +523,12 @@ npx playwright show-report
   `toHaveURL` message then quotes the full timeout as if it had waited. Give
   `expect(page).toHaveURL` text or a regular expression there, which keeps
   checking until the timeout. `tests/unit/e2e/e2e-flake-guards.test.ts` fails if
-  the check right after a click on Sign out or Log out can stop early.
+  a check that can stop early follows a click on Sign out or Log out, before the
+  next click, page load or sign-in.
+- An open page loads itself again within about three seconds once the signed-in
+  person stops being an administrator or loses their place in the organization.
+  A `page.reload()` or `page.goto()` at that moment can fail with
+  `net::ERR_ABORTED`. Wait for what the new page shows instead.
 - CI enables Playwright retries (`retries: 2` when `CI=1`); keep specs
   idempotent so retries remain meaningful. A Playwright run whose config
   attaches the shared summary reporter

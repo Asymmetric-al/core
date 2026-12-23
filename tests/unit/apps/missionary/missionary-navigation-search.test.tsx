@@ -68,6 +68,7 @@ beforeEach(() => {
       [
         "/api/auth/session?profile=1",
         "/api/missionary/portal",
+        "/api/missionary/starting-guide/entry",
         "/api/follower-requests?status=pending",
       ].includes(path)
     ) {
