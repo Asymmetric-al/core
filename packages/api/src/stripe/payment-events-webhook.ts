@@ -8,6 +8,7 @@ import type { NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { z } from "zod";
 
+import { readInvoicePayments } from "../donate/recurring-operations/invoice-payments";
 import { createStripeClient } from "./client";
 import {
   INVOICE_READ_TIMEOUT_MS,
@@ -15,6 +16,7 @@ import {
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
   invoiceApplyArgs,
   paymentEventRoute,
+  storedEventPayload,
   subscriptionApplyArgs,
 } from "./payment-event-types";
 import { assertStripeTestModeKey } from "./test-mode-key";
@@ -162,10 +164,12 @@ export function createInvoiceReader(
 ): InvoicePaymentsReader {
   return {
     async retrieveInvoiceWithPayments({ account, invoiceId, timeoutMs }) {
-      const invoice = await stripe.invoices.retrieve(
-        invoiceId,
-        { expand: ["payments"] },
-        { stripeAccount: account, timeout: timeoutMs },
+      const invoice = await readInvoicePayments((expand) =>
+        stripe.invoices.retrieve(
+          invoiceId,
+          { expand },
+          { stripeAccount: account, timeout: timeoutMs },
+        ),
       );
 
       if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
@@ -311,7 +315,8 @@ export function createStripePaymentEventsWebhookHandler(
         provider_account_id: accountId,
         event_created_at: new Date(event.created * 1000).toISOString(),
         payload_sha256: createHash("sha256").update(rawBody).digest("hex"),
-        raw_payload: toJson(JSON.parse(rawBody)) ?? {},
+        raw_payload:
+          storedEventPayload(event.type, toJson(JSON.parse(rawBody))) ?? {},
         processing_status: tenantId ? "received" : "ignored",
         processing_outcome: resolveInitialProcessingOutcome(
           modeMismatch,
