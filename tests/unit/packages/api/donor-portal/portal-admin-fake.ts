@@ -536,7 +536,10 @@ interface ReceiptTransport {
   replies: ReceiptReply[];
   objects: Record<string, Uint8Array>;
   metadata?: Record<string, JsonObject>;
+  auditError?: { code: string; message: string };
 }
+
+const AUDIT_COMMAND = "record_export_audit";
 
 const sharedSdk =
   createFakeSupabaseClient(async () => {
@@ -549,6 +552,7 @@ export function receiptTransport(input: ReceiptTransport) {
   const inspections: string[] = [];
   const sessionCalls: { fn: string; args: JsonObject }[] = [];
   const adminDbCalls: string[] = [];
+  const audits: JsonObject[] = [];
   const tableNames: string[] = [];
   const rpcNames: string[] = [];
 
@@ -638,6 +642,20 @@ export function receiptTransport(input: ReceiptTransport) {
       return response;
     }
 
+    if (
+      input.fn === "staff_receipt_file_projection" &&
+      key === "receipt-fixture" &&
+      request.method === "POST" &&
+      url.pathname === `/rest/v1/rpc/${AUDIT_COMMAND}` &&
+      url.searchParams.size === 0
+    ) {
+      audits.push(z.record(z.string(), z.json()).parse(await request.json()));
+
+      return input.auditError
+        ? Response.json(input.auditError, { status: 400 })
+        : Response.json(receiptFixtureId(900 + audits.length));
+    }
+
     if (url.pathname.startsWith("/rest/v1/")) {
       adminDbCalls.push(url.pathname);
     }
@@ -705,12 +723,19 @@ export function receiptTransport(input: ReceiptTransport) {
     }
 
     const callerKey = z.object({ supabaseKey: z.literal("test-anon-key") });
+    const auditKey = z.object({ supabaseKey: z.literal("receipt-fixture") });
 
-    for (const client of [
-      ...tables.mock.contexts.slice(startTables),
-      ...rpcs.mock.contexts.slice(startRpc),
-    ]) {
+    const rpcCalls = rpcs.mock.calls.slice(startRpc).map(([name], index) => ({
+      name,
+      client: rpcs.mock.contexts[startRpc + index],
+    }));
+
+    for (const client of tables.mock.contexts.slice(startTables)) {
       callerKey.parse(client);
+    }
+
+    for (const { name, client } of rpcCalls) {
+      (name === AUDIT_COMMAND ? auditKey : callerKey).parse(client);
     }
 
     const expectedKey = z.object({
@@ -732,7 +757,9 @@ export function receiptTransport(input: ReceiptTransport) {
         tableNames.map((name) => [name]),
       ) ||
       !isDeepStrictEqual(
-        rpcs.mock.calls.slice(startRpc).map(([name]) => name),
+        rpcCalls
+          .map(({ name }) => name)
+          .filter((name) => name !== AUDIT_COMMAND),
         rpcNames,
       ) ||
       adminDbCalls.length !== 0
@@ -743,6 +770,7 @@ export function receiptTransport(input: ReceiptTransport) {
 
   return {
     storage: { downloads, inspections, cancelled, adminDbCalls },
+    audits,
     sessionCalls,
     verify,
   };

@@ -516,6 +516,34 @@ export function serviceClient(url: string, session?: SessionContext) {
   return { from, rpc };
 }
 
+export async function receiptAuditRequest(
+  url: string,
+  serviceKey: string,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) {
+  const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+  const headers = new Headers(init?.headers);
+
+  if (
+    origin !== FAKE_SUPABASE_URL ||
+    init?.method !== "POST" ||
+    pathname !== "/rest/v1/rpc/record_export_audit" ||
+    searchParams.size !== 0 ||
+    headers.get("apikey") !== serviceKey ||
+    headers.get("authorization") !== `Bearer ${serviceKey}`
+  ) {
+    throw new Error("Expected the audit writer's one command");
+  }
+
+  const { data, error } = await serviceClient(url).rpc(
+    "record_export_audit",
+    readRow(await new Response(init.body).json()),
+  );
+
+  return error ? Response.json(error, { status: 400 }) : Response.json(data);
+}
+
 type ReceiptData = {
   from: ReturnType<typeof serviceClient>["from"];
   rpc: (

@@ -1998,8 +1998,6 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   await enter(page, DEMO);
   const stamp = `wsleave-${Date.now()}`;
 
-  // Navigation keeps no versions, so its editor does not autosave and
-  // Payload guards an unsaved change (pages autosave and never ask).
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {

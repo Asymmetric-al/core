@@ -184,7 +184,8 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
     await db.query("set constraints all immediate");
     await db.query(`create function pg_temp.correct_fund(uuid,uuid,jsonb)
       returns uuid language sql security definer set search_path='' as $$
-        select private.append_posted_gift_successor($1,0,$2,'fund_correction',$3,'Reviewed correction',true) $$`);
+        select private.append_posted_gift_successor($1,0,$2,'fund_correction',$3,'Reviewed correction',true) $$;
+      grant execute on function pg_temp.correct_fund(uuid,uuid,jsonb) to authenticated`);
 
     return await asCaller(
       db,
