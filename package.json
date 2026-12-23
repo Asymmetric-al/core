@@ -104,7 +104,7 @@
     "verify:supabase-money": "bun run setup:verify && bun scripts/verify-money-units.ts",
     "verify:supabase-env": "node scripts/supabase-env-smoke.mjs",
     "verify:supabase-migrations": "node scripts/verify/supabase-migrations.mjs",
-    "verify:supabase-client-inventory": "node scripts/verify/supabase-client-inventory.mts --check",
+    "verify:supabase-client-inventory": "node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check",
     "verify:module-mocks": "node scripts/verify/module-mock-inventory.mts --policy",
     "verify:typescript-programs": "node scripts/verify/typescript-programs.mts --policy",
     "verify:down-sql-ownership": "node scripts/verify/down-sql-ownership.mjs",
