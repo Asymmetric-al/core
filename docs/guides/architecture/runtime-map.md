@@ -287,6 +287,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workflows/notification-policy`                     | Node.js (no `runtime` segment export) | Tenant notification overrides                                           |
 | admin      | `/api/admin/workflows/summaries`                               | Node.js (no `runtime` segment export) | Workflow run summaries, notification policy                             |
 | admin      | `/api/admin/users`                                             | Node.js (no `runtime` segment export) | Request-scoped member directory RPC                                     |
+| admin      | `/api/assignment`                                              | Node.js (no `runtime` segment export) | Whether the page's own assignment is live, asked by open pages          |
 | admin      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | admin      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | admin      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
@@ -384,6 +385,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/posts/[postId]/prayer`                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                       |
 | donor      | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                      |
+| missionary | `/api/assignment`                                              | Node.js (no `runtime` segment export) | Whether the page's own assignment is live, asked by open pages          |
 | missionary | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | missionary | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | missionary | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |

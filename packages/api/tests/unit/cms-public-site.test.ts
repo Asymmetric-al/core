@@ -146,6 +146,31 @@ describe("readPublicSite", () => {
     });
   });
 
+  it("keeps drawing an http:// item of a menu that is already live", async () => {
+    state.answer = {
+      data: [
+        {
+          name: "Harbor Light Mission",
+          navigation: menu([
+            { label: "About us", href: "/about-us" },
+            { label: "Partner", href: "http://partner.example/team" },
+          ]),
+          footer_credit: false,
+          site_id: SITE_ID,
+          generation: GEN,
+        },
+      ],
+      error: null,
+    };
+
+    const site = await readPublicSite(HOST);
+
+    expect(site?.menu).toEqual([
+      { label: "About us", href: "/about-us" },
+      { label: "Partner", href: "http://partner.example/team" },
+    ]);
+  });
+
   it("shows at most twelve menu items, in the menu's order", async () => {
     state.answer = {
       data: [

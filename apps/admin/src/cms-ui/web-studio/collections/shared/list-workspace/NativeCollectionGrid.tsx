@@ -935,19 +935,17 @@ function CollectionGrid({
   // options load from Payload with the viewer's access.
   const relationshipOptions = useRelationshipFilterOptions(fields);
 
-  // With one organization every row names the same one, so the grid and its
-  // cards leave that column out; it stays in Payload's saved columns, the
-  // filters and Group by, and returns once there is a second organization.
-  const soleOrganizationColumns = new Set(
+  const soleOptionColumns = new Set(
     filterableRelationships(fields).flatMap(({ name, relationTo }) =>
-      relationTo === "tenants" && relationshipOptions[name]?.length === 1
+      (relationTo === "tenants" || relationTo === "site-presentations") &&
+      relationshipOptions[name]?.length === 1
         ? [name]
         : [],
     ),
   );
 
   const shownColumns = dataColumns.filter(
-    (column) => !soleOrganizationColumns.has(column.accessor),
+    (column) => !soleOptionColumns.has(column.accessor),
   );
 
   // Reference columns keep Payload's text filter on the stored ID.
