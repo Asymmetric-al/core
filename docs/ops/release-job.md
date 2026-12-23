@@ -1336,7 +1336,7 @@ WHERE c.oid IN (
 );
 ```
 
-For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURRENTLY IF EXISTS public.<relname>;`, then dispatch again: the file builds the index afresh and runs on. If the ledger already holds `20260704140000` and the invalid-index gate names `donors_tenant_lower_email_idx`, drop it the same way and build it again by hand with the file's own statement, `CREATE INDEX CONCURRENTLY donors_tenant_lower_email_idx ON public.donors (tenant_id, lower(email));`. Never mark `20260704140000` applied while either index reads `f`, and do not edit the file (council R9).
+For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURRENTLY IF EXISTS public.<relname>;`, then dispatch again: the file builds the index afresh and runs on. If the ledger already holds `20260704140000` and the invalid-index gate names `donors_tenant_lower_email_idx`, drop it the same way and build it again by hand with the file's own statement, `CREATE INDEX CONCURRENTLY donors_tenant_lower_email_idx ON public.donors (tenant_id, lower(email));`. Run that same statement when the ledger holds the file and the check returns no row for this index: the drop finished and the build did not. Never mark `20260704140000` applied while either index reads `f`, and do not edit the file (council R9).
 
 **Batch tenant key (`20270152000100`–`20270152020000`) and donor key (`20270155010000`–`20270157010000`) recovery (AL-2671).**
 
