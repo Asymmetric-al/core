@@ -59,6 +59,72 @@ function show() {
   );
 }
 
+test("distinguishes events received together without relying on a visible account or payment", async () => {
+  const event = {
+    kind: "event",
+    state: "dead_letter",
+    createdAt: "2026-12-07T00:00:00Z",
+    generation: 8,
+  };
+
+  const first = "00000000-0000-4000-8000-000000000301";
+  const second = "00000000-0000-4000-8000-000000000302";
+  let sent: unknown;
+  request.mockImplementation(async (_, init) => {
+    if (init?.method === "POST") {
+      sent = JSON.parse(z.string().parse(init.body));
+
+      return Response.json({ outcome: "retried" });
+    }
+
+    return Response.json({
+      items: [
+        { ...event, id: first, eventType: "invoice.paid" },
+        { ...event, id: second, eventType: "v2.core.account.closed" },
+      ].filter(({ id }) => sent === undefined || id === first),
+      next: null,
+    });
+  });
+  const ui = show();
+  const rows = await ui.findAllByRole("listitem");
+  const [paid, closed] = rows;
+  assert.isDefined(paid);
+  assert.isDefined(closed);
+  expect(paid.textContent).toContain("Invoice paid");
+  expect(paid.textContent).toContain(first);
+  expect(closed.textContent).toContain("Account closed");
+  expect(closed.textContent).toContain(second);
+  fireEvent.click(within(closed).getByRole("button", { name: "Retry event" }));
+  expect(
+    within(closed).getByRole("button", { name: "Save decision" }),
+  ).toBeTruthy();
+  expect(
+    within(paid).queryByRole("button", { name: "Save decision" }),
+  ).toBeNull();
+
+  fireEvent.change(within(closed).getByLabelText("Decision reason"), {
+    target: { value: "Verified account access" },
+  });
+  fireEvent.click(
+    within(closed).getByRole("checkbox", { name: "Confirm this decision" }),
+  );
+  fireEvent.click(
+    within(closed).getByRole("button", { name: "Save decision" }),
+  );
+  await waitFor(() =>
+    expect(ui.queryByText(second, { exact: false })).toBeNull(),
+  );
+  expect(ui.getByText(first, { exact: false })).toBeTruthy();
+  expect(sent).toEqual({
+    kind: "event",
+    id: second,
+    generation: 8,
+    action: "retry",
+    reason: "Verified account access",
+    confirmed: true,
+  });
+});
+
 test("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,
