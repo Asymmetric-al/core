@@ -727,7 +727,12 @@ describe.skipIf(!ADMIN_URL)(
               identity_as_of: "giving",
               coverage: { amount, currency: "usd" },
               donor_terms: { state: "not_captured" },
-              monthly_signup_terms: "not_recorded",
+              monthly_signup_terms: {
+                state: "found",
+                term_rev: 1,
+                identity: { fund_id },
+                coverage: { amount, currency: "usd" },
+              },
             })),
           );
         }

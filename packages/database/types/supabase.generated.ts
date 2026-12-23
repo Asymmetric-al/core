@@ -12066,6 +12066,7 @@ export type Database = {
           posted_gift_line_id: string | null;
           previous_fund_id: string | null;
           previous_id: string | null;
+          purpose_snapshot: Json | null;
           reason: string;
           revision: number;
           tenant_id: string;
@@ -12086,6 +12087,7 @@ export type Database = {
           posted_gift_line_id?: string | null;
           previous_fund_id?: string | null;
           previous_id?: string | null;
+          purpose_snapshot?: Json | null;
           reason: string;
           revision: number;
           tenant_id: string;
@@ -12105,6 +12107,7 @@ export type Database = {
           posted_gift_line_id?: string | null;
           previous_fund_id?: string | null;
           previous_id?: string | null;
+          purpose_snapshot?: Json | null;
           reason?: string;
           revision?: number;
           tenant_id?: string;
@@ -13545,6 +13548,7 @@ export type Database = {
           is_fee_cover: boolean;
           line_id: string;
           missionary_id: string | null;
+          purpose_snapshot: Json | null;
           tenant_id: string;
           term_rev: number;
           version_num: number;
@@ -13562,6 +13566,7 @@ export type Database = {
           is_fee_cover: boolean;
           line_id: string;
           missionary_id?: string | null;
+          purpose_snapshot?: Json | null;
           tenant_id: string;
           term_rev: number;
           version_num: number;
@@ -13578,6 +13583,7 @@ export type Database = {
           is_fee_cover?: boolean;
           line_id?: string;
           missionary_id?: string | null;
+          purpose_snapshot?: Json | null;
           tenant_id?: string;
           term_rev?: number;
           version_num?: number;
