@@ -210,6 +210,48 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("keeps one initial receipt per number in a legal entity and one terminal outcome per provider payment as valid unique indexes (AL-2671 FR-23)", async () => {
+      const indexes = await db.query<{
+        name: string;
+        on: string;
+        unique: boolean;
+        usable: boolean;
+        keys: string[];
+        predicate: string;
+      }>(
+        `SELECT i.relname AS name, x.indrelid::regclass::text AS on, x.indisunique AS unique,
+                x.indisvalid AND x.indisready AND x.indislive AS usable,
+                ARRAY(SELECT pg_get_indexdef(x.indexrelid, k, true) FROM generate_series(1, x.indnkeyatts) AS k ORDER BY k) AS keys,
+                pg_get_expr(x.indpred, x.indrelid) AS predicate
+           FROM pg_index AS x
+           JOIN pg_class AS i ON i.oid = x.indexrelid
+           JOIN pg_namespace AS n ON n.oid = i.relnamespace
+          WHERE n.nspname = 'public'
+            AND i.relname IN ('gift_receipt_facts_initial_number_unique', 'payment_observations_terminal_key')
+          ORDER BY i.relname COLLATE "C"`,
+      );
+
+      expect(indexes.rows).toEqual([
+        {
+          name: "gift_receipt_facts_initial_number_unique",
+          on: "gift_receipt_facts",
+          unique: true,
+          usable: true,
+          keys: ["tenant_id", "legal_entity_id", "receipt_number"],
+          predicate: "(facts_version = 1)",
+        },
+        {
+          name: "payment_observations_terminal_key",
+          on: "payment_observations",
+          unique: true,
+          usable: true,
+          keys: ["provider_account_ref", "livemode", "payment_object_id"],
+          predicate:
+            "(effect_kind = ANY (ARRAY['succeeded'::text, 'canceled'::text]))",
+        },
+      ]);
+    });
+
     it("refuses UPDATE, DELETE and TRUNCATE on all four immutable tables for every runtime role and for postgres in origin and replica modes", () =>
       inTx(db, async () => {
         const seeded = await seedPostedFixture();

@@ -307,7 +307,7 @@ function CareProfileContent({ id }: { id: string }) {
 
   return (
     <PageShell
-      title={personnel.nameMissing ? "Member profile" : personnel.name}
+      title={personnel.nameMissing ? "Care profile" : personnel.name}
       description={`${personnel.nameMissing ? "Name not set · " : ""}${personnel.role} · ${personnel.location}`}
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}

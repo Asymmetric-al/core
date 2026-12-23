@@ -17,6 +17,7 @@ const REGISTRATION: MailedLink = {
   lifetimeSeconds: REGISTRATION_LINK_SECONDS,
   surfaces: ["donor_account"],
   needsEntrySite: true,
+  keepsEntryGift: true,
   admit: (request) =>
     admitLinkRecipient(
       request.anchor,

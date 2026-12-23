@@ -89,6 +89,11 @@ const UNKNOWN_ONBOARDING =
 
 type HeldAct = "onboarding" | "taxId" | "taxTimeZone";
 
+type TaxIdError = {
+  field: "taxId" | "reason" | "form";
+  message: string;
+};
+
 const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
 
 function without<T>(record: Record<string, T>, ids: Iterable<string>) {
@@ -113,6 +118,12 @@ function toggled(set: ReadonlySet<string>, id: string, on: boolean) {
 
 function failureText(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
+}
+
+function validTaxIdReason(reason: string): boolean {
+  const length = reason.trim().length;
+
+  return length >= 3 && length <= 500;
 }
 
 const STATUS_LABELS: Record<BindingStatus, string> = {
@@ -287,7 +298,7 @@ function onboardingActionLabel(
   }
 
   if (current?.status === "disconnected") {
-    return `Onboard version ${current.version + 1}`;
+    return `Reconnect Stripe (v${current.version + 1})`;
   }
 
   return "Start Stripe onboarding";
@@ -324,13 +335,20 @@ export default function PaymentAccountsPage() {
   const readOnly = accounts.status !== "ready";
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
+  const [missingOnboardingReasons, setMissingOnboardingReasons] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
 
   const [taxIds, setTaxIds] = useState<Record<string, TaxIdEntry>>({});
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
-  const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
+
+  const [taxIdErrors, setTaxIdErrors] = useState<Record<string, TaxIdError>>(
+    {},
+  );
 
   const [taxTimeZones, setTaxTimeZones] = useState<Record<string, ZoneDraft>>(
     {},
@@ -526,6 +544,7 @@ export default function PaymentAccountsPage() {
       data ? { status: "refreshing", data } : { status: "loading", data: null },
     );
     setTaxIdErrors({});
+    setMissingOnboardingReasons(new Set());
     setTaxTimeZones({});
     reread.readAgain();
   };
@@ -545,11 +564,7 @@ export default function PaymentAccountsPage() {
     const target = onboardingTarget(entity.id, continuation);
 
     if (!reason) {
-      toast.error("Reason required", {
-        description: continuation
-          ? "Enter a brief reason to request a Stripe link."
-          : "Enter a brief audit reason before starting Stripe onboarding.",
-      });
+      setMissingOnboardingReasons((prev) => toggled(prev, entity.id, true));
 
       return;
     }
@@ -604,17 +619,25 @@ export default function PaymentAccountsPage() {
     const reason = (taxIdReasons[entity.id] ?? "").trim();
 
     if (!taxId) {
-      const message = "Enter a tax identifier before saving.";
-      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
-      toast.error("Tax identifier required", { description: message });
+      setTaxIdErrors((prev) => ({
+        ...prev,
+        [entity.id]: {
+          field: "taxId",
+          message: "Enter a tax ID before saving.",
+        },
+      }));
 
       return;
     }
 
-    if (reason.length < 3 || reason.length > 500) {
-      const message = "Enter an audit reason of at least 3 characters.";
-      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
-      toast.error("Reason required", { description: message });
+    if (!validTaxIdReason(reason)) {
+      setTaxIdErrors((prev) => ({
+        ...prev,
+        [entity.id]: {
+          field: "reason",
+          message: "Enter a tax ID audit reason of 3 to 500 characters.",
+        },
+      }));
 
       return;
     }
@@ -665,8 +688,8 @@ export default function PaymentAccountsPage() {
         return;
       }
 
-      toast.success("Tax identifier saved", {
-        description: `Updated receipt tax identifier for ${entity.legal_name}.`,
+      toast.success("Tax ID saved", {
+        description: `Updated receipt tax ID for ${entity.legal_name}.`,
       });
 
       runDetached(readAccounts());
@@ -674,7 +697,7 @@ export default function PaymentAccountsPage() {
       const message = failureText(error, "Request failed.");
 
       if (isUnknownOutcome(error)) {
-        toast.error("Tax identifier may have been saved", {
+        toast.error("Tax ID may have been saved", {
           description: message,
         });
         recordResult("submitted");
@@ -684,10 +707,13 @@ export default function PaymentAccountsPage() {
       }
 
       if (access === accessVersion.current) {
-        setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
+        setTaxIdErrors((prev) => ({
+          ...prev,
+          [entity.id]: { field: "form", message },
+        }));
       }
 
-      toast.error("Unable to save tax identifier", {
+      toast.error("Unable to save tax ID", {
         description: message,
       });
     } finally {
@@ -758,7 +784,7 @@ export default function PaymentAccountsPage() {
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <CreditCard aria-hidden="true" className="size-4" />
-            <span>Stripe mode:</span>
+            <span>Stripe</span>
             <Badge variant="outline">
               {livemode ? "Live mode" : "Test mode"}
             </Badge>
@@ -777,9 +803,9 @@ export default function PaymentAccountsPage() {
         </div>
 
         <p className="text-sm text-muted-foreground">
-          Gifts are direct charges on each connected Stripe account, so that
-          account&apos;s Radar settings decide which payments are screened or
-          blocked.
+          Gifts are direct charges on each connected Stripe account. That
+          account’s fraud prevention settings in Stripe Radar determine which
+          payments are screened or blocked.
         </p>
 
         {entities.length === 0 ? (
@@ -803,11 +829,15 @@ export default function PaymentAccountsPage() {
               const actionLabel = onboardingActionLabel(current, intent);
               const inputId = `onboard-reason-${entity.id}`;
               const continuation = onboardingContinuation(entity);
+              const onboardingErrorId = `${inputId}-error`;
+              const missingReason = missingOnboardingReasons.has(entity.id);
               const taxIdInputId = `tax-id-${entity.id}`;
               const taxIdDescriptionId = `tax-id-desc-${entity.id}`;
               const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
               const taxIdErrorId = `tax-id-error-${entity.id}`;
               const taxIdError = taxIdErrors[entity.id] ?? null;
+              const invalidTaxId = taxIdError?.field === "taxId";
+              const invalidTaxReason = taxIdError?.field === "reason";
               const savingTaxId = savingTaxIds.has(entity.id);
               const submitting = submittingIds.has(entity.id);
               const taxIdHeld = isHeld("taxId", entity.id);
@@ -816,7 +846,7 @@ export default function PaymentAccountsPage() {
               const taxIdValue = readOnly ? stored : (entry?.value ?? stored);
               const onboardingHeld = isHeld("onboarding", entity.id);
 
-              let bindingDetails: ReactNode;
+              let bindingDetails: ReactNode = null;
 
               if (onboardingHeld) {
                 bindingDetails = (
@@ -837,7 +867,9 @@ export default function PaymentAccountsPage() {
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-muted-foreground">Binding version</dt>
+                      <dt className="text-muted-foreground">
+                        Connection version
+                      </dt>
                       <dd>v{current.version}</dd>
                     </div>
                     <div>
@@ -845,13 +877,6 @@ export default function PaymentAccountsPage() {
                       <dd>{STATUS_LABELS[current.status]}</dd>
                     </div>
                   </dl>
-                );
-              } else {
-                bindingDetails = (
-                  <p className="text-sm text-muted-foreground">
-                    No Stripe connected account is bound to this legal entity
-                    yet.
-                  </p>
                 );
               }
 
@@ -896,17 +921,16 @@ export default function PaymentAccountsPage() {
                       className="flex flex-col gap-3 border-t border-border pt-4"
                     >
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field data-invalid={Boolean(taxIdError) || undefined}>
-                          <FieldLabel htmlFor={taxIdInputId}>
-                            Tax identifier
-                          </FieldLabel>
+                        <Field data-invalid={invalidTaxId || undefined}>
+                          <FieldLabel htmlFor={taxIdInputId}>Tax ID</FieldLabel>
                           <Input
                             id={taxIdInputId}
                             value={taxIdValue}
                             maxLength={64}
-                            aria-invalid={Boolean(taxIdError) || undefined}
+                            aria-required="true"
+                            aria-invalid={invalidTaxId || undefined}
                             aria-describedby={
-                              taxIdError
+                              invalidTaxId
                                 ? `${taxIdDescriptionId} ${taxIdErrorId}`
                                 : taxIdDescriptionId
                             }
@@ -919,6 +943,12 @@ export default function PaymentAccountsPage() {
                                   status: "draft",
                                 },
                               }));
+
+                              if (invalidTaxId && nextValue.trim()) {
+                                setTaxIdErrors((prev) =>
+                                  without(prev, [entity.id]),
+                                );
+                              }
                             }}
                             placeholder={
                               readOnly ? "None recorded" : "e.g. 12-3456789"
@@ -927,11 +957,16 @@ export default function PaymentAccountsPage() {
                           />
                           <FieldDescription id={taxIdDescriptionId}>
                             {readOnly && entry && entry.value !== stored
-                              ? `Your ${entry.status} tax identifier is ${entry.value.trim() || "blank"}.`
+                              ? `Your ${entry.status} tax ID is ${entry.value.trim() || "blank"}.`
                               : "Printed on donor tax receipts for eligible US entities."}
                           </FieldDescription>
+                          {invalidTaxId ? (
+                            <FieldError id={taxIdErrorId}>
+                              {taxIdError.message}
+                            </FieldError>
+                          ) : null}
                         </Field>
-                        <Field data-invalid={Boolean(taxIdError) || undefined}>
+                        <Field data-invalid={invalidTaxReason || undefined}>
                           <FieldLabel htmlFor={taxIdReasonInputId}>
                             Tax ID audit reason
                           </FieldLabel>
@@ -939,9 +974,10 @@ export default function PaymentAccountsPage() {
                             id={taxIdReasonInputId}
                             value={taxIdReasons[entity.id] ?? ""}
                             maxLength={500}
-                            aria-invalid={Boolean(taxIdError) || undefined}
+                            aria-required="true"
+                            aria-invalid={invalidTaxReason || undefined}
                             aria-describedby={
-                              taxIdError ? taxIdErrorId : undefined
+                              invalidTaxReason ? taxIdErrorId : undefined
                             }
                             onChange={(event) => {
                               const nextValue = event.target.value;
@@ -949,15 +985,29 @@ export default function PaymentAccountsPage() {
                                 ...prev,
                                 [entity.id]: nextValue,
                               }));
+
+                              if (
+                                invalidTaxReason &&
+                                validTaxIdReason(nextValue)
+                              ) {
+                                setTaxIdErrors((prev) =>
+                                  without(prev, [entity.id]),
+                                );
+                              }
                             }}
                             placeholder="e.g. Recorded IRS EIN for donation receipts"
                             disabled={readOnly || savingTaxId}
                           />
+                          {invalidTaxReason ? (
+                            <FieldError id={taxIdErrorId}>
+                              {taxIdError.message}
+                            </FieldError>
+                          ) : null}
                         </Field>
                       </div>
 
-                      {taxIdError ? (
-                        <FieldError id={taxIdErrorId}>{taxIdError}</FieldError>
+                      {taxIdError?.field === "form" ? (
+                        <FieldError>{taxIdError.message}</FieldError>
                       ) : null}
 
                       <div>
@@ -1026,25 +1076,39 @@ export default function PaymentAccountsPage() {
                     />
 
                     {canStartOnboarding ? (
-                      <Field>
+                      <Field data-invalid={missingReason || undefined}>
                         <FieldLabel htmlFor={inputId}>
                           {continuation
                             ? "Reason for requesting a Stripe link"
-                            : "Audit reason"}
+                            : "Stripe onboarding audit reason"}
                         </FieldLabel>
                         <Input
                           id={inputId}
-                          required
-                          aria-describedby={
-                            continuation ? `${inputId}-description` : undefined
-                          }
                           value={reasons[entity.id] ?? ""}
-                          onChange={(event) =>
+                          maxLength={500}
+                          aria-required="true"
+                          aria-invalid={missingReason || undefined}
+                          aria-describedby={
+                            [
+                              continuation ? `${inputId}-description` : null,
+                              missingReason ? onboardingErrorId : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" ") || undefined
+                          }
+                          onChange={(event) => {
+                            const nextValue = event.target.value;
                             setReasons((prev) => ({
                               ...prev,
-                              [entity.id]: event.target.value,
-                            }))
-                          }
+                              [entity.id]: nextValue,
+                            }));
+
+                            if (missingReason && nextValue.trim()) {
+                              setMissingOnboardingReasons((prev) =>
+                                toggled(prev, entity.id, false),
+                              );
+                            }
+                          }}
                           placeholder={
                             continuation
                               ? "e.g. Update verification details"
@@ -1057,6 +1121,13 @@ export default function PaymentAccountsPage() {
                             Only the original onboarding reason is saved in the
                             audit log.
                           </FieldDescription>
+                        ) : null}
+                        {missingReason ? (
+                          <FieldError id={onboardingErrorId}>
+                            {continuation
+                              ? "Enter a reason to request a Stripe link."
+                              : "Enter a reason for Stripe onboarding."}
+                          </FieldError>
                         ) : null}
                       </Field>
                     ) : null}
@@ -1095,7 +1166,7 @@ export default function PaymentAccountsPage() {
   return (
     <PageShell
       title="Payment accounts"
-      description="Connect a Stripe account for each legal entity and review its binding version and status."
+      description="Connect a Stripe account and set the tax ID for each legal entity."
       density="compact"
     >
       <div className="flex flex-col gap-6">
@@ -1110,8 +1181,8 @@ export default function PaymentAccountsPage() {
             <CheckCircle2 aria-hidden="true" className="size-4" />
             <AlertTitle>Returned from Stripe onboarding</AlertTitle>
             <AlertDescription>
-              Stripe notifies Mission Control once account verification updates
-              the binding status.
+              Stripe notifies Mission Control when account verification changes
+              the connection status.
             </AlertDescription>
           </Alert>
         ) : null}

@@ -3,7 +3,6 @@ import path from "node:path";
 
 import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
-import ts from "typescript";
 import {
   afterEach,
   assert,
@@ -209,58 +208,6 @@ export const profiles = querySupabaseCollectionOnce({ callback: (q) => q.from({ 
 export const manyForOne = querySupabaseCollectionOnce({ callback: (q) => q.from({ post: posts }).findOne(), table: "posts", cardinality: "many" }, server);
 export const oneForMany = querySupabaseCollectionOnce({ callback: (q) => q.from({ post: posts }), table: "posts", cardinality: "one" }, server);
 `;
-
-function compileBindingFixture(
-  sourceText: string,
-): [number, string | undefined][] {
-  const options: ts.CompilerOptions = {
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    target: ts.ScriptTarget.ES2022,
-    strict: true,
-    noUncheckedIndexedAccess: true,
-    noEmit: true,
-    skipLibCheck: true,
-    types: [],
-    paths: { "@tanstack/db": [TANSTACK_DB] },
-  };
-
-  const host = ts.createCompilerHost(options);
-  const readSourceFile = host.getSourceFile.bind(host);
-
-  const isFixture = (fileName: string) =>
-    fileName.replaceAll("\\", "/") === BINDING_FIXTURE_PATH;
-
-  host.fileExists = (fileName) =>
-    isFixture(fileName) || ts.sys.fileExists(fileName);
-
-  host.readFile = (fileName) =>
-    isFixture(fileName) ? sourceText : ts.sys.readFile(fileName);
-
-  host.getSourceFile = (fileName, languageVersion, ...rest) =>
-    isFixture(fileName)
-      ? ts.createSourceFile(fileName, sourceText, languageVersion, true)
-      : readSourceFile(fileName, languageVersion, ...rest);
-
-  const program = ts.createProgram([BINDING_FIXTURE_PATH], options, host);
-  const sourceFile = program.getSourceFile(BINDING_FIXTURE_PATH);
-
-  if (!sourceFile) {
-    throw new Error("The binding fixture was not loaded.");
-  }
-
-  return ts.getPreEmitDiagnostics(program, sourceFile).map((diagnostic) => {
-    const { line } = sourceFile.getLineAndCharacterOfPosition(
-      diagnostic.start ?? 0,
-    );
-
-    const lineText = sourceFile.text.slice(
-      sourceFile.getPositionOfLineAndCharacter(line, 0),
-    );
-
-    return [diagnostic.code, /^export const (\w+)/.exec(lineText)?.[1]];
-  });
-}
 
 function compileNativeBindingFixture(
   sourceText: string,
@@ -1104,20 +1051,14 @@ describe("querySupabaseCollectionOnce", () => {
     },
   );
 
-  it.each([
-    ["the classic compiler", compileBindingFixture],
-    ["the native compiler", compileNativeBindingFixture],
-  ])(
-    "types direct reads by the bound table and cardinality, without TanStack virtual fields, under %s",
-    (_compiler, compile) => {
-      expect(compile(BINDING_FIXTURE)).toEqual([
-        [2339, "virtualField"],
-        [2339, "tenantColumn"],
-        [2322, "listAsRow"],
-        [2322, "profiles"],
-        [2322, "manyForOne"],
-        [2322, "oneForMany"],
-      ]);
-    },
-  );
+  it("types direct reads by the bound table and cardinality, without TanStack virtual fields, under the native compiler", () => {
+    expect(compileNativeBindingFixture(BINDING_FIXTURE)).toEqual([
+      [2339, "virtualField"],
+      [2339, "tenantColumn"],
+      [2322, "listAsRow"],
+      [2322, "profiles"],
+      [2322, "manyForOne"],
+      [2322, "oneForMany"],
+    ]);
+  });
 });

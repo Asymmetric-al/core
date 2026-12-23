@@ -1,0 +1,170 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  PagePublicationBadge,
+  PagePublicationContext,
+  usePagePublication,
+} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-3339: the hook reads only the API route and locale from Payload's config providers, which need a running admin to mount.
+vi.mock(
+  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+  () => ({
+    useConfig: () => ({ config: { routes: { api: "/web-studio-api" } } }),
+    useLocale: () => ({ code: "en" }),
+  }),
+);
+
+const page = (n: number) =>
+  `${n.toString(16).padStart(8, "0")}-1111-4111-8111-111111111111`;
+
+function List({
+  ids,
+  updatedAt = "2026-12-16T10:00:00.000Z",
+}: {
+  ids: string[];
+  updatedAt?: string;
+}) {
+  const publication = usePagePublication(ids.map((id) => ({ id, updatedAt })));
+
+  return (
+    <PagePublicationContext value={publication}>
+      <p>{publication.status}</p>
+      {ids.map((id) => (
+        <PagePublicationBadge key={id} id={id} />
+      ))}
+    </PagePublicationContext>
+  );
+}
+
+function renderList(ids: string[]) {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <List ids={ids} />
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  focusManager.setFocused(undefined);
+  vi.unstubAllGlobals();
+});
+
+describe("ISM-03: the Pages list asks Core for each shown page's publication state", () => {
+  it("asks for the shown pages in batches of at most 100 and badges each from the answer", async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => page(index + 1));
+
+    const fetch = vi.fn(async (input: string) => {
+      const asked = new URL(input, "https://admin.test").searchParams;
+
+      return Response.json({
+        states: Object.fromEntries(
+          (asked.get("ids") ?? "")
+            .split(",")
+            .map((id) => [id, id === page(1) ? "public" : "editors_only"]),
+        ),
+      });
+    });
+
+    vi.stubGlobal("fetch", fetch);
+    renderList([...ids, "not-a-page-id", page(1).toUpperCase()]);
+
+    await screen.findByText("ready");
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const asked = fetch.mock.calls.map(([input]) => {
+      const url = new URL(input, "https://admin.test");
+
+      expect(url.pathname).toBe("/web-studio-api/web-studio/page-publication");
+      expect(url.searchParams.get("locale")).toBe("en");
+
+      return (url.searchParams.get("ids") ?? "").split(",");
+    });
+
+    const byText = (first: string, second: string) =>
+      first.localeCompare(second);
+
+    expect(
+      asked
+        .map((batch) => batch.length)
+        .toSorted((first, second) => first - second),
+    ).toEqual([1, 100]);
+    expect(asked.flat().toSorted(byText)).toEqual(ids.toSorted(byText));
+    expect(screen.getAllByText("Public")).toHaveLength(2);
+    expect(screen.getAllByText("Editors only")).toHaveLength(100);
+  });
+
+  it("shows unavailable only for a visible page omitted from an otherwise successful read", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        states: { [page(1)]: "shared_by_link" },
+      }),
+    );
+    renderList([page(1), page(2)]);
+    await screen.findByText("Shared by link");
+    expect(screen.getByText("Status unavailable")).toBeTruthy();
+  });
+
+  it("rechecks an in-place autosave and a withdrawal in another tab, even with focus refetch off by default", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { refetchOnWindowFocus: false } },
+    });
+
+    const id = page(1);
+    let state = "shared_by_link";
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ states: { [id]: state } }),
+    );
+
+    const list = (updatedAt: string) => (
+      <QueryClientProvider client={client}>
+        <List ids={[id]} updatedAt={updatedAt} />
+      </QueryClientProvider>
+    );
+
+    const view = render(list("2026-12-16T10:00:00.000Z"));
+    await screen.findByText("Shared by link");
+    state = "older_version_shared_by_link";
+    view.rerender(list("2026-12-16T10:00:02.000Z"));
+    await screen.findByText("Older version shared by link");
+    expect(screen.queryByText("Shared by link")).toBeNull();
+
+    state = "withdrawn";
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await screen.findByText("Withdrawn");
+    expect(screen.queryByText("Older version shared by link")).toBeNull();
+  });
+
+  it("shows the state as unavailable, never as a guess, when Core cannot answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "down" }, { status: 503 })),
+    );
+    renderList([page(1), page(2)]);
+
+    await waitFor(() =>
+      expect(screen.getAllByText("Status unavailable")).toHaveLength(2),
+    );
+  });
+
+  it("asks nothing when no shown page has a page ID", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    renderList([]);
+
+    await screen.findByText("ready");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

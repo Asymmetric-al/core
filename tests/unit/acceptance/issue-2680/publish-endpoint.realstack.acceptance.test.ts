@@ -253,6 +253,84 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       vi.unstubAllEnvs();
     });
 
+    it.each([
+      ["listed", "public", "older_version_public"],
+      ["link_only", "shared_by_link", "older_version_shared_by_link"],
+    ])(
+      "the Pages list distinguishes a later autosave of the same %s version",
+      async (reach, initial, edited) => {
+        const { webStudioPagePublicationEndpoint, webStudioPublishEndpoint } =
+          await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+        const page = await s.page(A, SITE_A);
+
+        const autosave = (title: string) =>
+          s.payload.update({
+            collection: "pages",
+            id: page.id,
+            data: { title },
+            draft: true,
+            autosave: true,
+            overrideAccess: false,
+            user: publisherA,
+          });
+
+        const latestVersion = async () => {
+          const result = await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest and autosave",
+            [page.id],
+          );
+
+          return readRowId(result.rows[0]);
+        };
+
+        const base = "https://admin.example.org/web-studio/api/web-studio";
+
+        const headers = {
+          cookie: "sb-test-user=pub-a",
+          "content-type": "application/json",
+        };
+
+        const readList = async () => {
+          const req = await publishRequest(
+            new Request(`${base}/page-publication?ids=${page.id}`, { headers }),
+          );
+
+          const result = await webStudioPagePublicationEndpoint.handler(req);
+          expect(result.status).toBe(200);
+
+          return readRow(await result.json());
+        };
+
+        await autosave("First draft");
+        const versionId = await latestVersion();
+
+        const request = await publishRequest(
+          new Request(`${base}/publish`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              siteId: SITE_A,
+              page: { docId: page.id, versionId },
+              reach,
+            }),
+          }),
+        );
+
+        const response = await webStudioPublishEndpoint.handler(request);
+        expect(response.status).toBe(200);
+        await expect(readList()).resolves.toEqual({
+          states: { [page.id]: initial },
+        });
+
+        await autosave("Later draft");
+        await expect(latestVersion()).resolves.toBe(versionId);
+        await expect(readList()).resolves.toEqual({
+          states: { [page.id]: edited },
+        });
+      },
+    );
+
     it("publishes a real page and navigation pair end-to-end, and a failed fulfil leaves an expiring pending intent that never blocks a retry", async () => {
       const { webStudioPublishEndpoint } =
         await import("../../../../apps/admin/src/cms/publish-endpoints");

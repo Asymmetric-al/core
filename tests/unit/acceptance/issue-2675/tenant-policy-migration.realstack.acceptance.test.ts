@@ -286,6 +286,8 @@ const OVERRIDES = {
   posted_gift_entries: {
     currency: "'usd'",
     entry_kind: "'correction_delta'",
+    posted_gift_line_id: "gen_random_uuid()",
+    entry_number: "1",
   },
   posted_gift_successors: {
     action: "'amount_correction'",

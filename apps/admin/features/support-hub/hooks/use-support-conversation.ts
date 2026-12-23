@@ -5,8 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   isSupportNotFoundError,
-  supportApiGet,
+  supportInboxGet,
   supportApiQueryDefaults,
+  supportInboxRefresh,
 } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
@@ -30,21 +31,23 @@ interface UseSupportConversationReturn {
  */
 export function useSupportConversation(
   conversationId: string | null | undefined,
+  options: { refresh?: boolean } = {},
 ): UseSupportConversationReturn {
   const query = useQuery({
     queryKey: conversationId
       ? supportHubQueryKeys.conversation(conversationId)
       : [...supportHubQueryKeys.conversations, "empty"],
-    queryFn: async ({ signal }) =>
+    queryFn: async (context) =>
       (
-        await supportApiGet(
+        await supportInboxGet(
+          context,
           `/api/admin/support/conversations/${conversationId}`,
           supportConversationAnswerFor(conversationId ?? ""),
-          signal,
         )
       ).conversation,
     enabled: Boolean(conversationId),
     ...supportApiQueryDefaults,
+    ...(options.refresh && supportInboxRefresh),
   });
 
   return {

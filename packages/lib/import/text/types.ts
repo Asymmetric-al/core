@@ -1,0 +1,155 @@
+export interface ImportTextSource {
+  readonly sourceRef: string;
+  readonly sourceDigest: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface ImportTextBounds {
+  readonly maxRows: number;
+  readonly maxSlots: number;
+  readonly maxCellBytes: number;
+  readonly maxColumns: number;
+}
+
+export interface ImportTargetField {
+  readonly key: string;
+  readonly cardinality: "single" | "multiple";
+  readonly kind: string;
+}
+
+export interface ImportTargetProfile {
+  readonly id: string;
+  readonly version: string;
+  readonly purpose: string;
+  readonly fields: readonly ImportTargetField[];
+  readonly bounds: ImportTextBounds;
+}
+
+export interface PlanRevisions {
+  readonly catalog: string;
+  readonly policy: string;
+}
+
+export type ImportTextSeparator = "," | ";" | "\t";
+
+export type ImportTextEncoding =
+  | "utf-8"
+  | "utf-16le"
+  | "utf-16be"
+  | "windows-1252";
+
+export type ImportTextFileType = "csv" | "tsv" | "txt";
+
+export type ImportTextErrorCode =
+  | "rows_exceeded"
+  | "slots_exceeded"
+  | "cell_exceeded"
+  | "columns_exceeded"
+  | "encoding_unknown"
+  | "columns_unresolved"
+  | "review_stale";
+
+export interface ImportTextFailure {
+  readonly ok: false;
+  readonly code: ImportTextErrorCode;
+}
+
+export type ImportTextResult<Value> =
+  | { readonly ok: true; readonly value: Value }
+  | ImportTextFailure;
+
+export interface ImportTextOptions {
+  readonly separator: ImportTextSeparator;
+  readonly headerRow: number;
+  readonly encoding?: "windows-1252";
+}
+
+export interface ImportTextColumn {
+  readonly ordinal: number;
+  readonly header: string;
+  readonly empty: boolean;
+}
+
+export interface ImportTextRow {
+  readonly ordinal: number;
+  readonly cells: readonly string[];
+  readonly malformedColumns: readonly number[];
+}
+
+export interface ImportText {
+  readonly parserVersion: string;
+  readonly sourceRef: string;
+  readonly sourceDigest: string;
+  readonly encoding: ImportTextEncoding;
+  readonly separator: ImportTextSeparator;
+  readonly headerRow: number;
+  readonly target: ImportTargetProfile;
+  readonly columns: readonly ImportTextColumn[];
+  readonly rows: readonly ImportTextRow[];
+}
+
+export interface ImportColumnDecision {
+  readonly column: number;
+  readonly field: string | null;
+}
+
+export interface ImportPlanMapping {
+  readonly version: string;
+  readonly columns: readonly ImportColumnDecision[];
+}
+
+export interface ImportPlanReview {
+  readonly mapping: ImportPlanMapping;
+  readonly excludedRows: readonly number[];
+  readonly revisions: PlanRevisions;
+}
+
+export interface ImportPlanInputs extends ImportPlanReview {
+  readonly sourceDigest: string;
+  readonly encoding: ImportTextEncoding;
+  readonly separator: ImportTextSeparator;
+  readonly headerRow: number;
+  readonly target: ImportTargetProfile;
+}
+
+export interface ImportPlanEffect {
+  readonly field: string;
+  readonly column: number;
+  readonly value: string;
+}
+
+export interface ImportPlanProblem {
+  readonly code:
+    | "conflicting_value"
+    | "extra_cell"
+    | "malformed_quote"
+    | "merged_cell";
+  readonly column: number;
+  readonly field: string | null;
+  readonly value: string;
+}
+
+export interface ImportPlanWarning {
+  readonly code:
+    | "decimal_whole_number"
+    | "scientific_notation"
+    | "shorter_than_column";
+  readonly column: number;
+  readonly field: string;
+  readonly value: string;
+}
+
+export interface ImportPlanRow {
+  readonly ordinal: number;
+  readonly disposition: "proposed" | "needs_correction";
+  readonly effects: readonly ImportPlanEffect[];
+  readonly problems: readonly ImportPlanProblem[];
+  readonly warnings: readonly ImportPlanWarning[];
+}
+
+export interface ImportPlan extends ImportPlanInputs {
+  readonly schemaVersion: 1;
+  readonly parserVersion: string;
+  readonly sourceRef: string;
+  readonly rows: readonly ImportPlanRow[];
+}

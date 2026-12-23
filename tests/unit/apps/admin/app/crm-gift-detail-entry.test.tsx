@@ -2038,6 +2038,35 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
   }
 
+  it("lets staff toggle the gift row's receipt status independently of designation", async () => {
+    const save = vi.fn<() => void>();
+    saveViewSettingsMutation.mockReturnValue({
+      isPending: false,
+      mutate: save,
+    });
+    const view = renderWithStoredPins(null, null);
+
+    const history = within(
+      await view.findByRole("region", { name: "Gift history" }),
+    );
+
+    expect(history.getByText("Receipt sent")).toBeTruthy();
+    fireEvent.click(
+      history.getByRole("button", { name: "Gift history view settings" }),
+    );
+    fireEvent.click(
+      await view.findByRole("menuitemcheckbox", {
+        name: "Receipt status",
+        checked: true,
+      }),
+    );
+
+    expect(save).toHaveBeenCalledWith(
+      { columns: { designation: true, statusLine: false } },
+      expect.anything(),
+    );
+  });
+
   it.each([
     ["retry_crm_posting", null],
     ["retry_staged_gift", null],
