@@ -1883,7 +1883,7 @@ describe("ContributionDetailSheet without CRM posting (AL-695)", () => {
 
       expect(view.queryByText(/CRM post/i)).toBeNull();
       expect(view.queryByText("Historical record IDs")).toBeNull();
-      expect(detailFieldValue(view, "Import review")).toBe("Needs review");
+      expect(detailFieldValue(view, "Posting")).toBe("Needs review");
       expect(
         view
           .getAllByRole("heading", { level: 3 })
