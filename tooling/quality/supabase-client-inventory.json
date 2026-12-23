@@ -3118,6 +3118,15 @@
     "line": 63,
     "column": 26,
     "kind": "call",
+    "name": "requireWorkflowAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
+    "scope": "production",
+    "line": 63,
+    "column": 26,
+    "kind": "call",
     "name": "workflowClient",
     "database": "generated"
   },
