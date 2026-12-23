@@ -17,7 +17,7 @@ function cloneValue<T>(value: T): T {
 
 const donorHistoryTransactionSchema = z.object({
   id: z.string().min(1),
-  date: z.string().min(1),
+  date: z.string(),
   dateKind: z.literal("started").optional(),
   amount: z.number(),
   amountCents: z.number().optional(),

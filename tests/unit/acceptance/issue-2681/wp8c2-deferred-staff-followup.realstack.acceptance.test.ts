@@ -62,9 +62,6 @@ const db = new Client({ connectionString: ADMIN_URL });
 
 const { deferCharge } = deferredFixtures(db);
 
-const REVIEW_COLUMNS =
-  "id,donation_id,review_reason,created_at,updated_at,donations!staged_gifts_donation_id_fkey!inner(intake_format)";
-
 function answerAttention(who: Staff, params: Record<string, string>) {
   expect(params).toEqual({
     select:
@@ -90,28 +87,55 @@ function answerAttention(who: Staff, params: Record<string, string>) {
 
 function answerGiftsUnderReview(who: Staff, params: Record<string, string>) {
   expect(params).toEqual({
-    select: REVIEW_COLUMNS,
+    select: "id,donation_id,review_reason,created_at,updated_at",
     tenant_id: `eq.${who.tenant}`,
     status: "eq.needs_review",
-    "donations.intake_format": "eq.line_based",
-    order: "updated_at.desc",
+    fund_id: "is.null",
+    missionary_id: "is.null",
+    order: "updated_at.desc,id.asc",
+    offset: "0",
     limit: "100",
   });
 
   return asCaller(
     db,
     who,
-    `select s.id, s.donation_id, s.review_reason, s.created_at::text, s.updated_at::text
-       from public.staged_gifts s join public.donations d on d.id=s.donation_id
-      where s.tenant_id=$1 and s.status='needs_review' and d.intake_format='line_based'
-      order by s.updated_at desc limit 100`,
+    `select id, donation_id, review_reason, created_at::text, updated_at::text
+       from public.staged_gifts
+      where tenant_id=$1 and status='needs_review'
+        and fund_id is null and missionary_id is null
+      order by updated_at desc, id limit 100`,
     [who.tenant],
+  );
+}
+
+function answerLineBasedGifts(who: Staff, params: Record<string, string>) {
+  const { id, ...rest } = params;
+
+  expect(rest).toEqual({
+    select: "id",
+    tenant_id: `eq.${who.tenant}`,
+    intake_format: "eq.line_based",
+  });
+
+  return asCaller(
+    db,
+    who,
+    `select id from public.donations
+      where tenant_id=$1 and intake_format='line_based' and id=any($2::uuid[])`,
+    [
+      who.tenant,
+      must(id)
+        .replaceAll(/^in\.\(|\)$/g, "")
+        .split(","),
+    ],
   );
 }
 
 const TASK_READS = new Map([
   ["/rest/v1/mission_control_attention_items", answerAttention],
   ["/rest/v1/staged_gifts", answerGiftsUnderReview],
+  ["/rest/v1/donations", answerLineBasedGifts],
 ]);
 
 async function read(who: Staff) {

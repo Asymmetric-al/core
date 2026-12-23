@@ -268,6 +268,25 @@ describe("donor overview", () => {
     expect(alert?.detail).not.toContain("on Oct 20");
   });
 
+  it("raises nothing for a failed gift with no date, whose age nobody knows", () => {
+    const alerts = overviewAlerts({
+      snapshot: snapshot({
+        donations: [
+          donation({
+            id: "undated",
+            date: "",
+            status: "Failed",
+            missionary: team,
+          }),
+        ],
+      }),
+      wallet: wallet(4, 2029),
+      now: NOW,
+    });
+
+    expect(alerts).toEqual([]);
+  });
+
   it("does not treat another recipient or gift type as recovery", () => {
     const failed = donation({
       id: "failed",

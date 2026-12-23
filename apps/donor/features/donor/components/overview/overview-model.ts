@@ -207,7 +207,7 @@ export function overviewAlerts({
       continue;
     }
 
-    if (makeDisplayDate(gift.date).getTime() < since) {
+    if (!gift.date || makeDisplayDate(gift.date).getTime() < since) {
       break;
     }
 

@@ -10,6 +10,7 @@ import {
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
 
+import type { NeedsAttentionItem } from "./read-model";
 import type {
   MissionControlIssueType,
   MissionControlLinkedRecord,
@@ -144,6 +145,68 @@ export async function createMissionControlTaskInSupabase(input: {
   });
 }
 
+async function listGiftsUnderReview(input: {
+  sessionClient: Pick<RequestSessionClient, "from">;
+  tenantId: string;
+}): Promise<NeedsAttentionItem[]> {
+  const gifts = new Map<string, NeedsAttentionItem>();
+
+  for (
+    let from = 0;
+    gifts.size < NEEDS_ATTENTION_LIMIT;
+    from += NEEDS_ATTENTION_LIMIT
+  ) {
+    const staged = await input.sessionClient
+      .from("staged_gifts")
+      .select("id, donation_id, review_reason, created_at, updated_at")
+      .eq("tenant_id", input.tenantId)
+      .eq("status", "needs_review")
+      .is("fund_id", null)
+      .is("missionary_id", null)
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + NEEDS_ATTENTION_LIMIT - 1);
+
+    if (staged.error) {
+      throw new Error(staged.error.message);
+    }
+
+    const page = staged.data ?? [];
+
+    if (page.length === 0) {
+      break;
+    }
+
+    const lineBased = await input.sessionClient
+      .from("donations")
+      .select("id")
+      .eq("tenant_id", input.tenantId)
+      .eq("intake_format", "line_based")
+      .in(
+        "id",
+        page.map((gift) => gift.donation_id),
+      );
+
+    if (lineBased.error) {
+      throw new Error(lineBased.error.message);
+    }
+
+    const lineBasedIds = new Set((lineBased.data ?? []).map((gift) => gift.id));
+
+    for (const gift of page) {
+      if (lineBasedIds.has(gift.donation_id)) {
+        gifts.set(gift.id, mapGiftUnderReview(gift));
+      }
+    }
+
+    if (page.length < NEEDS_ATTENTION_LIMIT) {
+      break;
+    }
+  }
+
+  return [...gifts.values()];
+}
+
 export async function listContributionNeedsAttention(input: {
   sessionClient: Pick<RequestSessionClient, "from">;
   tenantId: string;
@@ -165,29 +228,18 @@ export async function listContributionNeedsAttention(input: {
       )
       .order("last_seen_at", { ascending: false })
       .limit(NEEDS_ATTENTION_LIMIT),
-    input.sessionClient
-      .from("staged_gifts")
-      .select(
-        "id, donation_id, review_reason, created_at, updated_at, donations!staged_gifts_donation_id_fkey!inner(intake_format)",
-      )
-      .eq("tenant_id", input.tenantId)
-      .eq("status", "needs_review")
-      .eq("donations.intake_format", "line_based")
-      .order("updated_at", { ascending: false })
-      .limit(NEEDS_ATTENTION_LIMIT),
+    listGiftsUnderReview(input),
   ]);
 
-  const error = attention.error ?? underReview.error;
-
-  if (error) {
-    throw new Error(error.message);
+  if (attention.error) {
+    throw new Error(attention.error.message);
   }
 
   const items = mergeGiftsUnderReview(
     withoutRetiredNeedsAttention(
       (attention.data ?? []).map(mapNeedsAttentionRow),
     ),
-    (underReview.data ?? []).map(mapGiftUnderReview),
+    underReview,
   );
 
   return {

@@ -265,3 +265,22 @@ describe("a gift that was never paid in giving history (FR-77)", () => {
     expect(within(paid).queryByText(/Started/)).toBeNull();
   });
 });
+
+describe("a gift that has no date at all in giving history (FR-77)", () => {
+  it("is listed as No date after the dated gifts, whichever year is chosen, and counts in no year's total", async () => {
+    await show([
+      portalGift("g-undated", 1, { fund: "Relief" }, { date: "", amount: 70 }),
+      portalGift("g-dated", 5, { fund: "Clean Water" }),
+    ]);
+    const [dated, undated, ...rest] = await cards();
+    assert.isDefined(dated);
+    assert.isDefined(undated);
+
+    expect(rest).toEqual([]);
+    expect(dated.getAttribute("aria-label")).toBe("Gift to Clean Water");
+    expect(undated.getAttribute("aria-label")).toBe("Gift to Relief");
+    expect(within(undated).getByText("No date")).toBeTruthy();
+    expect(within(undated).getByText("$70.00")).toBeTruthy();
+    expect(screen.getByText(/1 gift to Clean Water/)).toBeTruthy();
+  });
+});

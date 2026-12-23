@@ -8,6 +8,27 @@ import { listContributionNeedsAttention } from "../../../../../packages/api/src/
 
 const TENANT = "tenant-1";
 
+const STAFF_READABLE_COLUMNS = new Set([
+  "id",
+  "tenant_id",
+  "donation_id",
+  "status",
+  "review_reason",
+  "created_at",
+  "updated_at",
+  "fund_id",
+  "missionary_id",
+]);
+
+const PAGING = new Set(["select", "order", "limit", "offset"]);
+
+function unreadableStagedColumns(params: URLSearchParams) {
+  return [
+    ...(params.get("select") ?? "").split(","),
+    ...[...params.keys()].filter((key) => !PAGING.has(key)),
+  ].filter((column) => !STAFF_READABLE_COLUMNS.has(column));
+}
+
 interface StagedRow {
   id: string;
   tenant_id: string;
@@ -15,6 +36,7 @@ interface StagedRow {
   status: string;
   review_reason: string | null;
   intake_format: string;
+  fund_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -38,6 +60,7 @@ function staged(id: string, row: Partial<StagedRow> = {}): StagedRow {
     status: "needs_review",
     review_reason: "awaiting_review",
     intake_format: "line_based",
+    fund_id: null,
     created_at: hour(1),
     updated_at: hour(2),
     ...row,
@@ -47,9 +70,10 @@ function staged(id: string, row: Partial<StagedRow> = {}): StagedRow {
 function followUps(
   stagedRows: StagedRow[],
   attention: AttentionRow[] = [],
-  stagedFailure?: string,
+  failure: { staged?: string; gifts?: string } = {},
 ) {
   const writes: string[] = [];
+  const reads: string[] = [];
 
   const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
@@ -73,23 +97,56 @@ function followUps(
       );
     }
 
+    const equals = (column: string, value: string) =>
+      searchParams.get(column) === `eq.${value}`;
+
+    reads.push(pathname);
+
+    if (pathname === "/rest/v1/donations") {
+      if (failure.gifts) {
+        return Response.json({ message: failure.gifts }, { status: 500 });
+      }
+
+      const ids = new Set(
+        searchParams
+          .get("id")
+          ?.replaceAll(/^in\.\(|\)$/g, "")
+          .split(","),
+      );
+
+      return Response.json(
+        stagedRows.flatMap((row) =>
+          ids.has(row.donation_id) &&
+          equals("tenant_id", row.tenant_id) &&
+          equals("intake_format", row.intake_format)
+            ? [{ id: row.donation_id }]
+            : [],
+        ),
+      );
+    }
+
     if (pathname !== "/rest/v1/staged_gifts") {
       throw new Error(`Unexpected read ${pathname}`);
     }
 
-    if (stagedFailure) {
-      return Response.json({ message: stagedFailure }, { status: 500 });
+    if (failure.staged) {
+      return Response.json({ message: failure.staged }, { status: 500 });
     }
 
-    const equals = (column: string, value: string) => {
-      const filter = searchParams.get(column);
+    const unreadable = unreadableStagedColumns(searchParams);
 
-      return filter === null || filter === `eq.${value}`;
-    };
+    if (unreadable.length > 0) {
+      return Response.json(
+        { message: `staff cannot read ${unreadable.join(", ")}` },
+        { status: 403 },
+      );
+    }
 
-    const intake = [...searchParams.entries()].find(([column]) =>
-      column.endsWith(".intake_format"),
-    )?.[1];
+    const offset = Number(searchParams.get("offset") ?? "0");
+
+    const direction = searchParams.get("order")?.startsWith("updated_at.desc")
+      ? -1
+      : 1;
 
     return Response.json(
       stagedRows
@@ -97,10 +154,13 @@ function followUps(
           (row) =>
             equals("tenant_id", row.tenant_id) &&
             equals("status", row.status) &&
-            (intake === undefined || intake === `eq.${row.intake_format}`),
+            (searchParams.get("fund_id") !== "is.null" || row.fund_id === null),
         )
-        .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
-        .slice(0, Number(searchParams.get("limit") ?? "1000"))
+        .toSorted(
+          (left, right) =>
+            direction * left.updated_at.localeCompare(right.updated_at),
+        )
+        .slice(offset, offset + Number(searchParams.get("limit") ?? "1000"))
         .map((row) => ({
           id: row.id,
           donation_id: row.donation_id,
@@ -113,6 +173,7 @@ function followUps(
 
   return {
     writes,
+    reads,
     read: () =>
       listContributionNeedsAttention({
         sessionClient: client,
@@ -225,9 +286,70 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(items.map((item) => item.id)).not.toContain("oldest");
   });
 
-  it("a read that fails is an error, never an empty queue", async () => {
-    await expect(followUps([], [], "timeout").read()).rejects.toThrow(
-      "timeout",
-    );
+  it("a hundred newer gifts in the older format do not hide one that waits", async () => {
+    const { items } = await followUps([
+      ...Array.from({ length: 100 }, (_, index) =>
+        staged(`older${index}`, {
+          intake_format: "legacy_header",
+          updated_at: hour(9),
+        }),
+      ),
+      staged("waiting"),
+    ]).read();
+
+    expect(items.map((item) => item.id)).toEqual(["staged:waiting"]);
   });
+
+  it("when more than a hundred gifts wait, the most recent hundred are listed", async () => {
+    const { items } = await followUps([
+      ...Array.from({ length: 100 }, (_, index) =>
+        staged(`recent${index}`, { updated_at: hour(5) }),
+      ),
+      staged("newest", { updated_at: hour(9) }),
+      staged("oldest", { updated_at: hour(1) }),
+    ]).read();
+
+    const ids = items.map((item) => item.id);
+
+    expect(ids).toHaveLength(100);
+    expect(ids[0]).toBe("staged:newest");
+    expect(ids).not.toContain("staged:oldest");
+  });
+
+  it("older gifts that name a fund cost no further read", async () => {
+    const queue = followUps([
+      ...Array.from({ length: 300 }, (_, index) =>
+        staged(`older${index}`, {
+          intake_format: "legacy_header",
+          fund_id: "fund-1",
+          updated_at: hour(9),
+        }),
+      ),
+      staged("waiting"),
+    ]);
+
+    expect((await queue.read()).items.map((item) => item.id)).toEqual([
+      "staged:waiting",
+    ]);
+    expect(queue.reads).toEqual([
+      "/rest/v1/staged_gifts",
+      "/rest/v1/donations",
+    ]);
+  });
+
+  it("nothing waiting needs one read of the staged gifts", async () => {
+    const queue = followUps([]);
+
+    expect((await queue.read()).items).toEqual([]);
+    expect(queue.reads).toEqual(["/rest/v1/staged_gifts"]);
+  });
+
+  it.each(["staged", "gifts"])(
+    "a failed read of %s is an error, never an empty queue",
+    async (read) => {
+      await expect(
+        followUps([staged("a")], [], { [read]: "timeout" }).read(),
+      ).rejects.toThrow("timeout");
+    },
+  );
 });
