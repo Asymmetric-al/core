@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { KEPT_GIVING } from "./crm-kept-giving-layer";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -475,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(`SET CONSTRAINTS ${deferred.join(", ")} DEFERRED`);
     }
 
-    it("installs exactly four AFTER INSERT statement triggers with transition rows on the ledger, each calling an owner-only definer entry (D-18, AL-2681: the zero-rows migration adds a fifth on donors and one BEFORE DELETE row trigger, pinned apart)", () =>
+    it("installs exactly four AFTER INSERT statement triggers with transition rows on the ledger, each calling an owner-only definer entry (D-18, AL-2681: the zero-rows migration adds a fifth on donors and one BEFORE DELETE row trigger, pinned apart; D-18, AL-2671: the CRM kept giving migration adds one after an update of private.donor_giving, one more on donors and one AFTER UPDATE row trigger on donors)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -486,11 +487,20 @@ describe.skipIf(!ADMIN_URL)(
              JOIN pg_class c ON c.oid = t.tgrelid
              JOIN pg_proc p ON p.oid = t.tgfoid
             WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 0
-            ORDER BY 1`,
+            ORDER BY 1, t.tgname`,
         );
 
-        expect(found.rows).toEqual(
-          [
+        expect(found.rows).toEqual([
+          {
+            table: "donors",
+            name: "donors_crm_giving",
+            fn: "private.crm_donor_giving_after_donors()",
+            type: 4,
+            enabled: "O",
+            new_rows: "new_rows",
+            old_rows: null,
+          },
+          ...[
             ["donors", "private.donor_giving_after_donors()"],
             ["posted_gift_entries", "private.donor_giving_after_entries()"],
             ["posted_gift_lines", "private.donor_giving_after_lines()"],
@@ -508,7 +518,16 @@ describe.skipIf(!ADMIN_URL)(
             new_rows: "new_rows",
             old_rows: null,
           })),
-        );
+          {
+            table: "private.donor_giving",
+            name: "donor_giving_crm_giving",
+            fn: "private.crm_donor_giving_after_donor_giving()",
+            type: 16,
+            enabled: "O",
+            new_rows: "new_rows",
+            old_rows: null,
+          },
+        ]);
 
         const rowLevel = await db.query(
           `SELECT c.oid::regclass::text AS "table", t.tgname AS name, t.tgfoid::regprocedure::text AS fn,
@@ -516,10 +535,20 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_trigger t
              JOIN pg_class c ON c.oid = t.tgrelid
              JOIN pg_proc p ON p.oid = t.tgfoid
-            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 1`,
+            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 1
+            ORDER BY t.tgname COLLATE "C"`,
         );
 
         expect(rowLevel.rows).toEqual([
+          {
+            table: "donors",
+            name: "donors_crm_giving_update",
+            fn: "private.crm_donor_giving_after_donor_update()",
+            type: 17,
+            enabled: "O",
+            new_rows: null,
+            old_rows: null,
+          },
           {
             table: "donors",
             name: "donors_donor_giving_delete",
@@ -1544,7 +1573,7 @@ describe.skipIf(!ADMIN_URL)(
         await holds([fx.A.tenant, fx.B.tenant]);
       }));
 
-    it("drops exactly its triggers, functions and row type on Down, restores the summary's reducer and rebuild, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows and backfill migrations' Downs run first and their Ups last, newest outermost, because the backfill closes this migration's row type and the zero-rows triggers write this table; the giving month migration is outermost of all, because its upkeep takes this row type and this migration's maintainer calls it)", () =>
+    it("drops exactly its triggers, functions and row type on Down, restores the summary's reducer and rebuild, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows and backfill migrations' Downs run first and their Ups last, newest outermost, because the backfill closes this migration's row type and the zero-rows triggers write this table; the giving month migration is outermost of all, because its upkeep takes this row type and this migration's maintainer calls it; D-18, AL-2671: the CRM kept giving migration's Down runs before them all and its Up after them all, because its trigger is on private.donor_giving)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1578,6 +1607,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const months = "giving_month";
         const maintainer = "proc private.maintain_donor_giving(";
+        const withKept = must(await catalog());
+        await db.query(KEPT_GIVING.down);
         const layered = must(await catalog());
         await unwindMonthLayers(db);
         const withMonths = must(await catalog());
@@ -1648,6 +1679,8 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalog()).resolves.toEqual(withMonths);
         await restoreMonthLayers(db);
         await expect(catalog()).resolves.toEqual(layered);
+        await db.query(KEPT_GIVING.up);
+        await expect(catalog()).resolves.toEqual(withKept);
       }));
 
     it("refuses its own Down with 2BP01 while the giving month migration's objects exist and leaves the maintainer and the row type in place, as the giving month migration's header tells the operator: that migration is rolled back first and applied again last", () =>
