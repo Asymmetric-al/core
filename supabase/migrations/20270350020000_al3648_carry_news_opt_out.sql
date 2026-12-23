@@ -12,10 +12,11 @@
 -- private.carry_news_opt_outs(uuid, text, text), new, which only the owner may
 -- run:
 --
---   * It looks at each organization where the login is linked to a donor whose
---     record has no address a mail can be sent to, and whose mail key is now the
---     new sign-in address. A donor mailed at their own address, and an
---     organization without a link, are not touched.
+--   * It looks at each organization where the login is the only one linked to a
+--     donor whose record has no address a mail can be sent to, and whose mail key
+--     is now the new sign-in address. A donor mailed at their own address, a
+--     donor with several logins, who is never mailed at one of them, and an
+--     organization without a link are not touched.
 --   * It copies every 'unsubscribe' row at the old address, with and without a
 --     list, with its group_id and source. A row the new address already has
 --     stays as it is.
@@ -72,6 +73,13 @@ AS $$
             AND d.email = pg_catalog.normalize(d.email, 'NFKC')
           ) IS NOT TRUE
           AND private.donor_mail_key(d.tenant_id, d.id) = public.mail_suppression_key(p_new_email)
+          AND NOT EXISTS (
+            SELECT 1
+              FROM public.account_links AS other
+             WHERE other.tenant_id = l.tenant_id
+               AND other.party_id = l.party_id
+               AND other.user_id <> l.user_id
+          )
      )
    ORDER BY s.tenant_id, s.group_id
   ON CONFLICT (tenant_id, email, suppression_type, group_id) DO NOTHING

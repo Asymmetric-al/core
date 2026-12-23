@@ -252,6 +252,18 @@ describe.skipIf(!ADMIN_URL)(
       await expect(optedOut(s.who, s.tenant)).resolves.toBe(true);
     });
 
+    it("carries nothing from a declined or refused finish when the login already has the new address", async () => {
+      const s = await donorSide("CarryDeclinedMoved");
+      await suppress(s.tenant, s.who.email);
+      const { to, finish } = await confirmedChange(s.who, s.tenant);
+      await moveLogin(s.who, to);
+
+      await expect(finish(false)).resolves.toEqual({ status: "declined" });
+      await expect(rowsAt(s.tenant, to)).resolves.toEqual([]);
+      await expect(finish(true)).resolves.toEqual({ status: "refused" });
+      await expect(rowsAt(s.tenant, to)).resolves.toEqual([]);
+    });
+
     it("adds nothing at a second confirmation, even after the donor turned news on", async () => {
       const s = await donorSide("CarryTwice");
       await suppress(s.tenant, s.who.email);
@@ -306,6 +318,19 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(rowsAt(s.tenant, to)).resolves.toEqual([optOut()]);
       await expect(optedOut(s.who, s.tenant)).resolves.toBe(true);
+    });
+
+    it("leaves a donor with two logins, who is mailed at neither, as they were", async () => {
+      const to = newAddress();
+      const s = await donorSide("CarryTwoLogins", `Donor <${to}>`);
+      await link(await links.login(), s);
+      await suppress(s.tenant, s.who.email);
+      await expect(optedOut(s.who, s.tenant)).resolves.toBe(false);
+
+      await move(s.who, s.tenant, to);
+
+      await expect(rowsAt(s.tenant, to)).resolves.toEqual([]);
+      await expect(optedOut(s.who, s.tenant)).resolves.toBe(false);
     });
 
     it("carries in every organization the login is linked in, and in no other", async () => {
