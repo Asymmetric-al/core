@@ -1903,8 +1903,8 @@ export const HOSTED_DEFAULT_PRIVILEGES =
  * way applies nothing (review H1.2).
  *
  * The file only grants, so any other default privilege of `postgres` would
- * survive it and the reset: a grant to another role in `public`, or any other
- * entry for every schema, such as a grant on tables. The gates would then fail
+ * survive it and the reset: a grant to another role in `public`, or any entry
+ * for every schema, such as a revoke from PUBLIC. The gates would then fail
  * only after the reset, which cannot be undone. So the restore first works
  * out, from the file itself and in a transaction it rolls back, what a replay
  * starts from: the file applied to no default privileges of `postgres` in
