@@ -277,6 +277,24 @@ describe("a page opened with no session", () => {
 
     expect(location(response)).toBe("/login?next=%2Faccount");
   });
+
+  it.each([
+    [MARKER, "expired"],
+    [SIGN_OUT_MARKER, "signed_out"],
+  ])(
+    "gives the reason %s holds when the session cookies were emptied but not removed",
+    async (marker, reason) => {
+      const response = await open("/account", {
+        [marker]: `${reason}.${await signalOf("session-a")}`,
+        [SESSION]: "",
+        "asym-session": "",
+      });
+
+      expect(location(response)).toBe(
+        `/login?next=%2Faccount&reason=${reason}`,
+      );
+    },
+  );
 });
 
 const press = async (cookie: string) =>
