@@ -374,6 +374,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the legal entities the caller's own assignment may act in",
   current_user_suspended_donor_assignments: "the caller's own memberships",
   donor_own_feed_context: "the caller's own donor record id",
+  donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
   organization_fund_fixed_codes:

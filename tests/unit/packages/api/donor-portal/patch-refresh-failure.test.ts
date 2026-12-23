@@ -13,7 +13,7 @@ type Row = Record<string, Json>;
 
 interface ProfileState {
   writes: { table: string; values: Row }[];
-  updateError: null | { message: string };
+  updateError: null | { code?: string; hint?: string; message: string };
   refresh: Mock<typeof readSnapshot>;
 }
 
@@ -117,11 +117,11 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     m.refresh.mockRejectedValue(
       new ApiHttpError(503, "Giving history changed while it was read."),
     );
-    const r = await patch({ doNotEmail: true, receiptEmailFrequency: "never" });
+    const r = await patch({ newsOptOut: true, receiptEmailFrequency: "never" });
     const refreshError: unknown = expect.any(String);
 
     const savedValues: unknown = expect.objectContaining({
-      do_not_email: true,
+      news_opt_out: true,
       receipt_email_frequency: "never",
     });
 
@@ -148,7 +148,7 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     };
 
     m.refresh.mockResolvedValue(saved);
-    const r = await patch({ doNotEmail: false });
+    const r = await patch({ newsOptOut: false });
     expect(r.status).toBe(200);
     expect(m.refresh.mock.calls[0]?.[0]).toMatchObject({
       profileId: "p-1",
@@ -165,9 +165,32 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     });
   });
 
+  it("refuses a request that carries do-not-email, and writes nothing", async () => {
+    const r = await patch({ doNotEmail: true });
+    expect(r.status).toBe(400);
+    expect(m.writes).toEqual([]);
+    expect(m.refresh).not.toHaveBeenCalled();
+  });
+
+  it("says that nothing was saved when the giving record has no address", async () => {
+    m.updateError = {
+      code: "22023",
+      hint: "no_email_address",
+      message: "update_donor_portal_profile: no email address for this donor",
+    };
+    const r = await patch({ newsOptOut: true });
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({
+      code: "no_email_address",
+      error:
+        "We can’t find one email address for your giving record, so this choice can’t be saved.",
+    });
+    expect(m.refresh).not.toHaveBeenCalled();
+  });
+
   it("still answers an error when the save itself fails, without a refresh", async () => {
     m.updateError = { message: "write refused" };
-    const r = await patch({ doNotEmail: true });
+    const r = await patch({ newsOptOut: true });
     expect(r.status).toBe(500);
     expect(m.refresh).not.toHaveBeenCalled();
   });
