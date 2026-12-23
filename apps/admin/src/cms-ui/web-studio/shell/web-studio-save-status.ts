@@ -213,7 +213,7 @@ export function startSave(key: string, sentText: string | null): number {
     publish(key, {
       ...current,
       attempt: lastAttempt,
-      hasUnsentText: false,
+      hasUnsentText: current.hasUnsentText && current.inFlight.size > 0,
       inFlight: new Map([...current.inFlight, [lastAttempt, sentText]]),
       sentText,
       startedAt: Date.now(),
