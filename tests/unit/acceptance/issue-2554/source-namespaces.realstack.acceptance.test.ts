@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import * as pg from "pg";
 import {
@@ -27,7 +26,6 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const TABLE = "public.imports_migration_source_namespaces";
-const NAME = "20270312120000_al2554_import_source_namespaces.sql";
 
 const SOURCE = {
   sourceSystem: "sitestacker",
@@ -38,12 +36,6 @@ const SOURCE = {
 const INSERT = `insert into ${TABLE}
   (tenant_id, environment, source_system, installation, mode, registered_by, retention_class)
   values ($1, $2, $3, $4, $5, $6, $7)`;
-
-const migration = (file: string) =>
-  readFileSync(`supabase/migrations/${file}`, "utf-8").replaceAll(
-    /^(?:BEGIN|COMMIT);$/gm,
-    "",
-  );
 
 const codeOf = (error: unknown) =>
   z.looseObject({ code: z.string() }).parse(error).code;
@@ -407,14 +399,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         Object.entries(problems).filter(([, found]) => found.length > 0),
       ).toEqual([]);
-    });
-
-    it("refuses the rollback while a namespace is recorded", async () => {
-      await register(A);
-
-      await expect(
-        attempt("postgres", migration(`rollback_${NAME}`)),
-      ).resolves.toBe("P0001");
     });
   },
 );

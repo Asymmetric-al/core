@@ -1342,5 +1342,17 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         attempt("postgres", batch(`rollback_${SWITCHES}`)),
       ).resolves.toMatchObject({ code: "P0001" });
     });
+
+    it("the source namespaces rollback refuses while a namespace is recorded", async () => {
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}source_namespaces
+           (tenant_id, environment, source_system, installation, mode, registered_by, retention_class)
+         values ($1, 'preview', 'sitestacker', 'Main-01', 'live', gen_random_uuid(), 'run_evidence')`,
+        [A],
+      );
+      await expect(
+        attempt("postgres", batch(`rollback_${NAMESPACES}`)),
+      ).resolves.toMatchObject({ code: "P0001" });
+    });
   });
 });
