@@ -670,6 +670,8 @@ const NOT_CALLED = {
   "public.read_public_project_frame(text,text,uuid)":
     "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
   "public.gift_receipt_file_claim(integer,integer)":
+    "hands over to the three-argument claim",
+  "public.gift_receipt_file_claim(integer,integer,uuid[])":
     "claims from the receipt queue of every tenant",
   "private.receipt_file_projection_proof(uuid,jsonb)":
     "needs a rendered receipt file",
