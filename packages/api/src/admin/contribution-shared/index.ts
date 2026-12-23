@@ -52,7 +52,6 @@ export {
 export {
   buildSharedContributionRowFields,
   deriveSharedCorrectionState,
-  deriveSharedGiftDate,
   deriveSharedDonorName,
   deriveSharedRefundState,
   formatSharedContributionAmount,
@@ -90,6 +89,23 @@ export {
   type SharedContributionRowFields,
   type SharedContributionStagedGiftInput,
 } from "./row-contract";
+
+export {
+  sharedGiftMoneyBucket,
+  sharedGiftStatus,
+  type SharedGiftStatus,
+} from "./gift-state";
+
+export {
+  sharedDisputeLabel,
+  sharedGiftDatePhrase,
+  sharedGiftDateText,
+  sharedReceiptDisplay,
+  sharedReviewReasonLabel,
+  sharedReviewReasonSummary,
+  SHARED_GIFT_STATUS_LABELS,
+  SHARED_NO_GIFT_DATE_LABEL,
+} from "./gift-state-labels";
 
 export {
   loadStaffReceiptDeliveryStates,

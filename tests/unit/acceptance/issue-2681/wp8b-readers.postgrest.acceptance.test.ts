@@ -1403,12 +1403,11 @@ describe.skipIf(!ready)(
             description: detail.shared.designationSummary.fundName,
           });
         const hubSummary = summarizeContributions([row]);
-        expect
-          .soft(hubSummary.received)
-          .toEqual([{ currencyCode: "USD", cents: amount }]);
-        expect
-          .soft(hubSummary.average)
-          .toEqual([{ currencyCode: "USD", cents: amount }]);
+        const isPosted = row.stagedGiftStatus === "posted";
+        const money = [{ currencyCode: "USD", cents: amount }];
+        expect.soft(hubSummary.received).toEqual(isPosted ? money : []);
+        expect.soft(hubSummary.average).toEqual(isPosted ? money : []);
+        expect.soft(hubSummary.pending).toEqual(isPosted ? [] : money);
         expect
           .soft(hubSummary.refunded)
           .toEqual(refunded ? [{ currencyCode: "USD", cents: refunded }] : []);
@@ -1421,7 +1420,7 @@ describe.skipIf(!ready)(
 
         expect
           .soft(chart.kind === "chart" && chart.years[0]?.amountCents)
-          .toBe(amount);
+          .toBe(isPosted && amount);
 
         return { row, history, detail, crm, hub };
       };

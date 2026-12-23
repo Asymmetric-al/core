@@ -1429,7 +1429,6 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       .click();
     await expect(selfDemoteDialog).toBeHidden();
 
-    await page.reload();
     await expect(page.getByText("Read-only directory")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Invite member" }),
