@@ -5,6 +5,8 @@ import {
   memberInvitationEvent,
   MEMBER_INVITATION_EVENT,
   receiptResendEvent,
+  WORKFLOW_CHUNK_EVENT,
+  workflowChunkEvent,
 } from "./events";
 import type { WorkflowEventEnvelope } from "./events";
 import { inngest } from "./inngest/client";
@@ -45,6 +47,10 @@ function eventSchema(input: WorkflowDispatchInput) {
 
   if (input.name === CONTRIBUTION_RECEIPT_RESEND_EVENT) {
     return receiptResendEvent;
+  }
+
+  if (input.name === WORKFLOW_CHUNK_EVENT) {
+    return workflowChunkEvent;
   }
 
   return workflowEventEnvelopeSchema;
