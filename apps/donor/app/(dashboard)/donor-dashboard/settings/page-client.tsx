@@ -899,11 +899,11 @@ function EmailPrivacyTab() {
     >
       <SettingsCard
         title="Email"
-        description="Receipts and account emails always arrive, whatever you choose here."
+        description="Account emails always arrive, whatever you choose here."
       >
         <PreferenceSwitch
           label="News and appeals"
-          description="Stories, newsletters and the occasional appeal from the organization."
+          description="Stories, newsletters and the occasional appeal from the organization. When this is off, receipts are not emailed either. You can still download them."
           checked={news}
           onCheckedChange={(checked) => {
             save("news", checked, { doNotEmail: !checked }).catch(
