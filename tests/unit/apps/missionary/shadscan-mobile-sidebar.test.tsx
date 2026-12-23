@@ -42,7 +42,10 @@ beforeEach(() => {
       return Response.json({ requests: [] });
     }
 
-    if (route === "/api/missionary/starting-guide/entry") {
+    if (
+      route === "/api/missionary/starting-guide/entry" ||
+      route === "/api/missionary/resources/entry"
+    ) {
       return Response.json({ state: "not_offered" });
     }
 

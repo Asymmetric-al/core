@@ -15,6 +15,7 @@ import {
 } from "@asym/ui/components/shadcn/item";
 import {
   BookOpen,
+  Library,
   ChevronRight,
   CreditCard,
   Landmark,
@@ -50,6 +51,14 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/starting-guide",
         icon: BookOpen,
         requiredCapability: "workspace_guide.manage",
+      },
+      {
+        title: "Resource library",
+        description:
+          "Links to pages, videos and files that missionaries can find under Resources.",
+        href: "/settings/resource-library",
+        icon: Library,
+        requiredCapability: "workspace_resources.manage",
       },
     ],
   },

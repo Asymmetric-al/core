@@ -11,13 +11,32 @@ import {
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { BookOpen, ChevronRight } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 
+import { LibrarySection } from "./library-section";
 import { NothingOffered, ReadProblem } from "./resource-states";
 
+import {
+  placeIn,
+  useOfferedResources,
+} from "@/components/resource-library-data";
 import { useStartingGuideEntry } from "@/components/starting-guide-data";
 
 export default function ResourcesPage() {
-  const entry = useStartingGuideEntry({ enabled: true });
+  const place = placeIn(useSearchParams());
+  const guide = useStartingGuideEntry({ enabled: true });
+  const library = useOfferedResources(place);
+
+  const both = {
+    data: library.isPlaceholderData ? undefined : guide.data && library.data,
+    error: guide.error ?? library.error,
+    isFetching: guide.isFetching || library.isFetching,
+    refetch: async () => {
+      const answers = await Promise.all([guide.refetch(), library.refetch()]);
+
+      return { isError: answers.some(({ isError }) => isError) };
+    },
+  };
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
@@ -25,8 +44,8 @@ export default function ResourcesPage() {
         title="Resources"
         description="Guidance your organization offers you."
       />
-      <ReadProblem load={entry} />
-      {entry.data?.state === "offered" ? (
+      <ReadProblem load={both} />
+      {guide.data?.state === "offered" ? (
         <div className="max-w-2xl wrap-anywhere">
           <Item
             variant="outline"
@@ -38,7 +57,7 @@ export default function ResourcesPage() {
             <ItemContent>
               <ItemTitle>Getting started</ItemTitle>
               <ItemDescription className="line-clamp-none">
-                {entry.data.title}
+                {guide.data.title}
               </ItemDescription>
             </ItemContent>
             <ChevronRight
@@ -48,8 +67,18 @@ export default function ResourcesPage() {
           </Item>
         </div>
       ) : null}
-      {entry.data?.state === "not_offered" ? <NothingOffered /> : null}
-      {entry.isPending ? (
+      {library.data?.offered ? (
+        <LibrarySection
+          place={place}
+          found={library.data}
+          loading={library.isPlaceholderData}
+        />
+      ) : null}
+      {guide.data?.state === "not_offered" &&
+      library.data?.offered === false ? (
+        <NothingOffered />
+      ) : null}
+      {guide.isPending || library.isPending ? (
         <Skeleton aria-busy="true" className="h-20 max-w-2xl rounded-lg" />
       ) : null}
     </div>

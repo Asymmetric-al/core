@@ -62,7 +62,8 @@ export type ReadResult<Answer> =
 export type ResourceChangeResult =
   | (ResourceChanged & { readonly draft?: ResourceDraft })
   | Refused
-  | { readonly outcome: "invalid" | "link_not_allowed" }
+  | { readonly outcome: "invalid" }
+  | { readonly outcome: "link_not_allowed" }
   | NotPermitted
   | Unavailable
   | Unconfirmed;
