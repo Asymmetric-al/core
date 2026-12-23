@@ -57,6 +57,15 @@ const environmentReaders = (files: Sources) =>
     /process\.env|@asym\/env|import\.meta\.env/.test(files.get(file) ?? ""),
   );
 
+const readersPastTheChecks = (files: Sources) =>
+  [...files].flatMap(([file, text]) =>
+    /\b(?:readSwitchStates|parseSwitchStates)\b|\b(?:staff|job)SwitchReader\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*\(/.test(
+      text,
+    )
+      ? [file]
+      : [],
+  );
+
 describe("#2552 operations command", () => {
   it("is imported by no application, route or other package file", () => {
     expect(importersOf(sources, OPERATIONS)).toEqual([]);
@@ -93,6 +102,35 @@ describe("#2552 switch reads", () => {
       expect.arrayContaining([OPERATIONS, STATE]),
     );
     expect(filesNaming(sources, READS)).toHaveLength(2);
+  });
+
+  it("are answered only by the three checks outside the state module", () => {
+    expect(new Set(readersPastTheChecks(sources))).toEqual(
+      new Set([OPERATIONS, STATE]),
+    );
+  });
+
+  it.each([
+    'import { readSwitchStates } from "./switch-state";',
+    "const states = await staffSwitchReader(client)(tenantId);",
+    "const states = await jobSwitchReader(clientOf(job), requestId)(tenantId);",
+  ])("would be found past the checks in a module that holds %s", (text) => {
+    const file = `${DOMAIN}preview.ts`;
+
+    expect(readersPastTheChecks(new Map([[file, text]]))).toEqual([file]);
+  });
+
+  it("may go through a check in any module", () => {
+    expect(
+      readersPastTheChecks(
+        new Map([
+          [
+            `${DOMAIN}preview.ts`,
+            'const { on } = await checkTarget(staffSwitchReader(client), tenantId, "people_import");',
+          ],
+        ]),
+      ),
+    ).toEqual([]);
   });
 
   it("never come from an environment setting in a Phase 30 module", () => {
