@@ -180,9 +180,10 @@ AS $$
     SELECT n.gift,
            CASE
              WHEN p_next IS NULL THEN NULL
-             WHEN n.unknown_out OR n.status = 'parked' THEN 'uncertain'
+             WHEN n.unknown_out THEN 'uncertain'
              WHEN n.gift < e.today - 14
                OR n.invoice_status IN ('paid', 'payment_failed', 'void', 'zero_due', 'reconciliation_needed') THEN NULL
+             WHEN n.status = 'parked' THEN 'uncertain'
              WHEN n.status = 'linked' THEN 'confirmed'
              WHEN n.status = 'sending' OR (n.status IN ('queued', 'retry_wait') AND n.gift > e.today) THEN 'requested'
              WHEN n.gift >= e.today THEN 'failed'
