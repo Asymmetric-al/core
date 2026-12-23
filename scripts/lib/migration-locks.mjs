@@ -114,6 +114,18 @@ export const LARGE_TABLES = Object.freeze({
   "public.pledge_charge_attempts":
     "one row per charge attempt of every recurring pledge",
   "public.recurring_groups": "one row per recurring gift a donor sets up",
+  "private.crm_donor_giving":
+    "one row per donor, its kept giving totals rewritten by every posting",
+  "public.communication_events":
+    "one row per message sent to or received from a person, kept as the contact history",
+  "public.communication_event_relations":
+    "one or more rows per message, the records it is about",
+  "private.workflow_mail_outcomes":
+    "one row per receipt or attachment request whose outcome no delivery log holds",
+  "public.imports_migration_deletion_log":
+    "one row per deleted import file, kept as evidence of the deletion",
+  "public.workflow_chunk_leases":
+    "one row per chunk of every long import or send, kept with its result",
 });
 
 export const LOCK_KINDS = Object.freeze({

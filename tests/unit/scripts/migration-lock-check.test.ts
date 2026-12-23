@@ -69,7 +69,7 @@ describe("the large-table list", () => {
     );
   });
 
-  const GROWING_TABLES_OF_SC_11 = [
+  const GROWING_TABLES = [
     "private.import_bindings",
     "private.donor_giving",
     "private.donor_email_provenance",
@@ -81,22 +81,25 @@ describe("the large-table list", () => {
     "public.donation_intake_contacts",
     "public.staged_gift_allocations",
     "authz.memberships",
+    "private.crm_donor_giving",
+    "private.workflow_mail_outcomes",
+    "public.communication_events",
+    "public.communication_event_relations",
+    "public.imports_migration_deletion_log",
+    "public.workflow_chunk_leases",
   ];
 
-  it("lists the growing private and authz tables and the gift, intake and payment tables the scale run found unlisted", () => {
+  it("lists the growing private and authz tables and the gift, intake, payment, message and import tables", () => {
     expect(Object.keys(LARGE_TABLES)).toEqual(
-      expect.arrayContaining([...GROWING_TABLES_OF_SC_11, "public.profiles"]),
+      expect.arrayContaining([...GROWING_TABLES, "public.profiles"]),
     );
   });
 
-  it.each(GROWING_TABLES_OF_SC_11)(
-    "refuses a plain index build on %s",
-    (table) => {
-      expect(
-        kinds(`CREATE INDEX fr_probe_idx ON ${table} (tenant_id);`),
-      ).toEqual([["INDEX_NOT_CONCURRENT", table]]);
-    },
-  );
+  it.each(GROWING_TABLES)("refuses a plain index build on %s", (table) => {
+    expect(kinds(`CREATE INDEX fr_probe_idx ON ${table} (tenant_id);`)).toEqual(
+      [["INDEX_NOT_CONCURRENT", table]],
+    );
+  });
 
   function tableChanges(root: string) {
     const created = new Set<string>();
