@@ -62,33 +62,72 @@ const db = new Client({ connectionString: ADMIN_URL });
 
 const { deferCharge } = deferredFixtures(db);
 
+const REVIEW_COLUMNS =
+  "id,donation_id,review_reason,created_at,updated_at,donations!staged_gifts_donation_id_fkey!inner(intake_format)";
+
+function answerAttention(who: Staff, params: Record<string, string>) {
+  expect(params).toEqual({
+    select:
+      "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
+    tenant_id: `eq.${who.tenant}`,
+    status: "eq.open",
+    issue_type: "not.in.(crm_post_failed)",
+    order: "last_seen_at.desc",
+    limit: "100",
+  });
+
+  return asCaller(
+    db,
+    who,
+    `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
+        first_seen_at::text, last_seen_at::text, details
+       from public.mission_control_attention_items
+      where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
+      order by last_seen_at desc limit 100`,
+    [who.tenant],
+  );
+}
+
+function answerGiftsUnderReview(who: Staff, params: Record<string, string>) {
+  expect(params).toEqual({
+    select: REVIEW_COLUMNS,
+    tenant_id: `eq.${who.tenant}`,
+    status: "eq.needs_review",
+    "donations.intake_format": "eq.line_based",
+    order: "updated_at.desc",
+    limit: "100",
+  });
+
+  return asCaller(
+    db,
+    who,
+    `select s.id, s.donation_id, s.review_reason, s.created_at::text, s.updated_at::text
+       from public.staged_gifts s join public.donations d on d.id=s.donation_id
+      where s.tenant_id=$1 and s.status='needs_review' and d.intake_format='line_based'
+      order by s.updated_at desc limit 100`,
+    [who.tenant],
+  );
+}
+
+const TASK_READS = new Map([
+  ["/rest/v1/mission_control_attention_items", answerAttention],
+  ["/rest/v1/staged_gifts", answerGiftsUnderReview],
+]);
+
 async function read(who: Staff) {
+  let turn: Promise<unknown> = Promise.resolve();
+
   const sessionClient = createClient<Database>("http://127.0.0.1", "fixture", {
     accessToken: async () => null,
     global: {
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : input);
-        expect(url.pathname).toBe("/rest/v1/mission_control_attention_items");
-        expect(Object.fromEntries(url.searchParams)).toEqual({
-          select:
-            "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
-          tenant_id: `eq.${who.tenant}`,
-          status: "eq.open",
-          issue_type: "not.in.(crm_post_failed)",
-          order: "last_seen_at.desc",
-          limit: "100",
-        });
+        const params = Object.fromEntries(url.searchParams);
+        const answerTable = must(TASK_READS.get(url.pathname));
+        const answer = turn.then(() => answerTable(who, params));
 
-        const result = await asCaller(
-          db,
-          who,
-          `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
-        first_seen_at::text, last_seen_at::text, details
-       from public.mission_control_attention_items
-      where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
-      order by last_seen_at desc limit 100`,
-          [who.tenant],
-        );
+        turn = answer.catch(() => null);
+        const result = await answer;
 
         expect(result.ok, result.message).toBe(true);
         expect(JSON.stringify(result.rows)).not.toMatch(
@@ -514,7 +553,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
           [review.taskId],
         );
-        expect((await read(finance)).items).toEqual([]);
+        expect((await read(finance)).items).toMatchObject([
+          {
+            issueType: "staged_gift_review",
+            taskId: null,
+            contributionId: gift.donationId,
+          },
+        ]);
       }));
 
     it.each(["refund", "dispute"] as const)(
@@ -987,7 +1032,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(before).toHaveLength(3);
         await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await expect(history()).resolves.toEqual(before);
-        expect((await read(who)).items).toEqual([]);
+        expect((await read(who)).items).toMatchObject([
+          {
+            issueType: "staged_gift_review",
+            taskId: null,
+            contributionId: gift.donationId,
+          },
+        ]);
       }));
 
     it("shows a known intake timeout without linking to a missing contribution and refreshes on recovery", () =>
