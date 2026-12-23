@@ -148,6 +148,7 @@ function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
     notes: null,
     notesPreview: null,
     isAnonymous: false,
+    giverWithheld: false,
     ...overrides,
   };
 }

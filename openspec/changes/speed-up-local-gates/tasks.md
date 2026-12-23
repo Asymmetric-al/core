@@ -116,5 +116,3 @@
 ## Workflow follow-up
 
 - Archive the change after the pull request merges.
-- Install the updated factory pack on the VM before the factory publishes a
-  candidate based on this change.

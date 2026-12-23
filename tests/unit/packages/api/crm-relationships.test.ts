@@ -246,6 +246,44 @@ describe("CRM relationships through crm_relationships_page", () => {
     expect(result.nextCursor).toBeNull();
   });
 
+  it("names a donor whose type is not known apart from people, and accepts it as a filter (AL-3544)", async () => {
+    const { calls, supabase } = pageClient({
+      data: {
+        totalCount: 2,
+        rows: [
+          { ...relationshipRow(), typeKnown: true },
+          { ...relationshipRow({ id: "unknown:d-2" }), typeKnown: false },
+        ],
+        report: {
+          ...REPORT,
+          domainCounts: { ...REPORT.domainCounts, people: 1, unknown: 1 },
+        },
+      },
+      error: null,
+    });
+
+    const { domains } = parseAdminCrmRelationshipsParams(
+      new URLSearchParams("domain=unknown"),
+    );
+
+    const result = await listMissionControlCrmRelationships({
+      actor: actor(),
+      supabase,
+      params: { ...params, domains },
+    });
+
+    expect(calls[0]?.[1]).toMatchObject({ p_domains: ["unknown"] });
+    expect(result.rows).toEqual([
+      relationshipRow(),
+      relationshipRow({
+        id: "unknown:d-2",
+        domain: "unknown",
+        recordKind: "unknown",
+      }),
+    ]);
+    expect(result.report.domainCounts).toMatchObject({ people: 1, unknown: 1 });
+  });
+
   it("rejects a tenant mismatch for non-super-admin actors before any read", async () => {
     const { calls, supabase } = pageClient({ data: null, error: null });
 

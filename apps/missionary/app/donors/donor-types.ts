@@ -40,7 +40,7 @@ export interface Donor {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church";
+  type: "Individual" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;

@@ -25,6 +25,11 @@ import {
   strictTableClient,
 } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
+  standardWorker,
+  WORKER_NAMES_SELECT,
+  workerNamesResponse,
+} from "../../../../../packages/api/tests/fixtures/worker-names";
+import {
   buildNeedsYou,
   recentGifts,
 } from "../../../../../packages/missionary/components/home/home-model";
@@ -70,8 +75,7 @@ function createFakeClient(
 
       if (
         name === "missionary_posted_effective_lines" ||
-        name === "posted_gift_effective_lines_for_staff" ||
-        name === "crm_missionary_labels"
+        name === "posted_gift_effective_lines_for_staff"
       ) {
         return answer(name, []);
       }
@@ -126,6 +130,16 @@ function createFakeClient(
     const url = postgrestRequestUrl(request);
     const name = defined(url.pathname.split("/").at(-1));
     const params = url.searchParams;
+
+    if (
+      name === "missionaries" &&
+      params.get("select") === WORKER_NAMES_SELECT
+    ) {
+      return workerNamesResponse(url, [
+        standardWorker(WORKER, TENANT, "Sam Ortiz"),
+      ]);
+    }
+
     const idFilter = params.get("id");
     const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 

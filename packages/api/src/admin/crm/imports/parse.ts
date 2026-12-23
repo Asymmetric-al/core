@@ -33,6 +33,9 @@ const rowSchema: z.ZodType<FileRow> = z.discriminatedUnion("kind", [
     kind: z.literal("donor"),
     name: text,
     email: text.nullish(),
+    type: z
+      .enum(["individual", "church", "foundation", "organization"])
+      .nullish(),
   }),
   z.strictObject({
     ...common,
@@ -124,7 +127,11 @@ function parseLine(
     const parsed = rowSchema.safeParse(JSON.parse(json));
 
     if (!parsed.success) {
-      return reject("invalid_row");
+      const onlyType = parsed.error.issues.every(
+        ({ path }) => path[0] === "type",
+      );
+
+      return reject(onlyType ? "invalid_donor_type" : "invalid_row");
     }
 
     if (hasDuplicateKeys(json)) {

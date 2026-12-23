@@ -4,27 +4,60 @@
 plan. It is the one shared text reader for imports (issue #2347, Phase 30
 decision 45). It is pure: it has no storage, database, network or clock, and it
 names no profile. The caller supplies the bytes, the profile and the revisions,
-and stores the plan.
+and stores the plan. The bytes come as one array, or in parts for a file too
+large to hold in memory (#3649). One parser reads both.
 
 ## Functions
 
-| Function                                 | Result                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------------ |
-| `proposeSeparator(source, options)`      | A comma, semicolon or tab, or `null` when the person must choose         |
-| `readText(source, options, profile)`     | The columns and nonblank data rows, with the profile they were read with |
-| `buildPlan(text, review)`                | A frozen plan, version 1                                                 |
-| `assertPlanCurrent(plan, currentInputs)` | The plan, or `review_stale`                                              |
+| Function                                    | Result                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------ |
+| `proposeSeparator(source, options)`         | A comma, semicolon or tab, or `null` when the person must choose         |
+| `proposeSeparatorInParts(source, options)`  | The same, from parts                                                     |
+| `readText(source, options, profile)`        | The columns and nonblank data rows, with the profile they were read with |
+| `readTextInParts(source, options, profile)` | The same rows in small groups, then the columns and the row count        |
+| `buildPlan(text, review)`                   | A frozen plan, version 1                                                 |
+| `assertPlanCurrent(plan, currentInputs)`    | The plan, or `review_stale`                                              |
 
-Each returns `{ ok: true, value }` or `{ ok: false, code }`. Callers map a code
-to HTTP and to words.
+Each returns `{ ok: true, value }` or `{ ok: false, code }`, and
+`readTextInParts` yields them. Callers map a code to HTTP and to words.
 
 - `sourceRef` and `sourceDigest` are opaque. The module stores them as given and
   never checks them. Only the digest decides whether a plan is current, so a
   second upload of the same bytes does not make a plan stale.
-- `proposeSeparator` looks at the first 64 KiB. It never decides: `readText`
+- The separator proposal looks at the first 64 KiB only. It never decides: `readText`
   needs the confirmed separator. A TXT file always gives `null`.
 - Row and column numbers start at 1. A row number counts every record in the
   file, blank lines included; a quoted line break does not start a new record.
+
+## Reading in parts
+
+`readTextInParts` takes `parts`, an `AsyncIterable<Uint8Array>`, in place of
+`bytes`. A part may have any size and may end anywhere, also inside a quoted
+cell, a line break, a character or a byte order mark. It yields:
+
+1. `{ kind: "rows", rows }`: the next rows, in file order, each with its row
+   number. A group is never empty. The groups are the same for every part size,
+   but their size follows the text, so the caller makes its own batches.
+2. `{ kind: "end", text }`, once, last: what `readText` returns, with `rowCount`
+   in place of `rows`. Only now is it known which columns are empty.
+
+A refusal is the last thing it yields, and earlier groups may have come before
+it. So rows are complete only after `end`, and a caller must not use staged rows
+before that.
+
+The reader asks for the next part only when the caller asks for more. It stops
+at the first fault. It closes the source when it stops, and when the caller
+leaves the loop or throws. A source that fails passes its own error on. Read it
+with `for await`. A caller that calls `next()` itself must call `return()` when
+it stops, also after a refusal.
+
+A file with more than one fault can get a different code from each function.
+`readTextInParts` reads 64 KiB at a time and stops at the first block in which it
+finds a fault. Within one block it gives `encoding_unknown` first, then a limit,
+then `columns_unresolved`. `readText` uses the same order for the whole file.
+
+`buildPlan` still takes the whole text from `readText`. A plan for a file that is
+read in parts is not here yet.
 
 ## Limits
 
@@ -40,10 +73,15 @@ it is a fault in the caller and not in the file.
 | `maxCellBytes` | The decoded cell in UTF-8 bytes                                                            |
 | `maxColumns`   | The cells in any one record                                                                |
 
-The file's own size limit belongs to the caller, before the bytes reach the
-reader. The reader holds the whole file in memory, and the decoded text must fit
-in one JavaScript string: about 536 million characters on Node. A larger file
-throws instead of returning a code, so the caller's limit must stay below that.
+Each limit applies while the text is still arriving, so a cell or a row that
+never ends is refused and does not fill the memory. `readTextInParts` holds one
+block of 64 KiB, the rows of that block and the row it is in. That row can be as
+large as the profile allows: `maxColumns` cells of `maxCellBytes` each.
+
+The file's own size limit is part of the [import profile](import-profiles.md) and
+is checked before the bytes reach the reader: 2 GB for a staff import.
+`readText` holds the whole file and all its rows in memory, so a caller reads a
+large file with `readTextInParts`.
 
 ## Codes
 

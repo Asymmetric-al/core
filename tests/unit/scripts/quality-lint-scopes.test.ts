@@ -82,13 +82,6 @@ const cases: Case[] = [
     clean: "packages/ui/components/boundary.ts",
   },
   {
-    scope: "tier 2 (app src components)",
-    rule: imports,
-    fail: "apps/factory-console/src/components/boundary.ts",
-    count: 4,
-    clean: "apps/factory-console/src/components/boundary.ts",
-  },
-  {
     scope: "tier 2 table boundary",
     rule: imports,
     fail: "packages/ui/components/shadcn/data-table/tanstack.ts",
@@ -110,11 +103,11 @@ const cases: Case[] = [
     clean: "apps/missionary/app/api/boundary/route.ts",
   },
   {
-    scope: "tier 3 (app src route handlers)",
+    scope: "tier 3 (Supabase SSR in app route handlers)",
     rule: imports,
-    fail: "apps/factory-console/src/app/api/boundary/route.ts",
+    fail: "apps/donor/app/api/boundary/route.ts",
     count: 8,
-    clean: "apps/factory-console/src/app/api/boundary/route.ts",
+    clean: "apps/donor/app/api/boundary/route.ts",
   },
   {
     scope: "tier 3 health probe",
@@ -173,24 +166,35 @@ const cases: Case[] = [
     clean: "packages/api/tests/unit/helpers/publish.ts",
   },
   {
+    scope: "provider mail sender (packages)",
+    rule: imports,
+    fail: "packages/api/src/giving/sender.ts",
+    count: 9,
+    clean: "packages/api/src/email/gateway-core.ts",
+  },
+  {
+    scope: "provider mail sender (route handlers)",
+    rule: imports,
+    fail: "apps/admin/app/api/sender/route.ts",
+    count: 9,
+    clean: "packages/email/resend/sdk.ts",
+  },
+  {
     scope: "fulfilSitePublish (UI-layer unit test)",
     rule: imports,
     fail: "apps/admin/features/publish.test.tsx",
     count: 4,
     clean: "apps/admin/features/publish.test.tsx",
   },
-  ...[
-    "apps/admin/lib",
-    "apps/donor/lib",
-    "apps/missionary/lib",
-    "apps/factory-console/src/lib",
-  ].map((directory) => ({
-    scope: `Next (${directory.split("/")[1]})`,
-    rule: "nextjs/no-assign-module-variable",
-    fail: `${directory}/next-scope.ts`,
-    count: 1,
-    clean: "packages/lib/next-scope.ts",
-  })),
+  ...["apps/admin/lib", "apps/donor/lib", "apps/missionary/lib"].map(
+    (directory) => ({
+      scope: `Next (${directory.split("/")[1]})`,
+      rule: "nextjs/no-assign-module-variable",
+      fail: `${directory}/next-scope.ts`,
+      count: 1,
+      clean: "packages/lib/next-scope.ts",
+    }),
+  ),
   {
     scope: "React JSX",
     rule: "jsx-a11y/alt-text",
@@ -198,30 +202,24 @@ const cases: Case[] = [
     count: 1,
     clean: "scripts/react-scope.tsx",
   },
-  ...[
-    "tests/unit",
-    "packages/api/tests/unit",
-    "packages/auth/src",
-    "apps/factory-console/tests",
-  ].map((directory) => ({
-    scope: `Vitest (${directory})`,
-    rule: "vitest/no-identical-title",
-    fail: `${directory}/vitest-scope.test.ts`,
-    count: 1,
-    clean: "tests/integration/vitest-scope.test.ts",
-  })),
-  ...[
-    "tests/e2e",
-    "tests/perf",
-    "tests/fixtures/base-ui-compliance/specs",
-    "apps/factory-console/tests/e2e",
-  ].map((directory) => ({
-    scope: `Playwright (${directory})`,
-    rule: "playwright/no-wait-for-timeout",
-    fail: `${directory}/playwright-scope.spec.ts`,
-    count: 1,
-    clean: "tests/integration/playwright-scope.spec.ts",
-  })),
+  ...["tests/unit", "packages/api/tests/unit", "packages/auth/src"].map(
+    (directory) => ({
+      scope: `Vitest (${directory})`,
+      rule: "vitest/no-identical-title",
+      fail: `${directory}/vitest-scope.test.ts`,
+      count: 1,
+      clean: "tests/integration/vitest-scope.test.ts",
+    }),
+  ),
+  ...["tests/e2e", "tests/perf", "tests/fixtures/base-ui-compliance/specs"].map(
+    (directory) => ({
+      scope: `Playwright (${directory})`,
+      rule: "playwright/no-wait-for-timeout",
+      fail: `${directory}/playwright-scope.spec.ts`,
+      count: 1,
+      clean: "tests/integration/playwright-scope.spec.ts",
+    }),
+  ),
   {
     scope: "an imported binding exported through a local alias",
     rule: "unicorn/prefer-export-from",
@@ -1285,7 +1283,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-factory-console enabled (VR-4)",
+    "enforces length matchers in browser specs and memo dependencies in components (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1296,7 +1294,7 @@ describe("lint scopes through the real root config", () => {
       const seeds = [
         {
           rule: "playwright/prefer-to-have-length",
-          file: "apps/factory-console/tests/e2e/have-length.spec.ts",
+          file: "tests/e2e/have-length.spec.ts",
           fail: 'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows.length).toBe(2);\n});\n',
           clean:
             'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows).toHaveLength(2);\n});\n',
@@ -1779,6 +1777,55 @@ describe("lint scopes through the real root config", () => {
           fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => { return expect(1).toBe(1); });\n',
           clean:
             'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => { expect(1).toBe(1); });\n',
+        },
+        {
+          rule: "playwright/prefer-native-locators",
+          file: "tests/e2e/native-locators.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(page.locator(\'[role="dialog"]\')).toBeVisible();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(page.getByRole("dialog")).toBeVisible();\n});\n',
+        },
+        {
+          rule: "playwright/prefer-to-contain",
+          file: "tests/e2e/to-contain.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const names = ["Anna"];\n\n  expect(names.includes("Anna")).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const names = ["Anna"];\n\n  expect(names).toContain("Anna");\n});\n',
+        },
+        {
+          rule: "playwright/prefer-equality-matcher",
+          file: "tests/e2e/equality-matcher.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name = "Anna";\n\n  expect(name === "Anna").toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name = "Anna";\n\n  expect(name).toBe("Anna");\n});\n',
+        },
+        {
+          rule: "playwright/prefer-to-be",
+          file: "tests/e2e/to-be.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name: string | undefined = [].at(0);\n\n  expect(name).toBe(undefined);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name: string | undefined = [].at(0);\n\n  expect(name).toBeUndefined();\n});\n',
+        },
+        {
+          rule: "playwright/require-annotation-reason",
+          file: "tests/e2e/annotation-reason.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", ({ isMobile }) => {\n  test.skip(!isMobile);\n  expect(isMobile).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", ({ isMobile }) => {\n  test.skip(!isMobile, "Only a phone shows the drawer.");\n  expect(isMobile).toBe(true);\n});\n',
+        },
+        {
+          rule: "playwright/require-to-pass-timeout",
+          file: "tests/e2e/to-pass-timeout.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(async () => {\n    await expect(page.getByRole("main")).toBeVisible();\n  }).toPass();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(async () => {\n    await expect(page.getByRole("main")).toBeVisible();\n  }).toPass({ timeout: 5000 });\n});\n',
+        },
+        {
+          rule: "playwright/require-to-throw-message",
+          file: "tests/e2e/to-throw-message.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  expect(() => JSON.parse("{")).toThrow();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  expect(() => JSON.parse("{")).toThrow(SyntaxError);\n});\n',
         },
         {
           rule: "playwright/consistent-spacing-between-blocks",

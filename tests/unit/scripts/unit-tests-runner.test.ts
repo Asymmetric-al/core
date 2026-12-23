@@ -296,9 +296,6 @@ describe("acceptance tests run once", () => {
 });
 
 describe("every unit test runs on every event", () => {
-  // A same-repository pull request into develop whose real diff touches only
-  // documents (31cceeacd, from this change's own history). The factory-test
-  // selection this replaced skipped 70 factory files for it.
   const DOCS_ONLY = {
     CI_BASE_SHA: "06a7c85e69eabe8dce624c71aa8c670c69de686d",
     CI_HEAD_SHA: "31cceeacd9cbd2354822ec8a1afe5e0a47e2ec21",

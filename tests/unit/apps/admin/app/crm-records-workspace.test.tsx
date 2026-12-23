@@ -735,6 +735,35 @@ describe("CRM records workspace", () => {
     expect(table.innerHTML).not.toContain("worker-");
   });
 
+  it("says a missing record type is not known, in the table and on the board (AL-3544)", async () => {
+    seed(
+      gridState({
+        rows: [
+          makeRow(0, { recordType: "church" }),
+          makeRow(1, { recordType: null }),
+          makeRow(2, { recordType: " " }),
+        ],
+      }),
+    );
+    renderWorkspace();
+    const table = await screen.findByRole("table");
+    const header = within(table).getByText("Type").closest("th");
+    assert.isNotNull(header);
+
+    const cells = (await waitFor(() => recordButtons())).map(
+      (button) => button.closest("tr")?.cells[header.cellIndex]?.textContent,
+    );
+
+    expect(cells).toEqual(["Church", "Not known", "Not known"]);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+    );
+    const board = await screen.findByRole("region", { name: "CRM board" });
+    expect(within(board).getByText("Church")).toBeTruthy();
+    expect(within(board).getAllByText("Type not known")).toHaveLength(2);
+  });
+
   it("opens a record from its row primary through the donor URL contract", async () => {
     renderWorkspace();
     const [first] = await waitFor(() => recordButtons());
@@ -1153,6 +1182,13 @@ describe("CRM records workspace", () => {
         "St. Andrew's Presbyterian Church of the Lakes",
       );
       expect(within(card).getByText("Active")).toBeTruthy();
+    });
+
+    it("says on a phone card that the record type is not known (AL-3544)", async () => {
+      seed(gridState({ rows: [makeRow(0, { recordType: null })] }));
+      renderWorkspace();
+      const list = await screen.findByRole("list", { name: "CRM records" });
+      expect(within(list).getByText("Type not known")).toBeTruthy();
     });
 
     it("orders the card's line as the table does: type, owner, then the title", async () => {
