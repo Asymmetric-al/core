@@ -791,6 +791,10 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",
+  "tenant_guard.read_field_support_assignments(uuid,uuid)":
+    "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
+  "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
+    "ids and a currency, never the name it was given",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",

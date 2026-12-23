@@ -18688,6 +18688,19 @@ export type Database = {
         };
         Returns: string;
       };
+      create_field_support_assignment: {
+        Args: {
+          p_command_id: string | null;
+          p_confirm_currency: boolean | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_currency_version: number | null;
+          p_label: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       create_giving_source_code: {
         Args: {
           p_code: string | null;
@@ -21492,6 +21505,10 @@ export type Database = {
       };
       read_field_accounts_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_field_support_assignments: {
+        Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_import_batch: {
