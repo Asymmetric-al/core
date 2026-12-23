@@ -191,9 +191,37 @@ describe("verifySessionSelects", () => {
     expect(amb.verified).toEqual([]);
   });
 
+  it("lets an entry name a whole select that is part of a longer one", async () => {
+    const count = denied(70, " id ");
+    const long = denied(44, "id, story, tagline");
+    const ok = async () => null;
+
+    const run = await verifySessionSelects(
+      [long, count],
+      [item, { ...item, match: "id", whole: true }],
+      ok,
+    );
+
+    expect(run).toEqual({
+      failures: [],
+      verified: [long.sites, count.sites],
+      stale: [],
+      ambiguous: [],
+    });
+
+    const alone = await verifySessionSelects(
+      [long],
+      [{ ...item, match: "id", whole: true }],
+      ok,
+    );
+
+    expect(alone.failures).toEqual([long]);
+    expect(alone.stale).toHaveLength(1);
+  });
+
   it("requires every session-read entry to name its select and why", () => {
     for (const s of SESSION_READ_SELECTS) {
-      expect(s.match.trim().length, s.file).toBeGreaterThan(3);
+      expect(s.match.trim().length, s.file).toBeGreaterThan(s.whole ? 0 : 3);
       expect(s.reason.trim().length, s.file).toBeGreaterThan(10);
     }
   });

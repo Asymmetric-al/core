@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildEditDonorPatch,
   createInitialEditDonorFormValues,
   editDonorSchema,
 } from "../../../../../../apps/missionary/app/donors/edit-donor-form-model";
@@ -96,5 +97,24 @@ describe("apps/missionary/app/donors/edit-donor-form-model", () => {
         preferred_contact: "phone",
       }).preferred_contact,
     ).toBe("phone");
+  });
+
+  it("leaves an empty preferred channel out when the partner row gained one while the form was open, so the typed name is still saved (AL-3535; red: null is sent and the whole save is refused)", () => {
+    const opened = createInitialEditDonorFormValues({ name: "Avery Stone" });
+
+    const refreshed = createInitialEditDonorFormValues({
+      name: "Avery Stone",
+      preferred_contact: "phone",
+    });
+
+    expect(
+      buildEditDonorPatch(refreshed, { ...opened, name: "Avery Stone-Lee" }),
+    ).toEqual({ name: "Avery Stone-Lee" });
+    expect(
+      buildEditDonorPatch(refreshed, {
+        ...refreshed,
+        preferred_contact: "email",
+      }),
+    ).toEqual({ preferred_contact: "email" });
   });
 });

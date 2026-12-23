@@ -25,7 +25,13 @@ export const donorPortalPatchSchema = z
     preferredLanguage: z.string().trim().max(20).optional(),
     doNotContact: z.boolean().optional(),
     doNotEmail: z.boolean().optional(),
-    givingPreferences: z.record(z.string(), z.json().optional()).optional(),
+    givingPreferences: z
+      .object({
+        defaultAnonymousToRecipient: z.boolean().optional(),
+        defaultAnonymousToPublic: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

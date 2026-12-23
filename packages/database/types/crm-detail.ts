@@ -68,6 +68,9 @@ export interface CrmGiftHistoryRow {
   missionaryName: string | null;
   /** Inline operation parity with contribution detail (issue #270). */
   inlineActions?: CrmGiftInlineActions;
+  postedOnly?: true;
+  recordedOutsideAsym?: true;
+  voided?: true;
 }
 
 export interface CrmTimelineEntry {
@@ -95,6 +98,7 @@ export interface CrmDuplicateWarning {
 
 export interface CrmSupportSummary {
   lifetimeGivingCents: number;
+  unlistedGivingCents?: number;
   lastGiftAt: string | null;
   activeRecurringCommitments: number;
   lapsedCommitments: number;

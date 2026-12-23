@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import type pg from "pg";
+import { expect } from "vitest";
+
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
+import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
-  readBoolean,
   readText,
   readCommand,
   readRow,
@@ -13,6 +17,29 @@ import {
 } from "./postgres-result";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+
+const GIFT_DATE_AT_PAYMENT =
+  "supabase/migrations/20270257020000_al2671_gift_date_at_payment.sql";
+
+const GIFT_DATE_AT_PAYMENT_ROLLBACK =
+  "supabase/migrations/rollback_20270257020000_al2671_gift_date_at_payment.sql";
+
+function transactionBody(file: string) {
+  const sql = readFileSync(file, "utf-8");
+
+  return sql.slice(
+    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
+    sql.lastIndexOf("\nCOMMIT;"),
+  );
+}
+
+export async function unwindGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(GIFT_DATE_AT_PAYMENT_ROLLBACK));
+}
+
+export async function reapplyGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(GIFT_DATE_AT_PAYMENT));
+}
 
 export type Row = ReturnType<typeof readRow>;
 
@@ -196,6 +223,10 @@ export type Side = {
 
 export type Fixture = { A: Side; B: Side };
 
+type Seeded = { tenants: string[]; users: string[] };
+
+export const seeded: Seeded = { tenants: [], users: [] };
+
 export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
   const side = (): Side => ({
     tenant: randomUUID(),
@@ -207,7 +238,16 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
   });
 
   const fx = { A: side(), B: side() };
+  seeded.tenants.push(fx.A.tenant, fx.B.tenant);
   await role(db, null);
+
+  const zoned = await db.query<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid = 'public.legal_entities'::regclass
+          AND attname = 'tax_time_zone' AND NOT attisdropped
+     ) AS present`,
+  );
 
   for (const [label, s] of Object.entries(fx)) {
     const intent = randomUUID();
@@ -221,6 +261,14 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
               ($2, $3, 'R1a second entity', 'US', 'usd', 'R1a Second Inc.')`,
       [s.entity, s.otherEntity, s.tenant],
     );
+
+    if (zoned.rows[0]?.present === true) {
+      await db.query(
+        "UPDATE public.legal_entities SET tax_time_zone = 'America/New_York' WHERE tenant_id = $1",
+        [s.tenant],
+      );
+    }
+
     await db.query(
       `INSERT INTO public.payment_onboarding_intents
          (id, tenant_id, legal_entity_id, livemode, version, status, reason, created_by, assignment_id,
@@ -253,111 +301,20 @@ export async function seedTwoTenants(db: pg.Client): Promise<Fixture> {
 }
 
 export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
-  let tenants = [fx.A.tenant, fx.B.tenant];
-  await db.query("BEGIN");
+  await removeTenantsAndLogins(db, {
+    tenants: [fx.A.tenant, fx.B.tenant],
+    users: [],
+  });
+}
 
+export async function endClean(db: pg.Client) {
   try {
-    const pinned = new Set<string>();
-
-    for (const immutable of [
-      "public.posted_gifts",
-      "public.gift_receipt_facts",
-      "public.legal_entity_receipt_sequences",
-    ]) {
-      const hasTable = readBoolean(
-        readRow(
-          (
-            await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
-              immutable,
-            ])
-          ).rows[0],
-        ).present,
-      );
-
-      if (!hasTable) {
-        continue;
-      }
-
-      const found = await db.query<{ tenant_id: string }>(
-        `SELECT DISTINCT tenant_id FROM ${immutable} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-
-      for (const r of found.rows) {
-        pinned.add(r.tenant_id);
-      }
-    }
-
-    tenants = tenants.filter((t) => !pinned.has(t));
-
-    if (tenants.length === 0) {
-      await db.query("COMMIT");
-
-      return;
-    }
-
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "public.mission_control_attention_items",
-      "public.mission_control_task_links",
-      "public.mission_control_tasks",
-      "public.audit_logs",
-      "public.payment_observations",
-      "public.staged_gift_holds",
-      "public.staged_gift_allocations",
-      "public.staged_gifts",
-      "public.payment_repair_cases",
-      "public.payment_event_cases",
-      "public.donation_saga_outbox",
-      "public.donation_intake_lines",
-      "public.donation_intake_contacts",
-      "public.contribution_adjustments",
-      "public.donations",
-      "public.contribution_approval_policies",
-      "public.account_links",
-      "authz.memberships",
-      "private.giving_month",
-      "private.crm_donor_giving_pending",
-      "private.crm_donor_giving",
-      "private.donor_giving",
-      "public.donors",
-      "public.missionaries",
-      "public.parties",
-      "private.staff_session_proofs",
-      "public.stripe_connect_events",
-      "public.giving_target_entity_locks",
-      "public.funds",
-      "public.payment_account_bindings",
-      "public.payment_provider_accounts",
-      "public.payment_onboarding_intents",
-      "public.legal_entities",
-    ]) {
-      const present = readBoolean(
-        readRow(
-          (
-            await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
-              table,
-            ])
-          ).rows[0],
-        ).present,
-      );
-
-      if (present) {
-        await db.query(
-          `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
-          [tenants],
-        );
-      }
-    }
-
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
     await db.query("ROLLBACK");
-    throw error;
+    await removeTenantsAndLogins(db, seeded);
+    expect(await leftovers(db, seeded)).toEqual({});
+    expect((await foreignKeyOrphans(db)).orphans).toEqual([]);
+  } finally {
+    await db.end();
   }
 }
 
@@ -699,100 +656,3 @@ export async function guardUpdate(
 }
 
 export const keysOf = (o: Outcome) => Object.keys(o).sort();
-
-type QueryResult = { data: Row[] | null; error: { message: string } | null };
-
-export function pgQueryClient(db: pg.Client, roleName: string) {
-  const ident = (name: string) => {
-    if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
-      throw new Error(`not a plain identifier: ${name}`);
-    }
-
-    return name;
-  };
-
-  let queue: Promise<unknown> = Promise.resolve();
-
-  return {
-    from(table: string) {
-      const filters: string[] = [];
-      const params: unknown[] = [];
-      let columns = "*";
-      let orderBy = "";
-      let limitTo: number | null = null;
-
-      const run = async (): Promise<QueryResult> => {
-        await db.query(`SET LOCAL ROLE ${ident(roleName)}`);
-
-        try {
-          const where = filters.length ? ` WHERE ${filters.join(" AND ")}` : "";
-          const limit = limitTo === null ? "" : ` LIMIT ${limitTo}`;
-
-          const result = await db.query(
-            `SELECT ${columns} FROM public.${ident(table)}${where}${orderBy}${limit}`,
-            params,
-          );
-
-          return { data: readRows(result.rows), error: null };
-        } catch (error) {
-          return {
-            data: null,
-            error: { message: readText(readRow(error).message) },
-          };
-        } finally {
-          await db.query("RESET ROLE");
-        }
-      };
-
-      function execute() {
-        const next = queue.then(run);
-        queue = next.catch(() => undefined);
-
-        return next;
-      }
-
-      const builder = {
-        select(list: string) {
-          columns = list
-            .split(",")
-            .map((name) => ident(name.trim()))
-            .join(", ");
-
-          return builder;
-        },
-        eq(column: string, value: unknown) {
-          params.push(value);
-          filters.push(`${ident(column)} = $${params.length}`);
-
-          return builder;
-        },
-        in(column: string, values: unknown[]) {
-          params.push(values.map(String));
-          filters.push(
-            `${ident(column)}::text = ANY($${params.length}::text[])`,
-          );
-
-          return execute();
-        },
-        lte(column: string, value: unknown) {
-          params.push(value);
-          filters.push(`${ident(column)} <= $${params.length}`);
-
-          return builder;
-        },
-        order(column: string, options: { ascending?: boolean } = {}) {
-          orderBy = ` ORDER BY ${ident(column)} ${options.ascending === false ? "DESC" : "ASC"}`;
-
-          return builder;
-        },
-        limit(count: number) {
-          limitTo = Math.trunc(count);
-
-          return execute();
-        },
-      };
-
-      return builder;
-    },
-  };
-}

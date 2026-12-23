@@ -54,8 +54,7 @@ async function expectMissionaryHeaderControls(
   }
 
   const account = page.getByRole("button", {
-    name: "Account menu for Avery Lopez",
-    exact: true,
+    name: "Account menu for AL Avery Lopez",
   });
 
   const accountSize = await account.boundingBox();
@@ -231,7 +230,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
     }
 
     await expect(
-      page.getByRole("button", { name: "Account menu for Avery Lopez" }),
+      page.getByRole("button", { name: "Account menu for AL Avery Lopez" }),
     ).toBeVisible();
     expect(
       await page.evaluate(
@@ -246,7 +245,7 @@ test("donor sign-out lives in the account menu and stays pending until it comple
 }) => {
   await page.goto("/workspace.html?workspace=donor");
   await page
-    .getByRole("button", { name: "Account menu for Avery Lopez" })
+    .getByRole("button", { name: "Account menu for AL Avery Lopez" })
     .click();
   await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await expect(page.getByText("Signing out…").first()).toBeAttached();
@@ -257,3 +256,51 @@ test("donor sign-out lives in the account menu and stays pending until it comple
     page.getByRole("status", { name: "Sign out requests" }),
   ).toHaveText("1");
 });
+
+const NAMED_SHELLS = [
+  {
+    workspace: "donor",
+    brand: "GH GiveHope donor portal",
+    account: "Account menu for AL Avery Lopez",
+    showControls: async (page: Page) => {
+      await expect(page.locator("header")).toBeVisible();
+    },
+  },
+  {
+    workspace: "missionary",
+    brand: "G GiveHope home",
+    account: /^Account menu for AL Avery Lopez/,
+    showControls: async (page: Page) => {
+      await page
+        .locator("header")
+        .getByRole("button", { name: "Toggle Sidebar", exact: true })
+        .click();
+    },
+  },
+];
+
+for (const { workspace, brand, account, showControls } of NAMED_SHELLS) {
+  test(`the ${workspace} brand link and account trigger are named with the letters they show at every width (WCAG 2.5.3)`, async ({
+    page,
+  }) => {
+    for (const width of [390, 800, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/workspace.html?workspace=${workspace}`);
+
+      await showControls(page);
+
+      const link = page.getByRole("link", { name: brand, exact: true });
+      const trigger = page.getByRole("button", { name: account });
+      await expect(link).toBeVisible();
+      await expect(trigger).toBeVisible();
+
+      const axe = await new AxeBuilder({ page })
+        .include('a[href="/donor-dashboard"], [data-sidebar="header"] a')
+        .include('[data-testid="account-menu"]')
+        .withRules(["label-content-name-mismatch"])
+        .analyze();
+
+      expect(axe.violations, `${width}px`).toEqual([]);
+    }
+  });
+}

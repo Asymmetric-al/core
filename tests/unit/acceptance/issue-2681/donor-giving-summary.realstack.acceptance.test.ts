@@ -5,6 +5,7 @@ import { Client } from "pg";
 import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import { KEPT_GIVING } from "./crm-kept-giving-layer";
 import {
   ADMIN_URL,
@@ -25,6 +26,7 @@ import {
   readRow,
   readRowId,
 } from "./postgres-result";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -296,6 +298,10 @@ describe.skipIf(!ADMIN_URL)(
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       await role(db, null);
       clock += 1;
       await db.query(
@@ -1470,6 +1476,8 @@ describe.skipIf(!ADMIN_URL)(
         const maintainer = "proc private.maintain_donor_giving(";
         const withKept = must(await catalog());
         await db.query(KEPT_GIVING.down);
+        const layered = must(await catalog());
+        await unwindMonthLayers(db);
         const withMonths = must(await catalog());
         const monthsDown = downBody(MONTHS);
         expect(monthsDown).toBeTruthy();
@@ -1521,6 +1529,8 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalog()).resolves.toEqual(live);
         await db.query(upBody(MONTHS));
         await expect(catalog()).resolves.toEqual(withMonths);
+        await restoreMonthLayers(db);
+        await expect(catalog()).resolves.toEqual(layered);
         await db.query(KEPT_GIVING.up);
         await expect(catalog()).resolves.toEqual(withKept);
       }));

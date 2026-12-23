@@ -245,7 +245,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await expect(giftsOf("X", id.wXB)).resolves.toBe(404);
     });
 
-    it("writes work in each organization and land on the caller's worker key: a task, an activity, a follower decision, a partner's tags, the own record (invariant 2, never-3)", async () => {
+    it("writes work in each organization and land on the caller's worker key: a task, an activity, a follower decision, a partner's spouse, the own record (invariant 2, never-3)", async () => {
       for (const tenant of ["TA", "TB"] as const) {
         const c = as("X", tenant);
 
@@ -286,7 +286,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(
         (
           await patchDonor(
-            c.send("PATCH", "/x", { tags: ["prayer"] }),
+            c.send("PATCH", "/x", { spouse: "Prayer" }),
             route(id.dXA),
           )
         ).status,
@@ -308,13 +308,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(
         (
           await profile.PATCH(
-            c.send("PATCH", "/api/profile", { missionField: "Serving in A" }),
+            c.send("PATCH", "/api/profile", { location: "Serving in A" }),
           )
         ).status,
       ).toBe(200);
 
       const fields = await f.db.query(
-        "select id, mission_field from public.missionaries where id = any($1::uuid[])",
+        "select id, location from public.missionaries where id = any($1::uuid[])",
         [[id.wXA, id.wXB, f.wY()]],
       );
 
@@ -322,7 +322,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         Object.fromEntries(
           fields.rows.map((r) => [
             readColumn(r, "id"),
-            readColumn(r, "mission_field"),
+            readColumn(r, "location"),
           ]),
         ),
       ).toEqual({
@@ -363,7 +363,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(
           (
             await patchDonor(
-              c.send("PATCH", "/x", { tags: ["taken"] }),
+              c.send("PATCH", "/x", { spouse: "Taken" }),
               route(d),
             )
           ).status,
@@ -432,7 +432,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const before = await f.db.query(
         `select (select count(*) from public.donor_activities where tenant_id = $1)::int activities,
                 (select count(*) from public.donors where tenant_id = $1)::int partners,
-                (select string_agg(coalesce(array_to_string(tags, ','), ''), '|' order by id) from public.donors where tenant_id = $1) tags,
+                (select string_agg(coalesce(spouse, ''), '|' order by id) from public.donors where tenant_id = $1) spouses,
                 (select string_agg(title, '|' order by id) from public.missionary_tasks where tenant_id = $1) titles,
                 (select string_agg(status, '|' order by id) from public.follower_requests where tenant_id = $1) requests,
                 (select string_agg(id::text || title || coalesce(review_state, ''), '|' order by id) from public.posts where tenant_id = $1) updates`,
@@ -463,10 +463,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ),
         ],
         [
-          "partner tags",
+          "partner edit",
           () =>
             patchDonor(
-              c.send("PATCH", "/x", { tags: ["dark"] }),
+              c.send("PATCH", "/x", { spouse: "Dark" }),
               route(id.dXA),
             ),
         ],
@@ -570,7 +570,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const after = await f.db.query(
         `select (select count(*) from public.donor_activities where tenant_id = $1)::int activities,
                 (select count(*) from public.donors where tenant_id = $1)::int partners,
-                (select string_agg(coalesce(array_to_string(tags, ','), ''), '|' order by id) from public.donors where tenant_id = $1) tags,
+                (select string_agg(coalesce(spouse, ''), '|' order by id) from public.donors where tenant_id = $1) spouses,
                 (select string_agg(title, '|' order by id) from public.missionary_tasks where tenant_id = $1) titles,
                 (select string_agg(status, '|' order by id) from public.follower_requests where tenant_id = $1) requests,
                 (select string_agg(id::text || title || coalesce(review_state, ''), '|' order by id) from public.posts where tenant_id = $1) updates`,

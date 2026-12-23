@@ -332,7 +332,7 @@ DO $check$
 DECLARE
   r record;
 BEGIN
-  SELECT * INTO STRICT r FROM private.check_giving_month_coverage('${tenantId}'::uuid);
+  SELECT * INTO STRICT r FROM private.record_giving_month_coverage('${tenantId}'::uuid);
   PERFORM pg_catalog.set_config('asym.backfill_check', pg_catalog.concat_ws(' ', 'ok', r.complete,
     r.expected_buckets, r.stored_buckets, r.missing_buckets, r.extra_buckets, r.unready_buckets, r.mismatched_buckets), true);
 EXCEPTION

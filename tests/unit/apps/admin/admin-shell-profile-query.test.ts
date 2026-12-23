@@ -62,7 +62,7 @@ const auth: AuthContext & { tenantId: string } = {
   tenantId: "00000000-0000-4000-8000-000000000001",
   role: "admin",
   profileId: "profile-1",
-  email: null,
+  email: "login@example.org",
   memberships: [],
 };
 
@@ -127,6 +127,7 @@ let registrations: ReturnType<typeof observeClient>;
 
 afterEach(() => {
   registrations.mockRestore();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -218,7 +219,7 @@ describe("admin shell identity", () => {
     expect(rpc).toHaveBeenCalledWith("current_tenant_shell");
     expect(registrations).not.toHaveBeenCalled();
     expect(state).toMatchObject({
-      user: { email: "staff@example.org" },
+      user: { email: "staff@example.org", signInEmail: "login@example.org" },
       role: "admin",
       tenant: {
         id: "00000000-0000-4000-8000-000000000001",
@@ -291,11 +292,24 @@ describe("admin shell identity", () => {
     });
     expect(redirectInTenantMock).not.toHaveBeenCalled();
 
+    vi.useFakeTimers();
+    profileQuery.mockClear();
     profileQuery.mockRejectedValue(new TypeError("fetch failed"));
-    await expect(getTenantShell("/")).rejects.toMatchObject({
-      name: "AdminShellUnavailableError",
-      retryable: true,
-    });
+    const settled = vi.fn<(outcome: unknown) => void>();
+    const read = getTenantShell("/").then(settled).catch(settled);
+    await vi.advanceTimersByTimeAsync(6900);
+    expect(profileQuery).toHaveBeenCalledTimes(3);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(profileQuery).toHaveBeenCalledTimes(4);
+    await read;
+    expect(settled).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "AdminShellUnavailableError",
+        retryable: true,
+      }),
+    );
+    vi.useRealTimers();
     expect(redirectInTenantMock).not.toHaveBeenCalled();
 
     createClient.mockRejectedValueOnce(new TypeError("session unavailable"));

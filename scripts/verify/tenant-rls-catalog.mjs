@@ -210,6 +210,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[])",
+  "public.staff_giving_months(p_from_month date, p_to_month date)",
   "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
   "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
   "public.staff_post_authors(p_post_ids uuid[])",
@@ -462,9 +463,12 @@ const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_curren
 
 export const STAFF_SESSION_REACH_SQL = `coalesce((
     with recursive procs as materialized (
-      select p.oid, ${BODY} as body
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+      select b.oid, b.body, lower(b.body) as lbody
+      from (
+        select p.oid, ${BODY} as body
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+      ) b
     ),
     up(oid) as (
       select ${STAFF_SESSION_LEAF_OID}
@@ -474,7 +478,7 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
       join pg_proc q on q.oid = u.oid
       join pg_namespace qn on qn.oid = q.pronamespace
       join procs c on c.oid <> q.oid
-      where strpos(lower(c.body), lower(q.proname)) > 0
+      where strpos(c.lbody, lower(q.proname)) > 0
         and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
     )
     select jsonb_agg(jsonb_build_object(

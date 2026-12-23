@@ -73,6 +73,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode, SubmitEvent } from "react";
+import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
@@ -149,20 +150,28 @@ function isStaffSubrole(
   return STAFF_SUBROLE_OPTIONS.some((option) => option.value === value);
 }
 
+const INVITATION_CONFLICT_GUIDANCE =
+  "A private link is unavailable while an earlier invitation email is pending or unconfirmed, even after revocation. In that case, invite again when your email sender is ready.";
+
+const REISSUE =
+  "Revoke this invitation and invite again if a new invitation is needed.";
+
+const REISSUE_BY_EMAIL =
+  "To send a replacement by email, revoke this invitation and invite again when your email sender is ready.";
+
 const mailDeliveryText: Record<
   NonNullable<PendingInvitation["mail_delivery"]>,
   string
 > = {
   waiting: "Waiting to send.",
   sent: "Email sent.",
-  bounced: "This address bounced. Check the email address before reissuing.",
-  spam: "This address reported mail as spam. Check with the recipient before reissuing.",
-  sender_unready: "Email not sent. Check the organization’s email settings.",
-  suppressed: "Email not sent. This address bounced or was blocked.",
-  do_not_contact:
-    "Email not sent. This person asked not to be contacted. Wait for their permission before reissuing.",
-  uncertain: "Delivery could not be confirmed.",
-  not_sent: "Email not sent.",
+  bounced: `This address bounced. Check the email address before reissuing. ${REISSUE}`,
+  spam: `This address reported mail as spam. Check with the recipient before reissuing. ${REISSUE}`,
+  sender_unready: `Email not sent. Check the organization’s email settings. ${REISSUE}`,
+  suppressed: `Email not sent. This address bounced or was blocked. ${REISSUE}`,
+  do_not_contact: `Email not sent. This person asked not to be contacted. Wait for their permission before reissuing. ${REISSUE}`,
+  uncertain: `Delivery could not be confirmed. A private link is unavailable even after revocation. ${REISSUE_BY_EMAIL}`,
+  not_sent: `Email not sent. ${REISSUE_BY_EMAIL}`,
 };
 
 function isPendingInvitationLive(invitation: PendingInvitation): boolean {
@@ -203,6 +212,9 @@ type CreatedInviteBanner = {
 const ANSWER_UNREAD =
   "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
+const HANDOFF_NEW_ACCOUNT =
+  "If the person needs an account, revoke this invitation and invite them again once your email sender is ready.";
+
 function invitationRoleLabel(invitation: PendingInvitation): string {
   if (invitation.role === "missionary") {
     return "Missionary";
@@ -224,7 +236,7 @@ function inviteDialogTitle(created: CreatedInviteBanner | null): string {
     }
 
     case "handoff": {
-      return "Share this invitation";
+      return "This link requires an existing account";
     }
 
     case "already_issued": {
@@ -256,7 +268,7 @@ function inviteDialogDescription(created: CreatedInviteBanner | null): string {
     }
 
     case "handoff": {
-      return "Your organization’s email sender isn’t ready. Share this one-time link privately with the invited person. It is shown only here.";
+      return `Your organization’s email sender isn’t ready. If the person can sign in with the invited email address, share this one-time link privately with them. It’s shown only here. ${HANDOFF_NEW_ACCOUNT}`;
     }
 
     case "already_issued": {
@@ -300,6 +312,31 @@ function roleSubmitLabel(submitting: boolean, isSelf: boolean): string {
   return isSelf ? "Give up administrator role" : "Save role";
 }
 
+function MemberName({
+  account,
+  self,
+}: {
+  account: StaffAccount;
+  self: boolean;
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="wrap-anywhere whitespace-normal">
+        {staffName(account)}
+      </span>
+      {self ? <Badge variant="outline">You</Badge> : null}
+    </span>
+  );
+}
+
+function OwnMembershipNotice() {
+  return (
+    <span className="text-sm whitespace-normal text-muted-foreground">
+      You can’t revoke your own membership.
+    </span>
+  );
+}
+
 function memberColumns({
   canManage,
   isOwnRow,
@@ -325,9 +362,7 @@ function memberColumns({
         <DataGridColumnHeader column={column} title="Name" />
       ),
       cell: ({ row }) => (
-        <span className="wrap-anywhere whitespace-normal">
-          {staffName(row.original)}
-        </span>
+        <MemberName account={row.original} self={isOwnRow(row.original)} />
       ),
       meta: { headerTitle: "Name" },
     },
@@ -403,6 +438,7 @@ function memberColumns({
         const isAdmin =
           Boolean(account.is_tenant_admin) || account.role === "admin";
 
+        const canGiveUpAdmin = isStaff && isCurrentRow(account) && isAdmin;
         const name = staffName(account);
 
         return (
@@ -419,7 +455,7 @@ function memberColumns({
                 Change role
               </Button>
             ) : null}
-            {isStaff && isCurrentRow(account) && isAdmin ? (
+            {canGiveUpAdmin ? (
               <Button
                 type="button"
                 variant="outline"
@@ -430,6 +466,7 @@ function memberColumns({
                 Give up admin
               </Button>
             ) : null}
+            {self && !canGiveUpAdmin ? <OwnMembershipNotice /> : null}
             {self ? null : (
               <Button
                 type="button"
@@ -592,7 +629,11 @@ function InviteMemberDialog({
       if (isUnknownOutcome(failure)) {
         onUnknown(failure);
       } else if (requestIdRef.current === requestId) {
-        setError(failure.message);
+        setError(
+          failure instanceof RefusedWrite && failure.status === 409
+            ? `${failure.message} ${INVITATION_CONFLICT_GUIDANCE}`
+            : failure.message,
+        );
       }
     } finally {
       if (requestIdRef.current === requestId) {
@@ -890,6 +931,11 @@ function ChangeRoleDialog({
       );
       onChanged();
       onClose();
+      toast.success(
+        isSelf
+          ? "You gave up your administrator role."
+          : `${staffName(target)}’s role was saved.`,
+      );
     } catch (error_) {
       const failure = writeFailure(error_, "Could not update member role.");
 
@@ -933,8 +979,8 @@ function ChangeRoleDialog({
           </div>
           <DialogDescription>
             {isSelf
-              ? "Clear the administrator flag on your own membership. Another administrator must remain active."
-              : "Update the staff sub-role or administrator flag for this membership."}
+              ? "You’ll lose administrator access for this membership and keep your staff sub-role. Another administrator must remain active. If you have no other administrator role here, pending member invitations you issued will be revoked."
+              : "Change the staff sub-role or administrator access for this membership."}
           </DialogDescription>
         </DialogHeader>
 
@@ -1013,7 +1059,9 @@ function ChangeRoleDialog({
               required
               value={reason}
               onChange={(event) => setReason(event.target.value)}
-              placeholder="Why change this role?"
+              placeholder={
+                isSelf ? "Why give up this role?" : "Why change this role?"
+              }
             />
           </div>
 
@@ -1021,7 +1069,11 @@ function ChangeRoleDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting || Boolean(held)}>
+            <Button
+              type="submit"
+              variant={isSelf ? "destructive" : "default"}
+              disabled={submitting || Boolean(held)}
+            >
               {roleSubmitLabel(submitting, isSelf)}
             </Button>
           </DialogFooter>
@@ -1089,6 +1141,7 @@ function RevokeMembershipDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`${staffName(target)}’s membership was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke membership.");
 
@@ -1223,6 +1276,7 @@ function RevokeInvitationDialog({
       );
       onRevoked();
       onClose();
+      toast.success(`The invitation for ${target.email} was revoked.`);
     } catch (error_) {
       const failure = writeFailure(error_, "Could not revoke invitation.");
 
@@ -1462,6 +1516,12 @@ function MembersDirectory({
     onPaginationChange: setPagination,
   });
 
+  const noPendingInvitations =
+    invitations.isSuccess &&
+    !invitations.isFetching &&
+    !invitationsReread.unavailable &&
+    pendingInvitations.length === 0;
+
   let pendingInvitationsContent: ReactNode;
 
   if (invitations.isError) {
@@ -1481,7 +1541,11 @@ function MembersDirectory({
     );
   } else if (pendingInvitations.length === 0) {
     pendingInvitationsContent = (
-      <p className="text-sm text-muted-foreground">No pending invitations.</p>
+      <p role="status" className="text-sm text-muted-foreground">
+        {noPendingInvitations
+          ? "No pending invitations."
+          : "Checking invitations…"}
+      </p>
     );
   } else {
     pendingInvitationsContent = (
@@ -1495,12 +1559,15 @@ function MembersDirectory({
                   {invitationRoleLabel(invitation)}
                   {` · Expires ${formatExpiry(invitation.expires_at)}`}
                 </ItemDescription>
+                {invitation.delivery_mode === "member_handoff" && (
+                  <ItemDescription className="line-clamp-none">
+                    Private link for existing accounts only.{" "}
+                    {HANDOFF_NEW_ACCOUNT}
+                  </ItemDescription>
+                )}
                 {invitation.mail_delivery && (
                   <ItemDescription className="line-clamp-none">
                     {mailDeliveryText[invitation.mail_delivery]}
-                    {invitation.mail_delivery !== "waiting" &&
-                      invitation.mail_delivery !== "sent" &&
-                      " Revoke this invitation and invite again if a new invitation is needed."}
                   </ItemDescription>
                 )}
               </ItemContent>
@@ -1540,12 +1607,13 @@ function MembersDirectory({
       <div className="flex flex-col gap-6">
         <section aria-labelledby={headingId} className="flex flex-col gap-3">
           <h2 id={headingId} className="text-lg font-semibold">
-            People
+            Active memberships
           </h2>
           <p className="text-sm text-muted-foreground">
+            Each person appears once per active staff or missionary membership.
             {canManage
-              ? "Active staff and missionary memberships in this organization."
-              : "Active staff and missionary memberships in this organization. Only administrators can invite members or change roles."}
+              ? null
+              : " Only administrators can invite members or change roles."}
           </p>
           {memberDialogOpen ? null : (
             <UnconfirmedWriteAlert
@@ -1576,7 +1644,7 @@ function MembersDirectory({
             <DataGridPanel
               table={table}
               view="auto"
-              label="People"
+              label="Active memberships"
               labelledBy={headingId}
               recordCount={rows.length}
               isLoading={people.isPending}
@@ -1584,8 +1652,8 @@ function MembersDirectory({
               toolbar={
                 <>
                   <DataGridSearch
-                    label="Search people"
-                    placeholder="Search people…"
+                    label="Search members"
+                    placeholder="Search members…"
                     value={search}
                     onValueChange={(value) => {
                       setSearch(value);
@@ -1597,7 +1665,7 @@ function MembersDirectory({
                   />
                   <DataGridSortSelect
                     whenCards
-                    label="Sort people"
+                    label="Sort members"
                     sorting={sorting}
                     onSortingChange={setSorting}
                     fallback="name:asc"
@@ -1620,13 +1688,14 @@ function MembersDirectory({
                   Boolean(original.is_tenant_admin) ||
                   original.role === "admin";
 
+                const canGiveUpAdmin =
+                  isStaff && isCurrentRow(original) && isAdmin;
+
                 return (
                   <Item variant="outline" render={<div />}>
                     <ItemContent className="min-w-0 basis-48">
                       <ItemTitle className="max-w-full">
-                        <span className="wrap-anywhere">
-                          {staffName(original)}
-                        </span>
+                        <MemberName account={original} self={self} />
                       </ItemTitle>
                       <ItemDescription className="line-clamp-none text-wrap">
                         <span className="wrap-anywhere">
@@ -1661,7 +1730,7 @@ function MembersDirectory({
                             Change role
                           </Button>
                         ) : null}
-                        {isStaff && isCurrentRow(original) && isAdmin ? (
+                        {canGiveUpAdmin ? (
                           <Button
                             type="button"
                             variant="outline"
@@ -1673,6 +1742,9 @@ function MembersDirectory({
                           >
                             Give up admin
                           </Button>
+                        ) : null}
+                        {self && !canGiveUpAdmin ? (
+                          <OwnMembershipNotice />
                         ) : null}
                         {self ? null : (
                           <Button
@@ -1715,7 +1787,12 @@ function MembersDirectory({
             aria-labelledby={invitationsHeadingId}
             className="flex flex-col gap-3"
           >
-            <h2 id={invitationsHeadingId} className="text-lg font-semibold">
+            <h2
+              id={invitationsHeadingId}
+              className={
+                noPendingInvitations ? "sr-only" : "text-lg font-semibold"
+              }
+            >
               Pending invitations
             </h2>
             {invitationDialogOpen ? null : (

@@ -44,6 +44,8 @@ export const CommentAnswer = z.looseObject({
 });
 
 export const CommentsAnswer = z.looseObject({
+  nextCursor: z.string().nullable(),
+  total: z.number().nullable(),
   comments: z.array(
     z.looseObject({ id: z.string(), author: Identified.nullable() }),
   ),

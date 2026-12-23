@@ -15,10 +15,12 @@ import {
   removeTwoTenants,
   role,
   seedTwoTenants,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 import {
   readBlockingPids,
   readInteger,
@@ -28,6 +30,7 @@ import {
   readText,
 } from "./postgres-result";
 import type { Tables } from "@asym/database/types";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -426,6 +429,11 @@ describe.skipIf(!ADMIN_URL)(
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
       await role(db, null);
+
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       clock += 1;
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
@@ -1443,6 +1451,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query("SAVEPOINT previous_release");
+        await unwindGiftDateAtPayment(db);
         await db.query(downOf(NET_POSTING));
 
         const restored = await db.query(
@@ -1491,6 +1500,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await unwindMonthLayers(db);
         await db.query(downOf(MONTHS));
         await db.query(downOf(UPKEEP));
 
@@ -1500,6 +1510,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upOf(UPKEEP));
         await db.query(upOf(MONTHS));
+        await restoreMonthLayers(db);
 
         await expect(
           rowOf(fx.A.tenant, d),
@@ -1532,6 +1543,7 @@ describe.skipIf(!ADMIN_URL)(
         const books = await usd(fx.A);
 
         await role(db, null);
+        await unwindMonthLayers(db);
         await db.query(downOf(MONTHS));
         await db.query(downOf(UPKEEP));
         const d = await donor(fx.A);
@@ -1542,6 +1554,7 @@ describe.skipIf(!ADMIN_URL)(
         await post(fx.A, books, d, "2026-01-01", [{ amount: 800 }]);
         await db.query(upOf(UPKEEP));
         await db.query(upOf(MONTHS));
+        await restoreMonthLayers(db);
 
         await expect(
           rowOf(fx.A.tenant, d),
@@ -1596,6 +1609,8 @@ describe.skipIf(!ADMIN_URL)(
         const maintainer = "proc private.maintain_donor_giving(";
         const withKept = must(await catalog());
         await db.query(KEPT_GIVING.down);
+        const layered = must(await catalog());
+        await unwindMonthLayers(db);
         const withMonths = must(await catalog());
         await db.query(downOf(MONTHS));
         const full = must(await catalog());
@@ -1662,6 +1677,8 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalog()).resolves.toEqual(full);
         await db.query(upOf(MONTHS));
         await expect(catalog()).resolves.toEqual(withMonths);
+        await restoreMonthLayers(db);
+        await expect(catalog()).resolves.toEqual(layered);
         await db.query(KEPT_GIVING.up);
         await expect(catalog()).resolves.toEqual(withKept);
       }));
@@ -1860,6 +1877,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows;
 
           await committed(async () => {
+            await unwindMonthLayers(db);
             await db.query(downOf(MONTHS));
             await db.query(downOf(BACKFILL));
             await db.query(downOf(UPKEEP));
@@ -1946,7 +1964,10 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           if (monthsDown) {
-            await committed(() => db.query(upOf(MONTHS)));
+            await committed(async () => {
+              await db.query(upOf(MONTHS));
+              await restoreMonthLayers(db);
+            });
           }
 
           try {
@@ -2377,7 +2398,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("books the same receipt facts, ledger entries and successors with the triggers on and off across posting, refund and correction", () =>
+    it("books the same receipt facts, ledger entries and successors with the triggers on and off across posting, refund and correction (AL-695: without the entry numbers, because a refund books its lines in the order of their random ids)", () =>
       inTx(db, async () => {
         const w = await world();
         const s = await stage(w.A, w.admin);
@@ -2396,7 +2417,7 @@ describe.skipIf(!ADMIN_URL)(
               `SELECT 'fact ' || (to_jsonb(f) - ARRAY['id','created_at','issued_at'])::text AS x
                  FROM public.gift_receipt_facts f WHERE f.tenant_id = ANY($1::uuid[])
                UNION ALL
-               SELECT 'entry ' || l.line_number::text || ' ' || (to_jsonb(e) - ARRAY['id','created_at'])::text
+               SELECT 'entry ' || l.line_number::text || ' ' || (to_jsonb(e) - ARRAY['id','created_at','entry_number'])::text
                  FROM public.posted_gift_entries e
                  LEFT JOIN public.posted_gift_lines l ON l.id = e.posted_gift_line_id
                 WHERE e.tenant_id = ANY($1::uuid[])
