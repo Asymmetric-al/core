@@ -73,6 +73,13 @@ function answerChange(result: GuideChangeResult, operation: string) {
 
   const { status, error } = REFUSALS[result.outcome];
 
+  if (result.outcome === "stale") {
+    return NextResponse.json(
+      { code: result.outcome, error, standing: result.standing },
+      { status, headers: NO_STORE },
+    );
+  }
+
   return refuse(status, result.outcome, error);
 }
 

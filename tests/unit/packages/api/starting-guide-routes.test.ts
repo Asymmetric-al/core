@@ -221,6 +221,25 @@ describe("AL-2147: the starting guide's routes", () => {
     },
   );
 
+  it("sends where the guide stands now with every stale answer", async () => {
+    database.mockResolvedValue(row("stale"));
+
+    for (const answer of [
+      await save(),
+      await change(PUBLISH),
+      await change(DISABLE),
+    ]) {
+      expect(answer.status).toBe(409);
+      expect(answer.headers.get("cache-control")).toBe("private, no-store");
+      await expect(answer.json()).resolves.toEqual({
+        code: "stale",
+        error: anyText,
+        requestId: anyText,
+        standing: STANDING,
+      });
+    }
+  });
+
   it.each([
     ["a NUL character", { title: "a\0b" }],
     ["half an emoji", { title: "\uD83D" }],
