@@ -2128,7 +2128,7 @@
     },
     {
       "path": "packages/ui/AGENTS.md",
-      "sha256": "9d3da85768d99cf907309487a4e2c59ec981c1f7ccd16f3d224504fdf8d1c015"
+      "sha256": "21d169d7ea1ba784c2d5cb2f11052d64ee68e0b82e2864085257f845e94e7cb3"
     },
     {
       "path": "packages/ui/components/primitives/RichTextEditor.tsx",
