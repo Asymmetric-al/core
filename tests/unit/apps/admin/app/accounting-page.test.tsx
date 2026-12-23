@@ -54,6 +54,7 @@ function found(started = false, statuses: Statuses = {}) {
 const answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
   read: () => Promise.resolve(Response.json(found())),
+  policy: () => Promise.resolve(Response.json({ state: "setup_not_started" })),
   write: () =>
     Promise.resolve(
       Response.json({
@@ -96,6 +97,10 @@ function show() {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/auth/session") {
       return Response.json({ user });
+    }
+
+    if (url === `${URL}/policy`) {
+      return await answers.policy();
     }
 
     requests(url, init);
@@ -180,6 +185,50 @@ describe("AL-1041: the Accounting page", () => {
       expect(text).not.toMatch(
         /\b(reconciled|exported|synced|up to date|connected|complete|all clear|\$0|100%)\b/i,
       );
+    },
+  );
+
+  it.each([
+    ["with the right", ["accounting.view", "accounting.confirm_policy"], 1],
+    ["without it", ["accounting.view"], 0],
+  ])(
+    "asks for the rules for gifts once setup started, and lets people %s confirm them",
+    async (_who, capabilities, buttons) => {
+      const policy = vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            state: "found",
+            setup: {
+              legalEntityId: ENTITY,
+              version: 0,
+              proposed: {
+                choices: {
+                  refunds: "within_contribution_income",
+                  lostDisputes: "within_contribution_income",
+                },
+                events: [],
+                notCovered: [],
+                acceptance: "We confirm.",
+                contentSha256: "a".repeat(64),
+              },
+              versions: [],
+            },
+          }),
+        ),
+      );
+
+      Object.assign(answers, { capabilities, policy });
+      const before = show();
+      await before.findByText("Nothing is ready for accounting yet");
+      expect(policy).not.toHaveBeenCalled();
+      before.unmount();
+      client.clear();
+      answers.read = () => Promise.resolve(Response.json(found(true)));
+      const view = show();
+      await view.findByText("Not confirmed yet");
+      expect(
+        view.queryAllByRole("button", { name: "Confirm rules" }),
+      ).toHaveLength(buttons);
     },
   );
 

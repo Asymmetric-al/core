@@ -1,7 +1,6 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -54,6 +53,8 @@ import {
   loadAccounting,
   startAccountingSetup,
 } from "./accounting-api";
+import { GiftRules } from "./gift-rules";
+import { Moment } from "./moment";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -148,17 +149,6 @@ const BLOCKS: Record<AccountingBlock, { title: string; description: string }> =
         "Your organization has more than one legal entity. Accounting can’t keep them apart yet, so setup isn’t available.",
     },
   };
-
-const TIME_FORMAT: Intl.DateTimeFormatOptions = {
-  dateStyle: "medium",
-  timeStyle: "short",
-};
-
-function Moment({ at }: { at: string }) {
-  const { formatDateTime } = useLocaleFormat();
-
-  return <time dateTime={at}>{formatDateTime(at, TIME_FORMAT)}</time>;
-}
 
 function Shell({
   actions,
@@ -352,9 +342,11 @@ function AlreadyStarted({ shown }: { shown: boolean }) {
 function Doorway({
   doorway,
   canManage,
+  canConfirm,
 }: {
   doorway: ReadyForAccounting;
   canManage: boolean;
+  canConfirm: boolean;
 }) {
   const queryClient = useQueryClient();
   const headingId = useId();
@@ -474,6 +466,7 @@ function Doorway({
         </Empty>
       </section>
       <SourceList sources={sources} />
+      {started ? <GiftRules canConfirm={canConfirm} /> : null}
       <RecordList authorities={authorities} />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">
@@ -485,14 +478,25 @@ function Doorway({
   );
 }
 
-function AccountingContent({ canManage }: { canManage: boolean }) {
+function AccountingContent({
+  canManage,
+  canConfirm,
+}: {
+  canManage: boolean;
+  canConfirm: boolean;
+}) {
+  const queryClient = useQueryClient();
+
   const accounting = useQuery({
     queryKey: ACCOUNTING_QUERY_KEY,
     queryFn: ({ signal }) => loadAccounting(signal),
     retry: false,
   });
 
-  const refresh = () => runDetached(accounting.refetch());
+  const refresh = () =>
+    runDetached(
+      queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY }),
+    );
 
   if (isNoAccess(accounting.error)) {
     return <NoAccess />;
@@ -549,7 +553,11 @@ function AccountingContent({ canManage }: { canManage: boolean }) {
         {data.state === "blocked" ? (
           <Blocked reason={data.reason} />
         ) : (
-          <Doorway doorway={data.doorway} canManage={canManage} />
+          <Doorway
+            doorway={data.doorway}
+            canManage={canManage}
+            canConfirm={canConfirm}
+          />
         )}
       </div>
     </Shell>
@@ -566,6 +574,7 @@ export default function AccountingPage() {
   return (
     <AccountingContent
       canManage={capabilities.includes("accounting.manage_setup")}
+      canConfirm={capabilities.includes("accounting.confirm_policy")}
     />
   );
 }
