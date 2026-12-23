@@ -31,7 +31,7 @@ import {
 
 import type { CallerName } from "./private-reads-fixture";
 
-const MIGRATION = "20270312100000_al3552_staff_gift_giver_readers.sql";
+const MIGRATION = "20270313080000_al3552_staff_gift_giver_readers.sql";
 
 const PAGE =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
