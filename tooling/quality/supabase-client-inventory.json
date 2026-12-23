@@ -5690,6 +5690,159 @@
     "database": "structural"
   },
   {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 39,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 42,
+    "column": 18,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 58,
+    "column": 18,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 59,
+    "column": 18,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 83,
+    "column": 31,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 98,
+    "column": 24,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.acceptance.test.ts",
+    "scope": "test",
+    "line": 115,
+    "column": 30,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 173,
+    "column": 16,
+    "kind": "wrapper",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 176,
+    "column": 14,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 180,
+    "column": 42,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 208,
+    "column": 41,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 233,
+    "column": 30,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 234,
+    "column": 30,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 248,
+    "column": 44,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 251,
+    "column": 41,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 257,
+    "column": 44,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 260,
+    "column": 41,
+    "kind": "call",
+    "name": "as",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
     "line": 307,
@@ -7601,7 +7754,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 90,
+    "line": 99,
     "column": 19,
     "kind": "wrapper",
     "name": "admin",
@@ -7610,7 +7763,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 91,
+    "line": 100,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -7620,7 +7773,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 610,
+    "line": 619,
     "column": 20,
     "kind": "wrapper",
     "name": "asUser",
@@ -7629,7 +7782,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 611,
+    "line": 620,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -7639,7 +7792,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 680,
+    "line": 695,
     "column": 24,
     "kind": "call",
     "name": "asUser",
@@ -7648,7 +7801,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 733,
+    "line": 752,
+    "column": 27,
+    "kind": "call",
+    "name": "asUser",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 767,
     "column": 22,
     "kind": "call",
     "name": "admin",
@@ -7657,7 +7819,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 773,
+    "line": 807,
     "column": 9,
     "kind": "call",
     "name": "asUser",
@@ -7666,7 +7828,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 795,
+    "line": 829,
     "column": 9,
     "kind": "call",
     "name": "asUser",
@@ -7675,7 +7837,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 817,
+    "line": 851,
     "column": 57,
     "kind": "call",
     "name": "asUser",
@@ -7684,7 +7846,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1007,
+    "line": 1041,
     "column": 9,
     "kind": "call",
     "name": "admin",
@@ -7693,7 +7855,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8a-rest1-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1018,
+    "line": 1052,
     "column": 9,
     "kind": "call",
     "name": "admin",

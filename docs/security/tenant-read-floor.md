@@ -102,6 +102,22 @@ Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.
 
 `anon` reads one relation in `public`, `currency_metadata`, which holds no tenant: its six columns, each classified `public` and exactly `v--` on the public surface (visible, not editable, not exportable) in `docs/security/field-policies/manifest.json`. The field-policy census fails any column `anon` may select that the manifest does not classify so, and a catalog read that gives no list of those columns (`ANON_READ`).
 
+## Gifts, pledges and activity: direct reads for staff, gated readers for everyone else (AL-2671)
+
+`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` removes unused direct-table read branches and aligns column grants with the gated readers. Row security, the tenant condition and the policy names are unchanged.
+
+| Table                | Who reads it directly                                                          | Columns `authenticated` is not granted          |
+| -------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `donations`          | staff of the request's tenant                                                  |                                                 |
+| `donor_activities`   | staff of the request's tenant                                                  |                                                 |
+| `donor_pledges`      | staff of the request's tenant, and a missionary for the pledges that name them | `stripe_payment_method_id`                      |
+| `posted_gifts`       | staff of the request's tenant                                                  | `donor_id`                                      |
+| `gift_receipt_facts` | staff of the request's tenant                                                  | `donor_id`, `donor_legal_name`, `donor_address` |
+
+- **Donors** read their giving through `public.donor_own_*`, and **missionaries** read gifts and activity through `public.missionary_own_*`. **Staff** read the donor of a posted gift through `public.staff_posted_lines_page`.
+- **Column grants:** `posted_gifts` and `donor_pledges` grant a column list, not the table, because a table grant overrides a column revoke. A column added to either needs its own `GRANT SELECT (<column>)` to be read on a session. `select *` is refused with `42501`.
+- **Gates:** the catalog gate holds both halves (`LOCKED_READ_COLUMNS`, `STAFF_ONLY_READS` and `STAFF_OR_MISSIONARY_READS` in `scripts/verify/tenant-rls-catalog.mjs`), and `tests/unit/api-contract/locked-column-reads.test.ts` fails when code in `apps` or `packages` names one of the columns on any client but the service key.
+
 ## Live names and the pre-assert
 
 The migration drops the legacy policies by the names it finds in `pg_policies`, never with `IF EXISTS`. Before dropping, a pre-assert checks each table: at least one policy, and every policy is `public read` or `tanstack browser read`, `SELECT`, qual `true`, no `WITH CHECK`, roles within `{anon, authenticated}`. Anything else (an extra policy, a missing policy, another command or role) raises, naming the table and what it found. The deploy stops and Samson rules; the accepted set is never widened silently.
