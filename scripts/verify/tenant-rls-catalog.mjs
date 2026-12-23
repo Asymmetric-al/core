@@ -264,6 +264,7 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_entries",
   "gift_receipt_facts",
   "posted_gift_successors",
+  "contribution_dating_facts",
 ]);
 
 export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
@@ -690,6 +691,11 @@ posted_identities as (
                 and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
                 and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='command_digest')
              then 'posted_gift_successors'
+           when (n.nspname = 'public' and c.relname = 'contribution_dating_facts')
+             or exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='supersedes_dating_fact_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='delivery_basis')
+             then 'contribution_dating_facts'
          end as canonical
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
@@ -1061,7 +1067,8 @@ select jsonb_build_object(
       (2, 'posted_gift_lines'),
       (3, 'posted_gift_entries'),
       (4, 'gift_receipt_facts'),
-      (5, 'posted_gift_successors')
+      (5, 'posted_gift_successors'),
+      (6, 'contribution_dating_facts')
     ) as t(ord, name)
     where (
       t.name in ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries')
@@ -1082,7 +1089,9 @@ select jsonb_build_object(
         or exists (select 1 from posted_identities pi where pi.canonical = 'gift_receipt_facts')
       )
     ) or (t.name = 'posted_gift_successors' and (to_regprocedure('private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)') is not null
-      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))), '[]'::jsonb),
+      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))
+      or (t.name = 'contribution_dating_facts' and (to_regprocedure('private.contribution_dating_facts_insert_guard()') is not null
+      or exists (select 1 from posted_identities pi where pi.canonical='contribution_dating_facts')))), '[]'::jsonb),
   'posted_triggers', coalesce((
     select jsonb_agg(jsonb_build_object(
       'table', pi.table_name,
@@ -4765,6 +4774,7 @@ DECLARE
   v_entry_id UUID;
   v_fact_id UUID;
   v_successor_id UUID;
+  v_dating_fact_id UUID;
   v_mode TEXT;
   v_tbl TEXT;
   v_row_id UUID;
@@ -4845,6 +4855,16 @@ BEGIN
     ) RETURNING id INTO STRICT v_successor_id;
   END IF;
 
+  IF to_regclass('public.contribution_dating_facts') IS NOT NULL THEN
+    INSERT INTO public.contribution_dating_facts (
+      tenant_id, posted_gift_id, legal_entity_id, currency, gift_method, delivery_basis,
+      policy_identity, policy_version, policy_digest, time_zone, gift_date, tax_year, idempotency_key
+    ) VALUES (
+      v_tenant_id, v_gift_id, v_entity_id, 'usd', 'cash', 'received',
+      'probe', 1, 'probe', 'UTC', CURRENT_DATE, EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER, 'probe'
+    ) RETURNING id INTO STRICT v_dating_fact_id;
+  END IF;
+
   SET CONSTRAINTS ALL IMMEDIATE;
 
   FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
@@ -4857,7 +4877,8 @@ BEGIN
           ('posted_gift_lines', v_line_id),
           ('posted_gift_entries', v_entry_id),
           ('gift_receipt_facts', v_fact_id),
-          ('posted_gift_successors', v_successor_id)
+          ('posted_gift_successors', v_successor_id),
+          ('contribution_dating_facts', v_dating_fact_id)
         ) AS t(tbl, row_id)
        WHERE t.row_id IS NOT NULL
     LOOP
