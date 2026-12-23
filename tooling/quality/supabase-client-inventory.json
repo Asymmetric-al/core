@@ -8670,6 +8670,16 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-3581/assignment-legal-entities.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 129,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/apps/admin/admin-shell-profile-query.test.ts",
     "scope": "test",
     "line": 69,
