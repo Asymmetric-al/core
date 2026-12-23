@@ -2424,7 +2424,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           donors.release();
           await expect(
-            page.getByText(/^\d+ active$/).filter({ visible: true }),
+            page.getByText(String(PARTNERS.length), { exact: true }),
           ).toBeVisible({ timeout: 30_000 });
           expect.soft((await geometry()).top).toBe(pending.top);
 
