@@ -38,7 +38,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270350020000_al3648_carry_news_opt_out.sql.
+-- Down: rollback_20270321510000_al3648_carry_news_opt_out.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -1,4 +1,4 @@
--- Rolls back 20270350020000_al3648_carry_news_opt_out.sql.
+-- Rolls back 20270321510000_al3648_carry_news_opt_out.sql.
 --
 -- This restores the earlier body of
 -- private.finish_address_change_request(uuid, uuid, uuid, boolean, timestamptz),
