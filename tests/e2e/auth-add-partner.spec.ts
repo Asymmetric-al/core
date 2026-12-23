@@ -311,6 +311,11 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
       })
       .toBeGreaterThan(0);
 
+    expect(
+      reads.filter(({ status }) => status >= 400),
+      "no list the page asked for was refused or failed",
+    ).toEqual([]);
+
     const rows = listWithAddition();
 
     expect(rows.map((donor) => donor.id).sort()).toEqual(

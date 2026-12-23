@@ -570,19 +570,6 @@ const access = {
       "mail_prepare_test_request",
     ],
   },
-  eve: {
-    tables: [
-      ...consent.tables,
-      "profiles",
-      "eve_notification_recipient_configs",
-    ],
-    commands: [
-      ...consent.commands,
-      ...deliveryCommands,
-      "tenant_member_profiles",
-      "claim_eve_notification_record",
-    ],
-  },
   receipt: {
     tables: [
       "staged_gifts",
@@ -811,8 +798,6 @@ export async function mailRequest(
     query.select(select, counted ? { count: "exact" } : {});
   }
 
-  const offset = searchParams.get("offset");
-
   for (const [field, value] of searchParams) {
     if (field === "select" || (field === "on_conflict" && method === "POST")) {
       continue;
@@ -829,26 +814,8 @@ export async function mailRequest(
         });
       }
     } else if (field === "limit" && /^\d+$/.test(value)) {
-      const limit = Number.parseInt(value, 10);
-
-      if (offset === null) {
-        query.limit(limit);
-      } else if (scope === "eve" && /^\d+$/.test(offset)) {
-        const start = Number.parseInt(offset, 10);
-        query.range(start, start + limit - 1);
-      } else {
-        throw new Error("Unexpected page offset");
-      }
-    } else if (
-      field === "offset" &&
-      scope === "eve" &&
-      searchParams.has("limit")
-    ) {
-      continue;
-    } else if (
-      value === "not.is.null" &&
-      (scope === "eve" || scope === "recovery")
-    ) {
+      query.limit(Number.parseInt(value, 10));
+    } else if (value === "not.is.null" && scope === "recovery") {
       query.not(field, "is", null);
     } else if (
       value.startsWith("ilike.") &&

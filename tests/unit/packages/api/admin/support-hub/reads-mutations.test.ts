@@ -148,23 +148,43 @@ describe("support-hub adapter — mutations", () => {
     expect(message.isPrivate).toBe(true);
   });
 
-  it("keeps writing a sent reply as queued until the release-12 contract set (AL-2671 lane A4 fix round, N4)", async () => {
-    const [conversation] = await inMemorySupportHubAdapter.conversations.list(
-      {},
-    );
+  it("keeps a saved draft out of conversation activity and response metrics", async () => {
+    const conversationId = "conv-failed-receipt";
+    const { conversations, messages } = inMemorySupportHubAdapter;
+    const before = await conversations.get(conversationId);
 
-    if (!conversation) {
-      throw new Error("seed missing");
-    }
+    const draft = await messages.sendReply({
+      conversationId,
+      authorAgentId: "agent-emily-thompson",
+      mode: "draft",
+      payload: { json: null, html: "<p>Draft</p>", text: "Draft" },
+    });
+
+    expect(draft.deliveryState).toBe("draft");
+    await expect(
+      conversations.listMessages(conversationId),
+    ).resolves.toContainEqual(draft);
+    await expect(conversations.get(conversationId)).resolves.toEqual(before);
+  });
+
+  it("keeps a recorded reply queued for compatibility without counting a response (AL-2671 lane A4, N4)", async () => {
+    const conversationId = "conv-failed-receipt";
 
     const reply = await inMemorySupportHubAdapter.messages.sendReply({
-      conversationId: conversation.id,
+      conversationId,
       authorAgentId: "agent-emily-thompson",
       mode: "send",
       payload: { json: null, html: "<p>Hello</p>", text: "Hello" },
     });
 
     expect(reply.deliveryState).toBe("queued");
+    await expect(
+      inMemorySupportHubAdapter.conversations.get(conversationId),
+    ).resolves.toMatchObject({
+      firstRespondedAt: null,
+      lastMessageDirection: "inbound",
+      messageCount: 2,
+    });
   });
 
   it("creates a label and assigns an id", async () => {

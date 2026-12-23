@@ -292,6 +292,10 @@ export async function laneAdmin(
     [profile, org.tenant],
   );
   await db.query(
+    "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'acceptance', 'Notification lane fixture')",
+    [profile],
+  );
+  await db.query(
     "UPDATE public.profiles SET email = $2, full_name = $3 WHERE id = $1",
     [profile, email, `Lane admin ${label}`],
   );
