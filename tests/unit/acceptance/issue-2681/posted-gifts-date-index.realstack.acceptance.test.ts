@@ -27,6 +27,8 @@ const ROLLBACK =
 
 const INDEX = "posted_gifts_tenant_gift_date_idx";
 
+const COVERING_INDEX = "posted_gifts_report_idx";
+
 const BALANCE =
   "public.posted_gifts_lines_balance, public.posted_gift_lines_balance";
 
@@ -317,7 +319,9 @@ describe.skipIf(!ADMIN_URL)(
               (scan) => scan["Relation Name"] === "posted_gifts",
             );
 
-            const dated = giftScans.filter((scan) => indexName(scan) === INDEX);
+            const dated = giftScans.filter((scan) =>
+              [INDEX, COVERING_INDEX].includes(indexName(scan) ?? ""),
+            );
 
             const described = giftScans
               .map(
@@ -328,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(
               dated.length,
-              `${label} reads posted_gifts through ${INDEX}: ${described}`,
+              `${label} reads posted_gifts by organization and gift date: ${described}`,
             ).toBeGreaterThan(0);
             expect(
               giftScans.every((scan) => indexName(scan) !== undefined),

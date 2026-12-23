@@ -188,6 +188,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "currency": {
+        "type": "text",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "v-x",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "support_hub_report_buckets": {

@@ -10,6 +10,7 @@ import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
+import { signInPathAfter } from "@asym/database/session-end";
 import { NextResponse } from "next/server";
 
 import { refusedClaim } from "./doorway-account-claim";
@@ -29,7 +30,6 @@ import {
   SWITCH_STEP,
 } from "./doorway-page";
 import type { DoorwayContext, DoorwaySurface } from "./doorway-page";
-import { signInPath } from "./doorway-password";
 import { doorwayProducer } from "./doorway-producers";
 import {
   CORE_LINK_GENERATION,
@@ -183,7 +183,10 @@ async function switchAccount(
       () =>
         new NextResponse(null, {
           status: 303,
-          headers: { ...DOORWAY_HEADERS, Location: signInPath() },
+          headers: {
+            ...DOORWAY_HEADERS,
+            Location: `${appBasePath()}${signInPathAfter("signed_out")}`,
+          },
         }),
     );
   } catch {

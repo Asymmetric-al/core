@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { buildReportResponse } from "../../../../packages/api/src/admin/crm/reports/service";
 import { serializeAdminCrmReportCsv as serialize } from "../../../../packages/api/src/admin/crm/reports/export-projection";
 import { reportGroupRevision } from "../../../../packages/api/src/admin/crm/reports/report-revision";
 import { policies } from "./projection/fixtures";
 
-import type { AdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
-import type { CrmReportRow } from "@asym/database/types";
+import type {
+  AdminCrmReportCompleteness,
+  CrmReportRow,
+  CrmReportRowAmount,
+} from "@asym/database/types";
 
-const params: AdminCrmReportParams = {
-  filters: { dateFrom: null, dateTo: null, search: null },
-  slice: "donors",
+type ExportRow = CrmReportRow & { amounts: CrmReportRowAmount[] };
+
+const completeReport: AdminCrmReportCompleteness = {
+  complete: true,
+  donationLimit: 50_000,
+  includedGiftCount: 3,
 };
 
 // "Zo\u00eb M\u00fcller\u2014B\u00e4ckerei" \u2014 a non-ASCII donor/org
@@ -19,9 +24,18 @@ const params: AdminCrmReportParams = {
 const nonAsciiName = "Zo\u00EB M\u00FCller\u2014B\u00E4ckerei";
 const nbspHyperlinkPayload = '\u00A0=HYPERLINK("http://evil.example","x")';
 
-const rows: CrmReportRow[] = [
+const rows: ExportRow[] = [
   {
     amountCents: 12_500,
+    amounts: [
+      {
+        currency: "USD",
+        amountCents: 12_500,
+        giftCount: 1,
+        donorCount: 1,
+        lastGiftAt: "2026-05-10T00:00:00.000Z",
+      },
+    ],
     donorCount: 1,
     giftCount: 1,
     id: "donor-1",
@@ -34,6 +48,15 @@ const rows: CrmReportRow[] = [
   },
   {
     amountCents: 5000,
+    amounts: [
+      {
+        currency: "USD",
+        amountCents: 5000,
+        giftCount: 2,
+        donorCount: 1,
+        lastGiftAt: "2026-05-09T00:00:00.000Z",
+      },
+    ],
     donorCount: 1,
     giftCount: 2,
     id: "donor-2",
@@ -59,31 +82,34 @@ const keys = [
   "net_amount_cents",
   "report_complete",
   "report_gift_limit",
+  "currency",
   "metadata",
   "id",
 ];
 
 function serializeAdminCrmReportCsv(
-  report: ReturnType<typeof buildReportResponse>,
+  report: { completeness: AdminCrmReportCompleteness; rows: ExportRow[] },
   tenantId: string = assignment.tenantId,
   fields = keys,
 ) {
+  const slice = "donors";
+
   return serialize(
     {
-      slice: report.slice,
+      slice,
       search: null,
       rows: report.rows.map((row) => ({
         anonymous: false,
         revision: reportGroupRevision({
           tenantId,
-          slice: report.slice,
-          groupId: `${report.slice}:${row.id}`,
+          slice,
+          groupId: `${slice}:${row.id}`,
           row,
           completeness: report.completeness,
           anonymous: false,
         }),
         tenant_id: tenantId,
-        groupId: `${report.slice}:${row.id}`,
+        groupId: `${slice}:${row.id}`,
         row,
         completeness: report.completeness,
       })),
@@ -98,7 +124,10 @@ function serializeAdminCrmReportCsv(
 }
 
 describe("serializeAdminCrmReportCsv — export hardening", () => {
-  const csv = serializeAdminCrmReportCsv(buildReportResponse(params, rows));
+  const csv = serializeAdminCrmReportCsv({
+    completeness: completeReport,
+    rows,
+  });
 
   it("prepends a UTF-8 BOM so Excel renders non-ASCII names", () => {
     expect(csv.codePointAt(0)).toBe(0xfe_ff);
@@ -137,7 +166,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
       expect(csv).not.toContain(hidden);
     }
 
-    const report = buildReportResponse(params, rows);
+    const report = { completeness: completeReport, rows };
     // Fix check G3: a group of another tenant fails the export, not the row.
     expect(() => serializeAdminCrmReportCsv(report, "tenant-b")).toThrow(
       "A report group failed its binding",
@@ -158,38 +187,109 @@ describe("serializeAdminCrmReportCsv — coverage", () => {
       .map((line) => line.split(","));
 
   it("marks every row of a capped report as incomplete, with the read limit", () => {
-    const capped = buildReportResponse(params, rows, {
+    const capped = {
       completeness: {
         complete: false,
         donationLimit: 50_000,
         includedGiftCount: 50_000,
       },
-      distinctDonorCount: 2,
-      distinctGiftCount: 3,
-    });
+      rows,
+    };
 
     const [header, ...data] = records(serializeAdminCrmReportCsv(capped));
 
-    expect(header?.slice(-2)).toEqual([
+    expect(header?.slice(-3)).toEqual([
       '"report_complete"',
       '"report_gift_limit"',
+      '"currency"',
     ]);
     expect(data).toHaveLength(2);
 
     for (const row of data) {
-      expect(row.slice(-2)).toEqual(['"false"', '"50000"']);
+      expect(row.slice(-3)).toEqual(['"false"', '"50000"', '"USD"']);
     }
   });
 
   it("marks a complete report as complete", () => {
     const [, ...data] = records(
-      serializeAdminCrmReportCsv(buildReportResponse(params, rows)),
+      serializeAdminCrmReportCsv({ completeness: completeReport, rows }),
     );
 
     expect(data).toHaveLength(2);
 
     for (const row of data) {
-      expect(row.at(-2)).toBe('"true"');
+      expect(row.at(-3)).toBe('"true"');
     }
+  });
+});
+
+describe("serializeAdminCrmReportCsv: money in more than one currency", () => {
+  const CRLF = String.fromCodePoint(13, 10);
+
+  const group: ExportRow = {
+    id: "donor-3",
+    label: "Hope Church",
+    amountCents: null,
+    amounts: [
+      {
+        currency: "EUR",
+        amountCents: 700,
+        giftCount: 1,
+        donorCount: 1,
+        lastGiftAt: "2026-05-02T00:00:00.000Z",
+      },
+      {
+        currency: "USD",
+        amountCents: 1100,
+        giftCount: 2,
+        donorCount: 1,
+        lastGiftAt: "2026-05-08T00:00:00.000Z",
+      },
+      {
+        currency: null,
+        amountCents: 900,
+        giftCount: 1,
+        donorCount: 1,
+        lastGiftAt: "2026-05-04T00:00:00.000Z",
+      },
+    ],
+    donorCount: 1,
+    giftCount: 4,
+    lastGiftAt: "2026-05-08T00:00:00.000Z",
+    metadata: {},
+    status: "active",
+  };
+
+  const linesOf = (fields: string[]) =>
+    serializeAdminCrmReportCsv(
+      { completeness: completeReport, rows: [group] },
+      assignment.tenantId,
+      fields,
+    )
+      .slice(1)
+      .split(CRLF);
+
+  it("writes one line for each currency, with that currency's own figures, and no sum", () => {
+    expect(
+      linesOf([
+        "label",
+        "net_amount_cents",
+        "gift_count",
+        "donor_count",
+        "last_gift_at",
+        "currency",
+      ]),
+    ).toEqual([
+      '"label","net_amount_cents","gift_count","donor_count","last_gift_at","currency"',
+      '"Hope Church","700","1","1","2026-05-02T00:00:00.000Z","EUR"',
+      '"Hope Church","1100","2","1","2026-05-08T00:00:00.000Z","USD"',
+      '"Hope Church","900","1","1","2026-05-04T00:00:00.000Z",""',
+    ]);
+  });
+
+  it("leaves the amount out when the policy keeps the currency out of the file", () => {
+    expect(linesOf(["label", "net_amount_cents", "gift_count"])[0]).toBe(
+      '"label","gift_count"',
+    );
   });
 });

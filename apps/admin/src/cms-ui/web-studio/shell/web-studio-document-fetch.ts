@@ -115,6 +115,7 @@ const WITHOUT_SCOPE: Record<
   Exclude<DocumentScopeForSend["kind"], "scoped">,
   ScopeToSend
 > = {
+  held: { retired: true, scope: null },
   retired: { retired: true, scope: null },
   unscoped: { retired: false, scope: null },
 };

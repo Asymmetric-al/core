@@ -6,6 +6,7 @@
       "env": [
         "$TURBO_EXTENDS$",
         "EXPOSE_TESTING_API",
+        "NEXT_PHASE",
         "VERCEL_GIT_COMMIT_SHA",
         "GIT_SHA",
         "GITHUB_SHA",
