@@ -46,7 +46,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.workflow_chunk_leases') IS NOT NULL;
--- Down: rollback_20270350050000_al2547_chunk_lease.sql, only while the table is
+-- Down: rollback_20270323510000_al2547_chunk_lease.sql, only while the table is
 -- empty. After the first row, repair forward.
 
 BEGIN;

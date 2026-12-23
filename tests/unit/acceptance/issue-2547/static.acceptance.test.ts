@@ -18,7 +18,7 @@ const FOLDER = "packages/api/src/workflows/";
 const FUNCTIONS = `${FOLDER}functions/dispatch-recovery-scan.ts`;
 const SERVE = `${FOLDER}serve.ts`;
 const ROUTE = "apps/admin/app/api/inngest/route.ts";
-const MIGRATION = "20270350050000_al2547_chunk_lease.sql";
+const MIGRATION = "20270323510000_al2547_chunk_lease.sql";
 const INDEX = "20270350051000_al2547_expired_lease_index.sql";
 
 const MODULES = [
