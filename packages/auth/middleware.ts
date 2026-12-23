@@ -34,6 +34,7 @@ import {
   anonymousRequest,
   isOrganizationNameRequest,
 } from "./organization-name";
+import { isOperationsAddress, operationsNamesFromEnv } from "./operator-area";
 import { hasAnyRole } from "./permissions";
 import type { RoleSnapshot } from "./permissions";
 import { readActiveAssignments } from "./principal/assignment";
@@ -60,7 +61,11 @@ import {
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
 import type { VerifiedNameFacts } from "./request-headers";
-import { isSuspendedTenantDonor, isUnassignedGiver } from "./resolve-user-role";
+import {
+  isListedOperator,
+  isSuspendedTenantDonor,
+  isUnassignedGiver,
+} from "./resolve-user-role";
 import {
   isListedRouteMatch,
   matchesListedRoute,
@@ -113,6 +118,7 @@ export interface AuthMiddlewareOptions {
   unauthorizedRedirectTo?: string;
   unassignedDonorRedirectTo?: string;
   suspendedDonorRedirectTo?: string;
+  operatorRedirectTo?: string;
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
   allowApi?: boolean;
@@ -1148,6 +1154,22 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
 
         if (landing.kind === "refuse") {
+          if (
+            options.operatorRedirectTo &&
+            user &&
+            assignments.length === 0 &&
+            isOperationsAddress(
+              request.headers,
+              operationsNamesFromEnv(process.env),
+            ) &&
+            (await isListedOperator(supabase))
+          ) {
+            return redirectWithCookies(
+              buildRedirectUrl(request, options.operatorRedirectTo),
+              supabaseResponse,
+            );
+          }
+
           reportAccessDiagnostic("no_assignment");
 
           return redirectWithCookies(
