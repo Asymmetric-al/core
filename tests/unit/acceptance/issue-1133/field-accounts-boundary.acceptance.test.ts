@@ -23,7 +23,7 @@ const sourcesOf = (folder: string) =>
 const filesNaming = (pattern: string) =>
   execFileSync(
     "git",
-    ["grep", "--untracked", "-lE", pattern, "--", "apps", "packages"],
+    ["grep", "--untracked", "-liE", pattern, "--", "apps", "packages"],
     { cwd: ROOT, encoding: "utf-8" },
   )
     .trim()
@@ -89,7 +89,7 @@ describe("AL-1134: one way in to Field Accounts", () => {
 
   it("leaves no trace in the missionary and donor apps", () => {
     expect(
-      filesNaming("field[-_]accounts|FieldAccount").filter((file) =>
+      filesNaming("field[ _-]?account").filter((file) =>
         /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(file),
       ),
     ).toStrictEqual([]);

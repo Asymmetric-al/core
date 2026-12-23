@@ -50,9 +50,9 @@ const BLOCKS: Record<
       "Field accounts are kept for a legal entity, and your organization has none yet. Contact support to add yours.",
   },
   multi_entity_not_ready: {
-    title: "One legal entity only for now",
+    title: "More than one legal entity",
     description:
-      "Your organization has more than one legal entity. Field Accounts can’t keep them apart yet, so they can’t start.",
+      "You can see more than one legal entity, and this page can’t show them one by one yet. Field Accounts haven’t started for any of them. Asym has to finish them first, so there’s nothing for your team to do. Gifts go on as before.",
   },
 };
 

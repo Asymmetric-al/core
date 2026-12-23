@@ -167,7 +167,9 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await addEntity(db, org.tenant);
-        await expect(service.getDoorway({})).resolves.toEqual(MORE_THAN_ONE);
+        await expect(service.getDoorway({})).resolves.toMatchObject({
+          doorway: { status: "not_started", legalEntity: { id: org.entity } },
+        });
       });
     });
 
@@ -216,26 +218,30 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("picks neither of two legal entities, named or not", async () => {
+    it("picks neither of two legal entities a person holds, and answers for the one they name", async () => {
       await inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
         await grantAllEntities(db, finance);
         const { service } = fieldAccountsFor(db, finance);
 
-        for (const scope of [
-          {},
-          { legalEntityId: A.entity },
-          { legalEntityId: A.otherEntity },
-        ]) {
-          await expect(service.getDoorway(scope)).resolves.toEqual(
-            MORE_THAN_ONE,
-          );
+        await expect(service.getDoorway({})).resolves.toEqual(MORE_THAN_ONE);
+
+        for (const legalEntityId of [A.entity, A.otherEntity]) {
+          await expect(
+            service.getDoorway({ legalEntityId }),
+          ).resolves.toMatchObject({
+            outcome: "found",
+            doorway: {
+              status: "not_started",
+              legalEntity: { id: legalEntityId },
+            },
+          });
         }
       });
     });
 
-    it("hides an entity the person's assignment does not hold", async () => {
+    it("hides an entity the person's assignment does not hold, also as a number", async () => {
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
         const second = await addEntity(db, org.tenant);
@@ -243,9 +249,13 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           service.getDoorway({ legalEntityId: second }),
         ).resolves.toEqual(NOT_FOUND);
-        await expect(
-          service.getDoorway({ legalEntityId: org.entity }),
-        ).resolves.toEqual(MORE_THAN_ONE);
+
+        for (const scope of [{}, { legalEntityId: org.entity }]) {
+          await expect(service.getDoorway(scope)).resolves.toMatchObject({
+            outcome: "found",
+            doorway: { legalEntity: { id: org.entity } },
+          });
+        }
 
         await db.query(
           "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at = now() WHERE assignment_id = $1",

@@ -162,7 +162,7 @@ describe("AL-1134: the Field Accounts page", () => {
 
   it.each([
     ["legal_entity_missing", "No legal entity yet"],
-    ["multi_entity_not_ready", "One legal entity only for now"],
+    ["multi_entity_not_ready", "More than one legal entity"],
   ])("explains %s in ordinary words", async (reason, title) => {
     answer = () => says({ state: "blocked", reason });
     const view = show();

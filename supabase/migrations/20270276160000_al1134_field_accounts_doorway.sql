@@ -14,8 +14,10 @@
 --      for another organization's, an unknown and a withheld one;
 --    - an organization without any entity answers legal_entity_missing;
 --    - an assignment that holds none answers not_found;
---    - more than one entity in the organization answers
---      multi_entity_not_ready, named or not (ADR-0044).
+--    - an assignment that holds more than one, with none named, answers
+--      multi_entity_not_ready: the reader picks none of them. A named one that
+--      the assignment holds gets its own answer. What the organization has
+--      beyond the assignment changes no answer.
 -- 2. authz.assignment_capabilities(uuid), replaced whole from
 --    20270276130000 with field_accounts.view added to staff_finance and
 --    tenant_administration, as packages/auth/capabilities/bundles.ts reads.
@@ -47,27 +49,23 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_entity_count BIGINT;
   v_allowed UUID[];
   v_answer JSONB;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'field_accounts.view');
-
-  SELECT pg_catalog.count(*)
-    INTO v_entity_count
-    FROM public.legal_entities AS le
-   WHERE le.tenant_id = v_ctx.tenant_id;
 
   v_allowed := authz.assignment_legal_entities(v_ctx.assignment_id);
 
   IF p_legal_entity_id IS NOT NULL
      AND (p_legal_entity_id = ANY (v_allowed)) IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  ELSIF v_entity_count = 0 THEN
+  ELSIF NOT EXISTS (
+    SELECT FROM public.legal_entities AS le WHERE le.tenant_id = v_ctx.tenant_id
+  ) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'legal_entity_missing');
   ELSIF COALESCE(pg_catalog.cardinality(v_allowed), 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  ELSIF v_entity_count > 1 THEN
+  ELSIF p_legal_entity_id IS NULL AND pg_catalog.cardinality(v_allowed) > 1 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'multi_entity_not_ready');
   END IF;
 
@@ -81,7 +79,7 @@ BEGIN
     INTO v_answer
     FROM public.legal_entities AS le
    WHERE le.tenant_id = v_ctx.tenant_id
-     AND le.id = v_allowed[1];
+     AND le.id = COALESCE(p_legal_entity_id, v_allowed[1]);
 
   RETURN v_answer;
 END;
