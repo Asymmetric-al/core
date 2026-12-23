@@ -1,6 +1,8 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { isAccessAllowed } from "@asym/config/navigation";
+import type { AccessRule } from "@asym/config/navigation";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -23,15 +25,11 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useId } from "react";
 
-import type { Role } from "@asym/config/navigation";
-
-type AdminDestination = {
+type AdminDestination = AccessRule & {
   title: string;
   description: string;
   href: string;
   icon: LucideIcon;
-  roles?: Role[];
-  requiredCapability?: string;
 };
 
 const SECTIONS: { title: string; items: AdminDestination[] }[] = [
@@ -64,6 +62,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Connect Resend, set the sender and check domain authentication.",
         href: "/settings/integrations/resend",
         icon: Mail,
+        roles: ["admin"],
       },
       {
         title: "Payment accounts",
@@ -71,7 +70,7 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Connect Stripe accounts per legal entity and inspect binding status.",
         href: "/settings/payments",
         icon: CreditCard,
-        roles: ["admin"],
+        requiredCapability: "payments.manage_account",
       },
     ],
   },
@@ -146,11 +145,8 @@ export default function AdminPage() {
   const { role, capabilities } = useMC();
 
   const sections = SECTIONS.flatMap((section) => {
-    const items = section.items.filter(
-      (item) =>
-        (!item.roles || item.roles.includes(role)) &&
-        (!item.requiredCapability ||
-          capabilities.includes(item.requiredCapability)),
+    const items = section.items.filter((item) =>
+      isAccessAllowed(item, role, capabilities),
     );
 
     return items.length > 0 ? [{ ...section, items }] : [];

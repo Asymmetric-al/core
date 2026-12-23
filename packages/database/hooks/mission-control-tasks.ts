@@ -17,6 +17,7 @@ export interface MissionControlNeedsAttentionItem {
   summary: string;
   contributionId: string | null;
   donorId: string | null;
+  destination?: "payment_settings" | null;
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -42,6 +43,7 @@ const attentionItemsSchema = z.array(
     summary: z.string(),
     contributionId: z.string().nullable(),
     donorId: z.string().nullable(),
+    destination: z.enum(["payment_settings"]).nullish(),
     firstSeenAt: z.string(),
     lastSeenAt: z.string(),
   }),

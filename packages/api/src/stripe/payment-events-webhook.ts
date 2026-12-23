@@ -25,6 +25,8 @@ import type {
   RecurringInvoice,
   RecurringInvoiceReader,
 } from "../donate/recurring-contract";
+import { withAllInvoiceLines } from "../donate/recurring-operations/invoice-lines";
+import type { InvoiceLinePage } from "../donate/recurring-operations/invoice-lines";
 import {
   recurringDispatch,
   sendCancelPayment,
@@ -64,6 +66,11 @@ export interface InvoiceRetriever {
       params: { expand: string[] },
       options: { stripeAccount: string; timeout: number },
     ) => Promise<RecurringInvoice>;
+    listLineItems: (
+      id: string,
+      params: { limit: number },
+      options: { stripeAccount: string; timeout: number },
+    ) => Promise<InvoiceLinePage>;
   };
 }
 
@@ -164,6 +171,8 @@ export function createInvoiceReader(
 ): InvoicePaymentsReader {
   return {
     async retrieveInvoiceWithPayments({ account, invoiceId, timeoutMs }) {
+      const deadline = Date.now() + timeoutMs;
+
       const invoice = await readInvoicePayments((expand) =>
         stripe.invoices.retrieve(
           invoiceId,
@@ -176,7 +185,18 @@ export function createInvoiceReader(
         throw new Error("invoice_mismatch");
       }
 
-      return invoice;
+      return await withAllInvoiceLines(invoice, async (params) => {
+        const timeout = deadline - Date.now();
+
+        if (timeout <= 0) {
+          throw new Error("invoice_lines_unread");
+        }
+
+        return await stripe.invoices.listLineItems(invoiceId, params, {
+          stripeAccount: account,
+          timeout,
+        });
+      });
     },
   };
 }

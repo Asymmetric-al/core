@@ -1,6 +1,13 @@
-import { insideForRole, quickActionsForRole, tiles } from "@asym/config/tiles";
+import {
+  insideForRole,
+  isTileAllowed,
+  quickActionsForRole,
+  tiles,
+} from "@asym/config/tiles";
 import { mapRoleToMCRole } from "@asym/lib/mission-control/bootstrap";
 import { describe, expect, it } from "vitest";
+
+import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
 
 const adminTile = tiles.find((tile) => tile.id === "admin");
 
@@ -13,10 +20,10 @@ const features = (line: string) => line.split(" · ");
 describe("Administration tile feature line", () => {
   // ADR-0241: Eve is no tenant feature, so no role's "inside" line lists
   // it.
-  it("does not list Eve to finance while listing Members to finance", () => {
-    expect(features(insideForRole(adminTile, "finance"))).not.toContain("Eve");
-    expect(features(insideForRole(adminTile, "finance"))).toContain("Members");
-    expect(features(insideForRole(adminTile, "finance"))).toContain(
+  it("does not list Eve to staff while listing Members to staff", () => {
+    expect(features(insideForRole(adminTile, "staff"))).not.toContain("Eve");
+    expect(features(insideForRole(adminTile, "staff"))).toContain("Members");
+    expect(features(insideForRole(adminTile, "staff"))).toContain(
       "Email delivery",
     );
   });
@@ -35,7 +42,7 @@ describe("Administration tile feature line", () => {
 
   it("returns the plain feature line for tiles with no role-limited features", () => {
     for (const tile of tiles.filter((entry) => !entry.roleInside)) {
-      for (const role of tile.roles) {
+      for (const role of ["staff", "admin"] as const) {
         expect(insideForRole(tile, role)).toBe(tile.inside);
       }
     }
@@ -45,7 +52,13 @@ describe("Administration tile feature line", () => {
     for (const tile of tiles) {
       for (const feature of tile.roleInside ?? []) {
         for (const role of feature.roles) {
-          expect(tile.roles).toContain(role);
+          expect(
+            Object.values(STAFF_PERSONAS).some(
+              (persona) =>
+                persona.role === role &&
+                isTileAllowed(tile, role, persona.capabilities),
+            ),
+          ).toBe(true);
         }
       }
     }
@@ -84,7 +97,7 @@ describe("super admins on Home", () => {
       ),
     ).toEqual([]);
     expect(
-      quickActionsForRole(adminTile, "finance").map((action) => action.href),
+      quickActionsForRole(adminTile, "staff").map((action) => action.href),
     ).toEqual(["/settings", "/settings/teams"]);
   });
 });
