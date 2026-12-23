@@ -3633,13 +3633,29 @@ with the counts of each part in `parts`. So during an outage about half the
 runs show as failed. Every bad tick also logs `[money-schedule] run_failed`.
 
 Accounts stay due and are compared once the cause is gone. Payment requests and
-events are tried again too, but not without end. A request that Stripe refuses
-for our key is closed as `dead_letter` after its fifth attempt, about two hours
-into the outage, and an event after its eighth. Those are not taken up again.
-Each opens a high-urgency task in Mission Control
+events are tried again too, but not without end. A gift or refund request that
+Stripe refuses for our key is closed as `dead_letter` after its fifth attempt,
+about two hours into the outage, and an event after its eighth. Those are not
+taken up again. Each opens a high-urgency task in Mission Control
 (`provider_request_dead_letter` or `provider_event_dead_letter`). Once the cause
 is gone, look for those tasks before you close the incident. A missing key does
 not use up a request's attempts.
+
+Requests for monthly gifts are counted apart. Under a refused key they end as
+`parked` or `dead_letter`, a new gift after five attempts and any other request
+after eight, and they open **no task**. After an outage, list them, with the time
+the outage began as `outage_start`:
+
+```sql
+SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
+  FROM public.recurring_provider_ops AS o
+ WHERE o.status IN ('parked', 'dead_letter')
+   AND o.parked_at >= :'outage_start'::timestamptz
+ ORDER BY o.parked_at;
+```
+
+A `cancel_subscription` in that list is a stop that Stripe has not confirmed, so
+the donor may still be charged.
 
 | The reason starts with                                             | What it means                                                                            | What to do                                                                                                                                                                                                 |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
