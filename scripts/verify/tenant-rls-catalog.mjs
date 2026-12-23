@@ -218,6 +218,9 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_posted_effective_lines(p_date_from date)",
   "public.missionary_posted_gift_history(p_date_from date)",
   "public.missionary_posted_lines_page(p_from date, p_after_date date, p_after_gift_id uuid, p_after_line integer, p_take integer)",
+  "public.missionary_task_counts(p_day_start timestamp with time zone, p_day_end timestamp with time zone, p_donor_id uuid)",
+  "public.missionary_task_page(p_view text, p_day_start timestamp with time zone, p_day_end timestamp with time zone, p_status text, p_type text, p_priority text, p_donor_id uuid, p_search text, p_after jsonb, p_limit integer)",
+  "public.missionary_task_sort_key(p_status text, p_task_id uuid, p_before_id uuid, p_after_id uuid)",
   "public.missionary_tenant_directory(p_limit integer, p_offset integer)",
   "public.organization_website_host()",
   "public.post_comments_for_reader(p_post_id uuid)",
@@ -267,6 +270,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_publish_hosts(p_tenant_id uuid)",
   "public.web_studio_release_fund_unavailable(p_tenant_id uuid, p_release_id uuid)",
   "public.web_studio_site_live_host(p_tenant_id uuid, p_site_id uuid)",
+  "public.worker_alias_warnings()",
   "public.worker_records(p_assignment_id uuid)",
 ]);
 

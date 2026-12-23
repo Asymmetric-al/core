@@ -28,6 +28,7 @@ import {
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
 import * as task from "../../../../../packages/api/src/missionary-portal/task";
+import * as taskCounts from "../../../../../packages/api/src/missionary-portal/task-counts";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
@@ -127,6 +128,9 @@ const WORKER_RPCS = new Set([
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
   "missionary_own_tasks",
+  "missionary_task_page",
+  "missionary_task_counts",
+  "missionary_task_sort_key",
   "missionary_own_follower_requests",
   "update_missionary_partner",
   "record_missionary_partner_activity",
@@ -348,6 +352,21 @@ const RECORD = {
   social_links: null,
 };
 
+const NO_TASKS_COUNTED = {
+  by_status: {
+    not_started: 0,
+    in_progress: 0,
+    waiting: 0,
+    completed: 0,
+    deferred: 0,
+  },
+  overdue: 0,
+  due_today: 0,
+  oldest_overdue: null,
+};
+
+const DAY = "dayStart=2026-12-23T00:00:00.000Z&dayEnd=2026-12-24T00:00:00.000Z";
+
 beforeEach(() => {
   vi.clearAllMocks();
   dispatched.length = 0;
@@ -444,6 +463,18 @@ beforeEach(() => {
 
     if (fn === "missionary_own_workspace_record") {
       return query(RECORD);
+    }
+
+    if (fn === "missionary_task_page") {
+      return query({ tasks: [], next: null }, null, true);
+    }
+
+    if (fn === "missionary_task_counts") {
+      return query(NO_TASKS_COUNTED, null, true);
+    }
+
+    if (fn === "missionary_task_sort_key") {
+      return query(100, null, true);
     }
 
     if (fn === "update_own_profile") {
@@ -594,10 +625,23 @@ const ROUTES: [string, () => Promise<Response>][] = [
       ),
   ],
   ["task list", () => tasks.GET(request("GET"))],
+  ["task page", () => tasks.GET(request("GET", "/x?view=open"))],
+  ["task counts", () => taskCounts.GET(request("GET", `/x?${DAY}`))],
   ["task create", () => tasks.POST(request("POST", "/x", { title: "Call" }))],
   [
     "task edit",
     () => task.PATCH(request("PATCH", "/x", { title: "Call" }), params),
+  ],
+  [
+    "task move",
+    () =>
+      task.PATCH(
+        request("PATCH", "/x", {
+          status: "waiting",
+          place: { before_id: ID, after_id: null },
+        }),
+        params,
+      ),
   ],
   ["task delete", () => task.DELETE(request("DELETE"), params)],
   ["follower requests", () => followers.GET(request("GET"))],

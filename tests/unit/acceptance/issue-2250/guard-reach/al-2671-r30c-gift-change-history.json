@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2671 R30c: tenant_guard.read_contribution_change_approvals answers a posted gift's change history through private.posted_gift_change_history, which returns NULL unless the request's assignment is finance or a tenant administrator of the tenant, and tells other staff only whether the gift was corrected through private.posted_gift_is_corrected; both are postgres-owned definers only tenant_guard may execute."
+  ],
+  "entries": [
+    "private.posted_gift_change_history(uuid,uuid) EXECUTE",
+    "private.posted_gift_is_corrected(uuid,uuid) EXECUTE"
+  ]
+}

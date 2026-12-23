@@ -39,7 +39,6 @@
     "./hooks/use-locale-format": "./hooks/use-locale-format.ts",
     "./hooks/use-donation-metrics": "./hooks/use-donation-metrics.ts",
     "./hooks/use-tasks": "./hooks/use-tasks.ts",
-    "./hooks/task-move-index": "./hooks/task-move-index.ts",
     "./mission-control/context": "./mission-control/context.tsx",
     "./mission-control/bootstrap": "./mission-control/bootstrap.ts",
     "./mission-control/tiles": "./mission-control/tiles.ts",

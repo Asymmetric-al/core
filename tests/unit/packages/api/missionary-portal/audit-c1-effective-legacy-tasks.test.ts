@@ -29,10 +29,7 @@ import {
   WORKER_NAMES_SELECT,
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
-import {
-  buildNeedsYou,
-  recentGifts,
-} from "../../../../../packages/missionary/components/home/home-model";
+import { recentGifts } from "../../../../../packages/missionary/components/home/home-model";
 
 function homeSnapshot(
   snapshot: Awaited<ReturnType<typeof getMissionaryPortalSnapshot>>,
@@ -54,6 +51,8 @@ const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 type Row = JsonObject & { donation_id?: string | null };
 
 type Gift = Row & LegacyGiftMoney;
+
+const taskPageCalls: unknown[] = [];
 
 function createFakeClient(
   tables: Record<string, Row[]> & { donations: Gift[] },
@@ -79,10 +78,6 @@ function createFakeClient(
         name === "missionary_own_pledge_rows"
       ) {
         return answer(name, []);
-      }
-
-      if (name === "missionary_own_tasks") {
-        return strict.from("missionary_tasks");
       }
 
       if (name === "missionary_own_legacy_adjustments") {
@@ -130,6 +125,13 @@ function createFakeClient(
   return createFakeSupabaseClient(async (request, init) => {
     const url = postgrestRequestUrl(request);
     const name = defined(url.pathname.split("/").at(-1));
+
+    if (url.pathname.endsWith("/rpc/missionary_task_page")) {
+      taskPageCalls.push(await new Response(init?.body).json());
+
+      return Response.json({ tasks: [], next: null });
+    }
+
     const params = url.searchParams;
 
     if (
@@ -335,7 +337,6 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       donations: legacyDonations,
       contribution_adjustments: adjustments,
       posts: [],
-      missionary_tasks: [],
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
@@ -471,7 +472,6 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
         },
       ],
       posts: [],
-      missionary_tasks: [],
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
@@ -555,108 +555,25 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
   });
 });
 
-describe("Audit 3 M11: Missionary Home overdue task count and oldest task include open tasks past 100 closed tasks", () => {
-  it("reports overdue tasks sitting behind 105 closed tasks on the board", async () => {
-    const closedTasks: Row[] = Array.from({ length: 105 }, (_, i) => ({
-      id: `task-closed-${i}`,
-      tenant_id: TENANT,
-      donor_id: null,
-      title: `Closed task ${i}`,
-      description: null,
-      task_type: "to_do",
-      status: i % 2 === 0 ? "completed" : "deferred",
-      priority: "low",
-      sort_key: i,
-      due_date: "2026-01-01T00:00:00.000Z",
-      completed_at: "2026-01-02T00:00:00.000Z",
-      created_at: "2026-01-01T00:00:00.000Z",
-      updated_at: "2026-01-02T00:00:00.000Z",
-    }));
-
-    const overdueTasks: Row[] = [
-      {
-        id: "task-overdue-newer",
-        tenant_id: TENANT,
-        donor_id: null,
-        title: "Email partner update",
-        description: null,
-        task_type: "email",
-        status: "not_started",
-        priority: "medium",
-        sort_key: 200,
-        due_date: "2026-08-18T00:00:00.000Z",
-        completed_at: null,
-        created_at: "2026-08-01T00:00:00.000Z",
-        updated_at: "2026-08-01T00:00:00.000Z",
-      },
-      {
-        id: "task-overdue-oldest",
-        tenant_id: TENANT,
-        donor_id: null,
-        title: "Call oldest overdue partner",
-        description: null,
-        task_type: "call",
-        status: "in_progress",
-        priority: "high",
-        sort_key: 201,
-        due_date: "2026-08-05T00:00:00.000Z",
-        completed_at: null,
-        created_at: "2026-08-01T00:00:00.000Z",
-        updated_at: "2026-08-01T00:00:00.000Z",
-      },
-    ];
-
-    const client = createFakeClient({
-      profiles: [
-        {
-          id: PROFILE,
-          email: "worker@example.test",
-          first_name: "Sam",
-          last_name: "Ortiz",
-          full_name: "Sam Ortiz",
-          display_name: "Sam Ortiz",
-          phone: null,
-        },
-      ],
-      missionaries: [
-        {
-          id: WORKER,
-          tenant_id: TENANT,
-          worker_public_profile: null,
-          mission_field: "Tokyo",
-          funding_goal: 500_000,
-          current_funding: 200_000,
-          location: "Tokyo",
-          phone: null,
-          timezone: "Asia/Tokyo",
-          region: "Asia",
-          social_links: {},
-        },
-      ],
-      donors: [],
-      donations: [],
-      posts: [],
-      missionary_tasks: [...closedTasks, ...overdueTasks],
-    });
-
-    const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: client,
+describe("Audit 3 M11: closed tasks never take a place among Home's open tasks", () => {
+  it("asks the database for open tasks only, a bounded number of them", async () => {
+    taskPageCalls.length = 0;
+    await getMissionaryPortalSnapshot({
+      sessionClient: createFakeClient({
+        profiles: [{ id: PROFILE, email: "worker@example.test" }],
+        missionaries: [{ id: WORKER, tenant_id: TENANT }],
+        donors: [],
+        donations: [],
+        posts: [],
+      }),
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
       loginEmail: null,
     });
 
-    const needsYou = buildNeedsYou({
-      snapshot: homeSnapshot(snapshot),
-      followRequestCount: 0,
-      now: new Date(2026, 7, 20),
-    });
-
-    const overdueItem = needsYou.find((item) => item.kind === "overdue-tasks");
-    expect(overdueItem).toMatchObject({
-      title: "2 overdue tasks",
-      detail: "Oldest: Call oldest overdue partner",
-    });
+    expect(taskPageCalls).toEqual([
+      expect.objectContaining({ p_view: "open", p_limit: 100 }),
+    ]);
   });
 });

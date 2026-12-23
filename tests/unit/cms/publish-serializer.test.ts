@@ -37,10 +37,11 @@ describe("AL-2680 publish serializer", () => {
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
   });
 
-  it("normalizes bare home to / and single slugs to /<slug>, give and donate included, refusing reserved and non-normalized slugs", () => {
+  it("normalizes bare home to / and single slugs to /<slug>, give, missionaries and donate included, refusing reserved and non-normalized slugs", () => {
     expect(normalizeSitePagePath("home")).toBe("/");
     expect(normalizeSitePagePath("about-us")).toBe("/about-us");
     expect(normalizeSitePagePath("give")).toBe("/give");
+    expect(normalizeSitePagePath("missionaries")).toBe("/missionaries");
     expect(normalizeSitePagePath("donate")).toBe("/donate");
 
     for (const bad of [
@@ -49,7 +50,7 @@ describe("AL-2680 publish serializer", () => {
       "About",
       "a/b",
       "lang",
-      "missionaries",
+      "missionaries/x",
       "give/monthly",
       "admin",
       "index",

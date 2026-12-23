@@ -18728,20 +18728,36 @@ export type Database = {
         Args: { p_name: string | null; p_tenant_id: string };
         Returns: Json;
       };
-      create_worker: {
-        Args: {
-          p_display_name: string | null;
-          p_legal_entity_id: string | null;
-          p_legal_name: string | null;
-          p_precise_location: string | null;
-          p_public_alias: string | null;
-          p_real_country: string | null;
-          p_reason: string | null;
-          p_security_level: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      create_worker:
+        | {
+            Args: {
+              p_display_name: string | null;
+              p_legal_entity_id: string | null;
+              p_legal_name: string | null;
+              p_precise_location: string | null;
+              p_public_alias: string | null;
+              p_real_country: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_alias_is_pseudonym: boolean | null;
+              p_display_name: string | null;
+              p_legal_entity_id: string | null;
+              p_legal_name: string | null;
+              p_precise_location: string | null;
+              p_public_alias: string | null;
+              p_real_country: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       crm_donor_giving_keys: {
         Args: {
           p_after_id?: string | null;
@@ -20679,6 +20695,38 @@ export type Database = {
         };
         Returns: Json;
       };
+      missionary_task_counts: {
+        Args: {
+          p_day_end: string | null;
+          p_day_start: string | null;
+          p_donor_id?: string | null;
+        };
+        Returns: Json;
+      };
+      missionary_task_page: {
+        Args: {
+          p_after?: Json | null;
+          p_day_end?: string | null;
+          p_day_start?: string | null;
+          p_donor_id?: string | null;
+          p_limit?: number | null;
+          p_priority?: string | null;
+          p_search?: string | null;
+          p_status?: string | null;
+          p_type?: string | null;
+          p_view?: string | null;
+        };
+        Returns: Json;
+      };
+      missionary_task_sort_key: {
+        Args: {
+          p_after_id?: string | null;
+          p_before_id?: string | null;
+          p_status: string | null;
+          p_task_id?: string | null;
+        };
+        Returns: number;
+      };
       missionary_task_write: {
         Args: {
           p_assignment_id: string | null;
@@ -22146,17 +22194,30 @@ export type Database = {
         };
         Returns: Json;
       };
-      restrict_worker_publication: {
-        Args: {
-          p_do_not_publish: boolean | null;
-          p_party_id: string | null;
-          p_public_alias: string | null;
-          p_reason: string | null;
-          p_security_level: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      restrict_worker_publication:
+        | {
+            Args: {
+              p_do_not_publish: boolean | null;
+              p_party_id: string | null;
+              p_public_alias: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_alias_is_pseudonym: boolean | null;
+              p_do_not_publish: boolean | null;
+              p_party_id: string | null;
+              p_public_alias: string | null;
+              p_reason: string | null;
+              p_security_level: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       resume_import: {
         Args: {
           p_batch_id: string | null;
@@ -23878,6 +23939,13 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      worker_alias_warnings: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          assignment_id: string;
+          sources: string[];
+        }[];
       };
       worker_is_publishable: {
         Args: {

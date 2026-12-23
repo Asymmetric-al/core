@@ -340,8 +340,9 @@ file applied and not recorded, and the next run applies it again (see
    writes the ledger row in a separate extended-protocol `INSERT` transaction
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
-   `20270207010000`, and `20270260010000`–`20270260050000` apply this way)
-   and nothing later in the file can
+   `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
+   and `20270332010000`
+   apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
    and marked invalid (`pg_index.indisvalid` false), and, like any migration
@@ -400,6 +401,21 @@ file applied and not recorded, and the next run applies it again (see
    builds take the longest. If one is cancelled or interrupted, recover it as
    above: never mark it applied while its index has `indisvalid = false`,
    resolve what stopped it, and start a fresh dispatch.
+   `20270328010000` (AL-2671, foundation review FR-129) builds
+   `public.stripe_connect_events_open_refund_dispute_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the refund
+   and dispute events that are not handled yet, but the build reads the whole
+   table, every payment event with its payload, twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
+   `20270332010000` (AL-2671, foundation review FR-133) builds
+   `public.stripe_connect_events_to_process_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   payment events still to be processed, but the build reads the whole table
+   twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
+   events still arrive and are processed, while other DDL, `VACUUM` and
+   `ANALYZE` on it wait. Recover an interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1261,6 +1277,9 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 - **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
 - **`20270207010000` (AL-2681) is idempotent on direct fresh dispatch** in the same way: it drops `public.posted_gifts_tenant_gift_date_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gifts`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270260010000`–`20270260050000` (AL-2671, FR-57) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.audit_logs_tenant_resource_created_idx`, `public.audit_logs_tenant_user_action_created_idx`, `public.post_comments_tenant_created_idx`, `public.post_comments_post_created_idx`, `public.post_comments_parent_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.audit_logs` or `public.post_comments`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
+- **`20270328010000` (AL-2671, FR-129) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_open_refund_dispute_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270332010000` (AL-2671, FR-133) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_to_process_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
   ```sql
@@ -3572,6 +3591,31 @@ SELECT p.tenant_id, p.id
 Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
 recording. Posting goes on as before, the table and its rows stay, and gifts
 posted meanwhile read as not recorded.
+
+### Posted gift change history (AL-2671 R30c: `20270329010000`)
+
+`20270329010000_al2671_r30c_gift_change_history.sql` returns a posted gift's
+change history through `read_contribution_change_approvals` and aligns the
+column privileges of `public.posted_gift_entries` with
+`posted_gift_successors`. It adds two functions in `private`, replaces the
+reader in place with four more keys in its answer, and lets `authenticated`
+select the entries by column. It reads and writes no table row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the new keys, and no app, view or caller-rights function selects the three
+columns that leave the grant (`entry_reason`, `actor_user_id`,
+`actor_assignment_id`). The new app shows no change history until the database
+answers with one.
+
+If the connection is lost, run the query under `Recovery` in the file's header.
+`false` means nothing was applied; `true` means it committed. Running the file
+again is safe either way.
+
+`rollback_20270329010000_al2671_r30c_gift_change_history.sql`, run as role
+`postgres`, restores the earlier reader and grants and drops the two functions.
+It can run while the apps serve requests, and the forward file can be applied
+again after it.
 
 ### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
 
