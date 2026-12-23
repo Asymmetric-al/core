@@ -234,7 +234,7 @@ describe("FR-88: text the last save did not send", () => {
     expect([1, 2, 3, 4, 5, 6].map(() => save(typeMore))).not.toContain(false);
   });
 
-  it("remembers unsent text when another save starts while one is still on its way, and forgets it otherwise", () => {
+  it("remembers unsent text until a save that holds it is accepted, also when that save has started", () => {
     const first = startSave(KEY, JSON.stringify(form));
     typeMore();
     const second = startSave(KEY, JSON.stringify(form));
@@ -248,8 +248,21 @@ describe("FR-88: text the last save did not send", () => {
     expect(current().hasUnsentText).toBe(false);
 
     save(typeMore);
-    startSave(KEY, JSON.stringify(form));
+    const holdsIt = startSave(KEY, JSON.stringify(form));
+    expect(current().hasUnsentText).toBe(true);
+    settleSave(KEY, holdsIt, SAVED);
     expect(current().hasUnsentText).toBe(false);
+  });
+
+  it("leaves unsent text to the next try once the last save on its way fails", () => {
+    save(typeMore);
+    const early = startSave(KEY, JSON.stringify(form));
+    const late = startSave(KEY, JSON.stringify(form));
+    settleSave(KEY, early, FAILED);
+    expect(current().hasUnsentText).toBe(true);
+    settleSave(KEY, late, FAILED);
+    expect(current().hasUnsentText).toBe(false);
+    expect(current().outcome.kind).toBe("retrying");
   });
 
   it("asks for nothing when the save failed, when no text was sent, and once the editor is closed", () => {

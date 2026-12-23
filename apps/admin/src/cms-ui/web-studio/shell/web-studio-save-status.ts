@@ -213,7 +213,6 @@ export function startSave(key: string, sentText: string | null): number {
     publish(key, {
       ...current,
       attempt: lastAttempt,
-      hasUnsentText: current.hasUnsentText && current.inFlight.size > 0,
       inFlight: new Map([...current.inFlight, [lastAttempt, sentText]]),
       sentText,
       startedAt: Date.now(),
@@ -287,7 +286,10 @@ function checkText(
   spokenBefore: SaveStatus["spoken"],
 ): SaveStatus {
   if (settled.outcome.kind !== "saved") {
-    return settled;
+    return {
+      ...settled,
+      hasUnsentText: settled.hasUnsentText && settled.inFlight.size > 0,
+    };
   }
 
   const hasUnsentText = isTextUnsent(key, acceptedText);

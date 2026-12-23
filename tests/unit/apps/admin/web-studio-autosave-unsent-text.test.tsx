@@ -8,6 +8,7 @@ import {
   asksBeforeUnload,
   closeStudio,
   connectStudio,
+  disconnected,
   failed,
   field,
   formStatePace,
@@ -171,13 +172,97 @@ describe("FR-88: Saved is never said over text that was not sent", () => {
 
     await pass(2500);
     type("title", "The last words");
-    await pass(1500);
+    await pass(500);
     expect(titles()).not.toContain("The last words");
     expect(asksBeforeUnload()).toBe(true);
     await pass(10_000);
     expect(titles().at(-1)).toBe("The last words");
     expectSaved();
   });
+
+  it.each([
+    ["accepted after 5 seconds", 0, 5000, saved],
+    ["refused with a 503 after 5 seconds", 0, 5000, failed(503)],
+    ["lost after 20 seconds", 0, 20_000, disconnected],
+    ["accepted, with slow form state", 200, 5000, saved],
+  ])(
+    "asks before leaving until the third of three saves in a row is answered: %s",
+    async (_name, formStateMs, thirdMs, thirdAnswer) => {
+      await openStudioEditor();
+      formStatePace.ms = formStateMs;
+      let isAnswered = false;
+      network.answers.push(
+        after(5000, saved),
+        after(2600, saved),
+        after(thirdMs, (save) => {
+          isAnswered = true;
+
+          return thirdAnswer(save);
+        }),
+      );
+      await typeAndWait("One");
+      await pass(1500);
+      type("title", "One two");
+      await waitForSaves(2);
+      await pass(200);
+      type("title", "One two three");
+      const wrong: string[] = [];
+
+      for (let waited = 0; waited < thirdMs + 6000; waited += 100) {
+        await pass(100);
+        const { autosave, badge } = state();
+
+        if (
+          !isAnswered &&
+          (!asksBeforeUnload() ||
+            autosave[0] === "Saved" ||
+            badge === "Autosaved draft")
+        ) {
+          wrong.push(`${waited} ms: ${autosave[0]}, ${badge}`);
+        }
+      }
+
+      expect(isAnswered).toBe(true);
+      expect(titles()).toContain("One two three");
+      expect(wrong).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["a 429 that asks for 60 seconds", 429, { "retry-after": "60" }, 60_000],
+    ["a 503 that asks for 60 seconds", 503, { "retry-after": "60" }, 60_000],
+    ["a 503 that names no wait", 503, {}, 5000],
+  ])(
+    "waits before the next try when a save with newer text than an accepted retry gets %s",
+    async (_name, status, headers, waitMs) => {
+      await openStudioEditor();
+      const refused = failed(status, undefined, headers);
+      let refusedAt = 0;
+      network.answers.push(
+        failed(503),
+        after(5000, saved),
+        after(100, (save) => {
+          refusedAt = Date.now();
+
+          return refused(save);
+        }),
+      );
+      await typeAndWait("One");
+      await waitForSaves(2);
+      await pass(500);
+      type("title", "One two");
+      await waitForSaves(3);
+      await pass(200);
+      expect(refusedAt).toBeGreaterThan(0);
+      expect(titles().at(-1)).toBe("One two");
+      await pass(waitMs - 1000);
+      expect(network.saves).toHaveLength(3);
+      expect(asksBeforeUnload()).toBe(true);
+      await pass(3000);
+      expect(network.saves).toHaveLength(4);
+      expectSaved();
+    },
+  );
 });
 
 describe("FR-88: the check for unsent text cannot send again and again", () => {
