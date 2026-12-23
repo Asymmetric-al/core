@@ -445,9 +445,12 @@ export type Database = {
           actor_kind: string;
           actor_user_id: string | null;
           channel: string;
+          complained_at: string | null;
           consent_snapshot: Json | null;
           correlation_id: string;
           created_at: string;
+          delivery_conflict: string | null;
+          delivery_conflict_at: string | null;
           direction: string;
           email_send_log_id: string | null;
           id: string;
@@ -475,9 +478,12 @@ export type Database = {
           actor_kind: string;
           actor_user_id?: string | null;
           channel: string;
+          complained_at?: string | null;
           consent_snapshot?: Json | null;
           correlation_id?: string;
           created_at?: string;
+          delivery_conflict?: string | null;
+          delivery_conflict_at?: string | null;
           direction: string;
           email_send_log_id?: string | null;
           id?: string;
@@ -504,9 +510,12 @@ export type Database = {
           actor_kind?: string;
           actor_user_id?: string | null;
           channel?: string;
+          complained_at?: string | null;
           consent_snapshot?: Json | null;
           correlation_id?: string;
           created_at?: string;
+          delivery_conflict?: string | null;
+          delivery_conflict_at?: string | null;
           direction?: string;
           email_send_log_id?: string | null;
           id?: string;

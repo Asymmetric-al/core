@@ -87,7 +87,9 @@ const UNTOUCHED = {
 
 const at = (second: number) => new Date(Date.UTC(2026, 11, 23, 10, 0, second));
 
-const conflictWith = (fact: string) => ({
+type Conflict = { delivery_conflict: string; delivery_conflict_at: unknown };
+
+const conflictWith = (fact: string): Conflict => ({
   delivery_conflict: fact,
   delivery_conflict_at: expect.any(Date),
 });
