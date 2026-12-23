@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   checkImportFile,
@@ -7,11 +7,15 @@ import {
   importProfiles,
 } from "@asym/lib/import/profiles";
 import type { ImportFileType, ImportProfile } from "@asym/lib/import/profiles";
-import { readText } from "@asym/lib/import/text";
 import type { ImportTextSource } from "@asym/lib/import/text";
 
 import { comma, sourceOf } from "../issue-2083/fixtures";
+import { recordedReader } from "../issue-3649/in-parts";
 import { fields, selfImportVersion, settingsIn, withSetting } from "./fixtures";
+
+const { readText, expectSameInParts } = recordedReader();
+
+afterEach(expectSameInParts);
 
 const staff = importProfiles.current("staff-import");
 

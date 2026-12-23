@@ -1779,6 +1779,55 @@ describe("lint scopes through the real root config", () => {
             'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => { expect(1).toBe(1); });\n',
         },
         {
+          rule: "playwright/prefer-native-locators",
+          file: "tests/e2e/native-locators.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(page.locator(\'[role="dialog"]\')).toBeVisible();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(page.getByRole("dialog")).toBeVisible();\n});\n',
+        },
+        {
+          rule: "playwright/prefer-to-contain",
+          file: "tests/e2e/to-contain.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const names = ["Anna"];\n\n  expect(names.includes("Anna")).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const names = ["Anna"];\n\n  expect(names).toContain("Anna");\n});\n',
+        },
+        {
+          rule: "playwright/prefer-equality-matcher",
+          file: "tests/e2e/equality-matcher.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name = "Anna";\n\n  expect(name === "Anna").toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name = "Anna";\n\n  expect(name).toBe("Anna");\n});\n',
+        },
+        {
+          rule: "playwright/prefer-to-be",
+          file: "tests/e2e/to-be.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name: string | undefined = [].at(0);\n\n  expect(name).toBe(undefined);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  const name: string | undefined = [].at(0);\n\n  expect(name).toBeUndefined();\n});\n',
+        },
+        {
+          rule: "playwright/require-annotation-reason",
+          file: "tests/e2e/annotation-reason.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", ({ isMobile }) => {\n  test.skip(!isMobile);\n  expect(isMobile).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", ({ isMobile }) => {\n  test.skip(!isMobile, "Only a phone shows the drawer.");\n  expect(isMobile).toBe(true);\n});\n',
+        },
+        {
+          rule: "playwright/require-to-pass-timeout",
+          file: "tests/e2e/to-pass-timeout.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(async () => {\n    await expect(page.getByRole("main")).toBeVisible();\n  }).toPass();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", async ({ page }) => {\n  await expect(async () => {\n    await expect(page.getByRole("main")).toBeVisible();\n  }).toPass({ timeout: 5000 });\n});\n',
+        },
+        {
+          rule: "playwright/require-to-throw-message",
+          file: "tests/e2e/to-throw-message.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  expect(() => JSON.parse("{")).toThrow();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks value", () => {\n  expect(() => JSON.parse("{")).toThrow(SyntaxError);\n});\n',
+        },
+        {
           rule: "playwright/consistent-spacing-between-blocks",
           file: "tests/e2e/rs-playwright-spacing.spec.ts",
           fail: 'import { expect, test } from "@playwright/test";\n\ntest("first", () => {\n  expect(1).toBe(1);\n});\ntest("second", () => {\n  expect(2).toBe(2);\n});\n',

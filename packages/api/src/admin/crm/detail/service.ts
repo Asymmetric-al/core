@@ -742,6 +742,7 @@ export async function getAdminCrmDonorDetail(input: {
         is_recurring: donation.is_recurring,
         recurring_interval: donation.recurring_interval,
         pledge_id: donation.pledge_id,
+        intake_format: donation.intake_format,
       },
       donor: giftDonor,
       fund: effective.fundId
