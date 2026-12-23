@@ -21,6 +21,9 @@ const STAFF_SUBROLES = [
   "member_care",
 ] as const;
 
+const MISSIONARY_NEEDS_WORKER =
+  "A missionary's invitation names their worker record. Reload Members and choose the worker.";
+
 const inviteMemberBodySchema = z
   .object({
     issuanceKey: z.guid("Refresh Members before creating an invitation."),
@@ -29,7 +32,10 @@ const inviteMemberBodySchema = z
       .trim()
       .max(320)
       .pipe(z.email("A valid email address is required")),
-    role: z.enum(["staff", "missionary"]),
+    role: z.literal("staff", {
+      error: (issue) =>
+        issue.input === "missionary" ? MISSIONARY_NEEDS_WORKER : undefined,
+    }),
     staffRole: z.enum(STAFF_SUBROLES).nullable().optional(),
     isTenantAdmin: z.boolean().optional().default(false),
     reason: z
@@ -39,27 +45,11 @@ const inviteMemberBodySchema = z
       .refine((value) => value.length <= 500, "Reason is too long"),
   })
   .superRefine((value, ctx) => {
-    if (value.role === "staff" && !value.staffRole) {
+    if (!value.staffRole) {
       ctx.addIssue({
         code: "custom",
         path: ["staffRole"],
         message: "Select a staff sub-role.",
-      });
-    }
-
-    if (value.role === "missionary" && value.staffRole) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["staffRole"],
-        message: "Missionary invitations do not carry a staff sub-role.",
-      });
-    }
-
-    if (value.role === "missionary" && value.isTenantAdmin) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["isTenantAdmin"],
-        message: "Only staff invitations can grant administrator access.",
       });
     }
   });
@@ -238,12 +228,8 @@ export function createMemberInvitationPost(
           p_issuance_key: parsed.data.issuanceKey,
           p_email: parsed.data.email,
           p_role: parsed.data.role,
-          p_staff_role:
-            parsed.data.role === "staff"
-              ? (parsed.data.staffRole ?? null)
-              : null,
-          p_is_tenant_admin:
-            parsed.data.role === "staff" ? parsed.data.isTenantAdmin : false,
+          p_staff_role: parsed.data.staffRole ?? null,
+          p_is_tenant_admin: parsed.data.isTenantAdmin,
           p_reason: parsed.data.reason,
         }),
       );

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
 import type { Claim } from "../../../../../packages/api/src/admin/crm/imports/contract";
+import type { UnvalidatedFields } from "../../../../../packages/api/src/shared/json-coerce";
 
 const claim: Claim = {
   batch_id: "00000000-0000-4000-8000-000000000001",
@@ -112,5 +113,58 @@ describe("import row byte boundaries", () => {
     expect(complete.p_rows[0]?.code).toBe("row_too_large");
     expect(complete.p_next).toBe(1200 + 262_144);
     expect(complete.p_eof).toBe(false);
+  });
+});
+
+describe("imported donor type", () => {
+  const parseOne = (row: UnvalidatedFields) =>
+    parseImportChunk(claim, {
+      bytes: Buffer.from(`${JSON.stringify(row)}\n`),
+      eof: true,
+    }).p_rows[0];
+
+  it.each(["individual", "church", "foundation", "organization"])(
+    "keeps the type %s a donor row carries",
+    (type) => {
+      expect(parseOne({ ...donor, type })).toMatchObject({
+        row: { ...donor, type },
+        code: null,
+      });
+    },
+  );
+
+  it("accepts a donor row with no type, or with null, and adds no value to it", () => {
+    expect(parseOne(donor)?.row).toStrictEqual(donor);
+    expect(parseOne({ ...donor, type: null })?.row).toStrictEqual({
+      ...donor,
+      type: null,
+    });
+  });
+
+  it.each(["household", "Church", "", " church", 7, ["church"]])(
+    "refuses the unknown type %j by the name of its field and keeps the row number",
+    (type) => {
+      expect(parseOne({ ...donor, type })).toMatchObject({
+        row_no: 52,
+        row: null,
+        code: "invalid_donor_type",
+      });
+    },
+  );
+
+  it("keeps the general code when the type is not the only fault, or the row is not a donor", () => {
+    expect(
+      parseOne({ ...donor, type: "household", surprise: true })?.code,
+    ).toBe("invalid_row");
+    expect(
+      parseOne({
+        kind: "fund",
+        source: "src",
+        external_id: "F",
+        name: "Water",
+        restriction_class: "unrestricted",
+        type: "church",
+      })?.code,
+    ).toBe("invalid_row");
   });
 });

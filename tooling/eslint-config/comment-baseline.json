@@ -42,7 +42,7 @@
   "apps/admin/app/(app)/crm/page.tsx": 1,
   "apps/admin/app/(app)/crm/records-grid.tsx": 40,
   "apps/admin/app/(app)/crm/relationships/columns.tsx": 19,
-  "apps/admin/app/(app)/crm/relationships/page-client.tsx": 35,
+  "apps/admin/app/(app)/crm/relationships/page-client.tsx": 34,
   "apps/admin/app/(app)/crm/relationships/page.tsx": 1,
   "apps/admin/app/(app)/crm/types.ts": 5,
   "apps/admin/app/(app)/crm/use-crm-grid-layout.ts": 13,
