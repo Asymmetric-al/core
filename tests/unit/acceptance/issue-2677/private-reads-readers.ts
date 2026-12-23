@@ -205,6 +205,12 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("donor_own_refund_entry_count", list("corrected"), ["donor"], NOT_ZERO),
   read("donor_recurring_commitments", organization, ["donor"]),
   read(
+    "gift_deductibility_inputs",
+    `${organization}, ${id("donation")}`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
+  read(
     "list_payment_legal_entities",
     organization,
     ["administrator", "operatorWithSecondFactor"],
@@ -433,7 +439,11 @@ export const CHANGES_SOMETHING = {
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
   set_contribution_approval_policy: "sets who approves corrections",
+  set_deductibility_default:
+    "sets what donors receive when a fund says nothing",
   set_donor_avatar: UPLOAD,
+  set_fund_deductibility: FUND,
+  set_gift_line_deductibility: "says what the donor received for a gift",
   set_large_gift_threshold: "sets what counts as a large gift",
   set_legal_entity_tax_id: "sets a legal entity's tax number",
   set_legal_entity_tax_time_zone:

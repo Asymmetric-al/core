@@ -719,6 +719,20 @@ describe.skipIf(!ADMIN_URL)(
           status: "sent",
         }),
       ]);
+
+      const { rows: history } = await db.query(
+        "SELECT kind, recipient_kind, recipient_party_id, recipient_user_id FROM public.communication_events WHERE tenant_id = $1",
+        [s.tenant],
+      );
+
+      expect(history).toEqual([
+        {
+          kind: "crm_alert",
+          recipient_kind: "login",
+          recipient_party_id: null,
+          recipient_user_id: profile,
+        },
+      ]);
     });
   },
 );

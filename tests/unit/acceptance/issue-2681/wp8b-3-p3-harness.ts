@@ -1246,6 +1246,8 @@ export async function removeMailSides(db: Client, sides: MailSide[]) {
     await db.query("SET LOCAL session_replication_role = replica");
 
     for (const table of [
+      "communication_event_relations",
+      "communication_events",
       "account_links",
       "email_events",
       "email_suppressions",
