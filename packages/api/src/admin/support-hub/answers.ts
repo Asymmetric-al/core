@@ -17,6 +17,8 @@ import {
 } from "@asym/database/collections/support-hub.schema";
 import { z } from "zod";
 
+import type { SupportMessageDeliveryState } from "@asym/database/collections/support-hub.schema";
+
 const storedText = z.string();
 const writtenId = z.string().min(1);
 
@@ -168,6 +170,9 @@ export const supportMessagesAnswerFor = (conversationId: string) =>
   supportMessagesAnswer.refine(({ messages }) =>
     messages.every((message) => message.conversationId === conversationId),
   );
+
+export const SUPPORT_SENT_DELIVERY_STATES: readonly SupportMessageDeliveryState[] =
+  ["sent", "delivered"];
 
 export const supportReportsAnswer = z.object({
   conversations: z.array(conversationRow),

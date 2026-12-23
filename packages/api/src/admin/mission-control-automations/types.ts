@@ -62,7 +62,6 @@ export type PlannedAutomationAction =
   | {
       kind: "contribution_action";
       service: "contribution_operations";
-      method: "executeContributionAction";
       input: {
         actionType: AutomationContributionActionType;
         contributionId: string;

@@ -100,7 +100,17 @@ const withdrawOwnProfileRevision =
 const withdrawOwnProfileRevisionReason =
   "AL-2680 WP7 Profile: the live missionary withdraws only their own submitted or approved revision, under the same Party lock and without a reason. The action records the actor and assignment.";
 
+const readOfferedStartingGuide =
+  "tenant_guard.read_offered_starting_guide(p_tenant_id uuid)";
+
+const readOfferedStartingGuideReason =
+  "AL-2147: a missionary reads the starting guide their organization offers. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the offered release's text or not_offered, never a draft, an earlier release or who wrote it; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 export const reviewedOwnMinistry = Object.freeze({
+  [readOfferedStartingGuide]: Object.freeze({
+    reason: readOfferedStartingGuideReason,
+    digest: "198d764b4c7c5e0639907a821e3fc7ef5a5b049278ea99b00492183f46b7331f",
+  }),
   [withdrawOwnProfileRevision]: Object.freeze({
     reason: withdrawOwnProfileRevisionReason,
     digest: "319cbe99c86e6671d511adfe0b45df81ea4d2d9842d7deac2baad1dc7e1637d9",
@@ -132,6 +142,10 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: readOfferedStartingGuide,
+    reason: readOfferedStartingGuideReason,
+  }),
   Object.freeze({
     function: withdrawOwnProfileRevision,
     reason: withdrawOwnProfileRevisionReason,
