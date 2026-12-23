@@ -30,6 +30,7 @@ import {
   webStudioPublishEndpoint,
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
+import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
 
 const filename = fileURLToPath(import.meta.url);
@@ -128,6 +129,7 @@ export default buildConfig({
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
     webStudioPagePublicationEndpoint,
+    webStudioSitesEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered

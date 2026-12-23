@@ -87,6 +87,14 @@ const violationsWith = (overlay: Record<string, string>) =>
   });
 
 const changeText = repository.files.get(ADDRESS_CHANGE) ?? "";
+const linksText = repository.files.get(AUTH_LINKS) ?? "";
+const CONFIRMATION_READ = `null,\n    null,\n    "GET",`;
+
+function linksReading(replacement: string): string {
+  assert.equal(linksText.split(CONFIRMATION_READ).length, 2);
+
+  return linksText.replace(CONFIRMATION_READ, replacement);
+}
 
 describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function sets a login's address, from one route", () => {
   it("finds the one provider call that sets a login's address in setLoginAddress, reached only from the address-change landing through the doorway's link routes", () => {
@@ -158,6 +166,30 @@ const BYPASSES: [string, Record<string, string>][] = [
     {
       "supabase/migrations/29990101000003_upsert.sql":
         "INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-000000000000', 'x@example.test')\n  ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;\n",
+    },
+  ],
+  [
+    "the confirmation read turned into an address update",
+    {
+      [AUTH_LINKS]: linksReading(
+        '{ email: userId, email_confirm: true },\n    null,\n    "PUT",',
+      ),
+    },
+  ],
+  [
+    "the confirmation read sent with a body",
+    {
+      [AUTH_LINKS]: linksReading('{ email: userId },\n    null,\n    "GET",'),
+    },
+  ],
+  [
+    "the confirmation read sent with another method",
+    { [AUTH_LINKS]: linksReading('null,\n    null,\n    "PUT",') },
+  ],
+  [
+    "the provider's user endpoint read from another function",
+    {
+      [AUTH_LINKS]: `${linksText}\nexport const other = (userId: string) =>\n  callProvider(\`/admin/users/\${userId}\`, null, null, "GET");\n`,
     },
   ],
   [
