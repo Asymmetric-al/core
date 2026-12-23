@@ -3146,9 +3146,9 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
-### Eve notices: operators only, and no email yet (AL-2910: `20270271080000`)
+### Eve notices: operators only, and no email yet (AL-2910: `20270276080000`)
 
-`20270271080000_al2910_eve_notice_recipients.sql` lets only a platform operator
+`20270276080000_al2910_eve_notice_recipients.sql` lets only a platform operator
 who administers the organization be a recipient of Eve's email notices. The
 `apps/admin` build that ships with it sends no Eve email: Core has no mail
 sender of its own yet, and that build never uses an organization's connection.
@@ -3186,7 +3186,7 @@ For a release that carries it:
   sends nothing once this build serves: a notice may still be queued for it, and
   the worker cancels it. Nobody has to change it.
 - To go back, promote the previous `apps/admin` build first, with email channels
-  paused, then run `rollback_20270271080000_al2910_eve_notice_recipients.sql`.
+  paused, then run `rollback_20270276080000_al2910_eve_notice_recipients.sql`.
   This build's worker cannot read a notice from a database without the new key.
 
 ### Member comments (AL-2671)
