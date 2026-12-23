@@ -298,6 +298,29 @@ test.each([
   ).toBe(false);
 });
 
+test("changing a pause that starts tomorrow offers the day after it first", async () => {
+  await open(pausedGift({ state: "requested", starts_on: "2027-02-16" }));
+  send.mockResolvedValueOnce(
+    Response.json({ ...plan, resumes_on: "2027-09-01" }),
+  );
+  press("Change pause");
+
+  for (let month = 0; month < 7; month += 1) {
+    fireEvent.click(screen.getByRole("button", { name: /previous month/i }));
+  }
+
+  expect(
+    screen
+      .getByRole("button", { name: /February 16, 2027/ })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen
+      .getByRole("button", { name: /February 17, 2027/ })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
 test("starts empty when the last pause is over but the gift could not start again", async () => {
   await open(
     pausedGift(

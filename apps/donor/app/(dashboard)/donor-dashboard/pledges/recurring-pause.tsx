@@ -391,8 +391,11 @@ export function PausePanel(
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [today] = useState(() => todayIn(gift.giving_tz));
 
+  const starts =
+    present?.starts_on && present.starts_on > today ? present.starts_on : today;
+
   const earliest = dayAfter(
-    today,
+    starts,
     !present && startsTomorrow(gift, today) ? 2 : 1,
   );
 
