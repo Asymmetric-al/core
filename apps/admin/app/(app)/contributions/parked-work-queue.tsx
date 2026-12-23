@@ -23,6 +23,7 @@ import { z } from "zod";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { newAllocation, ParkedAllocations } from "./parked-allocations";
 import type { AllocationDraft } from "./parked-allocations";
+import { useSingleFlight } from "./single-flight";
 import { runDetached } from "../_lib/route-guards";
 
 import type {
@@ -289,6 +290,8 @@ function DecisionForm({
   const held = action === "adopt" && item.requiresLines;
   const lines = held ? allocations(rows, item) : undefined;
 
+  const flight = useSingleFlight();
+
   const send = useMutation({
     mutationFn: async () => {
       const eventId =
@@ -331,6 +334,7 @@ function DecisionForm({
       }
     },
     onSuccess: () => saved(action),
+    onSettled: flight.settle,
   });
 
   return (
@@ -345,7 +349,7 @@ function DecisionForm({
           reason.trim().length >= 3 &&
           lines !== null
         ) {
-          send.mutate();
+          flight.start(() => send.mutate());
         }
       }}
     >

@@ -162,8 +162,16 @@ describe.each(surfaces)("contribution calendar date in the %s", (surface) => {
     expect(row.date).toBe("2026-10-03");
   });
 
-  it("preserves the visitor's calendar projection of the legacy instant fallback", async () => {
+  it("a gift without a date says so, and never prints the day its record was created (FR-77)", async () => {
     const row = contribution("");
+    show(surface, row);
+    const date = await screen.findByText("No gift date yet");
+    expect(date.parentElement?.textContent).not.toMatch(/Oct [23], 2026/);
+    expect(row.date).toBe("");
+  });
+
+  it("preserves the visitor's calendar projection of a gift date stored as an instant", async () => {
+    const row = contribution("2026-10-03T00:30:00.000Z");
     // At 00:30 UTC, a zone more than 30 minutes west is still October 2.
     // Select the known calendar texts without calling the formatter under test.
     const previousDay = new Date(row.date).getTimezoneOffset() > 30;
@@ -182,7 +190,7 @@ describe.each(["mobile card", "desktop column"] as const)(
   "contribution instant hydration in the %s",
   (surface) => {
     it("hydrates a stable UTC snapshot before applying the visitor's instant date", async () => {
-      const row = contribution("");
+      const row = contribution("2026-10-03T00:30:00.000Z");
       stubViewport(surface === "desktop column" ? 1024 : 390);
 
       const element =
