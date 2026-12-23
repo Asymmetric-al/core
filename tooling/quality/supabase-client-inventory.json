@@ -6450,9 +6450,27 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/donor-news-choice-stored.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 160,
+    "column": 29,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/donor-news-choice-stored.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 200,
+    "column": 26,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/donor-news-choice.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 158,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
