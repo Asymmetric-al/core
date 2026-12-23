@@ -466,7 +466,7 @@ BEGIN
     SELECT b.*, c.donors,
            CASE p_slice
              WHEN 'funds' THEN
-               CASE WHEN b.target_id = v_none THEN 'Unassigned fund'
+               CASE WHEN b.target_id = v_none THEN 'No fund'
                     ELSE COALESCE(f.name, 'Unnamed fund') END
              WHEN 'missionaries' THEN
                CASE WHEN b.target_id = v_none THEN 'Unassigned missionary'

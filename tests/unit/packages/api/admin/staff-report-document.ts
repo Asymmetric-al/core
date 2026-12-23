@@ -6,6 +6,7 @@ import {
   adjustmentsCorrectCurrency,
   effectiveGiftCurrency,
 } from "../../../../../packages/api/src/shared/gift-currency";
+import { staffWorkerName } from "../../../../../packages/api/src/shared/staff-worker-name";
 
 import type { JsonObject } from "@asym/database/types";
 
@@ -110,7 +111,14 @@ const fundSchema = z.looseObject({
 
 const missionarySchema = z.looseObject({
   id: z.string(),
-  profile: z.looseObject({ display_name: z.string() }).optional(),
+  party: z
+    .looseObject({
+      display_name: z.string().nullable(),
+      public_alias: z.string().nullable(),
+      security_level: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 type Request = z.infer<typeof requestSchema>;
@@ -367,7 +375,7 @@ export function staffReportDocument(
     missionarySchema
       .array()
       .parse(tables.missionaries ?? [])
-      .map((row) => [row.id, row.profile?.display_name ?? "Name not set"]),
+      .map((row) => [row.id, staffWorkerName(row.party)]),
   );
 
   const labels = {
@@ -377,7 +385,7 @@ export function staffReportDocument(
       nameOf: (id: string) => donors.get(id)?.label,
     },
     funds: {
-      none: "Unassigned fund",
+      none: "No fund",
       missing: "Unnamed fund",
       nameOf: (id: string) => funds.get(id)?.name,
     },

@@ -1702,7 +1702,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       }
     });
 
-    it("resolves every label across two lookup chunks through PostgREST (D-18, AL-2678: each fixture missionary names a Party, and its login reaches it through that Party's profile_backfill account link, as the migration history's backfill gives a real row, not through missionaries.profile_id)", async () => {
+    it("resolves every label across two lookup chunks through PostgREST (D-18, AL-2678: each fixture missionary names a Party, and its login reaches it through that Party's profile_backfill account link, as the migration history's backfill gives a real row, not through missionaries.profile_id; FR-35: a worker shows by their Party's name, or its alias when restricted or high risk, never by the login's name or email)", async () => {
       const ids = Array.from({ length: 151 }, () => randomUUID());
       const source = "unnest($1::uuid[]) with ordinality as f(id,n)";
 
@@ -1717,11 +1717,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [ids, tenantA],
         );
         await db.query(
-          `update public.profiles p set display_name=case when f.n>1 then 'Worker '||f.n end,first_name=null,last_name=null,full_name=null from ${source} where p.user_id=f.id`,
+          `update public.profiles p set display_name=case when f.n>1 then 'Login '||f.n end,first_name=null,last_name=null,full_name=null from ${source} where p.user_id=f.id`,
           [ids],
         );
         await db.query(
-          `insert into public.parties(id,tenant_id,display_name) select id,$2::uuid,'Worker '||n from ${source}`,
+          `insert into public.parties(id,tenant_id,display_name,public_alias,security_level) select id,$2::uuid,'Worker '||n,case when n in (2,151) then 'Alias '||n end,case n when 2 then 'restricted' when 151 then 'high_risk' else 'standard' end from ${source}`,
           [ids, tenantA],
         );
         await db.query(
@@ -1768,7 +1768,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const labels = new Map(body.rows.map((row) => [row.id, row.label]));
 
           ids.forEach((id, index) =>
-            expect(labels.get(id)).toBe(`${prefix} ${index + 1}`),
+            expect(labels.get(id)).toBe(
+              slice === "missionaries" && [1, 150].includes(index)
+                ? `Alias ${index + 1}`
+                : `${prefix} ${index + 1}`,
+            ),
           );
         }
       } finally {

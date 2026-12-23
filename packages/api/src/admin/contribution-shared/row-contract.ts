@@ -11,7 +11,7 @@
 import { summarizeContributionDesignationSet } from "./designation-set";
 import {
   normalizeSharedCurrencyCode,
-  resolveSharedFundDisplayName,
+  resolveSharedGiftFundName,
 } from "./fund-display";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
@@ -181,6 +181,8 @@ export {
   resolveSharedDesignationLabel,
   resolveSharedFundDisplayName,
   SHARED_FEE_COVER_FUND_NAME,
+  SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_FUND_NAME,
   SHARED_UNNAMED_WORKER_NAME,
 } from "./fund-display";
 
@@ -493,7 +495,7 @@ function buildFallbackDesignationSummary(input: {
 
   return {
     fundId: fund?.id ?? donation.fund_id,
-    fundName: resolveSharedFundDisplayName(fund),
+    fundName: resolveSharedGiftFundName(donation.fund_id, fund),
     missionaryId,
     missionaryName,
     lineCount: 1,

@@ -9,21 +9,6 @@ import type { Side, Staff } from "./wp8a-rest1-harness";
 
 const storedRowSchema = z.object({ row: jsonObjectSchema });
 
-const partySchema = z.looseObject({
-  display_name: z.string().nullable(),
-  public_alias: z.string().nullable(),
-  security_level: z.enum(["standard", "sensitive", "restricted", "high_risk"]),
-});
-
-function workerName(value: unknown) {
-  const party = partySchema.parse(value);
-
-  return party.security_level === "standard" ||
-    party.security_level === "sensitive"
-    ? party.display_name?.trim() || "Name not set"
-    : party.public_alias?.trim() || "Name withheld";
-}
-
 export async function organizationRows(db: Client, side: Side) {
   await role(db, null);
 
@@ -50,7 +35,7 @@ export async function organizationRows(db: Client, side: Side) {
     funds: await rows("public.funds"),
     missionaries: (await rows("public.missionaries")).map((worker) => ({
       ...worker,
-      profile: { display_name: workerName(parties.get(worker.party_id ?? "")) },
+      party: parties.get(worker.party_id ?? "") ?? null,
     })),
     posted_gift_effective_lines: await rows(
       "private.posted_gift_current_lines",

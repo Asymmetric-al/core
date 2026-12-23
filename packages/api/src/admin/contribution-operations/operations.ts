@@ -15,7 +15,6 @@ import {
   loadStaffGiftHolds,
 } from "../../shared/line-based-gifts";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
-import { missionariesWithLoginProfiles } from "../../shared/queries";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
   deriveEffectiveContribution,
@@ -28,7 +27,6 @@ import {
 } from "../contribution-shared/giver-visibility";
 import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
-import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
@@ -268,37 +266,13 @@ async function loadDesignationMissionaries(
   input: ContributionDetailReader & { tenantId: string },
   missionaryIds: string[],
 ): Promise<{ id: string; display_name: string | null }[]> {
-  if (missionaryIds.length === 0) {
-    return [];
-  }
-
-  if (input.sessionClient) {
-    const labels = await loadCrmMissionaryLabels(
-      input.sessionClient,
-      input.tenantId,
-      missionaryIds,
-    );
-
-    return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
-  }
-
-  const missionariesResult = await missionariesWithLoginProfiles(
-    input.supabaseAdmin,
+  const labels = await loadCrmMissionaryLabels(
+    tableReaderOf(input),
     input.tenantId,
     missionaryIds,
   );
 
-  assertNoError(
-    missionariesResult.error,
-    "Failed to load contribution missionary metadata.",
-  );
-
-  return (missionariesResult.data ?? []).map((row) => ({
-    id: asString(row.id) ?? "",
-    display_name: resolveContributionProfileLabel(
-      isRecord(row.profile) ? row.profile : null,
-    ),
-  }));
+  return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
 }
 
 export function readDesignationAllocation(
@@ -325,6 +299,7 @@ export function readDesignationFund(row: JsonObject): DesignationFundInput {
     end_date: asString(row.end_date),
     system_purpose: asString(row.system_purpose),
     fund_kind: asString(row.fund_kind),
+    restriction_class: asString(row.restriction_class),
   };
 }
 
@@ -379,7 +354,7 @@ export async function loadDesignationSetData(
       ? reader
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind, restriction_class",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)

@@ -3,6 +3,7 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { standardWorker } from "../../../../packages/api/tests/fixtures/worker-names";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -73,16 +74,8 @@ const funds = [
 ];
 
 const missionaries = [
-  {
-    id: "missionary-1",
-    profile: { display_name: "Mina" },
-    tenant_id: "tenant-1",
-  },
-  {
-    id: "missionary-2",
-    profile: { display_name: "Noah" },
-    tenant_id: "tenant-1",
-  },
+  standardWorker("missionary-1", "tenant-1", "Mina"),
+  standardWorker("missionary-2", "tenant-1", "Noah"),
 ];
 
 async function report(
@@ -119,10 +112,8 @@ describe("CRM giving report totals", () => {
     "names every one of the %s and discloses a missing label",
     async (slice) => {
       const entries = Array.from({ length: 151 }, (_, i) => ({
-        id: `id-${i}`,
+        ...standardWorker(`id-${i}`, "tenant-1", `Label ${i}`),
         name: `Label ${i}`,
-        profile: { display_name: `Label ${i}` },
-        tenant_id: "tenant-1",
       }));
 
       const donations = entries.map(({ id }) =>

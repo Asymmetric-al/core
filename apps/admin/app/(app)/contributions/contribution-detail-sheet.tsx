@@ -13,6 +13,7 @@ import {
   receiptDeliveryCoarseStatus,
   receiptDeliveryLabel,
   receiptDeliveryMessage,
+  resolveSharedDesignationLabel,
   SHARED_CRM_POST_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
 import type { ReceiptDeliveryActionCopy } from "@asym/api/admin/contribution-shared";
@@ -100,11 +101,13 @@ import type {
 } from "@asym/api/admin/contribution-operations";
 import type {
   ContributionDesignationFundType,
+  ContributionDesignationLine,
   ContributionDesignationSet,
   SharedContributionCrmPostStatus,
 } from "@asym/database/types";
 import type { ReactNode } from "react";
 
+import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
 import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
@@ -644,24 +647,39 @@ function RetiredCrmPostingNote({
   );
 }
 
-function designationLineHasContext(line: {
-  memo: string | null;
-  restriction: string | null;
-  missionaryName: string | null;
-}) {
-  return Boolean(line.memo || line.restriction || line.missionaryName);
+function designationLineLabel(line: ContributionDesignationLine): string {
+  return resolveSharedDesignationLabel({ ...line, lineCount: 1 });
+}
+
+function designationLineType(line: ContributionDesignationLine): string | null {
+  if (line.fundId === null) {
+    return null;
+  }
+
+  return line.restrictionClass
+    ? `${RESTRICTION_CLASS_LABELS[line.restrictionClass]} fund`
+    : FUND_TYPE_LABELS[line.fundType];
+}
+
+function designationLineSupports(
+  line: ContributionDesignationLine,
+): string | null {
+  return line.fundId === null ? null : line.missionaryName;
+}
+
+function designationLineHasContext(line: ContributionDesignationLine) {
+  return Boolean(
+    line.memo || line.restriction || designationLineSupports(line),
+  );
 }
 
 /** Only some lines open, so an arrow on one row and not the next needs a word. */
-function hasMixedLineContext(
-  lines: Parameters<typeof designationLineHasContext>[0][],
-) {
+function hasMixedLineContext(lines: ContributionDesignationLine[]) {
   const withContext = lines.filter(designationLineHasContext).length;
 
   return withContext > 0 && withContext < lines.length;
 }
 
-/** A designation's fund name, else its allocation id, for posting history. */
 function crmDesignationRecordLabel(
   allocationId: string | null,
   designations: ContributionDetailSheetProps["designations"],
@@ -670,10 +688,11 @@ function crmDesignationRecordLabel(
     ? designations?.lines.find((candidate) => candidate.id === allocationId)
     : undefined;
 
-  return (
-    line?.fundName ??
-    (allocationId ? `Designation ${allocationId}` : "Designation line")
-  );
+  if (line) {
+    return designationLineLabel(line);
+  }
+
+  return allocationId ? `Designation ${allocationId}` : "Designation line";
 }
 
 /**
@@ -1038,16 +1057,20 @@ function ContributionDesignationsSection({
         <ul className="flex flex-col divide-y rounded-lg border">
           {designations.lines.map((line) => {
             const hasContext = designationLineHasContext(line);
+            const lineType = designationLineType(line);
+            const supports = designationLineSupports(line);
 
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium text-foreground">
-                    {line.fundName}
+                    {designationLineLabel(line)}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {FUND_TYPE_LABELS[line.fundType]}
-                  </span>
+                  {lineType ? (
+                    <span className="text-xs text-muted-foreground">
+                      {lineType}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
                   {formatSharedContributionAmount(
@@ -1071,11 +1094,11 @@ function ContributionDesignationsSection({
                     trigger={lineSummary}
                   >
                     <div className="flex flex-col gap-1 border-t bg-muted/30 px-3 py-2.5">
-                      {line.missionaryName && (
+                      {supports && (
                         <p className="text-xs text-muted-foreground">
                           Supports{" "}
                           <span className="font-medium text-foreground">
-                            {line.missionaryName}
+                            {supports}
                           </span>
                         </p>
                       )}

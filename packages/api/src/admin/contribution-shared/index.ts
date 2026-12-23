@@ -26,11 +26,6 @@ export {
 } from "./posted-rows";
 
 export {
-  resolveContributionProfileLabel,
-  type ContributionProfileLabelInput,
-} from "./profile-label";
-
-export {
   applyEffectiveContributionToDonation,
   assembleSharedContributionEffectiveState,
   buildSharedContributionDesignationSets,
@@ -71,9 +66,11 @@ export {
   SHARED_CORRECTION_STATE_LABELS,
   SHARED_CRM_POST_STATUS_LABELS,
   SHARED_FEE_COVER_FUND_NAME,
+  SHARED_NO_FUND_LABEL,
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
   SHARED_REFUND_STATE_LABELS,
+  SHARED_UNNAMED_FUND_NAME,
   SHARED_UNNAMED_WORKER_NAME,
   UNKNOWN_GIVER_NAME,
   WITHHELD_GIVER_NAME,

@@ -4,6 +4,7 @@ import {
   FAKE_SUPABASE_URL,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { standardWorker } from "../../../../../packages/api/tests/fixtures/worker-names";
 import { isObject, isString } from "../../../helpers/workflow-values";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
@@ -1474,8 +1475,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
       ],
       missionaries: [
-        { id: WORKER_1, tenant_id: TENANT, profile: { display_name: "Mina" } },
-        { id: WORKER_2, tenant_id: TENANT, profile: { display_name: "Noah" } },
+        standardWorker(WORKER_1, TENANT, "Mina"),
+        standardWorker(WORKER_2, TENANT, "Noah"),
       ],
     });
 
@@ -1537,13 +1538,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
           { id: FUND_B, tenant_id: TENANT, name: "Building Fund" },
         ],
-        missionaries: [
-          {
-            id: WORKER_1,
-            tenant_id: TENANT,
-            profile: { display_name: "Mina" },
-          },
-        ],
+        missionaries: [standardWorker(WORKER_1, TENANT, "Mina")],
       },
       {
         posted_gift_effective_lines_for_staff: (args) =>
@@ -1560,15 +1555,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
               : [],
           ),
         staff_posted_contribution_rows: postedContributionRows,
-        crm_missionary_labels: (args) =>
-          [
-            {
-              id: WORKER_1,
-              profile_id: WORKER_1,
-              member_profile_id: WORKER_1,
-              display_name: "Mina",
-            },
-          ].filter((row) => (args.p_ids ?? []).includes(row.id)),
         staff_receipt_delivery_states: () => [],
       },
     );
@@ -1666,7 +1652,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             recorded_outside_asym: false,
           },
         ],
-        crm_missionary_labels: () => [],
       },
     );
 

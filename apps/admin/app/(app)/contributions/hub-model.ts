@@ -5,6 +5,8 @@ import {
 import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
+  resolveSharedDesignationLabel,
+  SHARED_NO_FUND_LABEL,
 } from "@asym/api/admin/contribution-shared";
 
 import { isString } from "../_lib/route-guards";
@@ -62,8 +64,18 @@ export function contributionDonorDetail(contribution: Contribution): string {
   );
 }
 
+export function contributionDesignation(contribution: Contribution) {
+  const summary = contribution.shared.designationSummary;
+  const goesToWorker = summary.fundId === null && summary.missionaryId !== null;
+
+  return {
+    label: resolveSharedDesignationLabel(summary),
+    detail: goesToWorker ? SHARED_NO_FUND_LABEL : summary.missionaryName,
+  };
+}
+
 function searchableValues(contribution: Contribution): (string | null)[] {
-  const designation = contribution.shared.designationSummary;
+  const designation = contributionDesignation(contribution);
 
   const donorValues = contribution.giverWithheld
     ? ["Anonymous"]
@@ -75,8 +87,8 @@ function searchableValues(contribution: Contribution): (string | null)[] {
 
   return [
     ...donorValues,
-    designation.fundName,
-    designation.missionaryName,
+    designation.label,
+    designation.detail,
     contribution.transactionId,
   ];
 }
