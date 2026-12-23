@@ -179,30 +179,38 @@ export function createInvoiceReader(
     async retrieveInvoiceWithPayments({ account, invoiceId, timeoutMs }) {
       const deadline = Date.now() + timeoutMs;
 
-      const invoice = await readInvoicePayments((expand) =>
-        stripe.invoices.retrieve(
-          invoiceId,
-          { expand },
-          { stripeAccount: account, timeout: timeoutMs },
-        ),
+      const requestOptions = () => {
+        const timeout = deadline - Date.now();
+
+        if (timeout <= 0) {
+          throw new Error("invoice_read_deadline_passed");
+        }
+
+        return { stripeAccount: account, timeout };
+      };
+
+      const invoice = await readInvoicePayments(
+        async (expand) =>
+          await stripe.invoices.retrieve(
+            invoiceId,
+            { expand },
+            requestOptions(),
+          ),
       );
 
       if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
         throw new Error("invoice_mismatch");
       }
 
-      return await withAllInvoiceLines(invoice, async (params) => {
-        const timeout = deadline - Date.now();
-
-        if (timeout <= 0) {
-          throw new Error("invoice_lines_unread");
-        }
-
-        return await stripe.invoices.listLineItems(invoiceId, params, {
-          stripeAccount: account,
-          timeout,
-        });
-      });
+      return await withAllInvoiceLines(
+        invoice,
+        async (params) =>
+          await stripe.invoices.listLineItems(
+            invoiceId,
+            params,
+            requestOptions(),
+          ),
+      );
     },
   };
 }

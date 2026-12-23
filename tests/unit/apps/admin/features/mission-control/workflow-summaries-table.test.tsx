@@ -272,7 +272,8 @@ describe("WorkflowSummariesTable (#298)", () => {
     expect(screen.getByText("Unconfirmed")).toBeTruthy();
     expect(screen.getByText(reason)).toBeTruthy();
     expect(summarizeWorkflowRuns(runs)).toMatchObject({
-      stateNotKnown: 1,
+      notConfirmed: 1,
+      stateNotKnown: 0,
       inProgress: 1,
       completed: 0,
       failedOrStopped: 0,
@@ -282,6 +283,11 @@ describe("WorkflowSummariesTable (#298)", () => {
     );
     expect(screen.queryByText("Unconfirmed")).toBeNull();
     expect(screen.getByText("Running")).toBeTruthy();
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="notConfirmed" />,
+    );
+    expect(screen.getByText("Unconfirmed")).toBeTruthy();
+    expect(screen.queryByText("Running")).toBeNull();
   });
 
   it("takes its status filter from the page, so a link or callout can set it", () => {
@@ -652,6 +658,7 @@ describe("summarizeWorkflowRuns", () => {
       summary({ state: "completed" }),
       summary({ state: "failed" }),
       summary({ state: "dead_letter" }),
+      summary({ state: "unconfirmed" }),
     ]);
 
     expect(counts).toEqual({
@@ -660,6 +667,7 @@ describe("summarizeWorkflowRuns", () => {
       handedOff: 1,
       completed: 1,
       failedOrStopped: 2,
+      notConfirmed: 1,
       stateNotKnown: 0,
     });
   });
@@ -677,6 +685,7 @@ describe("summarizeWorkflowRuns", () => {
       handedOff: 0,
       completed: 1,
       failedOrStopped: 0,
+      notConfirmed: 0,
       stateNotKnown: 2,
     });
   });

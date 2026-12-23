@@ -63,6 +63,8 @@ const MIGRATION = "20270202010000_al2681_returned_gift_closing_state.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
 const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
+const STATUS_PRIORITY = "20270319010000_al2671_tenant_status_priority.sql";
+const STATUS_PRIORITY_ROLLBACK = `rollback_${STATUS_PRIORITY}`;
 
 const DISPUTE_OBSERVATION =
   "20270311160000_al3339_reconcile_dispute_observation.sql";
@@ -1260,6 +1262,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        await db.query(migrationSql(STATUS_PRIORITY_ROLLBACK));
         await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
         await unwindGiftDateAtPayment(db);
         await db.query(migrationSql(FOLLOW_UP_ROLLBACK));
@@ -1289,6 +1292,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationSql(FOLLOW_UP));
         await reapplyGiftDateAtPayment(db);
         await db.query(migrationSql(DISPUTE_OBSERVATION));
+        await db.query(migrationSql(STATUS_PRIORITY));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 

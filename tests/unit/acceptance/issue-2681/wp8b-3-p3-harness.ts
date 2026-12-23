@@ -588,6 +588,7 @@ const access = {
     ],
     commands: [
       ...deliveryCommands,
+      "tenant_login_emails",
       "mail_receipt_clock",
       "receipt_resend_authorized",
     ],

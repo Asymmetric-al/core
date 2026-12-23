@@ -211,6 +211,51 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "imports",
     source: "code",
   },
+  "imports.view": {
+    label: "Follow imports",
+    description:
+      "See the Imports list and each import's status, counts and who started it.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.prepare": {
+    label: "Prepare imports",
+    description:
+      "Upload a file, choose columns and values, make decisions, fix cells and download the file's rows.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.run": {
+    label: "Confirm imports",
+    description: "Confirm a prepared import so that it runs.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.replace_values": {
+    label: "Replace values",
+    description: "Let an import replace values that are already in Asym.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.clear_values": {
+    label: "Clear values",
+    description: "Clear values that are already in Asym through an import.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.reverse": {
+    label: "Reverse imports",
+    description: "Prepare and confirm the reversal of a finished import.",
+    domain: "imports",
+    source: "code",
+  },
+  "imports.switch": {
+    label: "Run the Switch",
+    description:
+      "Make every decision of a Switch, from starting it to closing it.",
+    domain: "imports",
+    source: "code",
+  },
   "eve.manage": {
     label: "Manage Eve retention",
     description:

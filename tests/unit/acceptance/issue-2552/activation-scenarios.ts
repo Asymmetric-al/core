@@ -36,6 +36,7 @@ import type { World } from "./harness";
 import type { SwitchReader } from "../../../../packages/api/src/admin/imports-migration/switch-state";
 
 const KINDS = ["people_import", "gift_file", "switch"];
+const RECURRING = ["o12", "o31", "o36", "o37", "o38", "o39", "o40"];
 const TARGETS = [...REGISTRY.targets.keys()];
 const OFF = { on: false, code: "not_switched_on" };
 const REVERSAL_OFF = { on: false, code: "import_reversal_off" };
@@ -192,12 +193,10 @@ export function describeActivation(name: string, setup: () => Promise<World>) {
     );
 
     it("asks a ministry without recurring giving for no recurring gate, and one that is unknown for all of them", async () => {
-      const recurring = ["o12", "o31", "o36", "o37", "o38", "o39", "o40"];
-
       for (const target of ["switch", "switch_scheduling"]) {
-        await satisfyAll(world, world.A, target, recurring);
+        await satisfyAll(world, world.A, target, RECURRING);
         await expect(change(world, world.A, target, true)).resolves.toEqual(
-          missing(...recurring),
+          missing(...RECURRING),
         );
         await expect(
           change(world, world.A, target, true, { ports: WITHOUT_RECURRING }),
@@ -235,6 +234,51 @@ export function describeActivation(name: string, setup: () => Promise<World>) {
             .map((gate) => gate.id),
         ),
       );
+    });
+
+    it("never lets evidence for Switch scheduling satisfy the Switch kind", async () => {
+      const kindGates = new Set(gatesOfTarget("switch").map(({ id }) => id));
+
+      const shared = gatesOfTarget("switch_scheduling").filter(({ id }) =>
+        kindGates.has(id),
+      );
+
+      const ids = shared.map(({ id }) => id);
+      expect(ids).toEqual(RECURRING);
+
+      for (const gate of shared) {
+        await satisfy(world, world.A, gate);
+      }
+
+      await satisfyAll(world, world.A, "switch", ids);
+
+      await expect(change(world, world.A, "switch", true)).resolves.toEqual(
+        missing(...ids),
+      );
+      await expect(world.trail()).resolves.toEqual([]);
+    });
+
+    it("switches a later kind on and off without touching another kind or ministry", async () => {
+      await switchOn(world, world.A, "people_import");
+      await change(world, world.A, "import_reversal", false);
+      await switchOn(world, world.A, SELF_IMPORT);
+
+      await expect(onTargets(world.A)).resolves.toEqual([
+        "people_import",
+        SELF_IMPORT,
+      ]);
+      await expect(onTargets(world.B)).resolves.toEqual([]);
+
+      await switchOn(world, world.B, SELF_IMPORT);
+
+      await expect(change(world, world.A, SELF_IMPORT, false)).resolves.toEqual(
+        { outcome: "changed", revision: 2 },
+      );
+
+      await expect(onTargets(world.A)).resolves.toEqual(["people_import"]);
+      await expect(onTargets(world.B)).resolves.toEqual([SELF_IMPORT]);
+      await expect(reversal(world.A)).resolves.toEqual(REVERSAL_OFF);
+      await expect(reversal(world.B)).resolves.toEqual({ on: true });
     });
 
     it("answers an operator from the named ministry's own switches alone", async () => {
