@@ -98,11 +98,23 @@ const AMOUNT_STATUS = {
     "Amount change unconfirmed. The last confirmed amount is shown. Check the subscription with the payment provider.",
 };
 
+const SKIP_STATUS = {
+  requested: (date: string) =>
+    `The donor asked to skip the gift on ${date}. It is not set yet.`,
+  confirmed: (date: string) =>
+    `The gift on ${date} will be skipped, as the donor asked. It is set at the payment provider.`,
+  uncertain: (date: string) =>
+    `The donor asked to skip the gift on ${date}. We could not confirm it. Check the subscription with the payment provider.`,
+  failed: (date: string) =>
+    `The donor asked to skip the gift on ${date}, but the skip failed. The gift is still planned.`,
+};
+
 const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
   {
     amount_mismatch: "Paid amount differs from the commitment",
     retry_fired_anyway: "Payment collected after the gift stopped",
     unexpected_period: "Payment for an unexpected month",
+    skipped_date_paid: "Payment for a date the donor asked to skip",
   };
 
 const CANCELLABLE = new Set(["pending", "active", "past_due"]);
@@ -723,11 +735,24 @@ function CommitmentCard({
           {commitment.amount_change ? (
             <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
           ) : null}
+          {commitment.skip ? (
+            <p role="status">
+              {SKIP_STATUS[commitment.skip.state](
+                formatGiftDate(commitment.skip.date),
+              )}
+            </p>
+          ) : null}
           <p className="text-sm text-muted-foreground">
             {commitment.next_date
               ? `Next gift ${formatGiftDate(commitment.next_date)}`
               : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
           </p>
+          {commitment.skipped_dates && commitment.skipped_dates.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Skipped by the donor ·{" "}
+              {commitment.skipped_dates.map(formatGiftDate).join(", ")}
+            </p>
+          ) : null}
         </div>
         {adoptionIssue ? (
           <Alert variant="warning">
@@ -820,6 +845,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
           gift.ctrl_state === "managed" &&
           ((gift.status === "stop_pending" && !gift.stop_failed) ||
             gift.amount_change === "pending" ||
+            gift.skip?.state === "requested" ||
             (gift.status === "pending" && !gift.has_subscription)),
       )
         ? 5000

@@ -36,23 +36,30 @@ function hasOneRow<Row>(rows: Row[]): rows is [Row] {
 
 type DonorLogin = { userId: string; tenantId: string };
 
-async function readOwnDonor<Columns extends string>(
-  supabase: DonorReader,
+async function linkedPartyId(
+  supabase: AccountLinkReader,
   person: DonorLogin,
-  columns: Columns,
-) {
-  const { data: link, error: linkError } = await supabase
+): Promise<string | null> {
+  const { data: link, error } = await supabase
     .from("account_links")
     .select("party_id")
     .eq("tenant_id", person.tenantId)
     .eq("user_id", person.userId)
     .maybeSingle();
 
-  if (linkError) {
-    throw new Error(linkError.message || "Failed to read the account link.");
+  if (error) {
+    throw new Error(error.message || "Failed to read the account link.");
   }
 
-  const partyId = link?.party_id;
+  return link?.party_id || null;
+}
+
+async function readOwnDonor<Columns extends string>(
+  supabase: DonorReader,
+  person: DonorLogin,
+  columns: Columns,
+) {
+  const partyId = await linkedPartyId(supabase, person);
 
   if (!partyId) {
     return { status: "none" } as const;
@@ -99,6 +106,35 @@ export function findOwnDonor<Columns extends string>(
   return columns === undefined
     ? readOwnDonor(supabase, person, "id")
     : readOwnDonor(supabase, person, columns);
+}
+
+const MULTIPLE_DONOR_RECORDS = "21000";
+
+export async function findOwnDonorRecord(
+  sessionClient: Pick<RequestSessionClient, "from" | "rpc">,
+  person: DonorLogin,
+) {
+  if (!(await linkedPartyId(sessionClient, person))) {
+    return { status: "none" } as const;
+  }
+
+  const { data: donor, error } = await sessionClient
+    .rpc("donor_own_record")
+    .maybeSingle();
+
+  if (error?.code === MULTIPLE_DONOR_RECORDS) {
+    return { status: "multiple" } as const;
+  }
+
+  if (error) {
+    throw new Error(error.message || "Failed to read the donor record.");
+  }
+
+  if (!donor) {
+    return { status: "none" } as const;
+  }
+
+  return { status: "found", donor } as const;
 }
 
 export const ACCOUNT_LINK_CHUNK = 150;
@@ -165,4 +201,30 @@ export async function linkedLoginsByParty(
   }
 
   return logins;
+}
+
+export async function loginEmails(
+  supabase: Pick<AdminSupabaseClient, "rpc">,
+  tenantId: string,
+  userIds: Iterable<string>,
+): Promise<Map<string, string>> {
+  const unique = [...new Set([...userIds].filter(Boolean))];
+  const emails = new Map<string, string>();
+
+  for (let offset = 0; offset < unique.length; offset += ACCOUNT_LINK_CHUNK) {
+    const { data, error } = await supabase.rpc("tenant_login_emails", {
+      p_tenant_id: tenantId,
+      p_user_ids: unique.slice(offset, offset + ACCOUNT_LINK_CHUNK),
+    });
+
+    if (error) {
+      throw new Error(`Failed to load login addresses: ${error.message}`);
+    }
+
+    for (const login of data) {
+      emails.set(login.user_id, login.email);
+    }
+  }
+
+  return emails;
 }

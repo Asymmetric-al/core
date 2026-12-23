@@ -35,11 +35,20 @@ const BASE = "/api/admin/organization-funds";
 const visibilitySchema = z.enum(["listed", "direct_link_only", "hidden"]);
 const restrictionClassSchema = z.enum(["unrestricted", "purpose_restricted"]);
 
+const fundKindSchema = z.enum([
+  "organization",
+  "missionary",
+  "project",
+  "campaign",
+  "other",
+]);
+
 const fundSchema = z.object({
   id: z.string(),
   name: z.string(),
+  fund_kind: fundKindSchema,
   public_visibility: visibilitySchema,
-  restriction_class: restrictionClassSchema,
+  restriction_class: restrictionClassSchema.nullable(),
   public_note: z.string().nullable(),
   is_active: z.boolean(),
   shortcut_rank: z.number().nullable(),
@@ -48,15 +57,25 @@ const fundSchema = z.object({
   goods_services_fmv: z.number().nullable(),
   quid_pro_quo: z.string().nullable(),
   in_kind_description: z.string().nullable(),
+  fund_code: z.string(),
+  fund_code_fixed: z.boolean(),
 });
 
 const listSchema = z.object({ funds: z.array(fundSchema) });
 
 export type OrganizationFund = z.infer<typeof fundSchema>;
 
+export type FundKind = z.infer<typeof fundKindSchema>;
+
 export type FundVisibility = z.infer<typeof visibilitySchema>;
 
 export type FundRestrictionClass = z.infer<typeof restrictionClassSchema>;
+
+export function fundLabel(fund: OrganizationFund): string {
+  return fund.fund_kind === "missionary"
+    ? `${fund.name} (${fund.fund_code})`
+    : fund.name;
+}
 
 export const UNAVAILABLE_TEXT =
   "Funds can\u2019t be loaded or changed right now. Try again.";
@@ -91,6 +110,7 @@ type FundsRequestBody =
       restrictionClass: FundRestrictionClass;
       publicNote: string | null;
     }
+  | { fundCode: string }
   | { publicVisibility: FundVisibility; reason?: string }
   | { reason: string }
   | { fundIds: string[] };
@@ -181,6 +201,13 @@ export function updateOrganizationFund(
   return sendMutation(`${BASE}/${encodeURIComponent(fundId)}`, {
     method: "PATCH",
     body: input,
+  });
+}
+
+export function setOrganizationFundCode(fundId: string, fundCode: string) {
+  return sendMutation(`${BASE}/${encodeURIComponent(fundId)}`, {
+    method: "PATCH",
+    body: { fundCode },
   });
 }
 

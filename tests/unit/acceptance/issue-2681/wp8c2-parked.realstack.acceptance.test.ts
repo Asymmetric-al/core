@@ -185,6 +185,90 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     return readCommand(result.rows[0]);
   }
 
+  async function readyToPost(side: Side, admin: Staff, stage: string) {
+    const revision = async () =>
+      readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [stage],
+            )
+          ).rows[0],
+        ).rev,
+      );
+
+    const donor = await existingDonor(db, side, {
+      name: "Reviewed Giver",
+      email: "reviewed@example.test",
+    });
+
+    await db.query(
+      "update public.legal_entities set tax_id='99-0011223' where id=$1",
+      [side.entity],
+    );
+
+    const linked = await asCaller(
+      db,
+      admin,
+      "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) r",
+      [side.tenant, stage, donor, await revision(), "Reviewed donor evidence"],
+    );
+
+    expect(linked.ok, linked.message).toBe(true);
+
+    const hold = readRowId(
+      (
+        await db.query(
+          "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='provider_adoption_review'",
+          [stage],
+        )
+      ).rows[0],
+    );
+
+    const cleared = await asCaller(
+      db,
+      admin,
+      "select public.resolve_gift_hold($1,$2,$3) r",
+      [side.tenant, hold, "Reviewed capture and allocations"],
+    );
+
+    expect(cleared.ok, cleared.message).toBe(true);
+
+    return async () =>
+      await asCaller(
+        db,
+        admin,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+        [
+          side.tenant,
+          stage,
+          await revision(),
+          randomUUID(),
+          "Post reviewed allocations",
+        ],
+      );
+  }
+
+  async function staffFund(side: Side) {
+    return readRowId(
+      (
+        await db.query(
+          "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Staff choice','direct_link_only') returning id",
+          [side.tenant, side.entity],
+        )
+      ).rows[0],
+    );
+  }
+
+  const postedPurposes = async (gift: string) =>
+    (
+      await db.query(
+        "select purpose_snapshot as purpose from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
+        [gift],
+      )
+    ).rows.map((row) => readRow(row).purpose);
+
   it.each(["refund", "dispute"] as const)(
     "binds pending and settled %s evidence to the reviewed partial capture",
     (kind) =>
@@ -213,9 +297,11 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           outcome: "contradiction",
         });
 
+        const chosen = await staffFund(A);
+
         const saved = await resolve(db, admin, op.id, "adopt", {
           proof: paid.id,
-          lines: [{ fund_id: A.fund, amount: 7800 }],
+          lines: [{ fund_id: chosen, amount: 7800 }],
         });
 
         expect(saved.ok, saved.message).toBe(true);
@@ -244,68 +330,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           )
           .toEqual([{ donation_id: target }]);
 
-        const revision = async () =>
-          readText(
-            readRow(
-              (
-                await db.query(
-                  "select updated_at::text rev from public.staged_gifts where id=$1",
-                  [stage],
-                )
-              ).rows[0],
-            ).rev,
-          );
-
-        const donor = await existingDonor(db, A, {
-          name: "Reviewed Giver",
-          email: "reviewed@example.test",
-        });
-
-        await db.query(
-          "update public.legal_entities set tax_id='99-0011223' where id=$1",
-          [A.entity],
-        );
-
-        const linked = await asCaller(
-          db,
-          admin,
-          "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) r",
-          [A.tenant, stage, donor, await revision(), "Reviewed donor evidence"],
-        );
-
-        expect(linked.ok, linked.message).toBe(true);
-
-        const hold = readRowId(
-          (
-            await db.query(
-              "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='provider_adoption_review'",
-              [stage],
-            )
-          ).rows[0],
-        );
-
-        const cleared = await asCaller(
-          db,
-          admin,
-          "select public.resolve_gift_hold($1,$2,$3) r",
-          [A.tenant, hold, "Reviewed capture and allocations"],
-        );
-
-        expect(cleared.ok, cleared.message).toBe(true);
-
-        const post = async () =>
-          await asCaller(
-            db,
-            admin,
-            "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
-            [
-              A.tenant,
-              stage,
-              await revision(),
-              randomUUID(),
-              "Post reviewed allocations",
-            ],
-          );
+        const post = await readyToPost(A, admin, stage);
 
         const inbound = () =>
           storeEvent(db, A, {
@@ -363,6 +388,34 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           ]),
         ).resolves.toMatchObject({ outcome: "applied" });
         const gift = readText(readCommand(posted.rows[0]).posted_gift_id);
+
+        await expect(postedPurposes(gift)).resolves.toMatchObject([
+          {
+            identity: { fund_id: chosen, fund_name: "Staff choice" },
+            identity_as_of: "posting",
+            coverage: { amount: 7800, currency: "usd" },
+            allocation: {
+              state: "changed_in_review",
+              donor_lines: [
+                {
+                  fund_id: A.fund,
+                  amount: 10_300,
+                  line_number: 1,
+                  identity_as_of: "giving",
+                },
+              ],
+            },
+            donor_terms: {
+              state: "not_captured",
+              evidence: {
+                reference: {
+                  donation_id: op.gift.donationId,
+                  line_number: null,
+                },
+              },
+            },
+          },
+        ]);
         expect(
           readRow(
             (
@@ -1258,6 +1311,47 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect(readCommand((await read(db, f)).rows[0]).items).toEqual([]);
     }));
 
+  it("names the donor's own checkout line when staff adopt a late payment and keep the donor's split", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const admin = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      await replica(
+        db,
+        "update public.donations set status='abandoned',abandoned_by='sweep' where id=$1",
+        [op.gift.donationId],
+      );
+      const paid = await evidence(A, op.id);
+
+      const saved = await resolve(db, admin, op.id, "adopt", {
+        proof: paid.id,
+        lines: [{ fund_id: A.fund, amount: 10_300 }],
+      });
+
+      expect(saved.ok, saved.message).toBe(true);
+
+      const target = readText(readCommand(saved.rows[0]).donationId);
+      expect(target).not.toBe(op.gift.donationId);
+
+      const stage = readStagedGift(await giftOf(db, target)).id;
+      const posted = await (await readyToPost(A, admin, stage))();
+      expect(posted.ok, posted.message).toBe(true);
+      await expect(
+        postedPurposes(readText(readCommand(posted.rows[0]).posted_gift_id)),
+      ).resolves.toMatchObject([
+        {
+          identity: { fund_id: A.fund },
+          identity_as_of: "giving",
+          allocation: { state: "as_intake" },
+          donor_terms: {
+            evidence: {
+              reference: { donation_id: op.gift.donationId, line_number: 1 },
+            },
+          },
+        },
+      ]);
+    }));
+
   it("adopts an unmatched signed collection into staff review on the original binding", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db);
@@ -1321,6 +1415,27 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         },
       ]);
       expect(readCommand((await read(db, f)).rows[0]).items).toEqual([]);
+
+      const target = readText(readCommand(saved.rows[0]).donationId);
+      const stage = readStagedGift(await giftOf(db, target)).id;
+      const posted = await (await readyToPost(A, f, stage))();
+      expect(posted.ok, posted.message).toBe(true);
+
+      const [purpose, ...rest] = await postedPurposes(
+        readText(readCommand(posted.rows[0]).posted_gift_id),
+      );
+
+      expect(rest).toEqual([]);
+      expect(purpose).toMatchObject({
+        identity: { fund_id: A.fund },
+        identity_as_of: "posting",
+        coverage: { amount: 4300, currency: "usd" },
+        donor_terms: {
+          state: "not_captured",
+          evidence: { reference: { donation_id: target, line_number: null } },
+        },
+      });
+      expect(readRow(purpose).allocation).toEqual({ state: "chosen_by_staff" });
     }));
 
   it("requeues a dead-lettered inbound payment by generation without resetting attempts", () =>
@@ -1376,7 +1491,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect(
           (
             await db.query(
-              "select id from public.money_due_work(100) where id=$1",
+              "select id from public.money_due_work(null) where id=$1",
               [e.id],
             )
           ).rowCount,

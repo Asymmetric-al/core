@@ -37,6 +37,12 @@ const activitiesRpcArgsSchema = z
   })
   .strict();
 
+const pledgesRpcArgsSchema = z.strictObject({
+  p_donor_ids: z.array(z.string()),
+  p_after_id: z.string().optional(),
+  p_limit: z.number(),
+});
+
 type OrderClauseValue = {
   ascending: boolean;
   nullsFirst?: boolean;
@@ -184,6 +190,7 @@ export function createDonorListClient(
   const queries: Record<string, RecordedQuery> = {};
   let activityPage: string[] | undefined;
   let partnersRpcArgs: z.infer<typeof partnersRpcArgsSchema> | undefined;
+  const pledgesRpcArgs: z.infer<typeof pledgesRpcArgsSchema>[] = [];
 
   const client = createFakeSupabaseClient(async (input, init) => {
     const url = postgrestRequestUrl(input);
@@ -232,6 +239,26 @@ export function createDonorListClient(
         return Response.json([]);
       }
 
+      if (name === "missionary_own_pledge_rows") {
+        const parsedArgs = await parsePostgrestJsonBody(
+          init,
+          pledgesRpcArgsSchema,
+        );
+
+        pledgesRpcArgs.push(parsedArgs);
+
+        const { data, error } = defined(results.donor_pledges);
+
+        const rows = z
+          .array(z.looseObject({ id: z.string() }))
+          .parse(data ?? [])
+          .filter((row) => row.id > (parsedArgs.p_after_id ?? ""))
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, parsedArgs.p_limit);
+
+        return respondWithResult({ data: rows, error }, null);
+      }
+
       if (name !== "missionary_own_donor_activities") {
         throw new Error(`Unexpected RPC ${name}`);
       }
@@ -275,6 +302,7 @@ export function createDonorListClient(
     get partnersRpcArgs() {
       return partnersRpcArgs;
     },
+    pledgesRpcArgs,
     client,
   };
 }

@@ -386,11 +386,13 @@ jobs:
           bun run test:e2e:auth-mail
           tests/e2e/auth-accounting-doorway.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
+          tests/e2e/auth-field-accounts-doorway.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
           tests/e2e/auth-session-cookie.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
+          tests/e2e/auth-starting-guide.spec.ts
           tests/e2e/auth-two-organizations.spec.ts
       - *auth-logs
       - name: Upload artifact on failure

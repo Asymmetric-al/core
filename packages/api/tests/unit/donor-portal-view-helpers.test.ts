@@ -35,7 +35,7 @@ describe("buildDonorSettingsPatch", () => {
       preferredContact: "email",
       receiptEmailFrequency: "monthly",
       defaultUpdateFrequency: "weekly",
-      doNotEmail: false,
+      newsOptOut: false,
       doNotContact: false,
     });
 
@@ -46,7 +46,7 @@ describe("buildDonorSettingsPatch", () => {
       preferredContact: "email",
       receiptEmailFrequency: "monthly",
       defaultUpdateFrequency: "weekly",
-      doNotEmail: false,
+      newsOptOut: false,
       doNotContact: false,
     });
   });
@@ -56,6 +56,12 @@ describe("buildDonorSettingsPatch", () => {
       firstName: "Ada",
       email: "ada@example.com",
     };
+
+    expect(() => buildDonorSettingsPatch(payload)).toThrow(/Unrecognized key/);
+  });
+
+  it("refuses do-not-email, which is not the donor's setting to send", () => {
+    const payload = { newsOptOut: true, doNotEmail: true };
 
     expect(() => buildDonorSettingsPatch(payload)).toThrow(/Unrecognized key/);
   });

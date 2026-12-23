@@ -324,11 +324,10 @@ function sendFor(surface: string) {
         if (
           surface === "Mission Control" &&
           endpoint ===
-            `GET ${ROOT}/rest/v1/profiles?select=email%2Cfirst_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
+            `GET ${ROOT}/rest/v1/profiles?select=first_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
         ) {
           return Response.json([
             {
-              email: "user@example.test",
               first_name: "Test",
               last_name: "Staff",
               avatar_url: null,
@@ -354,11 +353,7 @@ function sendFor(surface: string) {
           return Response.json([{ party_id: PARTY }]);
         }
 
-        if (
-          donor &&
-          endpoint ===
-            `GET ${ROOT}/rest/v1/donors?select=id&tenant_id=eq.${TENANT}&party_id=eq.${PARTY}&limit=2`
-        ) {
+        if (donor && endpoint === `POST ${ROOT}/rest/v1/rpc/donor_own_record`) {
           return Response.json([{ id: PARTY }]);
         }
       }

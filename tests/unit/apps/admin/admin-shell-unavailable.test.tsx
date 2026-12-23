@@ -62,7 +62,7 @@ function shellFailure(code: string) {
     if (
       url.pathname === "/rest/v1/profiles" &&
       url.searchParams.get("user_id") === `eq.${administrator.userId}` &&
-      url.searchParams.get("select") === "email,first_name,last_name,avatar_url"
+      url.searchParams.get("select") === "first_name,last_name,avatar_url"
     ) {
       return Response.json([]);
     }
