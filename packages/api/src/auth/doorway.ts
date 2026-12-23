@@ -193,7 +193,7 @@ export async function postToDoorway(
   const refused = () =>
     surface === "donor_account" && step === "claim"
       ? refusedClaim(path)
-      : doorwayRefused({ path, recoveryPath });
+      : doorwayRefused({ path, recoveryPath }, step);
 
   try {
     const origin = await readProtectedLinkOrigin(selector);

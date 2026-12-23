@@ -843,11 +843,9 @@ describe("Phase 5 CRM donor detail and reports", () => {
       "contributions.request_corrections",
     ];
 
-    // Without a policy row, the conservative default requires approval, so
-    // request affordances surface for request-capable staff.
     const fixture = createSupabaseFixture(baseTables);
 
-    const conservative = await getAdminCrmDonorDetail({
+    const withoutSavedPolicy = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -864,7 +862,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     // Provider-touching requests still require their direct provider
     // capabilities; request-only staff receive correction requests only.
     expect(
-      conservative.giftHistory[0]?.inlineActions?.entries
+      withoutSavedPolicy.giftHistory[0]?.inlineActions?.entries
         .map((entry) => entry.actionType)
         .sort(),
     ).toEqual(["amount_correction", "fund_correction"]);
