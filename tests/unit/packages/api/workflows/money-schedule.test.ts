@@ -5730,13 +5730,14 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     });
   });
 
-  it("D: a stored refund cursor whose every read fails (a provider 500, or an item the reader refuses) still lets the disputes and the payments be compared; refunds are read once, and the account fails with the read's message without failing the run", async () => {
-    for (const failure of [
-      providerDown(),
-      new Error(
-        "provider_listing_malformed refund re_bad1 has no creation time in whole seconds",
-      ),
-    ]) {
+  it("D: a stored refund cursor whose every read fails (a provider 500, or an item the reader refuses) still lets the disputes and the payments be compared; refunds are read once, and the account fails with the read's reason without failing the run (AL-2671 FR-117: a provider error is named by a code, since its text can quote the end of a key)", async () => {
+    const refusedItem =
+      "provider_listing_malformed refund re_bad1 has no creation time in whole seconds";
+
+    for (const [failure, reason] of [
+      [providerDown(), "refund_list_failed 500"],
+      [new Error(refusedItem), refusedItem],
+    ] as const) {
       const store = passStore({
         [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
       });
@@ -5770,7 +5771,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         handled: 0,
         failures: 1,
         deferred: 0,
-        error: failure.message,
+        error: reason,
       });
       await expect(
         moneyScheduleHandler({ step: {} }, async () => result),
@@ -5813,7 +5814,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     ).rejects.toThrow(/^comparison_refused/);
   });
 
-  it("D: an account whose refund reads fail leaves the next account's payment pass inside one default budget", async () => {
+  it("D: an account whose refund reads fail leaves the next account's payment pass inside one default budget (AL-2671 FR-117: a provider error is named by a code, since its text can quote the end of a key)", async () => {
     const store = passStore({
       [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
       [`${SECOND_ROW}:refund`]: { cursor: "re_stored2", gte: 1_880_000_000 },
@@ -5855,7 +5856,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       handled: 1,
       failures: 1,
       deferred: 0,
-      error: "provider answered 500",
+      error: "refund_list_failed 500",
     });
   });
 
@@ -6648,7 +6649,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     });
   });
 
-  it("AL-2681 follow-up C: a slow failed refund listing leaving 18s of the 45s budget breaks out of the reversal loop so payments still run while the listing error is kept", async () => {
+  it("AL-2681 follow-up C: a slow failed refund listing leaving 18s of the 45s budget breaks out of the reversal loop so payments still run while the listing error is kept (AL-2671 FR-117: a provider error is named by a code, since its text can quote the end of a key)", async () => {
     let now = 0;
 
     const store = passStore({
@@ -6726,7 +6727,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       handled: 0,
       failures: 1,
       deferred: 0,
-      error: "provider answered 500",
+      error: "refund_list_failed 500",
     });
   });
 
@@ -6835,7 +6836,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     }
   });
 
-  it("AL-2681 follow-up E: a malformed payment page on a connected account fails the run with comparison_refused keeping the listing message, while an ordinary provider error stays unprefixed", async () => {
+  it("AL-2681 follow-up E: a malformed payment page on a connected account fails the run with comparison_refused keeping the listing message, while an ordinary provider error stays unprefixed (AL-2671 FR-117: a provider error is named by a code, since its text can quote the end of a key)", async () => {
     try {
       stripeReads(stripeListing({ payment: listed({ status: "" }) }), true);
 
@@ -6875,7 +6876,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       expect(reconciliation(ordinaryResult)).toMatchObject({
         handled: 0,
         failures: 1,
-        error: "provider answered 500",
+        error: "payment_list_failed 500",
       });
       await expect(
         moneyScheduleHandler({ step: {} }, async () => ordinaryResult),
@@ -6885,7 +6886,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     }
   });
 
-  it("AL-2681 follow-up E: a malformed payment page on an ended binding fails the run with comparison_unrecorded keeping the listing message, while an ordinary provider error stays unprefixed", async () => {
+  it("AL-2681 follow-up E: a malformed payment page on an ended binding fails the run with comparison_unrecorded keeping the listing message, while an ordinary provider error stays unprefixed (AL-2671 FR-117: a provider error is named by a code, since its text can quote the end of a key)", async () => {
     const endedDue: Due[] = [
       {
         kind: "ended_account",
@@ -6954,7 +6955,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       expect(reconciliation(ordinaryResult)).toMatchObject({
         handled: 0,
         failures: 1,
-        error: "provider answered 500",
+        error: "ended_payment_read_failed 500",
       });
       await expect(
         moneyScheduleHandler({ step: {} }, async () => ordinaryResult),
@@ -7133,7 +7134,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     ).rejects.toThrow(/^comparison_refused repeated_cursor/);
   });
 
-  it("AL-2681 review 1(c): a kept ordinary listing error stays unchanged when the payment step throws a later ordinary error", async () => {
+  it("AL-2681 review 1(c): a kept ordinary listing error stays unchanged when the payment step throws a later ordinary error (AL-2671 FR-117: a provider error is named by a code, since its text can quote the end of a key)", async () => {
     const store = passStore({
       [`${ACCOUNT_ROW}:refund`]: { cursor: "re_stored1", gte: 1_880_000_000 },
     });
@@ -7156,7 +7157,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     expect(reconciliation(result)).toMatchObject({
       handled: 0,
       failures: 1,
-      error: "payments timed out",
+      error: "payment_list_failed no_answer",
     });
     await expect(
       moneyScheduleHandler({ step: {} }, async () => result),
