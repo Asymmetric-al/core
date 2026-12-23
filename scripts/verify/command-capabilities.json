@@ -1,4 +1,6 @@
 [
+  "accounting.manage_setup",
+  "accounting.view",
   "admin.crm.manage",
   "admin.dashboard.access",
   "admin.gifts.manage",
