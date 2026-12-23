@@ -21,6 +21,7 @@ import {
   fixtureSql,
   keepAs,
   lit,
+  reviewedAsStandardSql,
   who,
 } from "./harness";
 import type { Who } from "./harness";
@@ -432,6 +433,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   it.each(["restricted", "high_risk", "do_not_publish"])(
     "withdraws approval for %s across every caller, refusing publication while restricted and keeping it hidden after lift until fresh approval",
     async (level) => {
+      await act(admin, reviewedAsStandardSql(id.TA, id.pMA));
       await act(
         admin,
         `select public.set_publication_policy(${lit(id.TA)},${lit(id.mA)},'profile','automatic','Trusted worker')`,

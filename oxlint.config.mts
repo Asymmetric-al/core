@@ -641,44 +641,32 @@ export const policyRules = new Set([
   ...profiles.flatMap((profile) => enabled({ ...profile, ...adaptations })),
 ]);
 
-const jsApplicableRules = new Set([
-  "typescript/ban-ts-comment",
-  "typescript/ban-tslint-comment",
-  "typescript/class-literal-property-style",
-  "typescript/no-dynamic-delete",
-  "typescript/no-extraneous-class",
-  "typescript/no-floating-promises",
-  "typescript/no-misused-promises",
-  "typescript/no-require-imports",
-  "typescript/no-this-alias",
-  "typescript/no-useless-empty-export",
-  "typescript/no-var-requires",
-  "typescript/prefer-for-of",
-  "typescript/prefer-ts-expect-error",
-  "typescript/triple-slash-reference",
+const javascript = "**/*.{js,mjs,cjs,jsx}";
+
+const jsSyntaxExceptions = off([
+  "anti-slop/no-chained-type-assertions",
+  "anti-slop/no-known-value-widening",
+  "anti-slop/no-object-parameters",
+  "anti-slop/no-runtime-typeof",
+  "anti-slop/no-unknown-parameters",
+  "anti-slop/no-unknown-returns",
+  "anti-slop/no-unknown-type-aliases",
+  "anti-slop/no-unsafe-dictionary-type",
+  "anti-slop/no-widen-then-assert",
+  "typescript/no-duplicate-enum-values",
+  "typescript/no-empty-object-type",
+  "typescript/no-explicit-any",
+  "typescript/no-extra-non-null-assertion",
+  "typescript/no-misused-new",
+  "typescript/no-namespace",
+  "typescript/no-non-null-asserted-optional-chain",
+  "typescript/no-unnecessary-type-constraint",
+  "typescript/no-unsafe-declaration-merging",
+  "typescript/no-unsafe-function-type",
+  "typescript/no-wrapper-object-types",
+  "typescript/prefer-as-const",
+  "typescript/prefer-namespace-keyword",
 ]);
-
-const jsRules: Record<string, "off"> = {};
-
-for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
-  if (rule.startsWith("typescript/") && !jsApplicableRules.has(rule)) {
-    jsRules[rule] = "off";
-  }
-}
-
-for (const rule of [
-  "no-chained-type-assertions",
-  "no-known-value-widening",
-  "no-object-parameters",
-  "no-runtime-typeof",
-  "no-unknown-parameters",
-  "no-unknown-returns",
-  "no-unknown-type-aliases",
-  "no-unsafe-dictionary-type",
-  "no-widen-then-assert",
-]) {
-  jsRules[`anti-slop/${rule}`] = "off";
-}
 
 const { ignorePatterns: presetIgnores, ...corePolicy } = core;
 
@@ -810,7 +798,6 @@ const scoped: Reasoned[] = [
         "apps/factory-console/tests/**/*.test.ts",
         "tests/integration/api-contract/**/*.test.ts",
         "packages/{api,auth}/tests/oracles/**/*.oracle.ts",
-        "tests/unit/acceptance/issue-2206/probe/*.probe.ts",
       ],
       excludeFiles: e2e,
       rules: vitestRules,
@@ -860,8 +847,52 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "AL-3506: JavaScript can infer promises, but rules that require annotations or TypeScript syntax cannot reliably check plain JavaScript.",
-    override: { files: ["**/*.{js,mjs,cjs,jsx}"], rules: jsRules },
+      "Design 4.1: JavaScript cannot express TypeScript declarations or add parameter and return annotations to satisfy these checks.",
+    override: { files: [javascript], rules: jsSyntaxExceptions },
+  },
+  {
+    reason:
+      "AL-3506: untyped subprocess results, SDK inputs and mixed tuples leave boolean, enum, method and error contracts ambiguous even after runtime checks.",
+    override: {
+      files: [javascript],
+      rules: off([
+        "typescript/no-base-to-string",
+        "typescript/no-misused-spread",
+        "typescript/no-unnecessary-boolean-literal-compare",
+        "typescript/no-unnecessary-type-conversion",
+        "typescript/no-unsafe-enum-assignment",
+        "typescript/no-unsafe-enum-comparison",
+        "typescript/no-unsafe-type-assertion",
+        "typescript/no-unsafe-unary-minus",
+        "typescript/only-throw-error",
+        "typescript/prefer-nullish-coalescing",
+        "typescript/restrict-template-expressions",
+        "typescript/strict-boolean-expressions",
+        "typescript/unbound-method",
+      ]),
+    },
+  },
+  {
+    reason:
+      "AL-3506: JavaScript runners still use supported Vitest and TypeScript compatibility APIs and inference can mistake string slices for deprecated Buffer slices.",
+    override: { files: [javascript], rules: off(["typescript/no-deprecated"]) },
+  },
+  {
+    reason:
+      "Design 4.2: JavaScript scripts intentionally forward callback results and use default lexical sorting, string matches and direct promise returns.",
+    override: {
+      files: [javascript],
+      rules: off([
+        "typescript/consistent-return",
+        "typescript/no-confusing-void-expression",
+        "typescript/no-unnecessary-template-expression",
+        "typescript/prefer-regexp-exec",
+        "typescript/prefer-string-starts-ends-with",
+        "typescript/require-array-sort-compare",
+        "typescript/return-await",
+        "typescript/strict-void-return",
+      ]),
+    },
   },
   {
     reason:
@@ -1003,7 +1034,7 @@ const sources = {
   "Design 4.5":
     "Repairs: no finding is repaired with any, a disguised assertion or cast helper, an always-true guard, a boilerplate directive reason, a way around mock detection, a loosened negative test or a removed runtime check, and MK-1 closes the known ways around mock detection with the stock vi method deny list and one small JS-plugin rule before any mock is repaired.",
   "Design L2":
-    "One lint config: oxlint.config.mts is the only lint policy, every ignore, adaptation and scoped override carries its reason as data the config reads rather than as a source comment, the vendored ReUI grid files get no new-policy rule, and in JavaScript the typed rules, the type-only anti-slop rules and the rules for syntax only TypeScript has are off because they have no types to work with or cannot report.",
+    "One lint config: oxlint.config.mts owns the policy and records the reason for each ignore, adaptation and scoped override as data. The vendored ReUI grid files get no new-policy rule. JavaScript uses inferred types subject to the preset and the documented JavaScript exceptions.",
   "Design L5":
     "Existing violations: at the linter cutover the root policy and the ESLint bridges preserve every incumbent error rule in its scope, the parity blocks are built from tooling/quality/parity-rules.json, and a rule the repository enforces is never pending on the paths where it is enforced.",
   "Design L10":
@@ -1024,30 +1055,84 @@ const sources = {
     "Task PL-0 lists every rule the incumbent ESLint configs enforced at error, with its scope and its Oxlint equivalent, bridge or stated gap, and sees one seeded violation per rule fail through Oxlint before ESLint is retired (tooling/quality/eslint-parity.json).",
 } satisfies Record<string, string>;
 
+const omittedLandminesByPresetLevel = {
+  error: {
+    "landmines/colocated-tests":
+      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
+    "landmines/no-clipboard-read-text":
+      "Decision 6.13: Core runs browser checks in Playwright and has no browser-mode Vitest files sharing a clipboard.",
+    "landmines/no-cold-import-in-test":
+      "Decision 6.13: module initialization tests set up their environment before importing the code under test.",
+    "landmines/no-cold-start-in-test":
+      "Decision 6.13: CLI tests must start the actual command with each case's inputs and environment.",
+    "landmines/no-comments":
+      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
+    "landmines/no-conditional-expect":
+      "Decision 6.13: Vitest and Playwright already reject conditional assertions in their respective test files.",
+    "landmines/no-elapsed-time-bound":
+      "Decision 6.13: subprocess deadline tests must detect a command that fails to terminate within a real time limit.",
+    "landmines/no-explicit-return-types":
+      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
+    "landmines/no-fixed-sleep":
+      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
+    "landmines/no-flake-masking":
+      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
+    "landmines/no-imported-mutation":
+      "Decision 6.13: the rule also rejects scoped changes to imported fixtures that tests restore after each case.",
+    "landmines/no-parameter-branch":
+      "Decision 6.13: a table can drive common assertions and additional checks specific to a single case.",
+    "landmines/no-self-container-query":
+      "Decision 6.13: an element can legitimately query an ancestor while providing a container for its children.",
+    "landmines/no-shared-signal":
+      "Decision 6.13: the rule treats a controller that protects a suite fixture as if each test could abort it.",
+    "landmines/no-silent-catch":
+      "Decision 6.13: a cleanup chain can safely consume its own rejection while the caller handles the original promise.",
+    "landmines/no-stale-render-assertion":
+      "Decision 6.13: the rule only inspects Vitest browser-mode files and misses Core's jsdom hook tests.",
+    "landmines/no-styling-class-assertion":
+      "Decision 6.13: the rule only inspects browser-mode Vitest tests and cannot check Core's Playwright assertions.",
+    "landmines/no-test-doubles":
+      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
+    "landmines/no-unsignaled-poll":
+      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
+    "landmines/package-exports":
+      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
+    "landmines/strict-msw":
+      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
+    "landmines/test-file-names":
+      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
+  },
+  off: {
+    "landmines/declared-test-inputs":
+      "Decision 6.13: Turbo does not cache Core's root Vitest runs, so cross-workspace fixtures need no task inputs.",
+    "landmines/max-exports-per-module":
+      "Decision 6.13: a public package entry point must expose the related APIs its consumers import.",
+    "landmines/max-file-lines":
+      "Decision 6.13: splitting a cohesive module at a fixed line count can scatter its invariants.",
+    "landmines/max-files-per-directory":
+      "Decision 6.13: the number of sibling files says little about the boundaries of a component library.",
+    "landmines/no-github-scripts":
+      "Decision 6.13: a path-only ban flags even reviewed CI helpers without checking which workflow invokes them.",
+    "landmines/no-inline-hex-encoding":
+      "Decision 6.13: the rule also flags the implementation of a shared encoding helper on Core's pinned Node runtime.",
+    "landmines/no-prefix-cluster":
+      "Decision 6.13: the shared prefix of sibling files alone does not establish a new module boundary.",
+    "landmines/no-project-max-workers":
+      "Decision 6.13: the rule mistakes a named root Vitest configuration for a nested project with ignored worker settings.",
+    "landmines/no-scripts-directory":
+      "Decision 6.13: Core keeps its CLI entry points and their focused tests in dedicated scripts directories.",
+    "landmines/package-scripts":
+      "Decision 6.13: the required task names exclude Core's scoped checks and the rule rejects our Node launchers.",
+    "landmines/padding-between-statements":
+      "Decision 6.13: anti-slop already checks readable spacing and the stricter blank lines would reformat unrelated code.",
+    "landmines/test-dir-only-cross-functional":
+      "Decision 6.13: the rule treats unit tests in a local test directory as misplaced even beside their implementation.",
+  },
+};
+
 export const reasons = {
   sources,
-  landmines: {
-    "landmines-structure/colocated-tests":
-      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
-    "landmines-structure/package-exports":
-      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
-    "landmines-structure/test-file-names":
-      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
-    "landmines-style/no-comments":
-      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
-    "landmines-testing/no-fixed-sleep":
-      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
-    "landmines-testing/no-flake-masking":
-      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
-    "landmines-testing/no-test-doubles":
-      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
-    "landmines-testing/no-unsignaled-poll":
-      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
-    "landmines-testing/strict-msw":
-      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
-    "landmines-types/no-explicit-return-types":
-      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
-  },
+  landmines: omittedLandminesByPresetLevel,
   ignores,
   category,
   adaptations: adaptationGroups,

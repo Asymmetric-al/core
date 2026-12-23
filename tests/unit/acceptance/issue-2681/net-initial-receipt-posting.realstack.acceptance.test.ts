@@ -20,6 +20,7 @@ import {
   seedTwoTenants,
   staff,
   storeEvent,
+  unwindGiftDateAtPayment,
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
@@ -1620,12 +1621,12 @@ describe.skipIf(!ADMIN_URL)(
                insert into public.posted_gifts(
                  tenant_id,donation_id,staged_gift_id,source_occurrence_key,posting_kind,
                  donor_id,legal_entity_id,payment_account_binding_id,is_anonymous,
-                 amount,fee_cover_amount_cents,currency,gift_date,recorded_outside_asym,
+                 amount,fee_cover_amount_cents,currency,gift_date,gift_date_time_zone,recorded_outside_asym,
                  import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode,auto_posting_policy_version
                )
                select $1,d.id,sg.id,'donation:'||d.id::text,'online_intake',
                       sg.donor_id,sg.legal_entity_id,d.payment_account_binding_id,false,
-                      10000,100,sg.currency,coalesce(d.gift_date,(d.created_at at time zone 'UTC')::date),false,
+                      10000,100,sg.currency,sg.gift_date,sg.gift_date_time_zone,false,
                       null,'eligible',null,'auto',1
                  from public.staged_gifts sg
                  join public.donations d on d.tenant_id=sg.tenant_id and d.id=sg.donation_id
@@ -1692,6 +1693,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("savepoint verify_down");
+        await unwindGiftDateAtPayment(db);
         await db.query(downSql);
 
         await expect(functionMeta(AUTO_POST_SIG)).resolves.toEqual({

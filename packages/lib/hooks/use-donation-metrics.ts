@@ -38,6 +38,7 @@ export interface MetricsGift {
 
 export interface DonationMetrics {
   currency: string | null;
+  noGifts: boolean;
   thisMonth: MetricData;
   lastMonth: MetricData;
   yearToDate: MetricData;
@@ -47,8 +48,6 @@ export interface DonationMetrics {
   error: Error | null;
   retry: () => void;
 }
-
-export type DonationType = "recurring" | "one_time" | "offline";
 
 const HISTORY_MONTHS = 13;
 const COMPARISON_HISTORY_MONTHS = 25;
@@ -362,31 +361,82 @@ function calculateChange(current: number, previous: number): MetricChange {
   };
 }
 
+const EMPTY_DONATIONS: RawDonation[] = [];
+
+interface MetricsMoney {
+  donations: RawDonation[];
+  listed: boolean;
+  currency: string | null;
+  /** False when the response carried no money qualification at all. */
+  moneyQualified: boolean;
+}
+
+const EMPTY_MONEY: MetricsMoney = {
+  donations: EMPTY_DONATIONS,
+  listed: false,
+  currency: null,
+  moneyQualified: false,
+};
+
 interface MetricsRequest {
+  missionaryId: string;
+  query: string;
   calendarAnchor: Date | null;
   isLoading: boolean;
   error: Error | null;
   attempt: number;
+  money: MetricsMoney;
 }
 
 type MetricsEvent =
-  | { type: "start"; at: Date; enabled: boolean; attempt: number }
-  | { type: "settled"; error: Error | null };
+  | {
+      type: "start";
+      missionaryId: string;
+      query: string;
+      at: Date;
+      attempt: number;
+    }
+  | {
+      type: "settled";
+      missionaryId: string;
+      query: string;
+      attempt: number;
+      error: Error | null;
+      money?: MetricsMoney;
+    };
 
 function metricsRequest(
   previous: MetricsRequest,
   event: MetricsEvent,
 ): MetricsRequest {
   if (event.type === "start") {
+    const enabled = Boolean(event.missionaryId);
+
     return {
+      missionaryId: event.missionaryId,
+      query: event.query,
       calendarAnchor: event.at,
-      isLoading: event.enabled,
-      error: event.enabled ? null : previous.error,
+      isLoading: enabled,
+      error: null,
       attempt: event.attempt,
+      money: EMPTY_MONEY,
     };
   }
 
-  return { ...previous, isLoading: false, error: event.error };
+  if (
+    previous.missionaryId !== event.missionaryId ||
+    previous.query !== event.query ||
+    previous.attempt !== event.attempt
+  ) {
+    return previous;
+  }
+
+  return {
+    ...previous,
+    isLoading: false,
+    error: event.error,
+    money: event.money ?? previous.money,
+  };
 }
 
 /**
@@ -401,22 +451,15 @@ export function useDonationMetrics(
   const months = options.months ?? COMPARISON_HISTORY_MONTHS;
   const query = `?months=${months}`;
 
-  const [{ donations, currency, moneyQualified }, setMoney] = useState<{
-    donations: RawDonation[];
-    currency: string | null;
-    /** False when the response carried no money qualification at all. */
-    moneyQualified: boolean;
-  }>({ donations: [], currency: null, moneyQualified: false });
-
-  const [{ calendarAnchor, isLoading, error }, dispatch] = useReducer(
-    metricsRequest,
-    {
-      calendarAnchor: null,
-      isLoading: true,
-      error: null,
-      attempt: 0,
-    },
-  );
+  const [state, dispatch] = useReducer(metricsRequest, {
+    missionaryId: "",
+    query: "",
+    calendarAnchor: null,
+    isLoading: true,
+    error: null,
+    attempt: 0,
+    money: EMPTY_MONEY,
+  });
 
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
@@ -424,8 +467,9 @@ export function useDonationMetrics(
   useEffect(() => {
     dispatch({
       type: "start",
+      missionaryId,
+      query,
       at: new Date(),
-      enabled: Boolean(missionaryId),
       attempt,
     });
 
@@ -477,12 +521,19 @@ export function useDonationMetrics(
           throw new Error("Donation metrics are unavailable.");
         }
 
-        setMoney({
-          donations: rawResult.donations ?? [],
-          currency: rawResult.currency ?? null,
-          moneyQualified: rawResult.currency !== undefined,
+        dispatch({
+          type: "settled",
+          missionaryId,
+          query,
+          attempt,
+          error: null,
+          money: {
+            donations: rawResult.donations ?? [],
+            listed: Array.isArray(rawResult.donations),
+            currency: rawResult.currency ?? null,
+            moneyQualified: rawResult.currency !== undefined,
+          },
         });
-        dispatch({ type: "settled", error: null });
       } catch (error_) {
         if (!isMounted) {
           return;
@@ -490,6 +541,9 @@ export function useDonationMetrics(
 
         dispatch({
           type: "settled",
+          missionaryId,
+          query,
+          attempt,
           error:
             error_ instanceof Error
               ? error_
@@ -505,6 +559,18 @@ export function useDonationMetrics(
       controller.abort();
     };
   }, [missionaryId, query, attempt]);
+
+  const matchesRequest =
+    Boolean(missionaryId) &&
+    state.missionaryId === missionaryId &&
+    state.query === query;
+
+  const donations = matchesRequest ? state.money.donations : EMPTY_DONATIONS;
+  const listed = matchesRequest && state.money.listed;
+  const currency = matchesRequest ? state.money.currency : null;
+  const moneyQualified = matchesRequest && state.money.moneyQualified;
+  const calendarAnchor = matchesRequest ? state.calendarAnchor : null;
+  const error = matchesRequest ? state.error : null;
 
   const metrics = useMemo((): Omit<
     DonationMetrics,
@@ -528,6 +594,13 @@ export function useDonationMetrics(
     // fetch's own currency still lets them read as "$0".
     const shownCurrency = qualified.shown ? qualified.currency : currency;
 
+    const noGifts =
+      calendarAnchor !== null &&
+      listed &&
+      moneyQualified &&
+      !qualified.shown &&
+      shownCurrency === null;
+
     if (calendarAnchor === null || shownCurrency === null) {
       const unavailable: MetricData = {
         total: null,
@@ -538,6 +611,7 @@ export function useDonationMetrics(
 
       return {
         currency: null,
+        noGifts,
         thisMonth: unavailable,
         lastMonth: unavailable,
         yearToDate: unavailable,
@@ -604,6 +678,7 @@ export function useDonationMetrics(
 
     return {
       currency: shownCurrency,
+      noGifts: false,
       thisMonth: {
         total: thisMonthTotal,
         ...thisMonthChange,
@@ -622,11 +697,20 @@ export function useDonationMetrics(
       monthlyBreakdown: aggregateByMonth(donations, HISTORY_MONTHS, now),
       gifts,
     };
-  }, [donations, currency, moneyQualified, months, calendarAnchor]);
+  }, [donations, listed, currency, moneyQualified, months, calendarAnchor]);
+
+  const loading = missionaryId
+    ? !matchesRequest ||
+      state.attempt !== attempt ||
+      state.isLoading ||
+      state.calendarAnchor === null
+    : state.missionaryId === "" &&
+      (state.isLoading || state.calendarAnchor === null);
 
   return {
     ...metrics,
-    isLoading: isLoading || calendarAnchor === null,
+    noGifts: metrics.noGifts && matchesRequest && !loading && error === null,
+    isLoading: loading,
     error,
     retry,
   };

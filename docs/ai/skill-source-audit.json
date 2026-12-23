@@ -3946,8 +3946,8 @@
       "sourcePath": "skills/engineering/grill-with-docs/SKILL.md",
       "rawSkillHash": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
       "lockHash": "559d4de044394b86af53a5cedd2d3a689770088c3c5361646c91f5d7ea59f78a",
-      "entrypointHash": "7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe",
-      "treeHash": "2b60ed06ded8a88c7c76701e9d7fb4196b8e291996c22c10955a7df467798d17",
+      "entrypointHash": "602b2af8a9698d598e404179067d10f7679093ffdb7954008e7564d0bcd0164b",
+      "treeHash": "ca0e1e445cf7066ef96346e32c296a5de9e1ea315371047c2cb96d2542370cd1",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -11499,8 +11499,8 @@
       "sourcePath": "skills/engineering/to-spec/SKILL.md",
       "rawSkillHash": "43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088",
       "lockHash": "71b6e4dd625e894073e11e1e8057fe473d93d32956d9ada2370259c6497f4fcd",
-      "entrypointHash": "7724c0f8dc7521b5832da64be776791ee52b2e317303b0fe10ecca84194a9d61",
-      "treeHash": "b3cc57b9ade8b14e03e5a5da6cc074b103101610e3c71d0ffbb2b1c731186b3c",
+      "entrypointHash": "3c22a604313aa05752a56c4db06227edffbf87c68753e3fa49e98b1a95a4c5ac",
+      "treeHash": "9813a762dba64b554ec5a458dcb00713b728d6a9dd5a71dbbf3b705c326438d6",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -12520,8 +12520,8 @@
       "sourcePath": "skills/vitest/SKILL.md",
       "rawSkillHash": "d0c470a07b90936ca77fea9fbe25ab657a5bc1f386eb45b18bb70899df7e6baf",
       "lockHash": "0efd9cf8c56aada060d418d009cfe621a7915d0c73a958fe611985bc0c2fa4b8",
-      "entrypointHash": "881fc981969dbee8a5152ae87f4fb0a72897b58aafe315903feb2b72982d69e4",
-      "treeHash": "b91a00a796e39f878b48955bf10fbdba77238e1228e295ce4792472574287250",
+      "entrypointHash": "ea86fd176ef82ed0af8909799ecd391c9f581349c0b038991081173e3ee897f3",
+      "treeHash": "13c9b5ebae2d6718b34d5eb911fca3ab79fb5abf5d5188f8f6b9e76bd8e33ae1",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",

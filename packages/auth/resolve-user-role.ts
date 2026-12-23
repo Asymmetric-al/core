@@ -2,11 +2,15 @@ import { reportAccessDiagnostic } from "./access-diagnostics";
 import { resolveActiveAssignment } from "./principal/assignment";
 import {
   createRpcAssignmentReader,
+  createRpcSuspendedDonorAssignmentReader,
   withReadErrorCause,
 } from "./principal/reader";
 
 import type { SupabaseUserRoleReader } from "./middleware";
-import type { AssignmentRpcClient } from "./principal/reader";
+import type {
+  AssignmentRpcClient,
+  SuspendedDonorAssignmentRpcClient,
+} from "./principal/reader";
 import type { RoleSnapshot } from "./permissions";
 import type { RoleClass } from "./principal/types";
 
@@ -25,6 +29,17 @@ export async function isNonOperator(client: ClaimReader): Promise<boolean> {
     const failed = Boolean(error);
 
     return !failed && data === false;
+  } catch {
+    return false;
+  }
+}
+
+export async function isListedOperator(client: ClaimReader): Promise<boolean> {
+  try {
+    const { data, error } = await client.rpc("caller_is_platform_operator");
+    const failed = Boolean(error);
+
+    return !failed && data === true;
   } catch {
     return false;
   }
@@ -53,6 +68,21 @@ export async function isUnassignedGiver(client: ClaimReader): Promise<boolean> {
       await createRpcAssignmentReader(client).listActiveAssignments();
 
     return rows.length === 0 && (await canClaimWithoutAssignment(client));
+  } catch {
+    return false;
+  }
+}
+
+export async function isSuspendedTenantDonor(
+  client: SuspendedDonorAssignmentRpcClient,
+): Promise<boolean> {
+  try {
+    const rows =
+      await createRpcSuspendedDonorAssignmentReader(
+        client,
+      ).listActiveAssignments();
+
+    return rows.length === 1;
   } catch {
     return false;
   }

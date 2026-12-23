@@ -1,0 +1,330 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import AccountingPage from "../../../../../apps/admin/app/(app)/accounting/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { ACCOUNTING_AUTHORITIES } from "../../../../../packages/api/src/admin/accounting/answer";
+
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+
+const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
+const URL = "/api/admin/accounting";
+
+function found(started = false) {
+  return {
+    state: "found",
+    doorway: {
+      view: "ready_for_accounting",
+      legalEntity: { id: ENTITY, name: "Quiet Org Inc." },
+      setup: started
+        ? { status: "started", revision: 1, startedAt: "2026-12-22T10:00:00Z" }
+        : { status: "not_started", revision: 0, startedAt: null },
+      freshness: { observedAt: "2026-12-22T10:05:00Z", basis: "projection" },
+      authorities: ACCOUNTING_AUTHORITIES,
+    },
+  };
+}
+
+const answers = {
+  capabilities: ["accounting.view", "accounting.manage_setup"],
+  read: () => Promise.resolve(Response.json(found())),
+  write: () =>
+    Promise.resolve(
+      Response.json({
+        outcome: "applied",
+        legalEntityId: ENTITY,
+        revision: 1,
+        startedAt: "2026-12-22T10:00:00Z",
+      }),
+    ),
+};
+
+const requests = vi.fn<(url: string, init?: RequestInit) => void>();
+
+const refused = (status: number, error: string, code?: string) => () =>
+  Promise.resolve(Response.json({ error, code }, { status }));
+
+let client: QueryClient;
+const usual = { ...answers };
+
+beforeEach(() => {
+  Object.assign(answers, usual);
+  requests.mockReset();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+function show() {
+  const user = { id: "staff", email: "staff@example.test" };
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/session") {
+      return Response.json({ user });
+    }
+
+    requests(url, init);
+
+    return init?.method === "POST"
+      ? await answers.write()
+      : await answers.read();
+  });
+
+  const initialState = createMCBootstrapState({
+    userId: user.id,
+    tenantId: "11111111-1111-4111-8111-111111111111",
+    email: user.email,
+    role: "finance",
+    capabilities: answers.capabilities,
+  });
+
+  return render(
+    <QueryClientProvider client={client}>
+      <MCProvider initialState={initialState}>
+        <AccountingPage />
+      </MCProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const sent = () =>
+  requests.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([, init]) =>
+      z
+        .strictObject({
+          expectedRevision: z.number(),
+          commandId: z.uuid(),
+          legalEntityId: z.string(),
+        })
+        .parse(JSON.parse(z.string().parse(init?.body))),
+    );
+
+describe("AL-1041: the Accounting page", () => {
+  it("opens on Ready for Accounting, names the one legal entity and offers no entity choice", async () => {
+    const view = show();
+    expect(
+      view.getByRole("heading", { level: 1, name: "Accounting" }),
+    ).toBeTruthy();
+    await expect(
+      view.findByRole("heading", {
+        level: 2,
+        name: "Ready for Accounting",
+      }),
+    ).resolves.toBeTruthy();
+    expect(view.getByText("Quiet Org Inc.")).toBeTruthy();
+    expect(view.queryByRole("combobox")).toBeNull();
+    expect(view.queryByRole("radiogroup")).toBeNull();
+    expect(requests.mock.calls.map(([url]) => url)).toEqual([URL]);
+  });
+
+  it("shows five separate records, each with its state in words", async () => {
+    const view = show();
+    const list = await view.findByRole("list", { name: "Accounting records" });
+
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("aria-label")),
+    ).toEqual([
+      "Gifts in Asym: Not checked here yet",
+      "Payment processor: Not checked here yet",
+      "Bank: Not set up yet",
+      "Asym releases: Not available yet",
+      "Books: Not set up yet",
+    ]);
+  });
+
+  it.each([false, true])(
+    "claims nothing is reconciled, exported, synced or ready (setup started: %s)",
+    async (started) => {
+      answers.read = () => Promise.resolve(Response.json(found(started)));
+      const view = show();
+      await view.findByText("Nothing is ready for accounting yet");
+      const text = view.container.textContent ?? "";
+      expect(text).not.toMatch(
+        /\b(reconciled|exported|synced|up to date|connected|complete|all clear|\$0|100%)\b/i,
+      );
+    },
+  );
+
+  it("says when it was checked and that it is a summary", async () => {
+    const view = show();
+    const checked = await view.findByText(/^Checked/);
+    expect(checked.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-12-22T10:05:00Z",
+    );
+    expect(
+      view.getByText(/This page is a summary, not the accounting record/),
+    ).toBeTruthy();
+  });
+
+  it("starts setup for the entity it showed, then moves focus to the heading and shows the next step", async () => {
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    fireEvent.click(button);
+    await view.findByText(/The next step is setting up your books/);
+    expect(sent()).toMatchObject([
+      { expectedRevision: 0, legalEntityId: ENTITY },
+    ]);
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
+      ),
+    );
+  });
+
+  it("repeats the same command after an answer it could not read", async () => {
+    answers.write = refused(503, "Accounting setup couldn’t be confirmed.");
+    const view = show();
+    fireEvent.click(await view.findByRole("button", { name: "Start setup" }));
+    await expect(
+      view.findByText("Setup isn’t confirmed"),
+    ).resolves.toBeTruthy();
+    fireEvent.click(await view.findByRole("button", { name: "Start setup" }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    const [first, second] = sent();
+    expect(second?.commandId).toBe(first?.commandId);
+  });
+
+  it("says setup was already started when somebody else was first, and keeps keyboard focus", async () => {
+    answers.write = refused(409, "Accounting setup changed.", "stale");
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    button.focus();
+    fireEvent.click(button);
+    await expect(
+      view.findByText("This page now shows the latest."),
+    ).resolves.toBeTruthy();
+    expect(view.getByText("Setup was already started")).toBeTruthy();
+    expect(view.queryByText("Setup didn’t start")).toBeNull();
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
+    expect(document.activeElement).toBe(
+      view.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
+    );
+  });
+
+  it("keeps keyboard focus when an unconfirmed start turns out to be saved", async () => {
+    answers.write = refused(503, "Accounting setup couldn’t be confirmed.");
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    button.focus();
+    fireEvent.click(button);
+    await view.findByText(/^Setup started/);
+    expect(view.queryByText("Setup isn’t confirmed")).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByRole("heading", { level: 2, name: "Ready for Accounting" }),
+      ),
+    );
+  });
+
+  it("links the gifts row to Contributions", async () => {
+    const view = show();
+    const link = await view.findByRole("link", { name: "Contributions" });
+    expect(link.getAttribute("href")).toMatch(/\/contributions$/);
+  });
+
+  it("shows why setup was refused and reads the page again", async () => {
+    answers.write = refused(409, "Accounting works with one legal entity.");
+    const view = show();
+    fireEvent.click(await view.findByRole("button", { name: "Start setup" }));
+    await expect(
+      view.findByText("Accounting works with one legal entity."),
+    ).resolves.toBeTruthy();
+    await waitFor(() =>
+      expect(
+        requests.mock.calls.filter(([, init]) => init?.method !== "POST"),
+      ).toHaveLength(2),
+    );
+  });
+
+  it("offers no start to staff who can only view", async () => {
+    answers.capabilities = ["accounting.view"];
+    const view = show();
+    await view.findByText("Nothing is ready for accounting yet");
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
+    expect(view.getByText(/Ask an administrator/)).toBeTruthy();
+  });
+
+  it("asks nothing and shows no access without the capability", async () => {
+    answers.capabilities = ["admin.reports.view"];
+    const view = show();
+    expect(view.getByText("No access to Accounting")).toBeTruthy();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404])(
+    "shows the same no-access note when the server answers %s",
+    async (status) => {
+      answers.read = refused(status, "x");
+      const view = show();
+      await expect(
+        view.findByText("No access to Accounting"),
+      ).resolves.toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["legal_entity_missing", "No legal entity yet"],
+    ["multi_entity_not_ready", "One legal entity only for now"],
+  ])("explains %s without offering setup", async (reason, title) => {
+    answers.read = () =>
+      Promise.resolve(Response.json({ state: "blocked", reason }));
+    const view = show();
+    await expect(view.findByText(title)).resolves.toBeTruthy();
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
+    expect(view.queryByRole("list")).toBeNull();
+  });
+
+  it("says it could not load, and loads again on request", async () => {
+    answers.read = refused(503, "x");
+    const view = show();
+    await expect(
+      view.findByText("Accounting couldn’t load"),
+    ).resolves.toBeTruthy();
+    answers.read = usual.read;
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await expect(
+      view.findByText("Nothing is ready for accounting yet"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("keeps the last reading with its time when a refresh fails, and says so", async () => {
+    const view = show();
+    await view.findByText("Nothing is ready for accounting yet");
+    answers.read = refused(503, "x");
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await expect(view.findByText("Couldn’t refresh")).resolves.toBeTruthy();
+    expect(view.getByText(/^Checked/)).toBeTruthy();
+  });
+});

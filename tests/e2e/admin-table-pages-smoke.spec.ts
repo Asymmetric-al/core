@@ -131,7 +131,7 @@ async function verifyBypassCrmRefusal(
   }
 
   await expect(
-    page.getByText("A Supabase session is required.").first(),
+    page.getByRole("alert").filter({ hasText: "Access required" }),
   ).toBeVisible({ timeout: 120_000 });
 }
 
@@ -224,7 +224,7 @@ async function expectMissionControlChrome(page: Page) {
   const brand = page.getByRole("link", { name: /Mission Control/i });
 
   const mobileSearch = page.getByRole("banner").getByRole("button", {
-    name: "Open Mission Control search",
+    name: "Search pages in Mission Control",
     exact: true,
   });
 
@@ -336,6 +336,40 @@ test.describe("Admin table pages smoke", () => {
           page.getByRole("heading", { name: heading }).first(),
         ).toBeVisible();
         expect(hydrationMessages).toEqual([]);
+      });
+    }
+
+    for (const { path, width } of [
+      { path: "/support/contacts", width: 1280 },
+      { path: "/support/knowledge", width: 390 },
+    ]) {
+      test(`direct entry to ${path} keeps the four sections and a route back to Inbox`, async ({
+        page,
+      }) => {
+        await ensureAdminDemo(page);
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(adminPath(path));
+
+        const sections = page.getByRole("navigation", {
+          name: "Support Hub section",
+        });
+
+        await expect(sections).toBeVisible();
+        await expect(sections.getByRole("link")).toHaveText([
+          "Inbox",
+          "Tickets",
+          "Reports",
+          "Settings",
+        ]);
+        await expect(sections.locator("[aria-current]")).toHaveCount(0);
+
+        const inbox = sections.getByRole("link", { name: "Inbox" });
+
+        await inbox.click();
+        await expect(page).toHaveURL(adminPath("/support"), {
+          timeout: 120_000,
+        });
+        await expect(inbox).toHaveAttribute("aria-current", "page");
       });
     }
 

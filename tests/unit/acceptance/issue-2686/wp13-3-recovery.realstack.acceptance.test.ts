@@ -383,6 +383,17 @@ describe.skipIf(!ADMIN_URL)(
           [gift, randomUUID(), "Wrong donor in the old system"],
         );
 
+      const choosePolicy = (mode: string) =>
+        callAsActor(
+          db,
+          w.A.admin,
+          "SELECT public.set_contribution_approval_policy($1, '{}', '{}', $2, true) AS r",
+          [mode, "Policy for imported history"],
+        );
+
+      const strict = await choosePolicy("separation_of_duties");
+      expect(strict.ok, strict.ok ? "" : strict.message).toBe(true);
+
       const pending = await item(g2);
       expect(
         pending.ok
@@ -399,13 +410,7 @@ describe.skipIf(!ADMIN_URL)(
         second.ok ? readRequiredRow(second.rows[0]).r.status : second.message,
       ).toBe("approved");
 
-      const policy = await callAsActor(
-        db,
-        w.A.admin,
-        "SELECT public.set_contribution_approval_policy('one_approver', '{}', '{}', $1, true) AS r",
-        ["One approver for imported history"],
-      );
-
+      const policy = await choosePolicy("one_approver");
       expect(policy.ok, policy.ok ? "" : policy.message).toBe(true);
       const direct = await item(g3);
       expect(

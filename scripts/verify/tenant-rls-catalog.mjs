@@ -45,6 +45,7 @@ import {
   isAssignmentReader,
   ownMinistryEntry,
   eveOperatorOpeningExceptions,
+  donorStopOpeningExceptions,
   ownMinistryExceptions,
   reviewedOwnMinistryHelpers,
   preMembershipExceptions,
@@ -170,6 +171,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_tenant_shell()",
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
+  "public.current_user_suspended_donor_assignments()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
   "public.donor_annual_activity(p_year integer)",
   "public.donor_own_avatar_state()",
@@ -459,9 +461,12 @@ const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_curren
 
 export const STAFF_SESSION_REACH_SQL = `coalesce((
     with recursive procs as materialized (
-      select p.oid, ${BODY} as body
-      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+      select b.oid, b.body, lower(b.body) as lbody
+      from (
+        select p.oid, ${BODY} as body
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+      ) b
     ),
     up(oid) as (
       select ${STAFF_SESSION_LEAF_OID}
@@ -471,7 +476,7 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
       join pg_proc q on q.oid = u.oid
       join pg_namespace qn on qn.oid = q.pronamespace
       join procs c on c.oid <> q.oid
-      where strpos(lower(c.body), lower(q.proname)) > 0
+      where strpos(c.lbody, lower(q.proname)) > 0
         and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
     )
     select jsonb_agg(jsonb_build_object(
@@ -1266,7 +1271,7 @@ export function stripComments(
 }
 
 const HUMAN_FIRST_STATEMENT =
-  /^\s*(?:PERFORM\s+|[A-Za-z_][A-Za-z0-9_]*\s*:=\s*)tenant_guard\.(?:begin_human_command|begin_eve_operator_command)\s*\(/i;
+  /^\s*(?:PERFORM\s+|[A-Za-z_][A-Za-z0-9_]*\s*:=\s*)tenant_guard\.(?:begin_human_command|begin_eve_operator_command|begin_donor_stop_command)\s*\(/i;
 
 // The operator check is the whole initialiser: `... := platform.require_operator();`.
 const OPERATOR_INITIALISER =
@@ -2784,6 +2789,7 @@ export function evaluateTenantRlsCatalog(
     ...ownMinistry.failures,
     ...eveOperatorOpeningExceptions(commands, undefined, stripComments)
       .failures,
+    ...donorStopOpeningExceptions(commands, undefined, stripComments).failures,
   );
 
   for (const c of commands) {

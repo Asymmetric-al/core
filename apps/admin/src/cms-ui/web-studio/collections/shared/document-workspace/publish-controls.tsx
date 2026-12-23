@@ -50,6 +50,7 @@ export type DocumentPublishControlsProps = {
   modified: boolean;
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
+  onAccessDenied?: () => void;
   onChanged: () => void;
 };
 
@@ -109,6 +110,7 @@ export function DocumentPublishControls({
   modified,
   headState,
   headAvailable,
+  onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps) {
   const [publishOpen, setPublishOpen] = useState(false);
@@ -149,6 +151,9 @@ export function DocumentPublishControls({
     withdrawOpen &&
     confirmedReleaseId !== null &&
     liveReleaseId !== confirmedReleaseId;
+
+  const withdrawDisabled =
+    busy || !headAvailable || !liveReleaseId || !confirmedReleaseId;
 
   const missingTarget =
     (docKind === "page" && !latestVersionId) ||
@@ -251,7 +256,7 @@ export function DocumentPublishControls({
   };
 
   const handleWithdraw = async () => {
-    if (busy) {
+    if (withdrawDisabled) {
       return;
     }
 
@@ -292,7 +297,13 @@ export function DocumentPublishControls({
           await readErrorMessage(response, "Could not withdraw this document."),
         );
 
-        if (response.status === 409) {
+        const denied = response.status === 401 || response.status === 403;
+
+        if (denied) {
+          onAccessDenied?.();
+        }
+
+        if (denied || response.status === 404 || response.status === 409) {
           onChanged();
         }
 
@@ -433,6 +444,13 @@ export function DocumentPublishControls({
                   Publish navigation together (optional)
                 </Label>
                 <Select
+                  items={[
+                    { value: "none", label: "Don't publish navigation" },
+                    ...headState.siteNavigations.map((nav) => ({
+                      value: nav.id,
+                      label: nav.label,
+                    })),
+                  ]}
                   value={pairedNavId}
                   onValueChange={(value) => setPairedNavId(value ?? "none")}
                   disabled={busy}
@@ -441,7 +459,9 @@ export function DocumentPublishControls({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Publish page only</SelectItem>
+                    <SelectItem value="none">
+                      Don&apos;t publish navigation
+                    </SelectItem>
                     {headState.siteNavigations.map((nav) => (
                       <SelectItem key={nav.id} value={nav.id}>
                         {nav.label}
@@ -551,7 +571,16 @@ export function DocumentPublishControls({
                   </p>
                 ) : null}
               </div>
-              {liveReleaseMoved ? (
+              {headAvailable ? null : (
+                <Alert>
+                  <AlertTitle>Publication state unconfirmed</AlertTitle>
+                  <AlertDescription>
+                    Close this dialog and retry the publication check before
+                    withdrawing.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {headAvailable && liveReleaseMoved ? (
                 <Alert>
                   <AlertTitle>
                     {liveReleaseId
@@ -578,7 +607,11 @@ export function DocumentPublishControls({
                 >
                   Cancel
                 </DialogClose>
-                <Button type="submit" variant="destructive" disabled={busy}>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={withdrawDisabled}
+                >
                   {busy ? <Spinner aria-hidden="true" /> : null}
                   {busy ? "Withdrawing…" : "Withdraw now"}
                 </Button>

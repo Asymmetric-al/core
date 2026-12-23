@@ -36,6 +36,7 @@ import {
   seedTwoTenants,
   staff,
   uniqueEmail,
+  unwindGiftDateAtPayment,
   worker,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
@@ -53,6 +54,7 @@ import {
   readText,
 } from "./postgres-result";
 import type { Tables, Json } from "@asym/database/types";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 async function commandResult(
   command: Promise<unknown>,
@@ -303,6 +305,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
+        await allowOlderEntriesWithoutLine(db);
         await db.query(
           `INSERT INTO public.posted_gift_entries
              (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
@@ -853,6 +856,7 @@ describe.skipIf(!ADMIN_URL)(
           { total_received: "0", successful_count: "0" },
         ]);
 
+        await allowOlderEntriesWithoutLine(db);
         await db.query(
           `INSERT INTO public.posted_gift_entries
              (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
@@ -1044,12 +1048,13 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ amount: 10_000 }],
         });
 
-        await pay(db, postedA);
-        await role(db, null);
-        await db.query(
-          "UPDATE public.donations SET gift_date = DATE '2026-11-20' WHERE id = $1",
-          [postedA.donationId],
+        await pay(
+          db,
+          postedA,
+          undefined,
+          Date.parse("2026-11-20T17:00:00Z") / 1000,
         );
+        await role(db, null);
         const sgA = readStagedGift(await giftOf(db, postedA.donationId));
         const revA = await stagedUpdatedAt(sgA.id);
         expect(
@@ -1068,12 +1073,13 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ amount: 3500 }],
         });
 
-        await pay(db, postedC);
-        await role(db, null);
-        await db.query(
-          "UPDATE public.donations SET gift_date = DATE '2026-11-18' WHERE id = $1",
-          [postedC.donationId],
+        await pay(
+          db,
+          postedC,
+          undefined,
+          Date.parse("2026-11-18T17:00:00Z") / 1000,
         );
+        await role(db, null);
         const sgC = readStagedGift(await giftOf(db, postedC.donationId));
         const revC = await stagedUpdatedAt(sgC.id);
         expect(
@@ -2019,7 +2025,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(postedCount).toBe(0);
         }));
 
-      it(`approve vs approve (${order}): one posts, second refuses 409 in plain words`, () =>
+      it(`approve vs approve (${order}): one posts, second refuses 409 in plain words (FR-103, AL-2671: one finance person sends both, so the refusal says the gift is already posted, not that another person posted it)`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
           const email1 = uniqueEmail("p1");
@@ -2065,7 +2071,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(waited).toBe(true);
 
           const stalePosting: unknown = expect.stringMatching(
-            /another person (already posted|changed) this gift/i,
+            /this gift is already posted/i,
           );
 
           expect(followOutcome).toMatchObject({
@@ -4674,6 +4680,7 @@ describe.skipIf(!ADMIN_URL)(
     it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
+        await unwindGiftDateAtPayment(db);
 
         const fnState = async (sig: string) =>
           (

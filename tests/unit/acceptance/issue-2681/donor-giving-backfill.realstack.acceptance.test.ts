@@ -19,12 +19,15 @@ import {
   role,
   seedTwoTenants,
   staff,
+  reapplyGiftDateAtPayment,
+  unwindGiftDateAtPayment,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side } from "./wp8a-rest1-harness";
 import { removeRest2aTenants } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
 import { readPostedLines, readRow, readText } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -267,6 +270,11 @@ describe.skipIf(!ADMIN_URL)(
       cents: number,
     ) {
       await role(db, null);
+
+      if (line === null) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       clock += 1;
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
@@ -813,11 +821,14 @@ describe.skipIf(!ADMIN_URL)(
         return { w: fixture, s: manualStage, auto: autoStage };
       });
 
+      let giftDateDowned = false;
       let followUpDowned = false;
       let returnedDowned = false;
       let downed = false;
 
       try {
+        await committed(() => unwindGiftDateAtPayment(db));
+        giftDateDowned = true;
         await committed(() => db.query(upOf(RETURNED_GIFT_FOLLOW_UP_ROLLBACK)));
         followUpDowned = true;
         await committed(() => db.query(upOf(RETURNED_GIFT_ROLLBACK)));
@@ -891,6 +902,10 @@ describe.skipIf(!ADMIN_URL)(
 
         if (followUpDowned) {
           await committed(() => db.query(upOf(RETURNED_GIFT_FOLLOW_UP)));
+        }
+
+        if (giftDateDowned) {
+          await committed(() => reapplyGiftDateAtPayment(db));
         }
 
         await cleanup(w);

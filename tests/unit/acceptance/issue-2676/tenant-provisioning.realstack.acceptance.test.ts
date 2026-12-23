@@ -629,6 +629,75 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("provisions an audited issuer zone once, and preserves the original request when no zone is supplied", () =>
+      tx(async () => {
+        const r = request();
+
+        const withZone = (who: Who, zone: string | null, input = r) =>
+          act(
+            "authenticated",
+            who,
+            "select public.provision_tenant($1, $2, $3, $4, $5, $6, $7) as r",
+            [
+              input.key,
+              input.name,
+              input.slug,
+              input.email,
+              input.staffRole,
+              input.reason,
+              zone,
+            ],
+          );
+
+        const zone = "America/Los_Angeles";
+        const before = await totals();
+        await expect(
+          withZone({ sub: "UOP", aal: "aal1" }, zone),
+        ).resolves.toMatchObject({
+          code: "42501",
+          message: NO_SECOND_FACTOR,
+        });
+        await expect(withZone(OPERATOR, "Not/AZone")).resolves.toMatchObject({
+          code: "22023",
+        });
+        await expect(totals()).resolves.toEqual(before);
+
+        const first = await withZone(OPERATOR, zone);
+        expect(first.message).toBe("");
+
+        const tenant = readText(
+          readRow(readColumn(first.rows[0], "r")).tenant_id,
+        );
+
+        const stored = await db.query(
+          `select le.tax_time_zone, a.details ->> 'tax_time_zone' as audited
+             from public.legal_entities le join public.audit_logs a on a.tenant_id = le.tenant_id
+            where le.tenant_id = $1 and a.action = 'tenant_provisioned'`,
+          [tenant],
+        );
+
+        expect(stored.rows).toEqual([{ tax_time_zone: zone, audited: zone }]);
+
+        const replay = await withZone(OPERATOR, zone);
+        expect(readColumn(replay.rows[0], "r")).toEqual({
+          tenant_id: tenant,
+          created: false,
+        });
+        await expect(withZone(OPERATOR, "UTC")).resolves.toMatchObject({
+          code: "23505",
+          message: KEY_REUSED,
+        });
+        await refused(OPERATOR, r, "23505", KEY_REUSED);
+
+        const legacy = request();
+        const original = await provisioned(legacy);
+        const again = await withZone(OPERATOR, null, legacy);
+        expect(readColumn(again.rows[0], "r")).toEqual({
+          tenant_id: original.tenant_id,
+          created: false,
+        });
+      }));
+
     it("test 3: writes one active organization with its default Site, home record, brand, US legal entity, fee-cover fund, approval row, administrator invitation, step record and audit rows, and nothing else", () =>
       tx(async () => {
         const r = request({
@@ -731,7 +800,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows["public.contribution_approval_policies"]).toEqual([
           expect.objectContaining({
             tenant_id: tenant,
-            ownership_mode: "no_approval_required",
+            ownership_mode: "one_approver",
           }),
         ]);
         expect(rows["public.membership_invitations"]).toEqual([

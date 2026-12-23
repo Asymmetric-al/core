@@ -26,8 +26,7 @@ export const CRM_NOTES_PAGE_META: TablePageMeta = {
 
 export const CRM_RELATIONSHIPS_PAGE_META: TablePageMeta = {
   title: "CRM relationships",
-  description:
-    "Search CRM records and review households, pledges and activity.",
+  description: "Search CRM records and review households and pledges.",
   density: "compact",
 };
 
@@ -38,9 +37,13 @@ export const CONTRIBUTIONS_PAGE_META: TablePageMeta = {
   density: "compact",
 };
 
+export const SUPPORT_INBOX_PAGE_META = {
+  title: "Support Hub",
+  description: "Manage email conversations in shared inboxes.",
+};
+
 export const SUPPORT_TICKETS_PAGE_META: TablePageMeta = {
   title: "Support tickets",
-  description:
-    "Requests from donors, candidates and missionaries, by support track.",
+  description: "Requests for donor care, mobilization and missionary support.",
   density: "compact",
 };

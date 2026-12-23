@@ -78,6 +78,25 @@ What the check does not see, so the reviewer reads for it: a listed table rename
 
 After the migrations run, the replay (`scripts/verify/supabase-migrations.mjs`) and the release job's gates refuse any index left invalid in a schema the migrations own (`scripts/lib/invalid-indexes.mjs`; the platform's own schemas, `EXCLUDED_SCHEMA_PATTERN`, are left out, as the name-collision gate leaves them out).
 
+## Database collation
+
+Both hosted Supabase databases (`development` and `preview`) sort and case-fold text with ICU locale `en-US` and `LC_COLLATE` / `LC_CTYPE` `en_US.UTF-8` (`datlocprovider = 'i'`, `datlocale = 'en-US'`, `datcollate = 'en_US.UTF-8'`, `datctype = 'en_US.UTF-8'`). Read the live setting on any project with:
+
+```sql
+SELECT datlocprovider, coalesce(datlocale, '') AS datlocale, datcollate, datctype
+FROM pg_catalog.pg_database
+WHERE datname = pg_catalog.current_database();
+```
+
+Every disposable migration-replay or test database must match hosted so CI and local runs see the same text order and case folding:
+
+- Creating a database on an existing server: `CREATE DATABASE <name> TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US' LC_COLLATE 'en_US.UTF-8' LC_CTYPE 'en_US.UTF-8';`
+- Initializing a fresh cluster or Docker Postgres container: `initdb --locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8` (for Docker, `POSTGRES_INITDB_ARGS="--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"`).
+
+Suites that create their own databases with a plain `CREATE DATABASE` (such as the CMS clean baseline and release schema-fingerprint suites) require a server initialized like hosted (the second option) so `template0` and newly created databases inherit ICU `en-US`.
+
+`scripts/verify/supabase-migrations.mjs` refuses to run on a target database whose collation does not match hosted. In tests that compare catalog-ordered text against a code-point literal list, add an explicit `COLLATE "C"` or sort in TypeScript.
+
 ## Demo dataset
 
 - Seed file: `supabase/seed.sql`
@@ -112,7 +131,7 @@ The migration writes `disposable` only on a database whose profiles, donors and 
   (`docs/ops/release-job.md`).
 - Generated types: after a migration that changes `public`, run `bun run db:types` (needs Docker) and commit
   `packages/database/types/supabase.generated.ts`. `bun run db:types --check` fails when the committed file is
-  stale; the required `local-supabase` job runs it on every pull request (#3298).
+  stale; the required `local-supabase` job runs it in the merge queue (#3298).
 - Row-count verification:
   - `bash ./scripts/seed-demo.sh verify`
 
