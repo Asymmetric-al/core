@@ -48,15 +48,18 @@ export function HideValuesSwitch({ hidden }: { hidden: boolean }) {
   };
 
   return (
-    <Field orientation="horizontal" className="w-auto">
+    <Field orientation="horizontal" className="w-auto md:max-w-xs md:shrink-0">
       <Switch
         id={id}
         checked={shown}
         onCheckedChange={change}
+        aria-labelledby={`${id}-name`}
         aria-describedby={`${id}-state`}
       />
       <FieldContent>
-        <FieldLabel htmlFor={id}>{DATA_TOOLS_WORDS.hideValues}</FieldLabel>
+        <FieldLabel id={`${id}-name`} htmlFor={id}>
+          {DATA_TOOLS_WORDS.hideValues}
+        </FieldLabel>
         <FieldDescription id={`${id}-state`}>
           {notSaved ? DATA_TOOLS_WORDS.hideValuesNotSaved : words}
         </FieldDescription>

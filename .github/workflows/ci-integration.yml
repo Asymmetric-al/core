@@ -669,6 +669,14 @@ jobs:
         env:
           CI: "1"
         run: bun run test:e2e:request-scope:admin
+      # The Data Tools shell with its test permission module (AL-2556), on the
+      # dev server started above: the doubles are bound only there.
+      - name: Data Tools shell (admin app)
+        if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          CI: "1"
+        run: bun run test:e2e:data-tools:admin
       # Started after an earlier browser step failed too, so the missionary
       # steps below never meet a cold or missing server (JB5), but only when
       # the common setup passed: the browser install is its last step and is

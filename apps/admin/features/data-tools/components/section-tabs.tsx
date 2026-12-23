@@ -13,7 +13,7 @@ export function SectionTabs({ tabs }: { tabs: readonly DataToolsTab[] }) {
   const pathname = useRoutePathname();
 
   return (
-    <NavTabs aria-label={DATA_TOOLS_WORDS.sections}>
+    <NavTabs wrap aria-label={DATA_TOOLS_WORDS.sections}>
       {tabs.map(({ href, label }) => (
         <NavTabsLink
           key={href}
