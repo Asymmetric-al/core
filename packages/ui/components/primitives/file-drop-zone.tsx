@@ -110,7 +110,7 @@ function percentOf({ receivedBytes, totalBytes }: FileTransferProgress) {
 
   return Math.min(
     100,
-    Math.max(0, Math.floor((receivedBytes / totalBytes) * 100)),
+    Math.max(0, Math.floor((receivedBytes / totalBytes) * 100) || 0),
   );
 }
 
@@ -128,6 +128,7 @@ function useFileTransfer(
 
   const run = async (file: File, from: FileTransferProgress) => {
     const current = latest.current;
+    announce("");
     attempt.current?.controller.abort();
     attempt.current = null;
 
@@ -264,7 +265,7 @@ function TransferView({
     >
       <Progress
         aria-label={words.progressLabel}
-        value={percentOf(status.progress)}
+        value={status.state === "finished" ? 100 : percentOf(status.progress)}
       />
       <p className="flex min-w-0 items-center gap-2 text-sm">
         <Icon

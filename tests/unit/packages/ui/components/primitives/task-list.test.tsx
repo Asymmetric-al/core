@@ -55,6 +55,7 @@ const GROUPS: TaskListGroup[] = [
         },
         updated: "Last updated by Amara Okafor, 5 March 2027",
         blockedReason: "Order food must be done first.",
+        link: { text: "Open doors plan", render: <PlainLink href="#doors" /> },
       },
     ],
   },
@@ -109,7 +110,7 @@ describe("TaskList", () => {
     );
   });
 
-  it("shows why a task cannot start, and offers nothing that would start it", () => {
+  it("shows why a task cannot start beside its link, and has no button for it", () => {
     render(<TaskList groups={GROUPS} />);
 
     const doors = task("Open the doors");
@@ -118,7 +119,9 @@ describe("TaskList", () => {
     expect(
       doors.getByText("Last updated by Amara Okafor, 5 March 2027"),
     ).not.toBeNull();
-    expect(doors.queryByRole("link")).toBeNull();
+    expect(
+      doors.getByRole("link", { name: "Open doors plan" }).getAttribute("href"),
+    ).toBe("#doors");
     expect(doors.queryByRole("button")).toBeNull();
     expect(document.querySelector("[disabled], [aria-disabled]")).toBeNull();
   });
@@ -129,7 +132,7 @@ describe("TaskList", () => {
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(screen.queryAllByRole("combobox")).toEqual([]);
     expect(screen.queryAllByRole("textbox")).toEqual([]);
-    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.getAllByRole("link")).toHaveLength(3);
   });
 
   it("adds no words of its own", () => {
@@ -143,7 +146,7 @@ describe("TaskList", () => {
         entry.summary,
         ...(entry.blockedReason ? [entry.blockedReason] : []),
         entry.updated,
-        ...(entry.link ? [entry.link.text] : []),
+        entry.link.text,
       ]),
     ]);
 

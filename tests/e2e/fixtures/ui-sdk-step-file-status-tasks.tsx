@@ -164,6 +164,7 @@ const GROUPS: TaskListGroup[] = [
         status: { tone: "neutral", icon: ICON, text: "Cannot start yet" },
         updated: "Last updated by Amara Okafor, 5 March 2027",
         blockedReason: "Order food must be done first.",
+        link: { text: "Open doors plan", render: <PlainLink href="#doors" /> },
       },
     ],
   },

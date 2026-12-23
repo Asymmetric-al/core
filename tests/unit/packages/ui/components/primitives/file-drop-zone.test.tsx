@@ -147,6 +147,26 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+const listenToRegion = () => {
+  const region = document.querySelector('[aria-live="polite"]');
+  assert.instanceOf(region, HTMLElement);
+  const heard: string[] = [];
+
+  observer?.disconnect();
+  observer = new MutationObserver(() => {
+    if (region.textContent) {
+      heard.push(region.textContent);
+    }
+  });
+  observer.observe(region, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+
+  return heard;
+};
+
 const zone = () => {
   const element = document.querySelector('[data-slot="file-input-dropzone"]');
   assert.instanceOf(element, HTMLElement);
@@ -444,6 +464,74 @@ describe("FileDropZone sending a file through its port", () => {
     expect(progress().getAttribute("aria-valuenow")).toBe("40");
     expect(screen.queryByRole("button", { name: "Go on" })).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("speaks a second failure in the same words after sending went on", async () => {
+    const { port, attempt } = controlledPort();
+    mount({
+      transfer: {
+        port,
+        words: { ...TRANSFER_WORDS, failed: () => "Sending stopped" },
+      },
+    });
+    const heard = listenToRegion();
+    await pick(closedFile("people.csv"));
+    await pass(5000);
+    await act(async () => {
+      attempt(0).fail(new Error("no room"));
+    });
+    await pass(5000);
+    await press("Go on");
+    await act(async () => {
+      attempt(1).fail(new Error("no room"));
+    });
+    await pass(5000);
+
+    expect(heard).toEqual([
+      "people.csv picked",
+      "Sending stopped",
+      "Sending stopped",
+    ]);
+  });
+
+  it.each([
+    ["with a transfer", true],
+    ["without a transfer", false],
+  ])(
+    "speaks a replacement file that has the same name, %s",
+    async (_way, sends) => {
+      mount(sends ? sending(controlledPort().port) : {});
+      const heard = listenToRegion();
+      await pick(closedFile("people.csv"));
+      await pass(5000);
+      await pick(closedFile("people.csv", "text/csv", 8));
+      await pass(5000);
+
+      expect(heard).toEqual(["people.csv picked", "people.csv picked"]);
+    },
+  );
+
+  it("shows an empty file as full once it is sent", async () => {
+    const { port, attempt } = controlledPort();
+    mount(sending(port));
+    await pick(closedFile("empty.csv", "text/csv", 0));
+    expect(progress().getAttribute("aria-valuenow")).toBe("0");
+    await act(async () => {
+      attempt(0).finish();
+    });
+
+    expect(progress().getAttribute("aria-valuenow")).toBe("100");
+  });
+
+  it("stays determinate when the port reports a count that is not a number", async () => {
+    const { port, attempt } = controlledPort();
+    mount(sending(port));
+    await pick(closedFile("people.csv"));
+    await act(async () => {
+      attempt(0).onProgress({ receivedBytes: Number.NaN, totalBytes: 10 });
+    });
+
+    expect(progress().getAttribute("aria-valuenow")).toBe("0");
   });
 
   it("treats a port that throws at once as a failure", async () => {

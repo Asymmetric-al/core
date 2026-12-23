@@ -28,10 +28,9 @@ export type TaskListTask = {
   summary: string;
   status: TaskListStatus;
   updated: string;
-} & (
-  | { link: { text: string; render: ReactElement }; blockedReason?: never }
-  | { link?: never; blockedReason: string }
-);
+  link: { text: string; render: ReactElement };
+  blockedReason?: string;
+};
 
 export type TaskListGroup = {
   key: string;
@@ -60,18 +59,16 @@ function TaskListItem({ task }: { task: TaskListTask }) {
           {task.updated}
         </p>
       </ItemContent>
-      {task.link ? (
-        <ItemActions>
-          <ButtonLink
-            variant="outline"
-            size="sm"
-            render={task.link.render}
-            aria-describedby={titleId}
-          >
-            {task.link.text}
-          </ButtonLink>
-        </ItemActions>
-      ) : null}
+      <ItemActions>
+        <ButtonLink
+          variant="outline"
+          size="sm"
+          render={task.link.render}
+          aria-describedby={titleId}
+        >
+          {task.link.text}
+        </ButtonLink>
+      </ItemActions>
     </Item>
   );
 }

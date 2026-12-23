@@ -156,9 +156,11 @@ async function expectSoundPage(page: Page) {
   expect(small).toEqual([]);
 }
 
+const FOCUS_RING = /0px 0px 0px 5px(?:,|$)/;
+
 async function expectVisibleFocus(target: Locator) {
   await expect(target).toBeFocused();
-  await expect(target).not.toHaveCSS("box-shadow", "none");
+  await expect(target).toHaveCSS("box-shadow", FOCUS_RING);
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -207,6 +209,10 @@ for (const width of [1280, 768, 320]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const errors = await mount(page);
+    await expect(button(page, "Choose file")).not.toHaveCSS(
+      "box-shadow",
+      FOCUS_RING,
+    );
 
     await page.keyboard.press("Tab");
     await expectVisibleFocus(button(page, /^Label/));
