@@ -19,6 +19,7 @@ import { runDetached } from "../../../../lib/detached";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { useRouter, useSearchParams } from "../routing";
+import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
   StudioFieldError,
@@ -59,16 +60,6 @@ const FIELD_IDS = {
 export const NO_SITE_NOTE =
   "This organization has no Site in Web Studio yet, so pages cannot be created.";
 
-const sitePresentationsResponseSchema = z.object({
-  docs: z
-    .array(
-      z.object({
-        id: z.union([z.string(), z.number()]).transform(String),
-      }),
-    )
-    .optional(),
-});
-
 const draftResponseSchema = z.object({
   id: z.union([z.string(), z.number()]),
   collectionSlug: z.string(),
@@ -81,37 +72,6 @@ const draftRefusalSchema = z.object({
     .optional()
     .catch(undefined),
 });
-
-function useStudioSites() {
-  const {
-    config: { routes, serverURL },
-  } = useConfig();
-
-  return useQuery({
-    queryKey: ["web-studio", "site-presentations", serverURL, routes.api],
-    queryFn: async () => {
-      const path = formatAdminURL({
-        apiRoute: routes.api,
-        path: "/site-presentations",
-      });
-
-      const res = await fetch(
-        `${serverURL}${path}?limit=100&pagination=false&depth=0`,
-        { credentials: "include" },
-      );
-
-      if (!res.ok) {
-        throw new Error("Sites didn't load. Try again.");
-      }
-
-      const parsed = sitePresentationsResponseSchema.safeParse(
-        await res.json(),
-      );
-
-      return parsed.success ? (parsed.data.docs ?? []) : [];
-    },
-  });
-}
 
 function StandardPageFromTemplateViewContent() {
   const searchParams = useSearchParams();
@@ -259,11 +219,17 @@ function StandardPageFromTemplateViewContent() {
         const refusal = draftRefusalSchema.safeParse(body).data;
         const slug = refusal?.fieldErrors?.slug[0];
 
-        if (slug) {
+        if (slug && standard) {
           fieldErrors.report({ slug });
+
+          if (refusal?.error && refusal.error !== slug) {
+            setSubmitError(refusal.error);
+          }
+
+          return;
         }
 
-        setSubmitError(refusal?.error ?? "Create failed");
+        setSubmitError(refusal?.error ?? slug ?? "Create failed");
 
         return;
       }
@@ -331,25 +297,27 @@ function StandardPageFromTemplateViewContent() {
         galleryHref="/web-studio/templates"
         error={fieldErrors.errors.template}
       />
-      <StudioSelectField
-        id={FIELD_IDS.site}
-        label="Site"
-        items={(sites.data ?? []).map((site) => ({
-          value: site.id,
-          label: `Site ${site.id}`,
-        }))}
-        value={siteId}
-        onValueChange={(id) => {
-          setChosenSite(id);
-          fieldErrors.clear("site");
-        }}
-        required
-        error={fieldErrors.errors.site}
-        disabled={sites.isPending || sites.isError || noSite}
-        placeholder={sites.isPending ? "Loading Sites…" : "Choose a Site"}
-      >
-        {siteFieldNote}
-      </StudioSelectField>
+      {sites.isPending || defaultSiteId ? null : (
+        <StudioSelectField
+          id={FIELD_IDS.site}
+          label="Site"
+          items={(sites.data ?? []).map(({ id, label }) => ({
+            value: id,
+            label,
+          }))}
+          value={siteId}
+          onValueChange={(id) => {
+            setChosenSite(id);
+            fieldErrors.clear("site");
+          }}
+          required
+          error={fieldErrors.errors.site}
+          disabled={sites.isError || noSite}
+          placeholder="Choose a Site"
+        >
+          {siteFieldNote}
+        </StudioSelectField>
+      )}
       {family === "standard" ? (
         <>
           <form.Field name="title">

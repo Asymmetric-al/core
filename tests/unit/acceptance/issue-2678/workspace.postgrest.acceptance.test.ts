@@ -308,13 +308,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(
         (
           await profile.PATCH(
-            c.send("PATCH", "/api/profile", { missionField: "Serving in A" }),
+            c.send("PATCH", "/api/profile", { location: "Serving in A" }),
           )
         ).status,
       ).toBe(200);
 
       const fields = await f.db.query(
-        "select id, mission_field from public.missionaries where id = any($1::uuid[])",
+        "select id, location from public.missionaries where id = any($1::uuid[])",
         [[id.wXA, id.wXB, f.wY()]],
       );
 
@@ -322,7 +322,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         Object.fromEntries(
           fields.rows.map((r) => [
             readColumn(r, "id"),
-            readColumn(r, "mission_field"),
+            readColumn(r, "location"),
           ]),
         ),
       ).toEqual({

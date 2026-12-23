@@ -1,17 +1,19 @@
 import { appBasePath } from "@asym/database/app-base-path";
-import { createClient } from "@asym/database/supabase/server";
 import { z } from "zod";
 
-import { generateProviderToken } from "./auth-links";
+import { generateProviderToken, loginAwaitsConfirmation } from "./auth-links";
 import {
   clearLanding,
   doorwayRedirect,
   doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
+  otherAccountView,
   refusedView,
+  unavailableView,
 } from "./doorway-page";
 import type {
+  DoorwayAdmission,
   DoorwayContext,
   DoorwayProducer,
   DoorwayView,
@@ -25,6 +27,8 @@ import {
 } from "./doorway-password";
 import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
+import { signedInPerson } from "./signed-in-person";
+import type { SignedInPerson } from "./signed-in-person";
 import {
   advanceLoginLinkEpoch,
   confirmProtectedLanding,
@@ -166,15 +170,51 @@ const signInView = (): DoorwayView => ({
   link: { href: `${appBasePath()}/login`, label: "Sign in" },
 });
 
-async function signedInAs(recipientUserId: string): Promise<Supabase | null> {
-  try {
-    const supabase = await createClient(null);
-    const { data } = await supabase.auth.getUser();
+const notInviteeView = (
+  person: SignedInPerson | null,
+  place: Pick<DoorwayAdmission, "path" | "csrf">,
+): DoorwayView =>
+  person
+    ? otherAccountView(
+        place,
+        "This invitation is for another account. Sign out, sign in with the invited account, then open the link in your email again.",
+      )
+    : signInView();
 
-    return data.user?.id === recipientUserId ? supabase : null;
-  } catch {
+async function admit({
+  press,
+  recipientUserId,
+  path,
+  recoveryPath,
+  csrf,
+}: DoorwayAdmission): Promise<Response | null> {
+  if (press === "resumed") {
     return null;
   }
+
+  if (!recipientUserId) {
+    return doorwayRefused({ path, recoveryPath });
+  }
+
+  const person = await signedInPerson();
+
+  if (person === "unavailable") {
+    return doorwayUnavailable(recoveryPath);
+  }
+
+  if (person?.id === recipientUserId) {
+    return null;
+  }
+
+  const newPersonInvited = await loginAwaitsConfirmation(recipientUserId);
+
+  if (newPersonInvited === "unavailable") {
+    return doorwayUnavailable(recoveryPath);
+  }
+
+  return newPersonInvited
+    ? null
+    : doorwayResponse(notInviteeView(person, { path, csrf }), { status: 401 });
 }
 
 async function acceptExisting(
@@ -194,13 +234,17 @@ async function acceptExisting(
     return doorwayRefused(context);
   }
 
-  const supabase = await signedInAs(route.recipientUserId);
+  const person = await signedInPerson();
 
-  if (!supabase) {
-    return doorwayResponse(signInView(), { status: 401 });
+  if (person === "unavailable") {
+    return doorwayUnavailable(context.recoveryPath);
   }
 
-  const stop = await accept(context, supabase, invitation);
+  if (person?.id !== route.recipientUserId) {
+    return doorwayResponse(notInviteeView(person, context), { status: 401 });
+  }
+
+  const stop = await accept(context, person.supabase, invitation);
 
   if (stop) {
     return stop;
@@ -245,6 +289,7 @@ async function acceptExisting(
 
 export const invitationProducer: DoorwayProducer = {
   kind: KIND,
+  admit,
   async landing(context, error) {
     const route = await routeOf(context);
 
@@ -256,9 +301,15 @@ export const invitationProducer: DoorwayProducer = {
       return await newPerson.landing(context, error);
     }
 
-    return (await signedInAs(route.recipientUserId))
+    const person = await signedInPerson();
+
+    if (person === "unavailable") {
+      return unavailableView(context.recoveryPath);
+    }
+
+    return person?.id === route.recipientUserId
       ? acceptView(context, error)
-      : signInView();
+      : notInviteeView(person, context);
   },
   async act(context, form) {
     const route = await routeOf(context);
