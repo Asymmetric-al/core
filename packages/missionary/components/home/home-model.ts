@@ -19,6 +19,8 @@ export type NeedsYouItem = {
 /** Gifts newer than this count as "recent" and worth a thank-you. */
 const THANK_WINDOW_DAYS = 14;
 
+const PORTAL_GIFT_LIMIT = 250;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const DAY = new Intl.DateTimeFormat("en-US", {
@@ -140,6 +142,7 @@ export function buildNeedsYou({
   // every routine monthly charge). Anonymous gifts can't be thanked by name.
   const since = now.getTime() - THANK_WINDOW_DAYS * DAY_MS;
   const gifts = recentGifts(snapshot, Number.POSITIVE_INFINITY);
+  const historyMayBeCut = gifts.length >= PORTAL_GIFT_LIMIT;
   const thanked = new Set<string>();
 
   for (const [index, gift] of gifts.entries()) {
@@ -168,7 +171,7 @@ export function buildNeedsYou({
       kind: "thank",
       tone: "info",
       title: firstMonthly
-        ? `Thank ${gift.name} for their first monthly gift${amount === "Unavailable" ? "" : ` of ${amount}`}`
+        ? `Thank ${gift.name} for their ${historyMayBeCut ? "" : "first "}monthly gift${amount === "Unavailable" ? "" : ` of ${amount}`}`
         : `Thank ${gift.name} for ${amount === "Unavailable" ? "their gift" : amount}`,
       detail: `Gave on ${formatDay(gift.date)}`,
       href: partnerHref(gift.partnerId),

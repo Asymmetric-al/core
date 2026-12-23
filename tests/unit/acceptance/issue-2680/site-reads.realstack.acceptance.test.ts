@@ -640,6 +640,82 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it.each(["missionary", "project", "campaign", "other"])(
+      "AL-696: takes the Give link of a closed %s fund off a live page and reports it to Web Studio",
+      async (kind) => {
+        await aside(async () => {
+          const fund = randomUUID();
+          const missionary = kind === "missionary" ? randomUUID() : null;
+
+          if (missionary) {
+            const party = randomUUID();
+            await db.query(
+              `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source)
+             values ($1, $2, 'Open worker', 'standard', 'manual')`,
+              [party, id.TA],
+            );
+            await db.query(
+              `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id)
+             values ($1, $2, $3, $2)`,
+              [missionary, id.TA, party],
+            );
+          }
+
+          await db.query(
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, fund_kind, public_visibility, missionary_id)
+           values ($1, $2, $2, 'School', $3, 'hidden', $4)`,
+            [fund, id.TA, kind, missionary],
+          );
+
+          const link = `/checkout?fund_id=${fund}`;
+
+          const release = await insertRelease(db, publisher, {
+            tenant: id.TA,
+            site: sites.a,
+            path: "/school",
+            kind: "page",
+            body: { blocks: [{ buttonHref: link }] },
+            funds: [fund],
+          });
+
+          const check = async (href: string) => {
+            await expect(
+              asAnon(
+                "select body from public.read_public_release($1, '/school', $2)",
+                [hosts.a, release],
+              ),
+            ).resolves.toEqual({
+              rows: [
+                {
+                  body: {
+                    blocks: [{ buttonHref: href }],
+                    hasFundReferences: true,
+                  },
+                },
+              ],
+            });
+            await expect(
+              asRole(db, id)(
+                "authenticated",
+                who(id, "UST", "mST", "TA"),
+                `select public.web_studio_release_fund_unavailable(${lit(id.TA)}, ${lit(release)}) as unavailable`,
+              ),
+            ).resolves.toMatchObject({
+              code: null,
+              rows: [{ unavailable: href === "" }],
+            });
+          };
+
+          await check(link);
+          await db.query(
+            "update public.funds set is_active = false where id = $1",
+            [fund],
+          );
+          await check("");
+        });
+      },
+    );
+
     it("reports only a live release’s unavailable fund to Web Studio editors of its organization", async () => {
       await aside(async () => {
         const fund = randomUUID();

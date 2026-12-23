@@ -273,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function dueForAutoPost() {
       const r = await asService(
-        "SELECT d.id FROM public.money_due_work(500) AS d WHERE d.kind = 'auto_post'",
+        "SELECT d.id FROM public.money_due_work(NULL) AS d WHERE d.kind = 'auto_post'",
       );
 
       expect(r.ok, r.message).toBe(true);

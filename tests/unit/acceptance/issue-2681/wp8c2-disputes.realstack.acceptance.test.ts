@@ -361,7 +361,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(100) where kind='dispute_event' and id=$1",
+            "select id from public.money_due_work(null) where kind='dispute_event' and id=$1",
             [e.id],
           )
         ).rowCount,
@@ -1339,7 +1339,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(100) where kind='dispute_event' and id=$1",
+            "select id from public.money_due_work(null) where kind='dispute_event' and id=$1",
             [next.id],
           )
         ).rows,
@@ -1491,7 +1491,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         .soft(
           (
             await db.query(
-              "select id from public.money_due_work(25) where id=$1",
+              "select id from public.money_due_work(null) where id=$1",
               [e.id],
             )
           ).rows,

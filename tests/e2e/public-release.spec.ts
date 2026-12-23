@@ -1167,7 +1167,7 @@ test("clicking a link in an already-open browser drops a restricted worker's men
 
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
-     VALUES ($1, $2, 'Menu Worker', 'Menu Worker', 'standard', 'manual', false)`,
+     VALUES ($1, $2, 'Menu Worker', 'Partners in the valley', 'standard', 'manual', false)`,
     [partyId, world.tenant],
   );
   await db.query(
@@ -1273,7 +1273,7 @@ test("clicking a link to a cold body miss (notFound) after worker restriction cl
 
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
-     VALUES ($1, $2, 'Cold Menu Worker', 'Cold Menu Worker', 'standard', 'manual', false)`,
+     VALUES ($1, $2, 'Cold Menu Worker', 'Partners in the north', 'standard', 'manual', false)`,
     [partyId, world.tenant],
   );
   await db.query(

@@ -9,6 +9,7 @@ export type WorkflowSummaryState =
   | "processing"
   | "retrying"
   | "action_required"
+  | "handed_off"
   | "completed"
   | "failed"
   | "dead_letter";

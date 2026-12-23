@@ -6,11 +6,6 @@ import type {
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
 import type { ContributionProviderData } from "./answers";
-import { buildContributionCrmPostState } from "./crm-post-state";
-import type {
-  ContributionCrmPostState,
-  CrmPostLinkInput,
-} from "./crm-post-state";
 import { buildContributionDesignationSet } from "../contribution-shared/designation-set";
 import type {
   DesignationAllocationInput,
@@ -50,6 +45,7 @@ export type ContributionDetailDonationInput = {
   notes: string | null;
   stripePaymentIntentId: string | null;
   stripeChargeId: string | null;
+  hasProviderCharge?: boolean | null;
   /**
    * Convergent set of Stripe refund ids persisted on the donation
    * (`donations.stripe_refund_ids`). Optional so callers that predate the
@@ -140,8 +136,6 @@ export interface ContributionDetailInput {
     id: string;
     display_name: string | null;
   }[];
-  /** Parent and child CRM record links for this donation (ADR-CD-012). */
-  crmLinks?: CrmPostLinkInput[];
   /**
    * The internal recurring agreement linked via `donations.pledge_id`
    * (ADR-CD-007). Stripe references on it are secondary technical proof.
@@ -250,15 +244,6 @@ export interface ContributionDetail {
     providerRecurrenceWithoutAgreement: boolean;
   };
   stagedGift: ContributionDetailInput["stagedGift"];
-  /**
-   * Leftover CRM post state — workflow metadata, never payment truth
-   * (ADR-CD-012). Parent gift status and child designation record status are
-   * distinguished so retries can target the failed scope.
-   */
-  crm: ContributionCrmPostState & {
-    postStatus: string | null;
-    twentyRecordId: string | null;
-  };
   auditEvents: NonNullable<ContributionDetailInput["auditEvents"]>;
   corrections: NonNullable<ContributionDetailInput["corrections"]>;
   /** Pending and decided correction requests for this gift (ADR-CD-005). */
@@ -415,7 +400,6 @@ function buildContributionRevision(input: {
   donationUpdatedAt: string;
   adjustments: ContributionAdjustmentRecord[];
   stagedGift: ContributionDetailInput["stagedGift"];
-  crmLinks: CrmPostLinkInput[];
   corrections: NonNullable<ContributionDetailInput["corrections"]>;
   correctionRequests: NonNullable<
     ContributionDetailInput["correctionRequests"]
@@ -459,32 +443,6 @@ function buildContributionRevision(input: {
           updatedAt: input.stagedGift.updatedAt ?? null,
         }
       : null,
-    crmLinks: [...input.crmLinks]
-      .sort((left, right) => {
-        const scopeDiff = left.scope.localeCompare(right.scope);
-
-        if (scopeDiff !== 0) {
-          return scopeDiff;
-        }
-
-        const allocationDiff = (left.allocationId ?? "").localeCompare(
-          right.allocationId ?? "",
-        );
-
-        if (allocationDiff !== 0) {
-          return allocationDiff;
-        }
-
-        return left.id.localeCompare(right.id);
-      })
-      .map((link) => ({
-        id: link.id,
-        scope: link.scope,
-        allocationId: link.allocationId,
-        linkStatus: link.linkStatus,
-        twentyRecordId: link.twentyRecordId,
-        lastError: link.lastError,
-      })),
     corrections: [...input.corrections]
       .sort((left, right) => left.id.localeCompare(right.id))
       .map((correction) => ({
@@ -702,13 +660,6 @@ export function buildContributionDetail(
     ],
   });
 
-  const crmPostState = buildContributionCrmPostState({
-    stagedGiftCrmPostStatus: stagedGift?.crmPostStatus ?? null,
-    stagedGiftTwentyRecordId: stagedGift?.twentyRecordId ?? null,
-    links: input.crmLinks ?? [],
-    designationLineCount: designations.lines.length,
-  });
-
   const hasLoadedRecurringAgreement =
     input.recurringAgreement !== null && input.recurringAgreement !== undefined;
 
@@ -793,11 +744,6 @@ export function buildContributionDetail(
       providerRecurrenceWithoutAgreement,
     },
     stagedGift: stagedGift ?? null,
-    crm: {
-      postStatus: stagedGift?.crmPostStatus ?? null,
-      twentyRecordId: stagedGift?.twentyRecordId ?? null,
-      ...crmPostState,
-    },
     auditEvents: input.auditEvents ?? [],
     corrections: input.corrections ?? [],
     correctionRequests: input.correctionRequests ?? [],
@@ -812,7 +758,6 @@ export function buildContributionDetail(
       donationUpdatedAt: donation.updatedAt,
       adjustments,
       stagedGift,
-      crmLinks: input.crmLinks ?? [],
       corrections: input.corrections ?? [],
       correctionRequests: input.correctionRequests ?? [],
       auditEvents: input.revisionAuditEvents ?? input.auditEvents ?? [],
@@ -838,9 +783,9 @@ export function buildContributionDetail(
         // availability payload agrees with the refund adapter (issue #265).
         amountCents: donation.amount,
         refundedAmountCents: donation.refundAmount,
-        hasProviderCharge: Boolean(
-          donation.stripeChargeId || donation.stripePaymentIntentId,
-        ),
+        hasProviderCharge:
+          donation.hasProviderCharge ??
+          Boolean(donation.stripeChargeId || donation.stripePaymentIntentId),
       },
     }),
     isLineBasedGift,

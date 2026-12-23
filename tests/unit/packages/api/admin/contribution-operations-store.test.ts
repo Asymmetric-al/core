@@ -68,6 +68,9 @@ function queryState(
   return state;
 }
 
+const readerArgs = z.record(z.string(), z.json());
+const commandHistoryReads: z.infer<typeof readerArgs>[] = [];
+
 /**
  * `members` are the profile ids whose logins hold a membership in the tenant,
  * answered by `tenant_member_profiles` (AL-2675, NR-68).
@@ -94,6 +97,16 @@ function createSupabaseStub(
         const row = z.record(z.string(), z.json()).parse(data);
 
         return Response.json(contributionListRows([row])[0]);
+      }
+
+      const history = resultsByTable["rpc/staff_gift_command_history"];
+
+      if (fn === "staff_gift_command_history" && history && "data" in history) {
+        commandHistoryReads.push(
+          await parsePostgrestJsonBody(init, readerArgs),
+        );
+
+        return Response.json(history.data);
       }
 
       if (fn !== "tenant_member_profiles") {
@@ -158,7 +171,6 @@ function baseContributionTables() {
     contribution_operation_audit_events: emptyRows,
     contribution_corrections: emptyRows,
     contribution_correction_requests: emptyRows,
-    donation_crm_links: emptyRows,
   } satisfies Record<string, QueryResolver>;
 }
 
@@ -330,8 +342,6 @@ describe("contribution operations store", () => {
     const pledgeMissionaryId = "00000000-0000-4000-8000-000000000020";
 
     const historyReads: SupabaseQueryState[] = [];
-    const designationReads: SupabaseQueryState[] = [];
-    const parentReads: SupabaseQueryState[] = [];
 
     const supabaseAdmin = createSupabaseStub({
       donations: (query) => {
@@ -437,78 +447,6 @@ describe("contribution operations store", () => {
         ],
         error: null,
       },
-      donation_crm_links: (query) => {
-        expectTenantScoped(query, tenantId);
-        const allocationIds = query.inFilters.get("allocation_id");
-
-        if (allocationIds) {
-          designationReads.push(query);
-
-          return {
-            data: [
-              {
-                id: "crm_designation",
-                scope: "designation",
-                allocation_id: allocationId,
-                donation_id: null,
-                staged_gift_id: null,
-                link_status: "failed",
-                twenty_record_id: null,
-                last_error: "Twenty rejected the child record.",
-              },
-              {
-                id: "crm_designation_linked",
-                scope: "designation",
-                allocation_id: linkedAllocationId,
-                donation_id: donationId,
-                staged_gift_id: stagedGiftId,
-                link_status: "failed",
-                twenty_record_id: null,
-                last_error: "Twenty rejected the linked child record.",
-              },
-            ],
-            error: null,
-          };
-        }
-
-        if (query.eqFilters.get("staged_gift_id") === stagedGiftId) {
-          parentReads.push(query);
-
-          return {
-            data: [
-              {
-                id: "crm_parent",
-                scope: "parent",
-                allocation_id: null,
-                donation_id: null,
-                staged_gift_id: stagedGiftId,
-                link_status: "active",
-                twenty_record_id: "twenty_parent",
-                last_error: null,
-              },
-            ],
-            error: null,
-          };
-        }
-
-        expect(query.eqFilters.get("donation_id")).toBe(donationId);
-
-        return {
-          data: [
-            {
-              id: "crm_designation_linked",
-              scope: "designation",
-              allocation_id: linkedAllocationId,
-              donation_id: donationId,
-              staged_gift_id: stagedGiftId,
-              link_status: "failed",
-              twenty_record_id: null,
-              last_error: "Twenty rejected the linked child record.",
-            },
-          ],
-          error: null,
-        };
-      },
       donor_pledges: (query) => {
         expectTenantScoped(query, tenantId);
         expect(query.eqFilters.get("id")).toBe(pledgeId);
@@ -580,21 +518,6 @@ describe("contribution operations store", () => {
       expect(query.limitCount).toBe(1);
     }
 
-    expect(designationReads.length).toBeGreaterThan(0);
-
-    for (const query of designationReads) {
-      expect(new Set(query.inFilters.get("allocation_id"))).toEqual(
-        new Set([allocationId, linkedAllocationId]),
-      );
-      expect(query.eqFilters.get("scope")).toBe("designation");
-    }
-
-    expect(parentReads.length).toBeGreaterThan(0);
-
-    for (const query of parentReads) {
-      expect(query.eqFilters.get("scope")).toBe("parent");
-    }
-
     expect(detail.donor).toMatchObject({
       id: donorId,
       name: "Jordan Donor",
@@ -616,31 +539,7 @@ describe("contribution operations store", () => {
       chargeId: "ch_recurring",
       refundIds: ["re_recurring_1", "re_recurring_2"],
     });
-    expect(detail.crm.parent.twentyRecordId).toBe("twenty_parent");
-    expect(detail.crm.designationRecords).toHaveLength(2);
-    expect(detail.crm.designationRecords).toEqual(
-      expect.arrayContaining([
-        {
-          allocationId,
-          status: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the child record.",
-        },
-        {
-          allocationId: linkedAllocationId,
-          status: "failed",
-          twentyRecordId: null,
-          lastError: "Twenty rejected the linked child record.",
-        },
-      ]),
-    );
-    expect(detail.crm.failedScopes).toHaveLength(2);
-    expect(detail.crm.failedScopes).toEqual(
-      expect.arrayContaining([
-        { scope: "designation", allocationId },
-        { scope: "designation", allocationId: linkedAllocationId },
-      ]),
-    );
+    expect(detail).not.toHaveProperty("crm");
     expect(detail.recurring).toMatchObject({
       isRecurring: true,
       interval: "month",
@@ -733,12 +632,12 @@ describe("contribution operations store", () => {
 });
 
 describe("the detail's history on the caller's session", () => {
-  it("merges the gift's staff commands from audit_logs with the operation audit events, newest first", async () => {
+  it("merges the gift's staff commands, read by the gated function, with the operation audit events, newest first", async () => {
     const tenantId = "00000000-0000-4000-8000-000000000001";
     const donationId = "00000000-0000-4000-8000-000000000002";
     const stagedGiftId = "00000000-0000-4000-8000-000000000003";
     const postedGiftId = "00000000-0000-4000-8000-000000000004";
-    const auditReads: SupabaseQueryState[] = [];
+    commandHistoryReads.length = 0;
 
     const sessionClient = createSupabaseStub({
       donations: {
@@ -782,32 +681,28 @@ describe("the detail's history on the caller's session", () => {
         ],
         error: null,
       },
-      audit_logs: (query) => {
-        auditReads.push(query);
-
-        return {
-          data: [
-            {
-              id: "log-relink",
-              action: "staged_gift_donor_relinked",
-              details: { source_surface: "donor_crm_record" },
-              created_at: "2026-05-03T00:00:00.000Z",
-            },
-            {
-              id: "log-posted",
-              action: "staged_gift_posted",
-              details: { staged_gift_id: stagedGiftId },
-              created_at: "2026-05-05T00:00:00.000Z",
-            },
-            {
-              id: "log-resend",
-              action: "receipt_resend_requested",
-              details: { source_surface: "contribution_hub" },
-              created_at: "2026-05-06T00:00:00.000Z",
-            },
-          ],
-          error: null,
-        };
+      "rpc/staff_gift_command_history": {
+        data: [
+          {
+            id: "log-resend",
+            action: "receipt_resend_requested",
+            source_surface: "contribution_hub",
+            created_at: "2026-05-06T00:00:00.000Z",
+          },
+          {
+            id: "log-posted",
+            action: "staged_gift_posted",
+            source_surface: null,
+            created_at: "2026-05-05T00:00:00.000Z",
+          },
+          {
+            id: "log-relink",
+            action: "staged_gift_donor_relinked",
+            source_surface: "donor_crm_record",
+            created_at: "2026-05-03T00:00:00.000Z",
+          },
+        ],
+        error: null,
       },
     });
 
@@ -818,24 +713,17 @@ describe("the detail's history on the caller's session", () => {
       withHolds: false,
     });
 
-    expect(auditReads).toHaveLength(1);
-    const auditRead = auditReads[0];
-    assert.isDefined(auditRead);
-    expect(auditRead.eqFilters.get("tenant_id")).toBe(tenantId);
-    const auditRead1 = auditReads[0];
-    assert.isDefined(auditRead1);
-    expect(new Set(auditRead1.inFilters.get("resource_id"))).toEqual(
-      new Set([stagedGiftId, postedGiftId]),
-    );
-    const auditRead2 = auditReads[0];
-    assert.isDefined(auditRead2);
-    expect(new Set(auditRead2.inFilters.get("action"))).toEqual(
-      new Set([
-        "staged_gift_posted",
-        "staged_gift_donor_relinked",
-        "receipt_resend_requested",
-      ]),
-    );
+    expect(commandHistoryReads).toEqual([
+      {
+        p_donation_id: donationId,
+        p_actions: [
+          "staged_gift_posted",
+          "staged_gift_donor_relinked",
+          "receipt_resend_requested",
+        ],
+        p_limit: 50,
+      },
+    ]);
     expect(
       detail.auditEvents.map(({ id, actionType, sourceSurface }) => [
         id,

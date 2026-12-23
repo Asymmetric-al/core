@@ -54,11 +54,11 @@ An authorized administrator MAY change an organization-level fund's restriction 
 
 ### Requirement: Closed Fund Rule
 
-A closed organization-level fund MUST refuse new gifts without a fallback. A gift begun before closure MUST still stage and post to that Fund ID when payment succeeds. At renewal, a recurring gift to a closed fund MUST incur no charge or redirection, and the donor and staff MUST be told so the donor can choose how to proceed. A correction MUST refuse a closed or hidden destination fund, while an authorized correction MAY move a posted line out under the usual append-only rules.
+A closed fund of any kind MUST refuse new gifts without a fallback. A gift begun before closure MUST still stage and post to that Fund ID when payment succeeds. At renewal, a recurring gift to a closed fund MUST incur no charge or redirection, and the donor and staff MUST be told so the donor can choose how to proceed. A correction MUST refuse a closed or hidden destination fund, while an authorized correction MAY move a posted line out under the usual append-only rules.
 
 #### Scenario: A new gift names a closed fund
 
-- GIVEN an administrator has closed an organization-level fund with a reason
+- GIVEN an administrator has closed a fund of any kind with a reason
 - WHEN a donor starts checkout for its Fund ID
 - THEN intake refuses before creating a payment intent and offers no substitute target
 - AND historical gifts and issued receipts keep their original Fund ID
@@ -82,6 +82,18 @@ A closed organization-level fund MUST refuse new gifts without a fallback. A gif
 - WHEN the proposed destination fund is closed or hidden
 - THEN the correction is refused and the line keeps its designation
 - AND a correction out of a closed or hidden fund to an eligible destination follows the usual append-only rules
+
+#### Scenario: A fund with a running commitment cannot close
+
+- GIVEN an active monthly gift names a fund of any kind, or money collected for it is not yet allocated
+- WHEN an administrator tries to close the fund
+- THEN the close is refused with the reason and the fund stays open
+
+#### Scenario: A missionary fund closes while the worker's own page takes gifts
+
+- GIVEN an administrator has closed a missionary fund
+- WHEN a donor gives on the worker's own page
+- THEN the gift names the ministry assignment and not the fund, and is accepted as before
 
 ### Requirement: An Organization-Level Fund Locks Its Legal Entity
 

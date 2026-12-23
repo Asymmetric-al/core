@@ -515,21 +515,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const expected = {
         funds: (m) => staffRows(m, ["fA"], ["fB"]),
-        donations: (m) => {
-          if (TA_STAFF.has(m) || TB_STAFF.has(m)) {
-            return staffRows(m, ["g1", "g2", "g3", "g4"], ["g5"]);
-          }
-
-          return (
-            {
-              mSGd: ["g1"],
-              mMGd: ["g2"],
-              mMGm: ["g3"],
-              mDon: ["g4"],
-              mMis: ["g1", "g2", "g4"],
-            }[m] ?? []
-          );
-        },
+        donations: (m) => staffRows(m, ["g1", "g2", "g3", "g4"], ["g5"]),
         support_saved_views: (m) => {
           if (m === "mAdm") {
             return ["vWork", "vAdm", "vDev", "vNull"];
@@ -551,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
       const kind: Record<keyof typeof expected, string> = {
         funds: "a pure staff-wide read moved to the helper",
         donations:
-          "a staff-or-own read: staff all, a donor their own gifts, a missionary the gifts to them",
+          "a staff read: staff all, a donor and a missionary none (AL-2671: they read theirs through donor_own_donations and missionary_own_legacy_gifts, below)",
         support_saved_views:
           "a narrowed read kept: personal views only to their owner or the administrator",
         crm_notes: "D-82: a restricted note only under the administrator flag",
@@ -589,6 +575,34 @@ describe.skipIf(!ADMIN_URL)(
               reads(who, {}, table),
               `${table}, ${who} with no header`,
             ).resolves.toEqual(read([]));
+          }
+        },
+      );
+
+      it.each([
+        [
+          "donor_own_donations",
+          "select gift ->> 'id' k from jsonb_array_elements(public.donor_own_donations()) as gift",
+          { mSGd: ["g1"], mMGd: ["g2"], mDon: ["g4"] },
+        ],
+        [
+          "missionary_own_legacy_gifts",
+          "select id::text k from public.missionary_own_legacy_gifts()",
+          { mMGm: ["g3"], mMis: ["g1", "g2", "g4"] },
+        ],
+      ] satisfies [string, string, Record<string, string[]>][])(
+        "%s gives each donor or missionary row the gifts the donations policy gave it before (AL-2671)",
+        async (_reader, sql, own) => {
+          for (const [m, keys] of Object.entries(own)) {
+            const answer = await as(userOf(m), under(m), sql);
+
+            expect(
+              {
+                keys: answer.rows.map((row) => keyOf(row.k)).sort(),
+                code: answer.code,
+              },
+              m,
+            ).toEqual(read(keys));
           }
         },
       );

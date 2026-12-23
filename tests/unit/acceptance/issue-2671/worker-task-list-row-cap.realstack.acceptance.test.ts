@@ -243,6 +243,7 @@ describe.skipIf(!ADMIN_URL)(
           profileId: one.user,
           tenantId: one.tenant,
           assignmentId: one.assignment,
+          loginEmail: null,
         });
 
         expect(
