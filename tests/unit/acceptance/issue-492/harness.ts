@@ -56,7 +56,11 @@ export const FIELD_ACCOUNTS = ["field_accounts.view"];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
-export const HELD_BY_NO_BUNDLE = ["eve.manage"];
+
+export const DATA_TOOLS = words(`imports.view imports.prepare imports.run
+  imports.replace_values imports.clear_values imports.reverse imports.switch`);
+
+export const HELD_BY_NO_BUNDLE = ["eve.manage", ...DATA_TOOLS];
 
 export const ALL = [
   ...CONTRIB,

@@ -346,6 +346,10 @@ function refundLandsAfterFirstPostedRead() {
         return { data: count, error: null };
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
+      }
+
       if (fn === "donor_own_avatar_state") {
         return { data: [{ state: "none", asset_id: null }], error: null };
       }
@@ -543,6 +547,10 @@ function racingLedger(input: {
         );
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
+      }
+
       if (fn === "donor_own_avatar_state") {
         return { data: [{ state: "none", asset_id: null }], error: null };
       }
@@ -568,6 +576,7 @@ const snapshotOf = (client: ReturnType<typeof portalClient>) =>
     sessionClient: client,
     profileId: "prof-1",
     tenantId: TENANT,
+    loginEmail: null,
   });
 
 describe("donor portal snapshot: posted amounts and refunds from one consistent read (AL-2681 WP8c-2 Piece 7b)", () => {
@@ -576,6 +585,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       sessionClient: refundLandsAfterFirstPostedRead(),
       profileId: "prof-1",
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));

@@ -324,11 +324,10 @@ function sendFor(surface: string) {
         if (
           surface === "Mission Control" &&
           endpoint ===
-            `GET ${ROOT}/rest/v1/profiles?select=email%2Cfirst_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
+            `GET ${ROOT}/rest/v1/profiles?select=first_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
         ) {
           return Response.json([
             {
-              email: "user@example.test",
               first_name: "Test",
               last_name: "Staff",
               avatar_url: null,

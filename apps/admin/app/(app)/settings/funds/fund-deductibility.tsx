@@ -19,6 +19,7 @@ import { runDetached } from "../../_lib/route-guards";
 import {
   ORGANIZATION_FUNDS_QUERY_PREFIX,
   fundAnswer,
+  fundLabel,
   loadDeductibilityDefaults,
   setDeductibilityDefault,
   setFundDeductibility,
@@ -60,7 +61,7 @@ export function FundDeductibilityDialog({
 }) {
   return (
     <DeductibilityDialog
-      title={`What donors receive: ${fund.name}`}
+      title={`What donors receive: ${fundLabel(fund)}`}
       description="This answer is for every gift to this fund, unless a gift has its own."
       legend="In return for a gift, donors receive"
       noneLabel="No answer for this fund"

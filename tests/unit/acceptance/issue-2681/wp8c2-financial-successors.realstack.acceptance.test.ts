@@ -45,7 +45,8 @@ const call = "select pg_temp.apply_successor($1,$2,$3,$4,$5,$6,true) as id";
 async function installCaller(db: Client) {
   await db.query(`create function pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
     returns uuid language plpgsql security definer set search_path='' as $$
-    begin return private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7); end $$`);
+    begin return private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7); end $$;
+    grant execute on function pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean) to authenticated`);
 }
 
 async function gift(db: Client, side: Side, imported = false) {

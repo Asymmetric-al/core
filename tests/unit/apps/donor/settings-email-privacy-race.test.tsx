@@ -34,7 +34,7 @@ import {
 } from "@asym/database/session-hold";
 
 type DonorState = {
-  doNotEmail: boolean;
+  newsOptOut: boolean;
   givingPreferences: {
     defaultAnonymousToRecipient: boolean;
   };
@@ -53,7 +53,7 @@ type StoreState = {
 const store = vi.hoisted(() => {
   const state: StoreState = {
     donor: {
-      doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: { defaultAnonymousToRecipient: false },
     },
     calls: [],
@@ -63,7 +63,7 @@ const store = vi.hoisted(() => {
     state,
     reset() {
       state.donor = {
-        doNotEmail: false,
+        newsOptOut: false,
         givingPreferences: { defaultAnonymousToRecipient: false },
       };
       state.calls = [];
@@ -108,7 +108,7 @@ const patchRequest = z.strictObject({
 });
 
 const patchBody = z.strictObject({
-  doNotEmail: z.boolean().optional(),
+  newsOptOut: z.boolean().optional(),
   givingPreferences: z
     .strictObject({ defaultAnonymousToRecipient: z.boolean() })
     .optional(),
@@ -201,7 +201,7 @@ test("serializes repeated email preference flips so the last click wins", async 
   await act(async () => {
     const call = store.state.calls[0];
     assert.isDefined(call);
-    expect(call.patch).toStrictEqual({ doNotEmail: true });
+    expect(call.patch).toStrictEqual({ newsOptOut: true });
     call.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
@@ -209,13 +209,13 @@ test("serializes repeated email preference flips so the last click wins", async 
   await act(async () => {
     const call1 = store.state.calls[1];
     assert.isDefined(call1);
-    expect(call1.patch).toStrictEqual({ doNotEmail: false });
+    expect(call1.patch).toStrictEqual({ newsOptOut: false });
     call1.resolve();
   });
   view.rerender(settings());
 
   await waitFor(() => expect(news.getAttribute("aria-checked")).toBe("true"));
-  expect(store.state.donor.doNotEmail).toBe(false);
+  expect(store.state.donor.newsOptOut).toBe(false);
   expect(screen.getByRole("status").textContent).toBe("Saved.");
   expect(store.state.calls).toHaveLength(2);
 });
@@ -242,7 +242,7 @@ test("saves different preferences one at a time, in click order", async () => {
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
   const call2 = store.state.calls[0];
   assert.isDefined(call2);
-  expect(call2.patch).toEqual({ doNotEmail: true });
+  expect(call2.patch).toEqual({ newsOptOut: true });
   // The name save waits for the email save instead of racing it.
   expect(getQueryClient().isMutating()).toBe(1);
   expect(store.state.calls).toHaveLength(1);
@@ -268,7 +268,7 @@ test("saves different preferences one at a time, in click order", async () => {
   expect(news.getAttribute("aria-checked")).toBe("false");
   expect(showName.getAttribute("aria-checked")).toBe("false");
   expect(store.state.donor).toMatchObject({
-    doNotEmail: true,
+    newsOptOut: true,
     givingPreferences: { defaultAnonymousToRecipient: true },
   });
 });

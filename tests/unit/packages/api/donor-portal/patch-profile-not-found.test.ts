@@ -135,7 +135,7 @@ describe("a donor profile save for a login whose profile row is gone (AL-2671 la
 
   it("keeps the donor-record answer for a not-found refusal without that hint", async () => {
     m.updateError = { code: "P0002", message: "Donor profile not found" };
-    const r = await patch({ doNotEmail: true });
+    const r = await patch({ newsOptOut: true });
     const requestId: unknown = expect.any(String);
     expect(r).toEqual({
       status: 404,

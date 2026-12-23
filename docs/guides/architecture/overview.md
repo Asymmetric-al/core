@@ -106,11 +106,12 @@ the proxy alone: `/home` is redirected to `/` before it
 (`apps/donor/next.config.ts`), and the checkout page makes its own two name
 reads (`resolve_verified_host` and `resolve_home_host`). The organization and
 the Site come from the `host` header alone; a page path is admitted only when
-that Site has a live release of that page whose subject the publish check
-would still accept: its funds are the organization's and not the fee fund,
-and of their state only an organization fund's closing or hiding is read; its
-workers, named or owning those funds, are the organization's, and none is
-do-not-publish, unreviewed or, on a listed page, restricted or high risk. The
+that Site has a live release of that page whose subject may still be shown: its
+funds are the organization's and not the fee fund; its workers, named or owning
+those funds, are the organization's, and none is do-not-publish, unreviewed or,
+on a listed page, restricted or high risk. A fund's closing or hiding does not
+refuse the page: the body read takes off its Give links to a closed fund of any
+kind and to a hidden organization fund. The
 proxy forwards that release's ID as
 `x-asym-release-id` (one sent by the client never passes). The read also
 answers whether that release is listed (null on a status read); the proxy

@@ -591,7 +591,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
           "/rest/v1/profiles",
           {
             select:
-              "id,email,first_name,last_name,full_name,display_name,phone,avatar_url,user_id",
+              "id,first_name,last_name,full_name,display_name,phone,avatar_url,user_id",
             id: "eq.profile-1",
           },
         ],

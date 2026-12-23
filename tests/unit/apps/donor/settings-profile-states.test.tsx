@@ -40,6 +40,7 @@ function snapshot() {
       ...portal.donor,
       name: null,
       doNotEmail: false,
+      newsOptOut: false,
       givingPreferences: {},
     },
   } satisfies DonorPortalSnapshot;

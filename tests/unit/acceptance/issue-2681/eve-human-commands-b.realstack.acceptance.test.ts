@@ -369,10 +369,9 @@ describe.skipIf(!ADMIN_URL)(
           const revoked = await caller(db, A, "admin");
           await revoke(db, revoked);
           const blank = await caller(db, A, "admin");
-          await db.query(
-            "UPDATE public.profiles SET email = '   ' WHERE id = $1",
-            [blank.user],
-          );
+          await db.query("UPDATE auth.users SET email = '   ' WHERE id = $1", [
+            blank.user,
+          ]);
 
           for (const operator of [staff, donor, revoked, blank]) {
             await onOperatorList(db, operator);

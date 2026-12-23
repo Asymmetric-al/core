@@ -59,6 +59,13 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 | `care.access`                            | care            | Plan 5.4 (AL-2675)                   |
 | `workspace_guide.manage`                 | workspace_guide | Workspace depth (AL-2147)            |
 | `imports.commit`                         | imports         | Plan 5.4 (AL-2675)                   |
+| `imports.view`                           | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.prepare`                        | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.run`                            | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.replace_values`                 | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.clear_values`                   | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.reverse`                        | imports         | Phase 30, P30-F05 (AL-2548)          |
+| `imports.switch`                         | imports         | Phase 30, P30-F05 (AL-2548)          |
 | `partners.add`                           | partners        | D-16 ruling on Add Partner (AL-2678) |
 | `eve.manage`                             | eve             | No holder since AL-2910 (ADR-0241)   |
 
@@ -134,6 +141,25 @@ have started for one Legal Entity), with
 `20270313036000_al1134_field_accounts_doorway.sql`. The same two subjects hold
 it. It opens the start status only. Each later command, and each view of an
 assignment or an account, brings a right of its own (Phase 21, D17 and D19).
+
+AL-2548 added the seven Data Tools keys: `imports.view`, `imports.prepare`,
+`imports.run`, `imports.replace_values`, `imports.clear_values`,
+`imports.reverse` and `imports.switch`. No bundle, role or default subject holds
+them, so nobody gains anything today. Phase 12's Data Tools module will grant
+them, one at a time or by level:
+
+| Level  | Keys it adds                                                                             |
+| ------ | ---------------------------------------------------------------------------------------- |
+| View   | `imports.view`                                                                           |
+| Manage | `imports.prepare`, `imports.run`                                                         |
+| Admin  | `imports.replace_values`, `imports.clear_values`, `imports.reverse` and `imports.switch` |
+
+The four Admin keys are sensitive and never sit on View or Manage. Data Tools
+asks one place,
+`packages/api/src/admin/imports-migration/data-tools-access.ts`. It answers for
+one organization at that moment and refuses everyone until Phase 12 delivers the
+module. `imports.commit` is not a Data Tools key: it stays the tenant
+administrator's key for the older import screen.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
 sub-role is an edit to its bundle. Mobilizer and hr hold the same atoms today:
