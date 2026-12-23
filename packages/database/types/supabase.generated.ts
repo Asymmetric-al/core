@@ -18660,6 +18660,10 @@ export type Database = {
           given_cents: number;
         }[];
       };
+      donor_own_news_opt_out: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       donor_own_pledges: { Args: { p_limit?: number | null }; Returns: Json };
       donor_own_receipt_file_download: {
         Args: { p_posted_gift_id: string | null };

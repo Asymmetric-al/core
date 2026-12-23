@@ -347,6 +347,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   caller_has_donor_history: "whether the caller's own login is a donor's",
   current_user_suspended_donor_assignments: "the caller's own memberships",
   donor_own_feed_context: "the caller's own donor record id",
+  donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
   organization_website_host: "the organization's public web address",
