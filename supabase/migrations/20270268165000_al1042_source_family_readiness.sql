@@ -55,7 +55,7 @@
 -- Recovery. A second run stops at the first CREATE FUNCTION (42723) and
 -- changes nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.accounting_source_readiness_changes') IS NOT NULL;
--- Down: rollback_20270268140000_al1042_source_family_readiness.sql, which
+-- Down: rollback_20270268165000_al1042_source_family_readiness.sql, which
 -- refuses while any readiness row exists.
 
 BEGIN;
