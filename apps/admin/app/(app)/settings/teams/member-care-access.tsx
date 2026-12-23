@@ -310,7 +310,7 @@ export function MemberCareAccessDialog({
           <div className="pr-9 text-start">
             <DialogTitle>{words.title}</DialogTitle>
           </div>
-          <DialogDescription className="text-start">
+          <DialogDescription>
             {enabled
               ? MEMBER_CARE_EXPLANATION
               : "Member Care closes for you. Your administrator role stays as it is, and the records are kept."}

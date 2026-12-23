@@ -22,6 +22,8 @@
 -- The record: public.audit_logs, membership_granted (as in 20261124020000) with
 -- self_assigned, and membership_revoked in the shape revoke_membership writes.
 --
+-- EXPAND-EXCEPTION: the REVOKE takes back the schema CREATE this same transaction grants to tenant_guard for the owner of the new function; no lasting privilege is removed. issue=AL-2899
+--
 -- Down: rollback_20270268210000_al2899_own_member_care_access.sql.
 
 BEGIN;
