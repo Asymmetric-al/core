@@ -86,6 +86,16 @@ export const OUTCOMES = {
     reason: "This monitor isn't allowed to make this change.",
     nextStep: "Ask an Asym operator to make the change.",
   },
+  binding_target_conflict: {
+    status: 409,
+    reason: "This source record is already linked to a different record.",
+    nextStep: "Check which record it belongs to.",
+  },
+  no_real_carrier: {
+    status: 409,
+    reason: "Links to source records can't be used yet.",
+    nextStep: "Ask Asym when this will be available.",
+  },
   unexpected_failure: {
     status: 500,
     reason: "We couldn't finish this because of a problem on our side.",

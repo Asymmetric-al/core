@@ -8188,6 +8188,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      imports_migration_source_namespaces: {
+        Row: {
+          environment: string;
+          id: string;
+          installation: string;
+          mode: string;
+          registered_at: string;
+          registered_by: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_system: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          id?: string;
+          installation: string;
+          mode: string;
+          registered_at?: string;
+          registered_by: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_system: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          id?: string;
+          installation?: string;
+          mode?: string;
+          registered_at?: string;
+          registered_by?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_system?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_source_namespaces_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_switch_changes: {
         Row: {
           changed_at: string;
@@ -16779,9 +16824,6 @@ export type Database = {
           org_settings: Json | null;
           slug: string;
           status: string;
-          stripe_publishable_key: string | null;
-          stripe_secret_key: string | null;
-          stripe_webhook_secret: string | null;
           updated_at: string | null;
         };
         ComputedFields: never;
@@ -16796,9 +16838,6 @@ export type Database = {
           org_settings?: Json | null;
           slug: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Update: {
@@ -16812,12 +16851,76 @@ export type Database = {
           org_settings?: Json | null;
           slug?: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Relationships: [];
+      };
+      workflow_chunk_leases: {
+        Row: {
+          chunk_key: number;
+          chunk_size: number | null;
+          completed_at: string | null;
+          created_at: string;
+          dispatch_request_id: string;
+          fencing_token: number;
+          idempotency_key: string;
+          lease_expires_at: string | null;
+          plan_revision: number;
+          result: Json | null;
+          status: string;
+          subject_id: string;
+          subject_type: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          chunk_key: number;
+          chunk_size?: number | null;
+          completed_at?: string | null;
+          created_at?: string;
+          dispatch_request_id: string;
+          fencing_token: number;
+          idempotency_key?: never;
+          lease_expires_at?: string | null;
+          plan_revision: number;
+          result?: Json | null;
+          status: string;
+          subject_id: string;
+          subject_type: string;
+          tenant_id: string;
+        };
+        Update: {
+          chunk_key?: number;
+          chunk_size?: number | null;
+          completed_at?: string | null;
+          created_at?: string;
+          dispatch_request_id?: string;
+          fencing_token?: number;
+          idempotency_key?: never;
+          lease_expires_at?: string | null;
+          plan_revision?: number;
+          result?: Json | null;
+          status?: string;
+          subject_id?: string;
+          subject_type?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workflow_chunk_leases_dispatch_request_fkey";
+            columns: ["tenant_id", "dispatch_request_id"];
+            isOneToOne: false;
+            referencedRelation: "workflow_dispatch_requests";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "workflow_chunk_leases_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       workflow_dispatch_requests: {
         Row: {
@@ -18160,6 +18263,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_workflow_chunk: {
+        Args: {
+          p_chunk_size?: number | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_held_token?: number | null;
+          p_lease_seconds: number | null;
+          p_recovery_limit?: number | null;
+          p_stop?: boolean | null;
+        };
+        Returns: Json;
+      };
       claim_workflow_dispatch_request: {
         Args: { p_lease_seconds?: number | null; p_request_id: string | null };
         Returns: Json;
@@ -18237,6 +18352,16 @@ export type Database = {
           p_failure_code?: string | null;
           p_fencing_token: string | null;
           p_outcome: string | null;
+        };
+        Returns: Json;
+      };
+      complete_workflow_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_has_next: boolean | null;
+          p_result: Json | null;
         };
         Returns: Json;
       };
@@ -19177,6 +19302,37 @@ export type Database = {
           receipt_file_reissue_pending: boolean;
           status: string;
           template_version: number;
+        }[];
+      };
+      donor_own_record: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          address: Json;
+          avatar_url: string;
+          default_update_frequency: string;
+          do_not_contact: boolean;
+          do_not_email: boolean;
+          email: string;
+          first_gift_date: string;
+          frequency: string;
+          gift_count: number;
+          giving_preferences: Json;
+          has_active_pledge: boolean;
+          id: string;
+          joined_date: string;
+          last_gift_amount: number;
+          last_gift_date: string;
+          location: string;
+          mobile: string;
+          name: string;
+          phone: string;
+          preferred_contact: string;
+          preferred_language: string;
+          receipt_email_frequency: string;
+          status: string;
+          stripe_customer_configured: boolean;
+          tenant_id: string;
+          total_given: number;
         }[];
       };
       donor_own_refund_entry_count: {
@@ -20275,6 +20431,33 @@ export type Database = {
           work_phone: string;
         }[];
       };
+      missionary_own_pledge_rows: {
+        Args: {
+          p_active_only?: boolean | null;
+          p_after_id?: string | null;
+          p_donor_ids?: string[] | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donor_id: string;
+          end_date: string;
+          frequency: string;
+          id: string;
+          is_current_commitment: boolean;
+          missionary_id: string;
+          next_payment_date: string;
+          payment_method: string;
+          payments_completed: number;
+          payments_remaining: number;
+          start_date: string;
+          status: string;
+          total_expected: number;
+          total_paid: number;
+        }[];
+      };
       missionary_own_record: {
         Args: {
           p_assignment_id: string | null;
@@ -21267,6 +21450,10 @@ export type Database = {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
       };
+      read_imports_source_namespace: {
+        Args: { p_namespace_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
       read_job_imports_switches: {
         Args: { p_dispatch_request_id: string | null };
@@ -21646,6 +21833,15 @@ export type Database = {
         Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
       };
+      register_imports_source_namespace: {
+        Args: {
+          p_installation: string | null;
+          p_mode: string | null;
+          p_source_system: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       reject_ministry_update: {
         Args: {
           p_post_id: string | null;
@@ -21736,6 +21932,15 @@ export type Database = {
             };
             Returns: Json;
           };
+      renew_workflow_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_lease_seconds: number | null;
+        };
+        Returns: Json;
+      };
       replace_staged_gift_allocations: {
         Args: {
           p_allocations: Json | null;

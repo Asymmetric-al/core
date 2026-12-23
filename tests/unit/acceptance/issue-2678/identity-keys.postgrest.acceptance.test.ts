@@ -138,36 +138,56 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(donorActivitySchema.parse(rows[0]).id).toBe(ids.aDonor);
     });
 
-    it("a backfilled donor and a claimed donor whose donor record names no profile each read their own gifts and activities, and nobody else's", async () => {
-      for (const [who, gift, activity, donor] of [
-        ["donor", ids.gDonor, ids.aDonor, ids.dDonor],
-        ["claimed", ids.gClaimed, ids.aClaimed, ids.dClaimed],
-      ] satisfies [Person, string, string, string][]) {
-        for (const [table, expected] of [
-          ["donations", gift],
-          ["donor_activities", activity],
-          ["donors", donor],
-        ] as const) {
-          const response = await as(
-            who,
-            `rest/v1/${table}?select=id&tenant_id=eq.${TA}`,
-          );
+    it("a backfilled donor and a claimed donor whose donor record names no profile each read their own donor record and gifts, and nobody else's (AL-2671: the gifts through donor_own_donations and, for the missionary, missionary_own_legacy_gifts; donations and donor_activities answer them no row, while staff read both activities)", async () => {
+      const idsFrom = async (
+        who: Person,
+        path: string,
+        args?: Record<string, never>,
+      ) => {
+        const response = await as(who, path, { body: args });
+        const answer = await body(response);
+        expect(response.status, JSON.stringify(answer)).toBe(200);
 
-          expect(response.status).toBe(200);
-          expect(
-            readResponseRows(await body(response)).map((r) => r.id),
-          ).toEqual([expected]);
+        return readResponseRows(answer).map((r) => r.id);
+      };
+
+      for (const [who, gift, donor] of [
+        ["donor", ids.gDonor, ids.dDonor],
+        ["claimed", ids.gClaimed, ids.dClaimed],
+      ] satisfies [Person, string, string][]) {
+        for (const [table, expected] of [
+          ["donations", []],
+          ["donor_activities", []],
+          ["donors", [donor]],
+        ] as const) {
+          await expect(
+            idsFrom(who, `rest/v1/${table}?select=id&tenant_id=eq.${TA}`),
+            `${table}, ${who}`,
+          ).resolves.toEqual(expected);
         }
+
+        await expect(
+          idsFrom(who, "rest/v1/rpc/donor_own_donations", {}),
+          `donor_own_donations, ${who}`,
+        ).resolves.toEqual([gift]);
       }
 
-      const missionaryGifts = await as(
-        "missionary",
-        `rest/v1/donations?select=id&tenant_id=eq.${TA}&order=amount.asc`,
-      );
-
-      expect(
-        readResponseRows(await body(missionaryGifts)).map((r) => r.id),
-      ).toEqual([ids.gDonor, ids.gClaimed]);
+      await expect(
+        idsFrom(
+          "admin",
+          `rest/v1/donor_activities?select=id&tenant_id=eq.${TA}&order=title.desc`,
+        ),
+      ).resolves.toEqual([ids.aDonor, ids.aClaimed]);
+      await expect(
+        idsFrom("missionary", `rest/v1/donations?select=id&tenant_id=eq.${TA}`),
+      ).resolves.toEqual([]);
+      await expect(
+        idsFrom(
+          "missionary",
+          "rest/v1/rpc/missionary_own_legacy_gifts?order=amount.asc",
+          {},
+        ),
+      ).resolves.toEqual([ids.gDonor, ids.gClaimed]);
 
       const otherTenant = await as(
         "staffB",

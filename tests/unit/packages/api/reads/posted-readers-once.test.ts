@@ -427,6 +427,17 @@ function createFakeClient(
         return new FakeQuery(tables.donors ?? []).eq("tenant_id", TENANT);
       }
 
+      if (fn === "missionary_own_pledge_rows") {
+        return new FakeQuery(tables.donor_pledges ?? []);
+      }
+
+      if (fn === "donor_own_record") {
+        return new FakeQuery(tables.donors ?? []).in(
+          "party_id",
+          (tables.account_links ?? []).map((link) => link.party_id),
+        );
+      }
+
       if (fn === "missionary_own_legacy_gifts") {
         return new FakeQuery(tables.donations ?? [])
           .eq("tenant_id", TENANT)
