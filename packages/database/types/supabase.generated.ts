@@ -137,6 +137,52 @@ export type Database = {
           },
         ];
       };
+      accounting_roots: {
+        Row: {
+          legal_entity_id: string;
+          revision: number;
+          start_command_id: string;
+          started_at: string;
+          started_by: string;
+          started_by_assignment_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          legal_entity_id: string;
+          revision?: number;
+          start_command_id: string;
+          started_at?: string;
+          started_by: string;
+          started_by_assignment_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          legal_entity_id?: string;
+          revision?: number;
+          start_command_id?: string;
+          started_at?: string;
+          started_by?: string;
+          started_by_assignment_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "accounting_roots_legal_entity_same_tenant_fk";
+            columns: ["tenant_id", "legal_entity_id"];
+            isOneToOne: true;
+            referencedRelation: "legal_entities";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "accounting_roots_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       assets: {
         Row: {
           created_at: string | null;
@@ -351,6 +397,180 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "tenants";
             referencedColumns: ["id"];
+          },
+        ];
+      };
+      communication_event_relations: {
+        Row: {
+          created_at: string;
+          event_id: string;
+          related_id: string;
+          related_type: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          event_id: string;
+          related_id: string;
+          related_type: string;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          event_id?: string;
+          related_id?: string;
+          related_type?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "communication_event_relations_tenant_id_event_id_fkey";
+            columns: ["tenant_id", "event_id"];
+            isOneToOne: false;
+            referencedRelation: "communication_events";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_event_relations_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      communication_events: {
+        Row: {
+          actor_kind: string;
+          actor_user_id: string | null;
+          channel: string;
+          consent_snapshot: Json | null;
+          correlation_id: string;
+          created_at: string;
+          direction: string;
+          email_send_log_id: string | null;
+          id: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at: string;
+          reason: string | null;
+          recipient_conversation_id: string | null;
+          recipient_kind: string;
+          recipient_party_id: string | null;
+          recipient_user_id: string | null;
+          rendered_locale: string | null;
+          retention_class: string;
+          scope_kind: string;
+          scope_owner_id: string;
+          site_id: string | null;
+          status: string;
+          support_message_id: string | null;
+          tenant_id: string;
+          updated_at: string;
+          visibility: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_kind: string;
+          actor_user_id?: string | null;
+          channel: string;
+          consent_snapshot?: Json | null;
+          correlation_id?: string;
+          created_at?: string;
+          direction: string;
+          email_send_log_id?: string | null;
+          id?: string;
+          idempotency_key: string;
+          kind: string;
+          occurred_at: string;
+          reason?: string | null;
+          recipient_conversation_id?: string | null;
+          recipient_kind: string;
+          recipient_party_id?: string | null;
+          recipient_user_id?: string | null;
+          rendered_locale?: string | null;
+          retention_class: string;
+          scope_kind?: string;
+          scope_owner_id?: never;
+          site_id?: string | null;
+          status: string;
+          support_message_id?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+          visibility?: string;
+        };
+        Update: {
+          actor_kind?: string;
+          actor_user_id?: string | null;
+          channel?: string;
+          consent_snapshot?: Json | null;
+          correlation_id?: string;
+          created_at?: string;
+          direction?: string;
+          email_send_log_id?: string | null;
+          id?: string;
+          idempotency_key?: string;
+          kind?: string;
+          occurred_at?: string;
+          reason?: string | null;
+          recipient_conversation_id?: string | null;
+          recipient_kind?: string;
+          recipient_party_id?: string | null;
+          recipient_user_id?: string | null;
+          rendered_locale?: string | null;
+          retention_class?: string;
+          scope_kind?: string;
+          scope_owner_id?: never;
+          site_id?: string | null;
+          status?: string;
+          support_message_id?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+          visibility?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "communication_events_tenant_id_email_send_log_id_fkey";
+            columns: ["tenant_id", "email_send_log_id"];
+            isOneToOne: false;
+            referencedRelation: "email_send_logs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_recipient_conversation_id_fkey";
+            columns: ["tenant_id", "recipient_conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "support_conversations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_recipient_party_id_fkey";
+            columns: ["tenant_id", "recipient_party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_site_id_fkey";
+            columns: ["tenant_id", "site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "communication_events_tenant_id_support_message_id_fkey";
+            columns: ["tenant_id", "support_message_id"];
+            isOneToOne: false;
+            referencedRelation: "support_messages";
+            referencedColumns: ["tenant_id", "id"];
           },
         ];
       };
@@ -4122,10 +4342,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "email_suppressions_group_id_fkey";
-            columns: ["group_id"];
+            columns: ["tenant_id", "group_id"];
             isOneToOne: false;
             referencedRelation: "email_suppression_groups";
-            referencedColumns: ["id"];
+            referencedColumns: ["tenant_id", "id"];
           },
           {
             foreignKeyName: "email_suppressions_tenant_id_fkey";
@@ -11276,6 +11496,7 @@ export type Database = {
           currency: string;
           effective_at: string;
           entry_kind: string;
+          entry_number: number | null;
           entry_reason: string | null;
           id: string;
           legal_entity_id: string;
@@ -11293,6 +11514,7 @@ export type Database = {
           currency: string;
           effective_at?: string;
           entry_kind: string;
+          entry_number?: number | null;
           entry_reason?: string | null;
           id?: string;
           legal_entity_id: string;
@@ -11309,6 +11531,7 @@ export type Database = {
           currency?: string;
           effective_at?: string;
           entry_kind?: string;
+          entry_number?: number | null;
           entry_reason?: string | null;
           id?: string;
           legal_entity_id?: string;
@@ -11375,6 +11598,7 @@ export type Database = {
           line_number: number;
           missionary_id: string | null;
           posted_gift_id: string;
+          posted_name: string | null;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -11389,6 +11613,7 @@ export type Database = {
           line_number: number;
           missionary_id?: string | null;
           posted_gift_id: string;
+          posted_name?: string | null;
           tenant_id: string;
         };
         Update: {
@@ -11402,6 +11627,7 @@ export type Database = {
           line_number?: number;
           missionary_id?: string | null;
           posted_gift_id?: string;
+          posted_name?: string | null;
           tenant_id?: string;
         };
         Relationships: [
@@ -20278,6 +20504,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_accounting_doorway: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
@@ -21705,6 +21935,16 @@ export type Database = {
         Returns: Json;
       };
       start_account_claim: { Args: { p_tenant_id: string }; Returns: Json };
+      start_accounting_setup: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       start_backfill_donor_avatar: {
         Args: {
           p_byte_size: number | null;

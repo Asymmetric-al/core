@@ -162,8 +162,10 @@ export function projectCurrentReceiptFields(
 
 export {
   normalizeSharedCurrencyCode,
+  resolveSharedDesignationLabel,
   resolveSharedFundDisplayName,
   SHARED_FEE_COVER_FUND_NAME,
+  SHARED_UNNAMED_WORKER_NAME,
 } from "./fund-display";
 
 export const SHARED_PAYMENT_STATUS_LABELS: Record<

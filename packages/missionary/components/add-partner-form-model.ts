@@ -9,15 +9,40 @@ const PARTNER_FREQUENCY_VALUES = [
   "Irregular",
 ] as const;
 
+export const PARTNER_FREQUENCY_OPTIONS = [
+  { label: "Monthly", value: "Monthly" },
+  { label: "One-Time", value: "One-Time" },
+  { label: "Annually", value: "Annually" },
+  { label: "Irregular or not known", value: "Irregular" },
+] as const satisfies readonly {
+  label: string;
+  value: (typeof PARTNER_FREQUENCY_VALUES)[number];
+}[];
+
+export function expectedGivingLabel(frequency: string): string {
+  return (
+    PARTNER_FREQUENCY_OPTIONS.find((option) => option.value === frequency)
+      ?.label ??
+    (frequency.trim() || "Not known")
+  );
+}
+
 export const partnerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
   phone: z.string(),
   type: z.enum(PARTNER_TYPE_VALUES),
-  frequency: z.enum(PARTNER_FREQUENCY_VALUES),
+  frequency: z.enum(
+    PARTNER_FREQUENCY_VALUES,
+    "Choose how often you expect this partner to give",
+  ),
   location: z.string().trim().min(2, "Location is required"),
 });
 
 export type PartnerFormValues = z.infer<typeof partnerSchema>;
+
+type PartnerFormDraft = Omit<PartnerFormValues, "frequency"> & {
+  frequency: PartnerFormValues["frequency"] | null;
+};
 
 export type PartnerCommandBody = {
   name: string;
@@ -27,12 +52,12 @@ export type PartnerCommandBody = {
   location: string;
 };
 
-export function createInitialPartnerFormValues(): PartnerFormValues {
+export function createInitialPartnerFormValues(): PartnerFormDraft {
   return {
     name: "",
     phone: "",
     type: "Individual",
-    frequency: "Monthly",
+    frequency: null,
     location: "",
   };
 }
