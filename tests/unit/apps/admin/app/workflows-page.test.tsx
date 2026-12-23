@@ -137,6 +137,29 @@ describe("Workflow runs page", () => {
     ).toContain("Completed1");
   });
 
+  it("counts handed-off runs apart: In progress holds only work that is still going, and Completed claims nothing Core did not see finish", async () => {
+    respond(
+      [
+        run("a", "handed_off", "visible"),
+        run("b", "handed_off", "visible"),
+        run("c", "processing", "visible"),
+        run("d", "completed", "visible"),
+      ],
+      0,
+    );
+    render(<WorkflowsRoute />);
+    await screen.findByText(/Showing the latest 4 runs, up to 50/);
+
+    const figures =
+      screen.getByRole("region", { name: "Workflow summary" }).textContent ??
+      "";
+
+    expect(figures).toContain("In progress1");
+    expect(figures).toContain("Handed off2");
+    expect(figures).toContain("Completed1");
+    expect(figures).not.toContain("State not known");
+  });
+
   it("counts urgent runs once and lists only them from the callout", async () => {
     respond(
       [

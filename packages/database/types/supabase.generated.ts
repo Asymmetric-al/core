@@ -22705,6 +22705,10 @@ export type Database = {
           missionary_count: number;
         }[];
       };
+      staff_organization_funds_awaiting_review: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       staff_post_authors: {
         Args: { p_post_ids: string[] | null };
         Returns: {
