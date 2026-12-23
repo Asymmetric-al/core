@@ -734,8 +734,39 @@ first one under `at_open`; a refusal also turns the history row `suppressed`.
 When a record already claimed is taken up again, only the delivery record takes
 the new answer, because the first call may have reached Resend. When the claim
 ends a mail for another reason first (withheld, or a changed request), the later
-answer is not stored. Every other status change waits for #556. A later change
-to a donor or a suppression changes no snapshot.
+answer is not stored. A later change to a donor or a suppression changes no
+snapshot.
+
+Later delivery facts move that row's `status`, in the transaction that records
+them, and never add a row. A mail with more than one row changes none of them.
+The rule is `private.communication_delivery_step`. It follows the reducer table
+of the Phase 17 requirements, which has only provider events, and adds `unknown`
+and `not_sent` for outcomes Core sets itself:
+
+- What Core learns when it claims, settles or sweeps a mail, or replaces its
+  receipt, gives `sent`, `failed`, `unknown`, `not_sent` or `suppressed`. A
+  record that is `pending` or `submitting` leaves the row as it is.
+- A provider event gives `sent`, `delayed`, `delivered`, `failed`, `bounced` or
+  `suppressed`. The last four are final. A late or repeated weaker event changes
+  nothing.
+- `unknown` gives way to any other fact and replaces only `queued`. `not_sent`
+  replaces only `queued` and `unknown`; with any other fact it is a conflict, in
+  either order.
+- A complaint sets `complained_at`, the provider's time of the complaint that
+  Core received first. It sets `delivered` when no final fact is known.
+- A fact that contradicts the status, such as `delivered` after `bounced`, does
+  not replace it. `delivery_conflict` keeps the first such fact and
+  `delivery_conflict_at` the moment Core found it. That is the one repair case
+  of the message. Later contradictions stay in `email_events` only. No screen
+  shows the case yet; #898 owns that work.
+- `email.opened`, `email.clicked` and unknown types stay in `email_events` only.
+
+The delivery record and the row can differ on purpose. After a failure and then
+a delivery, the record and the gift's receipt say `sent`, while the row says
+`failed` with the conflict `delivered`. Mail without a row keeps its evidence in
+`email_events`. Facts recorded before this rule was installed, or while it is
+rolled back, are not applied to the row, and a contradiction across that gap
+opens no case.
 
 A new mail purpose must be added to `private.record_mail_communication`; until
 then, opening its record fails. Business code cannot import the provider's send
