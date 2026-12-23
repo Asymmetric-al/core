@@ -45,8 +45,10 @@ import {
   acceptAs,
   changeStaffRole,
   changed,
+  endAssignment,
   entitiesInWorker,
   grantsOf,
+  lastRoleChange,
   login,
   scopeAudits,
   setScope,
@@ -359,6 +361,193 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             entitiesInWorker(db, org.tenant, moved),
           ).resolves.toEqual([]);
+        });
+      });
+
+      it.each(["legal_entity", "all_legal_entities"] as const)(
+        "gives an earlier assignment only what the present one holds when it ended with another %s",
+        async (scope) => {
+          await inTx(db, async () => {
+            const { admin, finance, entity, second, tenant } =
+              await limitedToFirst();
+
+            const earlier = await staffRow(db, tenant, finance.user, {
+              active: true,
+              staffRole: "development",
+            });
+
+            const extra = scope === "legal_entity" ? second : null;
+            await changed(db, admin, {
+              membership: earlier,
+              scope,
+              entity: extra,
+            });
+            await endAssignment(db, admin, earlier);
+
+            await expect(
+              changeStaffRole(db, admin, finance.assignment, "development"),
+            ).resolves.toBe(earlier);
+            await expect(
+              entitiesInWorker(db, tenant, earlier),
+            ).resolves.toEqual([entity]);
+            await expect(lastRoleChange(db, tenant)).resolves.toMatchObject({
+              withdrawn_legal_entities: [{ scope, legal_entity_id: extra }],
+            });
+          });
+        },
+      );
+    });
+
+    describe("a withdrawal and the person's other assignments", () => {
+      it("keeps a withdrawn entity away when the person is invited back to an earlier role", async () => {
+        await inTx(db, async () => {
+          const { admin, entity, second, tenant } = await limitedToFirst();
+          const person = await login(db);
+          const earlier = await acceptAs(db, admin, person);
+          await changed(db, admin, { membership: earlier, entity });
+          await changed(db, admin, { membership: earlier, entity: second });
+
+          const present = await changeStaffRole(
+            db,
+            admin,
+            earlier,
+            "development",
+          );
+
+          await changed(db, admin, {
+            membership: present,
+            entity: second,
+            granted: false,
+          });
+
+          await expect(acceptAs(db, admin, person)).resolves.toBe(earlier);
+          await expect(entitiesInWorker(db, tenant, earlier)).resolves.toEqual([
+            entity,
+          ]);
+          await expect(entitiesInWorker(db, tenant, present)).resolves.toEqual([
+            entity,
+          ]);
+          await expect(scopeAudits(db, tenant)).resolves.toContainEqual(
+            expect.objectContaining({
+              action: "assignment_legal_entity_withdrawn",
+              resource_id: present,
+              details: {
+                reason: "Year-end cover",
+                assignment_id: admin.assignment,
+                target_user_id: person.user,
+                scope: "legal_entity",
+                legal_entity_id: second,
+                ended_assignment_ids: [earlier],
+              },
+            }),
+          );
+        });
+      });
+
+      it("keeps the only entity away in a one-entity organization", async () => {
+        await inTx(db, async () => {
+          const org = await oneEntityTenant(db);
+          const admin = await staff(db, org, "admin");
+          const person = await login(db);
+          const earlier = await acceptAs(db, admin, person);
+
+          const present = await changeStaffRole(
+            db,
+            admin,
+            earlier,
+            "development",
+          );
+
+          await changed(db, admin, {
+            membership: present,
+            entity: org.entity,
+            granted: false,
+          });
+
+          await expect(acceptAs(db, admin, person)).resolves.toBe(earlier);
+          await expect(
+            entitiesInWorker(db, org.tenant, earlier),
+          ).resolves.toEqual([]);
+        });
+      });
+
+      it.each([true, false])(
+        "takes All entities from an ended assignment when one entity is withdrawn by name (held now: %s)",
+        async (held) => {
+          await inTx(db, async () => {
+            const { admin, entity, second, tenant } = await limitedToFirst();
+            const person = await login(db);
+            const earlier = await acceptAs(db, admin, person);
+            await changed(db, admin, { membership: earlier, entity });
+            await changed(db, admin, {
+              membership: earlier,
+              scope: "all_legal_entities",
+            });
+
+            const present = await staffRow(db, tenant, person.user, {
+              active: true,
+              staffRole: "development",
+            });
+
+            await changed(db, admin, {
+              membership: present,
+              entity: held ? second : entity,
+            });
+            await endAssignment(db, admin, earlier);
+
+            const withdrawal = {
+              membership: present,
+              entity: second,
+              granted: false,
+            };
+
+            await expect(changed(db, admin, withdrawal)).resolves.toMatchObject(
+              { changed: true },
+            );
+            await expect(changed(db, admin, withdrawal)).resolves.toMatchObject(
+              { changed: false },
+            );
+
+            await expect(acceptAs(db, admin, person)).resolves.toBe(earlier);
+            await expect(
+              entitiesInWorker(db, tenant, earlier),
+            ).resolves.toEqual([entity]);
+          });
+        },
+      );
+
+      it("leaves the entities of the person's other live assignment, and of other people, alone", async () => {
+        await inTx(db, async () => {
+          const { admin, finance, entity, second, tenant } =
+            await limitedToFirst();
+
+          const other = await staffRow(db, tenant, finance.user, {
+            active: true,
+            staffRole: "development",
+          });
+
+          const colleague = await login(db);
+          const left = await acceptAs(db, admin, colleague);
+
+          for (const membership of [finance.assignment, other, left]) {
+            await changed(db, admin, { membership, entity: second });
+          }
+
+          await endAssignment(db, admin, left);
+          const before = await grantsOf(db, left);
+          await changed(db, admin, {
+            membership: finance.assignment,
+            entity: second,
+            granted: false,
+          });
+
+          await expect(
+            entitiesInWorker(db, tenant, finance.assignment),
+          ).resolves.toEqual([entity]);
+          await expect(entitiesInWorker(db, tenant, other)).resolves.toEqual([
+            second,
+          ]);
+          await expect(grantsOf(db, left)).resolves.toEqual(before);
         });
       });
     });

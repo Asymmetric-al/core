@@ -23,10 +23,14 @@
 --    exist, and only the assignment's own entities are looked at.
 -- 5. tenant_guard.set_assignment_legal_entity (people.manage_members), with
 --    its public wrapper: gives or withdraws one entity, or All, and writes
---    its audit row in the same transaction.
+--    its audit row in the same transaction. A withdrawal also reaches the
+--    person's ended staff assignments, All entities included, because an
+--    invitation can make one live again; the audit row then names them. The
+--    person's other live assignments keep theirs.
 -- 6. tenant_guard.change_membership_role, replaced whole from
 --    20270174010000: a role change that moves a person to another assignment
---    row takes their entities along, withdrawals included.
+--    row takes their entities along, withdrawals included. Its audit row
+--    names what it withdrew from the row it made live, when there is any.
 -- 7. public.current_assignment_legal_entities(): the same entities for the
 --    assignment of the present request.
 --
@@ -304,6 +308,7 @@ DECLARE
   v_target RECORD;
   v_now TIMESTAMPTZ;
   v_changed BOOLEAN;
+  v_ended UUID[];
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
   PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
@@ -327,7 +332,15 @@ BEGIN
   PERFORM 1
      FROM authz.memberships AS m
     WHERE m.tenant_id = v_ctx.tenant_id
-      AND m.id IN (v_ctx.assignment_id, p_membership_id)
+      AND (
+        m.id IN (v_ctx.assignment_id, p_membership_id)
+        OR m.user_id = (
+          SELECT t.user_id
+            FROM authz.memberships AS t
+           WHERE t.tenant_id = v_ctx.tenant_id
+             AND t.id = p_membership_id
+        )
+      )
     ORDER BY m.id
       FOR UPDATE;
 
@@ -386,6 +399,7 @@ BEGIN
           withdrawn_at = NULL,
           withdrawn_by = NULL
       WHERE g.withdrawn_at IS NOT NULL;
+    v_changed := FOUND;
   ELSE
     IF p_legal_entity_id IS NOT NULL
        AND EXISTS (
@@ -400,15 +414,40 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
 
-    UPDATE authz.assignment_legal_entity_grants AS g
-       SET withdrawn_at = v_now,
-           withdrawn_by = v_ctx.actor_id
-     WHERE g.tenant_id = v_ctx.tenant_id
-       AND g.assignment_id = v_target.id
-       AND g.legal_entity_id IS NOT DISTINCT FROM p_legal_entity_id
-       AND g.withdrawn_at IS NULL;
+    WITH withdrawn AS (
+      UPDATE authz.assignment_legal_entity_grants AS g
+         SET withdrawn_at = v_now,
+             withdrawn_by = v_ctx.actor_id
+       WHERE g.tenant_id = v_ctx.tenant_id
+         AND g.withdrawn_at IS NULL
+         AND (
+           (
+             g.assignment_id = v_target.id
+             AND g.legal_entity_id IS NOT DISTINCT FROM p_legal_entity_id
+           )
+           OR (
+             g.assignment_id IN (
+               SELECT m.id
+                 FROM authz.memberships AS m
+                WHERE m.tenant_id = v_ctx.tenant_id
+                  AND m.user_id = v_target.user_id
+                  AND m.role = 'staff'
+                  AND NOT m.is_active
+             )
+             AND (
+               g.legal_entity_id IS NOT DISTINCT FROM p_legal_entity_id
+               OR g.scope = 'all_legal_entities'
+             )
+           )
+         )
+      RETURNING g.assignment_id
+    )
+    SELECT pg_catalog.count(*) > 0,
+           pg_catalog.array_agg(DISTINCT w.assignment_id)
+             FILTER (WHERE w.assignment_id <> v_target.id)
+      INTO v_changed, v_ended
+      FROM withdrawn AS w;
   END IF;
-  v_changed := FOUND;
 
   IF v_changed THEN
     INSERT INTO public.audit_logs (
@@ -428,7 +467,9 @@ BEGIN
         'target_user_id', v_target.user_id,
         'scope', p_scope,
         'legal_entity_id', p_legal_entity_id
-      )
+      ) || CASE WHEN v_ended IS NULL
+                THEN '{}'::JSONB
+                ELSE pg_catalog.jsonb_build_object('ended_assignment_ids', v_ended) END
     );
   END IF;
 
@@ -475,6 +516,7 @@ DECLARE
   v_other_op RECORD;
   v_result UUID;
   v_admins UUID[];
+  v_withdrawn JSONB;
   v_now TIMESTAMPTZ;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
@@ -689,19 +731,31 @@ BEGIN
      WHERE m.id = v_target.id
        AND m.tenant_id = v_ctx.tenant_id;
 
-    UPDATE authz.assignment_legal_entity_grants AS g
-       SET withdrawn_at = v_now,
-           withdrawn_by = v_ctx.actor_id
-     WHERE g.tenant_id = v_ctx.tenant_id
-       AND g.assignment_id = v_result
-       AND g.withdrawn_at IS NULL
-       AND NOT EXISTS (
-         SELECT 1
-           FROM authz.assignment_legal_entity_grants AS o
-          WHERE o.tenant_id = g.tenant_id
-            AND o.assignment_id = v_target.id
-            AND o.legal_entity_id IS NOT DISTINCT FROM g.legal_entity_id
-       );
+    WITH withdrawn AS (
+      UPDATE authz.assignment_legal_entity_grants AS g
+         SET withdrawn_at = v_now,
+             withdrawn_by = v_ctx.actor_id
+       WHERE g.tenant_id = v_ctx.tenant_id
+         AND g.assignment_id = v_result
+         AND g.withdrawn_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1
+             FROM authz.assignment_legal_entity_grants AS o
+            WHERE o.tenant_id = g.tenant_id
+              AND o.assignment_id = v_target.id
+              AND o.legal_entity_id IS NOT DISTINCT FROM g.legal_entity_id
+         )
+      RETURNING g.scope, g.legal_entity_id
+    )
+    SELECT pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object(
+               'scope', w.scope,
+               'legal_entity_id', w.legal_entity_id
+             )
+             ORDER BY w.scope, w.legal_entity_id
+           )
+      INTO v_withdrawn
+      FROM withdrawn AS w;
 
     INSERT INTO authz.assignment_legal_entity_grants (
       tenant_id, assignment_id, scope, legal_entity_id,
@@ -783,7 +837,9 @@ BEGIN
         'staff_role', v_staff,
         'is_tenant_admin', v_admin
       )
-    )
+    ) || CASE WHEN v_withdrawn IS NULL
+              THEN '{}'::JSONB
+              ELSE pg_catalog.jsonb_build_object('withdrawn_legal_entities', v_withdrawn) END
   );
 
   RETURN pg_catalog.jsonb_build_object(

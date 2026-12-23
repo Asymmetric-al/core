@@ -188,11 +188,45 @@ export async function changeStaffRole(
   return readText(readRow(readRow(answer.rows[0]).r).membership_id);
 }
 
+export async function endAssignment(
+  db: Client,
+  admin: Staff,
+  assignment: string,
+) {
+  const answer = await asCaller(
+    db,
+    admin,
+    "SELECT public.revoke_membership($1, $2, 'Leaves the team') AS r",
+    [admin.tenant, assignment],
+  );
+
+  if (!answer.ok) {
+    throw new Error(`revoke refused: ${answer.code} ${answer.message}`);
+  }
+}
+
+export async function lastRoleChange(db: Client, tenant: string) {
+  await role(db, null);
+
+  return readRow(
+    readRow(
+      (
+        await db.query(
+          `SELECT details FROM public.audit_logs
+            WHERE tenant_id = $1 AND action = 'membership_role_changed'
+            ORDER BY created_at DESC, id DESC LIMIT 1`,
+          [tenant],
+        )
+      ).rows[0],
+    ).details,
+  );
+}
+
 export async function staffRow(
   db: Client,
   tenant: string,
   user: string,
-  state: { active: boolean },
+  state: { active: boolean; staffRole?: string },
 ) {
   await role(db, null);
 
@@ -200,9 +234,9 @@ export async function staffRow(
     (
       await db.query(
         `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, revoked_at)
-         VALUES ($1, $2, 'staff', 'finance', $3::boolean, CASE WHEN $3::boolean THEN NULL ELSE now() END)
+         VALUES ($1, $2, 'staff', $4, $3::boolean, CASE WHEN $3::boolean THEN NULL ELSE now() END)
          RETURNING id`,
-        [user, tenant, state.active],
+        [user, tenant, state.active, state.staffRole ?? "finance"],
       )
     ).rows[0],
   );
