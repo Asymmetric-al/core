@@ -101,7 +101,7 @@ const SKIP_STATUS = {
   requested: (date: string) =>
     `The donor asked to skip the gift on ${date}. It is not set yet.`,
   confirmed: (date: string) =>
-    `The donor skipped the gift on ${date}. No payment is due for that date.`,
+    `The gift on ${date} will be skipped, as the donor asked. It is set at the payment provider.`,
   uncertain: (date: string) =>
     `The donor asked to skip the gift on ${date}. We could not confirm it. Check the subscription with the payment provider.`,
   failed: (date: string) =>

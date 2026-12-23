@@ -80,6 +80,8 @@ type GiftRow = Omit<
   "skip" | "following_date" | "skipped_dates" | "can_skip"
 > & {
   skip?: { date: string; state: string } | null;
+  amount_change?: string;
+  card_change?: string;
   following_date?: string | null;
   skipped_dates?: string[];
   can_skip?: boolean;
@@ -87,15 +89,18 @@ type GiftRow = Omit<
 };
 
 async function open(row: GiftRow = gift, wallet = false) {
+  const client = new QueryClient();
   send.mockResolvedValueOnce(list(row));
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MonthlyGifts donorId="donor" hasLegacy={false} wallet={wallet}>
         <p>Earlier page</p>
       </MonthlyGifts>
     </QueryClientProvider>,
   );
   await screen.findByRole("heading", { name: "$75.00 a month" });
+
+  return client;
 }
 
 const skipButton = () =>
@@ -208,7 +213,7 @@ test.each([
   ],
   [
     "failed",
-    "We couldn’t skip your gift on Feb 10, 2027. It is still planned.",
+    "We couldn’t skip your gift on Feb 10, 2027. It may still be charged.",
   ],
 ])("says plainly when a skip is %s", async (state, words) => {
   await open({
@@ -231,24 +236,110 @@ test("keeps skipped dates in the gift's history", async () => {
   expect(screen.getByText("Active")).toBeTruthy();
 });
 
-test("shows the server's words when the gift is already being processed", async () => {
+const tooLate =
+  "This gift is already being processed, so it was not skipped. You can choose to skip the one after it.";
+
+const refusal = (error: string) => Response.json({ error }, { status: 409 });
+
+test("closes the panel when the gift is already being processed, and asks again for the gift after it", async () => {
   await open();
   press("Skip next gift");
-  send.mockResolvedValueOnce(
-    Response.json(
-      {
-        error:
-          "This gift is already being processed. Your change will apply to the next eligible gift.",
-      },
-      { status: 409 },
-    ),
+  send.mockResolvedValueOnce(refusal(tooLate)).mockResolvedValueOnce(
+    list({
+      ...gift,
+      next_date: "2027-03-10",
+      following_date: "2027-04-10",
+    }),
   );
   press("Confirm skip");
 
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "This gift is already being processed. Your change will apply to the next eligible gift.",
-  );
+  const message = await screen.findByText(tooLate);
+  expect(message.closest("[role='status']")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Confirm skip" })).toBeNull();
   expect(screen.queryByText(/Skip requested/)).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { name: "$75.00 a month" }),
+  );
+  expect(send).toHaveBeenCalledTimes(3);
+
+  press("Skip next gift");
+  expect(screen.getByText(/^Skip your/).textContent).toContain(
+    "gift on Mar 10, 2027 to",
+  );
+  expect(screen.queryByText(tooLate)).toBeNull();
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+test("keeps the date the donor read when the list moves on behind an open panel", async () => {
+  const client = await open();
+  press("Skip next gift");
+  send.mockResolvedValueOnce(
+    list({
+      ...gift,
+      next_date: "2027-03-10",
+      following_date: "2027-04-10",
+    }),
+  );
+  await client.invalidateQueries();
+  await screen.findByText(/^Next gifts.*Mar 10, 2027, Apr 10, 2027/);
+
+  expect(screen.getByText(/^Skip your/).textContent).toBe(
+    "Skip your $75.00 gift on Feb 10, 2027 to General fund and Ruth Example. You won’t owe it later. Your next gift would then be on Mar 10, 2027.",
+  );
+  send
+    .mockResolvedValueOnce(refusal(tooLate))
+    .mockResolvedValueOnce(list(gift));
+  press("Confirm skip");
+  await screen.findByText(tooLate);
+
+  const body: unknown = await new Response(
+    send.mock.calls[2]?.[1]?.body,
+  ).json();
+
+  expect(body).toMatchObject({ date: "2027-02-10" });
+});
+
+test.each([
+  ["skip", { skip: { date: "2027-02-10", state: "uncertain" } }],
+  ["amount change", { amount_change: "uncertain" }],
+  ["card change", { card_change: "uncertain" }],
+])("offers only the stop while a %s is uncertain", async (_name, change) => {
+  await open({ ...gift, ...change });
+
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Stop monthly gift"]);
+});
+
+test("offers no skip for a gift that awaits proof", async () => {
+  send.mockResolvedValueOnce(
+    Response.json({
+      commitments: [
+        {
+          group_id: groupId,
+          status: "active",
+          revision: 4,
+          ctrl_state: "managed",
+          unverified: true,
+          can_request_stop: true,
+          stop_failed: false,
+        },
+      ],
+      nextCursor: null,
+    }),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MonthlyGifts donorId="donor" hasLegacy={false}>
+        <p>Earlier page</p>
+      </MonthlyGifts>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("heading", { name: "Unverified monthly gift" });
+
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Stop monthly gift"]);
 });
 
 test("never claims a skip when the answer is lost, and repeats the same request", async () => {
@@ -312,7 +403,7 @@ test.each([
   ],
   [
     { skip: { date: "2027-02-10", state: "confirmed" } },
-    "The donor skipped the gift on February 10, 2027. No payment is due for that date.",
+    "The gift on February 10, 2027 will be skipped, as the donor asked. It is set at the payment provider.",
   ],
   [
     { skip: { date: "2027-02-10", state: "failed" } },

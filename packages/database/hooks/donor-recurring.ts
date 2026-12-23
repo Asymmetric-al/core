@@ -190,6 +190,15 @@ export function useMonthlyChange(
         await client.invalidateQueries({ queryKey: key(donorId, source) });
       }
     },
+    onError: async (error, input) => {
+      if (
+        input.action === "skip" &&
+        "status" in error &&
+        error.status === 409
+      ) {
+        await client.invalidateQueries({ queryKey: key(donorId, source) });
+      }
+    },
     retry: false,
   });
 }

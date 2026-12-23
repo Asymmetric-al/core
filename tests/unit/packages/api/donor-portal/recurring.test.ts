@@ -430,7 +430,7 @@ test.each([
     "recurring_skip_too_late",
     "55000",
     409,
-    "This gift is already being processed. Your change will apply to the next eligible gift.",
+    "This gift is already being processed, so it was not skipped. You can choose to skip the one after it.",
   ],
   [
     "recurring_skip_open",

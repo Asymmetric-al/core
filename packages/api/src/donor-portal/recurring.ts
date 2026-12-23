@@ -38,7 +38,7 @@ const answer = z.object({
 });
 
 const SKIP_TOO_LATE =
-  "This gift is already being processed. Your change will apply to the next eligible gift.";
+  "This gift is already being processed, so it was not skipped. You can choose to skip the one after it.";
 
 const SKIP_OPEN =
   "You already asked to skip a gift. You can skip another one after that date.";

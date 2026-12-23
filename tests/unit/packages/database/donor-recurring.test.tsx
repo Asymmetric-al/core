@@ -87,6 +87,32 @@ test("keeps a parked cancellation pending and refreshes the donor list", async (
   expect(invalidated()).toBe(true);
 });
 
+test.each([
+  { status: 409, refreshed: true },
+  { status: 500, refreshed: false },
+])(
+  "refreshes the list after a refused skip ($status: $refreshed)",
+  async ({ status, refreshed }) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ error: "No." }, { status })),
+    );
+    const { submit, invalidated } = monthlyChange();
+
+    await act(async () => {
+      await expect(
+        submit({
+          action: "skip",
+          body: { key, revision: 4, date: "2027-02-10" },
+        }),
+      ).rejects.toMatchObject({ status });
+    });
+    expect(invalidated()).toBe(refreshed);
+  },
+);
+
 const monthlyStops = z.array(
   z.object({
     group_id: z.uuid(),

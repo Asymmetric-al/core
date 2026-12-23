@@ -71,13 +71,13 @@ const skipStatus = {
   uncertain: (date: string) =>
     `We couldn’t confirm that your gift on ${date} will be skipped. It may still be charged. Contact the organization before trying again.`,
   failed: (date: string) =>
-    `We couldn’t skip your gift on ${date}. It is still planned.`,
+    `We couldn’t skip your gift on ${date}. It may still be charged.`,
 };
 
 type Edit =
   | { kind: "amount"; lineId: string }
   | { kind: "cancel" }
-  | { kind: "skip" }
+  | { kind: "skip"; date: string; following: string }
   | { kind: "card" };
 
 type Notice = Edit["kind"] | "parked" | null;
@@ -235,12 +235,14 @@ function Controls({
   gift,
   wallet,
   notify,
+  refuseSkip,
 }: {
   donorId: string;
   source: MonthlyGiftSource;
   gift: Gift;
   wallet: boolean;
   notify: (kind: Notice) => void;
+  refuseSkip: (message: string) => void;
 }) {
   const mutation = useMonthlyChange(donorId, gift.group_id, source);
   const detail = gift.unverified ? null : gift;
@@ -330,7 +332,18 @@ function Controls({
 
     const uncertain =
       detail?.amount_change === "uncertain" ||
-      detail?.card_change === "uncertain";
+      detail?.card_change === "uncertain" ||
+      detail?.skip?.state === "uncertain";
+
+    const skippable =
+      !wallet &&
+      !restricted &&
+      !uncertain &&
+      detail.can_skip === true &&
+      detail.next_date &&
+      detail.following_date
+        ? { date: detail.next_date, following: detail.following_date }
+        : null;
 
     return (
       <div className="flex flex-wrap gap-2">
@@ -367,17 +380,12 @@ function Controls({
               : "Change card"}
           </Button>
         )}
-        {!wallet &&
-        detail &&
-        !restricted &&
-        detail.can_skip === true &&
-        detail.next_date &&
-        detail.following_date ? (
+        {skippable ? (
           <Button
             id={skipId}
             ref={handOffSkipFocus}
             variant="outline"
-            onClick={() => choose({ kind: "skip" })}
+            onClick={() => choose({ kind: "skip", ...skippable })}
           >
             Skip next gift
           </Button>
@@ -452,7 +460,7 @@ function Controls({
       lines.filter((item) => !item.is_fee_cover).map((item) => item.label),
     );
 
-    preview = `Skip your ${money(detail, detail.amount_cents)} gift on ${formatPledgeDate(detail.next_date, "en-US")} to ${destinations}. You won’t owe it later. Your next gift would then be on ${formatPledgeDate(detail.following_date ?? null, "en-US")}.`;
+    preview = `Skip your ${money(detail, detail.amount_cents)} gift on ${formatPledgeDate(edit.date, "en-US")} to ${destinations}. You won’t owe it later. Your next gift would then be on ${formatPledgeDate(edit.following, "en-US")}.`;
   } else if (line && detail) {
     const fees = fee ? `, including ${money(detail, fee)} for processing` : "";
 
@@ -499,10 +507,10 @@ function Controls({
 
           return;
         }
-      } else if (edit?.kind === "skip" && detail?.next_date) {
+      } else if (edit?.kind === "skip") {
         await mutation.mutateAsync({
           action: "skip",
-          body: { ...base, date: detail.next_date },
+          body: { ...base, date: edit.date },
         });
       } else {
         return;
@@ -511,16 +519,20 @@ function Controls({
       close();
       notify(line ? "amount" : (edit?.kind ?? null));
     } catch (error_) {
-      const refused =
+      if (
         edit?.kind === "skip" &&
         error_ instanceof Error &&
         "status" in error_ &&
-        error_.status === 409;
+        error_.status === 409
+      ) {
+        close();
+        refuseSkip(error_.message);
+
+        return;
+      }
 
       setError(
-        refused
-          ? error_.message
-          : "We couldn’t confirm this change. Reload your gift before trying again.",
+        "We couldn’t confirm this change. Reload your gift before trying again.",
       );
     }
   }
@@ -698,6 +710,7 @@ function MonthlyGift({
 }) {
   const [notice, setNotice] = useState<Notice>(null);
   const [skipAskedAt, setSkipAskedAt] = useState<number | null>(null);
+  const [skipRefusal, setSkipRefusal] = useState("");
   const active = gift.status === "active" || gift.status === "past_due";
   const stopping = gift.status === "stop_pending";
 
@@ -722,15 +735,25 @@ function MonthlyGift({
       ? ({ date: detail.next_date, state: "requested" } as const)
       : null);
 
+  function focusGift() {
+    document
+      .querySelector<HTMLElement>(`#${monthlyGiftAnchor(gift.group_id)}`)
+      ?.focus();
+  }
+
   function notify(kind: Notice) {
     setNotice(kind);
     setSkipAskedAt(kind === "skip" ? gift.revision : null);
+    setSkipRefusal("");
 
     if (kind === "skip") {
-      document
-        .querySelector<HTMLElement>(`#${monthlyGiftAnchor(gift.group_id)}`)
-        ?.focus();
+      focusGift();
     }
+  }
+
+  function refuseSkip(message: string) {
+    setSkipRefusal(message);
+    focusGift();
   }
 
   return (
@@ -776,6 +799,7 @@ function MonthlyGift({
               source={source}
               wallet={wallet}
               notify={notify}
+              refuseSkip={refuseSkip}
             />
           )}
           {stopFailed ? (
@@ -794,6 +818,7 @@ function MonthlyGift({
                   )}
                 </p>
               ) : null}
+              {skipRefusal ? <p>{skipRefusal}</p> : null}
               {notice === "cancel" ? (
                 <p>Stop requested. Allow time for the provider to confirm.</p>
               ) : null}
