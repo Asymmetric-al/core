@@ -10,6 +10,7 @@ import type {
   PaymentBindingStatus,
   PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { loadDocument } from "@asym/database/document-reload";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -20,7 +21,7 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
@@ -151,10 +152,11 @@ function getServerOnboardingNoticeSnapshot(): "return" | "refresh" | null {
 
 type FetchPaymentAccountsResult =
   | { ok: true; data: PaymentAccountsResponse }
-  | { ok: false; error: string; transient: boolean };
+  | { ok: false; error: string; noAccess: boolean; transient: boolean };
 
 type AccountsState =
   | { status: "loading"; data: null }
+  | { status: "no-access"; data: null }
   | { status: "ready" | "refreshing"; data: PaymentAccountsResponse }
   | { status: "error"; data: PaymentAccountsResponse | null; error: string };
 
@@ -196,6 +198,7 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
     return {
       ok: false,
       error: UNREAD_ACCOUNTS,
+      noAccess: false,
       transient: error instanceof TypeError,
     };
   }
@@ -211,6 +214,7 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
     return {
       ok: false,
       error: failureText(error, UNREAD_ACCOUNTS),
+      noAccess: response.status === 403,
       transient:
         response.status >= 500 || [408, 425, 429].includes(response.status),
     };
@@ -266,6 +270,25 @@ function bindingBadgeLabel(
 
 type ZoneDraft = { zone: string };
 
+function PaymentAccountsNoAccess() {
+  return (
+    <Alert role="note">
+      <AlertTitle>No access to payment accounts</AlertTitle>
+      <AlertDescription>
+        <p>
+          Your active assignment can&apos;t manage your organization&apos;s
+          payment accounts. Ask an administrator of this organization.
+        </p>
+        <div className="pt-2">
+          <ButtonLink variant="outline" render={<Link href="/" />}>
+            Go to home
+          </ButtonLink>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export default function PaymentAccountsPage() {
   const [accounts, setAccounts] = useState<AccountsState>({
     status: "loading",
@@ -316,10 +339,14 @@ export default function PaymentAccountsPage() {
     getServerOnboardingNoticeSnapshot,
   );
 
-  const withdrawAccounts = useCallback((error: string) => {
+  const withdrawAccounts = useCallback((error: string, noAccess = false) => {
     accessVersion.current += 1;
     readSeq.current += 1;
-    setAccounts({ status: "error", data: null, error });
+    setAccounts(
+      noAccess
+        ? { status: "no-access", data: null }
+        : { status: "error", data: null, error },
+    );
     setReasons({});
     setTaxIds({});
     setTaxIdReasons({});
@@ -354,7 +381,10 @@ export default function PaymentAccountsPage() {
   const applyAccountsResult = useCallback(
     (seq: number, result: FetchPaymentAccountsResult) => {
       if (!result.ok && !result.transient && seq > lastSuccessfulRead.current) {
-        withdrawAccounts(result.error);
+        withdrawAccounts(
+          result.error,
+          result.noAccess && lastSuccessfulRead.current === 0,
+        );
 
         return false;
       }
@@ -670,6 +700,8 @@ export default function PaymentAccountsPage() {
         <Skeleton className="h-44 rounded-xl" />
       </div>
     );
+  } else if (accounts.status === "no-access") {
+    contentSection = <PaymentAccountsNoAccess />;
   } else if (accounts.data === null) {
     contentSection = (
       <Alert variant="destructive">
@@ -1101,7 +1133,7 @@ export default function PaymentAccountsPage() {
           </Alert>
         ) : null}
 
-        {onboardingNotice === "refresh" ? (
+        {onboardingNotice === "refresh" && accounts.status !== "no-access" ? (
           <Alert>
             <RefreshCw aria-hidden="true" className="size-4" />
             <AlertTitle>Onboarding link expired</AlertTitle>

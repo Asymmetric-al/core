@@ -104,7 +104,9 @@ function FundShare({ fund }: { fund: FundRow }) {
 function FundLabel({ fund }: { fund: FundRow }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-sm font-medium">{fund.label}</span>
+      <span className="text-sm font-medium whitespace-normal wrap-anywhere">
+        {fund.label}
+      </span>
       {fund.restrictionClass ? (
         <span className="text-xs text-muted-foreground">
           {fund.restrictionClass}

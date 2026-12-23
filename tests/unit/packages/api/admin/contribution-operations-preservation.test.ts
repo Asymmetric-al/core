@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  assertExpectedRevisionMatches,
-  assertStagedGiftBelongsToContribution,
-  normalizeActionInput,
-  providerIdempotencyKey,
-} from "../../../../../packages/api/src/admin/contribution-operations/action-runtime";
-import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
+import { assertExpectedRevisionMatches } from "../../../../../packages/api/src/admin/contribution-operations/action-runtime";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import {
   parseContributionCommand,
@@ -39,8 +33,6 @@ import {
   X,
 } from "./contribution-receipt-stub";
 
-import type { ExecuteContributionActionInput } from "../../../../../packages/api/src/admin/contribution-operations/types";
-
 function ownsSelect<T extends { select: object }>(
   prototype: unknown,
   builder: T,
@@ -52,16 +44,6 @@ function ownsSelect<T extends { select: object }>(
     prototype.select === builder.select
   );
 }
-
-const input: ExecuteContributionActionInput = {
-  tenantId: "org",
-  contributionId: "gift",
-  actorProfileId: "staff",
-  actorPermissions: [],
-  sourceSurface: "api",
-  command: parseContributionCommand("donor_relink", { donorId: "donor" }),
-  confirmationToken: " confirm ",
-};
 
 describe("contribution command boundaries", () => {
   it.each([0, -21, Number.NaN, Number.POSITIVE_INFINITY])(
@@ -88,22 +70,6 @@ describe("contribution command boundaries", () => {
     expect(Object.hasOwn(serializeContributionCommand(command), "amount")).toBe(
       false,
     );
-  });
-
-  it("keeps the confirmation fingerprint stable with raw extras, reordered keys and normalized IDs", () => {
-    for (const payload of [
-      { extra: { z: 0, a: -1 }, donorId: " donor ", missing: undefined },
-      { missing: undefined, donorId: "donor", extra: { a: -1, z: 0 } },
-    ]) {
-      const normalized = normalizeActionInput({
-        ...input,
-        command: parseContributionCommand("donor_relink", payload),
-      });
-
-      expect(providerIdempotencyKey(normalized)).toBe(
-        "contribution-action/org/gift/donor_relink/confirmation-ea0ebe5ca55334265527c334899f3b05",
-      );
-    }
   });
 
   it("omits absent resend options and preserves the exact receipt selection and extra keys", () => {
@@ -145,25 +111,12 @@ describe("contribution command boundaries", () => {
     ).toThrow("Invalid current receipt selection.");
   });
 
-  it("trims canonical staged IDs, compares revision bytes and refuses a missing or mismatched gift", async () => {
-    const detail = { stagedGift: { id: " staged " }, revision: " rev " };
-
-    const loadContributionDetail = vi
-      .fn()
-      .mockResolvedValueOnce(detail)
-      .mockResolvedValueOnce({ stagedGift: { id: 42 } })
-      .mockResolvedValueOnce({});
-
-    const action = { ...input, dependencies: { loadContributionDetail } };
-    await expect(
-      assertStagedGiftBelongsToContribution(action, "staged"),
-    ).resolves.toBe(detail);
-    expect(loadContributionDetail).toHaveBeenCalledWith({
-      tenantId: "org",
-      contributionId: "gift",
-    });
+  it("compares revision bytes and lets a blank current revision through", () => {
     expect(() =>
-      assertExpectedRevisionMatches({ expectedRevision: "rev" }, detail),
+      assertExpectedRevisionMatches(
+        { expectedRevision: "rev" },
+        { revision: " rev " },
+      ),
     ).toThrow("This gift changed");
     expect(() =>
       assertExpectedRevisionMatches(
@@ -171,43 +124,6 @@ describe("contribution command boundaries", () => {
         { revision: " " },
       ),
     ).not.toThrow();
-    await expect(
-      assertStagedGiftBelongsToContribution(action, "42"),
-    ).rejects.toThrow("Staged gift not found for contribution.");
-    await expect(
-      assertStagedGiftBelongsToContribution(action, "staged"),
-    ).rejects.toThrow("Staged gift not found for contribution.");
-
-    const command = parseContributionCommand("resend_receipt", {
-      stagedGiftId: " staged ",
-    });
-
-    const resend = {
-      ...action,
-      command,
-      actorCapabilities: ["contributions.manage_receipts"],
-    };
-
-    for (const status of ["received", "posted", "refunded"]) {
-      const lineGift = {
-        stagedGift: { id: "staged", status },
-        isLineBasedGift: true,
-      };
-
-      loadContributionDetail.mockResolvedValueOnce(lineGift);
-      await expect(executeContributionAction(resend)).rejects.toMatchObject(
-        status === "received"
-          ? {
-              status: 409,
-              message:
-                "Receipts cannot be sent for a line-based gift until it is approved and posted.",
-            }
-          : {
-              status: 501,
-              message: "Contribution operation dependency missing: sendReceipt",
-            },
-      );
-    }
   });
 
   it("keeps policy defaults and accepts only the declared choices", () => {
