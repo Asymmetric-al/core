@@ -143,7 +143,11 @@ function civilDateFormat(timeZone: string) {
 function civilDate(at: string, format: Intl.DateTimeFormat) {
   const instant = new Date(at);
 
-  if (!INSTANT.test(at) || Number.isNaN(instant.getTime())) {
+  if (
+    !INSTANT.test(at) ||
+    !isCalendarDate(at.slice(0, 10)) ||
+    Number.isNaN(instant.getTime())
+  ) {
     return "";
   }
 

@@ -186,6 +186,18 @@ describe("the gift dating resolver", () => {
       { settlement: { at: "2026-01-01T04:00:00", ref: null } },
       "evidence_invalid",
     ],
+    [
+      { settlement: { at: "2026-02-30T04:00:00Z", ref: null } },
+      "evidence_invalid",
+    ],
+    [
+      { settlement: { at: "2027-02-29T23:30:00-05:00", ref: null } },
+      "evidence_invalid",
+    ],
+    [
+      { settlement: { at: "2026-04-31T12:00:00+13:00", ref: null } },
+      "evidence_invalid",
+    ],
     [{ gift_method: "securities" }, "gift_method_not_supported"],
     [{ gift_method: "cash" }, "received_date_missing"],
     [{ gift_method: "check" }, "received_date_missing"],
@@ -201,6 +213,16 @@ describe("the gift dating resolver", () => {
     expect(resolveGiftDating(gift({ ...settled, ...change }))).toStrictEqual(
       blocked(reason),
     );
+  });
+
+  it.each([
+    ["2026-01-01T00:30:00+14:00", "2025-12-31"],
+    ["2025-12-31T23:30:00-05:00", "2025-12-31"],
+    ["2028-02-29T23:59:59.999-05:00", "2028-02-29"],
+  ])("dates a real time with its own offset: %s", (at, gift_date) => {
+    expect(
+      resolveGiftDating(gift({ ...settled, settlement: { at, ref: "evt_1" } })),
+    ).toMatchObject({ status: "resolved", gift_date });
   });
 
   it("blocks a gift whose source gave no real calendar date", () => {

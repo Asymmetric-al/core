@@ -3487,11 +3487,21 @@ posting and reissuing a dated gift preserve both its date and issuer zone.
 
 `20270268170000_al573_gift_dating_facts.sql` adds
 `public.contribution_dating_facts` and an insert trigger on
-`public.posted_gifts`. From then on each posted gift gets one row, in its own
-transaction, with the basis of its date, the evidence, the rule set, the time
-zone and the tax year. Gifts posted earlier get no row, on purpose. Neither
-would a gift for an issuer outside the U.S., which has no dating rules yet; no
-such issuer can be created today.
+`public.posted_gifts`. From then on a gift that Asym took in itself gets one
+row, in its own transaction, with the basis of its date, the evidence, the rule
+set, the time zone and the tax year.
+
+Two things that look like a fault are not:
+
+- **An imported gift** (`posted_gifts.recorded_outside_asym`) gets a row with
+  the basis `source_recorded`, whatever its issuer's country. Its rule set, time
+  zone, settlement time and method are empty on purpose: the date is the old
+  system's own.
+- **No row at all.** Gifts posted before this file have none. Neither has a gift
+  without a recorded payment time, a gift posted while its time zone was not
+  resolved, or a gift for an issuer outside the U.S., which has no dating rules
+  yet. No such issuer can be created today, and the posting guard above refuses
+  the other two while it is in place.
 
 Read a gift without a row as follows:
 
