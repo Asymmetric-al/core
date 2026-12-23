@@ -14,6 +14,7 @@ import type {
   ImportPostRequest,
   JsonObject,
   Parsed,
+  PurgeReport,
   SignedUpload,
   Status,
   Summary,
@@ -25,6 +26,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   HumanImports,
   ImportStore,
+  PurgeImports,
   WorkerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/contract";
 import {
@@ -40,6 +42,7 @@ const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
 const ENTITY_ID = "33333333-3333-4333-8333-333333333333";
 const DIGEST = "a".repeat(64);
 const RAW_HASH = "b".repeat(64);
+const TENANT_ID = "44444444-4444-4444-8444-444444444444";
 
 const SAMPLE_SUMMARY: Summary = {
   counts: { worker: 1, fund: 1, donor: 1, gift: 1 },
@@ -60,6 +63,9 @@ const SAMPLE_STATUS: Status = {
   errors: [],
   problem: null,
   reverse_until: null,
+  discard_at: null,
+  discarded: false,
+  purge_problem: null,
 };
 
 const SAMPLE_UPLOAD: Upload = {
@@ -102,7 +108,7 @@ const SAMPLE_PARSED: Parsed = {
 };
 
 type ImportReply =
-  | { data: Upload | Status | Claim | Tick | null; error: null }
+  | { data: Upload | Status | Claim | Tick | PurgeReport | null; error: null }
   | { data: null; error: ConstructorParameters<typeof ImportRpcError>[0] };
 
 function fakeRpcClient(
@@ -346,6 +352,58 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         error.hint === "retry" &&
         error.message === "Import chunk lease is stale or expired",
     );
+  });
+
+  it("forwards the purge claim and step with the problem the worker recorded", async () => {
+    const purgeClaim: Claim = { ...SAMPLE_CLAIM, phase: "purge" };
+    const claims: (Claim | null)[] = [purgeClaim, null];
+
+    const report: PurgeReport = {
+      deletes: false,
+      total: 1,
+      due: [
+        {
+          batch_id: BATCH_ID,
+          tenant_id: TENANT_ID,
+          state: "committed",
+          purge_at: "2027-01-01T00:00:00+00:00",
+          problem: "file_not_removed",
+        },
+      ],
+    };
+
+    const fake = fakeRpcClient(async (fn) => {
+      if (fn === "report_import_purge") {
+        return { data: report, error: null };
+      }
+
+      return fn === "claim_import_purge"
+        ? { data: claims.shift() ?? null, error: null }
+        : { data: SAMPLE_TICK, error: null };
+    });
+
+    const client: SupabaseClient<Database> = fake.client;
+    const worker: PurgeImports = workerImports(client);
+
+    await expect(worker.report_import_purge()).resolves.toEqual(report);
+    await expect(worker.claim_import_purge()).resolves.toEqual(purgeClaim);
+    await expect(worker.claim_import_purge()).resolves.toBeNull();
+    await expect(
+      worker.purge_import_chunk({
+        p_batch_id: BATCH_ID,
+        p_attempt: 4,
+        p_problem: "file_not_removed",
+      }),
+    ).resolves.toEqual(SAMPLE_TICK);
+    expect(fake.rpc.mock.calls).toEqual([
+      ["report_import_purge", {}],
+      ["claim_import_purge", {}],
+      ["claim_import_purge", {}],
+      [
+        "purge_import_chunk",
+        { p_batch_id: BATCH_ID, p_attempt: 4, p_problem: "file_not_removed" },
+      ],
+    ]);
   });
 
   it("exposes compatible ImportApi, ImportStore, and ImportPostRequest contracts", async () => {
