@@ -88,6 +88,8 @@ describe("#2545 Data Tools copy check", () => {
     "dry run",
     "Start a dry-run",
     "import center",
+    "data management",
+    "migration hub",
     "Data tools",
     "Open Data tools to start.",
     "The run finished.",

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
 import { useAdminCrmReport } from "../../../../packages/database/hooks/admin-crm-report";
+import { useOrganizationFundsSummary } from "../../../../packages/database/hooks/organization-funds";
 import { useAdminCrmNotesGrid } from "../../../../packages/database/hooks/admin-crm-notes";
 import { useAdminCrmRelationshipsGrid } from "../../../../packages/database/hooks/admin-crm-relationships";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -338,6 +339,30 @@ describe.each([
   );
 });
 
+describe.each([
+  { name: "report", useError: () => useAdminCrmReport().error },
+  {
+    name: "organization funds summary",
+    useError: () =>
+      useOrganizationFundsSummary({ dateFrom: null, dateTo: null }).error,
+  },
+])("$name of a period too large to add up", ({ useError }) => {
+  it("is asked for once: asking again would only time out again", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ error: "Choose a shorter period." }, { status: 422 }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useError(), { wrapper: Wrapper });
+
+    await waitFor(() =>
+      expect(result.current?.message).toBe("Choose a shorter period."),
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
 describe("CRM HTTP contracts", () => {
   beforeEach(() => {
     const client = getQueryClient();
@@ -639,7 +664,13 @@ describe("CRM HTTP contracts", () => {
 
   it.each([
     { rows: [{ ...giving.rows[0], amountCents: "-125" }] },
-    { totals: { ...giving.totals, amountCents: null } },
+    { totals: { ...giving.totals, amountCents: "300" } },
+    { totals: { ...giving.totals, amounts: [{ currency: "CAD" }] } },
+    {
+      rows: [
+        { ...giving.rows[0], amounts: [{ currency: "CAD", amountCents: 5 }] },
+      ],
+    },
     { completeness: { ...giving.completeness, complete: "false" } },
     { audit: { ...giving.audit, exportRequired: false } },
   ])(
@@ -658,4 +689,36 @@ describe("CRM HTTP contracts", () => {
       expect(result.current.report).toBeNull();
     },
   );
+
+  it("accepts giving that has no single amount, and says so with null", async () => {
+    const amounts = [
+      { currency: "CAD", amountCents: 500 },
+      { currency: null, amountCents: 125 },
+    ];
+
+    const unadded = {
+      ...giving,
+      rows: giving.rows.map((row) => ({
+        ...row,
+        amountCents: null,
+        amounts: amounts.map((amount) => ({
+          ...amount,
+          giftCount: 1,
+          donorCount: 1,
+          lastGiftAt: null,
+        })),
+      })),
+      rowsTruncated: true,
+      completeness: { ...giving.completeness, withinLimit: false },
+      totals: { ...giving.totals, amountCents: null, amounts },
+    } satisfies AdminCrmReportResponse;
+
+    vi.stubGlobal("fetch", async () => Response.json(unadded));
+
+    const { result } = renderHook(() => useAdminCrmReport(), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.report).toEqual(unadded));
+  });
 });

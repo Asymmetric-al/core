@@ -57,6 +57,7 @@ const ids = {
   recurring: randomUUID(),
   recurringLine: randomUUID(),
   recurringCohort: randomUUID(),
+  recurringLeg: randomUUID(),
   update: randomUUID(),
   replay: randomUUID(),
 };
@@ -627,6 +628,25 @@ async function seedRecurringGift(db: pg.Client) {
     cadence: "'monthly'",
     giving_tz: "'UTC'",
   });
+  await insertRow(db, "recurring_execution_legs", {
+    ...tenant,
+    ...account,
+    id: quoted("recurringLeg"),
+    cohort_id: quoted("recurringCohort"),
+    sub_id: "'sub_al3552'",
+    is_current: "true",
+  });
+  await insertRow(db, "recurring_invoices", {
+    ...tenant,
+    ...account,
+    ...group,
+    leg_id: quoted("recurringLeg"),
+    invoice_id: "'in_al3552'",
+    paid_cents: `${GIFT_CENTS}`,
+    currency: "'usd'",
+    invoice_status: "'paid'",
+    donation_id: quoted("donation"),
+  });
 }
 
 async function seedMessages(db: pg.Client) {
@@ -634,6 +654,8 @@ async function seedMessages(db: pg.Client) {
 
   await insertRow(db, "audit_logs", {
     ...tenant,
+    action: "'staged_gift_posted'",
+    resource_id: quoted("staged"),
     details: `'{"amount":${GIFT_CENTS}}'::jsonb`,
   });
   await insertRow(db, "notification_queue", {

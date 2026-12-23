@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { z } from "zod";
 
+import { staffGiftReaderResponse } from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { callerHeaders, strictReadFetch } from "./organization-funds-fixture";
 import {
   stubCaller,
@@ -102,18 +103,15 @@ function lookupReceipt(lookupMessage?: string) {
   stubCaller(caller, async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
 
-    if (url.pathname !== "/rest/v1/email_send_logs") {
+    if (url.pathname !== "/rest/v1/rpc/staff_gift_receipt_attempt") {
       return await read(input, init);
     }
 
-    history(
-      url.searchParams.get("tenant_id"),
-      url.searchParams.get("staged_gift_id"),
-    );
+    history(await new Request(input, init).json());
 
     return lookupMessage
       ? Response.json({ message: lookupMessage }, { status: 400 })
-      : Response.json([]);
+      : staffGiftReaderResponse([], init?.headers);
   });
 
   const request = new NextRequest(
@@ -157,12 +155,12 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
         const control = lookupReceipt();
         expect((await control.response).status).toBe(200);
         expect(control.history.mock.calls).toEqual([
-          [`eq.${TENANT}`, `eq.${stagedGift}`],
+          [{ p_staged_gift_id: stagedGift }],
         ]);
         const failure = lookupReceipt(lookupMessage);
         const response = await failure.response;
         expect(failure.history.mock.calls).toEqual([
-          [`eq.${TENANT}`, `eq.${stagedGift}`],
+          [{ p_staged_gift_id: stagedGift }],
         ]);
         expect(getAdminClient).not.toHaveBeenCalled();
 

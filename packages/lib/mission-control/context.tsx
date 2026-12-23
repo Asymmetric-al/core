@@ -5,6 +5,7 @@ import {
   subscribeToClientAuthState,
 } from "@asym/auth/client-session";
 import { retireDocumentScope } from "@asym/database/document-scope";
+import type { GrantedDestination } from "@asym/config/granted-destination";
 import { runtimeEnvFlags } from "@asym/env";
 import {
   createContext,
@@ -27,6 +28,7 @@ interface MCContextValue {
   tenant: Tenant | null;
   role: Role;
   capabilities: readonly string[];
+  granted: readonly GrantedDestination[];
   hasCapability: (capability: string) => boolean;
   canManageMembers: boolean;
   currentMembershipId: string | null;
@@ -43,6 +45,7 @@ type MCState = {
   tenant: Tenant | null;
   role: Role;
   capabilities: readonly string[];
+  granted: readonly GrantedDestination[];
   canManageMembers: boolean;
   currentMembershipId: string | null;
   sidebarCollapsed: boolean;
@@ -58,6 +61,7 @@ const INITIAL_MC_STATE: MCState = {
   tenant: null,
   role: "admin",
   capabilities: [],
+  granted: [],
   canManageMembers: true,
   currentMembershipId: null,
   sidebarCollapsed: false,
@@ -80,6 +84,7 @@ function createInitialMCState(initialState?: MCBootstrapState | null): MCState {
     tenant: initialState.tenant ?? null,
     role: initialState.role,
     capabilities: [...initialState.capabilities],
+    granted: initialState.granted ?? [],
     canManageMembers:
       initialState.canManageMembers ?? initialState.role === "admin",
     currentMembershipId: initialState.currentMembershipId ?? null,
@@ -108,6 +113,7 @@ function mcReducer(state: MCState, action: MCAction): MCState {
         user: null,
         role: "admin",
         capabilities: action.clearCapabilities ? [] : state.capabilities,
+        granted: action.clearCapabilities ? [] : state.granted,
         canManageMembers: action.clearCapabilities
           ? false
           : state.canManageMembers,
@@ -146,6 +152,7 @@ export function MCProvider({
     tenant,
     role,
     capabilities,
+    granted,
     canManageMembers,
     currentMembershipId,
     sidebarCollapsed,
@@ -224,6 +231,7 @@ export function MCProvider({
       tenant,
       role,
       capabilities,
+      granted,
       hasCapability,
       canManageMembers,
       currentMembershipId,
@@ -239,6 +247,7 @@ export function MCProvider({
       tenant,
       role,
       capabilities,
+      granted,
       hasCapability,
       canManageMembers,
       currentMembershipId,

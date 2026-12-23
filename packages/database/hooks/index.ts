@@ -120,6 +120,7 @@ export {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
+  type MissionControlAttentionDestination,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 
@@ -148,6 +149,14 @@ export {
 } from "./donor-portal";
 
 export type { DonorWallet, DonorWalletPaymentMethod } from "./donor-portal";
+
+export {
+  useMissionaryTaskCache,
+  useMissionaryTaskCounts,
+  useMissionaryTaskView,
+} from "./missionary-tasks";
+
+export type { MissionaryTaskCache } from "./missionary-tasks";
 
 export {
   PENDING_FOLLOW_REQUESTS_QUERY_KEY,

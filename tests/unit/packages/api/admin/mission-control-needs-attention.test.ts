@@ -65,6 +65,31 @@ describe("mission control needs attention read model", () => {
     });
   });
 
+  it.each(["monthly_gifts", "stopping_monthly_gifts"])(
+    "names an unconfirmed monthly gift request and keeps its destination %s",
+    (destination) => {
+      expect(
+        mapNeedsAttentionRow({
+          id: "item",
+          task_id: "task",
+          issue_type: "recurring_request_unconfirmed",
+          urgency: "high",
+          status: "open",
+          summary: "Check the subscription.",
+          dedupe_key: "recurring-request:op",
+          first_seen_at: "2026-05-26T00:00:00Z",
+          last_seen_at: "2026-05-26T01:00:00Z",
+          details: { destination },
+        }),
+      ).toMatchObject({
+        issueLabel: "Monthly gift request",
+        destination,
+        contributionId: null,
+        donorId: null,
+      });
+    },
+  );
+
   it("drops an unknown destination but keeps the gift link", () => {
     expect(
       mapNeedsAttentionRow({

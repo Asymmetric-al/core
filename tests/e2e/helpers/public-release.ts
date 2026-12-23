@@ -295,13 +295,14 @@ async function seedWorker(
   tenant: string,
   entity: string,
   name: string,
+  alias = name,
 ) {
   const party = randomUUID();
   const worker = randomUUID();
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
-     VALUES ($1, $2, $3, $3, 'standard', 'manual', false)`,
-    [party, tenant, name],
+     VALUES ($1, $2, $3, $4, 'standard', 'manual', false)`,
+    [party, tenant, name, alias],
   );
   await db.query(
     `INSERT INTO public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
@@ -368,7 +369,14 @@ export async function seedReleaseWorld(
   }
 
   const restrictPath = "/worker-to-restrict";
-  const restricted = await seedWorker(db, tenant, entity, "Worker Restricted");
+
+  const restricted = await seedWorker(
+    db,
+    tenant,
+    entity,
+    "Worker Restricted",
+    "Partners in the field",
+  );
 
   const restrict = await page(
     restrictPath,

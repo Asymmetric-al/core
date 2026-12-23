@@ -12,6 +12,7 @@ import type {
 } from "./model";
 import { byNewestPledge, readOwnPledges } from "./own-pledges";
 import { isAnonymousToRecipient } from "./redaction";
+import { readTaskPage } from "./task-pages";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
 import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
@@ -53,8 +54,6 @@ const MISSIONARY_SELECT = `
   region,
   social_links
 `;
-
-const CLOSED_TASK_STATUSES = new Set(["completed", "deferred"]);
 
 const DONATION_SELECT = `
   id,
@@ -340,7 +339,7 @@ export async function getMissionaryPortalSnapshot(
     donationsResult,
     postedLines,
     donorsResult,
-    tasksResult,
+    openTasks,
     postsResult,
     donorPolicies,
     missionaryPolicies,
@@ -370,7 +369,7 @@ export async function getMissionaryPortalSnapshot(
         error: null,
       };
     }),
-    readOwnTasks(input.sessionClient),
+    readTaskPage(input.sessionClient, { view: "open", limit: 100 }),
     input.sessionClient
       .from("posts")
       .select(POST_SELECT)
@@ -562,19 +561,17 @@ export async function getMissionaryPortalSnapshot(
 
   pledges.sort((a, b) => byNewestPledge(a, b) || b.id.localeCompare(a.id));
 
-  return buildMissionaryPortalSnapshot({
+  const snapshot = buildMissionaryPortalSnapshot({
     profile,
     missionary,
     donations: mergedDonations,
     donors,
     pledges,
-    tasks: tasksResult
-      .map(toTaskRow)
-      .filter(
-        (row) => !CLOSED_TASK_STATUSES.has(mapMissionaryTask(row).status),
-      ),
+    tasks: [],
     posts: assertArrayResult(postsResult, "Unable to load ministry updates"),
   });
+
+  return { ...snapshot, tasks: openTasks.tasks };
 }
 
 export async function listMissionaryTasks(
