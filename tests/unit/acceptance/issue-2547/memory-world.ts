@@ -27,6 +27,11 @@ const renewSchema = anchorSchema.extend({
   p_lease_seconds: z.int().min(1).max(86_400),
 });
 
+const pauseSchema = anchorSchema.extend({
+  p_held_token: z.int().nullable(),
+  p_pause_seconds: z.int().min(1).max(86_400),
+});
+
 const completeSchema = anchorSchema.extend({
   p_fencing_token: z.int(),
   p_result: z.record(z.string(), z.json()),
@@ -43,7 +48,11 @@ const outcomeSchema = z.looseObject({
   p_attempt_already_counted: z.boolean(),
 });
 
-const placeSchema = z.object({ planRevision: z.int(), chunk: z.int() });
+const placeSchema = z.object({
+  planRevision: z.int(),
+  chunk: z.int(),
+  actorId: z.string().optional(),
+});
 
 const HAND_OVER_SECONDS = 300;
 
@@ -295,6 +304,7 @@ export function memoryWorld(): World {
       status: "leased",
       lease_expires_at: null,
       result: null,
+      acting_person_id: null,
     };
 
     if (!lease) {
@@ -325,6 +335,41 @@ export function memoryWorld(): World {
         lease_expires_at: held.lease_expires_at,
       },
     };
+  };
+
+  const pause = (args: JsonObject): Answer => {
+    const input = pauseSchema.parse(args);
+
+    const found = anchor(
+      input.p_expected_tenant_id,
+      input.p_dispatch_request_id,
+    );
+
+    if ("refusal" in found) {
+      return found.refusal;
+    }
+
+    const { request, lease } = found;
+
+    const heldElsewhere =
+      lease !== undefined &&
+      isLive(lease) &&
+      lease.fencing_token !== input.p_held_token;
+
+    if (
+      request.status !== "dead_letter" &&
+      lease?.status !== "completed" &&
+      !heldElsewhere
+    ) {
+      if (lease && isLive(lease)) {
+        lease.lease_expires_at = after(0);
+      }
+
+      request.lease_expires_at = after(input.p_pause_seconds);
+      request.dispatch_attempts = Math.max(request.dispatch_attempts - 1, 0);
+    }
+
+    return { data: { outcome: "paused", tenant_id: request.tenant_id } };
   };
 
   const renew = (args: JsonObject): Answer => {
@@ -400,6 +445,7 @@ export function memoryWorld(): World {
       status: "completed",
       lease_expires_at: null,
       result: structuredClone(input.p_result),
+      acting_person_id: placeSchema.parse(request.context).actorId ?? null,
     });
     request.lease_expires_at = null;
     const next = `workflow-chunk/${keyOf(request, 1)}`;
@@ -411,7 +457,7 @@ export function memoryWorld(): World {
           row.tenant_id === request.tenant_id && row.idempotency_key === next,
       )
     ) {
-      const { planRevision, chunk } = placeSchema.parse(request.context);
+      const { chunk, ...rest } = placeSchema.parse(request.context);
 
       add({
         tenant_id: request.tenant_id,
@@ -420,7 +466,7 @@ export function memoryWorld(): World {
         subject_type: request.subject_type,
         subject_id: request.subject_id,
         idempotency_key: next,
-        context: { planRevision, chunk: chunk + 1 },
+        context: { ...rest, chunk: chunk + 1 },
       });
     }
 
@@ -469,6 +515,7 @@ export function memoryWorld(): World {
 
   const commands = new Map([
     ["claim_workflow_chunk", claim],
+    ["pause_workflow_chunk", pause],
     ["renew_workflow_chunk", renew],
     ["complete_workflow_chunk", complete],
     ["record_workflow_dispatch_outcome", recordOutcome],
@@ -486,14 +533,25 @@ export function memoryWorld(): World {
 
       return await Promise.resolve(command(args));
     },
-    start: async ({ tenantId, subjectId, chunk = 1, planRevision = 1 }) =>
+    create: async (input) =>
       await Promise.resolve(
-        add({
-          tenant_id: tenantId,
-          subject_id: subjectId,
-          idempotency_key: `fixture/${randomUUID()}`,
-          context: { planRevision, chunk },
-        }).id,
+        requests.some(
+          (row) =>
+            row.tenant_id === input.tenantId &&
+            row.idempotency_key === input.idempotencyKey,
+        )
+          ? undefined
+          : structuredClone(
+              add({
+                tenant_id: input.tenantId,
+                product_area: input.productArea,
+                workflow_name: input.workflowName,
+                subject_type: input.subject.type,
+                subject_id: input.subject.id,
+                idempotency_key: input.idempotencyKey,
+                context: input.context ?? {},
+              }),
+            ),
       ),
     requests: async () => await Promise.resolve(structuredClone(requests)),
     leases: async () => await Promise.resolve(structuredClone(leases)),

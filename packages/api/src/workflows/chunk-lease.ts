@@ -54,6 +54,11 @@ const stopSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("stopped"), tenant_id: z.string() }),
 ]);
 
+const pauseSchema = z.discriminatedUnion("outcome", [
+  unknownSchema,
+  z.object({ outcome: z.literal("paused"), tenant_id: z.string() }),
+]);
+
 const renewSchema = z.discriminatedUnion("outcome", [
   unknownSchema,
   z.object({
@@ -213,6 +218,30 @@ export async function stopChunk(
         p_lease_seconds: null,
         p_held_token: heldToken ?? null,
         p_stop: true,
+      }),
+    ),
+    ref.tenantId,
+  );
+}
+
+export async function pauseChunk(
+  client: ChunkLeaseClient,
+  ref: ChunkRequestRef,
+  pauseSeconds: number,
+  heldToken?: number,
+): Promise<void> {
+  const name = "pause_workflow_chunk";
+
+  readAnswer<{ outcome: "paused"; tenant_id: string }>(
+    name,
+    pauseSchema,
+    await client.rpc(
+      name,
+      rpcArgs(name, {
+        p_expected_tenant_id: ref.tenantId,
+        p_dispatch_request_id: ref.dispatchRequestId,
+        p_held_token: heldToken ?? null,
+        p_pause_seconds: pauseSeconds,
       }),
     ),
     ref.tenantId,

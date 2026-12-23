@@ -71,6 +71,17 @@ export const OUTCOMES = {
     reason: "Import reversal is switched off for this ministry.",
     nextStep: "Switch import reversal on first.",
   },
+  authority_lost: {
+    status: 403,
+    reason:
+      "The person who confirmed or resumed this no longer has permission.",
+    nextStep: "Ask someone with permission to resume the import.",
+  },
+  job_request_refused: {
+    status: 409,
+    reason: "Someone else has taken over this import.",
+    nextStep: "Refresh the page to see the latest version.",
+  },
   operator_needed: {
     status: 403,
     reason: "Only a named Asym operator can change this.",

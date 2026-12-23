@@ -34,6 +34,7 @@ export interface ChunkClaimClient {
 
 export interface ChunkLeaseClient {
   rpc: Command<"claim_workflow_chunk"> &
+    Command<"pause_workflow_chunk"> &
     Command<"renew_workflow_chunk"> &
     Command<"complete_workflow_chunk">;
 }

@@ -13,6 +13,7 @@ import { z } from "zod";
 import { ApiHttpError, toApiHttpError } from "../../shared/http-errors";
 import { isText } from "../../shared/json-coerce";
 import { parseWorkflowEnvelopeOrThrow } from "../../workflows/envelope-guard";
+import { WORKFLOW_CHUNK_EVENT } from "../../workflows/events";
 import { FRESH_PROOF_REQUIRED, outcomeCode, OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 
@@ -96,6 +97,8 @@ const factsSchema = z
     changedCount: count,
     heldCount: count,
     attemptCount: count,
+    planRevision: count,
+    chunk: count,
     share: z.number().min(0).max(1),
     stage,
     previousStage: stage,
@@ -142,7 +145,10 @@ type RaisedSignal<Id extends MonitorId> = Omit<
 > & { monitorId: Id extends LearningMeasure ? never : Id };
 
 const jobSchema = z.strictObject({
-  workflowName: z.enum(["imports-migration/import.requested"]),
+  workflowName: z.enum([
+    "imports-migration/import.requested",
+    WORKFLOW_CHUNK_EVENT,
+  ]),
   tenantId: identifierSchema,
   subject: z.strictObject({
     type: z.enum(["import", "import_reversal", "switch"]),

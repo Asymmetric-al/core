@@ -12236,6 +12236,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "acting_person_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     }
   }

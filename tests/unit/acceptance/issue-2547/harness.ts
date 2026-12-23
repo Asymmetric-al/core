@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { Database, Json, JsonObject } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -15,6 +17,8 @@ import {
   mapWorkflowDispatchRequestRow,
   workflowDispatchRequestRowSchema,
 } from "../../../../packages/api/src/workflows/ledger";
+import type { CreateDispatchRequestInput } from "../../../../packages/api/src/workflows/ledger";
+import { WORKFLOW_CHUNK_EVENT } from "../../../../packages/api/src/workflows/events";
 
 export const CHUNK_SIZE = 3;
 export const LEASE_SECONDS = 40;
@@ -33,6 +37,7 @@ export const leaseRowSchema = z.object({
   status: z.enum(["leased", "completed"]),
   lease_expires_at: z.string().nullable(),
   result: z.record(z.string(), z.json()).nullable(),
+  acting_person_id: z.string().nullish(),
 });
 
 export type LeaseRow = z.output<typeof leaseRowSchema>;
@@ -50,13 +55,16 @@ export interface NewRequest {
   readonly subjectId: string;
   readonly chunk?: number;
   readonly planRevision?: number;
+  readonly actorId?: string;
 }
 
 export interface World {
   readonly A: string;
   readonly B: string;
   readonly rpc: (name: string, args: JsonObject) => Promise<Answer>;
-  readonly start: (input: NewRequest) => Promise<string>;
+  readonly create: (
+    input: CreateDispatchRequestInput,
+  ) => Promise<RequestRow | undefined>;
   readonly requests: () => Promise<readonly RequestRow[]>;
   readonly leases: () => Promise<readonly LeaseRow[]>;
   readonly read: (query: URLSearchParams) => Promise<readonly RequestRow[]>;
@@ -72,6 +80,42 @@ export interface World {
 }
 
 const jsonObject = z.record(z.string(), z.json());
+
+export async function start(
+  world: World,
+  { tenantId, subjectId, chunk = 1, planRevision = 1, actorId }: NewRequest,
+): Promise<string> {
+  const row = await world.create({
+    tenantId,
+    productArea: "fixtures",
+    workflowName: WORKFLOW_CHUNK_EVENT,
+    subject: { type: SUBJECT_TYPE, id: subjectId },
+    idempotencyKey: `fixture/${randomUUID()}`,
+    context:
+      actorId === undefined
+        ? { planRevision, chunk }
+        : { planRevision, chunk, actorId },
+  });
+
+  if (row === undefined) {
+    throw new Error("The request was not stored");
+  }
+
+  return row.id;
+}
+
+const insertSchema = z.object({
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  context: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
+});
 
 export function clientOf(world: World) {
   return createClient<Database>("http://127.0.0.1:54321", "test-key", {
@@ -96,11 +140,35 @@ export function clientOf(world: World) {
             : Response.json(answer.data);
         }
 
+        if (
+          request.method === "POST" &&
+          name === "workflow_dispatch_requests"
+        ) {
+          const row = insertSchema.parse(await request.json());
+
+          const added = await world.create({
+            tenantId: row.tenant_id,
+            productArea: row.product_area,
+            workflowName: row.workflow_name,
+            subject: { type: row.subject_type, id: row.subject_id },
+            idempotencyKey: row.idempotency_key,
+            context: row.context,
+          });
+
+          return Response.json(added === undefined ? [] : [added]);
+        }
+
         if (request.method !== "GET" || name !== "workflow_dispatch_requests") {
           throw new Error(`Unexpected request ${request.method} ${pathname}`);
         }
 
-        return Response.json(await world.read(searchParams));
+        const rows = await world.read(searchParams);
+
+        return Response.json(
+          request.headers.get("accept")?.includes("vnd.pgrst.object") === true
+            ? rows[0]
+            : rows,
+        );
       },
     },
   });
@@ -210,9 +278,9 @@ export function fixtureJob({
   };
 }
 
-export async function deliver(
+export async function deliver<Reason extends string>(
   world: World,
-  job: ChunkJob<StopReason>,
+  job: ChunkJob<Reason>,
   box: ReturnType<typeof outbox>,
   event: SentEvent,
   attempt = 0,
@@ -239,12 +307,12 @@ export async function send(
   );
 }
 
-export async function drain(
+export async function drain<Reason extends string>(
   world: World,
-  job: ChunkJob<StopReason>,
+  job: ChunkJob<Reason>,
   box: ReturnType<typeof outbox>,
 ) {
-  const outcomes: Awaited<ReturnType<typeof deliver>>[] = [];
+  const outcomes: Awaited<ReturnType<typeof deliver<Reason>>>[] = [];
 
   for (
     let event = box.events.shift();
