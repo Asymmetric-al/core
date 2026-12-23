@@ -170,6 +170,25 @@ const LANE_SIGNATURES = [
 
 const count = (name: string) => `select count(*) from ${table(name)}`;
 
+const platformCommand = (name: string, work: string) => `
+  create function platform.${name}(p_on boolean) returns uuid
+    language plpgsql security definer set search_path = '' as $$
+    declare v_operator uuid := platform.require_operator();
+    begin ${work} return v_operator; end $$;
+  revoke all on function platform.${name}(boolean)
+    from public, anon, authenticated, service_role;
+  grant execute on function platform.${name}(boolean) to authenticated;
+  create function public.${name}(p_on boolean) returns uuid
+    language sql set search_path = '' as $$ select platform.${name}(p_on) $$;
+  revoke all on function public.${name}(boolean)
+    from public, anon, authenticated, service_role;
+  grant execute on function public.${name}(boolean) to authenticated;`;
+
+const SWITCH = `insert into ${table("fx_global")} (environment, revision, switched_on)
+  values ('preview', 1, p_on);`;
+
+const WRITER = "platform.acc2546_switch(p_on boolean)";
+
 const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
   [
     [
@@ -236,10 +255,70 @@ const BROKEN_FUNCTIONS: readonly (readonly [string, string, string, string])[] =
          language sql security definer set search_path = '' as $$ ${count("fx_good")} $$;`,
       "does not run as tenant_guard",
     ],
+    [
+      "a trigger function that runs as its owner",
+      "public.acc2546_trigger()",
+      `create function public.acc2546_trigger() returns trigger
+         language plpgsql security definer set search_path = '' as
+         $$ begin delete from ${table("fx_good")}; return null; end $$;`,
+      "does not run as tenant_guard",
+    ],
+    [
+      "a function that puts the table name together",
+      "public.acc2546_dynamic(p_name text)",
+      `create function public.acc2546_dynamic(p_name text) returns bigint
+         language plpgsql security definer set search_path = '' as $$
+         declare v_seen bigint;
+         begin
+           execute 'select count(*) from ${table("")}' || p_name into v_seen;
+           return v_seen;
+         end $$;`,
+      "holds the Phase 30 prefix without a table this check knows",
+    ],
+    [
+      "a function that reads a view over a view of the table",
+      "public.acc2546_view()",
+      `create view private.acc2546_inner as select * from ${table("fx_good")};
+       create view private.acc2546_outer as select id from private.acc2546_inner;
+       create function public.acc2546_view() returns bigint
+         language sql security definer set search_path = '' as
+         $$ select count(*) from private.acc2546_outer $$;`,
+      "does not run as tenant_guard",
+    ],
+    [
+      "a platform command that the table does not name as a writer",
+      "platform.acc2546_undeclared(p_on boolean)",
+      platformCommand("acc2546_undeclared", SWITCH),
+      "does not run as tenant_guard",
+    ],
+    [
+      "a declared writer that also names an organization's table",
+      "platform.acc2546_mixed(p_on boolean)",
+      platformCommand(
+        "acc2546_mixed",
+        `${SWITCH} perform from ${table("fx_good")};`,
+      ),
+      "does not run as tenant_guard",
+    ],
   ];
 
+const HARMLESS = `
+  create function private.acc2546_refuse() returns void
+    language plpgsql set search_path = '' as
+    $$ begin raise exception '${PHASE_30_TABLE_PREFIX}refused'; end $$;
+  create function private.acc2546_stamp() returns trigger
+    language plpgsql set search_path = '' as
+    $$ begin perform from ${table("fx_good")}; return null; end $$;
+  create function private.acc2546_clock() returns timestamptz
+    language sql security definer set search_path = '' as $$ select now() $$;`;
+
 const GLOBAL_FIXTURES: readonly GlobalScopeTable[] = [
-  { table: "fx_global", reason: "fixture", appendOnly: true },
+  {
+    table: "fx_global",
+    reason: "fixture",
+    appendOnly: true,
+    writers: [WRITER, "platform.acc2546_mixed(p_on boolean)"],
+  },
   { table: "fx_global_no_force", reason: "fixture", appendOnly: true },
   { table: "fx_global_no_rls", reason: "fixture", appendOnly: true },
   { table: "fx_global_no_environment", reason: "fixture", appendOnly: true },
@@ -365,6 +444,11 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
     `alter table ${table("fx_guard_differs")} add constraint wider check (status <> 'held');`,
     "the check on status and its state rule differ",
   ],
+  [
+    "open_stage",
+    `alter table ${table("fx_open_stage")} add column stage text not null default 'preparing' check (stage in ('preparing', 'closed'));`,
+    "stage has no forward-only guard",
+  ],
 ];
 
 const HIDDEN = `${PHASE_30_TABLE_PREFIX}fx_hidden`;
@@ -402,8 +486,12 @@ const FIXTURES = [
     `alter table ${table("fx_global_no_guard")} add column phase text not null default 'off';`,
   ),
   globalTable("fx_unlisted"),
-  `create table private.${HIDDEN} (id uuid);`,
+  `create table private.${HIDDEN} (id uuid);
+   create table ${table("fx_split")} (id uuid, status text) partition by list (status);
+   create table ${table("fx_part")} partition of ${table("fx_split")} default;`,
   LANES,
+  platformCommand("acc2546_switch", SWITCH),
+  HARMLESS,
   ...BROKEN_FUNCTIONS.map((fixture) => fixture[2]),
 ].join("\n");
 
@@ -483,10 +571,11 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     } catch (error) {
       await db.query("rollback to savepoint attempt");
 
-      return {
-        code: z.looseObject({ code: z.string() }).parse(error).code,
-        count: null,
-      };
+      const { code, detail } = z
+        .looseObject({ code: z.string(), detail: z.string().optional() })
+        .parse(error);
+
+      return { code, count: null, detail };
     }
   }
 
@@ -563,7 +652,9 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ["fx_global_no_guard", "phase has no forward-only guard"],
       ["fx_global_gone", "is on the global list and does not exist"],
       ["fx_unlisted", "is not on the global list"],
-      ["fx_hidden", "is not a table in public"],
+      ["fx_hidden", "is not a plain table in public"],
+      ["fx_split", "is not a plain table in public"],
+      ["fx_part", "is not a plain table in public"],
     ])("%s fails", (name, problem) => {
       expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toContain(problem);
     });
@@ -584,6 +675,18 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         expect(problemsOf(signature)).toContain(problem);
       },
     );
+
+    it("a platform command passes when the global table names it as a writer", () => {
+      expect(problemsOf(WRITER)).toBe("");
+    });
+
+    it("leaves alone a helper that raises a code with the prefix, a trigger that runs as its caller and an unrelated definer", () => {
+      expect(
+        Object.keys(contract.problems).filter((name) =>
+          /acc2546_(?:refuse|stamp|clock)/.test(name),
+        ),
+      ).toEqual([]);
+    });
 
     it("the required catalogue gate accepts both lanes and refuses a broken one", async () => {
       const gate = () =>
@@ -887,7 +990,10 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ["draft", "done", "undeclared"],
       ["done", "importing", "out of a terminal state"],
     ])("%s to %s is refused: %s", async (from, to) => {
-      await expect(move(from, to)).resolves.toMatchObject({ code: "23514" });
+      await expect(move(from, to)).resolves.toMatchObject({
+        code: "23514",
+        detail: `${table("fx_good")} does not declare the move of status from '${from}' to '${to}'.`,
+      });
       await expect(move(from, to, "postgres")).resolves.toMatchObject({
         code: "23514",
       });
@@ -934,7 +1040,10 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
           `update ${table("fx_good")} set status = 'importing' where id = $1`,
           [id],
         ),
-      ).resolves.toMatchObject({ code: "23514" });
+      ).resolves.toMatchObject({
+        code: "23514",
+        detail: `${table("fx_good")} does not declare the move of stage from NULL to NULL.`,
+      });
     });
   });
 
@@ -1013,6 +1122,29 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await expect(logRows()).resolves.toEqual([entry]);
     });
 
+    it("takes one entry for each artifact and class, and a retry changes nothing", async () => {
+      const artifact = randomUUID();
+      const again = `${LOG_ROW} on conflict do nothing`;
+
+      await expect(
+        attempt("tenant_guard", LOG_ROW, [A, artifact], A),
+      ).resolves.toEqual({ code: "", count: 1 });
+      await expect(
+        attempt("tenant_guard", LOG_ROW, [A, artifact], A),
+      ).resolves.toMatchObject({ code: "23505" });
+      await expect(
+        attempt("tenant_guard", again, [A, artifact], A),
+      ).resolves.toEqual({ code: "", count: 0 });
+      await expect(
+        attempt(
+          "tenant_guard",
+          LOG_ROW.replace("'import_file'", "'run_staging'"),
+          [A, artifact],
+          A,
+        ),
+      ).resolves.toEqual({ code: "", count: 1 });
+    });
+
     it("has no column that could hold a name or a value", async () => {
       const { rows } = await db.query(
         `select a.attname::text as name, format_type(a.atttypid, null) as type
@@ -1040,6 +1172,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       for (const [column, value] of [
         ["'production'", "'Smith family donors.csv'"],
         ["'confirmed_absent'", "'Smith family donors.csv'"],
+        ["'confirmed_absent'", "'still_present'"],
         ["'run_evidence')", "'import_file')"],
       ] as const) {
         await expect(

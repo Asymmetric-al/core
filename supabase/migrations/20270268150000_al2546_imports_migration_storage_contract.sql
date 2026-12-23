@@ -14,7 +14,9 @@
 --   * row security is enabled and forced, with the policy
 --     tenant_guard_isolation and no deny-by-default exception.
 --   * retention_class is required, has no default and is of the type below.
---   * a column named state or status is protected by
+--   * it is a plain table. An update that moves a row to another partition
+--     fires no AFTER UPDATE trigger, so the state guard would not see it.
+--   * a column named state, status or stage is protected by
 --     private.imports_migration_forward_only().
 --   * PUBLIC, anon, authenticated and service_role hold nothing. tenant_guard
 --     holds what a comment declares, in the form
@@ -31,12 +33,17 @@
 -- This file adds:
 --   1. public.imports_migration_retention_class: the eight classes of decision
 --      19 of the Phase 30 specification, and run_evidence (decision 18).
+--      The values follow the order of that decision's table. superseded_export
+--      is its second row: practice and superseded exports, backfill inputs, the
+--      switch-off export and kept-list returns.
 --   2. private.imports_migration_forward_only(): the state guard. A table
 --      declares its rule in the trigger: the state column, then
 --      {"states": [in order], "forward": ["a>b"], "terminal": ["b"],
 --       "exceptions": ["b>a"]}. Any other move is refused for every role.
 --   3. public.imports_migration_deletion_log: one row for each deletion the
---      Retention sweep verified. It has no column for a name or a value. Its
+--      Retention sweep verified, and one only for each artifact and class, so
+--      a retry can use ON CONFLICT DO NOTHING. A deletion that is not verified
+--      has no row. It has no column for a name or a value. Its
 --      rows are fixed by private.refuse_posted_fact_mutation(), which Core
 --      already has.
 --
@@ -122,7 +129,7 @@ BEGIN
 
   RAISE EXCEPTION 'imports_migration_state_move_refused'
     USING ERRCODE = '23514',
-          DETAIL = format('%I.%I does not declare this move of %I.', TG_TABLE_SCHEMA, TG_TABLE_NAME, v_column);
+          DETAIL = format('%I.%I does not declare the move of %I from %L to %L.', TG_TABLE_SCHEMA, TG_TABLE_NAME, v_column, v_from, v_to);
 END;
 $$;
 
@@ -140,7 +147,7 @@ CREATE TABLE IF NOT EXISTS public.imports_migration_deletion_log (
   deleted_at timestamptz NOT NULL,
   verified_at timestamptz NOT NULL,
   verification_result text NOT NULL
-    CHECK (verification_result IN ('confirmed_absent', 'still_present', 'unknown')),
+    CHECK (verification_result = 'confirmed_absent'),
   retention_class public.imports_migration_retention_class NOT NULL
     CHECK (retention_class = 'run_evidence'),
   recorded_at timestamptz NOT NULL DEFAULT now(),
@@ -148,8 +155,8 @@ CREATE TABLE IF NOT EXISTS public.imports_migration_deletion_log (
   CONSTRAINT imports_migration_deletion_log_times_check CHECK (verified_at >= deleted_at)
 );
 
-CREATE INDEX IF NOT EXISTS imports_migration_deletion_log_artifact_idx
-  ON public.imports_migration_deletion_log (tenant_id, environment, artifact_id);
+CREATE UNIQUE INDEX IF NOT EXISTS imports_migration_deletion_log_artifact_idx
+  ON public.imports_migration_deletion_log (tenant_id, environment, artifact_id, artifact_retention_class);
 
 COMMENT ON TABLE public.imports_migration_deletion_log IS
   'One row for each Phase 30 deletion the Retention sweep verified (AL-2546). tenant_guard grants: SELECT, INSERT on public.imports_migration_deletion_log';

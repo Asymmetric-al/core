@@ -24,7 +24,7 @@ These confirm owner delivery; they are not Phase 30 work. Where the main documen
 
 ## 1. Data model and migrations
 
-- [x] 1.1 Write failing real database seam tests for structural Tenant and environment scope, same-scope foreign keys and RLS on every Phase 30 table, including hostile cross-Tenant cases. #2546: `tests/unit/acceptance/issue-2546` finds every table by the prefix `imports_migration_`, so a later table is checked without new test code. It also finds every function that reaches one and passes it the catalogue gate's findings, for the human and the worker lane of `docs/security/tenant-guard.md`.
+- [x] 1.1 Write failing real database seam tests for structural Tenant and environment scope, same-scope foreign keys and RLS on every Phase 30 table, including hostile cross-Tenant cases. #2546: `tests/unit/acceptance/issue-2546` finds every table by the prefix `imports_migration_`, so a later table is checked without new test code. It also finds every function that names one and reports the catalogue gate's findings for it, for the human and the worker lane of `docs/security/tenant-guard.md`.
 - [ ] 1.2 Add Switch, source declaration, Switch lead, Switch Boundary, readiness census answers, End date, pause limits, tail closure date, each history family's Coverage start with its import provenance (the history-coverage record, O3), attestation and sign-off records.
 - [ ] 1.3 Add Source Snapshot Manifest and manifest-file records with Phase 29 custody references and per-file SHA-256 digests, including each file inside a ZIP.
 - [ ] 1.4 Add Import, plan revision, mapping version, write-mode choice, decision and row-outcome records with the invariant that every row has exactly one outcome.

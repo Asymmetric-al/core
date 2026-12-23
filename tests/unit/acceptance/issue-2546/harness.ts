@@ -22,7 +22,7 @@ export const STATE_GUARD = `private.${PHASE_30_TABLE_PREFIX}forward_only`;
 
 const REFUSE_CHANGE = "private.refuse_posted_fact_mutation";
 const ENVIRONMENTS = ["preview", "production"];
-const STATE_COLUMNS = new Set(["state", "status"]);
+const STATE_COLUMNS = new Set(["state", "status", "stage"]);
 const CLIENT_ROLES = new Set(["PUBLIC", "anon", "authenticated"]);
 
 const TRIGGER = {
@@ -37,17 +37,34 @@ export interface GlobalScopeTable {
   readonly appendOnly: boolean;
   readonly stateColumn?: string;
   readonly serverGrants?: readonly string[];
+  readonly writers?: readonly string[];
 }
 
 export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [];
 
+const BODY = "lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))";
+
 const CATALOG_SQL = `
-with tables as (
-  select c.oid, n.nspname as schema, c.relname as name, c.relkind::text as kind,
+with recursive tables as (
+  select c.oid, n.nspname as schema, c.relname as name,
+         case when c.relispartition then 'partition' else c.relkind::text end as kind,
          c.relrowsecurity as rls, c.relforcerowsecurity as forced,
          coalesce(obj_description(c.oid, 'pg_class'), '') as comment
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where c.relkind in ('r', 'p', 'v', 'm', 'f') and starts_with(c.relname, $1)
+), readers as (
+  select t.oid, t.name as source from tables t
+  union
+  select w.ev_class, s.source
+    from readers s
+    join pg_depend d on d.refclassid = 'pg_class'::regclass and d.refobjid = s.oid
+     and d.classid = 'pg_rewrite'::regclass
+    join pg_rewrite w on w.oid = d.objid
+), views as (
+  select c.relname as name, jsonb_agg(distinct s.source) as tables
+    from readers s join pg_class c on c.oid = s.oid
+   where c.relkind in ('v', 'm')
+   group by c.relname
 )
 select jsonb_build_object(
   'tables', coalesce((select jsonb_agg(jsonb_build_object(
@@ -97,19 +114,21 @@ select jsonb_build_object(
       join pg_namespace n on n.oid = f.pronamespace
       where g.tgrelid = t.oid and not g.tgisinternal), '[]')
   ) order by t.name) from tables t), '[]'),
+  'views', coalesce((select jsonb_agg(to_jsonb(v)) from views v), '[]'),
   'functions', (select jsonb_agg(jsonb_build_object(
       'name', n.nspname || '.' || p.proname,
       'signature', format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)),
       'schema', n.nspname, 'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
       'trigger', p.prorettype = 'trigger'::regtype,
-      'body', p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''),
+      'body', ${BODY},
       'comment', coalesce(obj_description(p.oid, 'pg_proc'), '')
     ) order by n.nspname, p.proname)
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname not in ('pg_catalog', 'information_schema')
      and (n.nspname = 'tenant_guard'
-       or strpos(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''), $1) > 0
-       or strpos(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''), 'tenant_guard') > 0))
+       or strpos(${BODY}, $1) > 0
+       or strpos(${BODY}, 'tenant_guard') > 0
+       or exists (select from views v where strpos(${BODY}, v.name) > 0)))
 ) as catalog`;
 
 const tableSchema = z.object({
@@ -167,6 +186,7 @@ const functionSchema = z.object({
 
 const catalogSchema = z.object({
   tables: z.array(tableSchema),
+  views: z.array(z.object({ name: z.string(), tables: z.array(z.string()) })),
   functions: z.array(functionSchema),
 });
 
@@ -514,6 +534,11 @@ function laneFunctions(
   return lane;
 }
 
+const runsAsOwner = (routine: Routine) =>
+  routine.definer && routine.owner !== "tenant_guard";
+
+const wordsOf = (body: string) => new Set(body.match(/[\w$]+/g));
+
 export const denyByDefaultTables = () =>
   z
     .looseObject({ entries: z.array(z.looseObject({ table: z.string() })) })
@@ -526,7 +551,7 @@ export async function readPhase30Contract(
 ): Promise<Phase30Contract> {
   const result = await db.query(CATALOG_SQL, [PHASE_30_TABLE_PREFIX]);
 
-  const { tables, functions } = z
+  const { tables, views, functions } = z
     .object({ catalog: catalogSchema })
     .parse(result.rows[0]).catalog;
 
@@ -546,10 +571,36 @@ export async function readPhase30Contract(
   const globalNames = new Set(globals.keys());
   const problems = new Map<string, string[]>();
 
-  const routines = functions.filter((routine) => !routine.trigger);
+  const routines = functions.filter(
+    (routine) => !routine.trigger || routine.definer,
+  );
 
-  const reading = routines.filter((routine) =>
-    tables.some((table) => routine.body.includes(table.name)),
+  const reached = new Map(
+    routines.map((routine) => {
+      const words = wordsOf(routine.body);
+
+      const throughViews = runsAsOwner(routine)
+        ? views
+            .filter((view) => words.has(view.name))
+            .flatMap((view) => view.tables)
+        : [];
+
+      return [
+        routine,
+        new Set([
+          ...tables
+            .map((table) => table.name)
+            .filter((name) => words.has(name)),
+          ...throughViews,
+        ]),
+      ] as const;
+    }),
+  );
+
+  const reading = routines.filter(
+    (routine) =>
+      (reached.get(routine)?.size ?? 0) > 0 ||
+      (runsAsOwner(routine) && routine.body.includes(PHASE_30_TABLE_PREFIX)),
   );
 
   const lane = laneFunctions(routines, reading);
@@ -558,9 +609,9 @@ export async function readPhase30Contract(
     const entry = globals.get(table.name);
 
     const found =
-      table.schema === "public" && ["r", "p"].includes(table.kind)
+      table.schema === "public" && table.kind === "r"
         ? []
-        : ["is not a table in public"];
+        : ["is not a plain table in public"];
 
     problems.set(table.name, [
       ...found,
@@ -598,11 +649,24 @@ export async function readPhase30Contract(
       ? routine.owner === "tenant_guard"
       : lane.has(routine);
 
+    const reaches = [...(reached.get(routine) ?? [])];
+
+    const declared =
+      reaches.length > 0 &&
+      reaches.every((name) =>
+        globals.get(name)?.writers?.includes(routine.signature),
+      );
+
+    const problem =
+      reaches.length > 0
+        ? "does not run as tenant_guard"
+        : "holds the Phase 30 prefix without a table this check knows";
+
     problems.set(routine.signature, [
       ...failures
         .filter((failure) => failure.function === routine.signature)
         .map((failure) => failure.code),
-      ...(guarded ? [] : ["does not run as tenant_guard"]),
+      ...(guarded || declared ? [] : [problem]),
     ]);
   }
 

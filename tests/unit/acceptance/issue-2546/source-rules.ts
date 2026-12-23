@@ -17,6 +17,13 @@ const PHASE_30_MIGRATION = new RegExp(
   "i",
 );
 
+interface OtherOwnerTable {
+  readonly table: string;
+  readonly reason: string;
+}
+
+export const OTHER_OWNER_TABLES: readonly OtherOwnerTable[] = [];
+
 const OPERATIONS = new Set([
   "withImportsOperation",
   "withOperation",
@@ -51,17 +58,27 @@ export function createdTables(sql: string): string[] {
   );
 }
 
-export function phase30Tables(migrations: Sources): string[] {
+export function phase30Tables(
+  migrations: Sources,
+  otherOwners = OTHER_OWNER_TABLES,
+): string[] {
+  const others = new Set(otherOwners.map(({ table }) => table));
+
   return [...migrations.values()]
     .filter((sql) => PHASE_30_MIGRATION.test(sql))
-    .flatMap(createdTables);
+    .flatMap(createdTables)
+    .filter((table) => !others.has(table));
 }
 
-export function prefixProblems(migrations: Sources): string[] {
-  return phase30Tables(migrations)
+export function prefixProblems(
+  migrations: Sources,
+  otherOwners = OTHER_OWNER_TABLES,
+): string[] {
+  return phase30Tables(migrations, otherOwners)
     .filter((table) => !table.startsWith(`public.${PHASE_30_TABLE_PREFIX}`))
     .map(
-      (table) => `${table} does not start with public.${PHASE_30_TABLE_PREFIX}`,
+      (table) =>
+        `${table} does not start with public.${PHASE_30_TABLE_PREFIX}. Give it the prefix or, if it belongs to another owner, a reviewed entry with a reason in OTHER_OWNER_TABLES.`,
     );
 }
 

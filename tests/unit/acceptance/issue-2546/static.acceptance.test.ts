@@ -17,6 +17,7 @@ import {
   stateRuleProblems,
 } from "./harness";
 import {
+  OTHER_OWNER_TABLES,
   createdTables,
   fileProblems,
   guardedRpcNames,
@@ -108,6 +109,38 @@ describe("#2546 table prefix", () => {
   });
 });
 
+describe("#2546 tables of another owner", () => {
+  const lease = new Map([
+    [
+      "20270301000000_al2547_workflow_leases.sql",
+      "-- AL-2547 (P30-F03). Phase 30 workflow lease.\nCREATE TABLE public.workflow_leases (id uuid);",
+    ],
+  ]);
+
+  it("names both ways out for a table without the prefix", () => {
+    const [problem] = prefixProblems(lease);
+
+    expect(problem).toContain(`public.${PHASE_30_TABLE_PREFIX}`);
+    expect(problem).toContain("OTHER_OWNER_TABLES");
+    expect(problem).toContain("reason");
+  });
+
+  it("leaves a reviewed table out of the Phase 30 tables", () => {
+    const reviewed = [
+      { table: "public.workflow_leases", reason: "a workflow foundation" },
+    ];
+
+    expect(phase30Tables(lease, reviewed)).toEqual([]);
+    expect(prefixProblems(lease, reviewed)).toEqual([]);
+  });
+
+  it("gives every reviewed table a reason", () => {
+    for (const { reason } of OTHER_OWNER_TABLES) {
+      expect(reason.trim()).not.toBe("");
+    }
+  });
+});
+
 describe("#2546 guarded data path", () => {
   const sources = repositorySources();
 
@@ -167,6 +200,32 @@ describe("#2546 guarded data path", () => {
     expect([...phase30Files(files).modules]).toEqual(
       [...files.keys()].slice(0, 3),
     );
+  });
+
+  it("lets an allow-listed scan reach Phase 30 code through one small file", () => {
+    const between = "packages/api/src/workflows/imports-sweep.ts";
+
+    const files = new Map([
+      [
+        "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
+        'import { requireWorkflowAdminClient } from "../admin-client";\nimport { sweep } from "../imports-sweep";\nexport const scan = () => sweep(requireWorkflowAdminClient("scan"));',
+      ],
+      [
+        between,
+        'import { step } from "../admin/imports-migration/fixture";\nexport const sweep = (client: JobClient) => step(client);',
+      ],
+      [
+        DOMAIN_FILE,
+        'export const step = (client: JobClient) => client.rpc("run_import_step", {});',
+      ],
+    ]);
+
+    const { modules } = phase30Files(files);
+
+    expect([...modules]).toEqual([between, DOMAIN_FILE]);
+    expect(
+      [...modules].flatMap((file) => fileProblems(file, files.get(file) ?? "")),
+    ).toEqual([]);
   });
 
   it("leaves GUARDED_RPCS closed to every name but the workflow claim pair", () => {
