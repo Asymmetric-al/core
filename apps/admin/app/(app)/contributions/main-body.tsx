@@ -107,7 +107,9 @@ import {
 } from "./data";
 import { ContributionFreshnessIndicator } from "./freshness-indicator";
 import {
+  ASKED_TO_BE_ANONYMOUS,
   bulkReceiptRowsToSend,
+  contributionAskedForAnonymity,
   contributionDesignation,
   contributionDonorLabel,
   effectiveContributionStatus,
@@ -1078,6 +1080,9 @@ function ContributionMobileRow({
                 <span className="block text-sm font-medium text-foreground">
                   {donorLabel}
                 </span>
+                {contributionAskedForAnonymity(contribution) ? (
+                  <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+                ) : null}
                 <span className="block text-xs text-muted-foreground">
                   {designation.label}
                 </span>
