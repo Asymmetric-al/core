@@ -3569,6 +3569,60 @@ Rollback: `rollback_20270271020000_al573_gift_dating_facts.sql` stops the
 recording. Posting goes on as before, the table and its rows stay, and gifts
 posted meanwhile read as not recorded.
 
+### Turns for due gifts and receipt files (AL-2671 FR-33: `20270315010000`)
+
+`20270315010000_al2671_fair_posting_and_receipt_queues.sql` makes automatic
+posting and receipt file rendering take one item from each organization before
+a second one from any, counted over the whole run however many pages it reads.
+An item the run tried and could not finish counts as a turn too. The release
+that carries it also works each queue until nothing is due or the run's 180
+seconds for that queue are used, in place of 25 gifts and ten files a run. It
+adds and replaces functions only, so it needs no backfill and takes no table
+lock. The release before it keeps working on the migrated database.
+
+Each run's result gives `due`, how many items the run left due, and
+`oldestDueSeconds`, the age of the oldest of them. The money schedule reports
+them on its `posting` part, and the receipt file schedule on its result. A
+`due` that grows from run to run means the queue receives more than a run can
+finish. A posting run that finds nothing to do reports `due` 0 and
+`oldestDueSeconds` null. `due` null means the run could not read the queue at
+its end, and a part whose status is `failed` has neither figure.
+
+For receipt files, `due` counts only receipts that already have a row in
+`public.gift_receipt_files`. A trigger makes that row when the receipt is
+issued. For receipts it missed, the first claim of each run makes up to 200
+rows, oldest receipt first. While more than 200 are missing, a run can report
+`due` 0 and leave some for the next one. This counts the receipts still
+without a row:
+
+```sql
+SELECT count(*)
+  FROM public.gift_receipt_facts AS f
+ WHERE f.fact_reason <> 'void'
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_files AS r
+          WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
+            AND (r.status = 'ready'
+                 OR r.template_version = private.receipt_file_template(f.facts_version))
+       )
+   AND NOT EXISTS (
+         SELECT 1 FROM public.gift_receipt_facts AS n
+          WHERE n.tenant_id = f.tenant_id
+            AND n.posted_gift_id = f.posted_gift_id
+            AND n.facts_version > f.facts_version
+       );
+```
+
+To go back, first return the application to a release that does not call
+`public.auto_post_due_work` or the three-argument
+`public.gift_receipt_file_claim`. Then run
+`rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql` as role
+`postgres`. Run it before `rollback_20270257020000_al2671_gift_date_at_payment.sql`,
+which also replaces `public.money_due_work`. A later repair that replaces that
+function must keep its `auto_post` rows coming from
+`public.auto_post_due_work`, or automatic posting goes back to taking the
+platform's oldest gifts first.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check

@@ -1,26 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 const stagedGiftsSource = readFileSync(
   new URL(
     "../../../../packages/api/src/giving/staged-gifts.ts",
-    import.meta.url,
-  ),
-  "utf-8",
-);
-
-const crmDetailSource = readFileSync(
-  new URL(
-    "../../../../packages/api/src/admin/crm/detail/service.ts",
-    import.meta.url,
-  ),
-  "utf-8",
-);
-
-const crmReportsSource = readFileSync(
-  new URL(
-    "../../../../packages/api/src/admin/crm/reports/service.ts",
     import.meta.url,
   ),
   "utf-8",
@@ -34,25 +20,26 @@ const crmLinksMigrationSource = readFileSync(
   "utf-8",
 );
 
-function sourceSection(
-  source: string,
-  startMarker: string,
-  endMarker?: string,
-): string {
-  const start = source.indexOf(startMarker);
-  expect(start).toBeGreaterThanOrEqual(0);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
+const GENERATED_TYPES = "packages/database/types/supabase.generated.ts";
 
-  const end = endMarker
-    ? source.indexOf(endMarker, start + startMarker.length)
-    : source.length;
+function productFilesNamingTheLinkTable(): string[] {
+  const found = spawnSync(
+    "git",
+    [
+      "grep",
+      "--untracked",
+      "-lF",
+      "donation_crm_links",
+      "--",
+      "apps",
+      "packages",
+    ],
+    { cwd: REPO_ROOT, encoding: "utf-8" },
+  );
 
-  expect(end).toBeGreaterThan(start);
-
-  return source.slice(start, end);
+  return found.stdout.split("\n").filter(Boolean);
 }
-
-const parentLinkCollectionRead =
-  /\.from\("donation_crm_links"\)[\s\S]*?\.eq\("scope", "parent"\)[\s\S]*?(?:\.in\(|\.limit\()/;
 
 describe("CRM donation link parent-scope contract", () => {
   it("backs parent staged gift singleton reads with a partial unique index", () => {
@@ -68,21 +55,8 @@ describe("CRM donation link parent-scope contract", () => {
     expect(crmLinksMigrationSource).toContain("AND scope = 'parent'");
   });
 
-  it("keeps CRM detail and report leftover gift-link readers scoped to parent links", () => {
-    const detail = sourceSection(
-      crmDetailSource,
-      "const [linkResult, sharedInputs, receiptStates, disputes] =",
-      "assertNoError(linkResult.error",
-    );
-
-    const report = sourceSection(
-      crmReportsSource,
-      "async function buildSyncFailureRows(",
-      'assertNoError(linksResult.error, "Failed to load leftover CRM gift links.")',
-    );
-
-    expect(detail).toMatch(parentLinkCollectionRead);
-    expect(report).toMatch(parentLinkCollectionRead);
+  it("is named by no product code, only by the generated types", () => {
+    expect(productFilesNamingTheLinkTable()).toEqual([GENERATED_TYPES]);
   });
 
   it("removes the retired legacy finance approval helper and never queues Twenty CRM posts in staged-gifts", () => {
