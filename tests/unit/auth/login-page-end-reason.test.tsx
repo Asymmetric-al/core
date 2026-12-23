@@ -4,11 +4,13 @@ import { createAuthRequests } from "./next-auth-request";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.stubEnv("SKIP_ENV_VALIDATION", "0");
 
 const { QueryProvider } = await import("@asym/database/providers");
+
+const { signOutClientSession } = await import("@asym/auth/client-session");
 
 const pages = {
   "Mission Control": await import("../../../apps/admin/app/(auth)/login/page"),
@@ -74,6 +76,24 @@ describe.each(Object.entries(pages))("the sign-in page of %s", (_app, page) => {
 
     expect(markup).toContain(told);
     expect(markup).not.toContain(other);
+  });
+
+  it("says the person signed out, at the address Sign out goes to", async () => {
+    const redirect = vi.fn<(href: string) => void>();
+
+    const signedOut = await signOutClientSession({
+      redirect,
+      signOutOnServer: async () => ({ ok: true }),
+    });
+
+    expect(signedOut).toEqual({ ok: true, redirected: true });
+    const address = redirect.mock.lastCall?.[0];
+    assert.isDefined(address);
+    const { pathname, searchParams } = new URL(address, "http://localhost");
+    expect(pathname).toBe("/login");
+
+    const markup = await markupOf(page, searchParams.get("reason") ?? "");
+    expect(markup).toContain(SIGNED_OUT);
   });
 
   it("says nothing for a reason it does not know, and never repeats it", async () => {

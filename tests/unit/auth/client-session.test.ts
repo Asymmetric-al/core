@@ -386,7 +386,9 @@ describe("client session sign-out", () => {
     expect(result).toEqual({ ok: true, redirected: true });
     expect(cache.clear).toHaveBeenCalledOnce();
     expect(cache.read()).toBeUndefined();
-    expect(redirect).toHaveBeenCalledWith("/login");
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(
+      "/login?reason=signed_out",
+    );
   });
 });
 

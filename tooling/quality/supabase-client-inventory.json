@@ -994,8 +994,17 @@
   {
     "file": "packages/api/src/auth/activity.ts",
     "scope": "production",
-    "line": 43,
+    "line": 44,
     "column": 36,
+    "kind": "call",
+    "name": "createClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/activity.ts",
+    "scope": "production",
+    "line": 55,
+    "column": 24,
     "kind": "call",
     "name": "createClient",
     "database": "generated"

@@ -10,8 +10,7 @@ import {
   sessionCookieClears,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
-import { sessionEndCookies } from "@asym/database/session-end";
-import type { SessionEndReason } from "@asym/database/session-end";
+import { sessionEndCookies, signInPathAfter } from "@asym/database/session-end";
 import { rpcArgs } from "@asym/database/types";
 import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -140,7 +139,7 @@ export function isStaffExpiryRedirect(response: Response): boolean {
   return expiryRedirects.has(response);
 }
 
-const LOGIN_AFTER_EXPIRY = `/login?reason=${"expired" satisfies SessionEndReason}`;
+const LOGIN_AFTER_EXPIRY = signInPathAfter("expired");
 
 function loginLocation({ headers, nextUrl }: NextRequest): URL {
   const host = headers.get("host") ?? nextUrl.host;

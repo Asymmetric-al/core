@@ -10,6 +10,7 @@ import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
+import { signInPathAfter } from "@asym/database/session-end";
 import { isSessionHeld, sessionHoldEnded } from "@asym/database/session-hold";
 
 import { signOutOnServer as defaultSignOutOnServer } from "./client-signout";
@@ -20,7 +21,7 @@ import { isObjectValue, isText, isTruthValue } from "./guards";
 import type { SessionProfile, SessionUser } from "./session-profile";
 
 const DEFAULT_SIGN_OUT_ERROR = "Unable to sign out. Please try again.";
-const DEFAULT_SIGN_OUT_REDIRECT = "/login";
+const DEFAULT_SIGN_OUT_REDIRECT = signInPathAfter("signed_out");
 
 export interface ClientAuthState {
   user: SessionUser | null;

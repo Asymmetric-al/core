@@ -23,6 +23,9 @@ const SUFFIX = { expired: "end", signed_out: "out" } as const;
 const nameOf = (policy: SessionCookiePolicy, reason: SessionEndReason) =>
   `${policy.signalName}-${SUFFIX[reason]}`;
 
+export const signInPathAfter = (reason: SessionEndReason) =>
+  `/login?reason=${reason}`;
+
 export function sessionEndReasonOf(
   value: string | readonly string[] | null | undefined,
 ): SessionEndReason | null {

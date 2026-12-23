@@ -103,6 +103,13 @@ When a session expires while a page of Mission Control, the missionary workspace
 - **THEN** the page never shows the typing to them
 - **AND** the typing is gone from the page
 
+#### Scenario: An automatic save met the expiry
+
+- **GIVEN** a page's automatic save was refused, or got no answer, because the session ended
+- **WHEN** the same person signs in again
+- **THEN** the page keeps what they typed
+- **AND** sends none of it until they edit or save it
+
 ### Requirement: A Covered Page Takes No Input
 
 While a page is covered, no key, press, focus change, paste or drop MUST reach anything outside the cover, and focus MUST stay in the cover or return to it. The cover's own controls MUST keep working by pointer, by keyboard and with a screen reader.
@@ -153,3 +160,10 @@ The sign-in page MUST say whether the session expired or the person signed out, 
 - **WHEN** they open a page that needs a session
 - **THEN** the sign-in page says that the session expired
 - **AND** signing in returns them to the page they asked for
+
+#### Scenario: A person signs out
+
+- **GIVEN** a person is signed in
+- **WHEN** they press Sign out and it succeeds
+- **THEN** the sign-in page they land on says that they signed out
+- **AND** when it fails, they stay where they are and are told that it failed

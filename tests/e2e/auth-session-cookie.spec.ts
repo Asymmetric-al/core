@@ -73,6 +73,9 @@ const env = readAuthMailEnv();
 const PASSWORD = "n6 session cookie phrase";
 const SESSION = /^sb-[^.]+-auth-token(?:\.\d+)?$/;
 
+const SIGNED_OUT_HERE =
+  "You signed out in this browser. Unsaved changes on open pages were not kept.";
+
 test.beforeAll(async () => {
   const { project } = test.info();
   const surface = SURFACES.get(project.name);
@@ -323,6 +326,10 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
     ]);
 
     expect(ended.status()).toBe(200);
+    await expect(
+      second.getByText(SIGNED_OUT_HERE),
+      "sign-in says why, on every surface",
+    ).toBeVisible({ timeout: 20_000 });
     expect(
       (await page.context().cookies()).some(
         (cookie) => SESSION.test(cookie.name) || cookie.name === "asym-session",
@@ -1041,15 +1048,12 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
       })
       .click();
     await tab.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-    await expect(tab).toHaveURL((url) => url.pathname === "/login");
+    await expect(tab).toHaveURL(/^https?:\/\/[^/]+\/login\?reason=signed_out$/);
+    await expect(tab.getByText(SIGNED_OUT_HERE)).toBeVisible();
 
     await page.bringToFront();
     await expect(page).toHaveURL((url) => url.pathname === "/login");
-    await expect(
-      page.getByText(
-        "You signed out in this browser. Unsaved changes on open pages were not kept.",
-      ),
-    ).toBeVisible();
+    await expect(page.getByText(SIGNED_OUT_HERE)).toBeVisible();
     await expect(page.locator("textarea")).toHaveCount(0);
     expect(await savedNotes()).toEqual([]);
   });
@@ -1128,4 +1132,105 @@ test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR
     await expect(unconfirmedToast(page)).toBeVisible();
     expect(writes).toHaveLength(1);
   });
+});
+
+test("an update's autosave that met the expiry is not sent again until the missionary types (AL-2671, FR-74)", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const { surface, stackEnv } = requireSurfaceRun(
+    testInfo.project.name,
+    baseURL,
+  );
+
+  test.skip(
+    surface.membership.role !== "missionary",
+    "Only the missionary workspace saves drafts by itself.",
+  );
+
+  const { email, userId } = SEEDED.owner;
+  const id = randomUUID();
+  const first = `Held update ${id}`;
+  const AUTOSAVE_MS = 35_000;
+  const ANSWERED = { timeout: AUTOSAVE_MS * 3 };
+
+  const stored = () =>
+    withOwner(stackEnv, async (db) => {
+      const { rows } = await db.query<{ content: string }>(
+        "select content from public.posts where id=$1",
+        [id],
+      );
+
+      return rows[0]?.content;
+    });
+
+  await withOwner(stackEnv, (db) =>
+    db.query(
+      `insert into public.posts (id, tenant_id, author_user_id, ministry_assignment_id, content, status, visibility)
+       values ($1, $2, $3, $3, $4, 'draft', 'public')`,
+      [id, AUTH_MAIL_TENANT_ID, userId, `<p>${first}</p>`],
+    ),
+  );
+
+  try {
+    await signIn(page, email, SEEDED_PASSWORD);
+    await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    await stopActivitySignals(page);
+    await page.goto(`${TENANT_HOME}/feed`);
+    await page.getByRole("tab", { name: /^Drafts/ }).click();
+    await page
+      .getByRole("tabpanel")
+      .getByRole("button", { name: /^Keep writing/ })
+      .first()
+      .click();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await expect(editor).toContainText(first);
+
+    const answers: number[] = [];
+    const sent: string[] = [];
+
+    const savesTheUpdate = (request: Request) =>
+      `${request.method()} ${new URL(request.url()).pathname}` ===
+      `PATCH /api/posts/${id}`;
+
+    page.on("request", (request) => {
+      if (savesTheUpdate(request)) {
+        sent.push(request.url());
+      }
+    });
+    page.on("response", (response) => {
+      if (savesTheUpdate(response.request())) {
+        answers.push(response.status());
+      }
+    });
+    await editor.pressSequentially("before ");
+    await stopAssignmentReads(page);
+    await expireStaffSessions(userId);
+    await expect.poll(() => answers, ANSWERED).toEqual([401]);
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+    await allowSessionReads(page);
+    await comeBackInANewTab(page, { email, password: SEEDED_PASSWORD });
+
+    await expect(editor).toContainText("before");
+    await expect(unconfirmedToast(page)).toBeVisible();
+    await page.evaluate(
+      (ms) =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ms);
+        }),
+      AUTOSAVE_MS,
+    );
+    expect(sent, "nothing was sent again by itself").toHaveLength(1);
+    expect(await stored()).not.toContain("before");
+
+    await editor.pressSequentially("after ");
+    await expect.poll(stored, ANSWERED).toContain("after");
+    expect(await stored()).toContain("before");
+  } finally {
+    await withOwner(stackEnv, (db) =>
+      db.query("delete from public.posts where id=$1", [id]),
+    );
+  }
 });
