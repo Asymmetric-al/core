@@ -511,36 +511,55 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
       }
     }));
 
-  it("matches two unchanged lines to one fund each to its own donor line, also after staff save them in another order", () =>
-    inTx(db, async () => {
-      const { A, admin } = await world();
-      const fund = await wells(A);
+  it.each([
+    [
+      "between them",
+      [
+        [2000, 2],
+        [3000, 1],
+        [2000, 3],
+      ],
+    ],
+    [
+      "after them",
+      [
+        [2000, 2],
+        [2000, 3],
+        [3000, 1],
+      ],
+    ],
+  ])(
+    "matches each unchanged line to its own donor line when staff move the other line %s",
+    (_where, saved) =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const fund = await wells(A);
 
-      const stage = await staged(A, admin, [
-        { fund, amount: 3000 },
-        { fund, amount: 2000 },
-        { fund, amount: 2000 },
-      ]);
+        const stage = await staged(A, admin, [
+          { fund, amount: 3000 },
+          { fund, amount: 2000 },
+          { fund, amount: 2000 },
+        ]);
 
-      await review(stage, [
-        { fund_id: fund, amount: 2000, line_number: 1 },
-        { fund_id: fund, amount: 3000, line_number: 2 },
-        { fund_id: fund, amount: 2000, line_number: 3 },
-      ]);
+        await review(
+          stage,
+          saved.map(([amount], index) => ({
+            fund_id: fund,
+            amount,
+            line_number: index + 1,
+          })),
+        );
 
-      const lines = await purposes(await postStage(stage));
-      expect(lines).toMatchObject(
-        [
-          [2000, 2],
-          [3000, 1],
-          [2000, 3],
-        ].map(([amount, line]) => ({
-          coverage: { amount },
-          allocation: { state: "as_intake" },
-          donor_terms: { evidence: { reference: { line_number: line } } },
-        })),
-      );
-    }));
+        const lines = await purposes(await postStage(stage));
+        expect(lines).toMatchObject(
+          saved.map(([amount, line]) => ({
+            coverage: { amount },
+            allocation: { state: "as_intake" },
+            donor_terms: { evidence: { reference: { line_number: line } } },
+          })),
+        );
+      }),
+  );
 
   it.each([
     [

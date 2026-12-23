@@ -71,7 +71,9 @@
 -- donation_intake_lines, held until COMMIT, in the order in which posting
 -- takes them. Each column is nullable without a default and each check is NOT
 -- VALID, so no row is read or written. lock_timeout is 5s, so the file stops
--- rather than queue behind traffic.
+-- rather than queue behind traffic. tenant_guard.gift_deductibility_inputs reads
+-- the two tables in the other order. If Postgres ends this run with a deadlock
+-- (40P01), nothing was changed and the file can run again.
 --
 -- Recovery. Nothing here is written to run twice: a run lost between its
 -- COMMIT and its ledger row stops on the next run at its first ALTER TABLE
@@ -398,6 +400,8 @@ BEGIN
                AND l.donation_id = v_gift.donation_id
           ) AS given;
       ELSE
+        -- Equal lines pair off in line order, so no two posted lines name one
+        -- donor line.
         SELECT l.line_number, l.purpose_snapshot
           INTO v_intake
           FROM public.donation_intake_lines AS l
@@ -406,7 +410,19 @@ BEGIN
            AND l.fund_id IS NOT DISTINCT FROM NEW.fund_id
            AND l.missionary_id IS NOT DISTINCT FROM NEW.missionary_id
            AND l.is_fee_cover = NEW.is_fee_cover
-         ORDER BY (l.amount = NEW.amount) DESC, (l.line_number = NEW.line_number) DESC, l.line_number
+           AND l.amount = NEW.amount
+         ORDER BY l.line_number
+        OFFSET (
+          SELECT pg_catalog.count(*)
+            FROM public.staged_gift_allocations AS a
+           WHERE a.tenant_id = NEW.tenant_id
+             AND a.staged_gift_id = v_gift.staged_gift_id
+             AND a.fund_id IS NOT DISTINCT FROM NEW.fund_id
+             AND a.missionary_id IS NOT DISTINCT FROM NEW.missionary_id
+             AND a.is_fee_cover = NEW.is_fee_cover
+             AND a.amount = NEW.amount
+             AND a.line_number < NEW.line_number
+        )
          LIMIT 1;
 
         v_target := private.line_purpose_at_posting(v_intake.purpose_snapshot, v_present);
