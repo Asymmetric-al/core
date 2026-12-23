@@ -38,6 +38,7 @@ export interface MetricsGift {
 
 export interface DonationMetrics {
   currency: string | null;
+  noGifts: boolean;
   thisMonth: MetricData;
   lastMonth: MetricData;
   yearToDate: MetricData;
@@ -47,8 +48,6 @@ export interface DonationMetrics {
   error: Error | null;
   retry: () => void;
 }
-
-export type DonationType = "recurring" | "one_time" | "offline";
 
 const HISTORY_MONTHS = 13;
 const COMPARISON_HISTORY_MONTHS = 25;
@@ -401,12 +400,13 @@ export function useDonationMetrics(
   const months = options.months ?? COMPARISON_HISTORY_MONTHS;
   const query = `?months=${months}`;
 
-  const [{ donations, currency, moneyQualified }, setMoney] = useState<{
+  const [{ donations, listed, currency, moneyQualified }, setMoney] = useState<{
     donations: RawDonation[];
+    listed: boolean;
     currency: string | null;
     /** False when the response carried no money qualification at all. */
     moneyQualified: boolean;
-  }>({ donations: [], currency: null, moneyQualified: false });
+  }>({ donations: [], listed: false, currency: null, moneyQualified: false });
 
   const [{ calendarAnchor, isLoading, error }, dispatch] = useReducer(
     metricsRequest,
@@ -479,6 +479,7 @@ export function useDonationMetrics(
 
         setMoney({
           donations: rawResult.donations ?? [],
+          listed: Array.isArray(rawResult.donations),
           currency: rawResult.currency ?? null,
           moneyQualified: rawResult.currency !== undefined,
         });
@@ -528,6 +529,13 @@ export function useDonationMetrics(
     // fetch's own currency still lets them read as "$0".
     const shownCurrency = qualified.shown ? qualified.currency : currency;
 
+    const noGifts =
+      calendarAnchor !== null &&
+      listed &&
+      moneyQualified &&
+      !qualified.shown &&
+      shownCurrency === null;
+
     if (calendarAnchor === null || shownCurrency === null) {
       const unavailable: MetricData = {
         total: null,
@@ -538,6 +546,7 @@ export function useDonationMetrics(
 
       return {
         currency: null,
+        noGifts,
         thisMonth: unavailable,
         lastMonth: unavailable,
         yearToDate: unavailable,
@@ -604,6 +613,7 @@ export function useDonationMetrics(
 
     return {
       currency: shownCurrency,
+      noGifts: false,
       thisMonth: {
         total: thisMonthTotal,
         ...thisMonthChange,
@@ -622,11 +632,15 @@ export function useDonationMetrics(
       monthlyBreakdown: aggregateByMonth(donations, HISTORY_MONTHS, now),
       gifts,
     };
-  }, [donations, currency, moneyQualified, months, calendarAnchor]);
+  }, [donations, listed, currency, moneyQualified, months, calendarAnchor]);
+
+  const loading = isLoading || calendarAnchor === null;
 
   return {
     ...metrics,
-    isLoading: isLoading || calendarAnchor === null,
+    noGifts:
+      metrics.noGifts && Boolean(missionaryId) && !loading && error === null,
+    isLoading: loading,
     error,
     retry,
   };

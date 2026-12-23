@@ -75,12 +75,10 @@ export function createSupportConversationColumns(
     {
       id: "donor",
       accessorFn: (row) => row.externalContactName ?? row.externalContactEmail,
-      header: ({ column }) => (
-        <DataGridColumnHeader column={column} title="Donor" />
-      ),
+      header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => <DonorCell row={row.original} />,
       size: 170,
-      meta: { headerTitle: "Donor" },
+      meta: { headerTitle: "Contact" },
     },
     {
       accessorKey: "status",

@@ -14,6 +14,7 @@ import {
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
@@ -385,11 +386,20 @@ export function PublicationPolicyDialog({
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
-          <RadioGroupItem id={`${id}-automatic`} value="automatic" />
+          <RadioGroupItem
+            id={`${id}-automatic`}
+            value="automatic"
+            aria-describedby={`${id}-automatic-description`}
+          />
           <FieldContent>
             <FieldLabel htmlFor={`${id}-automatic`}>
               Publish without review
             </FieldLabel>
+            <FieldDescription id={`${id}-automatic-description`}>
+              Applies only if staff have confirmed the missionary’s security
+              level as Standard and the missionary is not marked do not publish.
+              Otherwise nothing is published without review.
+            </FieldDescription>
           </FieldContent>
         </Field>
       </RadioGroup>

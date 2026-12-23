@@ -60,6 +60,7 @@ export interface EveAdminMemorySetting {
 export interface EveAdminMemoryAdminView {
   entries: EveAdminMemoryEntry[];
   history: EveAdminMemoryHistoryRecord[];
+  nextCursor?: Pick<EveAdminMemoryEntry, "id" | "updatedAt">;
   settings: EveAdminMemorySetting[];
 }
 

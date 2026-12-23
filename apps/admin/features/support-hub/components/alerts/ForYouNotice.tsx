@@ -22,13 +22,6 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/**
- * The in-app channel of Notification preferences: the signed-in agent's
- * unread assigned conversations (Assignments) and their conversations
- * overdue or due within the hour (SLA warnings), counted from the inbox's
- * own conversations. A channel the agent turned off is left out; with
- * nothing to say, the notice is not shown.
- */
 export function ForYouNotice({
   showMineAction,
   onShowMine,
@@ -53,16 +46,16 @@ export function ForYouNotice({
 
   const parts: string[] = [];
 
-  const unreadAssigned = alerts.unreadAssigned ?? 0;
+  const assignedWithMail = alerts.assignedWithMail ?? 0;
   const slaAtRisk = alerts.slaAtRisk ?? 0;
 
-  if (unreadAssigned > 0) {
+  if (assignedWithMail > 0) {
     parts.push(
       `${plural(
-        unreadAssigned,
-        "unread conversation",
-        "unread conversations",
-      )} assigned to you`,
+        assignedWithMail,
+        "open or pending conversation",
+        "open or pending conversations",
+      )} with incoming mail assigned to you`,
     );
   }
 

@@ -34,6 +34,7 @@ import {
   useLivePreviewContext,
   usePreferences,
 } from "@payloadcms/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -74,6 +75,7 @@ import { StudioLayout } from "../../../shell/studio-layout";
 import { getWebStudioCollectionConfig } from "../../config";
 import { CollectionImage } from "../collection-image";
 import { DocumentReference } from "../list-workspace/document-reference";
+import { PAGE_PUBLICATION_QUERY_KEY } from "../list-workspace/page-publication";
 
 import type {
   JsonBodyObject,
@@ -905,6 +907,7 @@ function NativeDocumentFormBridge({
   } = useDocumentInfo();
 
   const documentData = isJsonBodyRecord(data) ? data : null;
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const form = useForm();
   const backgroundProcessing = useFormBackgroundProcessing();
@@ -982,12 +985,21 @@ function NativeDocumentFormBridge({
               docId={publishDocId}
               siteId={publishSiteId}
               locale={releaseHead.locale}
+              onAccessDenied={releaseHead.forgetConfirmed}
               latestVersionId={publishHeadData.latestVersionId}
               navigationUpdatedAt={updatedAt}
               modified={modified}
               headState={publishHeadData}
               headAvailable={releaseHead.status === "ready"}
               onChanged={() => {
+                if (publishDocKind === "page") {
+                  runDetached(
+                    queryClient.invalidateQueries({
+                      queryKey: PAGE_PUBLICATION_QUERY_KEY,
+                    }),
+                  );
+                }
+
                 runDetached(releaseHead.refetch());
               }}
             />,

@@ -107,7 +107,7 @@ export function SignatureForm({
       <SettingsRow
         control
         label="Owner"
-        description="A workspace signature is shared by every agent. An agent’s own signature takes priority over it."
+        description="Choose the workspace or one agent as the signature’s owner."
       >
         <div className="max-w-sm">
           <SearchableSelect

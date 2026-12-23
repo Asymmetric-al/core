@@ -29,6 +29,11 @@ import {
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -58,6 +63,7 @@ import {
 import {
   Activity,
   ArrowLeft,
+  ChevronDown,
   HandCoins,
   Home,
   Network,
@@ -86,6 +92,7 @@ import {
   CrmSkipLink,
   CrmStatusBadge,
   crmPanelError,
+  crmRefreshNotice,
   formatCrmDate,
   formatCrmMoneyCents,
 } from "../crm-display";
@@ -132,6 +139,7 @@ const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
 
 /** The relationships list's box: the "Skip to relationships" target. */
 const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
+const CRM_RELATIONSHIPS_SUMMARY_ID = "crm-relationships-summary";
 
 /**
  * Below this panel width the toolbar cannot hold the search, every type
@@ -153,6 +161,24 @@ export function describeActivePledges(
   return unknownFrequencyCount > 0
     ? `${active}, ${unknownFrequencyCount} with no monthly schedule left out`
     : active;
+}
+
+function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
+  const parts: string[] = [];
+
+  for (const { value, label } of CRM_RELATIONSHIP_DOMAIN_OPTIONS) {
+    const count = counts[value];
+
+    if (count > 0) {
+      const plural = value === "activity" ? "Activities" : label;
+      const noun = count === 1 ? crmRelationshipDomainLabel(value) : plural;
+      parts.push(`${count}\u00A0${noun.toLowerCase()}`);
+    }
+  }
+
+  return parts.length > 0 ? (
+    <span className="wrap-anywhere">{parts.join(", ")}</span>
+  ) : null;
 }
 
 /**
@@ -212,9 +238,7 @@ function CrmRelationshipsMetrics({
   const excludedCare = report?.excludedCareActivityCount;
   const counts = report?.domainCounts;
 
-  const relationshipsDetail = counts
-    ? `${counts.people} people, ${counts.churches + counts.organizations} churches and organizations`
-    : null;
+  const relationshipsDetail = counts ? describeRelationships(counts) : null;
 
   let activityDetail: string | null = null;
 
@@ -283,22 +307,39 @@ function CrmRelationshipsSourceBadges({
   mode: string;
 }) {
   return (
-    <CrmDataSources mode={mode} configured={configured}>
-      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-        <p>
-          Commitments are a read-only summary; Contributions holds each
-          gift&apos;s full record.
-        </p>
-        <p>
-          Monthly commitments count active pledges only, converted to a monthly
-          amount.
-        </p>
-        <p>
-          Shows everyday Member Care activity; sensitive care entries are always
-          left out.
-        </p>
+    <Collapsible>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <CrmDataSources mode={mode} configured={configured} />
+        <CollapsibleTrigger
+          render={
+            <Button variant="ghost" size="sm">
+              About this report
+              <ChevronDown
+                aria-hidden="true"
+                className="in-data-panel-open:rotate-180"
+              />
+            </Button>
+          }
+        />
       </div>
-    </CrmDataSources>
+      <CollapsibleContent>
+        <div className="flex flex-col gap-1 pt-2 text-xs text-muted-foreground">
+          <p>
+            Totals cover all CRM relationships you can access in this
+            organization. Search and type filters only affect the list.
+          </p>
+          <p>
+            Commitments are a read-only summary. Contributions holds the full
+            gift records. We convert only active pledges with known schedules to
+            monthly totals for each currency.
+          </p>
+          <p>
+            Activity comes from Member Care. Sensitive care entries are always
+            left out.
+          </p>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -628,6 +669,7 @@ export default function CrmRelationshipsPageClient() {
     mode,
     onDomainToggle,
     onRefresh,
+    onRetry,
     onSearchChange,
     onSortingChange,
     relationships: loadedRows,
@@ -635,6 +677,7 @@ export default function CrmRelationshipsPageClient() {
     report,
     search,
     sorting,
+    refreshError,
     tableError: queryError,
     totalCount,
   } = useAdminCrmRelationshipsGrid();
@@ -651,6 +694,8 @@ export default function CrmRelationshipsPageClient() {
 
   const [openRelationship, setOpenRelationship] =
     useState<CrmRelationshipRow | null>(null);
+
+  const [summaryOpen, setSummaryOpen] = useState(false);
 
   const columns = useMemo(
     () => getCrmRelationshipColumns({ onOpenDetails: setOpenRelationship }),
@@ -762,10 +807,12 @@ export default function CrmRelationshipsPageClient() {
   return (
     <PageShell
       title={CRM_RELATIONSHIPS_PAGE_META.title}
-      description={CRM_RELATIONSHIPS_PAGE_META.description}
+      description={
+        isMobile ? undefined : CRM_RELATIONSHIPS_PAGE_META.description
+      }
       density={CRM_PAGE_META.density}
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
           <Link
             href="/crm"
             className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -780,6 +827,21 @@ export default function CrmRelationshipsPageClient() {
             <StickyNote aria-hidden="true" />
             Notes
           </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            className="md:hidden"
+            aria-label="Relationship summary"
+            aria-controls={CRM_RELATIONSHIPS_SUMMARY_ID}
+            aria-expanded={summaryOpen}
+            onClick={() => setSummaryOpen((open) => !open)}
+          >
+            Summary
+            <ChevronDown
+              aria-hidden="true"
+              className="in-aria-expanded:rotate-180"
+            />
+          </Button>
         </div>
       }
     >
@@ -789,7 +851,12 @@ export default function CrmRelationshipsPageClient() {
         <CrmSkipLink targetId={CRM_RELATIONSHIPS_LIST_ID}>
           Skip to relationships
         </CrmSkipLink>
-        <CrmRelationshipsMetrics report={report} isLoading={isLoading} />
+        <div
+          id={CRM_RELATIONSHIPS_SUMMARY_ID}
+          className={summaryOpen ? undefined : "max-md:hidden"}
+        >
+          <CrmRelationshipsMetrics report={report} isLoading={isLoading} />
+        </div>
 
         {missing.length > 0 ? (
           <Alert variant="warning">
@@ -839,6 +906,10 @@ export default function CrmRelationshipsPageClient() {
               onRetry: () => {
                 runDetached(onRefresh());
               },
+            })}
+            refreshError={crmRefreshNotice(refreshError, {
+              resource: "CRM relationships",
+              onRetry,
             })}
             empty={<CrmRelationshipsEmptyState filtered={filtered} />}
             renderMobileRow={(row: DataGridRow<CrmRelationshipRow>) => (

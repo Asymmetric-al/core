@@ -24,6 +24,7 @@ const GUARDED_COMMANDS = [
   "revoke_membership_invitation",
   "set_account_brand",
   "set_legal_entity_tax_id",
+  "set_legal_entity_tax_time_zone",
   "set_site_identity",
   "set_site_status",
   "start_domain_verification",

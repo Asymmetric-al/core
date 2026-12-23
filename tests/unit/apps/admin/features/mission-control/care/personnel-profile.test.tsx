@@ -281,6 +281,7 @@ test("opens a contact form instead of fabricating a check-in; retains notes afte
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
   expect(log).not.toHaveBeenCalled();
   const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("Record contact with this worker.");
   fireEvent.change(within(dialog).getByLabelText("Contact note"), {
     target: { value: "  We spoke about rest.  " },
   });
@@ -325,6 +326,63 @@ test("shows unassessed signals without meters and keeps plain contact text liter
   expect(screen.queryByRole("meter")).toBeNull();
   expect(screen.getByText("Readable words")).toBeTruthy();
   expect(screen.getByText(/<not markup>/)).toBeTruthy();
+});
+
+test("keeps four 50s visible without presenting defaults as an assessment", () => {
+  render(
+    <PersonnelProfile
+      personnel={{
+        ...person,
+        healthSignals: {
+          emotional: 50,
+          spiritual: 50,
+          physical: 50,
+          financial: 50,
+        },
+      }}
+      activities={[]}
+      privateNotes={[]}
+    />,
+  );
+
+  const signals = within(
+    screen.getByRole("region", { name: "Health signals" }),
+  );
+
+  expect(signals.getByText(/match the default/i)).toBeTruthy();
+  expect(signals.getAllByText("50")).toHaveLength(4);
+  expect(signals.queryByRole("meter")).toBeNull();
+  expect(signals.queryByText(/recorded wellbeing assessments/i)).toBeNull();
+  expect(signals.queryByText(/no wellbeing assessment/i)).toBeNull();
+});
+
+test("keeps a 50 alongside other scores and missing signals", () => {
+  render(
+    <PersonnelProfile
+      personnel={{
+        ...person,
+        healthSignals: {
+          emotional: 50,
+          spiritual: 0,
+          physical: 76,
+          financial: null,
+        },
+      }}
+      activities={[]}
+      privateNotes={[]}
+    />,
+  );
+
+  const signals = within(
+    screen.getByRole("region", { name: "Health signals" }),
+  );
+
+  expect(signals.queryByText(/match the default/i)).toBeNull();
+  expect(signals.getAllByRole("meter")).toHaveLength(3);
+  expect(
+    signals.getByRole("meter", { name: "Emotional health 50 out of 100" }),
+  ).toBeTruthy();
+  expect(signals.getByText("Not assessed")).toBeTruthy();
 });
 
 test("reads legacy HTML activity as plain text without rendering stored markup", () => {

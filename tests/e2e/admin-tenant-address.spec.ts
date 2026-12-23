@@ -5,6 +5,7 @@ import { instant } from "@next/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { emptyCareHistory } from "./helpers/member-care";
 import {
   documentScope,
   fixturePerson,
@@ -121,10 +122,7 @@ async function serveMemberCareFixtures(page: Page) {
       status: personnel ? 200 : 404,
       json: {
         personnel,
-        activities: [],
-        privateNotes: [],
-        goals: [],
-        requirements: [],
+        ...emptyCareHistory,
       },
     });
   });
@@ -136,7 +134,7 @@ function baseURL(): string {
 
 function personLink(page: Page, name: string) {
   return page
-    .getByRole("region", { name: /Member Care personnel/i })
+    .getByRole("region", { name: "Care directory", exact: true })
     .getByRole("link", { name: new RegExp(name) })
     .first();
 }
@@ -277,6 +275,33 @@ test("a page address that names a sub-role the person does not hold opens under 
     prefix: `/${DEMO}`,
     assignment: demoAdminMembership.id,
   });
+});
+
+test("a missing page returns home under the selected staff role", async ({
+  page,
+}) => {
+  await signInAs(page, "admin", "twoRows", baseURL());
+
+  const care = requireValue(
+    fixturePerson("twoRows").memberships[1],
+    "member care membership",
+  );
+
+  const response = await page.goto(
+    tenantPath(DEMO, "/missing-page?tab=open", "member_care"),
+  );
+
+  expect(response?.status()).toBe(404);
+  await expect(page.locator("[data-tenant-scope]")).toHaveCount(0);
+
+  const home = page.getByRole("link", { name: "Return home" });
+  const prefix = `/${DEMO}~member_care`;
+  await expect(home).toHaveAttribute("href", prefix);
+  const documents = trackDocumentLoads(page);
+  await home.press("Enter");
+  await expect(page).toHaveURL(prefix);
+  expect(documents).toEqual([prefix]);
+  expect(await documentScope(page)).toEqual({ prefix, assignment: care.id });
 });
 
 test("a person with finance and member-care rows chooses one and acts under it, and an unheld suffix never acts", async ({
@@ -438,7 +463,7 @@ test("navigation between the list and a detail page stays soft, with every addre
 
   // A row click navigates with the router, not a link.
   await page
-    .getByRole("region", { name: /Member Care personnel/i })
+    .getByRole("region", { name: "Care directory", exact: true })
     .getByRole("row", { name: /Person 02/ })
     .getByText("Nairobi")
     .first()
@@ -851,7 +876,7 @@ test.describe("production build", () => {
     await instant(page, async () => {
       await personLink(page, "Person 01").click();
       await expect(
-        page.getByRole("region", { name: /Member Care personnel/i }),
+        page.getByRole("region", { name: "Care directory", exact: true }),
       ).toHaveCount(0);
     });
     await expect(

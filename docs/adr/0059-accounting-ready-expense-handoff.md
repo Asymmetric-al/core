@@ -1,6 +1,7 @@
 # Accounting-ready expense handoff
 
-**Status:** Accepted (founder ruling, Phase 20 grill session — D18)
+**Status:** Accepted (founder ruling, Phase 20 grill session — D18; amended
+2026-12-22 by [ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
 
 **Phase 21 D1/D4/D7/D10/D13/D14/D15/D16/D18/D22/D23/D24/D25 precision amendments:** accepted
 through 2026-08-02.
@@ -70,7 +71,9 @@ One adaptive report-first experience remains the ordinary user experience, but
 Expense Claim Version, claim/item disposition, Approved Expense Snapshot or
 supplement, Reimbursement Obligation, Field Account Funding Coverage, External
 Payment Occurrence, Accounting Release, provider delivery, Bank Match, and
-final QBO/Xero truth remain independently authoritative. The D16 advance and
+the final truth of the Legal Entity's books of record _(amended 2026-12-22 by
+ADR-0246; before, "final QBO/Xero truth")_ remain independently authoritative.
+The D16 advance and
 claimant-repayment families require their exact separately certified source
 contracts. Per-diem, mileage, and other travel-allowance families remain
 unavailable unless one Phase 21 D18 Travel Allowance Calculation Occurrence is

@@ -190,6 +190,18 @@ function itemOf(view: ReturnType<typeof show>, name: string) {
   return match;
 }
 
+function expectWebStudioWarning(dialog: HTMLElement) {
+  expect(dialog.textContent).toContain(
+    "Web Studio can’t publish pages that give to a closed or hidden fund.",
+  );
+  expect(dialog.textContent).toContain(
+    "Give links to this fund stop working on published pages.",
+  );
+  expect(dialog.textContent).toContain(
+    "Republish those pages without this fund",
+  );
+}
+
 describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrator", () => {
   it("shows the no-access note and asks nothing without contributions.manage_settings", async () => {
     h.capabilities = ["admin.reports.view", "admin.gifts.manage"];
@@ -285,15 +297,24 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
 
   it("needs a reason to hide a listed fund, and warns about Web Studio", async () => {
     const view = await loaded();
-    fireEvent.click(
-      view.getByRole("button", { name: "Change visibility of General Fund" }),
-    );
-    const dialog = await view.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Hidden" }));
-    expect(dialog.textContent).toMatch(/Web Studio/);
-    expect(dialog.textContent).toMatch(
-      /Pages already public that give to this fund stay public, and\s+their Give link stops working until the page is published\s+again without it\./,
-    );
+
+    const change = view.getByRole("button", {
+      name: "Change visibility of General Fund",
+    });
+
+    expect(change.textContent).toBe("Change visibility");
+    fireEvent.click(change);
+
+    const dialog = await view.findByRole("dialog", {
+      description: /hidden fund stays open for staff/i,
+    });
+
+    const visibility = within(dialog).getByRole("group", {
+      name: "Donor visibility",
+    });
+
+    fireEvent.click(within(visibility).getByRole("radio", { name: "Hidden" }));
+    expectWebStudioWarning(dialog);
 
     const save = within(dialog).getByRole("button", {
       name: "Save visibility",
@@ -315,18 +336,51 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     });
   });
 
-  it("needs a reason to close a fund, and warns about public giving, shortcuts and Web Studio", async () => {
+  it("explains closure before taking a reason and lets staff cancel without closing", async () => {
+    const view = await loaded();
+    const trigger = view.getByRole("button", { name: "Close Building Fund" });
+    expect(trigger.getAttribute("data-variant")).toBe("ghost");
+    expect(view.queryByRole("button", { name: "Close Old Appeal" })).toBeNull();
+    fireEvent.click(trigger);
+
+    const dialog = await view.findByRole("alertdialog", {
+      name: "Close Building Fund?",
+      description:
+        /^You can’t reopen this fund here.*hides it from donors and stops new gifts/i,
+    });
+
+    const effects = within(dialog).getAllByRole("listitem");
+    expect(effects.map((item) => item.textContent)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/in progress.*Past gifts stay in Reports/),
+        expect.stringMatching(/shortcut.*Home, Reports and search/),
+        expect.stringMatching(/monthly gifts.*payments.*block closure/),
+        expect.stringMatching(/Web Studio/),
+      ]),
+    );
+    expectWebStudioWarning(dialog);
+    expect(writes("POST")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Building finished" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    expect(writes("POST")).toHaveLength(0);
+  });
+
+  it("needs a reason of at least three characters to close a fund", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Close Building Fund" }));
     const dialog = await view.findByRole("alertdialog");
-    expect(dialog.textContent).toMatch(/Web Studio/);
-    expect(dialog.textContent).toMatch(/shortcut/i);
-    expect(dialog.textContent).toMatch(
-      /Pages already public that give to this fund stay public,\s+and their Give link stops working until the page is published\s+again without it\./,
-    );
-
     const close = within(dialog).getByRole("button", { name: "Close fund" });
+    expect(close.getAttribute("data-variant")).toBe("destructive");
     fireEvent.click(close);
+    expect(writes("POST")).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: " xy " },
+    });
+    fireEvent.click(close);
+    expect(within(dialog).getByText(/Give a reason/)).toBeTruthy();
     expect(writes("POST")).toHaveLength(0);
 
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
@@ -337,6 +391,42 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
     expect(bodyOf(writes("POST", path)[0])).toEqual({
       reason: "Building finished",
+    });
+  });
+
+  it("opens a fund for staff but defaults to hidden from donors", async () => {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "New fund" }));
+
+    const dialog = await view.findByRole("dialog", {
+      name: "New fund",
+      description: /open.*staff.*hidden from donors by default/i,
+    });
+
+    const visibility = within(dialog).getByRole("group", {
+      name: "Donor visibility",
+    });
+
+    expect(
+      within(visibility).getByRole("radio", {
+        name: "Hidden",
+        checked: true,
+        description: /can’t start new gifts, even with a direct link/i,
+      }),
+    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
+      target: { value: "Relief Fund" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create fund" }),
+    );
+    const path = "/api/admin/organization-funds";
+    await waitFor(() => expect(writes("POST", path)).toHaveLength(1));
+    expect(bodyOf(writes("POST", path)[0])).toEqual({
+      name: "Relief Fund",
+      restrictionClass: "unrestricted",
+      publicVisibility: "hidden",
+      publicNote: null,
     });
   });
 
@@ -423,4 +513,33 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       publicNote: "Where the need is greatest",
     });
   });
+
+  it.each([
+    ["New fund", "Unrestricted"],
+    ["Edit Building Fund", "Purpose-restricted"],
+  ])(
+    "explains which fields financial activity locks in %s",
+    async (action, selected) => {
+      const view = await loaded();
+      fireEvent.click(view.getByRole("button", { name: action }));
+      const dialog = within(await view.findByRole("dialog"));
+
+      expect(
+        dialog.getByRole("radio", {
+          name: "Unrestricted",
+          checked: selected === "Unrestricted",
+          description:
+            /general use.*financial activity locks the restriction.*still rename/i,
+        }),
+      ).toBeTruthy();
+      expect(
+        dialog.getByRole("radio", {
+          name: "Purpose-restricted",
+          checked: selected === "Purpose-restricted",
+          description:
+            /specific purpose.*financial activity locks the restriction and the fund name/i,
+        }),
+      ).toBeTruthy();
+    },
+  );
 });

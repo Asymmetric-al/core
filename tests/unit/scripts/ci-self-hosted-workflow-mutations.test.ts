@@ -84,6 +84,10 @@ import {
   workflowJobs,
   workflowTriggerEvents,
   loadDatabaseAction,
+  QUEUE_GATE_IF,
+  QUEUE_TEST_GUARD,
+  leavesTestsToQueue,
+  normalizeWorkflowExpression,
 } from "../helpers/workflow-yaml";
 import type { ExprValue } from "../helpers/github-expression";
 import type {
@@ -216,6 +220,15 @@ function expectedHostedJobRuns(
   github: { event_name: string; base_ref: string; ref: string },
   production: boolean,
 ): boolean {
+  if (
+    github.event_name === "pull_request" &&
+    !fork &&
+    !production &&
+    !["build", "instant-nav", "smoke"].includes(id)
+  ) {
+    return false;
+  }
+
   if (MIGRATION_JOBS.includes(id) || id === "smoke") {
     return true;
   }
@@ -247,12 +260,28 @@ const PINNED_TRIGGERS = [
   "workflow_dispatch",
 ];
 
-const PINNED_PUSH_BRANCHES = ["develop", "production"];
+const PINNED_PUSH_BRANCHES: Record<WorkflowPath, readonly string[]> = {
+  [CI]: ["production"],
+  [CI_INTEGRATION]: ["develop", "production"],
+};
 
 /** How the harness runs a reject/gate body (before the temp script file). */
 const RUNNER_ARGV = ["bash", ["--noprofile", "--norc", "-eo", "pipefail"]];
 
 const PROXMOX_FROM_JSON = `fromJSON('["self-hosted", "linux", "x64", "proxmox"]')`;
+
+const QUEUE_JOB_IF = `    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+`;
+
+const QUEUE_GATE_JOB_IF = `    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production' ||
+        github.event.pull_request.head.repo.full_name != github.repository)
+`;
 
 const source = (file: WorkflowPath): string => readFileSync(file, "utf-8");
 
@@ -481,12 +510,6 @@ describe("hosted-only CI routing", () => {
             github.base_ref === "production" ||
             github.ref === "refs/heads/production";
 
-          const develop =
-            (github.event_name === "pull_request" &&
-              github.base_ref === "develop") ||
-            (github.event_name === "push" &&
-              github.ref === "refs/heads/develop");
-
           const expectedRuns = expectedHostedJobRuns(
             id,
             scenario.fork,
@@ -514,9 +537,7 @@ describe("hosted-only CI routing", () => {
             ]);
             expect(evaluateIfCondition(job.if, ctx), label).toBe(expectedRuns);
             expect(evaluateFlag(job["continue-on-error"], ctx), label).toBe(
-              // instant-nav runs on develop pull requests as a visible,
-              // non-required check (#2711), so it has no continue-on-error.
-              id === "test-e2e" && develop,
+              false,
             );
           }
         }
@@ -550,7 +571,7 @@ describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () 
       expect(workflowTriggerEvents(doc)).toEqual(PINNED_TRIGGERS);
       expect(unmodeledTriggerEvents(doc)).toEqual([]);
       expect(workflowOnSchema.parse(doc.on).push?.branches).toEqual(
-        PINNED_PUSH_BRANCHES,
+        PINNED_PUSH_BRANCHES[file],
       );
     });
 
@@ -1817,7 +1838,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
   it("an unmodelled member in a gate job if is reported, not treated as passing", () => {
     const text = mutate(
       source(CI_INTEGRATION),
-      "  e2e-smoke-gate:\n    if: always()\n",
+      `  e2e-smoke-gate:\n${QUEUE_GATE_JOB_IF}`,
       "  e2e-smoke-gate:\n    if: always() && github.job != 'e2e-smoke-gate'\n",
       1,
     );
@@ -1827,7 +1848,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     expect(
       gateEnforcementProblems(job, ["test-e2e-smoke"]).join("\n"),
     ).toContain(
-      `Job 'e2e-smoke-gate' if "always() && github.job != 'e2e-smoke-gate'" is not allowed: pinned to "always()"`,
+      `Job 'e2e-smoke-gate' if "always() && github.job != 'e2e-smoke-gate'" is not allowed: pinned to ${JSON.stringify(QUEUE_GATE_IF)}`,
     );
     expect(
       hostedGateFailsClosedWhenHeavyNeedsSkipped(job, ["test-e2e-smoke"]),
@@ -2116,8 +2137,8 @@ describe("MAJOR-10: defaults.run shell resolution and the workflow key allowlist
       "migrate-release name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
       "migrate-release name:Qualify the pinned Payload release (cms:qualify)",
       ...PROGRAM_SHARDS.map(
-        ({ range }) =>
-          `migrate-program-${range} name:Verify AL-2671 program suites, issues ${range} (real stack)`,
+        ({ shard }) =>
+          `migrate-program-${shard} name:Verify AL-2671 program suites, shard ${shard} (real stack)`,
       ),
     ]);
     expect([...MODELLED_JOB_KEYS.gate].sort()).toEqual(gate.job);
@@ -2313,7 +2334,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
   const onMigrateIf = (probe: string) =>
     mutate(
       source(CI_INTEGRATION),
-      "\n  migrate:\n",
+      `\n  migrate:\n${QUEUE_JOB_IF}`,
       `\n  migrate:\n    if: ${JSON.stringify(probe)}\n`,
       1,
     );
@@ -2331,7 +2352,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
   const onGateIf = (probe: string) =>
     mutate(
       source(CI_INTEGRATION),
-      "  e2e-smoke-gate:\n    if: always()\n",
+      `  e2e-smoke-gate:\n${QUEUE_GATE_JOB_IF}`,
       `  e2e-smoke-gate:\n    if: ${JSON.stringify(`always() && (${unwrap(probe)})`)}\n`,
       1,
     );
@@ -2407,7 +2428,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 
         it("the gate job if pin rejects it", () => {
           expect(pinnedIfProblems(gate()).join("\n")).toMatch(
-            /Job 'e2e-smoke-gate' if .* is not allowed: pinned to "always\(\)"/,
+            /Job 'e2e-smoke-gate' if .* is not allowed: pinned to "always\(\) && \(/,
           );
         });
 
@@ -2435,7 +2456,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       expect(pinnedIfProblems(job), jobId).toEqual([]);
     }
 
-    expect(PINNED_JOB_IFS.migrate?.jobIf).toBeNull();
+    expect(PINNED_JOB_IFS.migrate?.jobIf).toBe(QUEUE_TEST_GUARD);
   });
 
   const withJob = (
@@ -2450,9 +2471,20 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 
   it.each([
     [
-      "reject job: an if added to migrate (pinned absent)",
-      () => withJob(CI_INTEGRATION, "migrate", (b) => `    if: always()\n${b}`),
-      /Job 'migrate' if "always\(\)" is not allowed: pinned to "absent"/,
+      "reject job: migrate's if changed",
+      () =>
+        withJob(CI_INTEGRATION, "migrate", (b) =>
+          mutate(b, QUEUE_JOB_IF, "    if: always()\n", 1),
+        ),
+      /Job 'migrate' if "always\(\)" is not allowed: pinned to "github\.event_name != 'pull_request' \|\|/,
+    ],
+    [
+      "reject job: migrate's if removed",
+      () =>
+        withJob(CI_INTEGRATION, "migrate", (b) =>
+          mutate(b, QUEUE_JOB_IF, "", 1),
+        ),
+      /Job 'migrate' if "absent" is not allowed/,
     ],
     [
       "reject job: smoke's if removed",
@@ -2508,7 +2540,7 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
       "gate job: integration-gate's if changed",
       () =>
         withJob(CI_INTEGRATION, "integration-gate", (b) =>
-          mutate(b, "    if: always()\n", "    if: always() || true\n", 1),
+          mutate(b, QUEUE_GATE_JOB_IF, "    if: always() || true\n", 1),
         ),
       /Job 'integration-gate' if "always\(\) \|\| true" is not allowed/,
     ],
@@ -2546,11 +2578,9 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
     ).toContain("Step 0 (gate) key 'if' is not modelled");
   });
 
-  it("reject job: an added migrate if is reported by the fork analysis and forkRejectProblems", () => {
-    const job = withJob(
-      CI_INTEGRATION,
-      "migrate",
-      (b) => `    if: always()\n${b}`,
+  it("reject job: a changed migrate if is reported by the fork analysis and forkRejectProblems", () => {
+    const job = withJob(CI_INTEGRATION, "migrate", (b) =>
+      mutate(b, QUEUE_JOB_IF, "    if: always()\n", 1),
     );
 
     expect(analyzeSelfHostedForkSafety(job).problems.join("\n")).toMatch(
@@ -2645,7 +2675,11 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
 
       const gate = requireJob(integration, "e2e-smoke-gate");
       expect(
-        gateEnforcementProblems(gate, ["test-e2e-smoke"], prs),
+        gateEnforcementProblems(
+          gate,
+          ["test-e2e-smoke"],
+          prs.filter((scenario) => !leavesTestsToQueue(scenario)),
+        ),
         set,
       ).toEqual([]);
     }
@@ -2719,8 +2753,8 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
       "migrate-release name:Verify release job database steps, schema fingerprint and CMS roles (real stack)",
       "migrate-release name:Qualify the pinned Payload release (cms:qualify)",
       ...PROGRAM_SHARDS.map(
-        ({ range }) =>
-          `migrate-program-${range} name:Verify AL-2671 program suites, issues ${range} (real stack)`,
+        ({ shard }) =>
+          `migrate-program-${shard} name:Verify AL-2671 program suites, shard ${shard} (real stack)`,
       ),
       "ci-gate name:Validate correctness checks and requested compilation",
     ]);
@@ -2811,11 +2845,6 @@ describe("repair 7: per-job and per-step key allowlists (no union per role)", ()
       "needs on migrate (only smoke has it)",
       () => withJob(CI_INTEGRATION, "migrate", (b) => `    needs: smoke\n${b}`),
       "Job (reject) key 'needs' is not modelled",
-    ],
-    [
-      "if on migrate (only smoke has it)",
-      () => withJob(CI_INTEGRATION, "migrate", (b) => `    if: always()\n${b}`),
-      "Job (reject) key 'if' is not modelled",
     ],
     [
       "with on the reject step (only action steps have it)",
@@ -3441,10 +3470,13 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       expect(pinnedIfProblems(onStep)).toEqual([
         nullMessage("Job 'migrate' step 14", SEED_READY),
       ]);
-      // Present on the migrate job (pinned to the seed condition).
-      const onJob = editMigrate((block) => `    ${line}\n${block}`);
+
+      const onJob = editMigrate((block) =>
+        mutate(block, QUEUE_JOB_IF, `    ${line}\n`, 1),
+      );
+
       expect(pinnedIfProblems(onJob)).toEqual([
-        nullMessage("Job 'migrate'", "absent"),
+        nullMessage("Job 'migrate'", QUEUE_TEST_GUARD),
       ]);
       // General, not only step 14: a gate step (pinned to the seed condition).
       const gateLine = "      - name: Fail if E2E smoke failed\n";
@@ -3488,7 +3520,9 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
       .map(({ index }) => index);
 
     expect(siblings).toEqual([8, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21]);
-    expect(job.if).toBeUndefined();
+    expect(normalizeWorkflowExpression(ifExpression(job))).toBe(
+      QUEUE_TEST_GUARD,
+    );
 
     for (const index of siblings) {
       const entry7 = requireJobSteps(job)[index];
@@ -3892,12 +3926,12 @@ describe("#2253: the migrate 'Verify RLS catalog gate (real stack)' step", () =>
 const AL2674_DATABASE_URL = `\${{ env.DATABASE_URL }}`;
 
 describe.each([
-  ...PROGRAM_SHARDS.map(({ range, pattern }) => ({
-    jobId: `migrate-program-${range}`,
-    name: `Verify AL-2671 program suites, issues ${range} (real stack)`,
+  ...PROGRAM_SHARDS.map(({ shard, files }) => ({
+    jobId: `migrate-program-${shard}`,
+    name: `Verify AL-2671 program suites, shard ${shard} (real stack)`,
     position: 12,
     keys: ["TENANT_GUARD_IT_ADMIN_DATABASE_URL"],
-    run: `bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-${pattern}/*.realstack.acceptance.test.ts`,
+    run: `bun x vitest run --no-file-parallelism ${files}`,
     narrower:
       "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2674/*.realstack.acceptance.test.ts",
   })),
@@ -4016,13 +4050,13 @@ describe.each([
 );
 
 describe.each(PROGRAM_SHARDS)(
-  "program $range fails when its glob matches nothing",
-  ({ range, pattern }) => {
-    const jobId = `migrate-program-${range}`;
+  "program $shard fails when no test files match",
+  ({ shard }) => {
+    const jobId = `migrate-program-${shard}`;
 
     const pinnedStep =
       requirePinnedBodies(jobId)[
-        `name:Verify AL-2671 program suites, issues ${range} (real stack)`
+        `name:Verify AL-2671 program suites, shard ${shard} (real stack)`
       ];
 
     if (!pinnedStep) {
@@ -4064,12 +4098,12 @@ describe.each(PROGRAM_SHARDS)(
     it.runIf(process.platform !== "win32")(
       "the same command over an empty range exits non-zero with no test files found",
       () => {
-        const empty = "tests/unit/acceptance/issue-99[78][0-9]/";
+        const empty = "tests/unit/acceptance/issue-99";
 
         const command = RUN.replace(
           "bun x vitest run",
           `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
-        ).replace(`tests/unit/acceptance/issue-${pattern}/`, empty);
+        ).replaceAll(/tests\/unit\/acceptance\/issue-\d+/gu, empty);
 
         expect(command).toContain(empty);
         expect(command).not.toContain("bun x vitest");

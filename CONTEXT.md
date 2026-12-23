@@ -167,8 +167,8 @@ _Avoid_: staff-edited comment, destructive moderation delete, global supporter
 ban by accident, moderation as audience membership
 
 **Ministry Update Reaction Command**:
-The one atomic write that applies or removes a Ministry Update reaction (like,
-prayer, or fire) for the signed-in caller.
+The one atomic write that applies or removes a Ministry Update reaction (like
+or prayer) for the signed-in caller.
 _Avoid_: a reaction applied or removed other than through this command
 
 **Ministry Update Comment Command**:
@@ -4638,7 +4638,8 @@ remainder
 (slip/report), with append-only assignment events and a derived current
 gift-grain membership projection. Phase 15 owns this operational artifact;
 Phase 20 owns the balanced undeposited-funds/deposit-clearing Accounting
-Effect and bounded Bank Match, while QBO/Xero owns final bank reconciliation.
+Effect and bounded Bank Match, while the Legal Entity's books of record own final
+bank reconciliation.
 _Avoid_: a flat `deposit_reference` string on the gift; Phase 15 claiming the
 GL account or statement reconciliation
 
@@ -4673,7 +4674,7 @@ _Avoid_: keying deposit-eligibility on `gift_method`; assuming one ACH rail
 The Stripe-rail settlement path: money arrives as a Stripe payout and is not
 grouped into an offline bank deposit. Phase 20 links exact processor
 settlement/payout evidence to an Expected Bank Arrival and bounded Bank Match;
-QBO/Xero owns final bank reconciliation.
+the Legal Entity's books of record own final bank reconciliation.
 _Avoid_: deposit-grouping a Stripe-rail gift; reconciling a payout as a manual
 deposit
 
@@ -4965,6 +4966,16 @@ original facts and lifecycle.
 _Avoid_: a second QBO/Xero Accounting integration in the expense product,
 accounting sync as gift or expense truth, a shared mutable status
 
+**Books of record** ([ADR-0246](docs/adr/0246-native-nonprofit-fund-accounting-ledger.md)):
+The one authoritative set of accounting books for a Legal Entity. Each Legal
+Entity is in exactly one state: **Not managed in Core** (where every entity
+starts), **External** (one QuickBooks Online company or Xero organization), or
+**Native** (Core's own ledger). The entity's current Accounting Destination says
+which. No state affects giving, receipts, support balances, or settlement and bank
+evidence, which run for every entity.
+_Avoid_: a tenant-wide accounting mode, a provider connection as the state,
+External as the default, a second register of books
+
 **Finance authority boundary** (Phase 20):
 Stripe is authoritative only for its processor account, balance movements,
 conversion evidence, payout-transfer lifecycle, and provider-attributed
@@ -4973,9 +4984,10 @@ certified read-only connection, or explicit staff attestation observed; Asym's
 Bank Match is a bounded allocation over that evidence, not final
 reconciliation. Asym owns immutable Accounting Releases, source coverage,
 delivery intent, provider-operation evidence, and derived drift verdicts.
-QuickBooks Online or Xero owns the tenant's posted books, accounting periods,
-translation and revaluation, and final bank reconciliation under accountant
-control. Evidence may be compared across these authorities but never collapsed
+The Legal Entity's **books of record** own the posted books, accounting periods,
+and final bank reconciliation under accountant control: QuickBooks Online or
+Xero, with translation and revaluation, for External books, and Core's ledger for
+Native books. Evidence may be compared across these authorities but never collapsed
 into one mutable `reconciled` or `synced` flag.
 _Avoid_: Stripe payout status as bank proof, bank import as gift truth, provider
 acceptance as reconciled books, QBO/Xero edits rewriting an Accounting Release
@@ -6896,6 +6908,8 @@ retroactive activation, per-gift currency routing
 The stable external set of books to which accounting work may be delivered,
 identified by its provider-native organization identity and environment.
 Replaceable OAuth grants authorize access to it but do not define it.
+Core's own ledger is also an Accounting Destination, for a Legal Entity with Native
+books. It has no provider identity, grant or connection (ADR-0246).
 _Avoid_: an OAuth user as the destination, a display name as identity, silently
 changing companies during reconnect
 
@@ -6979,7 +6993,7 @@ fallback, unmodeled provider defaults
 The prospective, versioned selection of an approved posting grain and
 product-owned provider-native recipes for one Legal Entity and Accounting
 Destination. It controls representation, not source truth or accounting
-policy.
+policy. A release for Native books has none (ADR-0246).
 _Avoid_: an arbitrary recipe builder, per-release selection, a mutable active
 profile, provider representation changing economic meaning
 
@@ -7127,7 +7141,9 @@ The immutable, balanced accounting intent frozen for one destination from exact
 source facts and governing D4 policy/effect, D5 Posting Profile/recipe, D6
 Designation Mapping, provider Carrier Plan, compiler, adapter, and
 provider-contract versions. It is neither an external provider record nor proof
-that delivery or reconciliation succeeded.
+that delivery or reconciliation succeeded. A release for Native books is posted to
+Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane
+(ADR-0246).
 _Avoid_: a mutable export batch, editing a release after provider delivery, one
 release spanning incompatible destinations
 
@@ -7376,7 +7392,7 @@ _Avoid_: one `reconciled` flag, provider success as proof of source coverage
 The independently governed, source-labelled allocation of an Expected Bank
 Arrival to posted bank evidence. It explains whether processor or offline-
 deposit expectations agree with observed bank activity; it is not final bank
-reconciliation, which remains owned by QuickBooks Online or Xero.
+reconciliation, which remains owned by the Legal Entity's books of record.
 _Avoid_: `payout.paid = bank received`, processor composition as bank evidence,
 Asym-reconciled
 
