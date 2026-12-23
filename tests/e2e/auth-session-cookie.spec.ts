@@ -198,6 +198,21 @@ function isUsersReadRequest(request: Request): boolean {
   );
 }
 
+let readsUnderWay = new Set<Request>();
+
+test.beforeEach(({ page }) => {
+  const underWay = new Set<Request>();
+  readsUnderWay = underWay;
+
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) {
+      underWay.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => underWay.delete(request));
+  page.on("requestfailed", (request) => underWay.delete(request));
+});
+
 test("signed in, no page script can read the session: the cookie is HttpOnly, SameSite=Lax, Path=/ and host-only (on loopback HTTP, so without Secure or __Host-, which the unit suite proves over HTTPS), the page sees only the opaque tab signal, and the person and profile come from Core's route (AL-2671 N6 PR 1)", async ({
   page,
   baseURL,
@@ -625,6 +640,12 @@ async function expireStaffSessions(userId: string) {
   if (!env) {
     throw new Error("Needs a local Supabase stack.");
   }
+
+  await expect
+    .poll(() => [...readsUnderWay].map((request) => request.url()), {
+      message: "the page's own requests are answered before the session ends",
+    })
+    .toEqual([]);
 
   await withOwner(env, async (db) => {
     const aged = await db.query(
