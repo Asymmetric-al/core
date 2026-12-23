@@ -64,7 +64,7 @@ function caller() {
     isTenantAdmin: false,
     userId: id,
     profileId: id,
-    email: null,
+    email: "person@example.test",
     assignmentId: assignment,
     revision: "1",
   };
@@ -247,6 +247,7 @@ const functions = new Set([
   "missionary_own_tasks",
   "missionary_own_follower_requests",
   "missionary_own_donor_activities",
+  "missionary_own_pledge_rows",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
   "missionary_posted_gift_history",
@@ -256,6 +257,8 @@ const functions = new Set([
   "update_own_profile",
   "donor_own_avatar_state",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_intake_gifts",
+  "staff_donor_legacy_gifts",
   "admin_missionary_directory_rows",
   "staff_donor_activities",
   "staff_pledge_givers",
@@ -418,7 +421,7 @@ const routes = [
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
-  email: "worker@example.test",
+  email: "person@example.test",
   avatar_url: null,
 };
 
@@ -602,10 +605,6 @@ beforeEach(() => {
         return query(null);
       }
 
-      if (table === "donor_pledges") {
-        return query([]);
-      }
-
       if (table === "donor_avatar_uploads" || table === "donor_avatar_clears") {
         return query(null);
       }
@@ -618,7 +617,7 @@ beforeEach(() => {
         throw new Error("unscoped access");
       }
 
-      return query({ id, ...expectedProfile });
+      return query({ id, ...expectedProfile, email: "before@example.test" });
     },
   );
   fake.rpcReply.mockImplementation((fn: string) => {
@@ -638,6 +637,7 @@ beforeEach(() => {
       case "missionary_own_tasks":
       case "missionary_own_follower_requests":
       case "missionary_own_donor_activities":
+      case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_posted_effective_lines":
       case "missionary_posted_gift_history": {
@@ -935,7 +935,7 @@ describe("missionary handler delegation", () => {
         name === "field_policies"
           ? fieldPolicyQuery(params)
           : query(
-              name === "profiles" ? { id, email: "person@example.test" } : [],
+              name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
     fake.rpcReply.mockImplementation((fn: string) =>

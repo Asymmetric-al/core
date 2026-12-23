@@ -540,6 +540,30 @@ Account links were backfilled from every donor and missionary profile before the
 
 New tables carry the tenant condition: `parties` (staff of the tenant, or the caller's own linked Party), `account_links` (the caller's own link, or staff), and `external_identifiers` (staff). `follower_requests` and `missionary_tasks` became tenant tables with forced row security and one plain-deny `SELECT` policy each; no signed-in role holds a privilege on either. `authz.caller_profile_ids()` stays as `20261119135300_request_tenant_policies.sql` wrote it, for the `crm_notes` insert: it still matches `p.user_id = auth.uid() OR p.id = auth.uid()`, and under `profiles_user_id_matches_id` (`CHECK (user_id = id)`) both branches name the same row.
 
+## Amendment: AL-2671, unused own-row branches removed
+
+`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` removes own-row branches that no caller reads through. The policies keep their names, tenant term and staff branch; the tables above show the branches as they were.
+
+| Table              | Policy                                 | Branches now                                                                              |
+| ------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `donations`        | donations owner or staff select        | staff                                                                                     |
+| `donor_activities` | donor activities owner or staff select | staff                                                                                     |
+| `donor_pledges`    | donor pledges owner or staff select    | staff; missionary: the pledge names an assignment `authz.caller_missionary_ids()` returns |
+
+Donors and missionaries read the same rows through `public.donor_own_*` and `public.missionary_own_*` (`docs/security/tenant-read-floor.md`). `tests/unit/acceptance/issue-2678/direct-table-reads.realstack.acceptance.test.ts` checks that every one of those readers, and every staff total, answers the same before and after.
+
 ## Amendment: AL-2675 (WP2c rest, pull request B), no super-admin branch
 
 `supabase/migrations/20261127040000_wp2c_rest_no_super_admin.sql` removes the `(SELECT authz.is_super_admin())` branch from the 37 read policies that still carried it and drops the function. Wherever a section above, its tables or the appendix show a policy as "or `is_super_admin()`", that branch no longer exists; the rest of the row is unchanged. Every staff-wide read now calls `(SELECT authz.staff_read())` where it called `(SELECT authz.assignment_is('staff'))`: the pure staff-wide reads, `funds`' among them, and the staff branch of the `donors`, `donations`, `donor_pledges`, `donor_activities`, `follows`, `parties` and `account_links` reads. The helper is that same check under another name, so each of the 62 altered policies admits exactly the rows it admitted before for every person who can exist; only a profile whose role says `super_admin` loses the reads it had across organizations (`tests/unit/acceptance/issue-2675/no-super-admin.realstack.acceptance.test.ts` and its PostgREST run). The narrowed reads keep their own check (the four `member_care_*` reads, `crm_notes_tenant_select`, `support_notification_preferences`, `support_saved_views`, `crm_table_user_preferences`, `crm_table_named_views`), as do the own-row reads and every write. `field_policies_read` stays on `authz.current_tenant_id()` alone; its reviewed pin in `docs/security/tenant-policy-exceptions.json` changed with it. The catalog gate keeps all of this ("Tenant RLS catalog gate" in `docs/security/tenant-guard.md`).
+
+## Amendment: AL-2671 (donor and missionary gated readers), own-donor branches through one helper
+
+`supabase/migrations/20270324010000_al2671_donor_and_missionary_gated_readers.sql` repoints the own-donor branch of five policies to `authz.caller_donor_ids()`, which returns the donors of the request's tenant whose Party the caller is linked to in `account_links`. Each policy keeps its name, roles, command and every other condition, and admits the same rows:
+
+| Table                    | Policy                             | Own-donor branch now                                                |
+| ------------------------ | ---------------------------------- | ------------------------------------------------------------------- |
+| `donor_feed_preferences` | own select, own insert, own update | `donor_id` is one of the caller's donors, under a donor assignment  |
+| `follows`                | tenant scoped own or staff read    | `donor_id` is one of the caller's donors, under a donor assignment  |
+| `posts`                  | posts tenant read                  | the partners-only branch finds the follower through the same helper |
+
+The donor portal reads its own profile fields through `public.donor_own_record()`, and the missionary workspace reads pledge rows through `public.missionary_own_pledge_rows(...)`. `tests/unit/acceptance/issue-2678/own-record-readers.realstack.acceptance.test.ts` checks the rows each policy admits for callers in two organizations.

@@ -35,6 +35,7 @@ export interface EvaluateEmailConsentInput {
   donorId?: string | null;
   everyDonorAtAddress?: boolean;
   hardSuppressionsOnly?: boolean;
+  receipt?: boolean;
   messageType: EmailMessageType;
   suppressionGroupId?: string | null;
 }
@@ -393,7 +394,7 @@ async function findMarketingSuppression(
   );
 }
 
-export const EMAIL_CONSENT_RULE_VERSION = "2026-12-23";
+export const EMAIL_CONSENT_RULE_VERSION = "2026-12-23.receipts";
 
 export const HARD_SUPPRESSIONS_RULE_VERSION = "2026-12-05.hard-suppressions";
 
@@ -479,12 +480,11 @@ export async function evaluateEmailConsentRecord(
     return record("suppressed", hardSuppression.type);
   }
 
-  // 3. Marketing-only opt-outs. Transactional mail bypasses these.
-  if (readsLists) {
-    if (donorConsent?.doNotEmail) {
-      return record("do_not_email");
-    }
+  if (donorConsent?.doNotEmail && (isMarketing || input.receipt === true)) {
+    return record("do_not_email");
+  }
 
+  if (readsLists) {
     const suppression = await findMarketingSuppression(input, suppressions);
 
     if (suppression) {

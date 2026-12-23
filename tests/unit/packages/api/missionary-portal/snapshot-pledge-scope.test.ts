@@ -1,13 +1,51 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 
-type Row = Record<string, string | number | string[] | null>;
+type Row = Record<string, string | number | boolean | string[] | null>;
+
+const pledgeArgs = z.strictObject({
+  p_active_only: z.literal(true),
+  p_after_id: z.string().optional(),
+  p_limit: z.number(),
+});
+
+function ownPledges(rows: Row[], args: z.infer<typeof pledgeArgs>) {
+  const active = rows
+    .filter(
+      (row) =>
+        row.tenant_id === TENANT &&
+        row.missionary_id === MISSIONARY &&
+        row.status === "active",
+    )
+    .sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1));
+
+  const newest = new Map<Row[string] | undefined, Row>();
+
+  for (const row of active) {
+    const held = newest.get(row.donor_id);
+
+    if (!held || String(row.created_at) >= String(held.created_at)) {
+      newest.set(row.donor_id, row);
+    }
+  }
+
+  return active
+    .filter((row) => String(row.id) > (args.p_after_id ?? ""))
+    .slice(0, args.p_limit)
+    .map(({ unnamed, ...row }) => ({
+      ...row,
+      donor_id: unnamed === true ? null : (row.donor_id ?? null),
+      is_current_commitment: newest.get(row.donor_id)?.id === row.id,
+    }));
+}
 
 /**
  * A small table-backed stand-in for the admin client: each query applies its
@@ -27,6 +65,7 @@ function fakeDatabase(
     ["missionary_posted_gift_history", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
+    ["missionary_own_pledge_rows", "donor_pledges"],
   ]);
 
   return createFakeSupabaseClient(async (input, init) => {
@@ -37,6 +76,15 @@ function fakeDatabase(
 
     if (table === undefined) {
       throw new Error(`Unexpected RPC ${name}`);
+    }
+
+    if (rpc && table === "donor_pledges") {
+      const args = await parsePostgrestJsonBody(init, pledgeArgs);
+      const data = ownPledges(tables.donor_pledges ?? [], args);
+      const response = Response.json(data);
+      afterRead?.(table, data);
+
+      return response;
     }
 
     const params = url.searchParams;
@@ -124,6 +172,8 @@ const donor = (id: string) => ({
   missionary_id: PROFILE,
   ministry_assignment_id: MISSIONARY,
   name: id,
+  named_to_worker: true,
+  donor_is_restricted_party: false,
   status: "active",
   total_given: 0,
   last_gift_amount: 0,
@@ -206,6 +256,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
   }
 
@@ -241,6 +292,83 @@ describe("missionary portal committed support", () => {
     expect(monthly).toEqual(["taylor"]);
   });
 
+  it("marks an unnamed partner as giving monthly from the partner reader's own answer", async () => {
+    const unnamed = (id: string, has_active_pledge: boolean) => ({
+      ...donor(id),
+      named_to_worker: false,
+      has_active_pledge,
+    });
+
+    const snapshot = await getMissionaryPortalSnapshot({
+      sessionClient: fakeDatabase({
+        profiles: [{ id: PROFILE, tenant_id: TENANT, first_name: "Jordan" }],
+        missionaries: [
+          { id: MISSIONARY, profile_id: PROFILE, tenant_id: TENANT },
+        ],
+        donors: [unnamed("giving", true), unnamed("lapsed", false)],
+        donor_pledges: [
+          { ...pledge("giving", MISSIONARY, 1000), unnamed: true },
+        ],
+      }),
+      assignmentId: "assignment-1",
+      profileId: PROFILE,
+      tenantId: TENANT,
+      loginEmail: null,
+    });
+
+    expect(
+      snapshot.donorRelationships.map(({ id, hasActivePledge }) => [
+        id,
+        hasActivePledge,
+      ]),
+    ).toEqual([
+      ["giving", true],
+      ["lapsed", false],
+    ]);
+    expect(snapshot.support.monthlyPartnerCount).toBe(1);
+  });
+
+  it("counts each unnamed giver's newest commitment once, so the total does not change when the reader withholds who gave", async () => {
+    const donor_pledges = [
+      pledge("taylor", MISSIONARY, 5000),
+      {
+        ...pledge("hidden-one", MISSIONARY, 1000),
+        id: "a-hidden-one-older",
+        created_at: "2026-10-01T00:00:00.000Z",
+      },
+      { ...pledge("hidden-one", MISSIONARY, 2000), id: "b-hidden-one-newer" },
+      pledge("hidden-two", MISSIONARY, 3000),
+    ];
+
+    const supportWhen = async (unnamed: boolean) => {
+      const snapshot = await getMissionaryPortalSnapshot({
+        sessionClient: fakeDatabase({
+          profiles: [{ id: PROFILE, tenant_id: TENANT, first_name: "Jordan" }],
+          missionaries: [
+            { id: MISSIONARY, profile_id: PROFILE, tenant_id: TENANT },
+          ],
+          donors: [donor("taylor")],
+          donor_pledges: donor_pledges.map((row) => ({
+            ...row,
+            unnamed: unnamed && row.donor_id.startsWith("hidden"),
+          })),
+        }),
+        assignmentId: "assignment-1",
+        profileId: PROFILE,
+        tenantId: TENANT,
+        loginEmail: null,
+      });
+
+      return snapshot.support;
+    };
+
+    const support = await supportWhen(true);
+
+    expect(support.recurringMonthlyCents).toBe(10_000);
+    expect(support.monthlyPartnerCount).toBe(3);
+    expect(support).toEqual(await supportWhen(false));
+  });
+
   // Large ministries have more active pledges than one page holds; every one
   // counts toward committed support.
   it("counts every active pledge, past one page of rows", async () => {
@@ -263,6 +391,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1200);
@@ -293,6 +422,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
@@ -332,6 +462,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     // Already-read rows reflect their read time; an unrelated unread pledge

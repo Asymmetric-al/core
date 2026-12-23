@@ -20,6 +20,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF actual IS DISTINCT FROM true THEN RAISE EXCEPTION '%', description; END IF;
 END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.check_result(boolean,text) TO anon, authenticated, service_role, tenant_guard;
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', :'staff', 'session_id', :'s1')::text, true) IS NOT NULL;

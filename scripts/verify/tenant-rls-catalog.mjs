@@ -114,6 +114,21 @@ export const KEPT_READS = Object.freeze([
   ...OWN_ROW_READS,
 ]);
 
+export const LOCKED_READ_COLUMNS = Object.freeze([
+  "donor_pledges.stripe_payment_method_id",
+  "gift_receipt_facts.donor_address",
+  "gift_receipt_facts.donor_id",
+  "gift_receipt_facts.donor_legal_name",
+  "posted_gifts.donor_id",
+]);
+
+export const STAFF_ONLY_READS = Object.freeze([
+  "donations",
+  "donor_activities",
+]);
+
+export const STAFF_OR_MISSIONARY_READS = Object.freeze(["donor_pledges"]);
+
 /** Reviewed SECURITY DEFINER functions that anon may execute (plan 5.4). */
 export const ANON_DEFINER_ALLOWLIST_PATH =
   "docs/security/anon-definer-allowlist.json";
@@ -149,6 +164,7 @@ const COMMAND_SCHEMAS = Object.keys(COMMAND_PREAMBLES);
 export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.approved_profile_photo_uses(p_asset_id uuid)",
   "authz.assignment_holds(p_capability text)",
+  "authz.caller_donor_ids()",
   "authz.caller_is_verified_operator()",
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
@@ -169,6 +185,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
   "public.crm_donor_giving_keys(p_tenant_id uuid, p_sort text, p_descending boolean, p_limit integer, p_after_value text, p_after_id uuid)",
   "public.crm_donor_posted_summaries(p_tenant_id uuid, p_donor_ids uuid[])",
+  "public.crm_donor_text_page(p_tenant_id uuid, p_column text, p_descending boolean, p_limit integer)",
   "public.current_tenant_shell()",
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
@@ -181,10 +198,12 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.donor_own_gift_page(p_after text, p_limit integer)",
   "public.donor_own_giving_years()",
   "public.donor_own_lifetime()",
+  "public.donor_own_news_opt_out()",
   "public.donor_own_pledges(p_limit integer)",
   "public.donor_own_receipt_file_download(p_posted_gift_id uuid)",
   "public.donor_own_receipt_file_projections(p_posted_gift_ids uuid[])",
   "public.donor_own_receipt_file_states(p_posted_gift_ids uuid[])",
+  "public.donor_own_record()",
   "public.donor_own_refund_entry_count(p_posted_gift_ids uuid[])",
   "public.feed_post_authors(p_post_ids uuid[])",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
@@ -193,6 +212,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_legacy_adjustments(p_donation_ids uuid[])",
   "public.missionary_own_legacy_gifts()",
   "public.missionary_own_partners(p_donor_ids uuid[], p_limit integer, p_offset integer)",
+  "public.missionary_own_pledge_rows(p_donor_ids uuid[], p_active_only boolean, p_after_id uuid, p_limit integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
   "public.missionary_posted_effective_lines(p_date_from date)",
@@ -209,13 +229,19 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
+  "public.staff_contribution_agreement(p_pledge_id uuid)",
   "public.staff_contribution_list(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[], p_donation_ids uuid[], p_statuses text[], p_donation_types text[], p_payment_methods text[], p_sources text[], p_gift_date_from date, p_gift_date_to date, p_amount_min numeric, p_amount_max numeric, p_anonymous_only boolean, p_search_pattern text, p_search_donor_ids uuid[], p_sort text, p_descending boolean, p_after_value text, p_after_id uuid, p_limit integer)",
   "public.staff_donor_activities(p_donor_id uuid, p_limit integer)",
+  "public.staff_donor_intake_gifts(p_donor_id uuid, p_donation_ids uuid[], p_limit integer)",
+  "public.staff_donor_legacy_gifts(p_donor_id uuid, p_after_id uuid, p_limit integer)",
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[])",
+  "public.staff_gift_command_history(p_donation_id uuid, p_actions text[], p_limit integer)",
+  "public.staff_gift_receipt_attempt(p_staged_gift_id uuid, p_attempt_id uuid, p_parent_id uuid)",
   "public.staff_giving_months(p_from_month date, p_to_month date)",
   "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
   "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
+  "public.staff_organization_funds_awaiting_review()",
   "public.staff_pledge_givers(p_donor_id uuid)",
   "public.staff_post_authors(p_post_ids uuid[])",
   "public.staff_posted_contribution_rows(p_tenant_id uuid, p_donation_ids uuid[])",
@@ -225,6 +251,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_receipt_file_projection(p_contribution_id uuid)",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.staff_staged_gift_holds(p_staged_gift_id uuid)",
+  "public.staff_worker_legacy_gifts(p_worker_id uuid, p_since timestamp with time zone, p_donation_ids uuid[], p_after_created_at timestamp with time zone, p_after_id uuid, p_limit integer)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",
   "public.tenant_member_directory(p_tenant_id uuid)",
@@ -512,6 +539,17 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
 
 const API_ROLES = `unnest(array['authenticated', 'anon']) g(r)`;
 
+const LOCKED_READ_COLUMNS_SQL = `coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'column', l.name,
+      'exists', a.attnum is not null,
+      'readable_by', coalesce((
+        select jsonb_agg(g.r order by g.r) from ${API_ROLES}
+        where has_column_privilege(g.r, a.attrelid, a.attnum, 'SELECT')), '[]'::jsonb)) order by l.name)
+    from unnest(array[${LOCKED_READ_COLUMNS.map((name) => `'${name}'`).join(", ")}]) l(name)
+    left join pg_attribute a on a.attrelid = to_regclass('public.' || split_part(l.name, '.', 1))
+      and a.attname = split_part(l.name, '.', 2) and a.attnum > 0 and not a.attisdropped), '[]'::jsonb)`;
+
 const POLICY_REACHES = `(p.polroles @> array[0::oid]
              or exists (select 1 from unnest(p.polroles) x(rid)
                         where pg_has_role(g.r, x.rid, 'USAGE')))`;
@@ -620,6 +658,48 @@ export const SERVICE_ROLE_GRANTS_SQL = `select c.relname as relation, null::text
      and c.relkind in ('r', 'p', 'v', 'm', 'f')
      and not ${reachedBy("has_table_privilege(r.oid, c.oid, 'REFERENCES')")}
      and ${reachedBy("has_column_privilege(r.oid, c.oid, att.attnum, 'REFERENCES')")}`;
+
+const SIGNED_IN_POLICIES_SQL = `coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'table', c.relname,
+      'policy', p.polname,
+      'cmd', case p.polcmd when 'r' then 'SELECT' when 'a' then 'INSERT'
+                           when 'w' then 'UPDATE' when 'd' then 'DELETE' else 'ALL' end,
+      'roles', (select jsonb_agg(case r when 0 then 'public' else r::regrole::text end order by 1)
+                  from unnest(p.polroles) r),
+      'using', pg_get_expr(p.polqual, p.polrelid),
+      'check', pg_get_expr(p.polwithcheck, p.polrelid),
+      'granted', exists (
+        select 1
+        from ${API_ROLES}
+        where ${POLICY_REACHES} and case p.polcmd
+                when 'r' then has_any_column_privilege(g.r, c.oid, 'SELECT')
+                when 'a' then has_any_column_privilege(g.r, c.oid, 'INSERT')
+                when 'w' then has_any_column_privilege(g.r, c.oid, 'UPDATE')
+                when 'd' then has_table_privilege(g.r, c.oid, 'DELETE')
+                else has_any_column_privilege(g.r, c.oid, 'SELECT, INSERT, UPDATE')
+                  or has_table_privilege(g.r, c.oid, 'DELETE') end),
+      -- Council R3: whether the policy is permissive, and whether a signed-in
+      -- role it names holds any write privilege, which a FOR ALL policy needs
+      -- for its write half.
+      'permissive', p.polpermissive,
+      'writable', exists (
+        select 1
+        from ${API_ROLES}
+        where ${POLICY_REACHES}
+          and (has_any_column_privilege(g.r, c.oid, 'INSERT, UPDATE')
+               or has_table_privilege(g.r, c.oid, 'DELETE')))) order by c.relname, p.polname)
+    from pg_policy p
+    join pg_class c on c.oid = p.polrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      -- Fixcheck F4: every policy a Data API role reaches, TO PUBLIC or to a
+      -- role that authenticated or anon holds by membership.
+      and exists (select 1 from ${API_ROLES} where ${POLICY_REACHES})), '[]'::jsonb)`;
+
+export const DIRECT_READS_SQL = `select jsonb_build_object(
+  'locked_read_columns', ${LOCKED_READ_COLUMNS_SQL},
+  'policies', ${SIGNED_IN_POLICIES_SQL}) as snapshot`;
 
 export const TENANT_RLS_CATALOG_SQL = `-- tenant-rls-catalog-gate:v1
 with recursive policy_fn_reach(root_oid, oid) as (
@@ -906,49 +986,14 @@ select jsonb_build_object(
     from pg_namespace n
     where n.nspname !~ '${EXCLUDED_SCHEMA_PATTERN}'
       and ${reachedBy("has_schema_privilege(r.oid, n.oid, 'CREATE')")}), '[]'::jsonb),
+  'locked_read_columns', ${LOCKED_READ_COLUMNS_SQL},
   -- AL-2675 (WP2b, second release): every policy signed-in users reach in
   -- public, as Postgres deparses it, the bodies of the request-tenant
   -- helpers, and the public tables in the Realtime publication. 'granted'
   -- says whether a signed-in role the policy names (authenticated, and anon
   -- too when it is TO public) holds the privilege its command needs, on the
   -- table or on any column of it, directly, through PUBLIC or a membership.
-  'policies', coalesce((
-    select jsonb_agg(jsonb_build_object(
-      'table', c.relname,
-      'policy', p.polname,
-      'cmd', case p.polcmd when 'r' then 'SELECT' when 'a' then 'INSERT'
-                           when 'w' then 'UPDATE' when 'd' then 'DELETE' else 'ALL' end,
-      'roles', (select jsonb_agg(case r when 0 then 'public' else r::regrole::text end order by 1)
-                  from unnest(p.polroles) r),
-      'using', pg_get_expr(p.polqual, p.polrelid),
-      'check', pg_get_expr(p.polwithcheck, p.polrelid),
-      'granted', exists (
-        select 1
-        from ${API_ROLES}
-        where ${POLICY_REACHES} and case p.polcmd
-                when 'r' then has_any_column_privilege(g.r, c.oid, 'SELECT')
-                when 'a' then has_any_column_privilege(g.r, c.oid, 'INSERT')
-                when 'w' then has_any_column_privilege(g.r, c.oid, 'UPDATE')
-                when 'd' then has_table_privilege(g.r, c.oid, 'DELETE')
-                else has_any_column_privilege(g.r, c.oid, 'SELECT, INSERT, UPDATE')
-                  or has_table_privilege(g.r, c.oid, 'DELETE') end),
-      -- Council R3: whether the policy is permissive, and whether a signed-in
-      -- role it names holds any write privilege, which a FOR ALL policy needs
-      -- for its write half.
-      'permissive', p.polpermissive,
-      'writable', exists (
-        select 1
-        from ${API_ROLES}
-        where ${POLICY_REACHES}
-          and (has_any_column_privilege(g.r, c.oid, 'INSERT, UPDATE')
-               or has_table_privilege(g.r, c.oid, 'DELETE')))) order by c.relname, p.polname)
-    from pg_policy p
-    join pg_class c on c.oid = p.polrelid
-    join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = 'public'
-      -- Fixcheck F4: every policy a Data API role reaches, TO PUBLIC or to a
-      -- role that authenticated or anon holds by membership.
-      and exists (select 1 from ${API_ROLES} where ${POLICY_REACHES})), '[]'::jsonb),
+  'policies', ${SIGNED_IN_POLICIES_SQL},
   -- Council R12 (a): every overload of each request-tenant helper ('root'),
   -- and every function they reach through a qualified call in their text.
   'tenant_helpers', coalesce((
@@ -1517,6 +1562,7 @@ export const CATALOG_RULES_SINCE = Object.freeze({
   SAME_TENANT_KEYS: "20270152020000",
   DEFINER_CALLER_CHECK: "20270149010000",
   STORAGE_POLICY_TENANT_SCOPE: "20261119135300",
+  DIRECT_READS: "20270323010000",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -1770,22 +1816,110 @@ export function constantBoolean(expr) {
   return null;
 }
 
-export function tenantBound(expr) {
+function admitsOnly(expr, conditions) {
   const s = stripParens(expr);
 
-  if (s === TENANT_CONDITION) {
+  if (conditions.includes(s)) {
     return true;
   }
 
   const ors = splitTopLevel(s, "OR");
 
   if (ors.length > 1) {
-    return ors.every(tenantBound);
+    return ors.every((branch) => admitsOnly(branch, conditions));
   }
 
   const ands = splitTopLevel(s, "AND");
 
-  return ands.length > 1 && ands.some(tenantBound);
+  return ands.length > 1 && ands.some((term) => admitsOnly(term, conditions));
+}
+
+export const tenantBound = (expr) => admitsOnly(expr, [TENANT_CONDITION]);
+
+const STAFF_READ_CONDITION = `SELECT ${STAFF_READ_HELPER}() AS staff_read`;
+
+const MISSIONARY_ROLE_CONDITION =
+  "SELECT authz.assignment_is('missionary'::authz.membership_role) AS assignment_is";
+
+const MISSIONARY_ROWS_CONDITION =
+  "missionary_id IN ( SELECT authz.caller_missionary_ids() AS caller_missionary_ids)";
+
+function directReadProblem(p) {
+  const using = p.using ?? "true";
+
+  if (STAFF_ONLY_READS.includes(p.table)) {
+    return admitsOnly(using, [STAFF_READ_CONDITION])
+      ? null
+      : `admits a caller without ${STAFF_READ_HELPER}(), and STAFF_ONLY_READS`;
+  }
+
+  return [MISSIONARY_ROLE_CONDITION, MISSIONARY_ROWS_CONDITION].every(
+    (condition) => admitsOnly(using, [STAFF_READ_CONDITION, condition]),
+  )
+    ? null
+    : `admits a caller who is neither staff nor the missionary the row names, and STAFF_OR_MISSIONARY_READS`;
+}
+
+const DIRECT_READ_REMEDY =
+  "donors and missionaries read these rows through the gated readers (docs/security/tenant-read-floor.md)";
+
+export function evaluateDirectReads(snapshot) {
+  const failures = [];
+  const fail = (code, table, detail) => failures.push({ code, table, detail });
+
+  const columns = new Map(
+    snapshot.locked_read_columns.map((row) => [row.column, row]),
+  );
+
+  for (const name of LOCKED_READ_COLUMNS) {
+    const row = columns.get(name);
+    const [table] = name.split(".");
+
+    if (!row?.exists) {
+      fail(
+        "LOCKED_READ_COLUMN_MISSING",
+        table,
+        `public.${name} is not in the catalog: correct LOCKED_READ_COLUMNS in ${CATALOG_GATE_PATH}, so the rule still holds the column it was written for`,
+      );
+    } else if (row.readable_by.length > 0) {
+      fail(
+        "LOCKED_READ_COLUMN_GRANTED",
+        table,
+        `${row.readable_by.join(" and ")} may SELECT public.${name}, by a grant on the column or on the whole table: LOCKED_READ_COLUMNS in ${CATALOG_GATE_PATH} leaves it to the gated readers`,
+      );
+    }
+  }
+
+  for (const table of [...STAFF_ONLY_READS, ...STAFF_OR_MISSIONARY_READS]) {
+    const reads = (snapshot.policies ?? []).filter(
+      (p) =>
+        p.table === table &&
+        p.permissive !== false &&
+        (p.cmd === "SELECT" || p.cmd === "ALL"),
+    );
+
+    if (reads.length === 0) {
+      fail(
+        "DIRECT_READ_POLICY_MISSING",
+        table,
+        `no signed-in policy governs reads of public.${table}: correct the direct-read lists in ${CATALOG_GATE_PATH}, so the rule still holds the table it was written for`,
+      );
+    }
+
+    for (const p of reads) {
+      const problem = isPlainDeny(p) ? null : directReadProblem(p);
+
+      if (problem) {
+        fail(
+          "DIRECT_READ_WIDENED",
+          table,
+          `policy "${p.policy}" ${problem} in ${CATALOG_GATE_PATH} lists the table: ${DIRECT_READ_REMEDY}`,
+        );
+      }
+    }
+  }
+
+  return failures;
 }
 
 const namesSuperAdmin = (text) => /super_admin/i.test(text ?? "");
@@ -2556,6 +2690,10 @@ export function evaluateTenantRlsCatalog(
   const storagePolicyCheck =
     catalogRuleHolds("STORAGE_POLICY_TENANT_SCOPE", appliedThrough) &&
     Array.isArray(snapshot.every_policy);
+
+  const directReads =
+    catalogRuleHolds("DIRECT_READS", appliedThrough) &&
+    Array.isArray(snapshot.locked_read_columns);
 
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
@@ -4109,6 +4247,10 @@ export function evaluateTenantRlsCatalog(
     }
   }
 
+  if (directReads) {
+    failures.push(...evaluateDirectReads(snapshot));
+  }
+
   const counts = {
     tenantPolicies,
     policyExceptions: policyExceptions.listed.size,
@@ -4138,6 +4280,12 @@ export function evaluateTenantRlsCatalog(
     storagePolicies: storagePolicyCheck
       ? countJudgedStoragePolicies(snapshot.every_policy)
       : undefined,
+    directReads: directReads
+      ? {
+          columns: LOCKED_READ_COLUMNS.length,
+          tables: STAFF_ONLY_READS.length + STAFF_OR_MISSIONARY_READS.length,
+        }
+      : undefined,
   };
 
   return { ok: failures.length === 0, failures, counts };
@@ -4145,7 +4293,7 @@ export function evaluateTenantRlsCatalog(
 
 /** One-line summary printed by the verifier. */
 export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
-  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}`;
+  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit only the callers their lists name.` : ""}`;
 
 function readJson(root, relativePath) {
   try {
@@ -4174,6 +4322,7 @@ function assertSnapshotFields(snapshot) {
     "grants",
     "service_role_grants",
     "service_role_schemas",
+    "locked_read_columns",
     "policies",
     "tenant_helpers",
     "staff_session_reach",
@@ -4289,6 +4438,17 @@ function assertSnapshotFields(snapshot) {
     throw incomplete("service_role schema", {
       relation: "service_role_schemas",
     });
+  }
+
+  for (const c of snapshot.locked_read_columns) {
+    if (
+      !isText(c?.column) ||
+      !isBool(c.exists) ||
+      !Array.isArray(c.readable_by) ||
+      !c.readable_by.every(isText)
+    ) {
+      throw incomplete("locked read column", { relation: c?.column });
+    }
   }
 
   const textOrNull = (v) => v === null || isText(v);

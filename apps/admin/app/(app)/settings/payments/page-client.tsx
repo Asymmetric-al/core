@@ -59,6 +59,7 @@ import { toast } from "sonner";
 
 import { isObjectValue, runDetached } from "../../_lib/route-guards";
 
+import { LastCompared } from "./last-compared";
 import { TaxTimeZoneForm } from "./tax-time-zone-form";
 
 import {
@@ -355,6 +356,8 @@ export default function PaymentAccountsPage() {
     data: null,
   });
 
+  const [readAt, setReadAt] = useState(0);
+
   const readOnly = accounts.status !== "ready";
   const [reasons, setReasons] = useState<Record<string, string>>({});
 
@@ -480,6 +483,7 @@ export default function PaymentAccountsPage() {
         ),
       );
       setAccounts({ status: "ready", data: result.data });
+      setReadAt(Date.now());
 
       return true;
     },
@@ -889,26 +893,29 @@ export default function PaymentAccountsPage() {
                 );
               } else if (current) {
                 bindingDetails = (
-                  <dl className="grid gap-2 text-sm sm:grid-cols-3">
-                    <div>
-                      <dt className="text-muted-foreground">
-                        Connected account
-                      </dt>
-                      <dd className="font-mono text-xs">
-                        {current.provider_account_ref}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">
-                        Connection version
-                      </dt>
-                      <dd>v{current.version}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Status</dt>
-                      <dd>{STATUS_LABELS[current.status]}</dd>
-                    </div>
-                  </dl>
+                  <>
+                    <dl className="grid gap-2 text-sm sm:grid-cols-3">
+                      <div>
+                        <dt className="text-muted-foreground">
+                          Connected account
+                        </dt>
+                        <dd className="font-mono text-xs">
+                          {current.provider_account_ref}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">
+                          Connection version
+                        </dt>
+                        <dd>v{current.version}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Status</dt>
+                        <dd>{STATUS_LABELS[current.status]}</dd>
+                      </div>
+                    </dl>
+                    <LastCompared binding={current} readAt={readAt} />
+                  </>
                 );
               }
 

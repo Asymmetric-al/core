@@ -154,7 +154,7 @@ function workspaceClient({
     ["rpc/missionary_own_donor_activities", activities],
     ["rpc/missionary_posted_effective_lines", posted],
     ["rpc/missionary_own_legacy_gifts", older === "unavailable" ? [] : older],
-    ["donor_pledges", []],
+    ["rpc/missionary_own_pledge_rows", []],
     [
       "field_policies",
       Object.entries(donorFields).map(([field, entry]) => ({

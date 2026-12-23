@@ -16,15 +16,6 @@ export {
   type CorrectionApprovalPolicy,
 } from "./approval-policy";
 
-export {
-  buildContributionCrmPostState,
-  CRM_CHILD_RECORDS_UNSUPPORTED_MESSAGE,
-  type ContributionCrmPostState,
-  type CrmDesignationRecordState,
-  type CrmPostFailedScope,
-  type CrmPostLinkInput,
-} from "./crm-post-state";
-
 export { buildContributionDetail } from "./detail-read-model";
 
 export {

@@ -377,22 +377,12 @@ describe.skipIf(!ADMIN_URL)(
         const filters: ((row: StaffRow) => boolean)[] = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
-        let selection = "";
-        let donorWorker: unknown;
 
         const query = {
-          select(columns: string) {
-            selection = columns;
-
+          select() {
             return query;
           },
           eq(column: string, value: unknown) {
-            if (column === "naming_donor.ministry_assignment_id") {
-              donorWorker = value;
-
-              return query;
-            }
-
             filters.push(
               (row) => String(jsonAt(row, column)) === String(value),
             );
@@ -469,21 +459,6 @@ describe.skipIf(!ADMIN_URL)(
               rows = rows.slice(window[0], window[1] + 1);
             }
 
-            if (source === tables.donations) {
-              rows = rows.map(({ is_anonymous, donor_worker_id, ...gift }) => ({
-                ...gift,
-                ...(selection.includes("is_anonymous") && { is_anonymous }),
-                ...(selection.includes(
-                  "naming_donor:donors!donations_donor_same_tenant_fk(id)",
-                ) && {
-                  naming_donor:
-                    donor_worker_id === donorWorker
-                      ? { id: gift.donor_id }
-                      : null,
-                }),
-              }));
-            }
-
             return { data: rows, error: null };
           },
         };
@@ -510,38 +485,6 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function staffTenantTables() {
-      const donations = await asCaller<
-        Pick<
-          Tables<"donations">,
-          | "id"
-          | "tenant_id"
-          | "donor_id"
-          | "is_anonymous"
-          | "missionary_id"
-          | "fund_id"
-          | "currency"
-          | "status"
-          | "donation_type"
-          | "intake_format"
-          | "gift_date"
-          | "created_at"
-          | "amount"
-          | "refund_amount"
-        > & { donor_worker_id: string | null }
-      >(
-        staffCtx,
-        `SELECT gift.id::text AS id, gift.tenant_id::text AS tenant_id, gift.donor_id::text AS donor_id,
-                gift.is_anonymous, donor.ministry_assignment_id AS donor_worker_id,
-                gift.missionary_id::text AS missionary_id, fund_id::text AS fund_id,
-                amount::int AS amount, refund_amount::int AS refund_amount, currency, gift.status,
-                donation_type, intake_format, gift_date::text AS gift_date,
-                to_char(gift.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
-           FROM public.donations gift
-           LEFT JOIN public.donors donor ON (donor.tenant_id, donor.id) = (gift.tenant_id, gift.donor_id)
-          WHERE gift.tenant_id = $1`,
-        [id.tenantA],
-      );
-
       const adjustments = await asCaller<AdjustmentRow & { tenant_id: string }>(
         staffCtx,
         `SELECT id::text AS id, tenant_id::text AS tenant_id, donation_id::text AS donation_id,
@@ -556,7 +499,6 @@ describe.skipIf(!ADMIN_URL)(
           id: workerId,
           tenant_id: id.tenantA,
         })),
-        donations: rowsOf(donations),
         contribution_adjustments: rowsOf(adjustments),
       };
     }
@@ -969,6 +911,39 @@ describe.skipIf(!ADMIN_URL)(
           return postgrestResult(result);
         }
 
+        if (resource === "rpc/staff_worker_legacy_gifts") {
+          const args = z
+            .object({
+              p_worker_id: z.string(),
+              p_since: z.string(),
+              p_donation_ids: z.array(z.string()).nullish(),
+              p_after_created_at: z.string().nullish(),
+              p_after_id: z.string().nullish(),
+              p_limit: z.number(),
+            })
+            .parse(await request.json());
+
+          return Response.json(
+            rowsOf(
+              await asCaller(
+                staffCtx,
+                `SELECT id, amount::int AS amount, refund_amount::int AS refund_amount, currency, donation_type,
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+                        gift_date::text AS gift_date, status, donor_id, fund_id, missionary_id
+                   FROM public.staff_worker_legacy_gifts($1::uuid, $2::timestamptz, $3::uuid[], $4::timestamptz, $5::uuid, $6::int)`,
+                [
+                  args.p_worker_id,
+                  args.p_since,
+                  args.p_donation_ids ?? null,
+                  args.p_after_created_at ?? null,
+                  args.p_after_id ?? null,
+                  args.p_limit,
+                ],
+              ),
+            ),
+          );
+        }
+
         if (resource === "rpc/posted_gift_effective_lines_for_staff") {
           const empty = reader.rpc("posted_gift_effective_lines_for_staff", {});
 
@@ -990,7 +965,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [column, value] of params) {
           if (column === "select") {
-            query.select(value);
+            query.select();
           } else if (column === "order") {
             for (const item of value.split(",")) {
               query.order(item.replace(/[.]asc$/, ""));

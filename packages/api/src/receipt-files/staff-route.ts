@@ -409,7 +409,7 @@ export const GET_RECEIPT_FILE_STATE = withOperation(
 );
 
 export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
-  async ({ supabaseAdmin, auth, request, requestId, routeContext }) => {
+  async ({ supabaseAdmin, audit, auth, request, requestId, routeContext }) => {
     try {
       const contributionId = await contributionIdOf(routeContext);
       const scope = requestScopeOf(auth);
@@ -436,6 +436,7 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
 
       if (
         current.state.state !== "ready" ||
+        !current.factsId ||
         !current.storageKey ||
         !current.sha256
       ) {
@@ -460,6 +461,16 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
         );
 
         assertReprovedCurrent(reproved, current, printed);
+        await audit.logExport(
+          "receipt_file_downloaded",
+          "receipt_file",
+          current.factsId,
+          {
+            contributionId,
+            receiptNumber: current.state.receiptNumber,
+            factsVersion: current.state.factsVersion,
+          },
+        );
       } catch (error) {
         await stream.cancel().catch(() => undefined);
         throw error;

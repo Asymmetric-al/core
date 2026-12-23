@@ -66,8 +66,6 @@ export function pickNextBestInlineContributionAction(
 export interface BuildInlineContributionActionsInput {
   /** Shared state availability — the same derivation contribution detail uses. */
   availability: ContributionActionAvailability[];
-  providerPaymentIntentId: string | null;
-  providerChargeId?: string | null;
   approvalPolicy?: CorrectionApprovalPolicy | null;
   viewerCapabilities: string[];
   isLineBasedGift?: boolean;

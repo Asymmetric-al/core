@@ -219,7 +219,11 @@ function fakeClient(
 
     if (
       rpc &&
-      !["crm_missionary_labels", "missionary_own_tasks"].includes(name)
+      ![
+        "crm_missionary_labels",
+        "missionary_own_tasks",
+        "missionary_own_pledge_rows",
+      ].includes(name)
     ) {
       throw new Error(`Unexpected RPC ${name}`);
     }
@@ -264,6 +268,7 @@ test("keeps the kind of posted gifts on Home and in the Analytics mix alongside 
     await getMissionaryPortalSnapshot({
       sessionClient: client,
       assignmentId: ASSIGNMENT,
+      loginEmail: null,
       profileId: PROFILE,
       tenantId: TENANT,
     }),
@@ -331,6 +336,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(
@@ -375,6 +381,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     const homeTotal = recentGifts(homeSnapshot(home), 10).reduce(
@@ -397,6 +404,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(

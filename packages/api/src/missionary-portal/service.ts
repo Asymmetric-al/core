@@ -5,12 +5,12 @@ import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
 import type {
   MissionaryPortalDonationRow,
   MissionaryPortalMissionaryRow,
-  MissionaryPortalPledgeRow,
   MissionaryPortalProfileRow,
   MissionaryPortalSnapshot,
   MissionaryPortalTask,
   MissionaryPortalTaskRow,
 } from "./model";
+import { byNewestPledge, readOwnPledges } from "./own-pledges";
 import { isAnonymousToRecipient } from "./redaction";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
@@ -38,7 +38,7 @@ type SupabaseResult<T> = {
 };
 
 const PROFILE_SELECT =
-  "id, email, first_name, last_name, full_name, display_name, phone";
+  "id, first_name, last_name, full_name, display_name, phone";
 
 const MISSIONARY_SELECT = `
   id,
@@ -54,13 +54,7 @@ const MISSIONARY_SELECT = `
   social_links
 `;
 
-const PLEDGE_PAGE_SIZE = 1000;
 const CLOSED_TASK_STATUSES = new Set(["completed", "deferred"]);
-
-type PledgePageRow = MissionaryPortalPledgeRow & {
-  id: string;
-  created_at: string | null;
-};
 
 const DONATION_SELECT = `
   id,
@@ -286,6 +280,8 @@ type ScopedClient = MissionaryScope & {
   assignment?: PortalAssignment | null;
 };
 
+type PortalOwner = ScopedClient & { loginEmail: string | null };
+
 function readPublicProfile(value: Json) {
   if (!isRecord(value)) {
     return null;
@@ -300,7 +296,7 @@ function readPublicProfile(value: Json) {
 }
 
 export async function resolveMissionaryPortalContext(
-  input: ScopedClient,
+  input: PortalOwner,
 ): Promise<MissionaryPortalContext> {
   const profileResult = await input.sessionClient
     .from("profiles")
@@ -321,7 +317,7 @@ export async function resolveMissionaryPortalContext(
   );
 
   return {
-    profile,
+    profile: { ...profile, email: input.loginEmail },
     missionary: {
       ...missionary,
       worker_public_profile: readPublicProfile(
@@ -335,7 +331,7 @@ export async function resolveMissionaryPortalContext(
 }
 
 export async function getMissionaryPortalSnapshot(
-  input: ScopedClient,
+  input: PortalOwner,
 ): Promise<MissionaryPortalSnapshot> {
   const { profile, missionary: rawMissionary } =
     await resolveMissionaryPortalContext(input);
@@ -558,58 +554,13 @@ export async function getMissionaryPortalSnapshot(
     };
   });
 
-  const pledges: PledgePageRow[] = [];
-  let afterId: string | undefined;
+  const pledges = await readOwnPledges(
+    input.sessionClient,
+    { activeOnly: true },
+    "Unable to load missionary pledges",
+  );
 
-  for (;;) {
-    let query = input.sessionClient
-      .from("donor_pledges")
-      .select("id, created_at, donor_id, amount, currency, frequency, status")
-      .eq("tenant_id", input.tenantId)
-      .eq("missionary_id", missionary.id)
-      .eq("status", "active")
-      .order("id", { ascending: true })
-      .limit(PLEDGE_PAGE_SIZE);
-
-    if (afterId) {
-      query = query.gt("id", afterId);
-    }
-
-    const page = assertArrayResult(
-      await query,
-      "Unable to load missionary pledges",
-    );
-
-    pledges.push(...page);
-
-    const last = page.at(-1);
-
-    if (!last || page.length < PLEDGE_PAGE_SIZE) {
-      break;
-    }
-
-    afterId = last.id;
-  }
-
-  pledges.sort((a, b) => {
-    if (a.created_at !== b.created_at) {
-      if (a.created_at === null) {
-        return -1;
-      }
-
-      if (b.created_at === null) {
-        return 1;
-      }
-
-      const dateOrder = Date.parse(b.created_at) - Date.parse(a.created_at);
-
-      if (dateOrder) {
-        return dateOrder;
-      }
-    }
-
-    return b.id.localeCompare(a.id);
-  });
+  pledges.sort((a, b) => byNewestPledge(a, b) || b.id.localeCompare(a.id));
 
   return buildMissionaryPortalSnapshot({
     profile,

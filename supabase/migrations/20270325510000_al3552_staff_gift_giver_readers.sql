@@ -5,8 +5,9 @@
 --
 -- The rule is the one public.staff_contribution_list keeps: finance staff and
 -- the organization's administrator see the giver of an anonymous gift; every
--- other staff member sees the gift and its money without the giver. Whether a
--- gift is anonymous is decided by private.contribution_is_anonymous alone.
+-- other staff member sees the gift and its money without the giver. Who that is
+-- is decided by private.staff_sees_anonymous_giver (20270325010000), and whether
+-- a gift is anonymous by private.contribution_is_anonymous, alone.
 --
 -- New, in private, for no API role:
 -- 1. anonymous_gifts_of_pledges(p_tenant_id, p_donor_id): the anonymous gifts
@@ -150,10 +151,7 @@ BEGIN
     RETURN;
   END IF;
 
-  IF NOT (
-    COALESCE(authz.assignment_is('staff'::authz.membership_role, ARRAY['finance']::authz.staff_role[]), FALSE)
-    OR COALESCE(authz.assignment_is_tenant_admin(), FALSE)
-  ) THEN
+  IF NOT private.staff_sees_anonymous_giver() THEN
     v_withheld := ARRAY(
       WITH anonymous AS MATERIALIZED (
         SELECT a.pledge_id, a.donation_id
@@ -220,10 +218,7 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  v_sees_every_giver := COALESCE(
-    authz.assignment_is('staff'::authz.membership_role, ARRAY['finance']::authz.staff_role[]),
-    FALSE
-  ) OR COALESCE(authz.assignment_is_tenant_admin(), FALSE);
+  v_sees_every_giver := private.staff_sees_anonymous_giver();
 
   v_hides_money := NOT v_sees_every_giver AND (
     EXISTS (
