@@ -376,7 +376,7 @@ test.each([
   },
 );
 
-test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
+test.each<{ reason: string; change: Partial<VerifiedDonorCommitmentRow> }>([
   { reason: "a later month", change: { pm_exp_month: 2, pm_exp_year: 2027 } },
   {
     reason: "a card change on its way",
@@ -446,7 +446,7 @@ test.each([
   },
 );
 
-test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
+test.each<{ reason: string; change: Partial<VerifiedDonorCommitmentRow> }>([
   {
     reason: "the monthly gift is moving to another card",
     change: { card_change: "pending" },
@@ -495,7 +495,7 @@ test.each<{ reason: string; change: Partial<DonorCommitmentRow> }>([
 
 test.each<{
   state: string;
-  change: Partial<DonorCommitmentRow>;
+  change: Partial<VerifiedDonorCommitmentRow>;
   value: string;
   detail: string;
 }>([
