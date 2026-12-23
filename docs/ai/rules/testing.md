@@ -10,7 +10,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 ## Rules
 
 - **E2E framework:** Playwright (configured in `playwright.config.ts`).
-- **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, `packages/auth/**/*.test.ts` and `apps/factory-console/tests/**`).
+- **Unit tests:** Vitest (`vitest.config.mts` collects `tests/unit/**/*.test.ts(x)`, `packages/api/tests/unit/**`, and `packages/auth/**/*.test.ts`).
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
   measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
@@ -49,7 +49,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the factory's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`, so the tests you run here are the only ones before the queue. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -210,10 +210,8 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   assertion message, keep an assertion at least as strong as the one it
   replaces, and name the change in the handback or pull request so the review
   checks it. Never weaken, skip or quarantine one to make your own change
-  pass. This holds for every contributor, with or without a factory; a
-  factory run makes the correction on its `oracle` route
-  (`scripts/archon-factory/pack/README.md`). The same rule governs a law in
-  an oracle file (`docs/ai/rules/oracles.md`).
+  pass. This holds for every contributor. The same rule governs a law in an
+  oracle file (`docs/ai/rules/oracles.md`).
 
 ## What a browser runner hands the servers it starts
 

@@ -677,6 +677,9 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.crm_donor_rows(uuid,text)": "donors' names",
+  "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
+    "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
   "public.search_crm_donors(uuid,text)": "donors' names",
   "public.decide_follower_request(uuid,text,uuid,text,text)": "a donor's name",

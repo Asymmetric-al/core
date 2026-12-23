@@ -178,11 +178,22 @@ const read = (
 
 export const FUNCTION_READS: FunctionRead[] = [
   read(
+    "crm_donor_giving_keys",
+    `${organization}, 'total_given', true, 50`,
+    STAFF,
+  ),
+  read(
     "crm_donor_posted_summaries",
     `${organization}, ${list("donorRecord")}`,
     STAFF,
   ),
+  read("crm_donor_rows", organization, STAFF),
   read("crm_donor_text_page", `${organization}, 'name', false, 50`, STAFF),
+  read(
+    "crm_donors_by_giving",
+    `${organization}, 'total_given', true, 50`,
+    STAFF,
+  ),
   read("crm_donors_list", organization, STAFF),
   read(
     "crm_relationships_page",
@@ -304,6 +315,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_contributions_summary", "", STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
+  read("staff_giving_months", "", STAFF, NOT_ZERO),
   read(
     "staff_giving_report",
     "'missionaries', current_date - 30, current_date + 1",
@@ -354,6 +366,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   post_comments_for_reader: "comments on an update the caller may read",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
 };
