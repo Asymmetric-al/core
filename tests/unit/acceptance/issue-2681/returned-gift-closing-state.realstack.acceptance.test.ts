@@ -65,7 +65,7 @@ const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
 const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
 
 const DISPUTE_OBSERVATION =
-  "20270298010000_al3339_reconcile_dispute_observation.sql";
+  "20270311160000_al3339_reconcile_dispute_observation.sql";
 
 const DISPUTE_OBSERVATION_ROLLBACK = `rollback_${DISPUTE_OBSERVATION}`;
 

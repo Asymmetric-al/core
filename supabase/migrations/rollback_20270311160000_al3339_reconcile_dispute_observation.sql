@@ -1,4 +1,4 @@
--- Down for 20270298010000. Restore the reducer, retaining processed events
+-- Down for 20270311160000. Restore the reducer, retaining processed events
 -- and their signed evidence. Run before rollback_20270202010000.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
