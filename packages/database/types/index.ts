@@ -193,6 +193,7 @@ export { rpcArgs } from "./rpc";
 export type { RpcArgs, RpcClient, RpcFunctionName, RpcResponse } from "./rpc";
 
 export type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
