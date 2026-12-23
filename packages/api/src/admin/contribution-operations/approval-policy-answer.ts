@@ -15,27 +15,32 @@ export const secondApproverAmountSchema = z
   .max(MAX_SECOND_APPROVER_AMOUNT_CENTS)
   .nullable();
 
-export const savedApprovalPolicySchema = z.object({
+const approvalPolicySchema = z.object({
   ownershipMode: z.enum(APPROVAL_OWNERSHIP_MODES),
   stronger: z.array(z.string()),
   suppressed: z.array(z.string()),
   secondApproverAmountCents: secondApproverAmountSchema,
 });
 
+export const savedApprovalPolicySchema = approvalPolicySchema.extend({
+  revision: z.string(),
+});
+
+export type SavedApprovalPolicy = z.infer<typeof savedApprovalPolicySchema>;
+
 export const approvalPolicySettingsSchema = savedApprovalPolicySchema.extend({
   source: z.enum(["default", "not_chosen", "chosen"]),
   approvers: z.number().int().nonnegative(),
   waiting: z.number().int().nonnegative(),
-  revision: z.string(),
 });
 
 export type ApprovalPolicySettings = z.infer<
   typeof approvalPolicySettingsSchema
 >;
 
-export const postedApprovalFactsSchema = savedApprovalPolicySchema.extend({
+export const postedApprovalFactsSchema = approvalPolicySchema.extend({
   giftCents: z.number().int().nonnegative(),
-  refundedCents: z.number().int().nonnegative(),
+  refundedCents: z.number().int().nonnegative().nullable(),
   canChange: z.boolean(),
 });
 

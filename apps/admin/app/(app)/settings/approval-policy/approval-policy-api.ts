@@ -2,7 +2,7 @@ import {
   approvalPolicySettingsSchema,
   savedApprovalPolicySchema,
 } from "@asym/api/admin/contribution-operations/approval-policy-answer";
-import type { ApprovalPolicySettings } from "@asym/api/admin/contribution-operations/approval-policy-answer";
+import type { SavedApprovalPolicy } from "@asym/api/admin/contribution-operations/approval-policy-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import {
@@ -29,19 +29,10 @@ export async function loadApprovalPolicy(signal?: AbortSignal) {
   );
 }
 
-export type ApprovalPolicyChange = Pick<
-  ApprovalPolicySettings,
-  | "ownershipMode"
-  | "stronger"
-  | "suppressed"
-  | "secondApproverAmountCents"
-  | "revision"
-> & { reason: string; confirmed: true };
-
-export type SavedApprovalPolicy = Pick<
-  ApprovalPolicySettings,
-  "ownershipMode" | "stronger" | "suppressed" | "secondApproverAmountCents"
->;
+export type ApprovalPolicyChange = SavedApprovalPolicy & {
+  reason: string;
+  confirmed: true;
+};
 
 export async function saveApprovalPolicy(change: ApprovalPolicyChange) {
   return await writeRoute(

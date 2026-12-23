@@ -24,7 +24,7 @@ export function asksSecondApprover(
     },
     money: {
       giftCents: gift.approval.giftCents,
-      refundedCents: gift.approval.refundedCents,
+      refundedCents: gift.approval.refundedCents ?? 0,
       proposedCents: amountCents,
       currency: gift.currency,
     },

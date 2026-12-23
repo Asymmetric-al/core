@@ -12,7 +12,9 @@
 --    Above the amount the rule is that of separation_of_duties, so a suppressed
 --    gate stays suppressed. Above means strictly more. Money compared:
 --      refund             this refund, what was refunded or is on its way, and
---                         refund requests that wait, all on the same gift
+--                         refund requests that wait, all on the same gift. A
+--                         request for more than the gift has left cannot be
+--                         carried out and does not count
 --      amount_correction  the larger of the present and the corrected amount
 --      other corrections  the present amount of the gift
 --    A donor relink and an anonymity correction move no money. The amount is in
@@ -60,7 +62,7 @@ $$;
 -- A refund staff started has a reservation, and one the provider reported has a
 -- gift_refunds row. The refund_id joins the two, so none is counted twice.
 CREATE FUNCTION private.posted_gift_refunded_cents(p_tenant uuid,p_gift uuid)
-RETURNS bigint LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+RETURNS bigint LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
  SELECT (coalesce((SELECT pg_catalog.sum(f.amount) FROM public.posted_gifts g
      JOIN private.gift_refunds f ON f.tenant_id=g.tenant_id AND f.donation_id=g.donation_id
      WHERE g.tenant_id=p_tenant AND g.id=p_gift AND f.state IN ('pending','confirmed')),0)
@@ -69,7 +71,17 @@ RETURNS bigint LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_p
        AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=r.tenant_id
          AND f.donation_id=r.donation_id AND f.refund_id=r.refund_id)),0)
   +coalesce((SELECT pg_catalog.sum(private.proposed_cents(c.payload)) FROM public.contribution_correction_requests c
-     WHERE c.tenant_id=p_tenant AND c.posted_gift_id=p_gift AND c.action_type='refund' AND c.status='decision_pending'),0))::bigint
+     WHERE c.tenant_id=p_tenant AND c.posted_gift_id=p_gift AND c.action_type='refund' AND c.status='decision_pending'
+       AND private.proposed_cents(c.payload)<=(SELECT private.available_dispute_cents(g.tenant_id,g.donation_id,NULL,NULL,NULL)
+         FROM public.posted_gifts g WHERE g.tenant_id=p_tenant AND g.id=p_gift)),0))::bigint
+$$;
+
+-- tenant_guard does not read posted_gift_successors, so this runs as its owner,
+-- as private.posted_action_revision does.
+CREATE FUNCTION private.posted_correction_was_written(p_tenant uuid,p_gift uuid,p_command uuid)
+RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS (SELECT 1 FROM public.posted_gift_successors s WHERE s.tenant_id=p_tenant AND p_tenant=authz.request_tenant_id()
+   AND s.posted_gift_id=p_gift AND s.command_id=p_command)
 $$;
 
 CREATE FUNCTION private.posted_change_needs_approval(p_tenant uuid,p_action text,p_gift uuid,p_amount bigint,p_command uuid)
@@ -82,9 +94,11 @@ BEGIN
  IF v_limit IS NULL OR p_action NOT IN ('refund','amount_correction','fund_correction','designation_correction','payment_state_correction','imported_void') THEN
    RETURN false;
  END IF;
- -- The same command again moves no more money.
- IF p_action='refund' AND EXISTS (SELECT 1 FROM private.posted_refund_reservations r
-   WHERE r.tenant_id=p_tenant AND r.posted_gift_id=p_gift AND r.command_id=p_command) THEN RETURN false; END IF;
+ -- The same command again moves no more money. The writer refuses a key that
+ -- comes back with another change.
+ IF (p_action='refund' AND EXISTS (SELECT 1 FROM private.posted_refund_reservations r
+     WHERE r.tenant_id=p_tenant AND r.posted_gift_id=p_gift AND r.command_id=p_command))
+   OR (p_action<>'refund' AND private.posted_correction_was_written(p_tenant,p_gift,p_command)) THEN RETURN false; END IF;
  SELECT g.currency INTO v_currency FROM public.posted_gifts g WHERE g.tenant_id=p_tenant AND g.id=p_gift;
  IF v_currency IS DISTINCT FROM 'usd' THEN RETURN true; END IF;
  v_moved:=CASE p_action
@@ -107,14 +121,17 @@ BEGIN
  RETURN v_result;
 END $$;
 
-CREATE FUNCTION private.posted_gift_approval_facts(p_tenant uuid,p_gift uuid)
-RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+-- The refunded total holds other people's waiting requests. It is told only where
+-- an amount is set, and only to a person who may refund.
+CREATE FUNCTION private.posted_gift_approval_facts(p_tenant uuid,p_gift uuid,p_may_refund boolean)
+RETURNS jsonb LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
  SELECT pg_catalog.jsonb_build_object('ownershipMode',coalesce(p.ownership_mode,'one_approver'),
    'stronger',pg_catalog.to_jsonb(coalesce(p.stronger_approval_categories,'{}'::text[])),
    'suppressed',pg_catalog.to_jsonb(coalesce(p.suppressed_gates,'{}'::text[])),
    'secondApproverAmountCents',p.second_approver_amount_cents,
    'giftCents',private.posted_gift_present_cents(p_tenant,p_gift),
-   'refundedCents',private.posted_gift_refunded_cents(p_tenant,p_gift))
+   'refundedCents',CASE WHEN p_may_refund AND p.second_approver_amount_cents IS NOT NULL
+     THEN private.posted_gift_refunded_cents(p_tenant,p_gift) END)
  FROM (VALUES (true)) one(present)
  LEFT JOIN public.contribution_approval_policies p ON p.tenant_id=p_tenant
 $$;
@@ -144,12 +161,14 @@ REVOKE ALL ON FUNCTION private.posted_gift_present_cents(uuid,uuid) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION private.posted_gift_present_cents(uuid,uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.posted_gift_refunded_cents(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.posted_gift_refunded_cents(uuid,uuid) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.posted_correction_was_written(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.posted_correction_was_written(uuid,uuid,uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.posted_change_needs_approval(uuid,text,uuid,bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.posted_change_needs_approval(uuid,text,uuid,bigint,uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.reserve_direct_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.reserve_direct_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer) TO tenant_guard;
-REVOKE ALL ON FUNCTION private.posted_gift_approval_facts(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.posted_gift_approval_facts(uuid,uuid) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.posted_gift_approval_facts(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.posted_gift_approval_facts(uuid,uuid,boolean) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.contribution_approval_policy_revision(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.contribution_approval_policy_revision(uuid) TO tenant_guard;
 REVOKE ALL ON FUNCTION private.contribution_approval_policy_was_chosen(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -200,7 +219,8 @@ BEGIN
   VALUES(v_ctx.tenant_id,v_ctx.actor_id,'contribution_approval_policy_set','contribution_approval_policy',v_ctx.tenant_id::text,
     pg_catalog.jsonb_build_object('mode',p_mode,'stronger',p_stronger,'suppressed',p_suppressed,'second_approver_amount_cents',v_amount,
       'reason_sha256',pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_reason,'UTF8')),'hex')));
-  RETURN pg_catalog.jsonb_build_object('ownershipMode',p_mode,'stronger',p_stronger,'suppressed',p_suppressed,'secondApproverAmountCents',v_amount);
+  RETURN pg_catalog.jsonb_build_object('ownershipMode',p_mode,'stronger',p_stronger,'suppressed',p_suppressed,'secondApproverAmountCents',v_amount,
+    'revision',private.contribution_approval_policy_revision(v_ctx.tenant_id));
 END $$;
 REVOKE ALL ON FUNCTION tenant_guard.save_contribution_approval_policy(uuid,text,text[],text[],text,boolean,bigint,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.save_contribution_approval_policy(uuid,text,text[],text[],text,boolean,bigint,boolean,text) TO authenticated;
@@ -267,7 +287,7 @@ DECLARE
   after_1 constant text := $new$DECLARE ctx tenant_guard.command_context; reason text; id uuid; judged integer;$new$;
   before_2 constant text := $old$ IF private.posted_action_needs_approval(p_tenant_id,p_action) THEN RETURN jsonb_build_object('status','approval_required'); END IF;$old$;
   after_2 constant text := $new$ judged:=private.posted_action_revision(p_tenant_id,p_gift_id);
- IF private.posted_change_needs_approval(p_tenant_id,p_action,p_gift_id,private.proposed_cents(p_proposal),NULL) THEN RETURN jsonb_build_object('status','approval_required'); END IF;
+ IF private.posted_change_needs_approval(p_tenant_id,p_action,p_gift_id,private.proposed_cents(p_proposal),p_command) THEN RETURN jsonb_build_object('status','approval_required'); END IF;
  IF p_revision>judged THEN RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001'; END IF;$new$;
   definition text := pg_catalog.pg_get_functiondef(routine);
 BEGIN
@@ -342,7 +362,7 @@ DECLARE
   after_1 constant text := $new$private.posted_change_needs_approval(v_ctx.tenant_id,a.action,v_gift.id,CASE a.action WHEN 'refund' THEN 1 END,NULL)$new$;
   before_2 constant text := $old$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),$old$;
   after_2 constant text := $new$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),
-    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id)
+    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id,'contributions.run_refunds'=ANY(v_caps))
       || pg_catalog.jsonb_build_object('canChange','contributions.manage_settings'=ANY(v_caps)),$new$;
   definition text := pg_catalog.pg_get_functiondef(routine);
 BEGIN

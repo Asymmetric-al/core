@@ -4,7 +4,10 @@ import {
   APPROVAL_OWNERSHIP_MODES,
   secondApproverAmountSchema,
 } from "@asym/api/admin/contribution-operations/approval-policy-answer";
-import type { ApprovalPolicySettings } from "@asym/api/admin/contribution-operations/approval-policy-answer";
+import type {
+  ApprovalPolicySettings,
+  SavedApprovalPolicy,
+} from "@asym/api/admin/contribution-operations/approval-policy-answer";
 import { parseMoneyToMinorUnits } from "@asym/api/money";
 import {
   Alert,
@@ -35,7 +38,6 @@ import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { saveApprovalPolicy } from "./approval-policy-api";
-import type { SavedApprovalPolicy } from "./approval-policy-api";
 
 import {
   APPROVAL_MODE_HINTS,

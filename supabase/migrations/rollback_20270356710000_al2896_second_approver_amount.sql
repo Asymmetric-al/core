@@ -32,7 +32,7 @@ DO $patch$
 DECLARE
   routine constant regprocedure := 'tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean)'::regprocedure;
   before_1 constant text := $old$ judged:=private.posted_action_revision(p_tenant_id,p_gift_id);
- IF private.posted_change_needs_approval(p_tenant_id,p_action,p_gift_id,private.proposed_cents(p_proposal),NULL) THEN RETURN jsonb_build_object('status','approval_required'); END IF;
+ IF private.posted_change_needs_approval(p_tenant_id,p_action,p_gift_id,private.proposed_cents(p_proposal),p_command) THEN RETURN jsonb_build_object('status','approval_required'); END IF;
  IF p_revision>judged THEN RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001'; END IF;$old$;
   after_1 constant text := $new$ IF private.posted_action_needs_approval(p_tenant_id,p_action) THEN RETURN jsonb_build_object('status','approval_required'); END IF;$new$;
   before_2 constant text := $old$DECLARE ctx tenant_guard.command_context; reason text; id uuid; judged integer;$old$;
@@ -107,7 +107,7 @@ DO $patch$
 DECLARE
   routine constant regprocedure := 'tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)'::regprocedure;
   before_1 constant text := $old$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),
-    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id)
+    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id,'contributions.run_refunds'=ANY(v_caps))
       || pg_catalog.jsonb_build_object('canChange','contributions.manage_settings'=ANY(v_caps)),$old$;
   after_1 constant text := $new$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),$new$;
   before_2 constant text := $old$private.posted_change_needs_approval(v_ctx.tenant_id,a.action,v_gift.id,CASE a.action WHEN 'refund' THEN 1 END,NULL)$old$;
@@ -165,7 +165,8 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.reserve_direct_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer);
 DROP FUNCTION private.posted_change_needs_approval(uuid,text,uuid,bigint,uuid);
-DROP FUNCTION private.posted_gift_approval_facts(uuid,uuid);
+DROP FUNCTION private.posted_correction_was_written(uuid,uuid,uuid);
+DROP FUNCTION private.posted_gift_approval_facts(uuid,uuid,boolean);
 DROP FUNCTION private.posted_gift_refunded_cents(uuid,uuid);
 DROP FUNCTION private.posted_gift_present_cents(uuid,uuid);
 DROP FUNCTION private.proposed_cents(jsonb);

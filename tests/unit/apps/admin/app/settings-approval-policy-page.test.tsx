@@ -220,6 +220,35 @@ test("saves the amount with the reviewed revision and the stored exceptions", as
   expect(confirmBox().getAttribute("aria-checked")).toBe("false");
 });
 
+test("pairs what was saved with its own revision when the policy isn’t read again", async () => {
+  write.mockReturnValueOnce(
+    Response.json({
+      ...first,
+      secondApproverAmountCents: 50_000,
+      revision: "b",
+    }),
+  );
+  show();
+  await fill("500");
+  readFails = true;
+  fireEvent.click(saveButton());
+
+  await screen.findByText(OUT_OF_DATE);
+  change(amount(), "600");
+  change(screen.getByLabelText("Reason"), "The board changed its mind");
+  fireEvent.click(confirmBox());
+  fireEvent.click(saveButton());
+
+  await waitFor(() =>
+    expect(write).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        secondApproverAmountCents: 60_000,
+        revision: "b",
+      }),
+    ),
+  );
+});
+
 test("offers no amount when every change needs two people, and keeps the saved one", async () => {
   stored = { ...first, secondApproverAmountCents: 50_000 };
   show();

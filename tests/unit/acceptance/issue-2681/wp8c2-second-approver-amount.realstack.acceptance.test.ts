@@ -52,6 +52,15 @@ const REFUND =
 const APPLY =
   "SELECT public.apply_posted_gift_item($1,$2,$3,$4,$5,'Checked with the donor',true) AS answer";
 
+const REFUSE =
+  "SELECT public.decide_contribution_change_request($1,'reject','The donor changed their mind',true) AS answer";
+
+const CORRECT =
+  "SELECT public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'The bank slip says otherwise',true) AS answer";
+
+const VIEW =
+  "SELECT public.read_contribution_change_approvals($1,false) AS answer";
+
 const DECIDE =
   "SELECT public.decide_contribution_change_request($1,'approve','Checked the gift',true) AS answer";
 
@@ -378,6 +387,55 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
       await expect(writes(f)).resolves.toMatchObject({ refunds: 1 });
     }));
 
+  it("answers a repeated correction command as before, also after the amount was lowered", () =>
+    inTx(db, async () => {
+      const f = await fixture(40_000);
+      await savePolicy(f.A.tenant, "one_approver", 50_000);
+
+      const correct = (amountCents: number, key: string) =>
+        asCaller(db, f.approver, CORRECT, [f.gift.id, 0, key, { amountCents }]);
+
+      const key = randomUUID();
+      const first = answer(await correct(30_000, key));
+      expect(first.status).toBe("applied");
+      await savePolicy(f.A.tenant, "one_approver", 20_000);
+      expect(answer(await correct(30_000, key))).toEqual(first);
+      expect((await correct(25_000, key)).code).toBe("23505");
+      expect(answer(await correct(25_000, randomUUID())).status).toBe(
+        "approval_required",
+      );
+      await expect(writes(f)).resolves.toMatchObject({ applied: 1 });
+    }));
+
+  it("leaves out a waiting refund request that is more than the gift has left", () =>
+    inTx(db, async () => {
+      const f = await fixture(60_000);
+      await savePolicy(f.A.tenant, "one_approver", 50_000);
+
+      const tooMuch = await apply(f.approver, f.gift.id, "refund", 60_001);
+      expect(answer(tooMuch).status).toBe("pending");
+
+      const whole = answer(
+        await apply(f.approver, f.gift.id, "refund", 60_000),
+      );
+
+      expect(whole.status).toBe("pending");
+      expect(answer(await refund(f.other, f.gift.id, 1000)).status).toBe(
+        "approval_required",
+      );
+      expect(
+        answer(await asCaller(db, f.other, REFUSE, [whole.id])).status,
+      ).toBe("refused");
+      expect(answer(await refund(f.other, f.gift.id, 1000)).status).toBe(
+        "queued",
+      );
+      await expect(writes(f)).resolves.toEqual({
+        applied: 0,
+        refunds: 1,
+        waiting: 1,
+      });
+    }));
+
   it("applies a correction at or below the amount and sends one above it to another person", () =>
     inTx(db, async () => {
       const f = await fixture(50_000);
@@ -404,12 +462,12 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
       const f = await fixture(40_000);
       await savePolicy(f.A.tenant, "one_approver", 50_000);
 
-      const early = await asCaller(
-        db,
-        f.approver,
-        "SELECT public.correct_posted_gift($1,1,$2,'amount_correction',$3,'The bank slip says otherwise',true) AS answer",
-        [f.gift.id, randomUUID(), { amountCents: 30_000 }],
-      );
+      const early = await asCaller(db, f.approver, CORRECT, [
+        f.gift.id,
+        1,
+        randomUUID(),
+        { amountCents: 30_000 },
+      ]);
 
       expect(early.code).toBe("40001");
       await expect(writes(f)).resolves.toMatchObject({ applied: 0 });
@@ -421,14 +479,7 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
       await savePolicy(f.A.tenant, "one_approver", 50_000);
       answer(await refund(f.approver, f.gift.id, 30_000));
 
-      const view = answer(
-        await asCaller(
-          db,
-          f.approver,
-          "SELECT public.read_contribution_change_approvals($1,false) AS answer",
-          [f.gift.id],
-        ),
-      );
+      const view = answer(await asCaller(db, f.approver, VIEW, [f.gift.id]));
 
       expect(view.directActions).toEqual(["anonymity_correction", "refund"]);
       expect(view.approval).toEqual({
@@ -440,6 +491,23 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
         refundedCents: 30_000,
         canChange: true,
       });
+    }));
+
+  it("tells the refunded total only where an amount is set, and only to staff who may refund", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      answer(await refund(f.approver, f.gift.id, 30_000));
+
+      const refundedTold = async (who: Staff) => {
+        const view = answer(await asCaller(db, who, VIEW, [f.gift.id]));
+
+        return readRow(view.approval).refundedCents;
+      };
+
+      await expect(refundedTold(f.approver)).resolves.toBeNull();
+      await savePolicy(f.A.tenant, "one_approver", 50_000);
+      await expect(refundedTold(f.approver)).resolves.toBe(30_000);
+      await expect(refundedTold(f.preparer)).resolves.toBeNull();
     }));
 
   it.each([
@@ -579,15 +647,20 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
       });
 
       const { revision } = await readPolicy(f.approver);
-      expect(
-        answer(
-          await asCaller(db, f.approver, SAVE_POLICY, [
-            "no_approval_required",
-            null,
-            revision,
-          ]),
-        ),
-      ).toMatchObject({ secondApproverAmountCents: null });
+
+      const saved = answer(
+        await asCaller(db, f.approver, SAVE_POLICY, [
+          "no_approval_required",
+          null,
+          revision,
+        ]),
+      );
+
+      expect(saved.secondApproverAmountCents).toBeNull();
+      expect(saved.revision).not.toBe(revision);
+      await expect(readPolicy(f.approver)).resolves.toMatchObject({
+        revision: saved.revision,
+      });
     }));
 
   it("refuses a person without the capability, an amount of zero and a stale review, and changes nothing", () =>
