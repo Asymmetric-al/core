@@ -488,7 +488,7 @@ async function gateWorkspace(root, workspace, only) {
       `${JSON.stringify(verdict.unlisted.map(ledgerSkeleton), null, 2)}\n`,
     );
     console.log(
-      `oracle gaps ${workspace.dir}: each gap's directive is in ${path.join(out, "summary.md")}; rerun one with: bun run oracles:gaps ${workspace.dir} -- --only <id>`,
+      `oracle gaps ${workspace.dir}: each gap's directive is in ${path.join(out, "summary.md")}, except that the tool lists one in a function no owns entry names under "Uncovered (warnings)" and Core still counts it as open; rerun one with: bun run oracles:gaps ${workspace.dir} -- --only <id>`,
     );
     console.log(
       `oracle gaps ${workspace.dir}: close each gap with a history, an observation or a law; an entry for one that cannot be closed starts from ${skeletons} and needs a law, a class, a reason and a reference`,
