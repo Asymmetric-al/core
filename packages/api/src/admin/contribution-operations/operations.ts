@@ -14,7 +14,6 @@ import {
   loadStaffGiftHolds,
 } from "../../shared/line-based-gifts";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
-import { missionariesWithLoginProfiles } from "../../shared/queries";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
   deriveEffectiveContribution,
@@ -22,7 +21,6 @@ import {
 } from "../contribution-shared/effective-values";
 import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
-import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
@@ -259,37 +257,13 @@ async function loadDesignationMissionaries(
   input: ContributionDetailReader & { tenantId: string },
   missionaryIds: string[],
 ): Promise<{ id: string; display_name: string | null }[]> {
-  if (missionaryIds.length === 0) {
-    return [];
-  }
-
-  if (input.sessionClient) {
-    const labels = await loadCrmMissionaryLabels(
-      input.sessionClient,
-      input.tenantId,
-      missionaryIds,
-    );
-
-    return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
-  }
-
-  const missionariesResult = await missionariesWithLoginProfiles(
-    input.supabaseAdmin,
+  const labels = await loadCrmMissionaryLabels(
+    tableReaderOf(input),
     input.tenantId,
     missionaryIds,
   );
 
-  assertNoError(
-    missionariesResult.error,
-    "Failed to load contribution missionary metadata.",
-  );
-
-  return (missionariesResult.data ?? []).map((row) => ({
-    id: asString(row.id) ?? "",
-    display_name: resolveContributionProfileLabel(
-      isRecord(row.profile) ? row.profile : null,
-    ),
-  }));
+  return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
 }
 
 export function readDesignationAllocation(

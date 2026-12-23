@@ -26,11 +26,6 @@ export {
 } from "./posted-rows";
 
 export {
-  resolveContributionProfileLabel,
-  type ContributionProfileLabelInput,
-} from "./profile-label";
-
-export {
   applyEffectiveContributionToDonation,
   assembleSharedContributionEffectiveState,
   buildSharedContributionDesignationSets,

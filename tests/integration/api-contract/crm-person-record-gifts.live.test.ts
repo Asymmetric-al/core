@@ -130,12 +130,12 @@ describeLive(
       lateRecordedP7: "",
       oldestP7: "",
       workerNamedP8: "",
-      workerUnnamedP8: "",
+      workerNoLoginP8: "",
       generalP8: "",
       splitP8: "",
     };
 
-    const worker = { named: "", unnamed: "" };
+    const worker = { named: "", noLogin: "" };
     const tiedP9: string[] = [];
 
     const person = {
@@ -189,7 +189,7 @@ describeLive(
         );
         await db.query(
           "UPDATE public.profiles SET display_name = $2 WHERE user_id = $1",
-          [user, displayName],
+          [user, `Login of ${displayName}`],
         );
         await db.query(
           "INSERT INTO authz.memberships (tenant_id, user_id, role, is_active) VALUES ($1, $2, 'missionary', true)",
@@ -447,7 +447,7 @@ describeLive(
         const p8 = await kit.giver(world.A);
         person.p8 = p8.id;
         worker.named = await addWorker(world.A, "Grace Ndlovu");
-        worker.unnamed = await addWorker(world.A, null);
+        worker.noLogin = await addWorker(world.A, null);
 
         const generalFund = readRowId(
           (
@@ -468,13 +468,13 @@ describeLive(
           [{ missionary: worker.named, amount: 6000 }],
         );
 
-        gift.workerUnnamedP8 = await importGift(
+        gift.workerNoLoginP8 = await importGift(
           world.A,
           p8.id,
           4000,
           "2024-08-02",
           false,
-          [{ missionary: worker.unnamed, amount: 4000 }],
+          [{ missionary: worker.noLogin, amount: 4000 }],
         );
 
         gift.generalP8 = await importGift(
@@ -747,7 +747,7 @@ describeLive(
       expect(record.support.unlistedGivingCents).toBe(200);
     });
 
-    test("an imported gift to a worker reads as that worker, named or not, beside a genuine General Fund gift and a split gift", async () => {
+    test("an imported gift to a worker reads as that worker, by their own record and with or without a login, beside a genuine General Fund gift and a split gift", async () => {
       const record = await detail(finance, person.p8);
 
       const summaries = new Map(
@@ -763,10 +763,10 @@ describeLive(
         missionaryName: "Grace Ndlovu",
         lineCount: 1,
       });
-      expect(summaries.get(gift.workerUnnamedP8)).toMatchObject({
+      expect(summaries.get(gift.workerNoLoginP8)).toMatchObject({
         fundId: null,
-        missionaryId: worker.unnamed,
-        missionaryName: null,
+        missionaryId: worker.noLogin,
+        missionaryName: "Worker without a login",
         lineCount: 1,
       });
       expect(summaries.get(gift.splitP8)?.lineCount).toBe(2);
@@ -780,7 +780,7 @@ describeLive(
 
       expect(Object.fromEntries(labels)).toEqual({
         [gift.workerNamedP8]: "Grace Ndlovu",
-        [gift.workerUnnamedP8]: "Unnamed missionary",
+        [gift.workerNoLoginP8]: "Worker without a login",
         [gift.generalP8]: "General Fund",
         [gift.splitP8]: "2 designations",
       });

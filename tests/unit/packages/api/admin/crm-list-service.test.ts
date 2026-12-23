@@ -12,14 +12,29 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  standardWorker,
+  WORKER_NAMES_SELECT,
+  workerNamesResponse,
+} from "../../../../../packages/api/tests/fixtures/worker-names";
 
 function createRecordingSupabase(rows: Json[] = [], summaries: Json[] = []) {
   const calls: { method: string; args: object[] }[] = [];
   const queries: URLSearchParams[] = [];
   const fromTables: string[] = [];
+  const workerReads: Record<string, string>[] = [];
 
   const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname === "/rest/v1/missionaries" && init?.method === "GET") {
+      workerReads.push(Object.fromEntries(searchParams));
+
+      return workerNamesResponse(postgrestRequestUrl(input), [
+        standardWorker("assignment-a", "tenant-1", "Pat Worker"),
+        standardWorker("assignment-elsewhere", "tenant-2", "Other Worker"),
+      ]);
+    }
 
     if (pathname === "/rest/v1/donors" && init?.method === "GET") {
       fromTables.push("donors");
@@ -33,26 +48,6 @@ function createRecordingSupabase(rows: Json[] = [], summaries: Json[] = []) {
 
       if (method === "crm_donor_posted_summaries") {
         return Response.json(summaries);
-      }
-
-      if (method === "crm_missionary_labels") {
-        const ids = z.array(z.string()).parse(args.p_ids);
-
-        return Response.json(
-          ids.flatMap((id) =>
-            id === "assignment-a"
-              ? [
-                  {
-                    id,
-                    profile_id: "profile-p",
-                    member_profile_id: "profile-p",
-                    display_name: "Pat Worker",
-                    email: "pat@example.test",
-                  },
-                ]
-              : [],
-          ),
-        );
       }
 
       if (
@@ -73,7 +68,7 @@ function createRecordingSupabase(rows: Json[] = [], summaries: Json[] = []) {
     return Response.json(rows);
   });
 
-  return { calls, client, queries, fromTables };
+  return { calls, client, queries, fromTables, workerReads };
 }
 
 function inValues(query: URLSearchParams | undefined, column: string) {
@@ -255,8 +250,8 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
     },
   );
 
-  it("names the owner by the assignment key through crm_missionary_labels, once per page, and emits the key only when the selected organization's labels return it", async () => {
-    const { calls, client } = createRecordingSupabase([
+  it("names the owner by the assignment key through one worker read per page, and emits the key only for the selected organization's own worker", async () => {
+    const { calls, client, workerReads } = createRecordingSupabase([
       {
         ...donor,
         id: "donor-p",
@@ -295,21 +290,14 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       ["donor-x", null, null],
     ]);
 
-    const rpcs = calls.filter((call) =>
-      ["crm_missionary_labels", "tenant_member_directory"].includes(
-        call.method,
-      ),
+    expect(calls.map((call) => call.method)).not.toContain(
+      "tenant_member_directory",
     );
-
-    expect(rpcs).toEqual([
+    expect(workerReads).toEqual([
       {
-        method: "crm_missionary_labels",
-        args: [
-          {
-            p_tenant_id: "tenant-1",
-            p_ids: ["assignment-a", "assignment-elsewhere"],
-          },
-        ],
+        select: WORKER_NAMES_SELECT,
+        tenant_id: "eq.tenant-1",
+        id: "in.(assignment-a,assignment-elsewhere)",
       },
     ]);
     expect(JSON.stringify(list)).not.toContain("assignment-elsewhere");

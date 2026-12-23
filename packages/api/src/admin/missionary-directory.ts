@@ -51,9 +51,10 @@ export const GET = withOperation(
       location: row.location,
       missionField: row.mission_field,
       tenant_id: row.tenant_id,
-      profile: row.has_profile
-        ? { full_name: row.full_name, display_name: row.display_name }
-        : null,
+      profile:
+        row.has_profile || row.full_name || row.display_name
+          ? { full_name: row.full_name, display_name: row.display_name }
+          : null,
     }));
 
     return NextResponse.json({ missionaries });
