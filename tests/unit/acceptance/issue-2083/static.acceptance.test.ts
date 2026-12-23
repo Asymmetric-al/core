@@ -38,9 +38,12 @@ describe("B5 purity", () => {
       "assertPlanCurrent",
       "buildPlan",
       "proposeSeparator",
+      "proposeSeparatorInParts",
       "readText",
+      "readTextInParts",
     ]);
     expect(reader.readText).toHaveLength(3);
+    expect(reader.readTextInParts).toHaveLength(3);
   });
 
   it.each(files)("$name states none of the ratified limits", ({ text }) => {

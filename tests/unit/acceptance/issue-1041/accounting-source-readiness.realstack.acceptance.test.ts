@@ -327,10 +327,7 @@ describe.skipIf(!ADMIN_URL)(
           serviceFor(db, org.finance).service.getReadyForAccounting({
             legalEntityId: second.entity,
           }),
-        ).resolves.toEqual({
-          outcome: "blocked",
-          reason: "multi_entity_not_ready",
-        });
+        ).resolves.toEqual({ outcome: "not_permitted_or_not_found" });
 
         await expect(
           admissions(db, { tenant: other.tenant, entity: second.entity }),

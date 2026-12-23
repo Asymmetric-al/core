@@ -582,6 +582,20 @@ const READERS = {
         `select * from public.crm_missionary_labels(${t(x)}, ${list(workerIdsOf(x))})`,
     ),
   },
+  "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
+    audience: "public",
+    calls: asStaff(
+      (o) =>
+        `select public.gift_deductibility_inputs(${t(o)}, '${ids[o].stagedDonation}') as r`,
+      { capability: "contributions.apply_corrections" },
+      publicNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.gift_deductibility_inputs(${t(x)}, '${ids[x].stagedDonation}') as r`,
+    ),
+  },
   "public.tenant_member_directory(uuid)": {
     audience: "staff",
     calls: asStaff(
