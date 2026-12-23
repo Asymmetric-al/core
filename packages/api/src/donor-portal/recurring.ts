@@ -12,7 +12,7 @@ import type {
   RecurringSetupIntent,
 } from "../donate/recurring-contract";
 import { cardDetails } from "../donate/recurring-operations/contract";
-import { ApiHttpError } from "../shared/http-errors";
+import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { isText } from "../shared/json-coerce";
 
 const revision = z.int().nonnegative();
@@ -33,12 +33,14 @@ const answer = z.object({
   outcome: z.string(),
   group_id: z.uuid(),
   revision,
-  op_id: z.uuid().nullable(),
+  op_id: z.uuid(),
   status: z.string().optional(),
   term_rev: z.int().optional(),
   effective_date: z.iso.date().optional(),
   new_total_cents: z.int().positive().optional(),
 });
+
+const pauseAnswer = answer.extend({ op_id: z.uuid().nullable() });
 
 const CHANGED = "This gift has changed. Reload before trying again.";
 
@@ -166,12 +168,13 @@ type ChangeCommand =
   | "change_recurring_amount"
   | "cancel_recurring"
   | "set_recurring_pm"
-  | "skip_recurring_gift"
-  | "pause_recurring_gift"
-  | "resume_recurring_gift";
+  | "skip_recurring_gift";
+
+type PauseCommand = "pause_recurring_gift" | "resume_recurring_gift";
 
 type DonorCommand =
   | ChangeCommand
+  | PauseCommand
   | "preview_recurring_pause"
   | "donor_recurring_commitments"
   | "donor_live_recurring_commitments"
@@ -260,19 +263,32 @@ export function donorRecurring({
     };
   }
 
+  async function sendNow(result: z.infer<typeof pauseAnswer>) {
+    if (dispatch && result.op_id && result.outcome === "queued") {
+      try {
+        await dispatch.sendOperation(result.op_id);
+      } catch (error) {
+        logApiError("recurring.donor_change.dispatch", error);
+      }
+    }
+  }
+
   async function enqueue<Name extends ChangeCommand>(
     name: Name,
     args: CommandArgs<Name>,
   ) {
     const result = answer.parse(await call(name, args));
+    await sendNow(result);
 
-    if (dispatch && result.op_id && result.outcome === "queued") {
-      try {
-        await dispatch.sendOperation(result.op_id);
-      } catch {
-        return result;
-      }
-    }
+    return result;
+  }
+
+  async function enqueuePause<Name extends PauseCommand>(
+    name: Name,
+    args: CommandArgs<Name>,
+  ) {
+    const result = pauseAnswer.parse(await call(name, args));
+    await sendNow(result);
 
     return result;
   }
@@ -352,7 +368,7 @@ export function donorRecurring({
         })
         .parse(body);
 
-      return await enqueue("pause_recurring_gift", {
+      return await enqueuePause("pause_recurring_gift", {
         ...changeArgs(groupId, input),
         p_starts_on: input.startsOn,
         p_resumes_on: input.resumesOn,
@@ -363,7 +379,7 @@ export function donorRecurring({
         .strictObject({ ...command, endsOn: z.iso.date() })
         .parse(body);
 
-      return await enqueue("resume_recurring_gift", {
+      return await enqueuePause("resume_recurring_gift", {
         ...changeArgs(groupId, input),
         p_ends_on: input.endsOn,
       });
