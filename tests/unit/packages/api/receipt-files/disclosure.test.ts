@@ -285,6 +285,50 @@ describe("AL-578: what the donor received, on the receipt", () => {
     expect(read).toContain("fair market value is $40.00.");
   });
 
+  it.each([
+    [
+      "once for the whole gift when its lines share it",
+      ["shared", "shared"],
+      "You gave the following: A &lt;used&gt; laptop.",
+      1,
+    ],
+    [
+      "for each line when the donor gave two",
+      ["line:1", "line:2"],
+      "You gave the following to Clinic: A &lt;used&gt; laptop. This receipt does not state its value. You gave the following to School: A &lt;used&gt; laptop.",
+      2,
+    ],
+  ])("describes an item %s", (_name, holders, sentence, times) => {
+    const read = text(
+      render(
+        3,
+        input(
+          holders.map((holder, index) =>
+            line(index, { ...ANSWERS.laptop, holder }),
+          ),
+        ),
+      ),
+    );
+
+    expect(read).toContain(sentence);
+    expect(read.split("You gave the following").length - 1).toBe(times);
+  });
+
+  it("names the lines that share an item beside another answer", () => {
+    const shared = { ...ANSWERS.laptop, holder: "shared" };
+
+    const read = text(
+      render(
+        3,
+        input([line(0, shared), line(1, shared), line(2, ANSWERS.nothing)]),
+      ),
+    );
+
+    expect(read).toContain(
+      "You gave the following to Clinic and School: A &lt;used&gt; laptop. This receipt does not state its value.",
+    );
+  });
+
   it("leaves a covered fee out of the statement", () => {
     const fee = line(
       1,

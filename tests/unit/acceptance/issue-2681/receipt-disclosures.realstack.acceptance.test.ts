@@ -82,6 +82,9 @@ const notDeductible = (part = "") =>
 const gave = (part: string, what: string, value: string) =>
   `In exchange for your contribution${part}, we gave you the following: ${what}. Our good faith estimate of its total fair market value is ${value}.`;
 
+const describedItem = (part = "") =>
+  `You gave the following${part}: A used laptop. This receipt does not state its value.`;
+
 const LIMIT = RECEIPT_DISCLOSURE_WORDING.deductibleLimit;
 
 type NamedLine = [fund: string, amount: number];
@@ -316,6 +319,79 @@ const CHANGED_GIFTS: ChangedGift[] = [
       ["Lottery", 20_000],
     ],
     after: [DINNER],
+  },
+  ...(
+    [
+      ["not deductible", NOT],
+      ["an item", LAPTOP],
+    ] as const
+  ).map(([name, answer]) => ({
+    name: `no line is left to say that the gift is ${name}`,
+    funds: { Beta: FULL, Gamma: FULL },
+    given: [["Alpha", 60_000]] satisfies NamedLine[],
+    before: [answer],
+    posted: [
+      ["Beta", 40_000],
+      ["Gamma", 20_000],
+    ] satisfies NamedLine[],
+    after: [answer],
+  })),
+  {
+    name: "no line has to say that the gift got nothing in return",
+    funds: { Beta: NOT, Gamma: FULL },
+    given: [["Alpha", 60_000]],
+    before: [FULL],
+    posted: [
+      ["Beta", 40_000],
+      ["Gamma", 20_000],
+    ],
+    after: [FULL],
+    released: {
+      deductible: 20_000,
+      sentences: [
+        nothing(" of $200.00 to Gamma"),
+        notDeductible(" of $400.00 to Beta"),
+      ],
+    },
+  },
+  {
+    name: "one item split into two funds is one item",
+    given: [["Alpha", 60_000]],
+    posted: [
+      ["Beta", 40_000],
+      ["Gamma", 20_000],
+    ],
+    after: [LAPTOP],
+    released: { deductible: 0, sentences: [describedItem()] },
+  },
+  {
+    name: "one split item beside an untouched line is one item",
+    given: [
+      ["Alpha", 30_000],
+      ["Beta", 30_000],
+    ],
+    posted: [
+      ["Xray", 10_000],
+      ["Yankee", 20_000],
+      ["Beta", 30_000],
+    ],
+    after: [LAPTOP, FULL],
+    released: {
+      deductible: 30_000,
+      sentences: [
+        nothing(" of $300.00 to Beta"),
+        describedItem(" to Xray and Yankee"),
+      ],
+    },
+  },
+  {
+    name: "two equal items on one merged line are two items",
+    given: [
+      ["Alpha", 30_000],
+      ["Beta", 30_000],
+    ],
+    posted: [["Gamma", 60_000]],
+    after: [LAPTOP, LAPTOP],
   },
 ];
 
@@ -1321,6 +1397,41 @@ describe.skipIf(!ADMIN_URL)(
             LIMIT,
           ]);
           await expect(decision(posted)).resolves.toBe("current");
+        }));
+
+      it("names one split item once after a refund too", () =>
+        inTx(db, async () => {
+          const { A, admin } = await world();
+          const { posted } = await changedGift(A, admin, SPLIT);
+          await setLine(admin, posted.donation, 1, LAPTOP);
+          await issued(posted);
+          await signed(posted, "refund", 10_000, "succeeded");
+          await expect(head(posted)).resolves.toMatchObject({
+            reason: "refund",
+            deductible: 0,
+          });
+          await expect(sentences(await issued(posted))).resolves.toEqual([
+            describedItem(),
+          ]);
+        }));
+
+      it("names two items the donor gave twice, also with the same description", () =>
+        inTx(db, async () => {
+          const { A, admin } = await world();
+          const second = await newFund(A);
+
+          const gift = await paid(A, [
+            { amount: 30_000, fund: await newFund(A, "Alpha") },
+            { amount: 30_000, fund: second },
+          ]);
+
+          await setLine(admin, gift.donation, 1, LAPTOP);
+          await setLine(admin, gift.donation, 2, LAPTOP);
+          const posted = await post(admin, gift);
+          await expect(sentences(await claimed(posted))).resolves.toEqual([
+            describedItem(" to Alpha"),
+            describedItem(" to Second fund"),
+          ]);
         }));
 
       it("takes the last of two answers, and says after the document that a later one differs", () =>

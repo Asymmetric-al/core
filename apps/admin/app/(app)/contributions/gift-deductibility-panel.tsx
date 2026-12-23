@@ -128,7 +128,7 @@ function waitingText(receipt: GiftReceipt, hasOpenLine: boolean): string {
   }
 
   return receipt.leaves_out_an_answer
-    ? "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the receipt still waits, put everything the donor received on one line and answer the other lines “Nothing in return”."
+    ? "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the donor received one thing for the whole gift, put it on one line and answer the other lines “Nothing in return”. If a line is not deductible or is an item, do not change its answer to release the receipt: Core cannot work this receipt out yet, so it keeps waiting."
     : "Every line has an answer, but this receipt has not taken it yet. A fund’s answer is taken within 30 minutes. If the receipt still waits after that, the gift was moved to another fund: choose Change and save the answer on the line.";
 }
 

@@ -300,7 +300,7 @@ describe("AL-575: what the donor received, on a gift", () => {
       "answered lines that were changed before posting",
       { leaves_out_an_answer: true },
       DINNER,
-      "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the receipt still waits, put everything the donor received on one line and answer the other lines “Nothing in return”.",
+      "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the donor received one thing for the whole gift, put it on one line and answer the other lines “Nothing in return”. If a line is not deductible or is an item, do not change its answer to release the receipt: Core cannot work this receipt out yet, so it keeps waiting.",
     ],
     [
       "an answer the receipt has not taken yet",

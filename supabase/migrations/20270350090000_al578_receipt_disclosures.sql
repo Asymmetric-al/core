@@ -25,8 +25,9 @@
 --    yet.
 -- 4. Layouts 3 and 4 are layouts 1 and 2 with the statement. The claim hands
 --    out, line by line, the answer that the version keeps. Lines that share one
---    benefit have deductibility.is_shared, so that its value is taken off once
---    and named once, in private.receipt_deductibility() and in the claim.
+--    benefit or one item have deductibility.is_shared, so that a value is taken
+--    off once and each is named once, in private.receipt_deductibility() and in
+--    the claim.
 -- 5. Every new version pins the current row of
 --    public.contribution_dating_facts (AL-573). NULL means not recorded.
 -- 6. tenant_guard.gift_deductibility_inputs() also says that the receipt waits,
@@ -299,13 +300,16 @@ $$;
 --
 -- When staff save an answer and every line the donor gave has one, the answers
 -- of the lines that were changed before posting speak for the changed lines:
---   one answer without a benefit    every changed line takes it;
+--   one answer without a benefit    every changed line takes it, and an item is
+--                                   one item over those lines;
 --   one benefit, and "nothing in return" for the rest
 --                                   the changed lines share that one benefit;
---   anything else                   those lines stay open.
+--   anything else                   those lines stay open. Two benefits or two
+--                                   items are two, also when they are equal.
 -- A new line, which no line the donor gave stands behind, keeps its own fund's
 -- answer. Only "nothing in return" from a fund does not keep a line out of a
--- shared benefit.
+-- shared benefit. When no line is left to carry what staff said, the lines stay
+-- open, unless staff said "nothing in return".
 CREATE FUNCTION private.answered_receipt_lines(
   p_facts public.gift_receipt_facts,
   p_by_staff BOOLEAN
@@ -335,8 +339,9 @@ AS $$
   ), said AS (
     SELECT CASE
              WHEN NOT p_by_staff OR NOT (SELECT g.is_complete FROM given AS g) THEN NULL
-             WHEN pg_catalog.count(*) FILTER (WHERE o.policy = 'has_goods_services') = 0
-                  AND pg_catalog.count(DISTINCT o.answer) = 1 THEN
+             WHEN pg_catalog.count(*) = 1
+                  OR (pg_catalog.count(DISTINCT o.policy) = 1
+                      AND pg_catalog.bool_and(o.policy IN ('fully_deductible', 'non_deductible'))) THEN
                (pg_catalog.array_agg(o.answer))[1]
              WHEN pg_catalog.count(*) FILTER (WHERE o.policy = 'has_goods_services') = 1
                   AND pg_catalog.bool_and(o.policy IN ('has_goods_services', 'fully_deductible')) THEN
@@ -348,7 +353,7 @@ AS $$
   ), item AS (
     SELECT x.line, x.n, o.answer, o.is_confirmed, f.answer AS fund_answer,
            s.answer AS said,
-           s.answer ->> 'deductibility_policy' = 'has_goods_services' AS is_benefit,
+           s.answer ->> 'deductibility_policy' AS said_policy,
            x.line -> 'is_fee_cover' IS NOT DISTINCT FROM 'true'::JSONB AS is_fee_cover
       FROM pg_catalog.jsonb_array_elements(p_facts.lines_snapshot) WITH ORDINALITY AS x(line, n)
      CROSS JOIN said AS s
@@ -369,14 +374,14 @@ AS $$
            CASE
              WHEN i.said IS NULL OR i.is_fee_cover OR i.is_confirmed THEN NULL
              WHEN i.answer IS NULL AND i.fund_answer IS NOT NULL
-                  AND NOT (i.is_benefit AND i.fund_answer ->> 'deductibility_policy' = 'fully_deductible') THEN 'fund'
+                  AND NOT (i.said_policy = 'has_goods_services' AND i.fund_answer ->> 'deductibility_policy' = 'fully_deductible') THEN 'fund'
              ELSE 'line'
            END AS takes
       FROM item AS i
   ), ruled AS (
     SELECT p.*,
-           -- A benefit that no line is left to carry is never dropped.
-           CASE WHEN NOT p.is_benefit OR pg_catalog.bool_or(p.takes = 'line') OVER () THEN p.takes END AS rule
+           -- Only "nothing in return" needs no line that carries it.
+           CASE WHEN p.said_policy = 'fully_deductible' OR pg_catalog.bool_or(p.takes = 'line') OVER () THEN p.takes END AS rule
       FROM placed AS p
   )
   SELECT pg_catalog.jsonb_agg(
@@ -384,7 +389,7 @@ AS $$
              CASE
                WHEN r.rule = 'line' THEN
                  pg_catalog.jsonb_build_object('source', 'line', 'answer', r.said, 'is_confirmed', true)
-                 || CASE WHEN r.is_benefit THEN '{"is_shared": true}'::JSONB ELSE '{}'::JSONB END
+                 || CASE WHEN r.said_policy IN ('has_goods_services', 'in_kind') THEN '{"is_shared": true}'::JSONB ELSE '{}'::JSONB END
                WHEN r.rule = 'fund' THEN
                  pg_catalog.jsonb_build_object('source', 'fund', 'answer', r.fund_answer, 'is_confirmed', true)
                WHEN r.answer IS NOT NULL THEN

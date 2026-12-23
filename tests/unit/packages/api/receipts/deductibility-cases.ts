@@ -261,6 +261,20 @@ export const DEDUCTIBILITY_CASES: DeductibilityCase[] = [
     ],
   },
   {
+    name: "one item that several lines share has no amount on any of them",
+    lines: [
+      { amount: 4000, own: LAPTOP, shared: true },
+      { amount: 2000, own: LAPTOP, shared: true },
+      { amount: 1000, own: FULL },
+    ],
+    total: 1000,
+    expected: [
+      { deductible: null, source: "line", isDeductible: false },
+      { deductible: null, source: "line", isDeductible: false },
+      { deductible: 1000, source: "line" },
+    ],
+  },
+  {
     name: "a refund of one line leaves the shared value on the others",
     lines: [
       { amount: 5000, own: DINNER, shared: true },

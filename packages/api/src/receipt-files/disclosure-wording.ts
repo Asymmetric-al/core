@@ -125,6 +125,17 @@ export function receiptStatementSentences(
 
   const inKind = answered.filter((line) => line.statement.policy === "in_kind");
 
+  const isShared = (line: StatedLine) => line.statement.holder === "shared";
+  const sharedItem = inKind.filter(isShared);
+
+  const items = inKind.flatMap((line) => {
+    if (!isShared(line)) {
+      return [[line]];
+    }
+
+    return line === sharedItem[0] ? [sharedItem] : [];
+  });
+
   const goods = new Map<string, StatedLine[]>();
 
   for (const line of answered) {
@@ -154,10 +165,10 @@ export function receiptStatementSentences(
     ...(notDeductible.length > 0
       ? [RECEIPT_DISCLOSURE_WORDING.notDeductible(partOf(notDeductible))]
       : []),
-    ...inKind.map((line) =>
+    ...items.map((group) =>
       RECEIPT_DISCLOSURE_WORDING.inKind(
-        asked.length === 1 ? null : line.name,
-        withoutFullStop(line.statement.item),
+        isWholeGift(group) ? null : listOf(group.map((line) => line.name)),
+        withoutFullStop(group[0]?.statement.item ?? null),
       ),
     ),
   ];
