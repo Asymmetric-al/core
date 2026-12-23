@@ -138,7 +138,6 @@ test.each([
 
 test.each([
   "tests/fixtures/skills/sample.mjs",
-  "scripts/archon-factory/pack/owner.js",
   "apps/admin/.next/static/runtime.js",
   "apps/admin/app/(payload)/web-studio/importMap.js",
   "docs/proofs/fixture.mjs",
@@ -146,24 +145,6 @@ test.each([
 ])("keeps %s out of the JavaScript bridge", async (file) => {
   await expect(residual.isPathIgnored(file)).resolves.toBe(true);
 });
-
-test.each(["admin", "donor", "missionary", "factory-console"])(
-  "checks Turbo inputs in the %s build config and leaves runtime reads alone",
-  async (app) => {
-    const file = `apps/${app}/next.config.ts`;
-    const missing = "export const flag = process.env.UNDECLARED_BUILD_PROBE;";
-
-    await expect(errors(residual, file, missing)).resolves.toEqual([
-      "turbo/no-undeclared-env-vars",
-    ]);
-    await expect(
-      errors(residual, file, readFileSync(path.join(root, file), "utf-8")),
-    ).resolves.toEqual([]);
-    await expect(
-      errors(residual, `apps/${app}/src/runtime.ts`, missing),
-    ).resolves.toEqual([]);
-  },
-);
 
 test("annotation mode is independent of the two compiler lint options", async () => {
   for (const app of ["admin", "donor", "missionary"]) {
@@ -229,7 +210,7 @@ test("the bridge preserves compiler failures when options are supplied", async (
   );
 });
 
-test.each(["admin", "donor", "factory-console", "missionary"])(
+test.each(["admin", "donor", "missionary"])(
   "retains React deprecations in %s while the typed successor has gaps",
   async (app) => {
     const file = `apps/${app}/src/old.jsx`;

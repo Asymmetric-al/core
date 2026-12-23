@@ -11,6 +11,5 @@
     "sourceMap": false,
     "incremental": false
   },
-  "include": ["**/*.ts", "**/*.mts"],
-  "exclude": ["archon-factory/pack/**"]
+  "include": ["**/*.ts", "**/*.mts"]
 }
