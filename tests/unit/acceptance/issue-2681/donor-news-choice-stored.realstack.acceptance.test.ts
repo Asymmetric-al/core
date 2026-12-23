@@ -17,7 +17,7 @@ import {
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 
-const MIGRATION = "20270313034000_al3648_receipt_do_not_email.sql";
+const MIGRATION = "20270319020000_al3648_receipt_do_not_email.sql";
 
 registerMailGuard();
 

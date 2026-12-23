@@ -66,7 +66,7 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: rollback_20270313034000_al3648_receipt_do_not_email.sql, after the
+-- Down: rollback_20270319020000_al3648_receipt_do_not_email.sql, after the
 -- application is rolled back.
 
 BEGIN;
