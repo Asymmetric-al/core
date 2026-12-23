@@ -89,7 +89,10 @@ const statusSchema: z.ZodType<Status> = z.object({
     z.object({ row_no: z.number().int().positive(), code: safeCode }),
   ),
   problem: safeCode.nullable(),
+  purge_problem: safeCode.nullable(),
   reverse_until: z.string().nullable(),
+  discard_at: z.string().nullable(),
+  discarded: z.boolean(),
 });
 
 const signedUploadSchema: z.ZodType<SignedUpload> = z.object({

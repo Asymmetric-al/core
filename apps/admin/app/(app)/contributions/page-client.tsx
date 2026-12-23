@@ -5,6 +5,7 @@ import {
   useTenantRouter as useRouter,
 } from "@asym/auth/tenant-navigation";
 import { useMissionControlNeedsAttention } from "@asym/database/hooks";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { BoneyardSkeleton } from "@asym/ui/components/boneyard-skeleton";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -38,7 +39,7 @@ import {
   scopeContributionsToFund,
   useContributionFundScope,
 } from "./fund-filter";
-import { ContributionsMainBody } from "./main-body";
+import { ContributionJumpToGifts, ContributionsMainBody } from "./main-body";
 import { ParkedProviderWorkPanel } from "./needs-attention-panel";
 import { RecurringCommitmentsPanel } from "./recurring-commitments-panel";
 import { useAdminContributions } from "./use-admin-contributions";
@@ -83,18 +84,15 @@ function describeLoadError(message: string | null): string {
     : LOAD_ERROR_NEXT_STEP;
 }
 
-/**
- * Inline list failure: the whole workspace depends on the list, so the error
- * replaces it in place with the server's reason (or a next step when the
- * server gave none) and a working retry.
- */
 function ContributionsLoadError({
-  message,
+  error,
   onRetry,
 }: {
-  message: string | null;
+  error: Error | null;
   onRetry: () => void;
 }) {
+  const denied = readRefusalKind(error) === "forbidden";
+
   return (
     <Card role="alert">
       <Empty>
@@ -104,16 +102,24 @@ function ContributionsLoadError({
             <AlertCircle className="text-destructive" />
           </EmptyMedia>
           <EmptyTitle>
-            <h2>Couldn&apos;t load contributions</h2>
+            <h2>
+              {denied ? "Access required" : "Couldn't load contributions"}
+            </h2>
           </EmptyTitle>
-          <EmptyDescription>{describeLoadError(message)}</EmptyDescription>
+          <EmptyDescription>
+            {denied
+              ? "You don't have access to contributions with this account. Ask an administrator for access."
+              : describeLoadError(error?.message ?? null)}
+          </EmptyDescription>
         </EmptyHeader>
-        <EmptyContent>
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            <RotateCw aria-hidden="true" />
-            Retry
-          </Button>
-        </EmptyContent>
+        {denied ? null : (
+          <EmptyContent>
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              <RotateCw aria-hidden="true" />
+              Retry
+            </Button>
+          </EmptyContent>
+        )}
       </Empty>
     </Card>
   );
@@ -149,6 +155,7 @@ export function ContributionsWorkspace({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const fundScope = useContributionFundScope(searchParams);
+  const jumpTargetRef = useRef<HTMLDivElement>(null);
   const giftParam = searchParams.get("gift");
   // Home links to one needs-attention kind with ?attention=<group key>.
   const attentionKeys = searchParams.getAll("attention").filter(Boolean);
@@ -286,22 +293,18 @@ export function ContributionsWorkspace({
   // attention". A failed gifts load already replaces the whole workspace.
   const needsAttentionFailed = !isError && needsAttentionQuery.isError;
 
-  let errorMessage: string | null = null;
-
-  if (contributionsQuery.error instanceof Error) {
-    errorMessage = contributionsQuery.error.message;
-  } else if (contributionsQuery.error !== null) {
-    errorMessage = String(contributionsQuery.error);
-  }
-
   const isLoadingOlder =
     !USE_MOCK_CONTRIBUTIONS_UI && contributionsQuery.isLoadingOlder;
 
-  // A failed older page (or refresh) keeps the gifts on screen; only a
-  // failed first load replaces the workspace with the error above.
   const loadIssue = USE_MOCK_CONTRIBUTIONS_UI
     ? null
     : (contributionsQuery.loadIssue ?? null);
+
+  const jumpWithFundChoice =
+    canChooseOrganizationFunds &&
+    !fundScope.selection &&
+    !isPagePending &&
+    contributionRows.length > 0;
 
   return (
     <PageShell
@@ -309,23 +312,39 @@ export function ContributionsWorkspace({
       description={CONTRIBUTIONS_PAGE_META.description}
       density={CONTRIBUTIONS_PAGE_META.density}
     >
-      <div data-testid="mc-contributions-live" className="flex flex-col gap-6">
-        {canUseProviderActions && <ParkedProviderWorkPanel />}
-        {USE_MOCK_CONTRIBUTIONS_UI ? null : <RecurringCommitmentsPanel />}
+      <div
+        data-testid="mc-contributions-live"
+        className="flex flex-col gap-1 md:gap-6"
+      >
+        <div className="flex flex-wrap gap-x-2 gap-y-1 empty:hidden has-aria-expanded:flex-col md:contents">
+          {canUseProviderActions && <ParkedProviderWorkPanel />}
+          {USE_MOCK_CONTRIBUTIONS_UI ? null : <RecurringCommitmentsPanel />}
+        </div>
         {isError ? (
           <ContributionsLoadError
-            message={errorMessage}
+            error={contributionsQuery.error}
             onRetry={() => {
               runDetached(contributionsQuery.refetch());
             }}
           />
         ) : (
-          <ContributionsFundFilterBar
-            scope={fundScope}
-            shownCount={contributionRows.length}
-            canChooseOrganizationFunds={canChooseOrganizationFunds}
-            onChange={changeFundSelection}
-          />
+          <div
+            className={
+              jumpWithFundChoice
+                ? "flex flex-wrap gap-x-2 gap-y-1 pb-3 md:contents"
+                : "contents"
+            }
+          >
+            <ContributionsFundFilterBar
+              scope={fundScope}
+              shownCount={contributionRows.length}
+              canChooseOrganizationFunds={canChooseOrganizationFunds}
+              onChange={changeFundSelection}
+            />
+            {jumpWithFundChoice ? (
+              <ContributionJumpToGifts targetRef={jumpTargetRef} />
+            ) : null}
+          </div>
         )}
         {isError || fundScope.isError ? null : (
           <BoneyardSkeleton
@@ -347,6 +366,7 @@ export function ContributionsWorkspace({
           >
             <MainBody
               data={contributionRows}
+              hasFundGifts={(fundScope.gifts?.giftCount ?? 0) > 0}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}
               loadIssue={loadIssue}
@@ -363,6 +383,9 @@ export function ContributionsWorkspace({
               onOpenContributionById={openGift}
               onBulkReceiptSuccess={handleBulkReceiptSuccess}
               initialNeedsAttentionKeys={attentionKeys}
+              externalJumpTargetRef={
+                jumpWithFundChoice ? jumpTargetRef : undefined
+              }
             />
           </BoneyardSkeleton>
         )}

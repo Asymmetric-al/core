@@ -10,6 +10,7 @@ import {
   useAdminCrmRecordDetail,
   useAdminCrmRecordsInfiniteGrid,
 } from "@asym/database/hooks";
+import { readErrorStatus, readRefusalKind } from "@asym/database/load-failure";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -38,7 +39,7 @@ import React, {
   useState,
 } from "react";
 
-import { CrmSkipLink } from "./crm-display";
+import { CrmSkipLink, crmRefreshNotice } from "./crm-display";
 import {
   crmUrlStateKey,
   readCrmUrlState,
@@ -106,6 +107,10 @@ function useSupportHubEmailSearch(
   }, [emailParam, onFiltersChange]);
 }
 
+function readLiveSearchParams() {
+  return new URLSearchParams(window.location.search);
+}
+
 /**
  * Keeps the list's search, filters, sort and view in the address (so reload,
  * a shared link and Back restore them) without feedback loops: whichever side
@@ -128,7 +133,10 @@ function useCrmUrlStateSync({
   const syncedKeyRef = useRef(urlKey);
 
   const sync = useEffectEvent((addressKey: string, listKey: string) => {
-    if (addressKey === listKey) {
+    const liveParams = readLiveSearchParams();
+    const liveKey = crmUrlStateKey(readCrmUrlState(liveParams));
+
+    if (liveKey === listKey) {
       syncedKeyRef.current = listKey;
 
       return;
@@ -136,7 +144,7 @@ function useCrmUrlStateSync({
 
     if (listKey !== syncedKeyRef.current) {
       syncedKeyRef.current = listKey;
-      const query = writeCrmUrlState(searchParams, state).toString();
+      const query = writeCrmUrlState(liveParams, state).toString();
       // The live address, tenant prefix included: the route path has none,
       // and Next.js takes a history write as the new address, so writing it
       // would reload the document at an address without its tenant (council
@@ -163,19 +171,10 @@ function useCrmUrlStateSync({
 type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";
 
 /** Only the status is known; the copy never claims more than it says. */
-function linkedRecordFailureKind(cause: unknown): LinkedRecordFailure {
-  const status =
-    cause instanceof Error && "status" in cause ? cause.status : null;
-
-  if (status === 400 || status === 404) {
-    return "unavailable";
-  }
-
-  if (status === 401 || status === 403) {
-    return "forbidden";
-  }
-
-  return "failed";
+function linkedRecordFailureKind(error: Error | null): LinkedRecordFailure {
+  return readErrorStatus(error) === 400
+    ? "unavailable"
+    : (readRefusalKind(error) ?? "failed");
 }
 
 const LINKED_RECORD_FAILURE_COPY: Record<LinkedRecordFailure, string> = {
@@ -332,6 +331,10 @@ function CrmResultsSection({
           onLoadMore={gridState.loadMore}
           isLoading={gridState.isLoading}
           error={gridState.tableError}
+          refreshError={crmRefreshNotice(gridState.refreshError, {
+            resource: "CRM records",
+            onRetry: gridState.onRetry,
+          })}
           onRetry={() => {
             runDetached(gridState.onRefresh());
           }}
@@ -467,6 +470,7 @@ export function CrmWorkspace({
         ...records,
         rows: NO_RECORDS,
         isError: true,
+        refreshError: null,
         tableError:
           records.tableError ??
           new Error("The record list is incomplete. Retry to load it again."),
@@ -508,6 +512,35 @@ export function CrmWorkspace({
   // its snapshot can distinguish cached detail from a subsequent fresh read.
 
   const detailUpdatedAt = routeDonorDetailQuery.dataUpdatedAt ?? 0;
+  const listRefused = readRefusalKind(gridState.tableError) !== null;
+
+  const detailFailure = routeDonorDetailQuery.isError
+    ? linkedRecordFailureKind(routeDonorDetailQuery.error)
+    : null;
+
+  const [withdrawnDonorId, setWithdrawnDonorId] = useState<string | null>(null);
+
+  const refused =
+    listRefused ||
+    detailFailure === "forbidden" ||
+    detailFailure === "unavailable";
+
+  const restored =
+    !detailFailure && routeDonorDetailQuery.data?.donor.id === selectedDonorId;
+
+  if (refused && withdrawnDonorId !== selectedDonorId) {
+    setWithdrawnDonorId(selectedDonorId);
+  } else if (
+    !refused &&
+    withdrawnDonorId &&
+    (restored || withdrawnDonorId !== selectedDonorId)
+  ) {
+    setWithdrawnDonorId(null);
+  }
+
+  const recordRefused =
+    refused ||
+    (withdrawnDonorId !== null && withdrawnDonorId === selectedDonorId);
 
   /**
    * Prefer the actively selected grid row, and use the canonical detail route
@@ -517,7 +550,7 @@ export function CrmWorkspace({
    */
   const resolvedRecordSnapshot =
     useMemo<SelectedCrmRecordSnapshot | null>(() => {
-      if (!selectedDonorId) {
+      if (!selectedDonorId || recordRefused) {
         return null;
       }
 
@@ -580,6 +613,7 @@ export function CrmWorkspace({
       return matchingSnapshot && { ...matchingSnapshot, owner };
     }, [
       detailUpdatedAt,
+      recordRefused,
       selectedDonorId,
       routeDonorDetailQuery.data,
       routeDonorRow,
@@ -610,23 +644,21 @@ export function CrmWorkspace({
   const [closingRecord, setClosingRecord] = useState<CrmRecord | null>(null);
   const [previousSelected, setPreviousSelected] = useState(selectedRecord);
 
-  if (previousSelected !== selectedRecord) {
+  if (previousSelected !== selectedRecord || (recordRefused && closingRecord)) {
     setPreviousSelected(selectedRecord);
-    setClosingRecord(selectedRecord ? null : previousSelected);
+    setClosingRecord(selectedRecord || recordRefused ? null : previousSelected);
   }
 
   const drawerRecord = selectedRecord ?? closingRecord;
 
   // A linked donor with nothing to show: neither in the list nor readable.
   const linkedRecordFailure =
-    selectedDonorId && !selectedRecord && routeDonorDetailQuery.isError
-      ? linkedRecordFailureKind(routeDonorDetailQuery.error)
-      : null;
+    selectedDonorId && !selectedRecord && !listRefused ? detailFailure : null;
 
   // Keep the latest resolved values before a row disappears. These records
   // contain only serializable values; comparing those values also prevents
   // the allocating converters from triggering repeated render updates.
-  if (snapshot && selectedRecordSnapshot !== snapshot) {
+  if ((snapshot || recordRefused) && selectedRecordSnapshot !== snapshot) {
     setSelectedRecordSnapshot(snapshot);
   }
 
@@ -648,7 +680,7 @@ export function CrmWorkspace({
             }
           : null,
       );
-      const params = new URLSearchParams(searchParams.toString());
+      const params = readLiveSearchParams();
       params.delete("gift");
 
       if (record) {
@@ -668,7 +700,6 @@ export function CrmWorkspace({
       pathname,
       queryClient,
       router,
-      searchParams,
       setDonorSelection,
       setGiftSelection,
     ],
@@ -700,7 +731,7 @@ export function CrmWorkspace({
           ? document.activeElement
           : null;
       setGiftSelection({ giftParam, donationId });
-      const params = new URLSearchParams(searchParams.toString());
+      const params = readLiveSearchParams();
 
       if (selectedDonorId) {
         params.set("donor", selectedDonorId);
@@ -711,19 +742,12 @@ export function CrmWorkspace({
       params.set("gift", donationId);
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
-    [
-      giftParam,
-      pathname,
-      router,
-      searchParams,
-      selectedDonorId,
-      setGiftSelection,
-    ],
+    [giftParam, pathname, router, selectedDonorId, setGiftSelection],
   );
 
   const closeGift = useCallback(() => {
     setGiftSelection({ giftParam, donationId: null });
-    const params = new URLSearchParams(searchParams.toString());
+    const params = readLiveSearchParams();
     params.delete("gift");
 
     if (selectedDonorId) {
@@ -736,14 +760,7 @@ export function CrmWorkspace({
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [
-    giftParam,
-    pathname,
-    router,
-    searchParams,
-    selectedDonorId,
-    setGiftSelection,
-  ]);
+  }, [giftParam, pathname, router, selectedDonorId, setGiftSelection]);
 
   const openRow = useCallback(
     (row: CrmGridRow) => selectRecord(toCrmRecord(row)),

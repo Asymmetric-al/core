@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { parseRoleClass, ROLE_CLASS_HEADER } from "@asym/auth/request-headers";
+import { withAppBasePath } from "@asym/database/app-base-path";
 
 export const DOORWAY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Cache-Control": "private, no-store, no-transform, max-age=0",
@@ -214,14 +215,25 @@ export function replayedView(recoveryPath: string): DoorwayView {
   };
 }
 
-export const doorwayRefused = (context: {
-  path: string;
-  recoveryPath: string;
-}) =>
-  doorwayResponse(refusedView(context.recoveryPath), {
+export function doorwayRefused(
+  context: { path: string; recoveryPath: string },
+  step?: string | null,
+) {
+  const view =
+    step === "confirm"
+      ? {
+          title: "This link can’t be used",
+          message:
+            "It may have expired, been used already, or been replaced by a newer one. If you confirmed both links, try signing in with your new e-mail address. You can request new links from your account.",
+          link: { href: withAppBasePath("/login"), label: "Sign in" },
+        }
+      : refusedView(context.recoveryPath);
+
+  return doorwayResponse(view, {
     status: 410,
     cookies: [clearLanding(context.path)],
   });
+}
 
 export const doorwayUnavailable = (recoveryPath: string) =>
   doorwayResponse(

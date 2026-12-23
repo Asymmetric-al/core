@@ -14,9 +14,9 @@ const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
 const ids = [
   "migrate",
   "migrate-release",
-  "migrate-program-2670-2674",
-  "migrate-program-2675-2679",
-  "migrate-program-2680-2689",
+  "migrate-program-1",
+  "migrate-program-2",
+  "migrate-program-3",
 ];
 
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;

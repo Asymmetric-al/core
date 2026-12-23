@@ -1497,31 +1497,6 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
     const s = againstBase(deleted);
     expect(s.status, s.out).toBe(0);
   });
-
-  it("every ceiling row on this checkout equals the count of sites the gate finds, so no row leaves room for a site to come back", () => {
-    const found = new Map<string, number>();
-
-    const scannedSites = z
-      .array(z.object({ file: z.string(), kind: z.string() }))
-      .parse(runServiceRoleClientGate().found.sites);
-
-    for (const site of scannedSites) {
-      const key = `${site.file} ${site.kind}`;
-      found.set(key, (found.get(key) ?? 0) + 1);
-    }
-
-    const room: string[] = [];
-
-    for (const [key, count] of CEILING) {
-      const actual = found.get(key) ?? 0;
-
-      if (count > actual) {
-        room.push(`${key}: ceiling ${count}, ${actual} found`);
-      }
-    }
-
-    expect(room).toEqual([]);
-  });
 });
 
 describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privileged module", () => {

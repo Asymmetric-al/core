@@ -44,6 +44,46 @@ function requireBaseURL(): string {
   return baseURL;
 }
 
+async function seedHistory(worker: Person, other: Person) {
+  if (!env?.dbUrl) {
+    throw new Error(
+      "Member Care journeys require the local Auth/PostgREST database",
+    );
+  }
+
+  await withOwner(env, async (db) => {
+    const scope = [DEMO, subjectId, worker.userId];
+
+    await db.query(
+      `insert into public.member_care_activities
+           (tenant_id, missionary_id, author_user_id, type, title, description, occurred_at)
+         select $1, $2, $3, 'pastoral_note', title, label || n, '2020-01-01T00:00:00.123456Z'
+           from generate_series(1, 51) n
+           cross join (values (null, 'Archived contact '), ('Care thread update', 'Archived update ')) entries(title, label)`,
+      scope,
+    );
+    await db.query(
+      `insert into public.member_care_private_notes
+           (tenant_id, missionary_id, author_user_id, content, created_at)
+         select $1, $2, case when n = 0 then $4::uuid else $3::uuid end, 'Archived note ' || n, '2020-01-01'
+           from generate_series(0, 51) n`,
+      [...scope, other.userId],
+    );
+    await db.query(
+      `insert into public.member_care_goals
+           (tenant_id, missionary_id, updated_by, title, updated_at)
+         select $1, $2, $3, 'Archived goal ' || n, '2020-01-01' from generate_series(1, 51) n`,
+      scope,
+    );
+    await db.query(
+      `insert into public.member_care_requirements
+           (tenant_id, missionary_id, updated_by, activity_type, interval_days, notes, updated_at)
+         select $1, $2, $3, 'check_in', 30, 'Archived schedule ' || n, '2020-01-01' from generate_series(1, 51) n`,
+      scope,
+    );
+  });
+}
+
 test.describe("Member Care on the caller's session (D-18, AL-2678: the subject missionary names its own Party, its login is linked to it as the migration's backfill links it, and the link and Party are removed before the login)", () => {
   test.beforeAll(async () => {
     test.skip(
@@ -255,7 +295,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}/care/directory`);
 
     const subjectLink = page
-      .getByRole("region", { name: /Member Care personnel/i })
+      .getByRole("region", { name: "Care directory", exact: true })
       .getByRole("link", { name: new RegExp(subjectFullName) })
       .first();
 
@@ -268,6 +308,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(
       page.getByRole("heading", { level: 1, name: subjectFullName }),
     ).toBeVisible();
+
+    const signals = page.getByRole("region", { name: "Health signals" });
+    await expect(signals).toContainText("match the default of 50");
+    await expect(signals.getByRole("meter")).toHaveCount(0);
 
     const [attentionReply] = await Promise.all([
       page.waitForResponse(
@@ -283,6 +327,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(
       page.getByRole("button", { name: "Clear attention flag" }),
     ).toBeVisible();
+    const details = page.getByRole("region", { name: "Details", exact: true });
+    await expect(details.getByText("Flagged")).toBeVisible();
+    await expect(details.getByText("Healthy")).toBeVisible();
+    await expect(signals).toContainText("match the default of 50");
 
     const contactText = `Contact check-in ${runTag}`;
     await page.getByRole("button", { name: "Log contact" }).click();
@@ -395,7 +443,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}~member_care/care/directory`);
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
@@ -437,9 +485,41 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     ).toBeVisible();
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
+  });
+
+  test("opens all older profile rows across matching timestamps and keeps another author's notes private", async ({
+    page,
+  }) => {
+    const worker = requirePerson(careWorker, "member care worker");
+    const other = requirePerson(dualStaff, "second member care worker");
+
+    await seedHistory(worker, other);
+    await signIn(page, worker.email, worker.password);
+    await page.goto(`/${DEMO}/care/directory/${subjectId}`);
+
+    for (const [tab, list, label] of [
+      ["Activity", "activity", "contact"],
+      ["Care thread", "thread updates", "update"],
+      ["Private notes", "private notes", "note"],
+      ["Care plan", "goals", "goal"],
+      ["Care plan", "schedules", "schedule"],
+    ] as const) {
+      await page.getByRole("tab", { name: tab }).click();
+      const more = page.getByRole("button", { name: `Load more ${list}` });
+      await more.press("Enter");
+      await expect(more).toHaveCount(0);
+      await expect(
+        page
+          .getByRole("tabpanel")
+          .getByText(new RegExp(`Archived ${label} [0-9]+$`)),
+      ).toHaveCount(51);
+      await expect(
+        page.getByText("Archived note 0", { exact: true }),
+      ).toHaveCount(0);
+    }
   });
 });

@@ -77,6 +77,55 @@ const donations = statuses.map((status, index) => {
 
 type Positions = { x: number; y: number; width: number; height: number }[];
 
+async function verifyChartAxis(
+  page: Page,
+  axis: "x" | "y",
+  expected: string[],
+) {
+  const chart = page
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole("button", { name: "Monthly amounts" }) })
+    .locator("svg.recharts-surface");
+
+  const selector = `.recharts-${axis}Axis-tick-labels .recharts-cartesian-axis-tick-value`;
+  await expect(chart.locator(selector)).toHaveText(expected);
+
+  const { bounds, boxes } = await chart.evaluate((surface, ticks) => {
+    const edges = (element: Element) => {
+      const { top, bottom, left, right } = element.getBoundingClientRect();
+
+      return { top, bottom, left, right };
+    };
+
+    return {
+      bounds: edges(surface),
+      boxes: [...surface.querySelectorAll(ticks)].map(edges),
+    };
+  }, selector);
+
+  expect(boxes).toHaveLength(expected.length);
+
+  for (const [index, box] of boxes.entries()) {
+    const label = expected[index];
+    expect(box.right, label).toBeGreaterThan(box.left);
+    expect(box.bottom, label).toBeGreaterThan(box.top);
+    expect(box.top, label).toBeGreaterThanOrEqual(bounds.top);
+    expect(box.bottom, label).toBeLessThanOrEqual(bounds.bottom);
+    expect.soft(box.left, label).toBeGreaterThanOrEqual(bounds.left);
+    expect.soft(box.right, label).toBeLessThanOrEqual(bounds.right);
+
+    const next = boxes[index + 1];
+
+    if (next && axis === "y") {
+      expect(box.top, label).toBeGreaterThan(next.bottom);
+    }
+
+    if (next && axis === "x") {
+      expect(box.right, label).toBeLessThan(next.left);
+    }
+  }
+}
+
 async function verifyGiftDetails(
   page: Page,
   viewport: { mobile: boolean; width: number },
@@ -164,8 +213,53 @@ for (const viewport of [
   { width: 1024, height: 768, mobile: true },
   { width: 1440, height: 900, mobile: false },
 ]) {
+  const months =
+    viewport.width < 640
+      ? "Feb Apr Jun Aug Oct Dec".split(" ")
+      : "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
   test.describe(`giving history at ${viewport.width}px`, () => {
     test.use({ isMobile: viewport.mobile, hasTouch: viewport.mobile });
+
+    test("monthly chart fits large USD and ordinary CAD gifts", async ({
+      page,
+      storageState,
+    }) => {
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
+      });
+      await page.clock.setFixedTime(new Date(year, 11, 15, 12));
+      await ensureDonorSession(page, storageState);
+
+      const gifts = [
+        { ...donations[0], amount: 950_000, amountCents: 95_000_000 },
+        {
+          ...donations[0],
+          id: "cad",
+          receiptFile: undefined,
+          currency: "CAD",
+          amount: 285,
+          amountCents: 28_500,
+        },
+      ];
+
+      await page.route("**/api/donor/portal", (route) =>
+        route.fulfill({ json: { portal: { donations: gifts } } }),
+      );
+      await page.goto("/donor-dashboard/history", {
+        waitUntil: "domcontentloaded",
+      });
+      const currency = page.getByRole("combobox", { name: "Chart currency" });
+      await expect(currency).toBeVisible({ timeout: 90_000 });
+      await page.evaluate(() => document.fonts.ready);
+      await verifyChartAxis(page, "y", ["$0", "$400K", "$800K", "$1.2M"]);
+      await verifyChartAxis(page, "x", months);
+      await currency.click();
+      await page.getByRole("option", { name: "CAD" }).click();
+      await verifyChartAxis(page, "y", ["CA$0", "CA$100", "CA$200", "CA$300"]);
+      await verifyChartAxis(page, "x", months);
+    });
 
     test(`giving history keeps controls in place and excludes in-review and refunded gifts from the paid total at ${viewport.width}px`, async ({
       page,
@@ -234,6 +328,7 @@ for (const viewport of [
         await expect(
           page.getByText(`Paid in ${year}`).locator(".."),
         ).toContainText("$1,234.56");
+        await verifyChartAxis(page, "y", ["$0", "$500", "$1K", "$1.5K"]);
         await expect(
           page.getByText(
             "Not counted: 1 received, awaiting review · 1 processing · 1 failed · 1 refunded.",
@@ -246,7 +341,9 @@ for (const viewport of [
           page.getByText(/giving activity for Avery Donor/i),
         ).toBeVisible();
         await expect(
-          page.getByText(/checks and bank transfers.*import/i),
+          page.getByText(
+            /^Checks and bank transfers .*import aren’t shown yet/u,
+          ),
         ).toBeVisible();
         const yearText = yearSelect.getByText(String(year), { exact: true });
         await expect(yearText).toBeVisible();

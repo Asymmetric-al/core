@@ -376,6 +376,31 @@ describe("the chooser page (council C11)", () => {
     expect(alert.textContent).toMatch(/Choose again/);
   });
 
+  it("asks for confirmation after a refusal when only one staff choice remains", async () => {
+    signedIn = {
+      kind: "signed_in",
+      userId: USER,
+      assignments: [row(A, TA), row(B, TB, "donor")],
+      organizationNames: new Map([
+        [TA, "Alpha Mission"],
+        [TB, "Bravo Mission"],
+      ]),
+    };
+
+    render(await openChooserPage({ refused: "1", from: TB }));
+
+    expect(
+      screen.getByRole("button", { name: "Open Alpha Mission" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Bravo Mission/)).toBeNull();
+    const message = screen.getByRole("alert").textContent;
+    expect(message).toMatch(/Confirm the organization/i);
+    expect(message).not.toMatch(/role|list/i);
+    const exit = screen.getByRole("link", { name: "Back to Mission Control" });
+    expect(exit.getAttribute("href")).toBe("/");
+    expect(exit.closest("form")).toBeNull();
+  });
+
   it("shows no such message on a first visit", async () => {
     const chooser = await openChooserPage({ next: "/web-studio" });
     render(chooser);

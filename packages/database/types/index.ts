@@ -83,7 +83,6 @@ export { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "./organization-funds";
 
 export type {
   OrganizationFundGiftsResponse,
-  OrganizationFundRecord,
   OrganizationFundRestrictionClass,
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
@@ -214,6 +213,9 @@ export type {
   ImportWorkerSecurityLevel,
   IssueImportUploadArgs,
   Parsed,
+  PurgeDue,
+  PurgeImportChunkArgs,
+  PurgeReport,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,

@@ -387,7 +387,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
 });
 
 describe("#2221 criterion 11: threat model intact", () => {
-  it("on: is still exactly the four triggers, with the same filters", () => {
+  it("on: is still exactly the four triggers, with the same filters except that a develop push no longer repeats the queue (AL-3537)", () => {
     H.commentJob();
     const triggers = triggerMap(H.ciDoc().on);
     expect(Object.keys(triggers).sort()).toEqual(TRIGGERS);
@@ -397,7 +397,7 @@ describe("#2221 criterion 11: threat model intact", () => {
       pull_request: null,
       merge_group: { types: ["checks_requested"] },
     });
-    expectPushBranches(push, ["develop", "production"]);
+    expectPushBranches(push, ["production"]);
     expect([...W.MODELED_TRIGGER_EVENTS]).toEqual(TRIGGERS);
   });
 
@@ -439,7 +439,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
     expect(Object.hasOwn(W.MODELLED_ENV_KEYS_BY_JOB, H.JOB_ID)).toBe(false);
   });
 
-  it("ci-gate's helper pins are a200250f's", () => {
+  it("ci-gate's helper pins are a200250f's, plus the planned-tests flag (AL-3450)", () => {
     expect(W.PINNED_JOB_IFS["ci-gate"]).toStrictEqual({
       role: "gate",
       jobIf: "always()",
@@ -462,6 +462,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
         "name:Validate correctness checks and requested compilation": [
           "CI_BUILD_REQUESTED",
           "CI_RESULTS",
+          "CI_TESTS_DEFERRED",
         ],
       },
     });

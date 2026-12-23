@@ -13,7 +13,8 @@ locked in `bun.lock`. The owner retired the former blocking gate on
 ## Where it runs
 
 - **CI:** the non-required `shadscan-report` job (`.github/workflows/shadscan.yml`,
-  called from `ci.yml`) scans the submitted head commit once per CI event,
+  called from `ci.yml`, or from `develop-landed.yml` on a push to `develop`)
+  scans the submitted head commit once per CI event,
   uploads the raw report and its JSON summary as the `shadscan-audit`
   artifact, and publishes the summary from a separate job. The scan has
   read-only repository access. `ci-gate` does not depend on either job.

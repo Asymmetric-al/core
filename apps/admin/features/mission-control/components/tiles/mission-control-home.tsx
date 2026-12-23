@@ -33,7 +33,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronDown, LayoutGrid } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 
-import { QuickActionsRow } from "./quick-actions-row";
+import { getHomeTasks, QuickActionsRow } from "./quick-actions-row";
 import { TileCard } from "./tile-card";
 import { WorkflowsPanel } from "./workflows-panel";
 import { GivingTrendCard, mixedCurrencyNotice } from "../giving-trend-card";
@@ -333,6 +333,8 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
       isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
   );
 
+  const { actions, workflows } = getHomeTasks(role, visibleTiles);
+
   const allTiles = [...TILES].sort(
     (a, b) =>
       Number(
@@ -350,14 +352,9 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   return (
     <div className="min-h-full px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-col gap-6">
-        <header className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground wrap-break-word sm:text-3xl lg:text-4xl">
-            Mission Control
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Your workspace for giving, people, and ministry operations.
-          </p>
-        </header>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground wrap-break-word sm:text-3xl lg:text-4xl">
+          Mission Control
+        </h1>
 
         {canOpenContributions ? <NeedsAttentionSummary /> : null}
 
@@ -365,18 +362,13 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           aria-labelledby={quickActionsHeadingId}
           className="flex flex-col gap-4"
         >
-          <div className="flex flex-col gap-1">
-            <h2
-              id={quickActionsHeadingId}
-              className="text-lg font-semibold text-foreground"
-            >
-              Quick actions
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Start a common task.
-            </p>
-          </div>
-          <QuickActionsRow />
+          <h2
+            id={quickActionsHeadingId}
+            className="text-lg font-semibold text-foreground"
+          >
+            Quick actions
+          </h2>
+          <QuickActionsRow actions={actions} />
         </section>
 
         {capabilities.includes("admin.reports.view") ? (
@@ -402,7 +394,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           <DashboardFiguresUnavailable />
         )}
 
-        <WorkflowsPanel />
+        <WorkflowsPanel workflows={workflows} />
 
         <ModuleCatalogDialog
           open={showAllTools}
@@ -416,17 +408,12 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
             className="flex flex-col gap-4"
           >
             <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-              <div className="flex flex-col gap-1">
-                <h2
-                  id={modulesHeadingId}
-                  className="text-lg font-semibold text-foreground"
-                >
-                  Your modules
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Open a module or jump straight to a page inside it.
-                </p>
-              </div>
+              <h2
+                id={modulesHeadingId}
+                className="text-lg font-semibold text-foreground"
+              >
+                Your modules
+              </h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <p className="text-xs text-muted-foreground">
                   {moduleCountSummary(role, capabilities)}

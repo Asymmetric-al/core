@@ -22,6 +22,7 @@ import {
   asCaller,
   attempt,
   claimEvent,
+  endClean,
   existingDonor,
   giftIntake,
   inTx,
@@ -200,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     beforeAll(() => db.connect());
 
-    afterAll(() => db.end());
+    afterAll(() => endClean(db));
 
     it("keeps the surviving task visible when older open work is grouped after a reopening", () =>
       inTx(db, async () => {

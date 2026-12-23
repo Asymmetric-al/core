@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  skipToken,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -11,8 +12,18 @@ import { z } from "zod";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 
-const root = "/api/donor/recurring";
-const key = (donorId: string) => ["donor", "recurring", donorId] as const;
+export type MonthlyGiftSource = "portal" | "suspended";
+
+const sources = {
+  portal: { root: "/api/donor/recurring", list: "recurring" },
+  suspended: {
+    root: "/api/donor/suspended/recurring",
+    list: "suspended-recurring",
+  },
+} as const;
+
+const key = (donorId: string | undefined, source: MonthlyGiftSource) =>
+  ["donor", sources[source].list, donorId] as const;
 
 const pageSchema = z.object({
   commitments: z.array(z.unknown()),
@@ -59,29 +70,34 @@ function awaitingProvider(gift: MonthlyGift) {
 }
 
 export function useDonorRecurring<T extends MonthlyGift>(
-  donorId: string,
+  donorId: string | undefined,
   parse: (rows: MonthlyPage["commitments"]) => T[],
+  source: MonthlyGiftSource = "portal",
 ) {
+  async function readPage({
+    signal,
+    pageParam,
+  }: QueryFunctionContext<QueryKey, string | null>) {
+    const { root } = sources[source];
+
+    const path = pageParam
+      ? `${root}?after=${encodeURIComponent(pageParam)}`
+      : root;
+
+    const response = await ownApiFetch(path, { signal, cache: "no-store" });
+
+    const { commitments, nextCursor } = await parseJsonResponse(
+      response,
+      pageSchema,
+    );
+
+    return { gifts: parse(commitments), nextCursor };
+  }
+
   return useInfiniteQuery({
-    queryKey: key(donorId),
+    queryKey: key(donorId, source),
     initialPageParam: null,
-    queryFn: async ({
-      signal,
-      pageParam,
-    }: QueryFunctionContext<QueryKey, string | null>) => {
-      const path = pageParam
-        ? `${root}?after=${encodeURIComponent(pageParam)}`
-        : root;
-
-      const response = await ownApiFetch(path, { signal, cache: "no-store" });
-
-      const { commitments, nextCursor } = await parseJsonResponse(
-        response,
-        pageSchema,
-      );
-
-      return { gifts: parse(commitments), nextCursor };
-    },
+    queryFn: donorId ? readPage : skipToken,
     getNextPageParam: (page) => page.nextCursor,
     select: (data) => currentGifts(data.pages),
     refetchInterval: ({ state }) => {
@@ -136,8 +152,13 @@ type MonthlyChange =
       body: ChangeIdentity & { setupId: string; setupIntentId: string };
     };
 
-export function useMonthlyChange(donorId: string, groupId: string) {
+export function useMonthlyChange(
+  donorId: string,
+  groupId: string,
+  source: MonthlyGiftSource = "portal",
+) {
   const client = useQueryClient();
+  const { root } = sources[source];
 
   return useMutation({
     mutationFn: async ({ action, body }: MonthlyChange) => {
@@ -162,7 +183,7 @@ export function useMonthlyChange(donorId: string, groupId: string) {
     },
     onSuccess: async (_, input) => {
       if (input.action !== "payment-method/setup") {
-        await client.invalidateQueries({ queryKey: key(donorId) });
+        await client.invalidateQueries({ queryKey: key(donorId, source) });
       }
     },
     retry: false,

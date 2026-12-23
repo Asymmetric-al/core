@@ -3,6 +3,7 @@
 import { formatMoney } from "@asym/api/money";
 import { useOrganizationFundGifts } from "@asym/database/hooks";
 import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
+import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { Button } from "@asym/ui/components/shadcn/button";
 
 import { runDetached } from "../_lib/route-guards";
@@ -156,19 +157,18 @@ function FundFilterStatus({
         Each row shows the whole gift; the total counts only the{" "}
         {gifts.fund ? "fund’s" : "organization funds’"} share.
       </p>
-      <p>
-        Checks and bank transfers received after the latest import appear here
-        once your organization records or imports them.
-      </p>
+      <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
       {shownCount < gifts.giftCount ? (
         <p>
           Showing {shownCount.toLocaleString("en-US")} of{" "}
-          {giftWord(gifts.giftCount)}. The rest are older than the list has
-          loaded.
+          {giftWord(gifts.giftCount)}.{" "}
+          {gifts.giftCount > gifts.donationIds.length
+            ? "Imported gifts can count toward the total without appearing in this list."
+            : null}
         </p>
       ) : null}
       {gifts.completeness.complete ? null : (
-        <p>Some gifts couldn’t be matched, so this list may be short.</p>
+        <p>These results may be incomplete.</p>
       )}
     </div>
   );

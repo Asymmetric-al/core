@@ -146,6 +146,9 @@ test("gates both handlers and reads only through the scoped caller RPC", async (
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
   };
 
   rpc.mockResolvedValueOnce({

@@ -6,13 +6,11 @@ export interface UserPostInteractionRow {
   post_id: string;
   user_liked: boolean;
   user_prayed: boolean;
-  user_fired: boolean;
 }
 
 export interface UserPostInteractionSets {
   likedPostIds: Set<string>;
   prayedPostIds: Set<string>;
-  firedPostIds: Set<string>;
 }
 
 function normalizePostIds(postIds: string[]): string[] {
@@ -32,7 +30,6 @@ function normalizePostIds(postIds: string[]): string[] {
 export function toUserPostInteractionSets(rows: UserPostInteractionRow[]) {
   const likedPostIds = new Set<string>();
   const prayedPostIds = new Set<string>();
-  const firedPostIds = new Set<string>();
 
   for (const row of rows) {
     if (row.user_liked) {
@@ -42,16 +39,11 @@ export function toUserPostInteractionSets(rows: UserPostInteractionRow[]) {
     if (row.user_prayed) {
       prayedPostIds.add(row.post_id);
     }
-
-    if (row.user_fired) {
-      firedPostIds.add(row.post_id);
-    }
   }
 
   return {
     likedPostIds,
     prayedPostIds,
-    firedPostIds,
   } satisfies UserPostInteractionSets;
 }
 
