@@ -48,10 +48,10 @@
 --          'public.staff_pledge_givers') > 0
 --     AS committed;
 -- Check ends
--- Version: 20270325510000.
+-- Version: 20270349510000.
 --
 -- Grants: docs/security/function-execute-grants/al-3552-staff-gift-givers.md.
--- Down: rollback_20270325510000_al3552_staff_gift_giver_readers.sql.
+-- Down: rollback_20270349510000_al3552_staff_gift_giver_readers.sql.
 
 BEGIN;
 
