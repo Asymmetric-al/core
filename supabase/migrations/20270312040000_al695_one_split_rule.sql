@@ -12,11 +12,11 @@
 --    line that is not fee cover. private.write_posted_correction posts from it
 --    and the preview reads it, so the weights are chosen in one place too.
 -- 3. public.preview_posted_gift_split tells staff what a refund or an amount
---    correction would do to each line. It asks for the capabilities of
---    tenant_guard.apply_posted_gift_item, refuses an old revision and an amount
---    the gift cannot cover as the commands do, and writes no row. It does not
---    ask for a reason, a confirmation or a fresh sign-in proof: those belong
---    to the act itself.
+--    correction would do to each line, and what each line has left after the
+--    money held for refunds on their way. It asks for the capabilities of
+--    tenant_guard.apply_posted_gift_item and writes no row. It answers for
+--    posting now, and refuses what posting would refuse. It does not ask for a
+--    reason, a confirmation or the fresh sign-in proof that a refund needs.
 --
 -- No posted cent changes and no row is touched. One thing differs in how an
 -- amount correction is written: its entries now go in by line number, so
@@ -404,8 +404,10 @@ BEGIN
    PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.request_corrections');
  END IF;
  IF p_revision IS NULL OR p_revision<0 THEN RAISE EXCEPTION 'Review the gift revision.' USING ERRCODE='22023'; END IF;
- -- Every writer of a posted gift takes this lock alone, so the balances below
- -- belong to the revision that is checked.
+ -- Every writer of a posted gift takes this lock alone, so the posted balances
+ -- below belong to the revision that is checked. Money held for a refund on its
+ -- way does not: it changes the shares of the next refund and not the revision.
+ -- A refund that must post these shares names them in its lines.
  PERFORM pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended(p_gift_id::text,2681));
  IF p_revision IS DISTINCT FROM private.posted_action_revision(ctx.tenant_id,p_gift_id) THEN
    RAISE EXCEPTION 'Gift revision changed' USING ERRCODE='40001'; END IF;
@@ -436,8 +438,9 @@ BEGIN
  RETURN pg_catalog.jsonb_build_object('giftId',gift.id,'currency',gift.currency,'revision',p_revision,'action',p_action,
    'amountCents',p_amount_cents,'lines',(
      SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',l.id,'number',l.line_number,'isFeeCover',l.is_fee_cover,
-       'currentCents',b.cents,'changeCents',COALESCE((changes->>l.id::text)::bigint,0)) ORDER BY l.line_number)
+       'currentCents',b.cents,'availableCents',u.cents,'changeCents',COALESCE((changes->>l.id::text)::bigint,0)) ORDER BY l.line_number)
      FROM private.refundable_gift_lines(p_gift_id) b
+     JOIN private.unreserved_refund_lines(p_gift_id) u ON u.tenant_id=b.tenant_id AND u.posted_gift_line_id=b.posted_gift_line_id
      JOIN public.posted_gift_lines l ON l.tenant_id=b.tenant_id AND l.id=b.posted_gift_line_id));
 END $function$;
 REVOKE ALL ON FUNCTION tenant_guard.preview_posted_gift_split(uuid,uuid,integer,text,bigint) FROM PUBLIC,anon,authenticated,service_role;

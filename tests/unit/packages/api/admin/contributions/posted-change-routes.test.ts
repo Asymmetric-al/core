@@ -303,6 +303,7 @@ test("passes a preview to the staff session in cents and returns its lines", asy
         number: 1,
         isFeeCover: false,
         currentCents: 1000,
+        availableCents: 900,
         changeCents: -750,
       },
     ],

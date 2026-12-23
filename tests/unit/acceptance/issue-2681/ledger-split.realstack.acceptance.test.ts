@@ -134,14 +134,22 @@ describe.skipIf(!ADMIN_URL)(
       action: Action,
       cents: number,
       revision?: number,
-    ) =>
-      await asCaller(db, who, COMMAND, [
+      lines?: Record<string, number>,
+    ) => {
+      const proposal: JsonObject = { amountCents: cents };
+
+      if (lines !== undefined) {
+        proposal.lines = lines;
+      }
+
+      return await asCaller(db, who, COMMAND, [
         gift,
         randomUUID(),
         action,
-        { amountCents: cents } satisfies JsonObject,
+        proposal,
         revision ?? (await kit.revision(who.tenant, gift)),
       ]);
+    };
 
     const linesOf = (answer: Awaited<ReturnType<typeof preview>>) => {
       expect(answer.ok, answer.message).toBe(true);
@@ -152,8 +160,10 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       return readRows(lines).map((line) => ({
+        id: readText(line.id),
         number: readInteger(line.number),
         current: readInteger(line.currentCents),
+        available: readInteger(line.availableCents),
         change: readInteger(line.changeCents),
       }));
     };
@@ -179,6 +189,35 @@ describe.skipIf(!ADMIN_URL)(
         [gift, last],
       );
 
+    const finishRefund = async (
+      stage: Stage,
+      done: Awaited<ReturnType<typeof command>>,
+      cents: number,
+      currency = "usd",
+    ) => {
+      expect(done.ok, done.message).toBe(true);
+      const operation = readText(readCommand(done.rows[0]).id);
+      const lease = await claim(db, operation, 900);
+      const id = `re_${randomUUID().replaceAll("-", "")}`;
+      await expect(
+        report(db, operation, Number(lease.attempt), {
+          result: "succeeded",
+          provider_object_id: id,
+        }),
+      ).resolves.toMatchObject({ outcome: "linked" });
+
+      const { reduced } = await kit.event(
+        stage,
+        "refund",
+        "succeeded",
+        cents,
+        id,
+        currency,
+      );
+
+      expect(reduced).toMatchObject({ outcome: "applied" });
+    };
+
     const expectPreviewThenPost = async (
       gift: { admin: Staff; gift: string; stage: Stage; A: Side },
       action: Action,
@@ -198,26 +237,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(done.ok, done.message).toBe(true);
 
       if (action === "refund") {
-        const operation = readText(readCommand(done.rows[0]).id);
-        const lease = await claim(db, operation, 900);
-        const id = `re_${randomUUID().replaceAll("-", "")}`;
-        await expect(
-          report(db, operation, Number(lease.attempt), {
-            result: "succeeded",
-            provider_object_id: id,
-          }),
-        ).resolves.toMatchObject({ outcome: "linked" });
-
-        const { reduced } = await kit.event(
-          gift.stage,
-          "refund",
-          "succeeded",
-          cents,
-          id,
-          currency,
-        );
-
-        expect(reduced).toMatchObject({ outcome: "applied" });
+        await finishRefund(gift.stage, done, cents, currency);
       }
 
       await expect(entriesAfter(gift.gift, last)).resolves.toEqual(
@@ -525,6 +545,99 @@ describe.skipIf(!ADMIN_URL)(
         await expectPreviewThenPost(gift, "refund", 333);
         await expectPreviewThenPost(gift, "amount_correction", 7001);
         await expectPreviewThenPost(gift, "refund", 1);
+      }));
+
+    it("previews what is posted when every line that is not fee cover stands at zero", () =>
+      inTx(db, async () => {
+        const gift = await posted([6000, 3900], 100);
+
+        const [first, second] = linesOf(
+          await preview(gift.admin, gift.gift, "refund", 9900),
+        );
+
+        await finishRefund(
+          gift.stage,
+          await command(gift.admin, gift.gift, "refund", 9900, undefined, {
+            [readText(first?.id)]: 6000,
+            [readText(second?.id)]: 3900,
+          }),
+          9900,
+        );
+        await expect(kit.refundable(gift.A, gift.gift)).resolves.toEqual([
+          0, 0, 100,
+        ]);
+        await expect(
+          expectPreviewThenPost(gift, "amount_correction", 5000),
+        ).resolves.toEqual([2970, 1930, 0]);
+      }));
+
+    it("numbers the entries of a correction in line order", () =>
+      inTx(db, async () => {
+        const gift = await posted([2000, 2003, 1001, 4999]);
+
+        const done = await command(
+          gift.admin,
+          gift.gift,
+          "amount_correction",
+          7777,
+        );
+
+        expect(done.ok, done.message).toBe(true);
+        await expect(kit.numbered(gift.gift)).resolves.toEqual(
+          [-445, -446, -223, -1112].map((cents, index) => ({
+            number: index + 1,
+            kind: "correction_delta",
+            line: index + 1,
+            cents,
+          })),
+        );
+      }));
+
+    it("shows the money held for a refund on its way, and a refund sent with the previewed shares posts them or is refused", () =>
+      inTx(db, async () => {
+        const { admin, gift, stage } = await posted([6000, 3900], 100);
+
+        const previewed = async (cents: number) =>
+          linesOf(await preview(admin, gift, "refund", cents));
+
+        const shares = (lines: Awaited<ReturnType<typeof previewed>>) =>
+          Object.fromEntries(
+            lines.flatMap((line) =>
+              line.change === 0 ? [] : [[line.id, -line.change]],
+            ),
+          );
+
+        const small = await previewed(500);
+        const large = await previewed(5000);
+        expect(small.map((line) => line.available)).toEqual([6000, 3900, 100]);
+        expect(small.map((line) => line.change)).toEqual([-300, -195, -5]);
+        const revision = await kit.revision(admin.tenant, gift);
+
+        const held = await command(admin, gift, "refund", 5000, revision, {
+          [readText(small[0]?.id)]: 5000,
+        });
+
+        expect(held.ok, held.message).toBe(true);
+        await expect(kit.revision(admin.tenant, gift)).resolves.toBe(revision);
+        const later = await previewed(500);
+        expect(later.map((line) => line.current)).toEqual([6000, 3900, 100]);
+        expect(later.map((line) => line.available)).toEqual([1000, 3900, 100]);
+        expect(later.map((line) => line.change)).toEqual([-100, -390, -10]);
+
+        await expect(
+          command(admin, gift, "refund", 5000, revision, shares(large)),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+
+        await finishRefund(
+          stage,
+          await command(admin, gift, "refund", 500, revision, shares(small)),
+          500,
+        );
+        await expect(entriesAfter(gift, 0)).resolves.toEqual([
+          { number: 1, change: -300 },
+          { number: 2, change: -195 },
+          { number: 3, change: -5 },
+        ]);
       }));
 
     const expectSameRefusal = async (
