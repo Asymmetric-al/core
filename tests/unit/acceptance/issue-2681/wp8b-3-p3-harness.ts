@@ -606,7 +606,6 @@ const access = {
       "contribution_operation_audit_events",
       "contribution_corrections",
       "contribution_correction_requests",
-      "donation_crm_links",
       "contribution_receipt_delivery_policies",
       "audit_logs",
       "email_send_logs",
