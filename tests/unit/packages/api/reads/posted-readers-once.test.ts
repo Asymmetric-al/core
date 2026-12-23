@@ -556,6 +556,7 @@ function createFakeClient(
           "contribution_corrections",
           "contribution_correction_requests",
           "staged_gift_allocations",
+          "gift_disputes",
         ].includes(table)
           ? []
           : undefined);

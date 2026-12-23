@@ -17,6 +17,7 @@ import { createInboundEmailProcessing } from "../../../../../packages/api/src/wo
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -105,6 +106,9 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
 
 interface InboundClientMockOptions {
   linkedRequestId?: string;
+  attachmentResponse?: () => Response;
+  retryAttempt?: number;
+  tenantStatus?: "active" | "suspended";
   /** Existing support message returned by the bridge-recovery lookup. */
   supportMessage?: { id: string; conversation_id: string | null } | null;
   /** Error returned by the bridge-recovery lookup itself. */
@@ -145,7 +149,7 @@ function createInboundClientMock(
 
   const tenants = strictReadFetch({
     tenants: [
-      { id: TENANT_ID, status: "active" },
+      { id: TENANT_ID, status: options.tenantStatus ?? "active" },
       { id: "44444444-4444-4444-8444-444444444444", status: "suspended" },
     ],
   });
@@ -155,7 +159,18 @@ function createInboundClientMock(
       {
         id: CLAIM_ID,
         tenant_id: TENANT_ID,
-        idempotency_key: `inbound-email-resume/${ROW_ID}/1`,
+        idempotency_key:
+          options.retryAttempt === undefined
+            ? `inbound-email-resume/${ROW_ID}/1`
+            : `inbound-email-retry/${ROW_ID}/attachments/attempt-${options.retryAttempt}`,
+        subject_id: ROW_ID,
+        product_area: "email",
+        subject_type: "email_inbound_message",
+        workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+        context:
+          options.retryAttempt === undefined
+            ? {}
+            : { retryKind: "attachments" },
       },
     ],
     email_inbound_messages: [
@@ -240,13 +255,15 @@ function createInboundClientMock(
     }
 
     if (fn === "inbound_email_record_attachments") {
+      const status = args.p_status?.replace(/^unless_retrying:/, "");
+
       if (args.p_attempts === null) {
         throw new Error("Invalid attachment retrieval attempts");
       }
 
       if (matches) {
         const values: InboundWrite = {
-          attachment_retrieval_status: args.p_status,
+          attachment_retrieval_status: status,
           attachment_retrieval_attempts: args.p_attempts,
         };
 
@@ -262,7 +279,7 @@ function createInboundClientMock(
       }
 
       return Promise.resolve({
-        data: null,
+        data: { status, updated: matches },
         error: options.updateError ?? null,
       });
     }
@@ -317,7 +334,10 @@ function createInboundClientMock(
       ) {
         attachments();
 
-        return Response.json({ data: [] });
+        return (
+          options.attachmentResponse?.() ??
+          Response.json({ data: [], has_more: false })
+        );
       }
     }
 
@@ -705,7 +725,7 @@ describe("Support Hub routing exhaustion", () => {
       {
         p_expected_tenant_id: TENANT_ID,
         p_inbound_email_id: ROW_ID,
-        p_status: "failed",
+        p_status: "unless_retrying:failed",
         p_attempts: 2,
         p_count: null,
         p_error: "inbound_email_provider_unconfigured",
@@ -747,6 +767,391 @@ describe("Support Hub routing exhaustion", () => {
     expect(mock.rpc).not.toHaveBeenCalled();
     expect(mock.body).not.toHaveBeenCalled();
   });
+});
+
+describe("attachment persistence after listing", () => {
+  const event = {
+    name: EMAIL_INBOUND_PROCESS_EVENT,
+    data: {
+      schemaVersion: 1,
+      workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+      tenantId: TENANT_ID,
+      subject: { type: "email_inbound_message", id: ROW_ID },
+      dispatchRequestId: CLAIM_ID,
+    },
+  };
+
+  const retryEvent = {
+    ...event,
+    data: { ...event.data, context: { retryKind: "attachments" } },
+  };
+
+  const retryRow = inboundRow({
+    body_retrieval_status: "available",
+    support_message_id: "message",
+    attachment_retrieval_status: "retrying",
+    attachment_retrieval_attempts: 2,
+  });
+
+  const retrievedAt = "2026-06-11T00:00:00.000Z";
+
+  it.each([
+    ["available", 2, retrievedAt, 2, "active", 1],
+    ["none", 0, retrievedAt, 2, "active", 1],
+    ["failed", 0, null, 2, "active", 1],
+    ["available", 2, retrievedAt, 1, "active", 0],
+    ["failed", 0, null, 3, "active", 0],
+    ["retrying", 0, null, 2, "active", 0],
+    ["none", 0, null, 2, "active", 0],
+    ["available", 2, null, 2, "active", 0],
+    ["available", 2, retrievedAt, 2, "suspended", 0],
+  ] as const)(
+    "replays listing attempt 3 before its checkpoint (%s, %i files, retrieved %s, key %i, tenant %s)",
+    async (status, count, retrieved, retryAttempt, tenantStatus, routes) => {
+      const mock = createInboundClientMock(
+        {
+          ...retryRow,
+          parsed_text: "Ready",
+          support_message_id: null,
+          attachment_retrieval_attempts: 3,
+          attachment_retrieval_status: status,
+          attachments_retrieved_at: retrieved,
+          attachment_count: count,
+        },
+        { retryAttempt, tenantStatus },
+      );
+
+      vi.stubGlobal("fetch", mock.handler);
+      const route = vi.fn().mockResolvedValue({ status: "routed" });
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing({
+          routeReadyInboundEmail: route,
+        }),
+      }).execute({ events: [retryEvent], steps: completedSteps.slice(0, 2) });
+
+      const skipped =
+        tenantStatus === "suspended" ? { held: true } : { superseded: true };
+
+      expect(error).toBeUndefined();
+      expect(route).toHaveBeenCalledTimes(routes);
+      expect(result).toMatchObject(
+        routes
+          ? { attachments: { status, count }, routing: { status: "routed" } }
+          : skipped,
+      );
+      expect(mock.body).not.toHaveBeenCalled();
+      expect(mock.attachments).not.toHaveBeenCalled();
+      expect(mock.updates).toEqual([]);
+    },
+  );
+
+  it.each([
+    [1, 0, { superseded: true }],
+    [2, 1, { attachments: { status: "none" } }],
+  ] as const)(
+    "only the matching staff request may list attempt 3 (key %i)",
+    async (retryAttempt, listings, expected) => {
+      const mock = createInboundClientMock(retryRow, { retryAttempt });
+      vi.stubGlobal("fetch", mock.handler);
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing(),
+      }).execute({ events: [retryEvent] });
+
+      expect(error).toBeUndefined();
+      expect(result).toMatchObject(expected);
+      expect(mock.body).not.toHaveBeenCalled();
+      expect(mock.attachments).toHaveBeenCalledTimes(listings);
+      expect(mock.updates).toHaveLength(listings);
+    },
+  );
+
+  it.each([
+    null,
+    { status: "none", updated: false },
+    { status: "failed", updated: true },
+  ])(
+    "surfaces an unconfirmed write after routing when the RPC returns %j",
+    async (data) => {
+      const mock = createInboundClientMock(retryRow, { retryAttempt: 2 });
+      vi.stubGlobal("fetch", mock.handler);
+      mock.rpc.mockResolvedValue({ data, error: null });
+      const route = vi.fn().mockResolvedValue({ status: "already_routed" });
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing({
+          routeReadyInboundEmail: route,
+        }),
+      }).execute({ events: [retryEvent] });
+
+      expect(result).toBeUndefined();
+      expect(error).toMatchObject({
+        message: "inbound_attachments_persist_unconfirmed",
+      });
+      expect(mock.attachments).toHaveBeenCalledOnce();
+      expect(route).toHaveBeenCalledOnce();
+      expect(mock.updates).toEqual([]);
+    },
+  );
+
+  const unconfirmedSteps = () => [
+    ...completedSteps.slice(0, 2),
+    {
+      id: "list-inbound-attachments",
+      handler: () => ({
+        status: "unconfirmed",
+        listing: {
+          attempts: 3,
+          status: "none",
+          count: 0,
+          errorCode: null,
+        },
+      }),
+    },
+    {
+      id: "route-to-support-hub",
+      handler: () => ({ status: "already_routed" }),
+    },
+  ];
+
+  it("routes without taking over a pending staff retry at the same count", async () => {
+    const mock = createInboundClientMock(retryRow, {
+      linkedRequestId: CLAIM_ID,
+    });
+
+    vi.stubGlobal("fetch", mock.handler);
+    const route = vi.fn().mockResolvedValue({ status: "routed" });
+
+    const worker = createInboundEmailProcessing({
+      routeReadyInboundEmail: route,
+    });
+
+    const first = await new InngestTestEngine({ function: worker }).execute({
+      events: [event],
+    });
+
+    expect(first.error).toBeUndefined();
+    expect(route).toHaveBeenCalledOnce();
+    expect(mock.attachments).not.toHaveBeenCalled();
+    expect(first.result).toMatchObject({ attachments: { status: "retrying" } });
+
+    const late = await new InngestTestEngine({ function: worker }).execute({
+      events: [event],
+      steps: unconfirmedSteps(),
+    });
+
+    expect(late.error).toBeUndefined();
+    expect(late.result).toEqual({ superseded: true });
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(mock.attachments).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "confirms a saved listing after bridge exhaustion and keeps the routing failure (confirmation exhausted: %s)",
+    async (confirmationFailed) => {
+      const mock = createInboundClientMock(
+        inboundRow({
+          body_retrieval_status: "available",
+          attachment_retrieval_attempts: 2,
+        }),
+        {
+          linkedRequestId: CLAIM_ID,
+          supportMessage: { id: "message", conversation_id: "conversation" },
+        },
+      );
+
+      vi.stubGlobal("fetch", mock.handler);
+      mock.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { message: "unavailable" },
+      });
+      const worker = createInboundEmailProcessing();
+
+      const bridge = await new InngestTestEngine({
+        function: worker,
+      }).executeStep("route-to-support-hub", {
+        events: [event],
+        steps: unconfirmedSteps().slice(0, 3),
+      });
+
+      const failure = z.object({ message: z.string() }).parse(bridge.error);
+
+      expect(failure.message).toBe("inbound_routing_failed");
+
+      const { error } = await new InngestTestEngine({
+        function: worker,
+        transformCtx(ctx) {
+          const run = ctx.step.run;
+          ctx.step.run = (id, ...args) => {
+            if (id === "route-to-support-hub") {
+              return Promise.reject(new Error(failure.message));
+            }
+
+            if (id === "confirm-inbound-attachments" && confirmationFailed) {
+              return Promise.reject(
+                new Error("inbound_attachments_persist_unconfirmed"),
+              );
+            }
+
+            return run(id, ...args);
+          };
+
+          return ctx;
+        },
+      }).execute({ events: [event], steps: unconfirmedSteps().slice(0, 3) });
+
+      expect(error).toMatchObject({
+        name: confirmationFailed ? "NonRetriableError" : "Error",
+        message: failure.message,
+      });
+      expect(mock.attachments).not.toHaveBeenCalled();
+      expect(mock.rpc).toHaveBeenCalledTimes(confirmationFailed ? 1 : 2);
+
+      expect(mock.updates).toEqual(
+        confirmationFailed
+          ? []
+          : [
+              {
+                values: {
+                  attachment_retrieval_status: "none",
+                  attachment_retrieval_attempts: 3,
+                  attachment_count: 0,
+                },
+              },
+            ],
+      );
+    },
+  );
+
+  it("does not release a routed message for a new handoff when suspended during write recovery", async () => {
+    const mock = createInboundClientMock(retryRow, {
+      linkedRequestId: CLAIM_ID,
+      tenantStatus: "suspended",
+    });
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    const { result, error } = await new InngestTestEngine({
+      function: createInboundEmailProcessing(),
+    }).execute({ events: [event], steps: unconfirmedSteps() });
+
+    expect(error).toBeUndefined();
+    expect(result).toEqual({ held: true });
+    expect(mock.attachments).not.toHaveBeenCalled();
+    expect(mock.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [3, "none", 0, true],
+    [3, "none", 1, false],
+    [3, "retrying", 0, false],
+    [4, "available", 1, false],
+  ] as const)(
+    "reconciles a lost reply against attempt %i, status %s and count %i",
+    async (attempt, status, count, matches) => {
+      const mock = createInboundClientMock(
+        {
+          ...retryRow,
+          attachment_retrieval_attempts: attempt,
+          attachment_retrieval_status: status,
+          attachment_count: count,
+          attachments_retrieved_at: "2026-06-11T00:00:00.000Z",
+        },
+        { retryAttempt: 2 },
+      );
+
+      vi.stubGlobal("fetch", mock.handler);
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing(),
+      }).execute({
+        events: [retryEvent],
+        steps: unconfirmedSteps(),
+      });
+
+      expect(error).toBeUndefined();
+      expect(result).toMatchObject(
+        matches
+          ? { attachments: { status: "none", count: 0 } }
+          : { superseded: true },
+      );
+      expect(mock.attachments).not.toHaveBeenCalled();
+      expect(mock.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["none", () => Response.json({ data: [], has_more: false }), 0, null],
+    [
+      "available",
+      () =>
+        Response.json({
+          data: [{ id: "one", download_url: "private URL" }],
+          has_more: false,
+        }),
+      1,
+      null,
+    ],
+    [
+      "failed",
+      () => Response.json({ message: "private error" }, { status: 403 }),
+      null,
+      "inbound_attachments_provider_error",
+    ],
+  ] as const)(
+    "routes a ready message then records %s without relisting",
+    async (status, attachmentResponse, count, code) => {
+      const mock = createInboundClientMock(
+        inboundRow({
+          body_retrieval_status: "available",
+          attachment_retrieval_attempts: 2,
+        }),
+        { linkedRequestId: CLAIM_ID, attachmentResponse },
+      );
+
+      vi.stubGlobal("fetch", mock.handler);
+      mock.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { message: "private database error" },
+      });
+      const route = vi.fn().mockResolvedValue({ status: "routed" });
+
+      const { result, error, state } = await new InngestTestEngine({
+        function: createInboundEmailProcessing({
+          routeReadyInboundEmail: route,
+        }),
+      }).execute({ events: [event] });
+
+      expect(error).toBeUndefined();
+      expect(result).toMatchObject({
+        attachments: { status },
+        routing: { status: "routed" },
+      });
+      expect(mock.attachments).toHaveBeenCalledOnce();
+      expect(route).toHaveBeenCalledOnce();
+      expect(mock.rpc).toHaveBeenCalledTimes(2);
+      const recorded = mock.rpc.mock.invocationCallOrder[1];
+      assert.isDefined(recorded);
+      expect(route.mock.invocationCallOrder[0]).toBeLessThan(recorded);
+      expect(mock.rpc.mock.calls[1]).toEqual([
+        "inbound_email_record_attachments",
+        {
+          p_expected_tenant_id: TENANT_ID,
+          p_inbound_email_id: ROW_ID,
+          p_status: `unless_retrying:${status}`,
+          p_attempts: 3,
+          p_count: count,
+          p_error: code,
+        },
+      ]);
+      const steps = await Promise.all(Object.values(state));
+      expect(steps).toContainEqual(
+        expect.objectContaining({ status: "unconfirmed" }),
+      );
+      expect(JSON.stringify(steps)).not.toContain("private");
+    },
+  );
 });
 
 describe("inbound email workflow adapter (#294)", () => {

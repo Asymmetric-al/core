@@ -16,6 +16,7 @@ import type { QueryClient } from "@tanstack/react-query";
 export type DonorPortalDonation = {
   id: string;
   date: string;
+  dateKind?: "started";
   amountCents: number;
   amount: number;
   /** Refunded so far; a partly refunded gift is still Paid. */

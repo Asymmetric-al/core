@@ -193,7 +193,11 @@ describe("record action menu groups", () => {
           record={{
             ...contribution,
             id: "contribution-2",
-            shared: { ...contribution.shared, amountCents: 2500 },
+            shared: {
+              ...contribution.shared,
+              amountCents: 2500,
+              giftDate: "2026-04-15T12:00:00.000Z",
+            },
             date: "2026-04-15T12:00:00.000Z",
           }}
         />
