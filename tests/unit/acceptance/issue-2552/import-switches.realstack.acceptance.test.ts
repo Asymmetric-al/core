@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import * as pg from "pg";
@@ -31,7 +30,6 @@ import {
   REGISTRY,
   change,
   job,
-  operator,
   recordEvidence,
   staffTenant,
   switchOn,
@@ -39,7 +37,6 @@ import {
 import type { Arguments, Caller, World } from "./harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const ROLLBACK = "rollback_20270312110000_al2552_import_switches.sql";
 
 const TABLES = [
   "imports_migration_switch_changes",
@@ -485,28 +482,5 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
       await other.query("rollback");
       await other.end();
     }
-  });
-
-  it("the rollback refuses while a switch is recorded, and removes everything when none is", async () => {
-    const sql = readFileSync(
-      `supabase/migrations/${ROLLBACK}`,
-      "utf-8",
-    ).replaceAll(/^(?:BEGIN|COMMIT);$/gm, "");
-
-    await db.query("savepoint empty");
-    await db.query(sql);
-
-    const gone = await db.query(
-      "select count(*)::int as left from pg_class where relname like 'imports\\_migration\\_%' and relkind = 'r'",
-    );
-
-    expect(gone.rows).toEqual([{ left: 1 }]);
-    await db.query("rollback to savepoint empty");
-
-    const world = await realWorld();
-    await change(world, world.A, "import_reversal", false, {
-      actor: operator(world),
-    });
-    await expect(attempt("postgres", sql)).resolves.toBe("P0001");
   });
 });

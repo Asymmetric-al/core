@@ -1291,6 +1291,14 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
       await db.query(batch(`rollback_${SWITCHES}`));
+
+      const left = await db.query(
+        "select relname::text as name from pg_class where relkind = 'r' and relname like 'imports\\_migration\\_%'",
+      );
+
+      expect(left.rows).toEqual([
+        { name: `${PHASE_30_TABLE_PREFIX}deletion_log` },
+      ]);
       await db.query(batch(`rollback_${NAME}`));
 
       const gone = await db.query(
@@ -1319,6 +1327,17 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         attempt("postgres", batch(`rollback_${NAME}`)),
       ).resolves.toMatchObject({ code: "P0001" });
       await expect(logRows()).resolves.toHaveLength(1);
+    });
+
+    it("the import switches rollback refuses while a switch is recorded", async () => {
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}global_reversal_changes
+           (environment, revision, was_on, is_on, operator_id)
+         values ('preview', 1, true, false, gen_random_uuid())`,
+      );
+      await expect(
+        attempt("postgres", batch(`rollback_${SWITCHES}`)),
+      ).resolves.toMatchObject({ code: "P0001" });
     });
   });
 });
