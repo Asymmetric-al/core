@@ -91,6 +91,18 @@ function supportSchedule(line: MissionarySupportRow) {
     : "No upcoming gift";
 }
 
+function skippedGifts(line: MissionarySupportRow) {
+  const past = line.skipped_dates ?? [];
+
+  if (line.skipped_next && !past.includes(line.skipped_next)) {
+    return `This partner is skipping the gift on ${formatGiftDay(line.skipped_next)}.`;
+  }
+
+  return past[0]
+    ? `This partner skipped the gift on ${formatGiftDay(past[0])}.`
+    : null;
+}
+
 function MonthlySupportLines({ donorId }: { donorId: string }) {
   const support = useQuery({
     queryKey: ["missionary", "monthly-support", donorId],
@@ -151,6 +163,11 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
             <p className="w-full text-xs text-muted-foreground">
               {supportSchedule(line)}
             </p>
+            {skippedGifts(line) ? (
+              <p className="w-full text-xs text-muted-foreground">
+                {skippedGifts(line)}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ))}
