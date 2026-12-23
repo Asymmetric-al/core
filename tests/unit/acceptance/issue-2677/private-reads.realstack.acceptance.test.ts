@@ -140,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each(Object.entries(NOT_A_GIFT_OR_A_PRIVATE_IMAGE))(
       "public.%s shows a signed-in person only the columns of money, of an address or of JSON that its entry names",
-      async (table, { columns }) => {
+      async (table, { columns }: { readonly columns: readonly string[] }) => {
         await expect(matchingColumnsOf(table)).resolves.toEqual(
           columns.toSorted(),
         );

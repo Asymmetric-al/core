@@ -329,20 +329,20 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("is found among the pledges of the organization exactly as the rule says for each gift", async () => {
-        const [answer] = (
-          await db.query(
-            `select (select array_agg(p order by p) from private.pledges_with_anonymous_gift($1) p) as found,
+        const { rows } = await db.query(
+          `select (select array_agg(p order by p) from private.pledges_with_anonymous_gift($1) p) as found,
                     (select array_agg(distinct d.pledge_id order by d.pledge_id) from public.donations d
                       where d.tenant_id = $1 and d.pledge_id is not null
                         and private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous)) as expected`,
-            [fixtureIds.organization],
-          )
-        ).rows;
+          [fixtureIds.organization],
+        );
 
-        expect(answer).toEqual({
-          found: [pledges.withheld],
-          expected: [pledges.withheld],
-        });
+        expect(rows).toEqual([
+          {
+            found: [pledges.withheld],
+            expected: [pledges.withheld],
+          },
+        ]);
       });
 
       it("has the same number of gifts and the same last date for every staff member", async () => {
@@ -474,22 +474,22 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each(READERS)("%s is for signed-in people only", async (signature) => {
-        const [grants] = (
-          await db.query(
-            `select p.prosecdef, pg_get_userbyid(p.proowner)::text as owner, p.proconfig,
+        const { rows } = await db.query(
+          `select p.prosecdef, pg_get_userbyid(p.proowner)::text as owner, p.proconfig,
                     (select array_agg(r order by r) from unnest(array['anon','authenticated','service_role','tenant_guard']) r
                       where has_function_privilege(r, p.oid, 'execute')) as grantees
                from pg_proc p where p.oid = $1::regprocedure`,
-            [signature],
-          )
-        ).rows;
+          [signature],
+        );
 
-        expect(grants).toEqual({
-          prosecdef: true,
-          owner: "postgres",
-          proconfig: ['search_path=""'],
-          grantees: ["authenticated"],
-        });
+        expect(rows).toEqual([
+          {
+            prosecdef: true,
+            owner: "postgres",
+            proconfig: ['search_path=""'],
+            grantees: ["authenticated"],
+          },
+        ]);
       });
     });
 

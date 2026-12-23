@@ -324,7 +324,11 @@ async function answer(url: URL, request: Request): Promise<Response> {
   const rows = (stored ?? []).filter((row) =>
     [...url.searchParams].every(([column, term]) => {
       if (term.startsWith("eq.")) {
-        return String(row[column]) === term.slice(3);
+        const wanted = term.slice(3);
+
+        return [wanted, JSON.stringify(wanted)].includes(
+          JSON.stringify(row[column]),
+        );
       }
 
       return (

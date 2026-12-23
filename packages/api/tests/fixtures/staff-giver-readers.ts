@@ -26,6 +26,8 @@ const COMMANDS = new Set([
 
 const details = z.object({ source_surface: z.string().nullish() }).nullish();
 
+const text = z.string().catch("");
+
 const isVisibleTo = (donor: string) => (row: JsonObject) =>
   row.donor_id === donor && row.giver_withheld !== true;
 
@@ -100,7 +102,7 @@ export function staffGiverRows(
       const { p_donation_ids: ids } = listArgs.parse(given);
 
       return (tables.donations ?? [])
-        .filter((gift) => !ids || ids.includes(String(gift.id)))
+        .filter((gift) => !ids || ids.includes(text.parse(gift.id)))
         .map((gift) => {
           const withheld = gift.giver_withheld === true;
 
@@ -136,7 +138,7 @@ export function staffGiverRows(
       return (tables.donor_activities ?? [])
         .filter(isVisibleTo(donor))
         .sort((left, right) =>
-          String(right.date ?? "").localeCompare(String(left.date ?? "")),
+          text.parse(right.date).localeCompare(text.parse(left.date)),
         )
         .slice(0, limit);
     }
