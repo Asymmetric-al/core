@@ -590,7 +590,7 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
 
   it.each([
     ["1", /\/issue-267[0-4]\/|\/issue-2681\/[^w/]/],
-    ["2", /\/issue-267[5-9]\/|\/issue-268[2-9]\/|\/issue-1041\//],
+    ["2", /\/issue-267[5-9]\/|\/issue-268[2-9]\/|\/issue-(?:1041|2147)\//],
     ["3", /\/issue-2680\/|\/issue-2681\/w/],
   ] as const)(
     "shard %s runs exactly its files, one at a time",

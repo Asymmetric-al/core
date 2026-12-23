@@ -40,6 +40,7 @@ const SHA = "ab".repeat(32);
 const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
 const RETIRED_CRM_POST = "contributions.retry_crm_post";
 const ACCOUNTING = new Set(["accounting.manage_setup", "accounting.view"]);
+const WORKSPACE_GUIDE = "workspace_guide.manage";
 const KEPT_MARK = "PARALLEL SAFE";
 
 const MARK_BEFORE =
@@ -965,8 +966,14 @@ describe.skipIf(!ADMIN_URL)(
               now.filter((capability) => ACCOUNTING.has(capability)),
               label,
             ).toEqual(isFinanceOrAdmin ? [...ACCOUNTING] : []);
+            expect(now.includes(WORKSPACE_GUIDE), label).toBe(
+              live && roleName === "staff" && flag,
+            );
             expect(
-              now.filter((capability) => !ACCOUNTING.has(capability)),
+              now.filter(
+                (capability) =>
+                  !ACCOUNTING.has(capability) && capability !== WORKSPACE_GUIDE,
+              ),
               label,
             ).toEqual(
               before.filter((capability) => capability !== RETIRED_CRM_POST),

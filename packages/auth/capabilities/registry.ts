@@ -183,6 +183,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "care",
     source: "code",
   },
+  "workspace_guide.manage": {
+    label: "Manage the starting guide",
+    description:
+      "Write, preview, publish and disable the starting guide missionaries read.",
+    domain: "workspace_guide",
+    source: "code",
+  },
   "imports.commit": {
     label: "Run imports",
     description:

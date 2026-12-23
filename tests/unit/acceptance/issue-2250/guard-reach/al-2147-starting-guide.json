@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2147: the starting-guide commands check guide text through private.workspace_guide_content_problem and describe where the guide stands through private.workspace_guide_standing, two postgres-owned invokers that read only what the guard may already read."
+  ],
+  "entries": [
+    "private.workspace_guide_content_problem(jsonb,boolean) EXECUTE",
+    "private.workspace_guide_standing(uuid) EXECUTE"
+  ]
+}

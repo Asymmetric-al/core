@@ -227,6 +227,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/sites/brand`                                       | Node.js (no `runtime` segment export) | Caller-token donor account name (`withOperation`)                       |
 | admin      | `/api/admin/sites/identity`                                    | Node.js (no `runtime` segment export) | Caller-token Site identity and footer credit (`withOperation`)          |
 | admin      | `/api/admin/sites/status`                                      | Node.js (no `runtime` segment export) | Caller-token Site status (`withOperation`)                              |
+| admin      | `/api/admin/starting-guide`                                    | Node.js (no `runtime` segment export) | Caller-session starting guide: draft, publish, disable                  |
 | admin      | `/api/admin/staff-session/password`                            | Node.js (no `runtime` segment export) | Current-password proof for a live staff session in its organization     |
 | admin      | `/api/admin/source-codes`                                      | Node.js (no `runtime` segment export) | Caller-token giving source codes (`withOperation`)                      |
 | admin      | `/api/admin/support`                                           | Node.js (no `runtime` segment export) | Admin client                                                            |
@@ -401,6 +402,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/invitations/accept`                                      | Node.js (no `runtime` segment export) | Caller-token pre-membership invitation accept                           |
 | missionary | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                          |
 | missionary | `/api/missionary/portal`                                       | Node.js (no `runtime` segment export) | Missionary workspace BFF, admin client                                  |
+| missionary | `/api/missionary/starting-guide`                               | Node.js (no `runtime` segment export) | Offered starting guide, caller session (`withOperation`)                |
+| missionary | `/api/missionary/starting-guide/entry`                         | Node.js (no `runtime` segment export) | Whether a guide is offered, and its title (`withOperation`)             |
 | missionary | `/api/missionary/tasks`                                        | Node.js (no `runtime` segment export) | Missionary task CRUD, admin client                                      |
 | missionary | `/api/missionary/tasks/[taskId]`                               | Node.js (no `runtime` segment export) | Missionary-owned task mutation                                          |
 | missionary | `/api/missionary/donors`                                       | Node.js (no `runtime` segment export) | Missionary donor list, redacted, `@asym/api`                            |

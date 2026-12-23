@@ -29,5 +29,6 @@
   "sites.manage",
   "updates.review",
   "web_studio.edit",
-  "web_studio.publish"
+  "web_studio.publish",
+  "workspace_guide.manage"
 ]
