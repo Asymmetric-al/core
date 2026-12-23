@@ -9,6 +9,8 @@
  * reference one definition without a package cycle.
  */
 
+import type { OrganizationFundRestrictionClass } from "./organization-funds";
+
 export const SHARED_CONTRIBUTION_PAYMENT_STATUSES = [
   "completed",
   "pending",
@@ -65,11 +67,6 @@ export type ContributionDesignationFundType =
   | "campaign"
   | "general";
 
-/**
- * One donor-intent allocation line (ADR-CD-008 / ADR-CD-010). Lines are equal
- * — there is intentionally no primary flag — and every line resolves to
- * exactly one fund (General Fund when donor intent is unspecified).
- */
 export interface ContributionDesignationLine {
   id: string;
   amountCents: number;
@@ -77,6 +74,7 @@ export interface ContributionDesignationLine {
   fundId: string | null;
   fundName: string;
   fundType: ContributionDesignationFundType;
+  restrictionClass?: OrganizationFundRestrictionClass;
   missionaryId: string | null;
   missionaryName: string | null;
   memo: string | null;
