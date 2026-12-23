@@ -14,6 +14,7 @@ import {
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
@@ -23,6 +24,7 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useRefusalFocus } from "@asym/ui/hooks";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -79,13 +81,19 @@ export function ReasonDialog({
   held?: boolean;
 }) {
   const id = useId();
-  const { dialogVisibility } = useContext(ModerationNotice);
+  const { dialogVisibility, acting } = useContext(ModerationNotice);
   useEffect(() => () => dialogVisibility(id, false), [dialogVisibility, id]);
+  const opener = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [blank, setBlank] = useState(false);
   const submit = useSubmit();
+
+  const refusal = useRefusalFocus<HTMLParagraphElement>(
+    submit.error,
+    submit.pending,
+  );
 
   return (
     <Dialog
@@ -112,6 +120,7 @@ export function ReasonDialog({
       }}
     >
       <DialogTrigger
+        ref={opener}
         disabled={held}
         render={
           <Button variant="outline" size="sm" aria-label={triggerLabel}>
@@ -141,6 +150,7 @@ export function ReasonDialog({
               return;
             }
 
+            acting(opener.current);
             runDetached(
               (async () => {
                 const done = await submit.run(() => onSubmit(reason));
@@ -175,7 +185,12 @@ export function ReasonDialog({
             ) : null}
           </Field>
           {submit.error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p
+              ref={refusal}
+              role="alert"
+              tabIndex={-1}
+              className="text-sm text-destructive"
+            >
               {submit.error}
             </p>
           ) : null}
@@ -273,7 +288,13 @@ export function UpdateReviewActions({
   name: string;
 }) {
   const { review, held } = useModerationActions();
+  const { acting, settled } = useContext(ModerationNotice);
   const approve = useSubmit();
+
+  const sendApproval = async () => {
+    await approve.run(() => review({ ...post, name }, "approve"));
+    settled();
+  };
 
   if (post.status !== "published") {
     return null;
@@ -287,11 +308,11 @@ export function UpdateReviewActions({
             size="sm"
             aria-label={`Approve ${name}`}
             disabled={approve.pending || held.post(post.id)}
-            onClick={() =>
-              runDetached(
-                approve.run(() => review({ ...post, name }, "approve")),
-              )
-            }
+            focusableWhenDisabled
+            onClick={(event) => {
+              acting(event.currentTarget);
+              runDetached(sendApproval());
+            }}
           >
             Approve
           </Button>
@@ -385,11 +406,20 @@ export function PublicationPolicyDialog({
           </FieldContent>
         </Field>
         <Field orientation="horizontal">
-          <RadioGroupItem id={`${id}-automatic`} value="automatic" />
+          <RadioGroupItem
+            id={`${id}-automatic`}
+            value="automatic"
+            aria-describedby={`${id}-automatic-description`}
+          />
           <FieldContent>
             <FieldLabel htmlFor={`${id}-automatic`}>
               Publish without review
             </FieldLabel>
+            <FieldDescription id={`${id}-automatic-description`}>
+              Applies only if staff have confirmed the missionary’s security
+              level as Standard and the missionary is not marked do not publish.
+              Otherwise nothing is published without review.
+            </FieldDescription>
           </FieldContent>
         </Field>
       </RadioGroup>

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -38,6 +39,7 @@ const entityA = {
   tax_time_zone: null,
   currentBinding: null,
   bindings: [],
+  openIntent: null,
 };
 
 const readAccounts = "GET /api/admin/payment-accounts";
@@ -102,6 +104,69 @@ afterEach(() => {
 });
 
 describe("Mission Control payment accounts screen", () => {
+  it("keeps both audit errors on their own fields and legal entity until corrected", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        livemode: false,
+        liveModeRefused: false,
+        configured: true,
+        requestId: "req-accounts",
+        legalEntities: [
+          { ...entityA, tax_id: "11-1111111" },
+          {
+            ...entityA,
+            id: "00000000-0000-0000-0000-000000000011",
+            legal_name: "Second organization",
+          },
+        ],
+      }),
+    );
+
+    render(<PaymentAccountsPage />);
+    await screen.findByText("Second organization");
+    const [save] = screen.getAllByRole("button", { name: "Save tax ID" });
+
+    const [start] = screen.getAllByRole("button", {
+      name: "Start Stripe onboarding",
+    });
+
+    assert.isDefined(save);
+    assert.isDefined(start);
+    fireEvent.click(save);
+    fireEvent.click(start);
+
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+
+    const taxReason = screen.getByRole("textbox", {
+      name: "Tax ID audit reason",
+      description: /3 to 500 characters/,
+    });
+
+    const onboardingReason = screen.getByRole("textbox", {
+      name: "Stripe onboarding audit reason",
+      description: /reason for Stripe onboarding/,
+    });
+
+    const invalidFields = () =>
+      screen
+        .getAllByRole("textbox")
+        .filter((field) => field.getAttribute("aria-invalid") === "true");
+
+    expect(screen.getAllByLabelText("Tax ID audit reason")[0]).toBe(taxReason);
+    expect(screen.getAllByLabelText("Stripe onboarding audit reason")[0]).toBe(
+      onboardingReason,
+    );
+    expect(invalidFields()).toEqual([taxReason, onboardingReason]);
+    expect(toast.getHistory().slice(historyStart)).toHaveLength(0);
+    fireEvent.change(onboardingReason, { target: { value: "x" } });
+    expect(invalidFields()).toEqual([taxReason]);
+    fireEvent.change(taxReason, { target: { value: "Updated receipts" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(invalidFields()).toHaveLength(0);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+
   it("loads legal entities, validates reason, starts onboarding, and redirects via loadDocument", async () => {
     requests.push(onboard);
     mocks.fetch
@@ -147,22 +212,22 @@ describe("Mission Control payment accounts screen", () => {
 
     await screen.findByText("GiveHope Organization");
     expect(screen.getByText("Not connected")).toBeTruthy();
+    expect(screen.queryByText(/no Stripe connected account/i)).toBeNull();
+    expect(screen.getByText("Stripe")).toBeTruthy();
     expect(screen.getByText("Test mode")).toBeTruthy();
 
+    const input = screen.getByLabelText("Stripe onboarding audit reason");
+    assert.instanceOf(input, HTMLInputElement);
+    expect(input.maxLength).toBe(500);
+    fireEvent.change(input, { target: { value: "   " } });
     fireEvent.click(
       screen.getByRole("button", { name: /start stripe onboarding/i }),
     );
-    expect(toast.getHistory().slice(historyStart)).toContainEqual(
-      expect.objectContaining({
-        type: "error",
-        title: "Reason required",
-        description:
-          "Enter a brief audit reason before starting Stripe onboarding.",
-      }),
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /reason for Stripe onboarding/,
     );
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
-    const input = screen.getByLabelText("Audit reason");
     fireEvent.change(input, {
       target: { value: "Initial US Stripe Connect setup" },
     });
@@ -185,6 +250,57 @@ describe("Mission Control payment accounts screen", () => {
         }),
       }),
     );
+  });
+
+  it("FR-75 (a): says No access, with a way out, to a person the server refuses for want of the capability, never the raw refusal or a Refresh that cannot help", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json(
+        { error: "Forbidden: requires payments.manage_account" },
+        { status: 403 },
+      ),
+    );
+
+    render(<PaymentAccountsPage />);
+
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toContain("No access to payment accounts");
+    expect(note.textContent).toContain("Ask an administrator");
+    expect(within(note).getByRole("link", { name: "Go to home" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Payment accounts" }),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("payments.manage_account");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  });
+
+  it("FR-75 (a): keeps the failure and Refresh for a load that broke, which trying again can mend", async () => {
+    requests.push(readAccounts);
+    mocks.fetch
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Failed to load payment accounts." },
+          { status: 500 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Forbidden: requires payments.manage_account" },
+          { status: 403 },
+        ),
+      );
+
+    render(<PaymentAccountsPage />);
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Failed to load payment accounts.",
+    );
+    expect(screen.queryByText("No access to payment accounts")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await expect(
+      screen.findByText("No access to payment accounts"),
+    ).resolves.toBeTruthy();
   });
 
   it("reads an onboarding answer for another legal entity as an answer it cannot read: it opens no link, says onboarding may have started, and reads again", async () => {
@@ -232,7 +348,7 @@ describe("Mission Control payment accounts screen", () => {
 
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Organization");
-    fireEvent.change(screen.getByLabelText("Audit reason"), {
+    fireEvent.change(screen.getByLabelText("Stripe onboarding audit reason"), {
       target: { value: "Initial US Stripe Connect setup" },
     });
     fireEvent.click(
@@ -290,7 +406,364 @@ describe("Mission Control payment accounts screen", () => {
     await screen.findByText("Returned from Stripe onboarding");
     expect(screen.getByText("Active (v1)")).toBeTruthy();
     expect(screen.getByText("acct_live123")).toBeTruthy();
+    expect(screen.getByText("Connection version")).toBeTruthy();
+    expect(screen.queryByText(/binding (version|status)/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /onboarding/i })).toBeNull();
+  });
+
+  const restricted = {
+    id: "00000000-0000-0000-0000-000000000099",
+    version: 1,
+    status: "restricted",
+    provider_account_ref: "acct_restricted1",
+    livemode: false,
+    activated_at: "2026-11-23T01:00:00Z",
+    restricted_at: "2026-12-01T00:00:00Z",
+    disconnected_at: null,
+    created_at: "2026-11-23T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  };
+
+  function mockRemediation(bindingId: string, accountId: string) {
+    requests.push(onboard);
+    mocks.fetch
+      .mockResolvedValueOnce(
+        Response.json({
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
+          configured: true,
+          legalEntities: [
+            { ...entityA, currentBinding: restricted, bindings: [restricted] },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            intent: {
+              intent_id: "00000000-0000-0000-0000-000000000098",
+              tenant_id: "00000000-0000-0000-0000-000000000001",
+              legal_entity_id: entityA.id,
+              livemode: false,
+              version: 1,
+              status: "confirmed",
+              provider_account_id: "acct_restricted1",
+              binding_id: bindingId,
+              binding_status: "restricted",
+              created_at: null,
+              replayed: true,
+            },
+            providerAccountId: accountId,
+            onboardingUrl: "https://connect.stripe.com/setup/restricted-link",
+            expiresAt: "2030-01-01T00:00:00.000Z",
+            requestId: "req-onboarding",
+          },
+          { status: 200 },
+        ),
+      );
+  }
+
+  async function renderRestrictedAccount() {
+    render(<PaymentAccountsPage />);
+    await screen.findByText("Restricted (v1)");
+
+    const reason = screen.getByRole("textbox", {
+      name: "Reason for requesting a Stripe link",
+      description:
+        "Only the original onboarding reason is saved in the audit log.",
+    });
+
+    const resolve = screen.getByRole("button", {
+      name: "Resolve Stripe requirements",
+    });
+
+    return { reason, resolve };
+  }
+
+  it("ISM-21: requires a reason and offers a restricted binding a hosted Stripe link to resolve its requirements", async () => {
+    mockRemediation(restricted.id, restricted.provider_account_ref);
+    const { reason, resolve } = await renderRestrictedAccount();
+
+    fireEvent.click(resolve);
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("textbox", {
+        name: "Reason for requesting a Stripe link",
+        description:
+          "Only the original onboarding reason is saved in the audit log. Enter a reason to request a Stripe link.",
+      }),
+    ).toBe(reason);
+    expect(reason.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(reason, {
+      target: { value: "Stripe restricted card payments" },
+    });
+    expect(
+      screen.queryByText("Enter a reason to request a Stripe link."),
+    ).toBeNull();
+    fireEvent.click(resolve);
+    await waitFor(() => {
+      expect(mocks.loadDocument).toHaveBeenCalledWith(
+        "https://connect.stripe.com/setup/restricted-link",
+      );
+    });
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
+      "/api/admin/payment-accounts",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          restricted_binding: {
+            id: restricted.id,
+            legal_entity_id: entityA.id,
+          },
+          reason: "Stripe restricted card payments",
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ["another-binding", restricted.provider_account_ref],
+    [restricted.id, "acct_another"],
+  ])(
+    "does not redirect to a different binding or Stripe account (%s, %s)",
+    async (bindingId, accountId) => {
+      mockRemediation(bindingId, accountId);
+      requests.push(readAccounts);
+      mocks.fetch.mockResolvedValueOnce(
+        Response.json({ error: "Unavailable" }, { status: 503 }),
+      );
+      const { reason, resolve } = await renderRestrictedAccount();
+      fireEvent.change(reason, {
+        target: { value: "Stripe restricted card payments" },
+      });
+      fireEvent.click(resolve);
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      expect(mocks.loadDocument).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ISM-21: says onboarding started when Stripe has not yet confirmed the account, never Not connected", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        livemode: false,
+        liveModeRefused: false,
+        requestId: "req-accounts",
+        configured: true,
+        legalEntities: [
+          {
+            ...entityA,
+            openIntent: {
+              id: "00000000-0000-0000-0000-000000000097",
+              legal_entity_id: entityA.id,
+              livemode: false,
+              version: 1,
+              status: "open",
+              created_at: "2026-12-05T00:00:00.000Z",
+            },
+          },
+        ],
+      }),
+    );
+
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("Onboarding started (v1)");
+    expect(screen.queryByText("Not connected")).toBeNull();
+    expect(
+      screen.getByText(
+        /Stripe has not yet confirmed the connected account for onboarding version 1/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Continue Stripe onboarding" }),
+    ).toBeTruthy();
+  });
+
+  const openIntent = {
+    id: "00000000-0000-0000-0000-000000000097",
+    legal_entity_id: entityA.id,
+    livemode: false,
+    version: 2,
+    status: "open",
+    created_at: "2026-12-05T00:00:00.000Z",
+  };
+
+  const disconnected = { ...restricted, status: "disconnected" };
+  const pending = { ...restricted, status: "pending" };
+
+  function readAccount(
+    currentBinding: typeof restricted,
+    intent: typeof openIntent | null = null,
+  ) {
+    return Response.json({
+      tenantId: "00000000-0000-0000-0000-000000000001",
+      livemode: false,
+      liveModeRefused: false,
+      requestId: "req-accounts",
+      configured: true,
+      legalEntities: [
+        {
+          ...entityA,
+          currentBinding,
+          bindings: [currentBinding],
+          openIntent: intent,
+        },
+      ],
+    });
+  }
+
+  it.each([
+    ["open_intent", "matching"],
+    ["pending_binding", "matching"],
+    ["open_intent", "different ID"],
+    ["pending_binding", "different ID"],
+    ["open_intent", "successor"],
+    ["pending_binding", "successor"],
+  ] as const)(
+    "continues the displayed %s only with a matching receipt (%s)",
+    async (kind, receipt) => {
+      const open = kind === "open_intent";
+      const target = open ? openIntent : pending;
+      const successor = receipt === "successor";
+      const otherId = "00000000-0000-0000-0000-000000000096";
+      const bindingId = receipt === "different ID" ? otherId : pending.id;
+      const intentId = receipt === "matching" ? openIntent.id : otherId;
+      const unconfirmed = successor || open;
+      const url = "https://connect.stripe.com/setup/continue";
+      requests.push(onboard);
+      mocks.fetch
+        .mockResolvedValueOnce(
+          open ? readAccount(disconnected, openIntent) : readAccount(pending),
+        )
+        .mockResolvedValueOnce(
+          Response.json(
+            {
+              intent: {
+                intent_id: intentId,
+                tenant_id: "00000000-0000-0000-0000-000000000001",
+                legal_entity_id: entityA.id,
+                livemode: false,
+                version: successor ? target.version + 1 : target.version,
+                status: unconfirmed ? "open" : "confirmed",
+                provider_account_id: unconfirmed
+                  ? null
+                  : pending.provider_account_ref,
+                binding_id: unconfirmed ? null : bindingId,
+                binding_status: unconfirmed ? null : "pending",
+                created_at: unconfirmed ? openIntent.created_at : null,
+                replayed: !successor,
+              },
+              providerAccountId: successor
+                ? "acct_replacement"
+                : pending.provider_account_ref,
+              onboardingUrl: url,
+              expiresAt: "2030-01-01T00:00:00.000Z",
+              requestId: "req-onboarding",
+            },
+            { status: successor ? 201 : 200 },
+          ),
+        );
+
+      if (receipt !== "matching") {
+        requests.push(readAccounts);
+        mocks.fetch.mockResolvedValueOnce(readAccount(disconnected));
+      }
+
+      render(<PaymentAccountsPage />);
+
+      const action = await screen.findByRole("button", {
+        name: "Continue Stripe onboarding",
+      });
+
+      fireEvent.change(
+        screen.getByLabelText("Reason for requesting a Stripe link"),
+        { target: { value: "Finish verification" } },
+      );
+      fireEvent.click(action);
+      expect(mocks.fetch).toHaveBeenNthCalledWith(
+        2,
+        "/api/admin/payment-accounts",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            [kind]: { id: target.id, legal_entity_id: entityA.id },
+            reason: "Finish verification",
+          }),
+        }),
+      );
+
+      const expectedCalls = receipt === "matching" ? 2 : 3;
+      const redirects = receipt === "matching" ? [[url]] : [];
+
+      await waitFor(() => {
+        expect(mocks.fetch).toHaveBeenCalledTimes(expectedCalls);
+        expect(mocks.loadDocument.mock.calls).toEqual(redirects);
+      });
+    },
+  );
+
+  it("does not treat a later pending version as the target of an expired link", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/payments?onboarding=refresh",
+    );
+    mocks.fetch.mockResolvedValueOnce(readAccount({ ...pending, version: 2 }));
+    render(<PaymentAccountsPage />);
+
+    await screen.findByText("Onboarding pending (v2)");
+    expect(
+      screen.getByText(
+        /The expired link does not identify an account here. Check the legal entity and version first/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/fresh link to the same account/i)).toBeNull();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.loadDocument).not.toHaveBeenCalled();
+  });
+
+  it("retires an expired link and distinguishes an explicit new onboarding after disconnection", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/payments?onboarding=refresh",
+    );
+    requests.push(onboard);
+    mocks.fetch
+      .mockResolvedValueOnce(readAccount(disconnected))
+      .mockResolvedValueOnce(
+        Response.json({ error: "Unavailable" }, { status: 409 }),
+      );
+    render(<PaymentAccountsPage />);
+
+    const action = await screen.findByRole("button", {
+      name: "Reconnect Stripe (v2)",
+    });
+
+    expect(
+      screen.getByText(
+        /Starting a new version creates a separate Stripe account/,
+      ),
+    ).toBeTruthy();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    fireEvent.change(screen.getByLabelText("Stripe onboarding audit reason"), {
+      target: { value: "Reconnect" },
+    });
+    fireEvent.click(action);
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
+      "/api/admin/payment-accounts",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          legal_entity_id: entityA.id,
+          reason: "Reconnect",
+        }),
+      }),
+    );
   });
 
   it("shows unconfigured warning when STRIPE_SECRET_KEY is not set", async () => {
@@ -336,9 +809,11 @@ describe("Mission Control payment accounts screen", () => {
     const note = await screen.findByText(/Radar/);
     expect(note.textContent).toMatch(/connected Stripe account/);
     expect(note.textContent).toMatch(/direct charges/);
+    expect(note.textContent).toMatch(/fraud/);
+    expect(note.textContent).toMatch(/screened or blocked/);
   });
 
-  it("validates and saves a legal entity tax identifier via PATCH /api/admin/payment-accounts/tax-id", async () => {
+  it("validates and saves a legal entity tax ID via PATCH /api/admin/payment-accounts/tax-id", async () => {
     requests.push(taxId, readAccounts);
     mocks.fetch
       .mockResolvedValueOnce(
@@ -387,7 +862,7 @@ describe("Mission Control payment accounts screen", () => {
 
     await screen.findByText("GiveHope Organization");
 
-    const taxIdInput = screen.getByLabelText("Tax identifier");
+    const taxIdInput = screen.getByLabelText("Tax ID");
     assert.instanceOf(taxIdInput, HTMLInputElement);
 
     const taxReasonInput = screen.getByLabelText("Tax ID audit reason");
@@ -396,20 +871,19 @@ describe("Mission Control payment accounts screen", () => {
     const saveButton = screen.getByRole("button", { name: "Save tax ID" });
 
     expect(taxIdInput.value).toBe("11-1111111");
+    expect(taxReasonInput.maxLength).toBe(500);
 
     fireEvent.change(taxIdInput, { target: { value: "   " } });
     fireEvent.click(saveButton);
-    expect(
-      screen.getByText(/enter a tax identifier before saving/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/enter a tax ID before saving/i)).toBeTruthy();
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
+    expect(taxIdInput.getAttribute("aria-invalid")).toBe("true");
+    expect(taxReasonInput.hasAttribute("aria-invalid")).toBe(false);
     fireEvent.change(taxIdInput, { target: { value: " 12-3456789 " } });
     fireEvent.change(taxReasonInput, { target: { value: "no" } });
     fireEvent.click(saveButton);
-    expect(
-      screen.getByText(/enter an audit reason of at least 3 characters/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/3 to 500 characters/i)).toBeTruthy();
     expect(mocks.fetch).toHaveBeenCalledOnce();
 
     fireEvent.change(taxReasonInput, {
@@ -434,9 +908,8 @@ describe("Mission Control payment accounts screen", () => {
       expect(toast.getHistory().slice(historyStart)).toContainEqual(
         expect.objectContaining({
           type: "success",
-          title: "Tax identifier saved",
-          description:
-            "Updated receipt tax identifier for GiveHope Organization.",
+          title: "Tax ID saved",
+          description: "Updated receipt tax ID for GiveHope Organization.",
         }),
       );
     });
@@ -444,7 +917,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(taxReasonInput.value).toBe("");
   });
 
-  it("surfaces server errors when saving a legal entity tax identifier fails", async () => {
+  it("surfaces server errors when saving a legal entity tax ID fails", async () => {
     requests.push(taxId);
     mocks.fetch
       .mockResolvedValueOnce(
@@ -472,7 +945,7 @@ describe("Mission Control payment accounts screen", () => {
     render(<PaymentAccountsPage />);
 
     await screen.findByText("GiveHope Organization");
-    fireEvent.change(screen.getByLabelText("Tax identifier"), {
+    fireEvent.change(screen.getByLabelText("Tax ID"), {
       target: { value: "98-7654321" },
     });
     fireEvent.change(screen.getByLabelText("Tax ID audit reason"), {
@@ -488,7 +961,7 @@ describe("Mission Control payment accounts screen", () => {
     expect(toast.getHistory().slice(historyStart)).toContainEqual(
       expect.objectContaining({
         type: "error",
-        title: "Unable to save tax identifier",
+        title: "Unable to save tax ID",
         description: "Forbidden: missing payments.manage_account",
       }),
     );

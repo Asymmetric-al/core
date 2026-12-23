@@ -70,6 +70,7 @@ describe("Eve governance admin view", () => {
         view.getByRole("heading", { name: "Kill-switch controls" }),
       ).toBeTruthy();
       expect(view.getByRole("heading", { name: "Audit history" })).toBeTruthy();
+      expect(view.getByText(/your 50 most recent audit events/i)).toBeTruthy();
 
       if (!isLoading) {
         fireEvent.click(view.getByRole("button", { name: "Try again" }));
@@ -246,6 +247,7 @@ describe("Eve governance admin view", () => {
       view.getByRole("heading", { name: "Audit history", level: 2 }),
     ).toBeTruthy();
     expect(view.getByText("governance.inspect")).toBeTruthy();
+    expect(view.getByText(/your 50 most recent audit events/i)).toBeTruthy();
     expect(view.getAllByText(/verified-admin/)).toHaveLength(2);
     expect(view.getByText(/verified-admin · Administrator/)).toBeTruthy();
     expect(view.getByText("Authenticated admin: verified-admin")).toBeTruthy();
@@ -298,7 +300,7 @@ describe("Eve governance admin view", () => {
     expect(onSetKillSwitch).toHaveBeenCalledWith("github_actions", true);
   });
 
-  it("shows failure summaries from real governed runs", () => {
+  it("shows an unconfirmed start with its time and lists only recorded failures", () => {
     const view = render(
       <EveGovernanceView
         data={{
@@ -313,6 +315,14 @@ describe("Eve governance admin view", () => {
           },
           auditHistory: [],
           recentRuns: [
+            {
+              id: "00000000-0000-4000-8000-000000000003",
+              action: "github.review.publish",
+              decision: "allowed",
+              reason: "governance_allowed",
+              status: "started",
+              updatedAt: "2026-07-17T00:01:00.000Z",
+            },
             {
               id: "00000000-0000-4000-8000-000000000004",
               action: "engineering.health.inspect",
@@ -335,6 +345,14 @@ describe("Eve governance admin view", () => {
     expect(view.getAllByText("engineering.health.inspect")).toHaveLength(2);
     expect(view.getByText(/Target: ci:develop/)).toBeTruthy();
     expect(view.getByText("Failed")).toBeTruthy();
+    const unconfirmed = view.getByText("github.review.publish").closest("li");
+    expect(unconfirmed?.textContent).toContain("Outcome unknown");
+    expect(unconfirmed?.querySelector("time")?.dateTime).toBe(
+      "2026-07-17T00:01:00.000Z",
+    );
+    expect(
+      view.container.querySelector("#eve-failures")?.textContent,
+    ).not.toContain("github.review.publish");
   });
 
   it("keeps the newest failures when truncating across runs and audits", () => {

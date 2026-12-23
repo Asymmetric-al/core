@@ -151,9 +151,7 @@ async function recoverOnName(
   await asking.getByLabel("Email", { exact: true }).fill(person.email);
   await asking.getByRole("button", { name: "Send reset link" }).click();
   await expect(
-    asking.getByText(
-      `If an account uses ${person.email}, we’ve sent it a link`,
-    ),
+    asking.getByText(`Any link goes to ${person.email}`),
   ).toBeVisible();
 
   const mine = () =>
@@ -284,7 +282,7 @@ async function recoverOnName(
     (await pressing.cookies(link)).find(
       (cookie) => cookie.name === "asym_landing",
     ),
-  ).toBe(undefined);
+  ).toBeUndefined();
   expect(
     sessionEmail(await pressing.cookies()),
     "the browser that pressed holds a session for the person",

@@ -194,6 +194,10 @@ Core's shared UI SDK owners, all in `packages/ui/components/primitives/`:
   per app shell (a second host stays inert).
 - `sortable-list.tsx`: reordering a list with a drag handle, keyboard
   pick-up, announcements and an agent `move` action.
+- `status-announcer.tsx`: every polite status message
+  (`useStatusAnnouncer`). Never call `announce` directly.
+- `file-drop-zone.tsx`: choosing one file and sending it through the caller's
+  `FileTransferPort`.
 - `agent-bridge.tsx`: the one agent bridge, mounted once per document that
   renders SDK-backed controls (Mission Control's shell and its Web Studio
   layout today) with a deny-by-default allowlist pinned to each list's label.

@@ -1062,7 +1062,7 @@
       "tests/unit/missionary-analytics/**"
     ],
     "playwright": [
-      "tests/e2e/auth-login-screen-missionary.spec.ts",
+      "tests/e2e/auth-sign-in-through-core.spec.ts",
       "tests/e2e/auth-demo-missionary.spec.ts",
       "tests/e2e/missionary-summary-layout.spec.ts",
       "tests/e2e/missionary-dashboard-charts.spec.ts",

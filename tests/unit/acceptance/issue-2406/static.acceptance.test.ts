@@ -19,7 +19,6 @@ import {
   migrationsAt,
   outOfOrderMigrations,
 } from "../shared/migration-order";
-import { expectRealstackStep } from "../shared/realstack-step";
 
 const fwd = () => H.code(H.read(H.FORWARD));
 const back = () => H.code(H.read(H.ROLLBACK));
@@ -29,8 +28,6 @@ const statements = (sql: string, re: RegExp) =>
     .split(";")
     .map(H.squash)
     .filter((s) => re.test(s));
-
-const STEP = "Verify tenant isolation (real stack)";
 
 /** M16 predicate: one REVOKE ALL on the backup table naming all four roles. */
 const revokesBackup = (sql: string) => {
@@ -412,14 +409,6 @@ describe("#2406 static contract", () => {
     ]) {
       expect(doc).toMatch(heading);
     }
-  });
-
-  it("#2406 criterion 22: the tenant isolation migrate step runs the #2406 real-stack file", () => {
-    // The shared check also fails, naming the step, when the file is missing.
-    const step = expectRealstackStep(STEP, [H.REALSTACK]);
-    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
-      `\${{ env.DATABASE_URL }}`,
-    );
   });
 
   it("#2406 criterion 23: init_schema stays byte-identical to 2b028084", () => {

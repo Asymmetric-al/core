@@ -82,6 +82,8 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/publish" },
   { method: "POST", path: "/web-studio/withdraw" },
   { method: "GET", path: "/web-studio/heads" },
+  { method: "GET", path: "/web-studio/page-publication" },
+  { method: "GET", path: "/web-studio/sites" },
 ];
 
 const COLLECTION: readonly Endpoint[] = [
@@ -165,14 +167,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's six custom endpoints (create from template, media register/remove, publish/withdraw/heads), and no upload, orderable or global endpoint", () => {
+  it("include Core's eight custom endpoints (create from template, media register/remove, publish/withdraw/heads/page publication, sites), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf-8",
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -191,6 +193,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     expect(publish).toContain('path: "/web-studio/publish"');
     expect(publish).toContain('path: "/web-studio/withdraw"');
     expect(publish).toContain('path: "/web-studio/heads"');
+    expect(publish).toContain('path: "/web-studio/page-publication"');
+
+    const sites = readFileSync(
+      path.join(process.cwd(), "apps/admin/src/cms/sites-endpoint.ts"),
+      "utf-8",
+    );
+
+    expect(sites).toContain('path: "/web-studio/sites"');
     expect(config).not.toMatch(/\bglobals:/);
 
     const collections = readFileSync(

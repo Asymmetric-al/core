@@ -94,7 +94,10 @@ function createCappedClient(tables: Record<string, Row[]>) {
   );
 
   const answer = (name: string, rows: readonly Row[]) =>
-    new StrictTableQuery(name, rows, { cap: POSTGREST_MAX_ROWS });
+    new StrictTableQuery(name, rows, {
+      cap: POSTGREST_MAX_ROWS,
+      functionCall: true,
+    });
 
   function rpc(name: string, args?: Row) {
     if (name === "missionary_own_workspace_record") {
@@ -136,7 +139,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
     }
 
     if (name === "missionary_own_legacy_gifts") {
-      return strict.from("donations");
+      return answer(name, tables.donations ?? []);
     }
 
     throw new Error(`Unexpected RPC ${name}`);
@@ -307,7 +310,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     expect(partner.address).toEqual({});
     expect(partner.work_address).toBeUndefined();
     expect(partner.title).toBeUndefined();
-    expect(partner.type).toBe("Individual");
+    expect(partner.type).toBeNull();
     expect(partner.status).toBe("Active");
     expect(partner.score).toBe(0);
     expect(partner.joined_date).toBe("");
@@ -485,6 +488,7 @@ describe("Audit 3 M6: per-partner active pledge accuracy without cross-partner s
       ],
       donor_activities: [],
       donor_pledges: [...busyPartnerPledges, quietPartnerActivePledge],
+      donations: [],
     });
 
     const page = await getMissionaryDonorRows({

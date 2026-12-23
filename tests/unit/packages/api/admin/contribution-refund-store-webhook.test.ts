@@ -4,14 +4,13 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   convergePendingContributionRefundWorkflow,
   loadContributionRefundAttemptByProviderReference,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
 import { correctionStatusForProviderOutcome } from "../../../../../packages/api/src/admin/contribution-operations/types";
-import { applyRefundedChargeToDonation } from "../../../../../packages/api/src/stripe/refunds";
 
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { z } from "zod";
@@ -24,26 +23,8 @@ const IDEMPOTENCY_KEY = "contribution-action/tenant-1/donation-1/refund/key-1";
 
 type Row = JsonObject;
 
-type Charge = Parameters<typeof applyRefundedChargeToDonation>[1];
-
-type RefundPage = NonNullable<Charge["refunds"]>;
-
-type Refund = RefundPage["data"][number];
-
-type Reader = NonNullable<
-  Parameters<typeof applyRefundedChargeToDonation>[2]["stripe"]
->;
-
-interface RecordedUpdate {
-  table: string;
-  patch: Row;
-  filters: Row;
-}
-
 interface SupabaseStubOptions {
   donation: Row;
-  stagedGift?: Row;
-  donationUpdateError?: string | null;
   refundAttempts?: Row[];
   corrections?: Row[];
 }
@@ -71,19 +52,6 @@ function donationRow(overrides: Row = {}) {
   };
 }
 
-function readyToPostStagedGift() {
-  return {
-    id: "staged-gift-1",
-    tenant_id: TENANT_ID,
-    donation_id: DONATION_ID,
-    amount: 5000,
-    currency: "usd",
-    intake_format: "legacy_header",
-    status: "ready_to_post",
-    metadata: {},
-  };
-}
-
 function refundAttemptRow(overrides: Row = {}) {
   return {
     id: "refund-attempt-1",
@@ -102,81 +70,16 @@ function refundAttemptRow(overrides: Row = {}) {
   };
 }
 
-function expandedCharge(overrides: Partial<Charge>): Charge {
-  return {
-    id: "ch_1",
-    object: "charge",
-    payment_intent: "pi_1",
-    amount: 10_000,
-    amount_captured: 10_000,
-    amount_refunded: 5000,
-    application: null,
-    application_fee: null,
-    application_fee_amount: null,
-    balance_transaction: null,
-    billing_details: {
-      address: null,
-      email: null,
-      name: null,
-      phone: null,
-      tax_id: null,
-    },
-    calculated_statement_descriptor: null,
-    captured: true,
-    created: 1_780_272_000,
-    currency: "usd",
-    customer: null,
-    description: null,
-    disputed: false,
-    failure_balance_transaction: null,
-    failure_code: null,
-    failure_message: null,
-    fraud_details: null,
-    livemode: false,
-    metadata: {},
-    on_behalf_of: null,
-    outcome: null,
-    paid: true,
-    payment_method: null,
-    payment_method_details: null,
-    receipt_email: null,
-    receipt_number: null,
-    receipt_url: null,
-    refunded: false,
-    review: null,
-    shipping: null,
-    source: null,
-    source_transfer: null,
-    statement_descriptor: null,
-    statement_descriptor_suffix: null,
-    status: "succeeded",
-    transfer_data: null,
-    transfer_group: null,
-    ...overrides,
-  };
-}
-
 class TableQuery {
   private filters: Row = {};
   private patch: Row | null = null;
   private upsertPayload: Row | null = null;
   private ignoreDuplicates = false;
 
-  private readonly table: string;
   private readonly rows: Row[];
-  private readonly updates: RecordedUpdate[];
-  private readonly updateError: string | null;
 
-  constructor(
-    table: string,
-    rows: Row[],
-    updates: RecordedUpdate[],
-    updateError: string | null,
-  ) {
-    this.table = table;
+  constructor(rows: Row[]) {
     this.rows = rows;
-    this.updates = updates;
-    this.updateError = updateError;
   }
 
   update(patch: Row) {
@@ -225,14 +128,6 @@ class TableQuery {
 
   result() {
     if (this.upsertPayload) {
-      if (this.table === "staged_gift_audit_events") {
-        if (!this.rows.some((row) => row.id === this.upsertPayload?.id)) {
-          this.rows.push(this.upsertPayload);
-        }
-
-        return { data: null, error: null };
-      }
-
       const existing = this.rows.find(
         (row) =>
           row.tenant_id === this.upsertPayload?.tenant_id &&
@@ -261,22 +156,10 @@ class TableQuery {
     }
 
     if (this.patch) {
-      if (this.updateError) {
-        return { data: null, error: { message: this.updateError } };
-      }
-
       const matchedRows = this.match();
 
       for (const row of matchedRows) {
         Object.assign(row, this.patch);
-      }
-
-      if (this.table === "donations") {
-        this.updates.push({
-          table: this.table,
-          patch: this.patch,
-          filters: this.filters,
-        });
       }
 
       return { data: matchedRows, error: null };
@@ -287,16 +170,12 @@ class TableQuery {
 }
 
 function createSupabaseStub(options: SupabaseStubOptions) {
-  const updates: RecordedUpdate[] = [];
   const refundAttempts = options.refundAttempts ?? [];
   const corrections = options.corrections ?? [];
-  const stagedGiftAuditEvents: Row[] = [];
 
   const tables = new Map<string, Row[]>(
     Object.entries({
       donations: [options.donation],
-      staged_gifts: options.stagedGift ? [options.stagedGift] : [],
-      staged_gift_audit_events: stagedGiftAuditEvents,
       contribution_corrections: corrections,
       contribution_refund_attempts: refundAttempts,
     }),
@@ -380,12 +259,7 @@ function createSupabaseStub(options: SupabaseStubOptions) {
       throw new Error(`unexpected table ${name}`);
     }
 
-    const query = new TableQuery(
-      name,
-      rows,
-      updates,
-      name === "donations" ? (options.donationUpdateError ?? null) : null,
-    );
+    const query = new TableQuery(rows);
 
     const headers = new Headers(init?.headers);
 
@@ -417,11 +291,7 @@ function createSupabaseStub(options: SupabaseStubOptions) {
       }
     }
 
-    const { data, error } = query.result();
-
-    if (error) {
-      return Response.json(error, { status: 400 });
-    }
+    const { data } = query.result();
 
     if (headers.get("accept") === "application/vnd.pgrst.object+json") {
       if (!data?.[0]) {
@@ -436,10 +306,8 @@ function createSupabaseStub(options: SupabaseStubOptions) {
 
   return {
     client,
-    updates,
     refundAttempts,
     corrections,
-    stagedGiftAuditEvents,
   };
 }
 
@@ -585,243 +453,5 @@ describe("webhook refund store convergence and provider status classification", 
       "applied",
     );
     expect(correctionStatusForProviderOutcome(null)).toBe("applied");
-  });
-});
-
-describe("legacy charge refund evidence", () => {
-  const refund = (
-    id: string,
-    amount: number,
-    status = "succeeded",
-  ): Refund => ({
-    object: "refund",
-    balance_transaction: null,
-    created: 1_780_272_100,
-    metadata: {},
-    payment_intent: "pi_1",
-    reason: null,
-    receipt_number: null,
-    source_transfer_reversal: null,
-    transfer_reversal: null,
-    id,
-    amount,
-    status,
-    charge: "ch_1",
-    currency: "usd",
-  });
-
-  const a = refund("re_a", 6000);
-  const b = refund("re_b", 1000);
-
-  const page = (data: (typeof a)[], has_more: boolean): RefundPage => ({
-    url: "/v1/refunds",
-    data,
-    has_more,
-    object: "list",
-  });
-
-  const snapshot = (overrides: Partial<Charge> = {}) =>
-    expandedCharge({
-      amount: 10_000,
-      amount_refunded: 7000,
-      currency: "usd",
-      livemode: false,
-      refunds: page([a], true),
-      ...overrides,
-    });
-
-  function setup() {
-    const donation: Row = donationRow({ amount: 10_000 });
-    const stagedGift = readyToPostStagedGift();
-    const db = createSupabaseStub({ donation, stagedGift });
-
-    const stripe = {
-      refunds: { list: vi.fn<NonNullable<Reader["refunds"]["list"]>>() },
-      charges: { retrieve: vi.fn<Reader["charges"]["retrieve"]>() },
-    };
-
-    const apply = (charge = snapshot(), tenantId = TENANT_ID) =>
-      applyRefundedChargeToDonation(db.client, charge, {
-        tenantId,
-        stripe,
-        knownRefundIds: [a.id],
-      });
-
-    return { apply, donation, stripe, db, stagedGift };
-  }
-
-  it("discards a partial enumeration if the next page fails", async () => {
-    const { apply, donation, stripe } = setup();
-    stripe.refunds.list
-      .mockResolvedValueOnce(page([b], true))
-      .mockRejectedValueOnce(new Error("unavailable"));
-    await apply();
-    expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
-    expect(donation).toMatchObject({
-      refund_amount: 7000,
-      stripe_refund_ids: [a.id],
-    });
-  });
-
-  it.each([
-    { id: "ch_other" },
-    { payment_intent: "pi_other" },
-    { currency: "eur" },
-    { livemode: true },
-  ])("rejects a changed charge identity on refresh %o", async (override) => {
-    const { apply, donation, stripe } = setup();
-    stripe.refunds.list.mockResolvedValue(page([a], false));
-    stripe.charges.retrieve.mockResolvedValue(
-      snapshot({ amount_refunded: 6000, ...override }),
-    );
-    await apply();
-    expect(stripe.charges.retrieve).toHaveBeenCalledOnce();
-    expect(stripe.refunds.list).toHaveBeenCalledOnce();
-    expect(donation).toMatchObject({
-      refund_amount: 7000,
-      stripe_refund_ids: [a.id],
-    });
-  });
-
-  it("restores a missing staged audit on replay without rewriting the donation", async () => {
-    const { apply, db } = setup();
-    const charge = snapshot({ refunds: page([a, b], false) });
-    await apply(charge);
-    const [audit] = db.stagedGiftAuditEvents.splice(0);
-    await apply(charge);
-    expect(db.stagedGiftAuditEvents).toEqual([audit]);
-    expect(db.updates).toHaveLength(1);
-  });
-
-  it.each(["truncated", "absent"])(
-    "reads every page of a %s list on the supplied client",
-    async (kind) => {
-      const { apply, donation, stripe } = setup();
-      stripe.refunds.list
-        .mockResolvedValueOnce(page([a], true))
-        .mockResolvedValueOnce(page([b], false));
-      await apply(
-        kind === "absent" ? snapshot({ refunds: undefined }) : snapshot(),
-      );
-      expect(donation).toMatchObject({
-        refund_amount: 7000,
-        stripe_refund_ids: [a.id, b.id],
-      });
-      expect(stripe.refunds.list.mock.calls.map(([query]) => query)).toEqual([
-        { charge: "ch_1", limit: 100 },
-        { charge: "ch_1", limit: 100, starting_after: a.id },
-      ]);
-      expect(stripe.charges.retrieve).not.toHaveBeenCalled();
-    },
-  );
-
-  it("uses a complete embedded list without another provider read or a second write or audit on replay", async () => {
-    const { apply, donation, stripe, db, stagedGift } = setup();
-    const charge = snapshot({ refunds: page([a, b], false) });
-    await apply(charge);
-    const original = structuredClone({ donation, stagedGift });
-    await apply(charge);
-    expect(donation.stripe_refund_ids).toEqual([a.id, b.id]);
-    expect({ donation, stagedGift }).toEqual(original);
-    expect(db.updates).toHaveLength(1);
-    expect(db.stagedGiftAuditEvents).toHaveLength(1);
-    expect(stripe.refunds.list).not.toHaveBeenCalled();
-    expect(stripe.charges.retrieve).not.toHaveBeenCalled();
-  });
-
-  it("discards newly listed IDs after two totals disagree and preserves partial evidence", async () => {
-    const { apply, donation, stripe } = setup();
-    donation.stripe_refund_ids = ["re_older"];
-    stripe.refunds.list.mockResolvedValue(
-      page([a, refund("re_unproven", 500)], false),
-    );
-    stripe.charges.retrieve.mockResolvedValue(snapshot());
-    await apply();
-    expect(stripe.charges.retrieve).toHaveBeenCalledOnce();
-    expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
-    expect(donation).toMatchObject({
-      refund_amount: 7000,
-      stripe_refund_ids: ["re_older", a.id],
-    });
-  });
-
-  it("keeps the partial evidence when equally valued refunds replace known IDs between pages", async () => {
-    const { apply, donation, stripe } = setup();
-    stripe.refunds.list.mockResolvedValue(
-      page([refund("re_replacement", 6000), b], false),
-    );
-    stripe.charges.retrieve.mockResolvedValue(snapshot());
-    await apply();
-    expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
-    expect(donation.stripe_refund_ids).toEqual([a.id]);
-  });
-
-  it("reconciles a changed charge on the second read, discarding the first candidate set", async () => {
-    const { apply, donation, stripe } = setup();
-    stripe.refunds.list
-      .mockResolvedValueOnce(page([a, refund("re_stale", 2000)], false))
-      .mockResolvedValueOnce(page([a, b, refund("re_c", 1000)], false));
-    stripe.charges.retrieve.mockResolvedValue(
-      snapshot({ amount_refunded: 8000 }),
-    );
-    await apply();
-    expect(donation).toMatchObject({
-      refund_amount: 8000,
-      stripe_refund_ids: [a.id, b.id, "re_c"],
-    });
-  });
-
-  it("includes active refunds and excludes failed and canceled refunds from verified coverage", async () => {
-    const { apply, donation, stripe } = setup();
-    stripe.refunds.list.mockResolvedValue(
-      page(
-        [
-          a,
-          refund("re_p", 750, "pending"),
-          refund("re_r", 250, "requires_action"),
-          refund("re_f", 500, "failed"),
-          refund("re_x", 200, "canceled"),
-        ],
-        false,
-      ),
-    );
-    await apply();
-    expect(donation.stripe_refund_ids).toEqual([a.id, "re_p", "re_r"]);
-    expect(stripe.charges.retrieve).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { currency: "eur" },
-    { charge: "ch_other" },
-    { status: "unrecognized" },
-  ])("declines unverified page evidence %o", async (override) => {
-    const { apply, donation, stripe } = setup();
-    stripe.refunds.list.mockResolvedValue(
-      page([a, { ...b, ...override }], false),
-    );
-    stripe.charges.retrieve.mockResolvedValue(snapshot());
-    await apply();
-    expect(donation.stripe_refund_ids).toEqual([a.id]);
-  });
-
-  it("stops after ten pages and keeps only the existing proof", async () => {
-    const { apply, donation, stripe } = setup();
-    let n = 0;
-    stripe.refunds.list.mockImplementation(async () =>
-      page([refund(`re_page_${++n}`, 1)], true),
-    );
-    await apply();
-    expect(stripe.refunds.list).toHaveBeenCalledTimes(10);
-    expect(stripe.charges.retrieve).not.toHaveBeenCalled();
-    expect(donation.stripe_refund_ids).toEqual([a.id]);
-  });
-
-  it("makes no provider read for another organization's donation", async () => {
-    const { apply, donation, stripe, db } = setup();
-    await apply(snapshot(), "other-tenant");
-    expect(db.updates).toHaveLength(0);
-    expect(donation.refund_amount).toBe(0);
-    expect(stripe.refunds.list).not.toHaveBeenCalled();
-    expect(stripe.charges.retrieve).not.toHaveBeenCalled();
   });
 });

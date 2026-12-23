@@ -38,24 +38,28 @@
 -- this file's version, 20270322010000.
 --
 -- Down: rollback_20270322010000_al2671_recurring_donor_fund_masking.sql
--- restores the definition in force before this file, as 20270233010000 wrote
+-- restores the definition in force before this file, as 20270311020000 wrote
 -- it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION private.recurring_donor_page(p_tenant uuid, p_donor uuid, p_limit integer, p_after uuid, p_after_current boolean)
- RETURNS jsonb
- LANGUAGE sql
- STABLE
- SET search_path TO ''
-AS $function$
+RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
   WITH visible AS NOT MATERIALIZED (
     SELECT r.*,r.commitment_status IN ('active','past_due','stop_pending') AS current_gift
       FROM public.recurring_groups r
-     WHERE r.tenant_id=p_tenant AND r.donor_id=p_donor AND NOT r.needs_proof
+     WHERE r.tenant_id=p_tenant AND r.donor_id=p_donor
   )
-  SELECT coalesce(jsonb_agg(jsonb_build_object(
+  -- A gift awaiting proof answers only these keys: no amount, line, date,
+  -- invoice or card, until a mailbox code proves the donor gave it.
+  SELECT coalesce(jsonb_agg(CASE WHEN r.needs_proof THEN jsonb_build_object(
+      'group_id',r.o->'group_id','status',r.o->'status','revision',r.o->'revision',
+      'ctrl_state',r.o->'ctrl_state','unverified',true,
+      'can_request_stop',r.o->'can_request_stop','stop_failed',r.o->'stop_failed')
+    ELSE r.o END ORDER BY r.current_gift DESC,r.created_at DESC,r.id DESC),'[]'::jsonb)
+  FROM (SELECT g.needs_proof,g.current_gift,g.created_at,g.id,jsonb_build_object(
     'group_id',g.id,'status',g.commitment_status,'revision',g.commitment_revision,
     'stop_failed',g.commitment_status='stop_pending' AND EXISTS (
       SELECT FROM public.recurring_provider_ops o
@@ -70,7 +74,9 @@ AS $function$
       FROM public.recurring_provider_ops o
       WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='update_item_amount'
       ORDER BY o.cohort_seq DESC LIMIT 1),
-    'ctrl_state',CASE WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
+    'ctrl_state',CASE WHEN c.ctrl_state='quarantined' THEN 'quarantined'
+                      WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost'
+                      ELSE c.ctrl_state END,
     'can_request_stop',NOT c.livemode AND g.commitment_status IN ('active','past_due')
       AND c.ctrl_state IN ('managed','control_lost') AND b.status IN ('active','restricted','disconnected')
       AND EXISTS (SELECT 1 FROM public.recurring_execution_legs leg
@@ -82,12 +88,8 @@ AS $function$
     'invoice_status',(SELECT i.invoice_status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'card_change',card.outcome,
-    -- A confirmed replacement leaves the previous card summary on the cohort.
-    'pm_brand',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_brand END,
-    'pm_last4',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_last4 END,
-    'pm_exp_month',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_exp_month END,
-    'pm_exp_year',CASE WHEN card.replaced IS NOT TRUE THEN c.pm_exp_year END
-  ) ORDER BY g.current_gift DESC,g.created_at DESC,g.id DESC),'[]'::jsonb)
+    'pm_brand',c.pm_brand,'pm_last4',c.pm_last4,'pm_exp_month',c.pm_exp_month,'pm_exp_year',c.pm_exp_year
+  ) AS o
   FROM (
     SELECT v.* FROM visible v
      WHERE p_after IS NULL OR (v.current_gift,v.created_at,v.id) < (
@@ -104,8 +106,7 @@ AS $function$
       WHEN o.unknown_out OR o.status='parked' THEN 'uncertain'
       WHEN o.status='linked' THEN 'succeeded'
       WHEN o.status IN ('refused','dead_letter','abandoned') THEN 'failed'
-      ELSE 'pending' END AS outcome,
-      bool_or(o.status='linked') OVER () AS replaced
+      ELSE 'pending' END AS outcome
       FROM public.recurring_provider_ops o
      WHERE o.tenant_id=p_tenant AND o.group_id=g.id AND o.cohort_id=c.id
        AND o.request_kind='set_payment_method'
@@ -138,7 +139,7 @@ AS $function$
       ORDER BY v.version_num DESC LIMIT 1
     ) t ON true
     WHERE l.tenant_id=p_tenant AND l.group_id=g.id
-  ) lines ON lines.total IS NOT NULL;
-$function$;
+  ) lines ON lines.total IS NOT NULL) r;
+$$;
 
 COMMIT;

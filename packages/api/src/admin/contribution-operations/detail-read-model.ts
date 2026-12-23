@@ -24,6 +24,7 @@ import type { ContributionAdjustmentRecord } from "../contribution-shared/effect
 import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
 import type {
   SharedContributionCorrectionState,
+  SharedContributionGiverInput,
   SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
@@ -95,6 +96,7 @@ export interface ContributionDetailAuditEventInput {
 export interface ContributionDetailInput {
   donation: ContributionDetailDonationInput;
   donor?: ContributionDetailDonorInput;
+  giver?: SharedContributionGiverInput;
   fund?: { id: string; name: string | null } | null;
   missionary?: { id: string; name: string | null } | null;
   stagedGift?: {
@@ -189,6 +191,7 @@ export interface ContributionDetail {
     location: string | null;
     organization: string | null;
   } | null;
+  giver: { isAnonymous: boolean; withheld: boolean };
   gift: {
     date: string;
     createdAt: string;
@@ -546,7 +549,8 @@ function buildContributionRevision(input: {
 export function buildContributionDetail(
   input: ContributionDetailInput,
 ): ContributionDetail {
-  const { donation, donor, fund, missionary, stagedGift } = input;
+  const { donation, fund, missionary, stagedGift, giver } = input;
+  const donor = giver?.withheld ? null : input.donor;
   const currency = normalizeCurrency(donation.currency);
 
   const designationFunds = new Map<string, DesignationFundInput>();
@@ -657,11 +661,13 @@ export function buildContributionDetail(
       is_recurring: donation.isRecurring,
       recurring_interval: donation.recurringInterval,
       pledge_id: donation.pledgeId,
+      intake_format: donation.intakeFormat,
     },
     donor: donor
       ? { id: donor.id, name: donor.name, email: donor.email }
       : null,
     profile: null,
+    giver,
     fund: effectiveFund
       ? { id: effectiveFund.id, name: effectiveFund.name }
       : null,
@@ -697,10 +703,6 @@ export function buildContributionDetail(
   const hasLoadedRecurringAgreement =
     input.recurringAgreement !== null && input.recurringAgreement !== undefined;
 
-  const hasInternalRecurringLink = Boolean(
-    donation.pledgeId || hasLoadedRecurringAgreement,
-  );
-
   // Own-recurrence fields only: pledge/agreement links drive section
   // visibility, not the gift's recurring label — a one-time gift under a
   // recurring agreement must stay labeled one-time (ADR-CD-007).
@@ -708,10 +710,9 @@ export function buildContributionDetail(
     donation.isRecurring || donation.recurringInterval,
   );
 
-  const providerRecurrenceWithoutAgreement = Boolean(
-    (donation.isRecurring || donation.recurringInterval) &&
-    !hasInternalRecurringLink,
-  );
+  const providerRecurrenceWithoutAgreement =
+    shared.recurringLinkState === "provider_only" &&
+    !hasLoadedRecurringAgreement;
 
   const isLineBasedGift =
     input.isLineBasedGift ?? donation.intakeFormat === "line_based";
@@ -735,6 +736,10 @@ export function buildContributionDetail(
           organization: donor.organization,
         }
       : null,
+    giver: {
+      isAnonymous: giver?.isAnonymous ?? false,
+      withheld: giver?.withheld ?? false,
+    },
     gift: {
       date: donation.giftDate,
       createdAt: donation.createdAt,

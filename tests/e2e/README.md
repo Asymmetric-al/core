@@ -17,6 +17,8 @@
 
 Find the affected spec and its CI invocation using `docs/ci.md`, “Local checks before a handback”. For example, run the Chromium smoke command with the one spec that drives the changed route.
 
+CI does not run every spec here. `tooling/quality/manual-tests.json` lists each one it leaves out, with the reason and how to run it. `bun run verify:typescript-programs` fails on a test file that no CI step runs and that list does not name, so give a new spec a CI step or an entry there. On `develop`, the `test-e2e` job runs only after a merge, so a failure in it blocks none. A spec that a required job also runs, such as `donate.spec.ts`, still blocks there.
+
 Uses `scripts/run-with-ci-env.mjs` so `SKIP_ENV_VALIDATION` and placeholder Supabase URLs apply unless `.env.local` overrides them.
 
 ## E2E auth bypass (`E2E_AUTH_BYPASS`)
@@ -91,7 +93,7 @@ is unset).
   that cover it by path (see "Running E2E tests locally"), `bun run test:a11y`
   or `bun run test:perf`, and run the broad `bun run test:e2e` inventory only
   on a machine you do not share.
-- `test-e2e` runs a bounded list of suites (`docs/ci.md`, "`test-e2e`"), not the broad inventory, with `continue-on-error` for `develop` pull requests and pushes, so it is informational there. On `production`, `e2e-gate` makes it required.
+- `test-e2e` runs a bounded list of suites (`docs/ci.md`, "`test-e2e`"), not the broad inventory. On `develop` it runs only after a merge: a failure turns that push's `CI Integration` run red and blocks no merge. On `production`, `e2e-gate` makes it required.
 - On failure, CI uploads the `playwright-smoke-report` artifact (smoke job), or the `playwright-report` and `test-e2e-dev-logs` artifacts (full job, also on cancellation).
 
 ## Deterministic waits

@@ -212,6 +212,10 @@ async function grantMembership(
 
 export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
   await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query(
+      "delete from public.communication_events where recipient_party_id=$1 or recipient_user_id=$1",
+      [userId],
+    );
     await db.query("delete from public.account_links where user_id=$1", [
       userId,
     ]);

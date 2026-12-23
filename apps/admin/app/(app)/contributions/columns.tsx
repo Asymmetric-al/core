@@ -18,6 +18,7 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
+import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenu,
@@ -37,6 +38,9 @@ import {
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
 import {
+  ASKED_TO_BE_ANONYMOUS,
+  contributionAskedForAnonymity,
+  contributionDesignation,
   contributionDonorDetail,
   contributionDonorLabel,
   effectiveContributionStatus,
@@ -165,11 +169,11 @@ export function ContributionDonorAvatar({
     // Decorative: the donor name sits beside it, so screen readers skip the
     // initials instead of announcing them before the name.
     <Avatar aria-hidden="true" className="size-8">
-      {!contribution.isAnonymous && contribution.donorAvatar ? (
+      {!contribution.giverWithheld && contribution.donorAvatar ? (
         <AvatarImage src={contribution.donorAvatar} alt="" />
       ) : null}
       <AvatarFallback>
-        {contribution.isAnonymous ? "?" : getInitials(label)}
+        {contribution.giverWithheld ? "?" : getInitials(label)}
       </AvatarFallback>
     </Avatar>
   );
@@ -406,9 +410,12 @@ export function getContributionColumns({
               <span className="line-clamp-2 text-sm font-medium break-words text-foreground">
                 {contributionDonorLabel(contribution)}
               </span>
+              {contributionAskedForAnonymity(contribution) ? (
+                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+              ) : null}
               <SecondaryText>
                 {donorCellLayout.fundInDonorLine
-                  ? contribution.shared.designationSummary.fundName
+                  ? contributionDesignation(contribution).label
                   : contributionDonorDetail(contribution)}
               </SecondaryText>
             </span>
@@ -515,22 +522,22 @@ export function getContributionColumns({
     },
     {
       id: "fundName",
-      accessorFn: (row) => row.shared.designationSummary.fundName,
+      accessorFn: (row) => contributionDesignation(row).label,
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Fund / designation" />
       ),
       cell: ({ row }) => {
-        const designation = row.original.shared.designationSummary;
+        const designation = contributionDesignation(row.original);
 
         // `fundCode` carries the fund's UUID in live data, so the secondary
         // line names the supported missionary instead of an internal id.
         return (
           <div className="min-w-0">
             <span className="block truncate text-sm text-foreground">
-              {designation.fundName}
+              {designation.label}
             </span>
-            {designation.missionaryName ? (
-              <SecondaryText>{designation.missionaryName}</SecondaryText>
+            {designation.detail ? (
+              <SecondaryText>{designation.detail}</SecondaryText>
             ) : null}
           </div>
         );

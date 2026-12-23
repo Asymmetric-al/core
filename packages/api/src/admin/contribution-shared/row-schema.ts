@@ -71,6 +71,9 @@ export const contributionDesignationSetSchema = z.object({
       fundId: z.string().nullable(),
       fundName: z.string(),
       fundType: z.enum(["missionary", "project", "campaign", "general"]),
+      restrictionClass: z
+        .enum(["unrestricted", "purpose_restricted"])
+        .optional(),
       missionaryId: z.string().nullable(),
       missionaryName: z.string().nullable(),
       memo: z.string().nullable(),

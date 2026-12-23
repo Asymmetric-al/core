@@ -86,8 +86,8 @@ belongs to the pre-push workstream (#2710), which owns
 `test-unit` runs every file `test:unit` selects (everything Vitest's
 configuration includes except `tests/unit/acceptance/`) on every event,
 whatever a pull request changes. It is a matrix job of three shards: shard
-`i` runs `bun run test:unit --shard=<i>/${{ strategy.job-total }}`, and
-`strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
+`i` runs `bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`,
+and `strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
 the values 1 to 3. Bun passes `--shard=<i>/3` to the runner, and the runner's
 acceptance rule (§1) reads it as an option, not a filter.
 
@@ -120,10 +120,9 @@ requires `ci-gate`, `e2e-smoke-gate`, `migrate` and `smoke`, so no required
 check name changes. The required-checks guard of `retire-acceptance-byte-pins`
 passes on the sharded workflow.
 
-Coverage: each shard uploads its own `coverage/` as `unit-test-coverage-<i>`,
-covering only that shard's files. Nothing in CI or the repository reads these
-artifacts, so no merged report is built; Vitest's blob reporter and
-`--merge-reports` are the way to build one if it is ever needed.
+Coverage: the shards collect none. Until AL-3537 each uploaded a report of its
+own files, which nothing in CI or the repository read. Vitest's blob reporter
+and `--merge-reports` are the way to build one report if it is ever needed.
 
 Choosing three shards. Per-file test times come from the `test-unit` logs of
 three develop pushes (runs 44258470352, 44245610411 and 44240784778, whose
@@ -390,6 +389,97 @@ recorded server is readable while the lock is held, a second acquire fails,
 the check exits 1 with the message, and after the holder exits the lock file
 is gone and the check exits 0.
 
+### 9. One full test per landed commit (AL-3537)
+
+The merge queue tests the commit that becomes `develop`, and the push of that
+commit then ran the same jobs again. From 19 to 22 December 2026, 60 of 66
+pushes had a green queue run on the same commit in every workflow; the other
+six were merges from before the queue. The repeat found no defect the queue
+had missed, turned five pushes red on commits the queue had passed, and used
+about 88 runner-minutes for each push that finished.
+
+- **Triggers go, jobs do not skip.** A job that skips still reports a check,
+  and GitHub counts it as a pass. A release pull request shares its commit
+  with `develop`, so a skipped `ci-gate` from the push could cover its failed
+  one (`docs/ops/release-job.md`, step 4 of the switch-on).
+- **The proof reads job results, not run results.** On 18 of those 60 pushes
+  CI Integration's queue run had not finished when the push started, although
+  its required jobs had. The proof matches whole job names, so the job of a
+  called workflow (`caller / job`) never counts, reads every page of jobs, and
+  sees a re-run job's latest attempt.
+- **In doubt it tests.** A missing result or a failed read starts the three
+  workflows. If GitHub refuses one start, the others are still tried and the
+  error names the one to start by hand.
+- **Every push gets its own proof at once.** Only the Shadscan report has a
+  concurrency group. A group on the whole workflow would hold the proof, which
+  takes seconds, behind a scan that takes minutes, and a newer push would then
+  cancel it while it waited. In `ci.yml`, which has such a group, 7 of the last
+  30 `develop` push runs ended cancelled. GitHub allows `concurrency` on a job
+  that calls a reusable workflow, and `shadscan.yml` has no group of its own to
+  clash with.
+- **CI Integration and the oracles keep their push trigger.** `test-e2e` runs
+  on `develop` only there, and `oracles.yml` no longer runs in the queue.
+- **A `test-e2e` failure on that push fails the run.** `continue-on-error`
+  reported it as a success: 3 of the 91 finished `develop` push runs read on
+  2026-12-22 were green with a failed `test-e2e` (16, 17 and 19 December).
+  It stays out of the queue: a failure rate of about 3 in 100 there would
+  throw out healthy entries and restart those behind them.
+- **One issue tells a person, at the first landing or timer after the run
+  ends.** GitHub emails whoever started a run, and the queue's bot starts
+  these, seven failed `develop` runs on 21 and 22 December 2026 among them.
+  `develop-alert.yml` asks GitHub which runs failed in the last three days and
+  reports those its own comments do not list, so a late start or a quiet
+  weekend loses nothing. It has an hourly timer and also starts at each push to
+  `develop`: in its first four hours on `develop` GitHub did not start the
+  timer once while five CI Integration runs failed, and the daily timer of
+  `mirror-ci-images.yml` started 5 to 8 hours late on each of six days. GitHub
+  lists a pull request under its head branch, a fork's too, so the alert names
+  the events it reports instead of those it leaves out. A run whose job reached
+  its time limit stays unreported: the run and its jobs both read `cancelled`,
+  as a replaced run's do, and telling them apart takes a call for each
+  cancelled job. It finds the issue by a marker in the body, as the Shadscan
+  report does, and needs no checkout. Two faster forms were rejected. The
+  runner guard (rule R3) lets no `workflow_run` workflow write. A last job in
+  each workflow that a push starts would give `ci-integration.yml` and
+  `oracles.yml` a write permission that their tests forbid, and a mistake in it
+  could stop every merge.
+- **The conditions for a `develop` push inside `ci.yml` stay.** They are inert
+  now, and restoring the trigger then restores the whole behaviour.
+- **Limit: a commit that bypassed the queue.** The manual run of `ci.yml` has
+  no earlier commit to compare with, so its four comparisons (new migrations,
+  comments, UI suppressions and the service-key ceiling) compare `develop`
+  with itself. `docs/ci.md` ("After a commit lands") says how to run them by
+  hand. The queue's ruleset has no bypass actor, so this needs an
+  administrator to change the settings first.
+
+### 10. Broken changes stopped earlier (AL-3450)
+
+From 22 December 07:38 UTC to 23 December 2026 the queue tested 213 groups. 128
+landed and 61 failed. Reading the logs, about 13 failed only on a test that
+passes when run again, about 14 on a genuinely broken change, and about 34 were
+good changes queued behind a broken one.
+
+- **Pull requests run the tests that name their changes.** Of the broken
+  changes, three failed a root unit test that names a file they changed and two
+  failed a test that scans all source. The search authors already run finds the
+  first kind; `SOURCE_GUARDS` adds the second. The median landed change selects
+  about five files.
+- **Rejected: Vitest's own `--changed`.** It follows every import, so one change
+  in ten selects about 300 of 2,250 files, and listing them did not finish in
+  110 seconds on a loaded workstation. It would have caught one more broken
+  change of the 14.
+- **Rejected: retries and repeat runs.** The failures that pass when run again
+  came from the order of animation frames or page loads. Forty repeats on a
+  loaded machine did not show them. A retry would have hidden one real defect.
+- **Compile errors report early.** Seven groups knew of a type or lint error
+  after 1 to 5 minutes and reported it after 12 to 25, because `ci-gate` waits
+  for the shards. The shards now wait for `typecheck` (median 1.6 minutes). They
+  still end before the slowest database job (median 19 minutes), so a passing
+  group takes no longer.
+- **The first red shard ends the others in the queue.** This reported unit
+  failures 0.5 to 6 minutes sooner. No group had failures in two shards, so
+  nothing was hidden in that period; a later group could hide one.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because
@@ -398,12 +488,10 @@ is gone and the check exits 0.
   its path hash puts it, so one shard can run longer than the others; the
   model allows for today's slowest file (`supabase-migrations`, 55 to 84 s),
   and the first runs show the real spread.
-- Each coverage artifact covers one shard. Nothing reads them today; a
-  consumer would need a merged report.
 - The runner imports `parseCLI` from `vitest/node`. A Vitest upgrade that
   drops or changes it breaks `test:unit` loudly, never silently, and the
   runner tests check the selection through Vitest itself.
-- The matrix semantics (`needs.test-unit.result`, `fail-fast: false`) and
+- The matrix semantics (`needs.test-unit.result`, `fail-fast`) and
   the shard timings are GitHub behaviour this branch cannot run locally; the
   first pull-request run confirms them.
 - `test-e2e-smoke` runs even when `migrate` fails, spending free runner time
