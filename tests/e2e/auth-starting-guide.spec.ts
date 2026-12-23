@@ -57,15 +57,27 @@ async function removeGuide() {
   }
 
   await withOwner(env, async (db) => {
+    await db.query("begin");
+    await db.query("delete from public.workspace_guides where tenant_id = $1", [
+      DEMO,
+    ]);
+
     for (const table of [
-      "workspace_guides",
       "workspace_guide_disables",
       "workspace_guide_releases",
     ]) {
+      await db.query(
+        `alter table public.${table} disable trigger ${table}_no_mutate`,
+      );
       await db.query(`delete from public.${table} where tenant_id = $1`, [
         DEMO,
       ]);
+      await db.query(
+        `alter table public.${table} enable always trigger ${table}_no_mutate`,
+      );
     }
+
+    await db.query("commit");
   });
 }
 

@@ -5,11 +5,14 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE public.workspace_guides IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.workspace_guides, public.workspace_guide_releases,
+  public.workspace_guide_disables IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.workspace_guides) THEN
-    RAISE EXCEPTION 'workspace_guides holds rows; repair forward instead'
+  IF EXISTS (SELECT 1 FROM public.workspace_guides)
+     OR EXISTS (SELECT 1 FROM public.workspace_guide_releases)
+     OR EXISTS (SELECT 1 FROM public.workspace_guide_disables) THEN
+    RAISE EXCEPTION 'the starting guide tables hold rows; repair forward instead'
       USING ERRCODE = '23514';
   END IF;
 END;
