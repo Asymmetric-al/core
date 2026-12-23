@@ -593,6 +593,11 @@ test.describe("On every Data Tools address", () => {
 
     for (const address of ADDRESSES) {
       await page.goto(address);
+      await expect(page).toHaveURL(
+        new RegExp(
+          `${address === at("/data-tools") ? at("/data-tools/imports") : address}$`,
+        ),
+      );
       await expect(sections(page)).toBeVisible();
       await expect(
         page.getByRole("button", { name: /\bEve\b|assistant/i }),
