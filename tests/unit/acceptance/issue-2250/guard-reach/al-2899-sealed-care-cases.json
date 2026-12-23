@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-2899 (20270357170000): the sealed Member Care entry points run as tenant_guard and read and write six private tables that no other login can reach. Each is forced through the organization setting, notes and log rows can only be added, and private.care_worker_is_user(uuid,uuid,uuid) answers whether a login is the worker a case is about, so that nobody can be put on, or open, a case about themselves."
+  ],
+  "entries": [
+    "private.care_worker_is_user(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.lock_sealed_care_case(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.sealed_care_has_live_participant(uuid,uuid,uuid,text) EXECUTE",
+    "tenant_guard.sealed_care_open_emergency(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.sealed_care_person_is_live(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.sealed_care_review_audience(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.sealed_care_standing(uuid,uuid,uuid) EXECUTE"
+  ]
+}

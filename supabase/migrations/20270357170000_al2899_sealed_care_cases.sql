@@ -312,7 +312,8 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT p_tenant_id IS DISTINCT FROM tenant_guard.current_tenant_id()
+  SELECT p_tenant_id IS DISTINCT FROM
+         NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID
       OR p_user_id IS NULL
       OR EXISTS (
         SELECT 1
@@ -342,8 +343,6 @@ REVOKE ALL ON FUNCTION private.care_worker_is_user(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.care_worker_is_user(UUID, UUID, UUID) TO tenant_guard;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.sealed_care_person_is_live(
   p_tenant_id UUID,
@@ -370,6 +369,7 @@ $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID) IS
   'Whether this person may be on a sealed case about this worker now: live Member Care access, and not the worker (AL-2899).';
+ALTER FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID) TO tenant_guard;
@@ -403,6 +403,7 @@ $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_has_live_participant(UUID, UUID, UUID, TEXT) IS
   'Whether a sealed case still has a participant with live Member Care access, optionally in one care role and leaving one person out (AL-2899).';
+ALTER FUNCTION tenant_guard.sealed_care_has_live_participant(UUID, UUID, UUID, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_has_live_participant(UUID, UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_has_live_participant(UUID, UUID, UUID, TEXT) TO tenant_guard;
@@ -435,6 +436,7 @@ $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_open_emergency(UUID, UUID, UUID) IS
   'The use of emergency access that opens this sealed case for this person now, if there is one (AL-2899).';
+ALTER FUNCTION tenant_guard.sealed_care_open_emergency(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_open_emergency(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_open_emergency(UUID, UUID, UUID) TO tenant_guard;
@@ -472,6 +474,7 @@ $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_standing(UUID, UUID, UUID) IS
   'What this person is to a sealed case now: lead, counselor, carer, emergency, or NULL when the case does not exist for them (AL-2899).';
+ALTER FUNCTION tenant_guard.sealed_care_standing(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_standing(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_standing(UUID, UUID, UUID) TO tenant_guard;
@@ -513,6 +516,7 @@ $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID) IS
   'Whether this person reviews a use of emergency access: as a participant of the case, as another carer when no other participant is left, or NULL (AL-2899). Never the person who used it.';
+ALTER FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID) TO tenant_guard;
@@ -562,9 +566,13 @@ $$;
 
 COMMENT ON FUNCTION tenant_guard.lock_sealed_care_case(UUID, UUID, UUID) IS
   'Locks the worker and the sealed case for a command and returns what the caller is to the case. Somebody the case does not exist for is answered before any lock on it, as for an unknown id (AL-2899).';
+ALTER FUNCTION tenant_guard.lock_sealed_care_case(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.lock_sealed_care_case(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.lock_sealed_care_case(UUID, UUID, UUID) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.sealed_care_cases(
   p_tenant_id UUID,
