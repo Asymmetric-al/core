@@ -330,15 +330,26 @@ and `updated_receipt` (the retired corrected receipt).
 
 The donor's own "News and appeals" switch in the donor portal records an opt-out
 with no list, not `do_not_email`: turning it off writes one `unsubscribe` row
-(`source = 'user'`) for the address on the donor's own record, and receipts keep
-arriving. Turning it on removes that row and also sets `do_not_email` to false;
-it leaves every other suppression and `do_not_contact`. The switch shows off
-while either fact holds, and the page says that receipts are not emailed only
-while `do_not_email` is set. `public.update_donor_portal_profile` writes the
-choice and `public.donor_own_news_opt_out` answers the donor with yes or no. The
-opt-out belongs to the address, so donor records that share one address share
-it. Nothing changes the address of an existing donor record today, a change of
-sign-in e-mail included; code that comes to do so must carry the opt-out over.
+(`source = 'user'`) for the donor's address, and the choice stops no receipt.
+Turning it on removes that row and also sets `do_not_email` to false; it leaves
+every other suppression and `do_not_contact`. The switch shows off while either
+fact holds, and the page says that receipts are not emailed only while
+`do_not_email` is set. `public.update_donor_portal_profile` writes the choice and
+`public.donor_own_news_opt_out` answers the donor with yes or no.
+
+Both take the address from `private.donor_mail_key`, which chooses as the receipt
+sender does: the address on the donor record, else the profile address of the one
+login linked to the Party. With neither, the choice is refused. The opt-out
+belongs to the address, so a login address and a donor record with the same
+mailbox share it. Nothing changes the address of an existing donor record today,
+and a change of sign-in e-mail changes neither address; code that comes to change
+one of them must carry the opt-out over.
+
+Until `20270276170000` the switch stored "off" as `do_not_email`, while its page
+said that receipts always arrive. That migration converted those choices: each
+flagged donor with a linked login and a usable address got the opt-out with no
+list, and the flag was cleared. Other flagged donors kept the flag. Nothing in
+the application sets `do_not_email` any more.
 
 A list is an `email_suppression_groups` row, named by `email_suppressions.group_id`.
 A marketing message says which list it is sent to in `suppressionGroupId`. An
@@ -350,11 +361,17 @@ known. Deleting a list clears it from its opt-outs, which then stop all
 marketing; the delete is refused while an address on that list already holds an
 opt-out with no list. Two lists that one address left cannot both be deleted,
 because each delete would leave it an opt-out with no list. No application code
-writes a list opt-out yet, and no marketing sender exists.
+writes a list opt-out yet, and no marketing sender exists. The mail gateway judges
+every mail as transactional, so the first news sender must have its mail judged as
+marketing; otherwise no opt-out from news stops it.
 
-Rationale: an `unsubscribe` row is an opt-out from a list, a different fact
-from `do_not_email`, a bounce, a complaint or a manual block, so it stops no
-receipt. A global `do_not_contact`, a hard bounce, or a spam complaint stops
+Rationale: an `unsubscribe` row is an opt-out from news or from one list, a
+different fact from `do_not_email`, a bounce, a complaint or a manual block, so
+it stops no receipt. The accepted contract names `email_suppressions` and keeps
+unsubscribe, bounce and complaint as distinct `suppression_type` values "rather
+than interchangeable consent verdicts"
+([Suppression / Unsubscribe / Bounce / Complaint](../../../openspec/contracts/outbound-communications.md)),
+so the gate honours each row by its type. A global `do_not_contact`, a hard bounce, or a spam complaint stops
 all transactional mail — the last two also protect deliverability and honor
 Resend's terms. A donor can still download their own receipt whatever stops
 the email, because a download is not contact. Because one address can carry both an `unsubscribe`
@@ -508,9 +525,11 @@ These tables are server-only. RLS is enabled, `anon` and `authenticated` grants
 are revoked, and the service role is granted table access, except that it only
 reads `email_suppressions` and `email_events` (`20261218010100`). Application
 code must continue to access these tables only through server-side `@asym/api`
-handlers using the Supabase admin client. `email_events` and
-`email_suppressions` are written only by `mail_delivery_apply_event`, and an
-inbound message is stored only by `mail_inbound_store`; both run as their owner.
+handlers using the Supabase admin client. `email_events` is
+written only by `mail_delivery_apply_event`. `email_suppressions` is written by
+that function and, for a donor's own news choice, by
+`update_donor_portal_profile`. An inbound message is stored only by
+`mail_inbound_store`. All three run as their owner.
 
 ## Webhook Organization Resolution
 
