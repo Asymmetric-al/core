@@ -25,7 +25,7 @@ const reads: [
   [detail, "staged_gifts", "receipt_status", "string"],
   [detail, "donor_pledges", "fund_id", "string | null"],
   [detail, "donation_crm_links", "staged_gift_id", "string | null"],
-  [detail, "donor_activities", "title", "string"],
+  [detail, "staff_donor_activities", "title", "string"],
   [reports, "donations", "amount", "number"],
   [reports, "funds", "id", "string"],
   [reports, "donors", "id", "string", (keys) => keys.has("giving_preferences")],

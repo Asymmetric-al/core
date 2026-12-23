@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import {
   createFakeSupabaseClient,
@@ -121,6 +122,10 @@ function createFakeClient(
         );
       }
 
+      if (name === "staff_contribution_list") {
+        return answer(name, staffGiverRows(name, tables, args) ?? []);
+      }
+
       throw new Error(`Unexpected RPC ${name}`);
     },
     from: (table: string) => strict.from(table),
@@ -144,7 +149,8 @@ function createFakeClient(
     const after = idFilter?.startsWith("gt.") ? idFilter.slice(3) : null;
 
     const args =
-      name === "missionary_own_legacy_adjustments"
+      name === "missionary_own_legacy_adjustments" ||
+      name === "staff_contribution_list"
         ? z
             .object({ p_donation_ids: z.array(z.string()).optional() })
             .parse(await new Response(init?.body).json())

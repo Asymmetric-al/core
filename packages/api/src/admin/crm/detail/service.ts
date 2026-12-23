@@ -229,16 +229,15 @@ type HistoryCandidate =
       donation: DonationRow;
     };
 
-const INTAKE_COLUMNS =
-  "id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at";
-
 async function loadUnpostedIntake(
   client: RequestSessionClient,
   donorId: string,
 ): Promise<DonationRow[]> {
   const { data, error } = await client
     .rpc("staff_donor_gifts", { p_donor_id: donorId })
-    .select(`${INTAKE_COLUMNS}, pledge_linked`)
+    .select(
+      "id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at, pledge_linked",
+    )
     .eq("is_posted", false)
     .order("gift_date", { ascending: false })
     .order("created_at", { ascending: false, nullsFirst: false })
@@ -263,7 +262,9 @@ async function loadIntakeOfPostedGifts(
   const [gifts, givers] = await Promise.all([
     client
       .from("donations")
-      .select(INTAKE_COLUMNS)
+      .select(
+        "id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
+      )
       .eq("tenant_id", tenantId)
       .in("id", donationIds),
     client
