@@ -377,6 +377,35 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     await expect(refusal.json()).resolves.toMatchObject({ error: message });
   });
 
+  it("AL-696: PATCH says only that a refused code is not available, whatever the reason", async () => {
+    const message = "This code is not available. Choose another one.";
+
+    const refused = makeRpcClient({
+      data: null,
+      error: {
+        code: "23514",
+        message,
+        hint: "fund_code_unavailable",
+        details: null,
+      },
+    });
+
+    const refusal = await updateFund(
+      fundRequest({
+        transport: refused.transport,
+        request: jsonRequest("PATCH", { fundCode: "janet-doe" }),
+      }),
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+
+    expect(refusal.status).toBe(409);
+    const answer: unknown = await refusal.json();
+    expect(answer).toEqual({
+      error: message,
+      requestId: expect.any(String) as unknown,
+    });
+  });
+
   it.each([
     { fundCode: "-water" },
     { fundCode: "Water" },

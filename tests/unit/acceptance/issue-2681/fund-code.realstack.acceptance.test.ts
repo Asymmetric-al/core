@@ -29,6 +29,13 @@ const MIGRATION = "20270312060000_al696_fund_code.sql";
 const SET_SQL = "select public.set_organization_fund_code($1,$2,$3) as r";
 const FIXED_SQL = "select public.organization_fund_fixed_codes($1) as r";
 
+const UNAVAILABLE = {
+  ok: false,
+  code: "23514",
+  hint: "fund_code_unavailable",
+  message: "This code is not available. Choose another one.",
+};
+
 const defaultCode = (id: string) => `fund-${id.replaceAll("-", "")}`;
 
 const migrationSql = (file: string) =>
@@ -144,6 +151,47 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
     );
 
     return missionary;
+  };
+
+  const correctFund = async (side: Side, finance: Staff, fund: string) => {
+    const { donationId } = await giftIntake(db, side, {
+      lines: [{ amount: 1000 }],
+    });
+
+    const gift = randomUUID();
+    const donor = await existingDonor(db, side, { name: "Pat Giver" });
+    await db.query(
+      "update public.donations set donor_id=$1 where tenant_id=$2 and id=$3",
+      [donor, side.tenant, donationId],
+    );
+    await db.query(
+      `insert into public.posted_gifts(id,tenant_id,donation_id,source_occurrence_key,posting_kind,donor_id,
+         legal_entity_id,amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+       values ($1,$2,$3,$1::uuid::text,'manual',$4,$5,1000,'usd','2024-12-31','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+      [gift, side.tenant, donationId, donor, side.entity],
+    );
+
+    const line = readRowId(
+      (
+        await db.query(
+          `insert into public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
+           values ($1,$2,$3,'usd',1,$4,1000) returning id`,
+          [side.tenant, gift, side.entity, side.fund],
+        )
+      ).rows[0],
+    );
+
+    await db.query("set constraints all immediate");
+    await db.query(`create function pg_temp.correct_fund(uuid,uuid,jsonb)
+      returns uuid language sql security definer set search_path='' as $$
+        select private.append_posted_gift_successor($1,0,$2,'fund_correction',$3,'Reviewed correction',true) $$`);
+
+    return await asCaller(
+      db,
+      finance,
+      "select pg_temp.correct_fund($1,$2,$3)",
+      [gift, randomUUID(), { lineId: line, fundId: fund }],
+    );
   };
 
   describe("the code a fund starts with", () => {
@@ -269,12 +317,9 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         const other = await newFund(B);
 
         expect((await setCode(admin, first, "water")).ok).toBe(true);
-        await expect(setCode(admin, second, "water")).resolves.toMatchObject({
-          ok: false,
-          code: "23514",
-          hint: "fund_code_taken",
-          message: "Another fund already has this code. Choose another one.",
-        });
+        await expect(setCode(admin, second, "water")).resolves.toMatchObject(
+          UNAVAILABLE,
+        );
         await expect(codeOf(second)).resolves.toBe(defaultCode(second));
         expect((await setCode(stranger, other, "water")).ok).toBe(true);
       }));
@@ -286,7 +331,7 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
 
         await expect(
           setCode(admin, fund, defaultCode(randomUUID())),
-        ).resolves.toMatchObject({ ok: false, hint: "fund_code_taken" });
+        ).resolves.toMatchObject(UNAVAILABLE);
         expect((await setCode(admin, fund, "water")).ok).toBe(true);
         expect((await setCode(admin, fund, defaultCode(fund))).ok).toBe(true);
       }));
@@ -445,45 +490,7 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         const finance = await staff(db, A, "finance");
         const fund = await newFund(A);
 
-        const { donationId } = await giftIntake(db, A, {
-          lines: [{ amount: 1000 }],
-        });
-
-        const gift = randomUUID();
-        const donor = await existingDonor(db, A, { name: "Pat Giver" });
-        await db.query(
-          "update public.donations set donor_id=$1 where tenant_id=$2 and id=$3",
-          [donor, A.tenant, donationId],
-        );
-        await db.query(
-          `insert into public.posted_gifts(id,tenant_id,donation_id,source_occurrence_key,posting_kind,donor_id,
-             legal_entity_id,amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
-           values ($1,$2,$3,$1::uuid::text,'manual',$4,$5,1000,'usd','2024-12-31','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
-          [gift, A.tenant, donationId, donor, A.entity],
-        );
-
-        const line = readRowId(
-          (
-            await db.query(
-              `insert into public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
-               values ($1,$2,$3,'usd',1,$4,1000) returning id`,
-              [A.tenant, gift, A.entity, A.fund],
-            )
-          ).rows[0],
-        );
-
-        await db.query("set constraints all immediate");
-        await db.query(`create function pg_temp.correct_fund(uuid,uuid,jsonb)
-          returns uuid language sql security definer set search_path='' as $$
-            select private.append_posted_gift_successor($1,0,$2,'fund_correction',$3,'Reviewed correction',true) $$`);
-
-        const corrected = await asCaller(
-          db,
-          finance,
-          "select pg_temp.correct_fund($1,$2,$3)",
-          [gift, randomUUID(), { lineId: line, fundId: fund }],
-        );
-
+        const corrected = await correctFund(A, finance, fund);
         expect(corrected.ok, corrected.message).toBe(true);
         await expect(setCode(admin, fund, "wells")).resolves.toMatchObject({
           ok: false,
@@ -492,7 +499,7 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         await expect(fixedCodes(admin)).resolves.toContain(fund);
       }));
 
-    it("refuses a code with the legal name of a restricted worker, however it is written, and says no name", () =>
+    it("refuses a code with the legal name of a restricted worker, however it is written", () =>
       inTx(db, async () => {
         const { A, B, admin } = await world();
         const stranger = await staff(db, B, "admin");
@@ -509,18 +516,35 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
           "zebediah-relief",
         ]) {
           await expect(setCode(admin, fund, code), code).resolves.toMatchObject(
-            {
-              ok: false,
-              code: "23514",
-              hint: "fund_code_names_worker",
-              message:
-                "This code contains a name your organization keeps private. Choose another one.",
-            },
+            UNAVAILABLE,
           );
         }
 
         expect((await setCode(admin, fund, "janet-relief")).ok).toBe(true);
         expect((await setCode(stranger, elsewhere, "janet-doe")).ok).toBe(true);
+      }));
+
+    it("gives one answer for a code that is taken, reserved for another fund, or names a private worker", () =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const first = await newFund(A);
+        const second = await newFund(A);
+        await protectedWorker(A, "Janet Doe");
+        expect((await setCode(admin, first, "water")).ok).toBe(true);
+
+        const taken = await setCode(admin, second, "water");
+
+        const reserved = await setCode(
+          admin,
+          second,
+          defaultCode(randomUUID()),
+        );
+
+        const named = await setCode(admin, second, "janet-doe");
+
+        expect(taken).toMatchObject(UNAVAILABLE);
+        expect(reserved).toEqual(taken);
+        expect(named).toEqual(taken);
       }));
   });
 

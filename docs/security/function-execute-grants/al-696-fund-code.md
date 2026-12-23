@@ -16,6 +16,8 @@ from its own ID, whoever inserts it. `set_organization_fund_code` and
 `organization_fund_fixed_codes` need `contributions.manage_settings`, like every
 other fund command; only administrators hold it. The command writes one
 `crm_command_logs` row and one `audit_logs` row with the code before and after.
+A code that is taken, that has the form of another fund's first code, or that
+names a withheld worker gets one refusal (`fund_code_unavailable`).
 
 The two `private` helpers answer only true or false, refuse a tenant other than
 the one the guard set, and no request role may run them. `tenant_guard` runs

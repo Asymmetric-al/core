@@ -76,7 +76,7 @@ Staff with `contributions.manage_settings` MUST be able to change the code of an
 
 - GIVEN a worker whose name the organization withholds
 - WHEN staff set a code that contains that worker's legal name
-- THEN the command refuses without repeating the name
+- THEN the command refuses with the same answer as for a code that another fund has, so the refusal does not say that the worker exists
 
 ## MODIFIED Requirements
 

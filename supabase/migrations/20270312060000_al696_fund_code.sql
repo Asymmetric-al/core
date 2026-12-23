@@ -23,7 +23,9 @@
 --    whose name is withheld. It reads the names the publish check reads, and
 --    compares them without separators, because a code has no spaces.
 --    private.party_alias_problem() does not fit: it compares one worker's
---    alias with that worker's own legal name.
+--    alias with that worker's own legal name. A code that is taken, that has
+--    the form of another fund's first code, or that names such a worker gets
+--    one answer, so the refusal does not say that the worker exists.
 -- 5. tenant_guard.organization_fund_fixed_codes() lists the organization funds
 --    whose code can no longer change, for the Funds page.
 --
@@ -203,6 +205,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_fund RECORD;
   v_own_default TEXT;
+  v_unavailable BOOLEAN;
   v_before JSONB;
   v_after JSONB;
 BEGIN
@@ -245,30 +248,29 @@ BEGIN
   -- A code in the form of a default belongs to the fund with that ID, also when
   -- that fund does not exist yet.
   v_own_default := 'fund-' || pg_catalog.replace(v_fund.id::TEXT, '-', '');
-  IF p_fund_code <> v_own_default THEN
-    IF p_fund_code ~ '^fund-[0-9a-f]{32}$' THEN
-      RAISE EXCEPTION 'Another fund already has this code. Choose another one.'
-        USING ERRCODE = '23514',
-              HINT = 'fund_code_taken';
-    END IF;
-    IF private.fund_code_names_worker(v_ctx.tenant_id, p_fund_code) THEN
-      RAISE EXCEPTION 'This code contains a name your organization keeps private. Choose another one.'
-        USING ERRCODE = '23514',
-              HINT = 'fund_code_names_worker';
-    END IF;
+  v_unavailable := p_fund_code <> v_own_default
+    AND (p_fund_code ~ '^fund-[0-9a-f]{32}$'
+         OR private.fund_code_names_worker(v_ctx.tenant_id, p_fund_code));
+
+  IF NOT v_unavailable THEN
+    BEGIN
+      UPDATE public.funds AS f
+         SET fund_code = p_fund_code,
+             updated_at = pg_catalog.clock_timestamp()
+       WHERE f.tenant_id = v_ctx.tenant_id
+         AND f.id = v_fund.id;
+    EXCEPTION WHEN unique_violation THEN
+      v_unavailable := true;
+    END;
   END IF;
 
-  BEGIN
-    UPDATE public.funds AS f
-       SET fund_code = p_fund_code,
-           updated_at = pg_catalog.clock_timestamp()
-     WHERE f.tenant_id = v_ctx.tenant_id
-       AND f.id = v_fund.id;
-  EXCEPTION WHEN unique_violation THEN
-    RAISE EXCEPTION 'Another fund already has this code. Choose another one.'
+  -- One answer for a taken code, a reserved form and a withheld name: a
+  -- separate one would tell staff who typed a name that such a worker exists.
+  IF v_unavailable THEN
+    RAISE EXCEPTION 'This code is not available. Choose another one.'
       USING ERRCODE = '23514',
-            HINT = 'fund_code_taken';
-  END;
+            HINT = 'fund_code_unavailable';
+  END IF;
 
   v_before := pg_catalog.jsonb_build_object('fund_code', v_fund.fund_code);
   v_after := pg_catalog.jsonb_build_object('fund_code', p_fund_code);
