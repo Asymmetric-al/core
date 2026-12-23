@@ -23043,6 +23043,10 @@ export type Database = {
           host: string;
         }[];
       };
+      web_studio_release_fund_unavailable: {
+        Args: { p_release_id: string | null; p_tenant_id: string };
+        Returns: boolean;
+      };
       web_studio_site_live_host: {
         Args: { p_site_id: string | null; p_tenant_id: string };
         Returns: {

@@ -40,7 +40,7 @@ type ScheduledWork = {
 
 type ScheduleAnswer =
   | ScheduledWork[]
-  | { claimed: true; attempt: number }
+  | { claimed: true; attempt: number; provider_read_account: string }
   | { outcome: "applied"; disable_op_id?: string }
   | { outcome: "linked" };
 
@@ -56,7 +56,11 @@ function schedule(monthly: ScheduledWork[], legacy: ScheduledWork[] = []) {
   > = {
     money_due_work: legacy,
     recurring_due_work: monthly,
-    claim_provider_event: { claimed: true, attempt: 3 },
+    claim_provider_event: {
+      claimed: true,
+      attempt: 3,
+      provider_read_account: "acct_A",
+    },
     apply_invoice: { outcome: "applied" },
     record_recurring_op_result: { outcome: "linked" },
   };

@@ -100,6 +100,7 @@ const paymentEventSchema = z.object({
 });
 
 const claimPaymentOutcomeSchema = z.object({
+  provider_read_account: z.string().nullish(),
   claimed: z.boolean().optional(),
   terminal: z.boolean().optional(),
   outcome: z.string().optional(),
@@ -429,6 +430,15 @@ export function createStripePaymentEventsWebhookHandler(
       let payments: RecurringInvoice | null = null;
 
       if (invoiceId && accountId) {
+        if (claimData.provider_read_account !== accountId) {
+          await recordFailure(
+            "invoice_read_unavailable",
+            "Invoice payments require access to the original account.",
+          );
+
+          return retryLater(event.id, "invoice_read_unavailable");
+        }
+
         try {
           payments = await invoiceReader().retrieveInvoiceWithPayments({
             account: accountId,

@@ -301,7 +301,12 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
         summary([fund("notes", "Notes for Schools", { shortcutRank: 1 })]),
       ),
     );
-    const { view, input, navigate } = await openSearch(["admin.reports.view"]);
+
+    const { view, input, navigate } = await openSearch([
+      "admin.crm.manage",
+      "admin.reports.view",
+    ]);
+
     await view.findByRole("option", { name: /Notes for Schools/ });
     fireEvent.change(input, { target: { value: "notes" } });
     fireEvent.keyDown(input, { key: "Enter" });

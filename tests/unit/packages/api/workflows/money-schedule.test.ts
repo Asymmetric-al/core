@@ -214,6 +214,7 @@ function fakeRpc(
           claimed: true,
           terminal: false,
           outcome: "claimed",
+          provider_read_account: "acct_alpha1",
           attempt: 2,
         },
         error: null,
@@ -459,6 +460,29 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       p_event_id: ACCOUNT_EVENT,
       p_attempt: 2,
       p_snapshot: { id: "acct_alpha1", livemode: false },
+    });
+  });
+
+  it("applies a signed account closure under lease without reading Stripe", async () => {
+    const { rpc, calls } = fakeRpc([
+      {
+        kind: "account_event",
+        id: ACCOUNT_EVENT,
+        tenant_id: TENANT,
+        detail: "v2.core.account.closed|acct_alpha1",
+      },
+    ]);
+
+    const retrieve = vi.fn().mockRejectedValue(new Error("access lost"));
+    await runMoneySchedule(deps({ accountReader: () => ({ retrieve }) }, rpc));
+
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(
+      calls.find((call) => call.fn === "apply_account_event")?.args,
+    ).toEqual({
+      p_event_id: ACCOUNT_EVENT,
+      p_attempt: 2,
+      p_snapshot: null,
     });
   });
 
