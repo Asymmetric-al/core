@@ -8081,6 +8081,161 @@ export type Database = {
           },
         ];
       };
+      imports_migration_gate_evidence: {
+        Row: {
+          environment: string;
+          evidence_reference: string;
+          gate_id: string;
+          id: string;
+          operator_id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          target: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          evidence_reference: string;
+          gate_id: string;
+          id?: string;
+          operator_id: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          target: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          evidence_reference?: string;
+          gate_id?: string;
+          id?: string;
+          operator_id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          target?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_gate_evidence_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_global_gate_evidence: {
+        Row: {
+          environment: string;
+          evidence_reference: string;
+          gate_id: string;
+          id: string;
+          operator_id: string;
+          recorded_at: string;
+          target: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          evidence_reference: string;
+          gate_id: string;
+          id?: string;
+          operator_id: string;
+          recorded_at?: string;
+          target: string;
+        };
+        Update: {
+          environment?: string;
+          evidence_reference?: string;
+          gate_id?: string;
+          id?: string;
+          operator_id?: string;
+          recorded_at?: string;
+          target?: string;
+        };
+        Relationships: [];
+      };
+      imports_migration_global_reversal_changes: {
+        Row: {
+          changed_at: string;
+          environment: string;
+          is_on: boolean;
+          operator_id: string;
+          revision: number;
+          was_on: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          changed_at?: string;
+          environment: string;
+          is_on: boolean;
+          operator_id: string;
+          revision: number;
+          was_on: boolean;
+        };
+        Update: {
+          changed_at?: string;
+          environment?: string;
+          is_on?: boolean;
+          operator_id?: string;
+          revision?: number;
+          was_on?: boolean;
+        };
+        Relationships: [];
+      };
+      imports_migration_switch_changes: {
+        Row: {
+          changed_at: string;
+          checked_gates: string[];
+          environment: string;
+          is_on: boolean;
+          monitor_id: string | null;
+          operator_id: string | null;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          target: string;
+          tenant_id: string;
+          was_on: boolean;
+        };
+        ComputedFields: never;
+        Insert: {
+          changed_at?: string;
+          checked_gates: string[];
+          environment: string;
+          is_on: boolean;
+          monitor_id?: string | null;
+          operator_id?: string | null;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          target: string;
+          tenant_id: string;
+          was_on: boolean;
+        };
+        Update: {
+          changed_at?: string;
+          checked_gates?: string[];
+          environment?: string;
+          is_on?: boolean;
+          monitor_id?: string | null;
+          operator_id?: string | null;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision?: number;
+          target?: string;
+          tenant_id?: string;
+          was_on?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_switch_changes_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       legacy_account_invitations: {
         Row: {
           accepted_at: string | null;
@@ -17757,6 +17912,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_imports_switch: {
+        Args: {
+          p_expected_revision: number | null;
+          p_gates: Json | null;
+          p_needs_reversal: boolean | null;
+          p_on: boolean | null;
+          p_target: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       change_membership_role: {
         Args: {
           p_expected_updated_at?: string | null;
@@ -19343,6 +19509,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      halt_imports_kind: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_revision: number | null;
+          p_monitor_id: string | null;
+          p_target: string | null;
+        };
+        Returns: Json;
+      };
       has_eve_policy_permission: {
         Args: {
           p_actor_role: string | null;
@@ -19352,6 +19527,7 @@ export type Database = {
         };
         Returns: boolean;
       };
+      imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
       inbound_email_ensure_routing_review: {
         Args: {
           p_candidate_inbox_ids: string[] | null;
@@ -21060,6 +21236,11 @@ export type Database = {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
       };
+      read_imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
+      read_job_imports_switches: {
+        Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
       read_member_invitation_dispatch: {
         Args: {
           p_dispatch_id: string | null;
@@ -21265,6 +21446,23 @@ export type Database = {
           p_user_agent: string | null;
         };
         Returns: string;
+      };
+      record_global_imports_gate_evidence: {
+        Args: {
+          p_evidence_reference: string | null;
+          p_gate_id: string | null;
+          p_target: string | null;
+        };
+        Returns: Json;
+      };
+      record_imports_gate_evidence: {
+        Args: {
+          p_evidence_reference: string | null;
+          p_gate_id: string | null;
+          p_target: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       record_mail_suppression_audit: {
         Args: { p_details: Json | null; p_email_send_log_id: string | null };
@@ -22119,6 +22317,10 @@ export type Database = {
           p_reason: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      set_import_reversal_everywhere: {
+        Args: { p_expected_revision: number | null; p_on: boolean | null };
         Returns: Json;
       };
       set_large_gift_threshold: {
