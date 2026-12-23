@@ -560,8 +560,8 @@ describe.skipIf(!ADMIN_URL)(
             [orphan, id.TA, randomUUID()],
           );
           await db.query(
-            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
-             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3)`,
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id, fund_code)
+             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3, 'fund-of-nobody')`,
             [orphanFund, id.TA, orphan],
           );
           const A = { tenant: id.TA, site: id.sites.a, kind: "page" as const };
