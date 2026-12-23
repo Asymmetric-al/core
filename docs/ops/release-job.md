@@ -3562,7 +3562,7 @@ again. If the zero-rows migration (`20270197010000`) is itself rolled back,
 donors created before it is applied again have no stored row; the backfill job
 is run again after it is applied again.
 
-The CRM people list: `20270271010000_al2671_crm_kept_giving_list.sql` adds
+The CRM people list: `20270275010000_al2671_crm_kept_giving_list.sql` adds
 `private.crm_donor_giving`, one row a person with the lifetime given and last
 gift the list shows, kept by triggers on `private.donor_giving` and
 `public.donors`. The migration lists every organization that already has people
@@ -3580,7 +3580,7 @@ figures but keeps the slower path that reads every posted gift. A later
 `--verify-only` check that finds a difference puts the organization back on the
 pending list so the list returns to that path at once, but `--verify-only` does
 not repair mismatched rows; run a full pass without `--verify-only` to repair
-them or after a Down and a second apply of `20270271010000`.
+them or after a Down and a second apply of `20270275010000`.
 
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and

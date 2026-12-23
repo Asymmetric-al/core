@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const NAME = "20270271010000_al2671_crm_kept_giving_list.sql";
+const NAME = "20270275010000_al2671_crm_kept_giving_list.sql";
 
 const transactionOf = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");

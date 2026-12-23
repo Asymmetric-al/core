@@ -82,9 +82,9 @@
 -- Check begins
 --   SELECT pg_catalog.to_regclass('private.crm_donor_giving') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270271010000.
+-- Version: 20270275010000.
 --
--- Down: rollback_20270271010000_al2671_crm_kept_giving_list.sql drops what
+-- Down: rollback_20270275010000_al2671_crm_kept_giving_list.sql drops what
 -- this file adds. Run it before the Down of any older giving migration: the
 -- kept rows follow private.donor_giving.
 
