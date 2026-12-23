@@ -260,6 +260,16 @@ export async function stagedForUnpaid(db: Client, side: Side) {
   await asGuard(db, side, STAGE, [side.tenant, donationId]);
 }
 
+export async function stagedThenFailed(db: Client, side: Side) {
+  await stagedForUnpaid(db, side);
+  await asGuard(
+    db,
+    side,
+    "UPDATE public.staged_gifts SET status = 'failed' WHERE tenant_id = $1",
+    [side.tenant],
+  );
+}
+
 export async function stagedWithoutEntity(db: Client, side: Side) {
   const donationId = randomUUID();
   await role(db, null);
