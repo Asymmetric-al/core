@@ -18,9 +18,12 @@
 -- What a row says:
 --   settlement       a payment the provider settled. gift_method is card or
 --                    ach only when the provider's own event names that one
---                    method; otherwise it is NULL, which means not known. The
---                    kind of card (credit, debit, prepaid) is not in the event
---                    and is not claimed.
+--                    method; otherwise it is NULL, which means not known. For
+--                    a monthly gift the event names the only method its
+--                    invoice allowed. A payment that someone attached to the
+--                    invoice by hand in Stripe can differ from that; its date
+--                    is right all the same. The kind of card (credit, debit,
+--                    prepaid) is not in the event and is not claimed.
 --   source_recorded  a gift recorded outside Asym (ADR-IM-013). The date is
 --                    the source's own. No U.S. rule, time zone or tender is
 --                    claimed for it.
