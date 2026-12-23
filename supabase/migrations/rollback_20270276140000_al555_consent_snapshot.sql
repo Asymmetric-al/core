@@ -1,4 +1,4 @@
--- Down for 20270271140000_al555_consent_snapshot.sql. New mail stops writing
+-- Down for 20270276140000_al555_consent_snapshot.sql. New mail stops writing
 -- snapshots. The snapshots already written stay.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
