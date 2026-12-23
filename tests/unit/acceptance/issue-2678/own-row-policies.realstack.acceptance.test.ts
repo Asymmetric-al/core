@@ -65,6 +65,12 @@ const OLD_POLICIES = {
   ],
 } satisfies Record<string, [string, string, string | null]>;
 
+const CLOSED_READS: Partial<Record<keyof typeof OLD_POLICIES, string[]>> = {
+  donations: ["donor", "missionary"],
+  donor_pledges: ["donor"],
+  donor_activities: ["donor"],
+};
+
 const FIXTURE_ROWS = {
   donors: ["dA", "dAB", "dC", "d2"],
   donations: ["gA", "gC", "g2", "gB"],
@@ -99,6 +105,25 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     type Who = keyof typeof who;
+
+    const roleOf = {
+      donorA: "donor",
+      donorAinB: "donor",
+      donorAforgedB: "donor",
+      claimed: "donor",
+      donor2: "donor",
+      missionary: "missionary",
+      missionaryInB: "missionary",
+      missionary2: "missionary",
+      staff: "staff",
+      staffB: "staff",
+    } satisfies Record<Who, string>;
+
+    function closedRoles(table: string): string[] {
+      return Object.entries(CLOSED_READS).flatMap(([closed, roles]) =>
+        closed === table ? roles : [],
+      );
+    }
 
     function isCallerName(label: string): label is Who {
       return Object.hasOwn(who, label);
@@ -164,22 +189,22 @@ describe.skipIf(!ADMIN_URL)(
         staffB: ["dAB"],
       },
       donations: {
-        donorA: ["gA"],
-        claimed: ["gC"],
-        donor2: ["g2"],
-        donorAinB: ["gB"],
+        donorA: [],
+        claimed: [],
+        donor2: [],
+        donorAinB: [],
         donorAforgedB: [],
-        missionary: ["gA"],
-        missionary2: ["g2", "gC"],
-        missionaryInB: ["gB"],
+        missionary: [],
+        missionary2: [],
+        missionaryInB: [],
         staff: ["g2", "gA", "gC"],
         staffB: ["gB"],
       },
       donor_pledges: {
-        donorA: ["plA"],
-        claimed: ["plC"],
-        donor2: ["pl2"],
-        donorAinB: ["plB"],
+        donorA: [],
+        claimed: [],
+        donor2: [],
+        donorAinB: [],
         donorAforgedB: [],
         missionary: ["plA"],
         missionary2: ["pl2", "plC"],
@@ -188,10 +213,10 @@ describe.skipIf(!ADMIN_URL)(
         staffB: ["plB"],
       },
       donor_activities: {
-        donorA: ["aA"],
-        claimed: ["aC"],
-        donor2: ["a2"],
-        donorAinB: ["aB"],
+        donorA: [],
+        claimed: [],
+        donor2: [],
+        donorAinB: [],
         donorAforgedB: [],
         missionary: [],
         staff: ["a2", "aA", "aC"],
@@ -271,7 +296,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it.each(Object.entries(expected))(
-      "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant",
+      "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant (AL-2671: donations, donor_activities and donor_pledges answer a donor no row, and donations a missionary none; they read them through the gated readers)",
       async (table, cells) => {
         for (const [person, rows] of Object.entries(cells)) {
           await expect(
@@ -282,7 +307,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id", async () => {
+    it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id (AL-2671: the donations and donor_activities policies have no own-row branch left, and donor_pledges has the missionary's alone)", async () => {
       const donor = await db.query(
         "select profile_id from public.donors where id = $1",
         [id.dC],
@@ -304,7 +329,8 @@ describe.skipIf(!ADMIN_URL)(
           ('follows', 'tenant scoped own or staff read'),
           ('donor_feed_preferences', 'donor_feed_preferences_own_select'),
           ('donor_feed_preferences', 'donor_feed_preferences_own_insert'),
-          ('donor_feed_preferences', 'donor_feed_preferences_own_update'))`);
+          ('donor_feed_preferences', 'donor_feed_preferences_own_update'))
+        order by policyname`);
 
       expect(policies.rows).toHaveLength(9);
 
@@ -312,14 +338,31 @@ describe.skipIf(!ADMIN_URL)(
         expect(p.text, p.policyname).not.toMatch(
           /profile_id|caller_profile_ids/,
         );
-        expect(p.text, p.policyname).toMatch(
-          /account_links|caller_missionary_ids|caller_donor_ids/,
-        );
       }
+
+      const ownRowSources = policies.rows.map((p) => [
+        p.policyname,
+        ...new Set(
+          p.text.match(/account_links|caller_missionary_ids|caller_donor_ids/g),
+        ),
+      ]);
+
+      expect(ownRowSources).toEqual([
+        ["donations owner or staff select"],
+        ["donor activities owner or staff select"],
+        ["donor pledges owner or staff select", "caller_missionary_ids"],
+        ["donor_feed_preferences_own_insert", "caller_donor_ids"],
+        ["donor_feed_preferences_own_select", "caller_donor_ids"],
+        ["donor_feed_preferences_own_update", "caller_donor_ids"],
+        ["donors owner or staff select", "account_links"],
+        ["missionaries own row key read", "account_links"],
+        ["tenant scoped own or staff read", "caller_donor_ids"],
+      ]);
     });
 
-    it("compared with the policies of the base, every caller but the claimed donor reads exactly the same rows, and the claimed donor gains only their own (D-18, AL-2675: the base's texts lose their super-admin branch, whose function WP2c rest B dropped; no fixture caller's profile says super_admin, so each comparison reads the same rows with or without it)", async () => {
+    it("compared with the policies of the base, every caller but the claimed donor reads exactly the same rows, and the claimed donor gains only their own (D-18, AL-2675: the base's texts lose their super-admin branch, whose function WP2c rest B dropped; no fixture caller's profile says super_admin, so each comparison reads the same rows with or without it; AL-2671: a donor or missionary whose direct read is closed reads no row now, and their own under the base's text)", async () => {
       for (const [table, [policy, using]] of Object.entries(OLD_POLICIES)) {
+        const closed = closedRoles(table);
         const people = Object.keys(who).map(callerName);
         const now: Record<string, string[]> = {};
 
@@ -350,12 +393,24 @@ describe.skipIf(!ADMIN_URL)(
         ).toBeLessThanOrEqual(1);
 
         for (const [person, rows] of Object.entries(unchanged)) {
-          expect(now[person], `${table} ${person}`).toEqual(rows);
+          expect(now[person], `${table} ${person}`).toEqual(
+            closed.includes(roleOf[callerName(person)]) ? [] : rows,
+          );
+        }
+
+        for (const role of closed) {
+          expect(
+            Object.entries(before).filter(
+              ([person, rows]) =>
+                roleOf[callerName(person)] === role && rows.length > 0,
+            ).length,
+            `${table} ${role} before`,
+          ).toBeGreaterThanOrEqual(3);
         }
       }
     });
 
-    it("for every seeded membership, each own-row table reads the same rows under the base's policy and the new one, except the seeded donor record linked without a profile, which only its own login gains (D-18, AL-2675: the base's texts lose their super-admin branch, as above)", async () => {
+    it("for every seeded membership, each own-row table reads the same rows under the base's policy and the new one, except the seeded donor record linked without a profile, which only its own login gains (D-18, AL-2675: the base's texts lose their super-admin branch, as above; AL-2671: a donor or missionary whose direct read is closed loses every row of it)", async () => {
       const seeded = {
         owner: "11111111-1111-1111-1111-111111111111",
         morgan: "33333333-3333-3333-3333-333333333333",
@@ -370,8 +425,9 @@ describe.skipIf(!ADMIN_URL)(
         user_id: string;
         tenant_id: string;
         id: string;
+        role: string;
       }>(
-        "select user_id, tenant_id, id from authz.memberships where user_id = any($1::uuid[]) and is_active order by user_id, tenant_id, role",
+        "select user_id, tenant_id, id, role::text from authz.memberships where user_id = any($1::uuid[]) and is_active order by user_id, tenant_id, role",
         [Object.values(seeded)],
       );
 
@@ -427,7 +483,9 @@ describe.skipIf(!ADMIN_URL)(
             (r) => !readStrings(now[m.id]).includes(r),
           );
 
-          expect(lost, `${table} ${byUser[m.user_id]} lost`).toEqual([]);
+          expect(lost, `${table} ${byUser[m.user_id]} lost`).toEqual(
+            closedRoles(table).includes(m.role) ? before[m.id] : [],
+          );
           expect(gained, `${table} ${byUser[m.user_id]} gained`).toEqual(
             table === "donors" &&
               m.user_id === seeded.riley &&
