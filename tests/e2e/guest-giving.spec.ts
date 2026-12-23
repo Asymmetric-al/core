@@ -70,6 +70,8 @@ const WORDS = {
     "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
   toMissionary: "Your gift goes to a missionary of this ministry.",
   purpose: "What your gift is for",
+  earlierTerms:
+    "You started this gift earlier, when the description of what it is for was different, so this attempt took no payment. Read the earlier description, then choose Give to continue.",
   termsChanged:
     "The description of what this gift is for has changed, so this attempt took no payment. Read the new description, then choose Give to continue.",
 };
@@ -676,6 +678,41 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   ]);
   expect(shown).toBe(`${name}\n${second}`);
 
+  const third = "Repairs only, from next year.";
+  await db.query("UPDATE public.funds SET public_note = $2 WHERE id = $1", [
+    fund,
+    third,
+  ]);
+  await page.reload();
+  await expect(purpose).toContainText(third);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("First name").fill("Ada");
+  await page.getByLabel("Last name").fill("Lovelace");
+  await waitForChallenge(page);
+  await give.focus();
+  await page.keyboard.press("Enter");
+  await expect(alert).toContainText(WORDS.earlierTerms);
+  await expect(alert).toContainText(second);
+  await expect(alert).toBeInViewport();
+  await expect(purpose).toContainText(second);
+  await expect(page.getByText(third)).toHaveCount(0);
+  expect(posts).toHaveLength(2);
+  await expectInsideThePage(page, purpose);
+  await expectInsideThePage(page, alert);
+  await expectNoSeriousAxeViolations(page);
+  await saveScreen(page, `earlier-${width}`);
+  await sizeText(page, "200%");
+  await expectInsideThePage(page, purpose);
+  await expectInsideThePage(page, alert);
+  await sizeText(page, "");
+  await waitForChallenge(page);
+  await give.focus();
+  await page.keyboard.press("Enter");
+  await expect(alert).toHaveText(WORDS.unconfirmed);
+  expect(await savedTermsOf(fund)).toEqual([
+    { state: "captured", text: shown },
+  ]);
+
   const after = await givingCounts(db, world.tenants.A);
   expect(after.gifts - before.gifts).toBe(1);
 
@@ -869,8 +906,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       page,
     }) => {
       const { fund, posts, words } = await giveAfterTheWordsChange(page, width);
-      expect(posts).toHaveLength(2);
+      expect(posts).toHaveLength(3);
       expect(posts[1]?.fundTerms?.[0]?.fundId).toBe(fund);
+      expect(posts[2]?.fundTerms).toEqual(posts[1]?.fundTerms);
       expect(posts[1]?.fundTerms).not.toEqual(posts[0]?.fundTerms);
       expect(JSON.stringify(posts)).not.toContain(words);
     });
