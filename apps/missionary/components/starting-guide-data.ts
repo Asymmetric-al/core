@@ -7,7 +7,10 @@ import {
 import { ownApiFetch } from "@asym/database/own-api";
 import { useQuery } from "@tanstack/react-query";
 
-import type { GuideEntryAnswer } from "@asym/api/starting-guide/answer";
+import type {
+  GuideEntryAnswer,
+  OfferedGuideAnswer,
+} from "@asym/api/starting-guide/answer";
 import type { z } from "zod";
 
 const ENTRY_KEY = ["missionary", "starting-guide", "entry"] as const;
@@ -31,12 +34,22 @@ async function readAnswer<Schema extends z.ZodType>(
 export function useStartingGuideEntry({ enabled }: { enabled: boolean }) {
   return useQuery({
     queryKey: ENTRY_KEY,
-    queryFn: async ({ signal }) =>
-      await readAnswer(
+    queryFn: async ({ signal, client }) => {
+      const answer = await readAnswer(
         "/api/missionary/starting-guide/entry",
         guideEntryAnswerSchema,
         signal,
-      ),
+      );
+
+      if (answer.state === "not_offered") {
+        client.setQueryData<OfferedGuideAnswer>(
+          GUIDE_KEY,
+          (cached) => cached && answer,
+        );
+      }
+
+      return answer;
+    },
     enabled,
     retry: false,
     staleTime: 0,
@@ -70,5 +83,6 @@ export function useStartingGuide() {
     },
     retry: false,
     staleTime: 0,
+    gcTime: 0,
   });
 }
