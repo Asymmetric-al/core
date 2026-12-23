@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { JsonObject } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
   afterAll,
@@ -18,6 +18,7 @@ import {
   readColumn,
   readInteger,
 } from "../../../fixtures/pg-results";
+import type { ChunkWork } from "../../../../packages/api/src/workflows/chunk-job";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { describeChunkLease } from "./chunk-scenarios";
 import {
@@ -25,9 +26,15 @@ import {
   SUBJECT_TYPE,
   claimArgs,
   completeArgs,
+  dataOf,
+  deliver,
+  drain,
+  fixtureJob,
   leaseRowSchema,
+  outbox,
   renewArgs,
   requestRowSchema,
+  send,
 } from "./harness";
 import type { Answer, World } from "./harness";
 
@@ -36,10 +43,16 @@ const TABLE = "public.workflow_chunk_leases";
 const LEDGER = "public.workflow_dispatch_requests";
 
 const COMMANDS = [
-  ["claim_workflow_chunk", "uuid, uuid, integer, bigint, integer"],
+  [
+    "claim_workflow_chunk",
+    "uuid, uuid, integer, bigint, integer, integer, boolean",
+  ],
   ["renew_workflow_chunk", "uuid, uuid, bigint, integer"],
   ["complete_workflow_chunk", "uuid, uuid, bigint, jsonb, boolean"],
 ] as const;
+
+const outcomeOf = (answer: Json) =>
+  z.object({ outcome: z.string() }).parse(answer).outcome;
 
 const failureSchema = z.object({ code: z.string(), message: z.string() });
 
@@ -151,6 +164,63 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
     },
     requests: async () => await rowsOf(LEDGER, requestRowSchema),
     leases: async () => await rowsOf(TABLE, leaseRowSchema),
+    read: async (query) => {
+      const values: string[] = [A, B];
+      const where: string[] = ["tenant_id in ($1, $2)"];
+
+      for (const [column, filter] of query) {
+        if (["select", "order", "limit"].includes(column)) {
+          continue;
+        }
+
+        const [operator, ...rest] = filter.split(".");
+
+        const sign = new Map([
+          ["eq", "="],
+          ["lte", "<="],
+        ]).get(operator ?? "");
+
+        if (sign === undefined) {
+          throw new Error(`Unexpected filter ${column}=${filter}`);
+        }
+
+        values.push(rest.join("."));
+        where.push(`${pg.escapeIdentifier(column)} ${sign} $${values.length}`);
+      }
+
+      const orders = (query.get("order") ?? "created_at.asc")
+        .split(",")
+        .map((part) => {
+          const [column = "", direction] = part.split(".");
+
+          return `${pg.escapeIdentifier(column)} ${direction === "desc" ? "desc" : "asc"}`;
+        });
+
+      const result = await db.query(
+        `select to_jsonb(t) as row from ${LEDGER} as t
+          where ${where.join(" and ")}
+          order by ${orders.join(", ")}
+          limit ${Number(query.get("limit") ?? 1000)}`,
+        values,
+      );
+
+      return result.rows.map((row) =>
+        requestRowSchema.parse(readColumn(row, "row")),
+      );
+    },
+    setDeadline: async (requestId, secondsAgo) => {
+      await db.query(
+        `update ${LEDGER} set lease_expires_at = now() - make_interval(secs => $2) where id = $1`,
+        [requestId, secondsAgo],
+      );
+    },
+    setRequest: async (requestId, { status, dispatch_attempts }) => {
+      await db.query(
+        `update ${LEDGER} set status = coalesce($2, status),
+                dispatch_attempts = coalesce($3, dispatch_attempts) where id = $1`,
+        [requestId, status ?? null, dispatch_attempts ?? null],
+      );
+    },
     expireLeases: async () => {
       for (const table of [TABLE, LEDGER]) {
         await db.query(
@@ -228,6 +298,11 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
         await db.query(`delete from ${TABLE} where subject_id = $1`, [
           subjectId,
         ]);
+
+        const untouched = (await world.requests()).find(
+          (row) => row.id === again,
+        );
+
         const answers = await race(id, second);
 
         expect(answers.first).toMatchObject({
@@ -246,10 +321,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
 
         const requests = await world.requests();
 
-        expect(requests.find((row) => row.id === again)).toMatchObject({
-          dispatch_attempts: 0,
-          lease_expires_at: null,
-        });
+        expect(requests.find((row) => row.id === again)).toEqual(untouched);
       }
     });
 
@@ -333,25 +405,110 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
       ).resolves.toMatchObject({ data: { outcome: "renewed" } });
     });
 
-    it("undoes the writes of the caller's transaction when its token is old", async () => {
-      const id = await world.start({ tenantId: A, subjectId: randomUUID() });
-      await world.rpc("claim_workflow_chunk", claimArgs(A, id));
-      await world.expireLeases();
-      await world.rpc("claim_workflow_chunk", claimArgs(A, id));
+    it.each(["is held by", "was completed by"])(
+      "undoes the writes of the caller's transaction when its chunk %s another token",
+      async (state) => {
+        const id = await world.start({ tenantId: A, subjectId: randomUUID() });
+        await world.rpc("claim_workflow_chunk", claimArgs(A, id));
+        await world.expireLeases();
+        await world.rpc("claim_workflow_chunk", claimArgs(A, id));
 
-      await db.query("begin");
-      await db.query("update public.tenants set name = 'late' where id = $1", [
-        A,
-      ]);
-      await expect(
-        call(db, "complete_workflow_chunk", completeArgs(A, id, 1)),
-      ).rejects.toMatchObject(LEASE_LOST);
-      await expect(db.query("commit")).resolves.toMatchObject({
-        command: "ROLLBACK",
-      });
-      await expect(
-        db.query("select name from public.tenants where id = $1", [A]),
-      ).resolves.toMatchObject({ rows: [{ name: "AL-2547 A" }] });
+        if (state === "was completed by") {
+          dataOf(
+            await world.rpc("complete_workflow_chunk", completeArgs(A, id, 2)),
+          );
+        }
+
+        await db.query("begin");
+        await db.query(
+          "update public.tenants set name = 'late' where id = $1",
+          [A],
+        );
+        await expect(
+          call(db, "complete_workflow_chunk", completeArgs(A, id, 1)),
+        ).rejects.toMatchObject(LEASE_LOST);
+        await expect(db.query("commit")).resolves.toMatchObject({
+          command: "ROLLBACK",
+        });
+        await expect(
+          db.query("select name from public.tenants where id = $1", [A]),
+        ).resolves.toMatchObject({ rows: [{ name: "AL-2547 A" }] });
+      },
+    );
+
+    it("writes each row once when a job completes and writes in one transaction and loses the answer", async () => {
+      await db.query(
+        "create temp table al2547_rows (row integer primary key, writes integer not null)",
+      );
+
+      try {
+        const subjectId = randomUUID();
+        const box = outbox();
+        await send(world, box, await world.start({ tenantId: A, subjectId }));
+        let lose = true;
+
+        const job = {
+          ...fixtureJob({ total: 6 }),
+          processChunk: async (work: ChunkWork) => {
+            const result = { saved: work.chunkSize };
+            const hasNext = work.chunk < 2;
+            await db.query("begin");
+
+            const answer = await call(
+              db,
+              "complete_workflow_chunk",
+              completeArgs(
+                work.tenantId,
+                work.dispatchRequestId,
+                work.fencingToken,
+                result,
+                hasNext,
+              ),
+            );
+
+            if (outcomeOf(answer) === "completed") {
+              await db.query(
+                `insert into al2547_rows
+                 select n, 1 from generate_series($1::integer, $2::integer) as n
+                 on conflict (row) do update set writes = al2547_rows.writes + 1`,
+                [work.offset, work.offset + work.chunkSize - 1],
+              );
+            }
+
+            await db.query("commit");
+
+            if (lose) {
+              lose = false;
+              throw new Error("answer lost");
+            }
+
+            return { result, hasNext };
+          },
+        };
+
+        const [event] = box.events.splice(0, 1);
+
+        if (event === undefined) {
+          throw new Error("no event");
+        }
+
+        await expect(deliver(world, job, box, event)).rejects.toThrow(
+          "answer lost",
+        );
+        await expect(deliver(world, job, box, event, 1)).resolves.toMatchObject(
+          { outcome: "completed", replayed: true, next: "dispatched" },
+        );
+        await expect(drain(world, job, box)).resolves.toMatchObject([
+          { outcome: "completed", replayed: true, next: "none" },
+        ]);
+        await expect(
+          db.query("select row, writes from al2547_rows order by row"),
+        ).resolves.toMatchObject({
+          rows: [0, 1, 2, 3, 4, 5].map((row) => ({ row, writes: 1 })),
+        });
+      } finally {
+        await db.query("drop table al2547_rows");
+      }
     });
   });
 
@@ -433,7 +590,11 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
     });
 
     it("lets the guard queue only a chunk request on the ledger", async () => {
-      const insert = async (key: string, context: JsonObject) => {
+      const insert = async (
+        key: string,
+        context: JsonObject,
+        subjectId = "7",
+      ) => {
         await db.query("begin");
 
         try {
@@ -445,8 +606,8 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
           await db.query(
             `insert into ${LEDGER}
                (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context)
-             values ($1, 'fixtures', 'workflows/chunk.requested', 'record', '7', $2, $3)`,
-            [A, key, context],
+             values ($1, 'fixtures', 'workflows/chunk.requested', 'record', $4, $2, $3)`,
+            [A, key, context, subjectId],
           );
 
           return "";
@@ -476,7 +637,31 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
           donorName: "x",
         }),
       ).resolves.toBe("42501");
+      await expect(
+        insert(
+          "workflow-chunk/record/7/8/1/2",
+          { planRevision: 1, chunk: 2 },
+          "7/8",
+        ),
+      ).resolves.toBe("42501");
     });
+  });
+
+  it("gives only a chunk request a deadline, from the clock of the database", async () => {
+    const { rows } = await db.query(
+      `insert into ${LEDGER}
+         (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+       select $1, 'fixtures', name, 'record', '1', name
+         from unnest(array['workflows/chunk.requested', 'workflows/smoke.requested']) as name
+       returning workflow_name,
+                 extract(epoch from lease_expires_at - clock_timestamp())::integer as seconds`,
+      [A],
+    );
+
+    expect(rows).toEqual([
+      { workflow_name: "workflows/chunk.requested", seconds: 300 },
+      { workflow_name: "workflows/smoke.requested", seconds: null },
+    ]);
   });
 
   it("finds expired chunk leases through their own index", async () => {

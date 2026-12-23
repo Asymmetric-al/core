@@ -12175,6 +12175,16 @@
         "public": "---",
         "export": "---"
       },
+      "chunk_size": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "status": {
         "type": "text",
         "nullable": false,

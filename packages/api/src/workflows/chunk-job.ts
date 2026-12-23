@@ -7,15 +7,21 @@ import {
   claimChunk,
   completeChunk,
   renewChunk,
+  stopChunk,
 } from "./chunk-lease";
 import type { ChunkRequestRef, FinishedChunk } from "./chunk-lease";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import { WORKFLOW_CHUNK_EVENT, workflowChunkEvent } from "./events";
-import { dispatchLedgerRequest } from "./ledger";
+import {
+  dispatchLedgerRequest,
+  workflowDispatchRequestRowSchema,
+} from "./ledger";
 import type {
   CreateDispatchRequestInput,
   RequestWorkflowDispatchDeps,
 } from "./ledger";
+
+import type { WorkflowReader } from "./ledger-client";
 
 type ChunkJobClient = ReturnType<typeof requireWorkflowAdminClient>;
 
@@ -63,6 +69,7 @@ export interface ChunkJobDeps<Reason extends string = string> {
 export type ChunkOutcome<Reason extends string = string> =
   | { outcome: "stopped"; reason: Reason }
   | { outcome: "not_acquired" }
+  | { outcome: "abandoned" }
   | { outcome: "lease_lost" }
   | {
       outcome: "completed";
@@ -91,6 +98,52 @@ export function chunkDispatchRequest({
   };
 }
 
+async function readStoredChunk(
+  client: WorkflowReader<"workflow_dispatch_requests">,
+  { tenantId, dispatchRequestId }: ChunkRequestRef,
+): Promise<ChunkRef & ChunkRequestRef> {
+  const { data, error } = await client
+    .from("workflow_dispatch_requests")
+    .select("*")
+    .eq("id", dispatchRequestId)
+    .eq("tenant_id", tenantId)
+    .eq("workflow_name", WORKFLOW_CHUNK_EVENT)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`workflow_chunk_request_read_failed: ${error.message}`);
+  }
+
+  if (data === null) {
+    throw new ChunkLeaseError("request_unknown");
+  }
+
+  const row = workflowDispatchRequestRowSchema.parse(data);
+
+  const stored = workflowChunkEvent.safeParse({
+    tenantId: row.tenant_id,
+    workflowName: row.workflow_name,
+    schemaVersion: row.schema_version,
+    subject: { type: row.subject_type, id: row.subject_id },
+    dispatchRequestId: row.id,
+    context: row.context,
+  });
+
+  if (!stored.success) {
+    throw new NonRetriableError(envelopeInvalidMessage(stored.error));
+  }
+
+  const { subject, context } = stored.data;
+
+  return {
+    tenantId: row.tenant_id,
+    dispatchRequestId: row.id,
+    subject,
+    planRevision: context.planRevision,
+    chunk: context.chunk,
+  };
+}
+
 async function dispatchNext<Reason extends string>(
   { client, dispatcher }: ChunkJobDeps<Reason>,
   { nextRequest }: FinishedChunk,
@@ -100,7 +153,7 @@ async function dispatchNext<Reason extends string>(
   }
 
   if (nextRequest.status !== "pending" && nextRequest.status !== "failed") {
-    return "dispatched";
+    return nextRequest.status === "dispatched" ? "dispatched" : "failed";
   }
 
   const { outcome } = await dispatchLedgerRequest(
@@ -122,6 +175,8 @@ async function runChunk<Reason extends string>(
   const boundary = await job.boundaryCheck(ref, client);
 
   if (!boundary.proceed) {
+    await stopChunk(client, ref, heldToken);
+
     return { outcome: "stopped", reason: boundary.reason };
   }
 
@@ -129,6 +184,7 @@ async function runChunk<Reason extends string>(
 
   const claim = await claimChunk(client, ref, {
     leaseSeconds: limits.leaseSeconds,
+    chunkSize: limits.chunkSize,
     heldToken,
   });
 
@@ -141,8 +197,12 @@ async function runChunk<Reason extends string>(
     };
   }
 
-  if (claim.outcome !== "claimed") {
-    if (claim.outcome === "not_acquired" && attempt > 0) {
+  if (claim.outcome === "abandoned") {
+    return { outcome: "abandoned" };
+  }
+
+  if (claim.outcome === "not_acquired") {
+    if (attempt > 0) {
       throw new RetryAfterError(
         "workflow_chunk_lease_held",
         (claim.retryAfterSeconds + 1) * 1000,
@@ -153,14 +213,16 @@ async function runChunk<Reason extends string>(
   }
 
   const { fencingToken } = claim;
+  const chunkSize = claim.chunkSize ?? limits.chunkSize;
 
   try {
     const { result, hasNext } = await job.processChunk({
       ...ref,
-      ...limits,
+      leaseSeconds: limits.leaseSeconds,
+      chunkSize,
       client,
       fencingToken,
-      offset: (ref.chunk - 1) * limits.chunkSize,
+      offset: (ref.chunk - 1) * chunkSize,
       renew: async () =>
         await renewChunk(client, ref, fencingToken, limits.leaseSeconds),
     });
@@ -205,19 +267,21 @@ export async function runChunkEvent<Reason extends string>(
   }
 
   try {
-    return await runChunk(
-      deps,
-      job,
-      {
-        tenantId,
-        subject,
-        dispatchRequestId,
-        planRevision: context.planRevision,
-        chunk: context.chunk,
-      },
-      context.fence,
-      attempt,
-    );
+    const stored = await readStoredChunk(deps.client, {
+      tenantId,
+      dispatchRequestId,
+    });
+
+    if (
+      stored.subject.type !== subject.type ||
+      stored.subject.id !== subject.id ||
+      stored.planRevision !== context.planRevision ||
+      stored.chunk !== context.chunk
+    ) {
+      throw new NonRetriableError("workflow_chunk_request_mismatch");
+    }
+
+    return await runChunk(deps, job, stored, context.fence, attempt);
   } catch (error) {
     if (error instanceof ChunkLeaseError) {
       throw new NonRetriableError(error.message);

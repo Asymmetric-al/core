@@ -37,6 +37,7 @@ const claimSchema = z.discriminatedUnion("outcome", [
     outcome: z.literal("claimed"),
     tenant_id: z.string(),
     fencing_token: z.int(),
+    chunk_size: z.int().nullable(),
     lease_expires_at: z.string(),
   }),
   z.object({
@@ -46,6 +47,11 @@ const claimSchema = z.discriminatedUnion("outcome", [
   }),
   z.object({ outcome: z.literal("completed"), ...finishedFields }),
   z.object({ outcome: z.literal("abandoned"), tenant_id: z.string() }),
+]);
+
+const stopSchema = z.discriminatedUnion("outcome", [
+  unknownSchema,
+  z.object({ outcome: z.literal("stopped"), tenant_id: z.string() }),
 ]);
 
 const renewSchema = z.discriminatedUnion("outcome", [
@@ -73,7 +79,12 @@ export interface FinishedChunk {
 }
 
 export type ChunkClaim =
-  | { outcome: "claimed"; fencingToken: number; expiresAt: string }
+  | {
+      outcome: "claimed";
+      fencingToken: number;
+      chunkSize: number | null;
+      expiresAt: string;
+    }
   | { outcome: "not_acquired"; retryAfterSeconds: number }
   | ({ outcome: "completed" } & FinishedChunk)
   | { outcome: "abandoned" };
@@ -137,6 +148,7 @@ export async function claimChunk(
     leaseSeconds: number;
     heldToken?: number;
     recoveryLimit?: number;
+    chunkSize?: number;
   },
 ): Promise<ChunkClaim> {
   const name = "claim_workflow_chunk";
@@ -154,6 +166,7 @@ export async function claimChunk(
         p_lease_seconds: options.leaseSeconds,
         p_held_token: options.heldToken ?? null,
         p_recovery_limit: options.recoveryLimit ?? null,
+        p_chunk_size: options.chunkSize ?? null,
       }),
     ),
     ref.tenantId,
@@ -163,6 +176,7 @@ export async function claimChunk(
     return {
       outcome: "claimed",
       fencingToken: answer.fencing_token,
+      chunkSize: answer.chunk_size,
       expiresAt: answer.lease_expires_at,
     };
   }
@@ -179,6 +193,30 @@ export async function claimChunk(
   }
 
   return { outcome: "abandoned" };
+}
+
+export async function stopChunk(
+  client: ChunkClaimClient,
+  ref: ChunkRequestRef,
+  heldToken?: number,
+): Promise<void> {
+  const name = "claim_workflow_chunk";
+
+  readAnswer<{ outcome: "stopped"; tenant_id: string }>(
+    name,
+    stopSchema,
+    await client.rpc(
+      name,
+      rpcArgs(name, {
+        p_expected_tenant_id: ref.tenantId,
+        p_dispatch_request_id: ref.dispatchRequestId,
+        p_lease_seconds: null,
+        p_held_token: heldToken ?? null,
+        p_stop: true,
+      }),
+    ),
+    ref.tenantId,
+  );
 }
 
 export async function renewChunk(

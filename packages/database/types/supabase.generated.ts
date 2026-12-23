@@ -16822,6 +16822,7 @@ export type Database = {
       workflow_chunk_leases: {
         Row: {
           chunk_key: number;
+          chunk_size: number | null;
           completed_at: string | null;
           created_at: string;
           dispatch_request_id: string;
@@ -16838,6 +16839,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           chunk_key: number;
+          chunk_size?: number | null;
           completed_at?: string | null;
           created_at?: string;
           dispatch_request_id: string;
@@ -16853,6 +16855,7 @@ export type Database = {
         };
         Update: {
           chunk_key?: number;
+          chunk_size?: number | null;
           completed_at?: string | null;
           created_at?: string;
           dispatch_request_id?: string;
@@ -18226,11 +18229,13 @@ export type Database = {
       };
       claim_workflow_chunk: {
         Args: {
+          p_chunk_size?: number | null;
           p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
           p_held_token?: number | null;
           p_lease_seconds: number | null;
           p_recovery_limit?: number | null;
+          p_stop?: boolean | null;
         };
         Returns: Json;
       };

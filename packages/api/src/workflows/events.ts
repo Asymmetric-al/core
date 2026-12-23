@@ -157,7 +157,10 @@ export const workflowChunkEvent = z
     tenantId: z.guid(),
     workflowName: z.literal(WORKFLOW_CHUNK_EVENT),
     schemaVersion: z.literal(1),
-    subject: workflowEventEnvelopeSchema.shape.subject,
+    subject: workflowEventEnvelopeSchema.shape.subject.refine(
+      ({ type, id }) => !`${type}${id}`.includes("/"),
+      "a chunk subject holds no slash",
+    ),
     dispatchRequestId: z.guid(),
     context: z
       .object({

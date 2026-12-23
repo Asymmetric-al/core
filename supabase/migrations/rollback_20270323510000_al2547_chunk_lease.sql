@@ -17,11 +17,13 @@ BEGIN
 END;
 $empty$;
 
-DROP FUNCTION public.claim_workflow_chunk(uuid, uuid, integer, bigint, integer);
+DROP TRIGGER workflow_chunk_request_deadline ON public.workflow_dispatch_requests;
+DROP FUNCTION private.set_chunk_request_deadline();
+DROP FUNCTION public.claim_workflow_chunk(uuid, uuid, integer, bigint, integer, integer, boolean);
 DROP FUNCTION public.renew_workflow_chunk(uuid, uuid, bigint, integer);
 DROP FUNCTION public.complete_workflow_chunk(uuid, uuid, bigint, jsonb, boolean);
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.claim_workflow_chunk(uuid, uuid, integer, bigint, integer);
+DROP FUNCTION tenant_guard.claim_workflow_chunk(uuid, uuid, integer, bigint, integer, integer, boolean);
 DROP FUNCTION tenant_guard.renew_workflow_chunk(uuid, uuid, bigint, integer);
 DROP FUNCTION tenant_guard.complete_workflow_chunk(uuid, uuid, bigint, jsonb, boolean);
 RESET ROLE;
@@ -29,7 +31,7 @@ RESET ROLE;
 DO $allowlist$
 DECLARE
   v_rule text;
-  v_branch text := $branch$ OR ((workflow_name = 'workflows/chunk.requested'::text) AND (status = 'pending'::text) AND (dispatch_attempts = 0) AND (context = jsonb_build_object('planRevision', (context -> 'planRevision'::text), 'chunk', (context -> 'chunk'::text))) AND (jsonb_typeof((context -> 'planRevision'::text)) = 'number'::text) AND (jsonb_typeof((context -> 'chunk'::text)) = 'number'::text) AND ((context ->> 'planRevision'::text) ~ '^[1-9][0-9]{0,8}$'::text) AND ((context ->> 'chunk'::text) ~ '^[1-9][0-9]{0,8}$'::text) AND (idempotency_key = ((((((('workflow-chunk/'::text || subject_type) || '/'::text) || subject_id) || '/'::text) || (context ->> 'planRevision'::text)) || '/'::text) || (context ->> 'chunk'::text))))$branch$;
+  v_branch text := $branch$ OR ((workflow_name = 'workflows/chunk.requested'::text) AND (status = 'pending'::text) AND (dispatch_attempts = 0) AND (context = jsonb_build_object('planRevision', (context -> 'planRevision'::text), 'chunk', (context -> 'chunk'::text))) AND (jsonb_typeof((context -> 'planRevision'::text)) = 'number'::text) AND (jsonb_typeof((context -> 'chunk'::text)) = 'number'::text) AND ((context ->> 'planRevision'::text) ~ '^[1-9][0-9]{0,8}$'::text) AND ((context ->> 'chunk'::text) ~ '^[1-9][0-9]{0,8}$'::text) AND (idempotency_key = ((((((('workflow-chunk/'::text || subject_type) || '/'::text) || subject_id) || '/'::text) || (context ->> 'planRevision'::text)) || '/'::text) || (context ->> 'chunk'::text))) AND (strpos((subject_type || subject_id), '/'::text) = 0))$branch$;
 BEGIN
   SELECT pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid) INTO STRICT v_rule
     FROM pg_catalog.pg_policy AS p

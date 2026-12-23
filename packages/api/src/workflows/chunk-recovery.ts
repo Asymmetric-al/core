@@ -13,7 +13,7 @@ import type { WorkflowDispatchRequestRow } from "./ledger";
 import type { ChunkRecoveryClient } from "./ledger-client";
 
 const HAND_OVER_SECONDS = 300;
-const MAX_HAND_OVERS = 10;
+const MAX_SENDS = 10;
 
 export interface ChunkRecoveryDeps {
   client: ChunkRecoveryClient;
@@ -34,12 +34,12 @@ async function recoverChunk(
   { client, dispatcher = dispatchWorkflowEvent }: ChunkRecoveryDeps,
   row: WorkflowDispatchRequestRow,
   handOverSeconds: number,
-  maxAttempts: number,
+  maxSends: number,
 ): Promise<"dispatched" | "failed" | "abandoned" | "skipped"> {
   const claim = await claimChunk(
     client,
     { tenantId: row.tenant_id, dispatchRequestId: row.id },
-    { leaseSeconds: handOverSeconds, recoveryLimit: maxAttempts },
+    { leaseSeconds: handOverSeconds, recoveryLimit: maxSends },
   );
 
   if (claim.outcome === "abandoned") {
@@ -74,12 +74,12 @@ export async function recoverStaleChunks(
     limit = 25,
     now = new Date(),
     handOverSeconds = HAND_OVER_SECONDS,
-    maxAttempts = MAX_HAND_OVERS,
+    maxSends = MAX_SENDS,
   }: {
     limit?: number;
     now?: Date;
     handOverSeconds?: number;
-    maxAttempts?: number;
+    maxSends?: number;
   } = {},
 ): Promise<ChunkRecoverySummary> {
   const { data, error } = await deps.client
@@ -108,7 +108,7 @@ export async function recoverStaleChunks(
 
   for (const row of rows) {
     try {
-      summary[await recoverChunk(deps, row, handOverSeconds, maxAttempts)] += 1;
+      summary[await recoverChunk(deps, row, handOverSeconds, maxSends)] += 1;
     } catch {
       summary.failed += 1;
       console.error("[workflows] chunk_recovery_failed", { requestId: row.id });

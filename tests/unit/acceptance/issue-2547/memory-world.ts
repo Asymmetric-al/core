@@ -15,9 +15,11 @@ const anchorSchema = z.looseObject({
 });
 
 const claimSchema = anchorSchema.extend({
-  p_lease_seconds: z.int().min(1).max(86_400),
+  p_lease_seconds: z.int().min(1).max(86_400).nullable(),
   p_held_token: z.int().nullish(),
   p_recovery_limit: z.int().min(1).nullish(),
+  p_chunk_size: z.int().min(1).nullish(),
+  p_stop: z.boolean().nullish(),
 });
 
 const renewSchema = anchorSchema.extend({
@@ -37,9 +39,18 @@ const outcomeSchema = z.looseObject({
   p_event_ids: z.array(z.string()).nullable(),
   p_error_code: z.string().nullable(),
   p_error_message: z.string().nullable(),
+  p_retry_backoff_seconds: z.int().nullable(),
+  p_attempt_already_counted: z.boolean(),
 });
 
 const placeSchema = z.object({ planRevision: z.int(), chunk: z.int() });
+
+const HAND_OVER_SECONDS = 300;
+
+const NOT_A_CHUNK_REQUEST = {
+  code: "42501",
+  message: "tenant_guard: chunk request not found in entered tenant",
+};
 
 const after = (seconds: number) =>
   new Date(Date.now() + seconds * 1000).toISOString();
@@ -47,6 +58,56 @@ const after = (seconds: number) =>
 const isLive = (lease: LeaseRow) =>
   lease.lease_expires_at !== null &&
   Date.parse(lease.lease_expires_at) > Date.now();
+
+const textColumn = (row: RequestRow, column: string) =>
+  z.string().safeParse(z.record(z.string(), z.unknown()).parse(row)[column])
+    .data ?? "";
+
+function matches(row: RequestRow, column: string, filter: string): boolean {
+  const [operator, ...rest] = filter.split(".");
+  const wanted = rest.join(".");
+  const value = textColumn(row, column);
+
+  if (operator === "eq") {
+    return value === wanted;
+  }
+
+  if (operator === "lte") {
+    return value !== "" && Date.parse(value) <= Date.parse(wanted);
+  }
+
+  throw new Error(`Unexpected filter ${column}=${filter}`);
+}
+
+function select(rows: readonly RequestRow[], query: URLSearchParams) {
+  const orders = (query.get("order") ?? "")
+    .split(",")
+    .filter((part) => part !== "")
+    .map((part) => part.split("."));
+
+  return rows
+    .filter((row) =>
+      [...query].every(
+        ([column, filter]) =>
+          ["select", "order", "limit"].includes(column) ||
+          matches(row, column, filter),
+      ),
+    )
+    .toSorted((first, second) => {
+      for (const [column = "", direction] of orders) {
+        const compared = textColumn(first, column).localeCompare(
+          textColumn(second, column),
+        );
+
+        if (compared !== 0) {
+          return direction === "desc" ? -compared : compared;
+        }
+      }
+
+      return 0;
+    })
+    .slice(0, Number(query.get("limit") ?? rows.length));
+}
 
 export function memoryWorld(): World {
   const A = randomUUID();
@@ -79,7 +140,7 @@ export function memoryWorld(): World {
       dead_letter_at: null,
       created_at: now,
       updated_at: now,
-      lease_expires_at: null,
+      lease_expires_at: after(HAND_OVER_SECONDS),
       ...row,
     });
 
@@ -88,21 +149,34 @@ export function memoryWorld(): World {
     return added;
   };
 
-  const anchor = (tenantId: string, id: string) => {
+  const anchor = (
+    tenantId: string,
+    id: string,
+  ):
+    | { refusal: Answer }
+    | {
+        request: Mutable<RequestRow>;
+        lease: Mutable<LeaseRow> | undefined;
+      } => {
     const request = requests.find(
       (row) => row.tenant_id === tenantId && row.id === id,
     );
 
-    return (
-      request && {
-        request,
-        lease: leases.find(
-          (row) =>
-            row.tenant_id === tenantId &&
-            row.idempotency_key === keyOf(request),
-        ),
-      }
-    );
+    if (!request) {
+      return { refusal: { data: { outcome: "unknown_anchor" } } };
+    }
+
+    if (request.workflow_name !== WORKFLOW_CHUNK_EVENT) {
+      return { refusal: NOT_A_CHUNK_REQUEST };
+    }
+
+    return {
+      request,
+      lease: leases.find(
+        (row) =>
+          row.tenant_id === tenantId && row.idempotency_key === keyOf(request),
+      ),
+    };
   };
 
   const finished = (
@@ -131,11 +205,30 @@ export function memoryWorld(): World {
       input.p_dispatch_request_id,
     );
 
-    if (!found) {
-      return { data: { outcome: "unknown_anchor" } };
+    if ("refusal" in found) {
+      return found.refusal;
     }
 
     const { request, lease } = found;
+
+    const heldElsewhere =
+      lease !== undefined &&
+      isLive(lease) &&
+      input.p_held_token !== lease.fencing_token;
+
+    if (input.p_stop) {
+      if (!heldElsewhere) {
+        if (lease && isLive(lease)) {
+          lease.lease_expires_at = after(0);
+        }
+
+        request.lease_expires_at = null;
+      }
+
+      return { data: { outcome: "stopped", tenant_id: request.tenant_id } };
+    }
+
+    const leaseSeconds = z.number().parse(input.p_lease_seconds);
 
     if (lease?.status === "completed") {
       request.lease_expires_at = null;
@@ -143,9 +236,21 @@ export function memoryWorld(): World {
       return finished("completed", request, lease);
     }
 
-    if (lease && isLive(lease) && input.p_held_token !== lease.fencing_token) {
-      if (lease.dispatch_request_id !== request.id) {
-        request.lease_expires_at = null;
+    const abandoned = {
+      data: { outcome: "abandoned", tenant_id: request.tenant_id },
+    };
+
+    if (request.status === "dead_letter") {
+      request.lease_expires_at = null;
+
+      return abandoned;
+    }
+
+    const recoveryLimit = input.p_recovery_limit ?? undefined;
+
+    if (heldElsewhere) {
+      if (recoveryLimit !== undefined) {
+        request.lease_expires_at = lease.lease_expires_at;
       }
 
       return {
@@ -159,18 +264,17 @@ export function memoryWorld(): World {
       };
     }
 
-    const recoveryLimit = z.number().safeParse(input.p_recovery_limit).data;
-
     if (recoveryLimit !== undefined) {
       if (request.dispatch_attempts >= recoveryLimit) {
         Object.assign(request, {
           status: "dead_letter",
           dead_letter_at: after(0),
           last_error_code: "workflow_chunk_abandoned",
+          last_error_message: null,
           lease_expires_at: null,
         });
 
-        return { data: { outcome: "abandoned", tenant_id: request.tenant_id } };
+        return abandoned;
       }
 
       request.dispatch_attempts += 1;
@@ -187,6 +291,7 @@ export function memoryWorld(): World {
       idempotency_key: keyOf(request),
       dispatch_request_id: request.id,
       fencing_token: 0,
+      chunk_size: null,
       status: "leased",
       lease_expires_at: null,
       result: null,
@@ -196,9 +301,19 @@ export function memoryWorld(): World {
       leases.push(held);
     }
 
+    const sized = leases.find(
+      (row) =>
+        row.tenant_id === held.tenant_id &&
+        row.subject_type === held.subject_type &&
+        row.subject_id === held.subject_id &&
+        row.plan_revision === held.plan_revision &&
+        (row.chunk_size ?? 0) > 0,
+    );
+
+    held.chunk_size = sized?.chunk_size ?? input.p_chunk_size ?? null;
     held.dispatch_request_id = request.id;
     held.fencing_token += 1;
-    held.lease_expires_at = after(input.p_lease_seconds);
+    held.lease_expires_at = after(leaseSeconds);
     request.lease_expires_at = held.lease_expires_at;
 
     return {
@@ -206,6 +321,7 @@ export function memoryWorld(): World {
         outcome: "claimed",
         tenant_id: request.tenant_id,
         fencing_token: held.fencing_token,
+        chunk_size: held.chunk_size,
         lease_expires_at: held.lease_expires_at,
       },
     };
@@ -219,8 +335,8 @@ export function memoryWorld(): World {
       input.p_dispatch_request_id,
     );
 
-    if (!found) {
-      return { data: { outcome: "unknown_anchor" } };
+    if ("refusal" in found) {
+      return found.refusal;
     }
 
     const { request, lease } = found;
@@ -257,13 +373,18 @@ export function memoryWorld(): World {
       input.p_dispatch_request_id,
     );
 
-    if (!found) {
-      return { data: { outcome: "unknown_anchor" } };
+    if ("refusal" in found) {
+      return found.refusal;
     }
 
     const { request, lease } = found;
 
-    if (lease?.status === "completed") {
+    if (
+      lease?.status === "completed" &&
+      lease.fencing_token === input.p_fencing_token
+    ) {
+      request.lease_expires_at = null;
+
       return finished("replayed", request, lease);
     }
 
@@ -294,6 +415,9 @@ export function memoryWorld(): World {
 
       add({
         tenant_id: request.tenant_id,
+        product_area: request.product_area,
+        workflow_name: request.workflow_name,
+        subject_type: request.subject_type,
         subject_id: request.subject_id,
         idempotency_key: next,
         context: { planRevision, chunk: chunk + 1 },
@@ -311,15 +435,26 @@ export function memoryWorld(): World {
       return { data: { outcome: "unknown_anchor" } };
     }
 
-    const open = request.status === "pending" || request.status === "failed";
+    const open =
+      request.status === "pending" ||
+      request.status === "failed" ||
+      (input.p_dispatched && request.status === "dead_letter");
 
     if (open) {
+      const now = after(0);
+
       Object.assign(request, {
         status: input.p_dispatched ? "dispatched" : "failed",
-        dispatch_attempts: request.dispatch_attempts + 1,
+        dispatch_attempts:
+          request.dispatch_attempts + (input.p_attempt_already_counted ? 0 : 1),
+        next_attempt_at: input.p_dispatched
+          ? request.next_attempt_at
+          : after(input.p_retry_backoff_seconds ?? 0),
         event_ids: input.p_event_ids ?? [],
         last_error_code: input.p_error_code,
         last_error_message: input.p_error_message,
+        dispatched_at: input.p_dispatched ? now : request.dispatched_at,
+        dead_letter_at: input.p_dispatched ? null : request.dead_letter_at,
       });
     }
 
@@ -362,6 +497,21 @@ export function memoryWorld(): World {
       ),
     requests: async () => await Promise.resolve(structuredClone(requests)),
     leases: async () => await Promise.resolve(structuredClone(leases)),
+    read: async (query) =>
+      await Promise.resolve(structuredClone(select(requests, query))),
+    setDeadline: async (requestId, secondsAgo) => {
+      for (const row of requests) {
+        if (row.id === requestId) {
+          row.lease_expires_at = after(-secondsAgo);
+        }
+      }
+
+      await Promise.resolve();
+    },
+    setRequest: async (requestId, change) => {
+      Object.assign(requests.find(({ id }) => id === requestId) ?? {}, change);
+      await Promise.resolve();
+    },
     expireLeases: async () => {
       for (const row of [...leases, ...requests]) {
         if (row.lease_expires_at !== null) {

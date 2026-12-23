@@ -29,6 +29,7 @@ export const leaseRowSchema = z.object({
   idempotency_key: z.string(),
   dispatch_request_id: z.string(),
   fencing_token: z.int(),
+  chunk_size: z.int().nullish(),
   status: z.enum(["leased", "completed"]),
   lease_expires_at: z.string().nullable(),
   result: z.record(z.string(), z.json()).nullable(),
@@ -58,26 +59,19 @@ export interface World {
   readonly start: (input: NewRequest) => Promise<string>;
   readonly requests: () => Promise<readonly RequestRow[]>;
   readonly leases: () => Promise<readonly LeaseRow[]>;
+  readonly read: (query: URLSearchParams) => Promise<readonly RequestRow[]>;
   readonly expireLeases: () => Promise<void>;
+  readonly setDeadline: (
+    requestId: string,
+    secondsAgo: number,
+  ) => Promise<void>;
+  readonly setRequest: (
+    requestId: string,
+    change: { status?: RequestRow["status"]; dispatch_attempts?: number },
+  ) => Promise<void>;
 }
 
 const jsonObject = z.record(z.string(), z.json());
-
-function matches(row: JsonObject, column: string, filter: string): boolean {
-  const [operator, ...rest] = filter.split(".");
-  const wanted = rest.join(".");
-  const value = z.string().safeParse(row[column]).data;
-
-  if (operator === "eq") {
-    return value === wanted;
-  }
-
-  if (operator === "lte") {
-    return value !== undefined && Date.parse(value) <= Date.parse(wanted);
-  }
-
-  throw new Error(`Unexpected filter ${column}=${filter}`);
-}
 
 export function clientOf(world: World) {
   return createClient<Database>("http://127.0.0.1:54321", "test-key", {
@@ -106,19 +100,7 @@ export function clientOf(world: World) {
           throw new Error(`Unexpected request ${request.method} ${pathname}`);
         }
 
-        const filters = [...searchParams].filter(
-          ([key]) => !["select", "order", "limit"].includes(key),
-        );
-
-        const rows = await world.requests();
-
-        return Response.json(
-          rows
-            .filter((row) =>
-              filters.every(([column, filter]) => matches(row, column, filter)),
-            )
-            .slice(0, Number(searchParams.get("limit") ?? rows.length)),
-        );
+        return Response.json(await world.read(searchParams));
       },
     },
   });
@@ -160,6 +142,7 @@ export function outbox() {
 export type StopReason = "authority_lost" | "kind_off";
 
 export interface FixtureJob extends ChunkJob<StopReason> {
+  readonly calls: string[];
   readonly rows: number[];
   readonly writes: Map<number, number>;
   readonly processed: number[];
@@ -169,11 +152,15 @@ export interface FixtureJob extends ChunkJob<StopReason> {
 export function fixtureJob({
   total = CHUNK_SIZE * 3 - 1,
   leaseSeconds = LEASE_SECONDS,
+  chunkSize = () => CHUNK_SIZE,
+  keyed = false,
   boundary = () => ({ proceed: true }),
   during,
 }: {
   total?: number;
   leaseSeconds?: number;
+  chunkSize?: (chunk: number) => number;
+  keyed?: boolean;
   boundary?: (chunk: number) => ChunkBoundary<StopReason>;
   during?: (work: ChunkWork) => Promise<void>;
 } = {}): FixtureJob {
@@ -181,6 +168,7 @@ export function fixtureJob({
   const writes = new Map<number, number>();
   const processed: number[] = [];
   const boundaries: number[] = [];
+  const calls: string[] = [];
 
   return {
     subjectType: SUBJECT_TYPE,
@@ -188,19 +176,28 @@ export function fixtureJob({
     writes,
     processed,
     boundaries,
-    limits: async () =>
-      await Promise.resolve({ chunkSize: CHUNK_SIZE, leaseSeconds }),
+    calls,
+    limits: async ({ chunk }) => {
+      calls.push("limits");
+
+      return await Promise.resolve({
+        chunkSize: chunkSize(chunk),
+        leaseSeconds,
+      });
+    },
     boundaryCheck: async ({ chunk }) => {
+      calls.push("boundaryCheck");
       boundaries.push(chunk);
 
       return await Promise.resolve(boundary(chunk));
     },
     processChunk: async (work) => {
+      calls.push("processChunk");
       processed.push(work.chunk);
       const part = rows.slice(work.offset, work.offset + work.chunkSize);
 
       for (const row of part) {
-        writes.set(row, (writes.get(row) ?? 0) + 1);
+        writes.set(row, keyed ? 1 : (writes.get(row) ?? 0) + 1);
       }
 
       await during?.(work);
