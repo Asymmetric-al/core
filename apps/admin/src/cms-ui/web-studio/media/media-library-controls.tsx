@@ -30,6 +30,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useRefusalFocus } from "@asym/ui/hooks";
 import { ShieldAlert, Trash2, Upload } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -123,6 +124,7 @@ export function MediaUploadButton({
   const [credit, setCredit] = useState("");
   const [folder, setFolder] = useState("");
   const locked = busy || pending !== null;
+  const refusal = useRefusalFocus<HTMLDivElement>(failure, busy);
 
   const reset = () => {
     setBusy(false);
@@ -296,7 +298,7 @@ export function MediaUploadButton({
             {fieldError("folder")}
           </div>
           {failure ? (
-            <Alert variant="destructive">
+            <Alert ref={refusal} variant="destructive" tabIndex={-1}>
               <AlertTitle>
                 {pending
                   ? "The image was stored but is not in the library yet"
@@ -350,6 +352,7 @@ export function MediaDeleteButton({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const refusal = useRefusalFocus<HTMLDivElement>(failure, busy);
 
   const confirm = async () => {
     setBusy(true);
@@ -404,7 +407,7 @@ export function MediaDeleteButton({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {failure ? (
-          <Alert variant="destructive">
+          <Alert ref={refusal} variant="destructive" tabIndex={-1}>
             <AlertTitle>Image deletion could not finish</AlertTitle>
             <AlertDescription>{failure}</AlertDescription>
           </Alert>
@@ -443,6 +446,7 @@ export function MediaContainButton({
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const refusal = useRefusalFocus<HTMLDivElement>(failure, busy);
 
   const reset = () => {
     setReason("");
@@ -551,7 +555,7 @@ export function MediaContainButton({
             ) : null}
           </div>
           {failure ? (
-            <Alert variant="destructive">
+            <Alert ref={refusal} variant="destructive" tabIndex={-1}>
               <AlertTitle>Image containment could not finish</AlertTitle>
               <AlertDescription>{failure}</AlertDescription>
             </Alert>

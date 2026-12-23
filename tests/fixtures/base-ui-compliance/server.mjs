@@ -156,6 +156,13 @@ await build({
           return fixturePath("analytics-chart-stub.ts");
         }
 
+        if (
+          source === "next/dynamic" &&
+          workspaceFile?.endsWith("/reports/reports-charts.tsx")
+        ) {
+          return fixturePath("reports-dynamic-stub.tsx");
+        }
+
         const usesTaskToolbarHooks =
           workspaceFile?.endsWith("/missionary/app/tasks/page-client.tsx") ||
           workspaceFile?.endsWith("/missionary/app/donors/donor-tasks.tsx") ||
@@ -351,6 +358,7 @@ await build({
           "admin-availability.html",
         ),
         adminShell: path.resolve(fixtureDirectory, "admin-shell.html"),
+        reports: path.resolve(fixtureDirectory, "reports.html"),
       },
       onwarn(warning, warn) {
         // Every imported component runs in this client-only fixture. The bundler can

@@ -64,7 +64,7 @@ async function openAdminSearch() {
   );
 
   const trigger = view.getAllByRole("button", {
-    name: "Open Mission Control search",
+    name: "Search pages in Mission Control",
   })[0];
 
   assert.isDefined(trigger);
@@ -78,6 +78,29 @@ async function openAdminSearch() {
 }
 
 describe("Mission Control navigation search", () => {
+  it("FR-75 (e): names the header search with the words it shows, so speaking them reaches it (WCAG 2.5.3)", () => {
+    const view = render(
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
+    );
+
+    const shown = view.getByText("Search pages…");
+    const entry = shown.closest("button");
+    assert.isNotNull(entry);
+
+    const words = (shown.textContent ?? "").replace("…", "");
+
+    expect(words).toBe("Search pages");
+    expect(view.getAllByRole("button", { name: /^Search pages/ })).toContain(
+      entry,
+    );
+    expect(view.getAllByRole("button", { name: /Search pages/ })).toHaveLength(
+      view.getAllByRole("button").length,
+    );
+  });
+
   it("matches module and page aliases without exposing restricted destinations", async () => {
     const view = render(
       <MissionControlNavigationSearch
@@ -87,7 +110,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
@@ -115,7 +138,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry1 = restricted.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry1);
@@ -136,7 +159,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -193,7 +216,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry2 = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry2);
@@ -219,7 +242,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -245,7 +268,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -267,7 +290,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const trigger = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(trigger);
@@ -355,7 +378,7 @@ describe("Mission Control navigation search", () => {
     );
 
     const entry3 = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry3);

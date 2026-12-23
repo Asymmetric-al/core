@@ -449,14 +449,10 @@ function AppHeader() {
           />
           <ProfileDropdown
             trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Open profile menu"
-              >
+              <Button variant="ghost" size="icon-sm">
                 <Avatar size="sm">
                   {account?.avatarUrl ? (
-                    <AvatarImage src={account.avatarUrl} />
+                    <AvatarImage src={account.avatarUrl} alt="" />
                   ) : null}
                   <AvatarFallback>
                     {account?.name || account?.email ? (
@@ -465,7 +461,8 @@ function AppHeader() {
                       <UserRound aria-hidden="true" />
                     )}
                   </AvatarFallback>
-                </Avatar>
+                </Avatar>{" "}
+                <span className="sr-only">Open profile menu</span>
               </Button>
             }
             user={account}

@@ -220,7 +220,7 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     );
 
     const entry = view.getAllByRole("button", {
-      name: "Open Mission Control search",
+      name: "Search pages in Mission Control",
     })[0];
 
     assert.isDefined(entry);
