@@ -264,6 +264,7 @@ test("keeps the kind of posted gifts on Home and in the Analytics mix alongside 
     await getMissionaryPortalSnapshot({
       sessionClient: client,
       assignmentId: ASSIGNMENT,
+      loginEmail: null,
       profileId: PROFILE,
       tenantId: TENANT,
     }),
