@@ -185,6 +185,7 @@ function detail(input: {
   stagedStatus?: string;
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
+  giverWithheld?: boolean;
 }) {
   const source: ContributionDetailInput = {
     isLineBasedGift: input.posted ?? false,
@@ -298,6 +299,8 @@ async function readDetail(
           is_recurring: false,
           refund_amount: 0,
           source: "online",
+          is_anonymous: input.giverWithheld !== undefined,
+          giver_withheld: input.giverWithheld ?? false,
         },
       ],
       donors: [
@@ -1099,6 +1102,21 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         .receiptFileVisible,
     ).toBe(false);
   });
+
+  it.each([
+    { giverWithheld: true, receiptFileVisible: false },
+    { giverWithheld: false, receiptFileVisible: true },
+  ])(
+    "(AL-2671) GET of an anonymous gift answers receiptFileVisible $receiptFileVisible to staff who hold the organization's PDF capability when its giver is withheld: $giverWithheld",
+    async ({ giverWithheld, receiptFileVisible }) => {
+      const contribution = await contributionOf({
+        receiptStatus: "sent",
+        giverWithheld,
+      });
+
+      expect(contribution.receiptFileVisible).toBe(receiptFileVisible);
+    },
+  );
 
   it("(AL-2681) GET answers canResolveHolds true for finance staff who hold contributions.apply_corrections, and the answer schema keeps it", async () => {
     const contribution = await contributionOf({

@@ -1815,3 +1815,43 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ]);
   });
 });
+
+describe("a gift's refund on the CRM person record (AL-2671)", () => {
+  const retired =
+    "Direct legacy refunds are retired. Approve and post eligible gifts, then use the Posted gift requests panel on the contribution detail screen for refunds.";
+
+  it.each([
+    ["a charge", { stripe_charge_id: "ch_1" }, retired],
+    ["a payment intent alone", { stripe_payment_intent_id: "pi_1" }, retired],
+    [
+      "no charge",
+      {},
+      "This gift has no payment provider charge to refund against.",
+    ],
+  ])(
+    "tells staff who may refund but may not see processor ids whether a gift with %s was charged",
+    async (_kind, charge, blockedReason) => {
+      const detail = await getAdminCrmDonorDetail({
+        crmWritesEnabled: false,
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donations: baseTables.donations.map((row) => ({ ...row, ...charge })),
+        }).sessionClient,
+        tenantId: "tenant-1",
+        viewerCapabilities: [
+          "contributions.run_refunds",
+          "contributions.request_corrections",
+        ],
+      });
+
+      expect(
+        detail.giftHistory[0]?.inlineActions?.entries.find(
+          ({ actionType }) => actionType === "refund",
+        ),
+      ).toMatchObject({ blockedReason });
+      expect(JSON.stringify(detail)).not.toMatch(/\b(?:ch|pi)_1\b/);
+    },
+  );
+});

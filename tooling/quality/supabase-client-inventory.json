@@ -10027,6 +10027,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 1838,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/admin-crm-report-totals.test.ts",
     "scope": "test",
     "line": 246,

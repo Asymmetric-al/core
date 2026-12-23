@@ -16,28 +16,31 @@ import type {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
-const PENDING_LOCK_READERS = {
-  "packages/api/src/admin/crm/reports/service.ts": ["donations.donor_id"],
-  "packages/api/src/shared/queries.ts": ["donors.?"],
-};
+const PENDING_LOCK_READERS = new Set([
+  "packages/api/src/admin/crm/reports/service.ts donations.donor_id",
+  "packages/api/src/shared/queries.ts donors.?",
+]);
 
 const SERVICE_KEY_READERS = {
-  "packages/api/src/admin/contribution-operations/operations.ts": [
-    "donations.donor_id",
-    "donations.pledge_id",
-    "donations.provider_account_ref",
-    "donations.stripe_charge_id",
-    "donations.stripe_payment_intent_id",
-    "donations.stripe_refund_ids",
-    "donor_pledges.stripe_subscription_id",
-  ],
-  "packages/api/src/giving/receipt-attempt.ts": [
+  "packages/api/src/admin/contribution-operations/operations.ts maybeFetchAgreement input.supabaseAdmin":
+    ["donations.pledge_id", "donor_pledges.stripe_subscription_id"],
+  "packages/api/src/admin/contribution-operations/operations.ts readDetailDonation reader":
+    [
+      "donations.donor_id",
+      "donations.pledge_id",
+      "donations.provider_account_ref",
+      "donations.stripe_charge_id",
+      "donations.stripe_payment_intent_id",
+      "donations.stripe_refund_ids",
+    ],
+  "packages/api/src/giving/receipt-attempt.ts readGiftReceiptAttempt client": [
     "email_send_logs.recipient_id",
   ],
 };
 
 const REVIEWED_DYNAMIC_SELECTS = {
-  "packages/api/src/admin/crm/service.ts": ["donors.?"],
+  "packages/api/src/admin/crm/service.ts fetchFilteredDonorRows sessionClient":
+    ["donors.?"],
 };
 
 const PENDING_TABLE = new RegExp(
@@ -47,7 +50,7 @@ const PENDING_TABLE = new RegExp(
 const QUERY_METHODS =
   /^(?:select|eq|neq|gte?|lte?|like|ilike|i[ns]|isDistinct|contain(?:s|edBy)|overlaps|textSearch|match|not|or|filter|order)$/;
 
-type Read = { file: string; name: string };
+type Read = { file: string; reader: string; name: string };
 
 const named = (text: string, column: string) =>
   new RegExp(String.raw`(?<![\w.])${column}\b`).test(text);
@@ -78,6 +81,29 @@ function functionAround(node: ts.Node): ts.Node {
   }
 
   return around;
+}
+
+function readerOf(node: ts.CallExpression) {
+  let declared: ts.Node = node;
+
+  while (!ts.isSourceFile(declared.parent)) {
+    declared = declared.parent;
+  }
+
+  let client: ts.Expression = node;
+
+  while (
+    ts.isCallExpression(client) &&
+    ts.isPropertyAccessExpression(client.expression)
+  ) {
+    client = client.expression.expression;
+  }
+
+  const name = ts.isFunctionDeclaration(declared)
+    ? declared.name?.text
+    : undefined;
+
+  return `${name ?? "module"} ${client.getText().replaceAll(/\s+/g, "")}`;
 }
 
 function columnsNamed(
@@ -133,7 +159,11 @@ function readsOf(module: SourceModule, load: ModuleLoader): Read[] {
 
     for (const table of tablesIn(node, read(node.arguments[0]))) {
       for (const column of columnsNamed(functionAround(node), table, read)) {
-        reads.push({ file: module.file, name: `${table}.${column}` });
+        reads.push({
+          file: module.file,
+          reader: readerOf(node),
+          name: `${table}.${column}`,
+        });
       }
     }
   };
@@ -145,14 +175,15 @@ function readsOf(module: SourceModule, load: ModuleLoader): Read[] {
   return reads;
 }
 
-function byFile(reads: Read[]) {
-  const files: Record<string, string[]> = {};
+function byReader(reads: Read[]) {
+  const readers: Record<string, string[]> = {};
 
-  for (const { file, name } of reads) {
-    files[file] = [...new Set([...(files[file] ?? []), name])].sort();
+  for (const { file, reader, name } of reads) {
+    const key = `${file} ${reader}`;
+    readers[key] = [...new Set([...(readers[key] ?? []), name])].sort();
   }
 
-  return files;
+  return readers;
 }
 
 const readsIn = (source: string) =>
@@ -161,7 +192,7 @@ const readsIn = (source: string) =>
     .sort();
 
 describe("reads of the columns a later migration closes to signed-in sessions", () => {
-  it("are the listed ones and no other: staff gifts come from the gated functions", () => {
+  it("are at most the listed ones: staff gifts come from the gated functions", () => {
     const reads = inventoryModules(
       {
         repoRoot: REPO_ROOT,
@@ -177,8 +208,11 @@ describe("reads of the columns a later migration closes to signed-in sessions", 
       readsOf,
     );
 
-    expect(byFile(reads)).toEqual({
-      ...PENDING_LOCK_READERS,
+    const settled = reads.filter(
+      ({ file, name }) => !PENDING_LOCK_READERS.has(`${file} ${name}`),
+    );
+
+    expect(byReader(settled)).toEqual({
       ...SERVICE_KEY_READERS,
       ...REVIEWED_DYNAMIC_SELECTS,
     });
@@ -218,6 +252,24 @@ describe("reads of the columns a later migration closes to signed-in sessions", 
     ],
   ])("are seen in %s", (_case, source, expected) => {
     expect(readsIn(source)).toEqual(expected);
+  });
+
+  it("are told apart by client: a session's read beside the service key's in one function is another reader", () => {
+    const source = `function agreement(input) {
+      if (input.sessionClient) return input.sessionClient.from("donor_pledges").select("stripe_subscription_id");
+      return input.supabaseAdmin.from("donor_pledges").select("stripe_subscription_id");
+    }`;
+
+    expect(
+      byReader(readsOf(parseModule("probe.ts", source), () => null)),
+    ).toEqual({
+      "probe.ts agreement input.sessionClient": [
+        "donor_pledges.stripe_subscription_id",
+      ],
+      "probe.ts agreement input.supabaseAdmin": [
+        "donor_pledges.stripe_subscription_id",
+      ],
+    });
   });
 
   it("are not claimed for the columns that stay open", () => {

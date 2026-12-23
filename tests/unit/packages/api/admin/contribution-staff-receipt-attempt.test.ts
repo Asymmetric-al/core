@@ -184,4 +184,19 @@ describe("readStaffGiftReceiptAttempt", () => {
       ),
     ).rejects.toThrow("Receipt delivery history contains a cycle.");
   });
+
+  it("answers the one delivery asked for by its id and does not follow the resend chain", async () => {
+    const session = sessionOver(CHAIN);
+
+    const attempt = await readStaffGiftReceiptAttempt(
+      session,
+      STAGED,
+      "parent",
+    );
+
+    expect(attempt).toMatchObject({ id: "parent", status: "unknown" });
+    expect(session.reads.map(({ args }) => args)).toEqual([
+      { p_staged_gift_id: STAGED, p_attempt_id: "parent" },
+    ]);
+  });
 });
