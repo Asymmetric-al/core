@@ -336,7 +336,7 @@ test("keeps the choice made after the return when an older one for the same swit
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
 
-  expect(store.state.calls[1]?.patch).toStrictEqual({ doNotEmail: true });
+  expect(store.state.calls[1]?.patch).toStrictEqual({ newsOptOut: true });
   expect(news.getAttribute("aria-checked")).toBe("false");
   expect(screen.queryByRole("alert")).toBeNull();
 
