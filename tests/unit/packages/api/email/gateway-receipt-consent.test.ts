@@ -112,12 +112,17 @@ const STOPPED_BY_DO_NOT_EMAIL: Record<MailPurpose, boolean> = {
   auth_account_claim: false,
 };
 
+const isMailPurpose = (value: string): value is MailPurpose =>
+  Object.hasOwn(STOPPED_BY_DO_NOT_EMAIL, value);
+
 describe("AL-3648: do-not-email stops a receipt at the one consent gate", () => {
   it.each(
-    Object.entries(STOPPED_BY_DO_NOT_EMAIL).map(([purpose, stopped]) => ({
-      purpose: purpose as MailPurpose,
-      stopped,
-    })),
+    Object.keys(STOPPED_BY_DO_NOT_EMAIL)
+      .filter(isMailPurpose)
+      .map((purpose) => ({
+        purpose,
+        stopped: STOPPED_BY_DO_NOT_EMAIL[purpose],
+      })),
   )("$purpose: stopped is $stopped", async ({ purpose, stopped }) => {
     const { outcome, logs } = await decide(purpose, {
       do_not_contact: false,
