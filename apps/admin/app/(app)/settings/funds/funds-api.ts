@@ -48,6 +48,8 @@ const fundSchema = z.object({
   goods_services_fmv: z.number().nullable(),
   quid_pro_quo: z.string().nullable(),
   in_kind_description: z.string().nullable(),
+  fund_code: z.string(),
+  fund_code_fixed: z.boolean(),
 });
 
 const listSchema = z.object({ funds: z.array(fundSchema) });
@@ -91,6 +93,7 @@ type FundsRequestBody =
       restrictionClass: FundRestrictionClass;
       publicNote: string | null;
     }
+  | { fundCode: string }
   | { publicVisibility: FundVisibility; reason?: string }
   | { reason: string }
   | { fundIds: string[] };
@@ -181,6 +184,13 @@ export function updateOrganizationFund(
   return sendMutation(`${BASE}/${encodeURIComponent(fundId)}`, {
     method: "PATCH",
     body: input,
+  });
+}
+
+export function setOrganizationFundCode(fundId: string, fundCode: string) {
+  return sendMutation(`${BASE}/${encodeURIComponent(fundId)}`, {
+    method: "PATCH",
+    body: { fundCode },
   });
 }
 

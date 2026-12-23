@@ -374,6 +374,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   donor_own_feed_context: "the caller's own donor record id",
   feed_post_authors: "public names of the authors of updates",
   missionary_own_tasks: "a worker's own to-do list",
+  organization_fund_fixed_codes:
+    "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
@@ -467,6 +469,7 @@ export const CHANGES_SOMETHING = {
   set_legal_entity_tax_id: "sets a legal entity's tax number",
   set_legal_entity_tax_time_zone:
     "sets the time zone of a legal entity's tax year",
+  set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
