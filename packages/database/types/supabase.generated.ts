@@ -7637,6 +7637,10 @@ export type Database = {
         Row: {
           created_at: string;
           currency: string;
+          dating_fact_id: string | null;
+          dating_fact_revision: number | null;
+          dating_fact_source_digest: string | null;
+          disclosure: string;
           donor_address: Json | null;
           donor_id: string;
           donor_legal_name: string;
@@ -7661,6 +7665,10 @@ export type Database = {
         Insert: {
           created_at?: string;
           currency: string;
+          dating_fact_id?: string | null;
+          dating_fact_revision?: number | null;
+          dating_fact_source_digest?: string | null;
+          disclosure?: string;
           donor_address?: Json | null;
           donor_id: string;
           donor_legal_name: string;
@@ -7684,6 +7692,10 @@ export type Database = {
         Update: {
           created_at?: string;
           currency?: string;
+          dating_fact_id?: string | null;
+          dating_fact_revision?: number | null;
+          dating_fact_source_digest?: string | null;
+          disclosure?: string;
           donor_address?: Json | null;
           donor_id?: string;
           donor_legal_name?: string;
@@ -7705,6 +7717,13 @@ export type Database = {
           total_amount_cents?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: "gift_receipt_facts_dating_fact_fk";
+            columns: ["tenant_id", "posted_gift_id", "dating_fact_id"];
+            isOneToOne: false;
+            referencedRelation: "contribution_dating_facts";
+            referencedColumns: ["tenant_id", "posted_gift_id", "id"];
+          },
           {
             foreignKeyName: "gift_receipt_facts_donor_same_tenant_fk";
             columns: ["tenant_id", "donor_id"];
