@@ -55,7 +55,7 @@ These confirm owner delivery; they are not Phase 30 work. Where the main documen
 
 ## 3. Jobs
 
-- [ ] 3.1 TDD chunked job claims with leases, fencing and identifier-only payloads on the existing dispatch ledger, and chunk idempotency so a retried chunk never writes an owner fact twice.
+- [ ] 3.1 TDD chunked job claims with leases, fencing and identifier-only payloads on the existing dispatch ledger, and chunk idempotency so a retried chunk never writes an owner fact twice. The lease, fencing, chunk idempotency, recovery and continuation driver exist (AL-2547, `packages/api/src/workflows/chunk-job.ts`); no import job uses them yet, so the owner-fact proof stays with the first job that does.
 - [ ] 3.2 TDD the per-batch authority re-check, the Needs attention stop with its reason, and resume under another eligible member's name.
 - [ ] 3.3 TDD one heavy job per ministry: a later Confirm waits as "Waiting to start, after {name}'s {import} (started {time})", starts on its own when the lock frees and re-checks permissions, plan freshness and the Switch pause at start, refusing with a reason if any check fails; another ministry's job is never named or counted.
 - [ ] 3.4 TDD Stop after this batch, Cancel import before writes, and status transitions that keep Stopped and Failed for nothing-written outcomes, keep Done and Discarded unchanged, and return to Importing only by resuming an import that stopped after a batch with unprocessed rows remaining, on the same record, plan revision and idempotency records.

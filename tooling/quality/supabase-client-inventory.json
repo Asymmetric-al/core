@@ -3097,10 +3097,37 @@
   {
     "file": "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
     "scope": "production",
-    "line": 52,
-    "column": 26,
+    "line": 11,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "workflowClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
+    "scope": "production",
+    "line": 12,
+    "column": 10,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
+    "scope": "production",
+    "line": 63,
+    "column": 26,
+    "kind": "call",
+    "name": "workflowClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
+    "scope": "production",
+    "line": 102,
+    "column": 19,
+    "kind": "call",
+    "name": "workflowClient",
     "database": "generated"
   },
   {
@@ -5444,6 +5471,61 @@
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2547/harness.ts",
+    "scope": "test",
+    "line": 76,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2547/harness.ts",
+    "scope": "test",
+    "line": 77,
+    "column": 10,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2547/harness.ts",
+    "scope": "test",
+    "line": 221,
+    "column": 15,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2547/harness.ts",
+    "scope": "test",
+    "line": 235,
+    "column": 15,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2547/harness.ts",
+    "scope": "test",
+    "line": 266,
+    "column": 15,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2547/memory-world.ts",
+    "scope": "test",
+    "line": 112,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "memoryWorld",
+    "database": "structural"
   },
   {
     "file": "tests/unit/acceptance/issue-2552/activation-scenarios.ts",
@@ -17902,6 +17984,15 @@
     "scope": "test",
     "line": 248,
     "column": 20,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/chunk-functions.test.ts",
+    "scope": "test",
+    "line": 50,
+    "column": 16,
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
