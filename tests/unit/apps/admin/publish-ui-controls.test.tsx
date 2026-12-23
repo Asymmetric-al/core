@@ -317,6 +317,68 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
   });
 
+  it("names the choice not to publish navigation, never its stored value, and sends the menu once chosen", async () => {
+    render(
+      <DocumentPublishControls
+        headAvailable
+        apiRoute="/web-studio/api"
+        docKind="page"
+        docId={DOC_ID}
+        siteId={SITE_ID}
+        locale="en"
+        latestVersionId={VER_ID}
+        navigationUpdatedAt={null}
+        modified={false}
+        headState={{
+          siteHost: null,
+          canPublish: true,
+          orgDefaultReach: "listed",
+          latestVersionId: VER_ID,
+          head: null,
+          siteNavigations: [
+            {
+              id: NAV_ID,
+              label: "Main Menu",
+              updatedAt: "2026-12-01T06:00:00.000Z",
+            },
+          ],
+        }}
+        onChanged={vi.fn<() => void>()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = await screen.findByRole("dialog", { name: /Publish page/i });
+
+    const trigger = within(dialog).getByRole("combobox", {
+      name: "Publish navigation together (optional)",
+    });
+
+    const shown = () =>
+      trigger.querySelector('[data-slot="select-value"]')?.textContent;
+
+    expect(shown()).toBe("Don't publish navigation");
+    fireEvent.click(trigger);
+    expect(
+      (await screen.findAllByRole("option")).map(
+        ({ textContent }) => textContent,
+      ),
+    ).toEqual(["Don't publish navigation", "Main Menu"]);
+    const menu = screen.getByRole("option", { name: "Main Menu" });
+    fireEvent.pointerDown(menu, { pointerType: "touch" });
+    fireEvent.click(menu);
+    await waitFor(() => expect(shown()).toBe("Main Menu"));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ intentId: "x" }, 200));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Publish now" }),
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      navigation: { docId: NAV_ID, updatedAt: "2026-12-01T06:00:00.000Z" },
+    });
+  });
+
   it("3b item 11: Withdraw names the live release it was opened on, says so when a newer release goes live meanwhile, never switches to it, and shows the server's refusal", async () => {
     const onChanged = vi.fn<() => void>();
     const RELEASE_N = "77777777-7777-4777-8777-777777777777";

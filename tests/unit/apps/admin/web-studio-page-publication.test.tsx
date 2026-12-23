@@ -159,6 +159,15 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     );
   });
 
+  it("reads a refused answer to its end, because Chromium never finishes an unread no-store request", async () => {
+    const refused = Response.json({ error: "down" }, { status: 503 });
+    vi.stubGlobal("fetch", async () => refused);
+    renderList([page(1)]);
+
+    await screen.findByText("Status unavailable");
+    expect(refused.bodyUsed).toBe(true);
+  });
+
   it("asks nothing when no shown page has a page ID", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);

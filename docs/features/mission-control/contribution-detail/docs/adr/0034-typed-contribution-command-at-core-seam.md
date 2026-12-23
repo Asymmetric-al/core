@@ -41,3 +41,7 @@ OpenSpec requires a single Contribution Operations Core. The deepening is theref
 - **Public handler-per-action interface.** Rejected: OpenSpec requires one Core function; handlers stay internal.
 - **Rewrite Mission Control shells onto a new UI module.** Rejected: the catalog is the SSOT; 1,300-line shell rewrites are out of scope.
 - **Parse empty strings as 400.** Rejected: would invert 403-before-400 for permission failures.
+
+## Amendment (AL-3537)
+
+`executeContributionAction` and the `action-handlers/` folder have been removed, because no route called them any more. The gift action route decides and runs each action itself. It still parses its request with `parseContributionCommand`, so the typed command, the shared catalog and the order of the refusals stay as decided above. Points 1, 6 and 7 describe the removed function and are kept as the record of the original decision.

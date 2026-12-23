@@ -46,14 +46,12 @@ function hasRpcMethod(client: PublishReadClient): client is PublishReadClient {
   return typeof client.rpc === "function";
 }
 
-async function readSiteLiveHost(
-  client: PublishReadClient,
-  input: { tenantId: string; siteId: string; docKind: "page" | "navigation" },
-): Promise<{ ok: true; host: string | null } | { ok: false }> {
-  if (input.docKind !== "page") {
-    return { ok: true, host: null };
-  }
+type SiteLiveHostRead = { ok: true; host: string | null } | { ok: false };
 
+export async function readSiteLiveHost(
+  client: PublishReadClient,
+  input: { tenantId: string; siteId: string },
+): Promise<SiteLiveHostRead> {
   if (!hasRpcMethod(client)) {
     return { ok: false };
   }
@@ -87,6 +85,8 @@ export async function readWebStudioReleaseHead(
     locale: string;
   },
 ): Promise<{ ok: true; value: WebStudioReleaseHeadRead } | { ok: false }> {
+  const noLiveHost: SiteLiveHostRead = { ok: true, host: null };
+
   const [headRes, defaultRes, siteHost] = await Promise.all([
     client
       .from("site_release_heads")
@@ -104,7 +104,7 @@ export async function readWebStudioReleaseHead(
       .select("default_reach")
       .eq("tenant_id", input.tenantId)
       .maybeSingle(),
-    readSiteLiveHost(client, input),
+    input.docKind === "page" ? readSiteLiveHost(client, input) : noLiveHost,
   ]);
 
   if (headRes.error || defaultRes.error || !siteHost.ok) {
