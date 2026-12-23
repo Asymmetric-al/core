@@ -1,5 +1,6 @@
 "use client";
 
+import { AssignmentWatch } from "@asym/database/assignment-watch";
 import {
   appPathname,
   isServeUnderPathsEnabled,
@@ -439,6 +440,7 @@ export function TenantDocument({
         data-tenant-scope={scope.addressPrefix}
         data-tenant-assignment={scope.assignmentId}
       />
+      <AssignmentWatch />
       {children}
     </DocumentScopeProvider>
   );

@@ -270,7 +270,7 @@
   "apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-preview-links.tsx": 4,
   "apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-subtitle.tsx": 3,
   "apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/popup-trigger-roles.ts": 4,
-  "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid.tsx": 90,
+  "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid.tsx": 87,
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView.tsx": 6,
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/document-reference.tsx": 1,
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-bulk-actions.tsx": 6,
