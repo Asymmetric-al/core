@@ -722,6 +722,24 @@ describe.skipIf(!ADMIN_URL)(
             staged_amount: "7000",
             allocations: allocations(c, [4000, 3000]),
           });
+
+          const lines = await rows(
+            `SELECT fund_id, amount::int AS amount, purpose_snapshot AS purpose
+               FROM public.donation_intake_lines WHERE donation_id = $1 ORDER BY line_number`,
+            [g.id],
+          );
+
+          expect(lines.map(({ amount }) => amount)).toEqual([4000, 3000]);
+          expect(lines.map(({ purpose }) => purpose)).toMatchObject(
+            lines.map(({ fund_id, amount }) => ({
+              version: 1,
+              identity: { fund_id },
+              identity_as_of: "giving",
+              coverage: { amount, currency: "usd" },
+              donor_terms: { state: "not_captured" },
+              monthly_signup_terms: "not_recorded",
+            })),
+          );
         }
 
         await expect(
