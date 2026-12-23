@@ -1,3 +1,5 @@
+import type { GrantedDestination } from "@asym/config/granted-destination";
+
 import type { Role, Tenant, User } from "./types";
 
 export interface MCBootstrapState {
@@ -5,6 +7,7 @@ export interface MCBootstrapState {
   tenant: Tenant | null;
   role: Role;
   capabilities: readonly string[];
+  granted?: readonly GrantedDestination[];
   canManageMembers?: boolean;
   currentMembershipId?: string | null;
 }
@@ -12,6 +15,7 @@ export interface MCBootstrapState {
 interface CreateMCBootstrapStateInput {
   avatarUrl?: string | null;
   capabilities?: readonly string[] | null;
+  granted?: readonly GrantedDestination[];
   canManageMembers?: boolean;
   currentMembershipId?: string | null;
   email?: string | null;
@@ -57,6 +61,7 @@ export function createMCBootstrapState(
   return {
     role,
     capabilities: input.capabilities ? [...input.capabilities] : [],
+    granted: input.granted ?? [],
     canManageMembers: input.canManageMembers ?? role === "admin",
     currentMembershipId: input.currentMembershipId ?? null,
     tenant,
