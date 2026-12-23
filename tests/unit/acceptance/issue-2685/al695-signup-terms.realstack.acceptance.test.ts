@@ -18,6 +18,8 @@ import { monthlyKit } from "./al695-signup-terms-harness";
 
 const MIGRATION = "20270350040000_al695_monthly_signup_purpose.sql";
 
+const LATER = "20270350080000_al695_checkout_terms.sql";
+
 const DAY = 86_400;
 
 const transactionBody = (file: string) => {
@@ -94,7 +96,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const back = () => roundTrip(transactionBody(`rollback_${MIGRATION}`));
 
-    const forward = () => roundTrip(transactionBody(MIGRATION));
+    const forward = async () => {
+      await roundTrip(transactionBody(MIGRATION));
+      await roundTrip(transactionBody(LATER));
+    };
 
     const forget = () =>
       roundTrip(`
@@ -159,6 +164,7 @@ describe.skipIf(!ADMIN_URL)(
           organization_fund_class: "unrestricted",
           coverage: { amount: 2500, currency: "usd" },
           digest: fundDigest(fund),
+          donor_terms: { state: "not_captured" },
         };
 
         const donations = [await kit.paid(gift), await kit.paid(gift)];
@@ -707,11 +713,13 @@ describe.skipIf(!ADMIN_URL)(
     it("goes back to the functions of before, and forward again with older sign-ups empty and still charged", () =>
       inTx(db, async () => {
         await role(db, null);
-        const after = await functions();
+        const all = await functions();
         const { A, admin } = await kit.world();
         const fund = await wells(A);
         const kept = await kit.signUp(A, [{ fund, cents: 2500 }]);
         const saved = await kit.terms(kept.group);
+        await roundTrip(transactionBody(`rollback_${LATER}`));
+        const after = await functions();
         await back();
         await expect(kit.terms(kept.group)).resolves.toEqual(saved);
         await expect(kit.signupOnIntake(await kit.paid(kept))).resolves.toEqual(
@@ -756,7 +764,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await forward();
-        await expect(functions()).resolves.toEqual(after);
+        await expect(functions()).resolves.toEqual(all);
         await expect(kit.terms(older.group)).resolves.toEqual([null]);
         await expect(
           kit.rows(

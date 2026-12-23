@@ -45,6 +45,18 @@ const sid = (prefix: string) =>
 
 export type SignUpLine = { fund?: string; missionary?: string; cents: number };
 
+export type MonthlyGiver = Pick<Staff, "user" | "assignment"> & {
+  email: string;
+};
+
+export type SignUpOptions = {
+  coverFees?: boolean;
+  key?: string;
+  guestHost?: string;
+  giver?: MonthlyGiver;
+  fundTerms?: { fundId: string; digest: string }[];
+};
+
 type MonthlyLine = { id: string; item: string; cents: number; fee: boolean };
 
 export type Monthly = {
@@ -100,17 +112,23 @@ export function monthlyKit(db: Client) {
     ).resolves.toMatchObject({ status: "linked" });
   }
 
-  async function signUp(
+  async function newGiver(side: Side): Promise<MonthlyGiver> {
+    const login = await person(db, side, { link: true, donor: true });
+
+    return {
+      user: login.user,
+      email: login.email,
+      assignment: await donorAssignment(db, side.tenant, login.user),
+    };
+  }
+
+  async function enter(
     side: Side,
     lines: SignUpLine[],
-    options: { coverFees?: boolean } = {},
-  ): Promise<Monthly> {
-    if (options.coverFees) {
-      await feeFund(db, side);
-    }
-
-    const giver = await person(db, side, { link: true, donor: true });
-    const assignment = await donorAssignment(db, side.tenant, giver.user);
+    options: SignUpOptions = {},
+  ) {
+    const giver = options.giver ?? (await newGiver(side));
+    const guest = options.guestHost !== undefined;
 
     const [first, ...rest] = lines.map((line) =>
       line.fund
@@ -123,11 +141,11 @@ export function monthlyKit(db: Client) {
 
     const { result } = await firstMonthlyCheckout(db, (anchorDate) => {
       const command = recurringCommand(
-        CORE_DONOR_NAME,
+        options.guestHost ?? CORE_DONOR_NAME,
         {
-          key: randomUUID(),
-          surface: "donor_account",
-          mode: "signed_in",
+          key: options.key ?? randomUUID(),
+          surface: guest ? "website" : "donor_account",
+          mode: guest ? "guest" : "signed_in",
           cadence: "monthly",
           anchorDate,
           paymentMethod: "card",
@@ -136,8 +154,11 @@ export function monthlyKit(db: Client) {
           lines: [requiredFixture(first), ...rest],
           contact: { email: giver.email, firstName: "Ada", lastName: "Giver" },
           challengeToken: "test",
+          fundTerms: options.fundTerms,
         },
-        { user_id: giver.user, email: giver.email, email_confirmed: true },
+        guest
+          ? null
+          : { user_id: giver.user, email: giver.email, email_confirmed: true },
       );
 
       const args = Object.entries(command.args);
@@ -149,6 +170,20 @@ export function monthlyKit(db: Client) {
         ),
       );
     });
+
+    return { giver, result };
+  }
+
+  async function signUp(
+    side: Side,
+    lines: SignUpLine[],
+    options: SignUpOptions = {},
+  ): Promise<Monthly> {
+    if (options.coverFees) {
+      await feeFund(db, side);
+    }
+
+    const { giver, result } = await enter(side, lines, options);
 
     const group = readText(readRow(outcomeOf(result)).group_id);
 
@@ -166,7 +201,11 @@ export function monthlyKit(db: Client) {
       sub: sid("sub"),
       customer: sid("cus"),
       firstInvoice: sid("in"),
-      donor: { user: giver.user, tenant: side.tenant, assignment },
+      donor: {
+        user: giver.user,
+        tenant: side.tenant,
+        assignment: giver.assignment,
+      },
       lines: saved.map((row) => ({
         id: readRowId(row),
         item: sid("si"),
@@ -481,6 +520,8 @@ export function monthlyKit(db: Client) {
 
   return {
     ...kit,
+    newGiver,
+    enter,
     signUp,
     charge,
     paid,
