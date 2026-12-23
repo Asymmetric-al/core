@@ -1023,12 +1023,12 @@ the reset, from `scripts/sql/hosted-default-privileges.sql`, the file the
 replay applies before the chain. Every statement in it runs as `postgres`,
 which owns those defaults and owns the database, so it may grant on `public`.
 The file runs in one transaction: if it fails part way, nothing of it
-applies, the rebuild stops and nothing is reset. The file only grants, so
-any other default privilege of `postgres` would survive it and the reset: a
-grant to another role in `public`, or an entry for every schema such as a
-grant on tables. The one entry for every schema that the chain makes, the
-revoke of EXECUTE on functions from `PUBLIC`, is granted back by the file,
-which removes it. The gates would then fail only after the reset. So the
+applies, the rebuild stops and nothing is reset. The chain makes one entry
+for every schema, the revoke of EXECUTE on functions from `PUBLIC`; the file
+grants it back, which removes it. The file only grants, so any other default
+privilege of `postgres` would survive it and the reset: a grant to another
+role in `public`, or an entry for every schema such as a grant on tables.
+The gates would then fail only after the reset. So the
 step works out from the file, in a transaction it rolls back, what a replay
 starts from, and commits the restore only when `postgres`'s default
 privileges are exactly that and it holds none for every schema. Otherwise
