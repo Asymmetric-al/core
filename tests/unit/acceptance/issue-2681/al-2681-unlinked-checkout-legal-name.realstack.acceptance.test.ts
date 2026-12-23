@@ -28,6 +28,7 @@ import {
   giver,
   settledDonor,
   world,
+  wordsOfFund,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 import type {
   Giver,
@@ -263,6 +264,7 @@ describe.skipIf(!ADMIN_URL)(
           way_back_host: null,
           recipient_name: "R1a fund",
           needs_legal_name: true,
+          fund_terms: [wordsOfFund(w.A.fund)],
         });
         await expect(
           signedInConfig({ missionary: w.workerA }, freshUnlinked),
@@ -271,6 +273,7 @@ describe.skipIf(!ADMIN_URL)(
           way_back_host: null,
           recipient_name: "Field partner",
           needs_legal_name: true,
+          fund_terms: [],
         });
 
         const unclaimedEmail = uniqueEmail("unclaimed-unlinked");
@@ -293,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
           way_back_host: null,
           recipient_name: "R1a fund",
           needs_legal_name: true,
+          fund_terms: [wordsOfFund(w.A.fund)],
         });
         expect(JSON.stringify(unclaimedConfig)).not.toContain("Ada");
 
@@ -310,6 +314,7 @@ describe.skipIf(!ADMIN_URL)(
           way_back_host: null,
           recipient_name: "R1a fund",
           needs_legal_name: false,
+          fund_terms: [wordsOfFund(w.A.fund)],
         });
         await expect(
           signedInConfig({ fund: w.B.fund }, linkedInAOnly),
@@ -318,6 +323,7 @@ describe.skipIf(!ADMIN_URL)(
           way_back_host: null,
           recipient_name: "R1a fund",
           needs_legal_name: true,
+          fund_terms: [wordsOfFund(w.B.fund)],
         });
 
         await role(db, null);
