@@ -745,5 +745,74 @@ describe.skipIf(!ADMIN_URL)(
         shown(theirs, 2033),
       ]);
     }, 60_000);
+
+    it.each([
+      {
+        name: "Core has stored and not applied",
+        livemode: false,
+        status: "received",
+        year: 2027,
+      },
+      {
+        name: "of the same account's live mode",
+        livemode: true,
+        status: "processed",
+        year: 2027,
+      },
+      {
+        name: "Core has applied, in the gift's own mode",
+        livemode: false,
+        status: "processed",
+        year: 2033,
+      },
+    ])(
+      "compares a payment's card with a card event $name: the gift shows $year",
+      async ({ livemode, status, year }) => {
+        const { fx, renewal } = await oneRenewal();
+        const method = stripeId("pm");
+
+        if (livemode) {
+          await rowsOf(
+            db,
+            `WITH twin AS (
+               INSERT INTO public.payment_onboarding_intents
+                 (tenant_id, legal_entity_id, livemode, version, status, reason, created_by, assignment_id,
+                  provider_account_id, confirmed_at, confirmed_by_event)
+               SELECT tenant_id, legal_entity_id, true, 1, 'confirmed', 'Live twin', gen_random_uuid(), gen_random_uuid(),
+                      provider_account_id, now(), 'evt_fr54_live'
+                 FROM public.payment_provider_accounts
+                WHERE tenant_id = $1 AND provider_account_id = $2
+               RETURNING *)
+             INSERT INTO public.payment_provider_accounts
+               (tenant_id, legal_entity_id, provider_account_id, livemode, onboarding_intent_id, confirmed_at)
+             SELECT tenant_id, legal_entity_id, provider_account_id, true, id, now() FROM twin`,
+            [fx.A.tenant, fx.A.account],
+          );
+        }
+
+        await rowsOf(
+          db,
+          `INSERT INTO public.stripe_connect_events
+             (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at, payload_sha256, raw_payload, processing_status, processed_at)
+           VALUES ($1, $2, 'payment_method.updated', $3, $4, to_timestamp($5), repeat('0', 64), $6, $7, CASE WHEN $7 = 'processed' THEN now() END)`,
+          [
+            fx.A.tenant,
+            stripeId("evt"),
+            livemode,
+            fx.A.account,
+            renewal.paidAt + 600,
+            JSON.stringify({ data: { object: cardOf(method, 2033) } }),
+            status,
+          ],
+        );
+
+        await payWhileCardsChange(renewal, method, []);
+
+        await expect(cardsShown([renewal])).resolves.toEqual([
+          shown(method, year),
+        ]);
+      },
+      60_000,
+    );
   },
 );
