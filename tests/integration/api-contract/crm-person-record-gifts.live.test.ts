@@ -27,10 +27,10 @@ const BALANCE =
 
 type ImportLine = { fund?: string; missionary?: string; amount: number };
 
-type TableRead = { url: string; rows: number };
+type TableRead = { url: string; asked: string; rows: number };
 
 async function withReadsOf<T>(
-  table: "donations" | "posted_gifts",
+  source: "rpc/staff_donor_intake_gifts" | "posted_gifts",
   run: () => Promise<T>,
 ): Promise<{ result: T; reads: TableRead[] }> {
   const original = globalThis.fetch;
@@ -42,9 +42,13 @@ async function withReadsOf<T>(
       const response = await original(input, init);
       const url = decodeURIComponent(new Request(input).url);
 
-      if (new URL(url).pathname.endsWith(`/${table}`)) {
+      if (new URL(url).pathname.endsWith(`/${source}`)) {
         const body: unknown = await response.clone().json();
-        reads.push({ url, rows: Array.isArray(body) ? body.length : -1 });
+        reads.push({
+          url,
+          asked: await new Request(input, init).text(),
+          rows: Array.isArray(body) ? body.length : -1,
+        });
       }
 
       return response;
@@ -697,15 +701,17 @@ describeLive(
       expect(forDevelopment.support.unlistedGivingCents).toBe(0);
 
       const { result: forFinance, reads } = await withReadsOf(
-        "donations",
+        "rpc/staff_donor_intake_gifts",
         async () => await detail(finance, person.p6),
       );
 
-      const listedIntake = reads.filter((read) => read.url.includes("id=in."));
+      const listedIntake = reads.filter((read) =>
+        read.asked.includes('"p_donation_ids":['),
+      );
 
-      expect(reads.filter((read) => read.url.includes("limit=101"))).toEqual([
-        expect.objectContaining({ rows: 1 }),
-      ]);
+      expect(
+        reads.filter((read) => read.asked.includes('"p_limit":101')),
+      ).toEqual([expect.objectContaining({ rows: 1 })]);
       expect(listedIntake).toEqual([expect.objectContaining({ rows: 100 })]);
       expect(forFinance.giftHistory).toHaveLength(100);
       expect(forFinance.giftHistoryTruncated).toBe(true);
@@ -719,7 +725,7 @@ describeLive(
     test("the list follows gift dates, not entry order, and reads at most one bounded page of unposted gifts", async () => {
       for (const who of [finance, development]) {
         const { result: record, reads } = await withReadsOf(
-          "donations",
+          "rpc/staff_donor_intake_gifts",
           async () => await detail(who, person.p7),
         );
 
@@ -736,15 +742,9 @@ describeLive(
         expect(record.support.lifetimeGivingCents).toBe(101 * 100 + 5555);
         expect(record.support.unlistedGivingCents).toBe(2 * 100);
 
-        const bounded = reads.filter((read) => read.url.includes("limit=101"));
-
-        const lifetime = reads.filter((read) =>
-          read.url.includes("intake_format=neq.line_based"),
-        );
-
-        expect(bounded).toHaveLength(1);
-        expect(bounded[0]?.rows).toBe(101);
-        expect(reads.length - bounded.length - lifetime.length).toBe(0);
+        expect(reads).toHaveLength(1);
+        expect(reads[0]?.asked).toContain('"p_limit":101');
+        expect(reads[0]?.rows).toBe(101);
       }
     });
 

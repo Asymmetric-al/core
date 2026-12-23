@@ -258,6 +258,8 @@ const functions = new Set([
   "update_own_profile",
   "donor_own_avatar_state",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_intake_gifts",
+  "staff_donor_legacy_gifts",
   "admin_missionary_directory_rows",
 ]);
 

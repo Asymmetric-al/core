@@ -22743,6 +22743,23 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      staff_contribution_agreement: {
+        Args: { p_pledge_id: string | null };
+        Returns: {
+          amount: number;
+          currency: string;
+          frequency: string;
+          fund_id: string;
+          id: string;
+          last_linked_gift_date: string;
+          linked_gift_count: number;
+          missionary_id: string;
+          next_charge_at: string;
+          next_payment_date: string;
+          status: string;
+          stripe_subscription_id: string;
+        }[];
+      };
       staff_contribution_list: {
         Args: {
           p_after_id?: string | null;
@@ -22780,6 +22797,7 @@ export type Database = {
           fund_id: string;
           gift_date: string;
           giver_withheld: boolean;
+          has_provider_charge: boolean;
           id: string;
           intake_email: string;
           intake_first_name: string;
@@ -22816,6 +22834,49 @@ export type Database = {
           recurring_count: number;
           successful_count: number;
           total_received: number;
+        }[];
+      };
+      staff_donor_intake_gifts: {
+        Args: {
+          p_donation_ids?: string[] | null;
+          p_donor_id?: string | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          donor_id: string;
+          fund_id: string;
+          gift_date: string;
+          has_provider_charge: boolean;
+          id: string;
+          intake_format: string;
+          is_recurring: boolean;
+          missionary_id: string;
+          pledge_id: string;
+          recurring_interval: string;
+          refund_amount: number;
+          refunded_at: string;
+          status: string;
+          updated_at: string;
+        }[];
+      };
+      staff_donor_legacy_gifts: {
+        Args: {
+          p_after_id?: string | null;
+          p_donor_id: string | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          amount: number;
+          currency: string;
+          fund_id: string;
+          id: string;
+          missionary_id: string;
+          refund_amount: number;
+          status: string;
         }[];
       };
       staff_donor_recipient_anonymity: {
@@ -22861,6 +22922,34 @@ export type Database = {
           stripe_payment_intent_id: string;
           tenant_id: string;
           updated_at: string;
+        }[];
+      };
+      staff_gift_command_history: {
+        Args: {
+          p_actions: string[] | null;
+          p_donation_id: string | null;
+          p_limit?: number | null;
+        };
+        Returns: {
+          action: string;
+          created_at: string;
+          id: string;
+          source_surface: string;
+        }[];
+      };
+      staff_gift_receipt_attempt: {
+        Args: {
+          p_attempt_id?: string | null;
+          p_parent_id?: string | null;
+          p_staged_gift_id: string | null;
+        };
+        Returns: {
+          error_code: string;
+          id: string;
+          purpose: string;
+          recipient_id: string;
+          resend_of: string;
+          status: string;
         }[];
       };
       staff_giving_months: {
@@ -23037,6 +23126,29 @@ export type Database = {
           reason: string;
           resolution_reason: string;
           resolved_at: string;
+        }[];
+      };
+      staff_worker_legacy_gifts: {
+        Args: {
+          p_after_created_at?: string | null;
+          p_after_id?: string | null;
+          p_donation_ids?: string[] | null;
+          p_limit?: number | null;
+          p_since: string | null;
+          p_worker_id: string | null;
+        };
+        Returns: {
+          amount: number;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          donor_id: string;
+          fund_id: string;
+          gift_date: string;
+          id: string;
+          missionary_id: string;
+          refund_amount: number;
+          status: string;
         }[];
       };
       stage_import_chunk: {
