@@ -16,6 +16,7 @@ import {
   work,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
+import { addDonor } from "./native-books-harness";
 
 async function asGuard(
   db: Client,
@@ -247,15 +248,34 @@ export async function recurringCase(db: Client, side: Side, paid: number) {
   );
 }
 
-export async function stagedForUnpaid(db: Client, side: Side) {
-  const intake = await giftIntake(db, side);
-  await asGuard(
-    db,
-    side,
-    `INSERT INTO public.staged_gifts
+const STAGE = `INSERT INTO public.staged_gifts
        (tenant_id, donation_id, legal_entity_id, amount, currency, status, donor_match_status,
         allocation_status, review_reason)
-     VALUES ($1, $2, $3, $4, 'usd', 'needs_review', 'needs_review', 'single_allocation', 'held')`,
-    [side.tenant, intake.donationId, side.entity, intake.amount],
+     SELECT tenant_id, id, legal_entity_id, amount, 'usd', 'needs_review', 'needs_review',
+            'single_allocation', 'held'
+       FROM public.donations WHERE tenant_id = $1 AND id = $2`;
+
+export async function stagedForUnpaid(db: Client, side: Side) {
+  const { donationId } = await giftIntake(db, side);
+  await asGuard(db, side, STAGE, [side.tenant, donationId]);
+}
+
+export async function stagedWithoutEntity(db: Client, side: Side) {
+  const donationId = randomUUID();
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.donations (id, tenant_id, donor_id, amount, currency, status)
+     VALUES ($1, $2, $3, 5000, 'usd', 'pending')`,
+    [donationId, side.tenant, await addDonor(db, side.tenant)],
+  );
+  await db.query(STAGE, [side.tenant, donationId]);
+}
+
+export async function paidUnposted(db: Client, side: Side) {
+  const { donationId } = await giftIntake(db, side);
+  await role(db, null);
+  await db.query(
+    "UPDATE public.donations SET status = 'completed' WHERE tenant_id = $1 AND id = $2",
+    [side.tenant, donationId],
   );
 }

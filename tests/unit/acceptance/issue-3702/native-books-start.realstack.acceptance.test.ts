@@ -81,7 +81,9 @@ import {
   paidWhileParked,
   processedEvent,
   recurringCase,
+  paidUnposted,
   stagedForUnpaid,
+  stagedWithoutEntity,
   successHeldAsEvidence,
 } from "./held-payments-harness";
 
@@ -455,6 +457,10 @@ describe.skipIf(!ADMIN_URL)(
           await postGift(db, side, await addDonor(db, side.tenant)),
       ],
       [
+        "a completed payment without a posted gift",
+        async (side) => await paidUnposted(db, side),
+      ],
+      [
         "a payment that names no entity",
         async (side) => {
           const donor = await addDonor(db, side.tenant);
@@ -477,6 +483,10 @@ describe.skipIf(!ADMIN_URL)(
       [
         "a gift waiting for review whose payment is not marked paid",
         async (side) => await stagedForUnpaid(db, side),
+      ],
+      [
+        "a gift waiting for review that names no entity",
+        async (side) => await stagedWithoutEntity(db, side),
       ],
       [
         "a payment that came after staff abandoned the gift",
