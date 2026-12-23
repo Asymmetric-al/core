@@ -123,11 +123,11 @@ function resolve(file: string, blocks = overrides) {
   return state;
 }
 
-const workspaces = ["apps", "packages"].flatMap((area) =>
-  readdirSync(path.join(root, area), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `${area}/${entry.name}`),
-);
+const workspaces = ["apps", "packages"]
+  .flatMap((area) =>
+    readdirSync(path.join(root, area)).map((name) => `${area}/${name}`),
+  )
+  .filter((dir) => existsSync(path.join(root, dir, "package.json")));
 
 const tooling = readdirSync(path.join(root, "tooling"), {
   withFileTypes: true,
