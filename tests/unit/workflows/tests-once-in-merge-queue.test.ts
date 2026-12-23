@@ -1,9 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   deferTestsToQueue,
@@ -25,6 +32,7 @@ import {
 import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
 
 const CI = ".github/workflows/ci.yml";
+const CI_INTEGRATION = ".github/workflows/ci-integration.yml";
 
 const LONG_TESTS = {
   [CI]: ["test-unit", "acceptance-tests"],
@@ -71,11 +79,20 @@ const longTests = Object.entries(LONG_TESTS).flatMap(([file, ids]) => {
   });
 });
 
-function runs(job: WorkflowJob, scenario: EventScenario, result = "success") {
+const longTestIds = new Set(longTests.map(([id]) => id));
+
+function runs(
+  job: WorkflowJob,
+  scenario: EventScenario,
+  notRun: ReadonlySet<string> = new Set(),
+) {
   const needs = Object.fromEntries(
     needsList(job).map((id) => [
       id,
-      { result, outputs: { requested: "true" } },
+      {
+        result: notRun.has(id) ? "skipped" : "success",
+        outputs: { requested: "true" },
+      },
     ]),
   );
 
@@ -88,6 +105,16 @@ function runs(job: WorkflowJob, scenario: EventScenario, result = "success") {
 const sameRepository = EVENT_SCENARIOS.filter((scenario) => !scenario.fork);
 const deferred = EVENT_SCENARIOS.filter(leavesTestsToQueue);
 
+const stacked = deferred.map((scenario): EventScenario => {
+  const github = z.looseObject({}).parse(scenario.github);
+
+  return {
+    ...scenario,
+    label: `${scenario.label} (stacked)`,
+    github: { ...github, base_ref: "feature/base" },
+  };
+});
+
 describe("each change runs the long tests once, in the merge queue (AL-3450)", () => {
   it("leaves the tests to the queue only for same-repository pull requests into develop", () => {
     expect(deferred.map((scenario) => scenario.label)).toEqual([
@@ -97,8 +124,8 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
   });
 
   it.each(longTests)("%s is skipped on those pull requests", (_id, job) => {
-    for (const scenario of deferred) {
-      expect(runs(job, scenario, "skipped"), scenario.label).toBe(false);
+    for (const scenario of [...deferred, ...stacked]) {
+      expect(runs(job, scenario, longTestIds), scenario.label).toBe(false);
     }
   });
 
@@ -123,7 +150,7 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
     const job = loadWorkflowJobs(CI)[id];
     assert(job, `${CI} has no job ${id}`);
 
-    for (const scenario of sameRepository) {
+    for (const scenario of [...sameRepository, ...stacked]) {
       expect(runs(job, scenario), scenario.label).toBe(true);
     }
   });
@@ -133,8 +160,10 @@ describe("a change runs the tests that name its files before it joins the queue 
   const job = loadWorkflowJobs(CI)["affected-tests"];
   assert(job, `${CI} has no job affected-tests`);
 
-  it("runs exactly where the long tests are left to the queue", () => {
-    for (const scenario of EVENT_SCENARIOS) {
+  it("runs exactly where the long tests are left to the queue, stacked pull requests included", () => {
+    expect(stacked.map(leavesTestsToQueue)).toEqual([true, true]);
+
+    for (const scenario of [...EVENT_SCENARIOS, ...stacked]) {
       expect(runs(job, scenario), scenario.label).toBe(
         leavesTestsToQueue(scenario),
       );
@@ -169,6 +198,95 @@ describe("a change runs the tests that name its files before it joins the queue 
   });
 });
 
+describe("a change to the database runs the schema-wide suites before it joins the queue (AL-3450)", () => {
+  const job = loadWorkflowJobs(CI)["affected-database"];
+  assert(job, `${CI} has no job affected-database`);
+  const queued = loadWorkflowJobs(CI_INTEGRATION).migrate;
+  assert(queued, `${CI_INTEGRATION} has no job migrate`);
+
+  it("runs only when the plan asks for it, and only for a same-repository pull request", () => {
+    const scenarios = [...EVENT_SCENARIOS, ...stacked];
+
+    const labels = (wanted: (scenario: EventScenario) => boolean) =>
+      scenarios.flatMap((scenario) =>
+        wanted(scenario) ? [scenario.label] : [],
+      );
+
+    const runsWhen = (result: string, database: string) =>
+      labels((scenario) =>
+        evaluateIfCondition(
+          ifExpression(job) || undefined,
+          scenarioContext(scenario, {
+            "compilation-plan": { result, outputs: { database } },
+          }),
+        ),
+      );
+
+    expect(needsList(job)).toEqual(["compilation-plan"]);
+    expect(runsWhen("success", "true")).toEqual(
+      labels(
+        (scenario) =>
+          !scenario.fork && scenario.label.startsWith("pull_request"),
+      ),
+    );
+    expect(runsWhen("success", "false")).toEqual([]);
+    expect(runsWhen("success", "")).toEqual([]);
+    expect(runsWhen("failure", "true")).toEqual([]);
+  });
+
+  it("prepares the same database, the same way, as the merge queue's jobs", () => {
+    const queueOnly = new Set([
+      "Reject fork pull requests",
+      "Verify donation fee replay",
+    ]);
+
+    const queuedSteps = queued.steps ?? [];
+    const queuedEnv = z.record(z.string(), z.string()).parse(queued.env);
+
+    const upToSeedCounts = queuedSteps.slice(
+      0,
+      queuedSteps.findIndex((step) => step.name === "Verify seed counts") + 1,
+    );
+
+    expect(job.services).toEqual(queued.services);
+    expect(job.env).toEqual({
+      ...queuedEnv,
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: queuedEnv.DATABASE_URL,
+      RELEASE_IT_ADMIN_DATABASE_URL: queuedEnv.DATABASE_URL,
+    });
+    expect(job.steps?.slice(0, -1)).toEqual(
+      upToSeedCounts
+        .filter((step) => !queueOnly.has(step.name ?? ""))
+        .map(({ if: _condition, ...step }) => step),
+    );
+  });
+
+  it("ends with the suites for the change, read from the same two commits as the plan", () => {
+    const tests = job.steps?.at(-1);
+
+    const plan = loadWorkflowJobs(CI)["compilation-plan"]?.steps?.find(
+      (step) => step.id === "plan",
+    );
+
+    expect(tests?.env).toEqual({
+      CI_BASE_SHA: plan?.env?.CI_BASE_SHA,
+      CI_HEAD_SHA: plan?.env?.CI_HEAD_SHA,
+    });
+    expect(tests?.run).toBe(
+      'node scripts/verify/database-suites-for-change.mjs --base "$CI_BASE_SHA" --head "$CI_HEAD_SHA"',
+    );
+  });
+
+  it("cannot be waved through", () => {
+    expect(job["continue-on-error"]).toBeUndefined();
+
+    for (const step of job.steps ?? []) {
+      expect(step.if).toBeUndefined();
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+  });
+});
+
 describe("ci-gate accepts skipped tests only when the queue will run them", () => {
   const gate = loadWorkflowJobs(CI)["ci-gate"];
   assert(gate);
@@ -185,8 +303,8 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
 
   const skipped = { "test-unit": "skipped", "acceptance-tests": "skipped" };
 
-  it("passes a same-repository develop pull request whose fast checks passed", () => {
-    for (const scenario of deferred) {
+  it("passes a same-repository pull request, stacked ones included, whose fast checks passed", () => {
+    for (const scenario of [...deferred, ...stacked]) {
       const execution = run(scenario, skipped);
       expect([execution.jobRan, execution.status]).toEqual([true, 0]);
     }
@@ -242,6 +360,7 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
       typecheck: "success",
       build: "success",
       affected: "success",
+      database: "success",
     };
 
     for (const [unit, acceptance] of [
@@ -289,16 +408,100 @@ describe("the plan and the job conditions agree on which events defer", () => {
 describe("ci.yml carries the plan's answer to the gate", () => {
   const jobs = loadWorkflowJobs(CI);
 
-  it("passes the head repository in and the answer out", () => {
+  it("runs the policy script on the pull request's commits and passes its answers out", () => {
     const plan = jobs["compilation-plan"];
     const step = plan?.steps?.find((entry) => entry.id === "plan");
 
-    expect(step?.env).toMatchObject({
+    expect(step?.run).toBe("node scripts/verify/ci-build-policy.mjs");
+    expect(step?.env).toEqual({
+      CI_BASE_SHA: `\${{ github.event.pull_request.base.sha }}`,
+      CI_HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
       CI_HEAD_REPOSITORY: `\${{ github.event.pull_request.head.repo.full_name }}`,
     });
-    expect(plan?.outputs).toMatchObject({
+    expect(plan?.outputs).toEqual({
+      requested: `\${{ steps.plan.outputs.requested }}`,
+      apps: `\${{ steps.plan.outputs.apps }}`,
       "tests-deferred": `\${{ steps.plan.outputs.tests-deferred }}`,
+      database: `\${{ steps.plan.outputs.database }}`,
     });
+  });
+
+  it("the policy script asks for the early database check only for a database change the queue has yet to test", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "ci-plan-database-"));
+
+    const git = (...args: string[]) => {
+      const run = spawnSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args],
+        { cwd: directory, encoding: "utf-8" },
+      );
+
+      expect(run.status, run.stderr).toBe(0);
+
+      return run.stdout.trim();
+    };
+
+    const commit = (file: string) => {
+      mkdirSync(path.join(directory, path.dirname(file)), { recursive: true });
+      writeFileSync(path.join(directory, file), "x");
+      git("add", ".");
+      git("commit", "-q", "-m", file);
+
+      return git("rev-parse", "HEAD");
+    };
+
+    const answer = (env: Record<string, string>) => {
+      const output = path.join(directory, "plan.txt");
+      rmSync(output, { force: true });
+
+      const run = spawnSync(
+        process.execPath,
+        [path.resolve("scripts/verify/ci-build-policy.mjs")],
+        {
+          cwd: directory,
+          encoding: "utf-8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            CI_HEAD_REPOSITORY: "Asymmetric-al/core",
+            GITHUB_BASE_REF: "develop",
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: "Asymmetric-al/core",
+            ...env,
+          },
+        },
+      );
+
+      expect(run.status, run.stderr).toBe(0);
+
+      return /^database=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
+    };
+
+    try {
+      git("init", "-q");
+      const base = commit("docs/a.md");
+      const docs = commit("docs/b.md");
+      const migration = commit("supabase/migrations/20270101000000_a.sql");
+      const change = { CI_BASE_SHA: base, CI_HEAD_SHA: migration };
+
+      expect({
+        migration: answer(change),
+        "documents only": answer({ CI_BASE_SHA: base, CI_HEAD_SHA: docs }),
+        "unreadable change": answer({}),
+        "into production": answer({ ...change, GITHUB_BASE_REF: "production" }),
+        fork: answer({ ...change, CI_HEAD_REPOSITORY: "someone/core" }),
+        "merge queue": answer({ ...change, GITHUB_EVENT_NAME: "merge_group" }),
+      }).toEqual({
+        migration: "true",
+        "documents only": "false",
+        "unreadable change": "true",
+        "into production": "false",
+        fork: "false",
+        "merge queue": "false",
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("the policy script writes the answer the gate accepts", () => {
@@ -327,9 +530,10 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       return /^tests-deferred=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
     };
 
-    const gate = (deferredAnswer: string) =>
+    const gate = (deferredAnswer: string, databaseAnswer = "false") =>
       policy(["--gate"], {
         CI_BUILD_REQUESTED: "false",
+        CI_DATABASE_REQUESTED: databaseAnswer,
         CI_RESULTS: JSON.stringify({
           plan: "success",
           format: "success",
@@ -337,6 +541,7 @@ describe("ci.yml carries the plan's answer to the gate", () => {
           lint: "success",
           typecheck: "success",
           affected: "success",
+          database: "skipped",
           unit: "skipped",
           acceptance: "skipped",
           build: "skipped",
@@ -348,6 +553,9 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       expect(answer("Asymmetric-al/core")).toBe("true");
       expect(answer("outside-contributor/core")).toBe("false");
       expect([gate("true"), gate("false"), gate("")]).toEqual([0, 1, 1]);
+      expect(["true", "", "TRUE"].map((asked) => gate("true", asked))).toEqual([
+        1, 1, 1,
+      ]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

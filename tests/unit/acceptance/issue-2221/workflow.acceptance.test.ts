@@ -41,6 +41,7 @@ const BASE_CI_GATE_NEEDS = [
   "typecheck",
   "build",
   "affected-tests",
+  "affected-database",
   "test-unit",
   "acceptance-tests",
 ];
@@ -210,7 +211,10 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
       throw new Error("Missing same-repo PR scenario");
     }
 
-    const outputs = { "compilation-plan": { requested: "true" } };
+    const outputs = {
+      "compilation-plan": { requested: "true", database: "true" },
+    };
+
     expect(
       W.gateEnforcementProblems(gate, W.needsList(gate), [pr], outputs),
     ).toEqual([]);
@@ -232,13 +236,23 @@ describe("#2221 criterion 6: permissions", () => {
     });
   });
 
-  it("only shadscan-report and ci-gate-comment have job-level permissions", () => {
+  it("the early database check may read the organization's database image and write nothing", () => {
+    expect(
+      Object.fromEntries(allJobs())["affected-database"]?.permissions,
+    ).toStrictEqual({ contents: "read", packages: "read" });
+  });
+
+  it("only shadscan-report, ci-gate-comment and affected-database have job-level permissions", () => {
     const withPermissions = allJobs()
       .filter(([, job]) => job.permissions !== undefined)
       .map(([id]) => id)
       .sort();
 
-    expect(withPermissions).toEqual([H.JOB_ID, "shadscan-report"]);
+    expect(withPermissions).toEqual([
+      "affected-database",
+      H.JOB_ID,
+      "shadscan-report",
+    ]);
   });
 
   it("negative: ci-gate holds no permissions block (no write token in the required check)", () => {
@@ -461,6 +475,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
       steps: {
         "name:Validate correctness checks and requested compilation": [
           "CI_BUILD_REQUESTED",
+          "CI_DATABASE_REQUESTED",
           "CI_RESULTS",
           "CI_TESTS_DEFERRED",
         ],
