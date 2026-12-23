@@ -51,6 +51,7 @@ function worker(
     updateItemAmount: vi.fn(),
     cancelSubscription: vi.fn(),
     disableInvoiceAutoAdvance: vi.fn(),
+    skipOccurrence: vi.fn(),
   };
 
   return { rpc, adapter, opId };

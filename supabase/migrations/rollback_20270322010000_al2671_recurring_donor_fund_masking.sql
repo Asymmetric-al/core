@@ -1,5 +1,5 @@
 -- Rollback of 20270322010000_al2671_recurring_donor_fund_masking.sql:
--- private.recurring_donor_page returns to the definition 20270311020000
+-- private.recurring_donor_page returns to the definition 20270313070000
 -- wrote, with its owner, marks and grants unchanged. A donor's monthly gift
 -- to a worker's fund is again labelled with the stored fund name, a
 -- restricted or high-risk worker's fund included. No row changes in either
@@ -48,7 +48,12 @@ AS $$
     'can_edit',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due'),
     'currency',g.currency,'cover_fees',g.cover_fees,'amount_cents',lines.total,'lines',lines.items,
     'giving_tz',e.giving_tz,'anchor_date',e.anchor_date,
-    'next_date',CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END,
+    'next_date',skips.facts->'next_date','following_date',skips.facts->'following_date',
+    'skip',skips.facts->'skip','skipped_dates',skips.facts->'skipped_dates',
+    'can_skip',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due')
+      AND skips.facts->>'next_date' IS NOT NULL
+      AND coalesce(skips.facts#>>'{skip,state}','failed')='failed'
+      AND private.share_lock_tenant(p_tenant)='active',
     'invoice_status',(SELECT i.invoice_status FROM public.recurring_invoices i WHERE i.tenant_id=p_tenant AND i.group_id=g.id
         ORDER BY (i.invoice_status='payment_failed') DESC,i.period_start DESC NULLS LAST,i.created_at DESC,i.id LIMIT 1),
     'card_change',card.outcome,
@@ -76,6 +81,10 @@ AS $$
        AND o.request_kind='set_payment_method'
      ORDER BY o.cohort_seq DESC LIMIT 1
   ) card ON true
+  CROSS JOIN LATERAL (
+    SELECT private.recurring_skip_facts(p_tenant,c.id,
+      CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END) AS facts
+  ) skips
   JOIN LATERAL (
     SELECT giving_tz,anchor_date FROM public.recurring_schedule_epochs
     WHERE tenant_id=p_tenant AND cohort_id=c.id ORDER BY epoch_num DESC LIMIT 1

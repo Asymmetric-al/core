@@ -18,6 +18,7 @@
   "contributions.view_detail",
   "crm.gift_history.manage_view_defaults",
   "eve.manage",
+  "field_accounts.view",
   "imports.commit",
   "partners.add",
   "payments.manage_account",
@@ -30,5 +31,6 @@
   "sites.manage",
   "updates.review",
   "web_studio.edit",
-  "web_studio.publish"
+  "web_studio.publish",
+  "workspace_guide.manage"
 ]

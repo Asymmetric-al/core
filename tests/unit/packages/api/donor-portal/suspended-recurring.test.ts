@@ -208,6 +208,12 @@ test.each([
     { revision: 2, key },
   ],
   [
+    "skip",
+    routes.skipRecurringGift,
+    `/recurring/${groupId}/skip`,
+    { revision: 2, key, date: "2027-02-10" },
+  ],
+  [
     "setup",
     routes.setupRecurringCard,
     `/recurring/${groupId}/payment-method/setup`,

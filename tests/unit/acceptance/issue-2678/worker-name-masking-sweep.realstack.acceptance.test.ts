@@ -779,10 +779,14 @@ const SERVES_NO_WORKER_NAME = {
     "an organization fund's name",
   "tenant_guard.set_organization_fund_visibility(uuid,uuid,text,text)":
     "an organization fund's name",
+  "tenant_guard.set_organization_fund_code(uuid,uuid,text)":
+    "an organization fund's id and code",
   "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
   "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
+  "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
+    "a legal entity's name",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",

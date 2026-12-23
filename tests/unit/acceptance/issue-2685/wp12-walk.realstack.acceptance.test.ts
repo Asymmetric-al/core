@@ -1096,8 +1096,52 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
       const finance = await staff(db, A, "finance");
       const admin = await staff(db, A, "admin");
+
+      const revision = await db.query(
+        "SELECT updated_at::text FROM public.staged_gifts WHERE id = $1",
+        [paid.staged_gift_id],
+      );
+
+      const approved = await asCaller(
+        db,
+        finance,
+        "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS r",
+        [
+          A.tenant,
+          paid.staged_gift_id,
+          readRow(revision.rows[0]).updated_at,
+          randomUUID(),
+          "Post the paid monthly invoice",
+        ],
+      );
+
+      expect(approved.ok, approved.message).toBe(true);
+
+      const postedGiftId = readText(
+        readCommand(approved.rows[0]).posted_gift_id,
+      );
+
       const second = await checkout(A, donor, worker, provider);
       await invoicePaid(A, second.gift, 0, 2500);
+
+      const history = "SELECT * FROM public.missionary_posted_gift_history()";
+      const gifts = await asCaller(db, msn, history);
+      expect(gifts.ok, gifts.message).toBe(true);
+      expect(gifts.rows).toMatchObject([
+        {
+          posted_gift_id: postedGiftId,
+          effective_amount_cents: "2500",
+          is_recurring: true,
+        },
+      ]);
+      await expect(asCaller(db, finance, history)).resolves.toMatchObject({
+        ok: false,
+        code: "42501",
+      });
+      await expect(asCaller(db, donorCaller, history)).resolves.toMatchObject({
+        ok: false,
+        code: "42501",
+      });
 
       const seen = await listStaffCommitments(session(finance), A.tenant, {});
       expect(seen.map((r) => r.group_id).sort()).toEqual(

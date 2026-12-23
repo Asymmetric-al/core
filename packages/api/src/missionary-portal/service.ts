@@ -21,7 +21,7 @@ import {
   toApiHttpError,
 } from "../shared/http-errors";
 import { isRecord, isText } from "../shared/json-coerce";
-import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
+import { loadMissionaryPostedGiftHistory } from "../shared/line-based-gifts";
 import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { MissionaryScope } from "../shared/missionary-authority";
@@ -355,7 +355,7 @@ export async function getMissionaryPortalSnapshot(
       .eq("tenant_id", input.tenantId)
       .order("gift_date", { ascending: false })
       .limit(250),
-    loadPostedEffectiveLinesForMissionary(input.sessionClient),
+    loadMissionaryPostedGiftHistory(input.sessionClient),
     readAllAfterId(async (afterId, pageSize) => {
       let query = input.sessionClient
         .rpc("missionary_own_partners")
@@ -445,8 +445,8 @@ export async function getMissionaryPortalSnapshot(
         amount: Math.max(0, line.effective_amount_cents),
         currency: line.currency,
         status: "completed",
-        donation_type: "one_time",
-        is_recurring: false,
+        donation_type: line.is_recurring ? "recurring" : "one_time",
+        is_recurring: line.is_recurring,
         gift_date: line.gift_date,
         created_at: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
       });
