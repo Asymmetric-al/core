@@ -17882,6 +17882,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_accounting_policy: {
+        Args: {
+          p_accepted: boolean | null;
+          p_choices: Json | null;
+          p_command_id: string | null;
+          p_content_sha256: string | null;
+          p_contract_version: number | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       confirm_payment_account_onboarding: {
         Args: {
           p_livemode: boolean | null;
@@ -20679,6 +20695,16 @@ export type Database = {
       };
       read_accounting_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_policy: {
+        Args: {
+          p_choices: Json | null;
+          p_contract_version: number | null;
+          p_legal_entity_id: string | null;
+          p_source_family: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_contribution_change_approvals: {

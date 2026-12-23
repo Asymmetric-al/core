@@ -148,6 +148,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | App        | Route family                                                   | Runtime policy                        | Reason                                                                  |
 | ---------- | -------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
 | admin      | `/api/admin/accounting`                                        | Node.js (no `runtime` segment export) | Caller-session Accounting doorway and setup (`withOperation`)           |
+| admin      | `/api/admin/accounting/policy`                                 | Node.js (no `runtime` segment export) | Caller-session accounting rules, read and confirm (`withOperation`)     |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |

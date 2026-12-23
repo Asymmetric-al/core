@@ -109,6 +109,7 @@
     "./domains/website-name": "./src/domains/website-name.ts",
     "./admin/accounting": "./src/admin/accounting/index.ts",
     "./admin/accounting/answer": "./src/admin/accounting/answer.ts",
+    "./admin/accounting/policy": "./src/admin/accounting/policy.ts",
     "./admin/contribution-shared": "./src/admin/contribution-shared/index.ts",
     "./admin/contribution-operations": "./src/admin/contribution-operations/index.ts",
     "./admin/contribution-operations/answers": "./src/admin/contribution-operations/answers.ts",
