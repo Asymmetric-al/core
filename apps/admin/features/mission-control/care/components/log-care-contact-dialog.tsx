@@ -58,7 +58,7 @@ export function LogCareContactDialog({
         ...parsed.data,
       });
       toast.success(
-        `${ACTIVITY_TYPE_LABELS[type]} logged for ${personnel.nameMissing ? "this member" : personnel.name}`,
+        `${ACTIVITY_TYPE_LABELS[type]} logged for ${personnel.nameMissing ? "this worker" : personnel.name}`,
       );
       setOpen(false);
       setContent("");
@@ -80,7 +80,7 @@ export function LogCareContactDialog({
           <DialogTitle>Log contact</DialogTitle>
           <DialogDescription>
             Record contact with{" "}
-            {personnel.nameMissing ? "this member" : personnel.name}. Choose the
+            {personnel.nameMissing ? "this worker" : personnel.name}. Choose the
             contact type so it updates the matching schedule. You’ll see it in
             Activity and Last contact after saving.
           </DialogDescription>

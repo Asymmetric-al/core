@@ -4103,7 +4103,7 @@ describe.each(PROGRAM_SHARDS)(
         const command = RUN.replace(
           "bun x vitest run",
           `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
-        ).replaceAll("tests/unit/acceptance/issue-26", empty);
+        ).replaceAll(/tests\/unit\/acceptance\/issue-\d+/gu, empty);
 
         expect(command).toContain(empty);
         expect(command).not.toContain("bun x vitest");
