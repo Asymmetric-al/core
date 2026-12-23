@@ -8,6 +8,7 @@ import type {
   RecurringSetupAdapter,
   RecurringSetupIntent,
 } from "../donate/recurring-contract";
+import { cardDetails } from "../donate/recurring-operations/contract";
 import { ApiHttpError } from "../shared/http-errors";
 import { isText } from "../shared/json-coerce";
 
@@ -23,13 +24,6 @@ const prepared = z.object({
   customer_id: z.string().regex(/^cus_[a-zA-Z0-9]+$/),
   livemode: z.literal(false),
   revision,
-});
-
-const card = z.object({
-  brand: z.string().min(1).max(40),
-  last4: z.string().regex(/^\d{4}$/),
-  exp_month: z.int().min(1).max(12),
-  exp_year: z.int().positive(),
 });
 
 const answer = z.object({
@@ -322,7 +316,7 @@ export function donorRecurring({
             id: z.string().regex(/^pm_[a-zA-Z0-9]+$/),
             customer: z.literal(row.customer_id),
             type: z.literal("card"),
-            card,
+            card: cardDetails,
           }),
         })
         .safeParse(

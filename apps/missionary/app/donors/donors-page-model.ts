@@ -73,6 +73,7 @@ export function toPartnerSafeDonor(donor: Donor): Donor {
 
   return {
     ...donor,
+    type: null,
     name: ANONYMOUS_DONOR_LABEL,
     initials: anonymousDonorInitials(ANONYMOUS_DONOR_LABEL),
     email: "",
