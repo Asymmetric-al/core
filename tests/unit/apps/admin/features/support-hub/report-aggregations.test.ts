@@ -70,10 +70,10 @@ function buildMessage(overrides: Partial<SupportMessage> = {}): SupportMessage {
     id: overrides.id ?? "msg-1",
     tenantId: "tenant-1",
     conversationId: overrides.conversationId ?? "conv-1",
-    type: "email",
+    type: overrides.type ?? "email",
     direction: overrides.direction ?? "inbound",
-    isPrivate: false,
-    deliveryState: "delivered",
+    isPrivate: overrides.isPrivate ?? false,
+    deliveryState: overrides.deliveryState ?? "delivered",
     author: {
       id: "donor-1",
       role: "donor",
@@ -330,6 +330,44 @@ describe("buildReportSeries", () => {
 
     expect(series.total).toBe(1);
     expect(series.unit).toBe("count");
+  });
+
+  it("counts only sent and delivered public outbound email as messages sent", () => {
+    const states: SupportMessage["deliveryState"][] = [
+      "draft",
+      "queued",
+      "stored",
+      "sending",
+      "failed",
+      "bounced",
+      "sent",
+      "delivered",
+    ];
+
+    const series = buildReportSeries(buildRequest({ slice: "messages-sent" }), {
+      conversations: [buildConversation()],
+      messages: [
+        ...states.map((deliveryState, index) =>
+          buildMessage({
+            id: deliveryState,
+            direction: "outbound",
+            deliveryState,
+            postedAt: `2026-04-0${index + 1}T10:00:00Z`,
+          }),
+        ),
+        buildMessage({ id: "received" }),
+        buildMessage({ id: "note", direction: "outbound", type: "note" }),
+        buildMessage({ id: "private", direction: "outbound", isPrivate: true }),
+      ],
+      labels: [],
+      now: NOW,
+    });
+
+    expect(series.total).toBe(2);
+    expect(series.buckets.filter((bucket) => bucket.value > 0)).toMatchObject([
+      { key: "2026-04-07", value: 1 },
+      { key: "2026-04-08", value: 1 },
+    ]);
   });
 
   it("buckets volume by day", () => {
