@@ -67,7 +67,7 @@ export interface SourceRecord {
 }
 
 export interface BindingKey extends SourceRecord {
-  readonly role: BindingRole;
+  readonly bindingRole: BindingRole;
 }
 
 export interface SourceRecordBinding extends BindingKey {

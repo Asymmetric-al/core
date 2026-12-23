@@ -44,7 +44,7 @@ describe("#2554 without a live carrier", () => {
     await expect(
       recordSourceBinding(ports, context, {
         ...source,
-        role: "person_1",
+        bindingRole: "person_1",
         target,
       }),
     ).resolves.toEqual(refused);
@@ -92,7 +92,7 @@ describe("#2554 a namespace reader that answers for another organization", () =>
     await expect(
       recordSourceBinding(ports, context, {
         ...source,
-        role: "person_1",
+        bindingRole: "person_1",
         target: { kind: "person", id: randomUUID() },
       }),
     ).resolves.toEqual(refused);

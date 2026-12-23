@@ -49,7 +49,7 @@ const sourceText = ({ namespace, recordFamily, sourceId }: SourceRecord) =>
     sourceId,
   ]);
 
-const keyText = (key: BindingKey) => `${sourceText(key)}${key.role}`;
+const keyText = (key: BindingKey) => `${sourceText(key)}${key.bindingRole}`;
 const targetText = ({ kind, id }: BindingTarget) => `${kind}:${id}`;
 
 const recordText = (tenantId: string, target: BindingTarget) =>

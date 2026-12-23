@@ -47,10 +47,12 @@ const lookupSchema = z.strictObject(sourceFields);
 const bindingSchema = z
   .strictObject({
     ...sourceFields,
-    role: z.enum(BINDING_ROLES),
+    bindingRole: z.enum(BINDING_ROLES),
     target: targetSchema,
   })
-  .refine(({ role, target }) => KIND_OF_ROLE[role] === target.kind);
+  .refine(
+    ({ bindingRole, target }) => KIND_OF_ROLE[bindingRole] === target.kind,
+  );
 
 export type RecordResult =
   | {
@@ -64,7 +66,7 @@ export type LookupResult =
   | {
       readonly outcome: "bound";
       readonly targets: readonly {
-        readonly role: BindingRole;
+        readonly bindingRole: BindingRole;
         readonly target: BindingTarget;
       }[];
     }
@@ -80,7 +82,7 @@ export interface ProvenanceEntry {
   readonly namespace: Omit<SourceNamespace, "tenantId">;
   readonly recordFamily: string;
   readonly sourceId: string;
-  readonly role: BindingRole;
+  readonly bindingRole: BindingRole;
   readonly runId: string;
 }
 
@@ -147,11 +149,11 @@ export async function recordSourceBinding(
   }
 
   const { owners, source } = opened;
-  const { role, target } = opened.request;
+  const { bindingRole, target } = opened.request;
 
   const answer = await owners.bindingCommand.record({
     ...source,
-    role,
+    bindingRole,
     target,
     actorId,
     runId,
@@ -197,8 +199,8 @@ export async function lookUpSource(
   return {
     outcome: "bound",
     targets: await Promise.all(
-      bindings.map(async ({ role, target }) => ({
-        role,
+      bindings.map(async ({ bindingRole, target }) => ({
+        bindingRole,
         target: await owners.survivors.survivorOf(tenantId, target),
       })),
     ),
@@ -262,7 +264,7 @@ export async function readProvenance(
   return {
     outcome: "found",
     bindings: bindings.map(
-      ({ namespace, recordFamily, sourceId, role, runId }) => ({
+      ({ namespace, recordFamily, sourceId, bindingRole, runId }) => ({
         namespace: {
           environment: namespace.environment,
           sourceSystem: namespace.sourceSystem,
@@ -271,7 +273,7 @@ export async function readProvenance(
         },
         recordFamily,
         sourceId,
-        role,
+        bindingRole,
         runId,
       }),
     ),

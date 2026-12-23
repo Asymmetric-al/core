@@ -42,11 +42,11 @@ export function describeOwnerContract(name: string, setup: () => World) {
     describe("writing a binding", () => {
       it("binds one source row to a target for each role", async () => {
         const targets = [
-          { role: "person_1", target: make("person") },
-          { role: "person_2", target: make("person") },
-          { role: "household", target: make("household") },
-          { role: "organization", target: make("organization") },
-          { role: "contact", target: make("person") },
+          { bindingRole: "person_1", target: make("person") },
+          { bindingRole: "person_2", target: make("person") },
+          { bindingRole: "household", target: make("household") },
+          { bindingRole: "organization", target: make("organization") },
+          { bindingRole: "contact", target: make("person") },
         ];
 
         for (const entry of targets) {
@@ -67,12 +67,12 @@ export function describeOwnerContract(name: string, setup: () => World) {
 
         await recordSourceBinding(world, context, {
           ...row("77", "household"),
-          role: "household",
+          bindingRole: "household",
           target: household,
         });
         await recordSourceBinding(world, context, {
           ...row("77", "person"),
-          role: "person_1",
+          bindingRole: "person_1",
           target: person,
         });
 
@@ -80,18 +80,23 @@ export function describeOwnerContract(name: string, setup: () => World) {
           lookUpSource(world, context, row("77", "household")),
         ).resolves.toEqual({
           outcome: "bound",
-          targets: [{ role: "household", target: household }],
+          targets: [{ bindingRole: "household", target: household }],
         });
         await expect(
           lookUpSource(world, context, row("77", "person")),
         ).resolves.toEqual({
           outcome: "bound",
-          targets: [{ role: "person_1", target: person }],
+          targets: [{ bindingRole: "person_1", target: person }],
         });
       });
 
       it("returns the binding that exists when the same target is written again", async () => {
-        const request = { ...row(), role: "person_1", target: make("person") };
+        const request = {
+          ...row(),
+          bindingRole: "person_1",
+          target: make("person"),
+        };
+
         const first = await recordSourceBinding(world, context, request);
 
         const second = await recordSourceBinding(
@@ -106,7 +111,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
 
       it("refuses a different target and keeps the first", async () => {
         const first = make("person");
-        const request = { ...row(), role: "person_1" };
+        const request = { ...row(), bindingRole: "person_1" };
         await recordSourceBinding(world, context, {
           ...request,
           target: first,
@@ -127,7 +132,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
       it("treats the survivor of the remembered record as the same target", async () => {
         const loser = make("person");
         const survivor = make("person");
-        const request = { ...row(), role: "person_1" };
+        const request = { ...row(), bindingRole: "person_1" };
         await recordSourceBinding(world, context, {
           ...request,
           target: loser,
@@ -146,7 +151,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         const target = make("person");
         await recordSourceBinding(world, context, {
           ...row(),
-          role: "person_1",
+          bindingRole: "person_1",
           target,
         });
 
@@ -161,7 +166,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
             },
             recordFamily: "person",
             sourceId: "P-1001",
-            role: "person_1",
+            bindingRole: "person_1",
             target,
             actorId: context.actorId,
             runId: context.runId,
@@ -175,7 +180,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         ["an actor", { actorId: randomUUID() }],
         ["a run", { runId: randomUUID() }],
         ["a file digest", { fileDigest: "a".repeat(64) }],
-        ["an unknown role", { role: "person_3" }],
+        ["an unknown role", { bindingRole: "person_3" }],
         ["a household in a person's role", { target: make("household") }],
         ["an empty source ID", { sourceId: "" }],
         ["a source ID with a line break", { sourceId: "1\n2" }],
@@ -184,7 +189,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         await expect(
           recordSourceBinding(world, context, {
             ...row(),
-            role: "person_1",
+            bindingRole: "person_1",
             target: make("person"),
             ...extra,
           }),
@@ -197,7 +202,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
       const bind = async (sourceId: string, target = make("person")) => {
         await recordSourceBinding(world, context, {
           ...row(sourceId),
-          role: "person_1",
+          bindingRole: "person_1",
           target,
         });
 
@@ -212,7 +217,10 @@ export function describeOwnerContract(name: string, setup: () => World) {
         world.merge(world.A, second, last);
 
         await expect(lookUpSource(world, context, row("P-1"))).resolves.toEqual(
-          { outcome: "bound", targets: [{ role: "person_1", target: last }] },
+          {
+            outcome: "bound",
+            targets: [{ bindingRole: "person_1", target: last }],
+          },
         );
       });
 
@@ -234,7 +242,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         await expect(
           recordSourceBinding(world, context, {
             ...row("P-1"),
-            role: "person_2",
+            bindingRole: "person_2",
             target: make("person"),
           }),
         ).resolves.toEqual({ outcome: "erased" });
@@ -280,7 +288,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
           await expect(
             recordSourceBinding(world, viewer, {
               ...source,
-              role: "person_1",
+              bindingRole: "person_1",
               target: make("person"),
             }),
           ).resolves.toMatchObject({ outcome: "recorded" });
@@ -301,7 +309,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
           await expect(
             recordSourceBinding(world, context, {
               ...row(sourceId),
-              role: "person_1",
+              bindingRole: "person_1",
               target: make("person"),
             }),
           ).resolves.toEqual({ outcome: "erased" });
@@ -310,7 +318,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         await expect(lookUpSource(world, context, row("P-3"))).resolves.toEqual(
           {
             outcome: "bound",
-            targets: [{ role: "person_1", target: bystander }],
+            targets: [{ bindingRole: "person_1", target: bystander }],
           },
         );
       });
@@ -406,7 +414,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
           namespace,
           recordFamily: "person",
           sourceId: "legacy-42",
-          role: "person_1",
+          bindingRole: "person_1",
           target,
           actorId: randomUUID(),
           runId: randomUUID(),
@@ -415,19 +423,19 @@ export function describeOwnerContract(name: string, setup: () => World) {
 
         await expect(lookUpSource(world, context, later)).resolves.toEqual({
           outcome: "bound",
-          targets: [{ role: "person_1", target }],
+          targets: [{ bindingRole: "person_1", target }],
         });
         await expect(
           recordSourceBinding(world, context, {
             ...later,
-            role: "person_1",
+            bindingRole: "person_1",
             target,
           }),
         ).resolves.toMatchObject({ outcome: "existing" });
         await expect(
           recordSourceBinding(world, context, {
             ...later,
-            role: "person_1",
+            bindingRole: "person_1",
             target: make("person"),
           }),
         ).resolves.toEqual({
@@ -454,7 +462,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
           await expect(
             recordSourceBinding(world, context, {
               ...source,
-              role: "person_1",
+              bindingRole: "person_1",
               target: make("person"),
             }),
           ).resolves.toEqual(NOT_FOUND);
@@ -467,7 +475,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         const theirs = world.addNamespace(world.B);
         await recordSourceBinding(world, context, {
           ...row(),
-          role: "person_1",
+          bindingRole: "person_1",
           target: make("person"),
         });
 
@@ -531,12 +539,12 @@ export function describeOwnerContract(name: string, setup: () => World) {
         const survivor = make("person");
         await recordSourceBinding(world, context, {
           ...row("P-1"),
-          role: "person_1",
+          bindingRole: "person_1",
           target: loser,
         });
         await recordSourceBinding(world, context, {
           ...row("P-2"),
-          role: "contact",
+          bindingRole: "contact",
           target: survivor,
         });
         world.merge(world.A, loser, survivor);
@@ -558,14 +566,14 @@ export function describeOwnerContract(name: string, setup: () => World) {
                   namespace,
                   recordFamily: "person",
                   sourceId: "P-1",
-                  role: "person_1",
+                  bindingRole: "person_1",
                   runId: context.runId,
                 },
                 {
                   namespace,
                   recordFamily: "person",
                   sourceId: "P-2",
-                  role: "contact",
+                  bindingRole: "contact",
                   runId: context.runId,
                 },
               ],
@@ -597,7 +605,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         ] as const) {
           await recordSourceBinding(world, context, {
             ...row(sourceId),
-            role: "person_1",
+            bindingRole: "person_1",
             target,
           });
         }
@@ -607,7 +615,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         await expect(
           recordSourceBinding(world, theirs, {
             ...source,
-            role: "contact",
+            bindingRole: "contact",
             target: loser,
           }),
         ).resolves.toMatchObject({ outcome: "recorded" });
@@ -616,7 +624,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
 
         await expect(lookUpSource(world, theirs, source)).resolves.toEqual({
           outcome: "bound",
-          targets: [{ role: "contact", target: loser }],
+          targets: [{ bindingRole: "contact", target: loser }],
         });
         await expect(readProvenance(world, theirs, survivor)).resolves.toEqual({
           outcome: "found",
@@ -632,7 +640,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
               namespace: shown,
               recordFamily: "person",
               sourceId: "P-1",
-              role: "contact",
+              bindingRole: "contact",
               runId: context.runId,
             },
           ],
@@ -643,7 +651,7 @@ export function describeOwnerContract(name: string, setup: () => World) {
         const target = make("person");
         await recordSourceBinding(world, context, {
           ...row(),
-          role: "person_1",
+          bindingRole: "person_1",
           target,
         });
 

@@ -31,12 +31,14 @@ The adapters of these ports belong to the owners. Until then `LIVE_OWNERS` is
 `no_real_carrier`. A lookup must not answer `unbound` instead, because an import
 would then create the record a second time.
 
-- **Binding command** (`bindingCommand.record`, D9). Append-only and audited. The
-  key is the namespace, record family, source ID and role. In one transaction it
-  answers `recorded`, `existing` with the first binding, `different_target` with
-  the first binding, or `erased` when the source ID has a tombstone. It has no
-  update and no delete. Phase 30 turns `different_target` into
-  `binding_target_conflict`, unless both records now have the same survivor.
+- **Binding command** (`bindingCommand.record`, D9). Append-only and audited.
+  The key is the namespace, record family, source ID and role. The role is the
+  field `bindingRole`: what the target is for the source row, never a person's
+  role in Core. In one transaction it answers `recorded`, `existing` with the
+  first binding, `different_target` with the first binding, or `erased` when the
+  source ID has a tombstone. It has no update and no delete. Phase 30 turns
+  `different_target` into `binding_target_conflict`, unless both records now
+  have the same survivor.
 - **Binding lookup** (`bindingLookup`, D9). `bySource` returns the binding of each
   role. `byTarget` returns the bindings of the records it is given, for one
   organization only.
