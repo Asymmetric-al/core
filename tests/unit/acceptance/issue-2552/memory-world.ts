@@ -249,6 +249,12 @@ export function memoryWorld(): World {
       }
 
       if (OPERATOR_COMMANDS.has(name)) {
+        const tenant = args.p_tenant_id;
+
+        if (tenant !== undefined && tenant !== A && tenant !== B) {
+          return { code: "P0002" };
+        }
+
         return { data: runOperator(name, args) };
       }
 

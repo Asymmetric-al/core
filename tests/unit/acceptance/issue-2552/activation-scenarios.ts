@@ -246,7 +246,10 @@ export function describeActivation(name: string, setup: () => Promise<World>) {
         world.B,
       );
 
-      expect(states?.switches).toEqual([]);
+      expect(states).toMatchObject({
+        outcome: "read",
+        states: { switches: [] },
+      });
 
       await satisfyAll(world, world.B, "switch_scheduling", ["switch_on"]);
       await expect(
@@ -492,6 +495,45 @@ export function describeActivation(name: string, setup: () => Promise<World>) {
           operator_id: world.operatorId,
         },
       ]);
+    });
+
+    it("refuses an ID that no organization has, for a read, a change and evidence", async () => {
+      const nowhere = randomUUID();
+      const { client } = operator(world);
+
+      await expect(readSwitchesAsOperator(client, nowhere)).resolves.toEqual(
+        refused("organization_unknown"),
+      );
+
+      for (const target of ["people_import", "import_reversal"]) {
+        for (const on of [true, false]) {
+          await expect(change(world, nowhere, target, on)).resolves.toEqual(
+            refused("organization_unknown"),
+          );
+        }
+      }
+
+      const evidence = {
+        target: "switch",
+        gateId: "o29",
+        tenantId: nowhere,
+        reference: "docs/o29.md",
+      };
+
+      await expect(
+        recordGateEvidence(operator(world), evidence),
+      ).resolves.toEqual(refused("organization_unknown"));
+
+      const outsider = actorAs(world, "nobody");
+
+      await expect(recordGateEvidence(outsider, evidence)).resolves.toEqual(
+        refused("operator_needed"),
+      );
+      await expect(
+        change(world, nowhere, "people_import", false, { actor: outsider }),
+      ).resolves.toEqual(refused("operator_needed"));
+      expect(await world.trail()).toEqual([]);
+      expect(await world.evidence()).toEqual([]);
     });
 
     it("refuses an unknown target", async () => {

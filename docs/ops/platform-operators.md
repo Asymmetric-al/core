@@ -528,7 +528,7 @@ bun scripts/platform/imports-switches.ts on --project-ref <ref> --tenant <organi
 bun scripts/platform/imports-switches.ts off --project-ref <ref> --target import_reversal --everywhere --revision <n>
 ```
 
-`--revision` is the revision `status` shows for that target, or 0 when it shows none, so a change made on an older view is refused. Leave `--tenant` out for a gate whose scope is `global`. A refused switch-on names each gate that has no evidence. A reference is an identifier such as a path or a link, never a person's name. Evidence and changes cannot be edited or removed.
+`--revision` is the revision `status` shows for that target, or 0 when it shows none, so a change made on an older view is refused. Leave `--tenant` out for a gate whose scope is `global`. An organization ID that no organization has is refused, and nothing changes. A refused switch-on names each gate that has no evidence. A reference is an identifier such as a path or a link, never a person's name. Evidence and changes cannot be edited or removed.
 
 Run the script from the release you are operating. The gate list is in its code, so an older checkout checks an older list; the recorded change keeps the gates that were checked.
 

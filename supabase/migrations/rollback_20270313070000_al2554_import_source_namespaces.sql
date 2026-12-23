@@ -1,4 +1,4 @@
--- Rollback of 20270312120000_al2554_import_source_namespaces.sql.
+-- Rollback of 20270313070000_al2554_import_source_namespaces.sql.
 -- It refuses while a namespace is recorded: a source ID saved under one would
 -- no longer say which source it came from.
 
@@ -17,8 +17,10 @@ $empty$;
 
 DROP FUNCTION public.register_imports_source_namespace(uuid, text, text, text);
 DROP FUNCTION public.read_imports_source_namespace(uuid, uuid);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.register_imports_source_namespace(uuid, text, text, text);
 DROP FUNCTION tenant_guard.read_imports_source_namespace(uuid, uuid);
+RESET ROLE;
 
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL

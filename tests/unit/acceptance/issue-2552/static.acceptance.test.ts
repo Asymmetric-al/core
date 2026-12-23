@@ -14,7 +14,7 @@ import {
 import type { Sources } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const NAME = "20270312110000_al2552_import_switches.sql";
+const NAME = "20270313050000_al2552_import_switches.sql";
 const OPERATIONS = `${DOMAIN}activation-operations.ts`;
 const STATE = `${DOMAIN}switch-state.ts`;
 const SCRIPT = "scripts/platform/imports-switches.ts";

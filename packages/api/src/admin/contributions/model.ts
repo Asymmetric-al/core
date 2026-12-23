@@ -1,3 +1,4 @@
+import { openReviewReason } from "../contribution-shared/gift-state";
 import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
@@ -14,7 +15,10 @@ import type {
 } from "../contribution-shared/row-contract";
 
 import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
-import type { ContributionDesignationSet } from "@asym/database/types";
+import type {
+  ContributionDesignationSet,
+  SharedContributionDispute,
+} from "@asym/database/types";
 
 export type ContributionGridStatus =
   | SharedContributionPaymentStatus
@@ -174,6 +178,7 @@ type RawStagedGift = {
   review_reason: string | null;
   receipt_status: string | null;
   crm_post_status: string | null;
+  gift_date?: string | null;
 } | null;
 
 /**
@@ -348,6 +353,8 @@ export function buildContributionGridRow({
   designationSet,
   refundBasis,
   amountNetOfRefunds,
+  isPosted,
+  dispute,
 }: {
   donation: RawDonation;
   donor: RawDonor;
@@ -360,6 +367,8 @@ export function buildContributionGridRow({
   designationSet?: ContributionDesignationSet;
   refundBasis?: BuildSharedContributionRowFieldsInput["refundBasis"];
   amountNetOfRefunds?: boolean;
+  isPosted?: boolean;
+  dispute?: SharedContributionDispute;
 }): ContributionGridRow {
   const donor = giver.withheld ? null : donorRecord;
   const profile = giver.withheld ? null : donorProfile;
@@ -376,6 +385,8 @@ export function buildContributionGridRow({
     designationSet,
     refundBasis,
     amountNetOfRefunds,
+    isPosted,
+    dispute,
   });
 
   const donorEmail =
@@ -428,7 +439,7 @@ export function buildContributionGridRow({
     receiptSentAt: receiptSent ? donation.completed_at : null,
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus: normalizeStagedGiftStatus(stagedGift?.status),
-    stagedGiftReviewReason: stagedGift?.review_reason ?? null,
+    stagedGiftReviewReason: openReviewReason(shared, stagedGift?.review_reason),
   };
 
   const afterLineBased = {

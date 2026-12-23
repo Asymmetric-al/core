@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { IMPORT_CAPABILITY } from "./contract";
-import type { SignedUpload, Status } from "./contract";
+import type { ActiveImport, SignedUpload, Status } from "./contract";
 import { humanImports, ImportRpcError } from "./rpc";
 import { changeImport, readImport } from "./service";
 import { withOperation } from "../../../shared/with-operation";
@@ -16,7 +16,9 @@ const access = {
 
 const headers = { "Cache-Control": "private, no-store" };
 
-async function respond(run: () => Promise<Status | SignedUpload>) {
+async function respond(
+  run: () => Promise<ActiveImport | Status | SignedUpload>,
+) {
   try {
     return NextResponse.json(await run(), { headers });
   } catch (error) {

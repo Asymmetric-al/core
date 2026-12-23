@@ -216,18 +216,22 @@ export function overviewAlerts({
       continue;
     }
 
-    if (makeDisplayDate(gift.date).getTime() < since) {
+    if (!gift.date || makeDisplayDate(gift.date).getTime() < since) {
       break;
     }
 
     const name = recipientName(gift);
+    const day = SHORT_DAY.format(makeDisplayDate(gift.date));
+
+    const when =
+      gift.dateKind === "started" ? `, started ${day},` : ` on ${day}`;
 
     // A separate paid gift does not establish that this charge recovered.
     // The alert clears when this gift's own status changes or it ages out.
     const failedAlert: OverviewAlert = {
       id: `failed-${gift.id}`,
       title: "A gift didn’t go through",
-      detail: `Your ${formatGiftMoney(originalGiftUnits(gift), gift.currency)} gift to ${name} on ${SHORT_DAY.format(makeDisplayDate(gift.date))} didn’t go through. Check your card or choose another way to pay.`,
+      detail: `Your ${formatGiftMoney(originalGiftUnits(gift), gift.currency)} gift to ${name}${when} didn’t go through. Check your card or choose another way to pay.`,
     };
 
     if (wallet?.status === "linked" || wallet?.status === "not_linked") {
@@ -430,7 +434,11 @@ export function givenThisYear(
   // proves every gift from this year is already in it.
   const complete =
     snapshot.donationsComplete !== false ||
-    donations.some((gift) => makeDisplayDate(gift.date).getFullYear() < year);
+    donations.some(
+      (gift) =>
+        gift.dateKind !== "started" &&
+        makeDisplayDate(gift.date).getFullYear() < year,
+    );
 
   // A partly refunded gift stays Paid; count what the donor still gave, and
   // leave out a gift refunded in full.

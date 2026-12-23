@@ -12,6 +12,7 @@ import type {
   ActivationActor,
   ChangeResult,
   EvidenceResult,
+  Refused,
 } from "../../packages/api/src/admin/imports-migration/activation-operations";
 import {
   ACTIVATION_REGISTRY,
@@ -105,10 +106,13 @@ function namesProject(address: string, ref: string): boolean {
     : protocol === "https:" && hostname === `${ref}.supabase.co`;
 }
 
+const withReason = (refused: Refused) => ({
+  ...refused,
+  reason: OUTCOMES[refused.code].reason,
+});
+
 const shown = (result: ChangeResult | EvidenceResult) =>
-  result.outcome === "refused"
-    ? { ...result, reason: OUTCOMES[result.code].reason }
-    : result;
+  result.outcome === "refused" ? withReason(result) : result;
 
 async function act(
   actor: ActivationActor,
@@ -211,18 +215,13 @@ export async function runImportsSwitches({
   );
 
   if (command.command === "status") {
-    const states = await readSwitchesAsOperator(client, command.tenant);
+    const read = await readSwitchesAsOperator(client, command.tenant);
 
     write(
-      JSON.stringify(
-        states ?? {
-          code: "switch_unreadable",
-          reason: OUTCOMES.switch_unreadable.reason,
-        },
-      ),
+      JSON.stringify(read.outcome === "read" ? read.states : withReason(read)),
     );
 
-    return states === undefined ? 1 : 0;
+    return read.outcome === "read" ? 0 : 1;
   }
 
   const result = await act({ kind: "operator", client }, command);

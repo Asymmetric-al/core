@@ -125,7 +125,7 @@ describe("the large-table list", () => {
 
   it.each([" ", "\n"])("recognizes a table rename across %j", (space) => {
     const { dir } = migrationsRepo({
-      "20270301010000_rename.sql": `ALTER TABLE public.donors${space}RENAME TO donor_archive;`,
+      "20270311170000_rename.sql": `ALTER TABLE public.donors${space}RENAME TO donor_archive;`,
     });
 
     expect(tableChanges(dir).renamed).toEqual([DONORS]);

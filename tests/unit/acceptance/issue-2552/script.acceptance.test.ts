@@ -119,6 +119,38 @@ describe("#2552 operations script", () => {
     ]);
   });
 
+  it.each([
+    ["status", []],
+    ["off", ["--target", "people_import", "--revision", "0"]],
+    ["on", ["--target", "people_import", "--revision", "0"]],
+    [
+      "evidence",
+      ["--target", "switch", "--gate", "o29", "--reference", "docs/o29.md"],
+    ],
+  ])(
+    "%s stops with an error for an ID that no organization has",
+    async (command, options) => {
+      const { world, run } = setup();
+
+      const { status, line } = await run(
+        command,
+        ...LOCAL,
+        "--tenant",
+        "5e694d2e-e4b0-4438-9fa9-5f6e2564561e",
+        ...options,
+      );
+
+      expect(status).toBe(1);
+      expect(JSON.parse(line)).toMatchObject({
+        outcome: "refused",
+        code: "organization_unknown",
+        reason: "No organization has this ID.",
+      });
+      await expect(world.trail()).resolves.toEqual([]);
+      await expect(world.evidence()).resolves.toEqual([]);
+    },
+  );
+
   it("is refused without an operator's token", async () => {
     const { world, run } = setup({
       ...ENVIRONMENT,
