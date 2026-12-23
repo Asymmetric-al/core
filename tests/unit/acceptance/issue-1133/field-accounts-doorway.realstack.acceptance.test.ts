@@ -37,6 +37,7 @@ import {
   fieldAccountsFor,
   storedRows,
 } from "./field-accounts-harness";
+import type { FieldAccountCaller } from "./field-accounts-harness";
 
 const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
 
@@ -63,7 +64,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-1134: the Field Accounts doorway on the real database",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    let signedIn: Staff | null = null;
+    let signedIn: FieldAccountCaller | null = null;
 
     const requests = staffRequests("caller-token", async (url, request) => {
       if (!signedIn) {
@@ -82,7 +83,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const signIn = (
-      who: Staff,
+      who: FieldAccountCaller,
       kind: "finance" | "admin" | "development" = "finance",
     ) => {
       signedIn = who;
@@ -450,14 +451,20 @@ describe.skipIf(!ADMIN_URL)(
           return rows[0]?.rights ?? [];
         };
 
-        const people = [org.finance, administrator];
-        const held = [await rightsOf(people[0]), await rightsOf(people[1])];
+        const financeRights = await rightsOf(org.finance);
+        const administratorRights = await rightsOf(administrator);
+
+        const people = [
+          { who: org.finance, held: financeRights },
+          { who: administrator, held: administratorRights },
+        ];
+
         await db.query(insideOneTransaction(`rollback_${MIGRATION}`));
 
-        for (const [index, who] of people.entries()) {
-          expect(held[index]).toContain("field_accounts.view");
+        for (const { who, held } of people) {
+          expect(held).toContain("field_accounts.view");
           await expect(rightsOf(who)).resolves.toEqual(
-            held[index]?.filter((right) => right !== "field_accounts.view"),
+            held.filter((right) => right !== "field_accounts.view"),
           );
         }
 
@@ -468,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(gone.rows).toEqual([{ found: null }]);
         await db.query(insideOneTransaction(MIGRATION));
-        await expect(rightsOf(org.finance)).resolves.toEqual(held[0]);
+        await expect(rightsOf(org.finance)).resolves.toEqual(financeRights);
         await expect(
           fieldAccountsFor(db, org.finance).service.getDoorway({}),
         ).resolves.toMatchObject({ outcome: "found" });

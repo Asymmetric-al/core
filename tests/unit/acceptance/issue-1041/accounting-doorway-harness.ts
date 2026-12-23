@@ -69,7 +69,7 @@ export async function callDoorway(
 }
 
 export function callerOf(
-  who: Staff,
+  who: Omit<Staff, "user"> & { user: string },
   kind: "finance" | "admin" | "development",
 ) {
   const caller: Caller = {

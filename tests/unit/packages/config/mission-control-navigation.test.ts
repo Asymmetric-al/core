@@ -147,6 +147,19 @@ describe("Mission Control navigation", () => {
     );
   });
 
+  it("offers the starting guide only with workspace_guide.manage (AL-2147)", () => {
+    const offered = (capabilities: string[]) =>
+      getNavItemsByRole("admin", capabilities).some((item) =>
+        item.items?.some(({ id }) => id === "admin-starting-guide"),
+      );
+
+    expect(offered(["workspace_guide.manage"])).toBe(true);
+    expect(offered(["sites.manage"])).toBe(false);
+    expect(findNavDestination("/settings/starting-guide")).toMatchObject({
+      item: { id: "admin" },
+    });
+  });
+
   it("finds the destination and sub-page for a path", () => {
     expect(findNavDestination("/")?.item.id).toBe("home");
     expect(findNavDestination("/crm")).toMatchObject({
@@ -458,6 +471,7 @@ describe("Mission Control destinations narrowed by their pages", () => {
       "sites.manage",
       "contributions.manage_settings",
       "imports.commit",
+      "workspace_guide.manage",
     ]);
 
     const configured = new Map(navigation.map((item) => [item.id, item]));

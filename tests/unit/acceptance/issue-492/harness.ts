@@ -51,6 +51,7 @@ export const ACCOUNTING = words(
   "accounting.view accounting.manage_setup accounting.confirm_policy",
 );
 
+export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
 export const FIELD_ACCOUNTS = ["field_accounts.view"];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
@@ -63,6 +64,7 @@ export const ALL = [
   ...PERMS,
   ...NEW,
   ...ACCOUNTING,
+  ...WORKSPACE_GUIDE,
   ...FIELD_ACCOUNTS,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
@@ -103,6 +105,7 @@ export const BUNDLES = {
   tenant_administration: [
     ...TENANT_ADMINISTRATION,
     ...ACCOUNTING,
+    ...WORKSPACE_GUIDE,
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: [VIEW],

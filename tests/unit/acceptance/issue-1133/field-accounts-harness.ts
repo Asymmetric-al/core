@@ -10,6 +10,8 @@ import { leftovers } from "../issue-2681/money-proofs-lane-harness";
 import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 
+export type FieldAccountCaller = Omit<Staff, "user"> & { user: string };
+
 export const READ_DOORWAY =
   "SELECT public.read_field_accounts_doorway(p_tenant_id => $1, p_legal_entity_id => $2) AS r";
 
@@ -20,7 +22,7 @@ const doorwayArguments = z.strictObject({
 
 export async function callFieldAccounts(
   db: Client,
-  who: Staff,
+  who: FieldAccountCaller,
   name: string,
   args: unknown,
 ) {
@@ -47,7 +49,7 @@ export async function callFieldAccounts(
 
 export function fieldAccountsFor(
   db: Client,
-  who: Staff,
+  who: FieldAccountCaller,
   { tenantId = who.tenant } = {},
 ) {
   const calls: string[] = [];

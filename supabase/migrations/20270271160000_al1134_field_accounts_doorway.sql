@@ -17,7 +17,7 @@
 --    - more than one entity in the organization answers
 --      multi_entity_not_ready, named or not (ADR-0044).
 -- 2. authz.assignment_capabilities(uuid), replaced whole from
---    20270271110000 with field_accounts.view added to staff_finance and
+--    20270271130000 with field_accounts.view added to staff_finance and
 --    tenant_administration, as packages/auth/capabilities/bundles.ts reads.
 --    The right opens the start status only. Every later command and every
 --    view of an assignment or account brings its own right (D17, D19).
@@ -229,6 +229,7 @@ AS $function$
       ('tenant_administration', 'accounting.view'),
       ('tenant_administration', 'accounting.manage_setup'),
       ('tenant_administration', 'accounting.confirm_policy'),
+      ('tenant_administration', 'workspace_guide.manage'),
       ('tenant_administration', 'field_accounts.view'),
 
       ('missionary_partners', 'partners.add')
@@ -248,9 +249,10 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'packages/auth/capabilities/bundles.ts (AL-2675; AL-2678 adds the missionary''s '
   'partners.add; AL-2910 leaves eve.manage with no holder; AL-2681 retires '
   'contributions.retry_crm_post; AL-1041 adds accounting.view and '
-  'accounting.manage_setup to finance staff and tenant administrators; '
-  'AL-1052 adds accounting.confirm_policy and AL-1134 field_accounts.view to '
-  'the same two).';
+  'accounting.manage_setup to finance staff and tenant administrators, and '
+  'AL-1052 adds accounting.confirm_policy to the same two; AL-2147 '
+  'adds workspace_guide.manage to tenant administrators, and AL-1134 adds '
+  'field_accounts.view to finance staff and tenant administrators).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)

@@ -26,6 +26,7 @@ import {
   readWorkspaces,
   ROOT_VITEST_INCLUDE,
   searchFor,
+  SOURCE_GUARDS,
   vitestCommand,
 } from "../../../scripts/verify/tests-naming-changes.mjs";
 
@@ -160,6 +161,51 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
 
     for (const guard of MANIFEST_GUARDS) {
       expect(existsSync(guard), guard).toBe(true);
+    }
+  });
+
+  it("adds the tests that scan all app and package source when a source file changes, and only then", () => {
+    const tests = {
+      ...Object.fromEntries(SOURCE_GUARDS.map((guard) => [guard, "scan();"])),
+      "tests/unit/other.test.ts": "nothing",
+    };
+
+    const search = (changed: string[], testFiles = Object.keys(tests)) =>
+      findTests({
+        changed,
+        tracked: [...TRACKED, ...Object.keys(tests)],
+        testFiles,
+        read: (file: string) => new Map(Object.entries(tests)).get(file),
+      });
+
+    for (const file of [
+      "apps/admin/app/new-screen.tsx",
+      "packages/ui/src/index.ts",
+      "apps/admin/app/api/sign-in/route.ts",
+    ]) {
+      expect(search([file]).files, file).toEqual([...SOURCE_GUARDS].sort());
+    }
+
+    for (const file of [
+      "docs/ci.md",
+      "apps/admin/AGENTS.md",
+      "scripts/release/release-blockers.mjs",
+      "apps/admin/tests/a-screen.test.tsx",
+    ]) {
+      expect(search([file]).files, file).toEqual([]);
+    }
+
+    expect(
+      search(["packages/ui/src/index.ts"], ["tests/unit/other.test.ts"]).files,
+    ).toEqual([]);
+  });
+
+  it("names source guards that exist and that the root Vitest configuration runs", () => {
+    expect(SOURCE_GUARDS.length).toBeGreaterThan(0);
+
+    for (const guard of SOURCE_GUARDS) {
+      expect(existsSync(guard), guard).toBe(true);
+      expect(inRootVitest(guard), guard).toBe(true);
     }
   });
 

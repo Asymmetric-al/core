@@ -91,10 +91,10 @@ describe("#492 criterion 14: names never authorize", () => {
 });
 
 describe("#492 criterion 15: no capability tables", () => {
-  it("criterion 15: the registry is code; the table names appear only in docs (D-18, AL-2678 WP5 rest: the missionary's partners.add makes 29; AL-2681, the Eve human commands: eve.manage makes 30; AL-2681 retires contributions.retry_crm_post with Twenty CRM: 29; AL-1041 adds two accounting capabilities: 31; AL-1052 adds accounting.confirm_policy: 32; AL-1134 adds field_accounts.view: 33)", async () => {
+  it("criterion 15: the registry is code; the table names appear only in docs (D-18, AL-2678 WP5 rest: the missionary's partners.add makes 29; AL-2681, the Eve human commands: eve.manage makes 30; AL-2681 retires contributions.retry_crm_post with Twenty CRM: 29; AL-1041 adds two accounting capabilities: 31; AL-1052 adds accounting.confirm_policy: 32; AL-2147 adds workspace_guide.manage: 33; AL-1134 adds field_accounts.view: 34)", async () => {
     const { CAPABILITY_REGISTRY } = await loadRegistry();
     // 18 at #492; AL-2675 adds the ten capabilities of plan 5.4.
-    expect(Object.keys(CAPABILITY_REGISTRY)).toHaveLength(33);
+    expect(Object.keys(CAPABILITY_REGISTRY)).toHaveLength(34);
     const tables = "permission_capabilities|role_capability_grants";
     const self = ":!tests/unit/acceptance/issue-492/**";
     const hits = git(`grep --untracked -lE ${tables} -- . :!docs/** ${self}`);

@@ -124,6 +124,7 @@ AS $function$
       ('tenant_administration', 'accounting.view'),
       ('tenant_administration', 'accounting.manage_setup'),
       ('tenant_administration', 'accounting.confirm_policy'),
+      ('tenant_administration', 'workspace_guide.manage'),
 
       ('missionary_partners', 'partners.add')
   )
@@ -143,7 +144,8 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'partners.add; AL-2910 leaves eve.manage with no holder; AL-2681 retires '
   'contributions.retry_crm_post; AL-1041 adds accounting.view and '
   'accounting.manage_setup to finance staff and tenant administrators, and '
-  'AL-1052 adds accounting.confirm_policy to the same two).';
+  'AL-1052 adds accounting.confirm_policy to the same two; AL-2147 '
+  'adds workspace_guide.manage to tenant administrators).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)
