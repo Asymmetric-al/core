@@ -19234,7 +19234,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 299,
+    "line": 303,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -19243,7 +19243,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 375,
+    "line": 379,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -19252,7 +19252,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/route.test.ts",
     "scope": "test",
-    "line": 172,
+    "line": 200,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -19261,7 +19261,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/route.test.ts",
     "scope": "test",
-    "line": 198,
+    "line": 226,
     "column": 21,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19279,7 +19279,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/storage.test.ts",
     "scope": "test",
-    "line": 191,
+    "line": 192,
     "column": 24,
     "kind": "call",
     "name": "getAdminClient",
