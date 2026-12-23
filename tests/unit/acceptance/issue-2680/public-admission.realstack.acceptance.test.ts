@@ -293,8 +293,8 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      it.each(["closed", "hidden"] as const)(
-        "publishing still refuses a %s organization fund",
+      it.each(["closed", "hidden", "projectClosed"] as const)(
+        "publishing refuses a fund that is %s",
         async (state) => {
           await expect(
             publishCheckRefusal([], [id.funds[state]], "listed"),
@@ -302,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("only publishing needs an open, visible organization fund, even in mixed references", async () => {
+      it("only publishing needs an open fund, visible when it is the organization's own, even in mixed references", async () => {
         const results: string[] = [];
         const refusals = new Set<string>();
 
@@ -312,7 +312,10 @@ describe.skipIf(!ADMIN_URL)(
               const refusal = await publishCheckRefusal(workers, funds, reach);
 
               const availableFunds = funds.filter(
-                (fund) => fund !== id.funds.closed && fund !== id.funds.hidden,
+                (fund) =>
+                  fund !== id.funds.closed &&
+                  fund !== id.funds.hidden &&
+                  fund !== id.funds.projectClosed,
               );
 
               const expectedRefusal =
