@@ -458,12 +458,14 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
         const own = (answer: unknown) => ({ source: "line", answer });
 
         const read = async (value: unknown, total = 500) =>
-          (
-            await db.query(
-              "select deductible_cents::int cents from private.receipt_deductibility($1::jsonb,$2)",
-              [JSON.stringify([value]), total],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "select deductible_cents::int cents from private.receipt_deductibility($1::jsonb,$2)",
+                [JSON.stringify([value]), total],
+              )
+            ).rows,
+          );
 
         await expect(read(line(own(FULL)))).resolves.toEqual([{ cents: 500 }]);
         await expect(read(line(own(FULL)), 501)).resolves.toEqual([
