@@ -1,4 +1,4 @@
--- Rollback of 20270276050000_al3581_assignment_legal_entities.sql. Operator
+-- Rollback of 20270276100000_al3581_assignment_legal_entities.sql. Operator
 -- use only; the migration runner never applies it. Run it only while that
 -- migration is the newest applied. It refuses while any row says more than
 -- the quiet default, because dropping a withdrawal would give access back.
