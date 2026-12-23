@@ -173,8 +173,10 @@ below record the set as #2256 froze it, not current authorization:
     and names no profile, so it leaves the set.
   - `eve_notification_recipient_eligible`: added by the Eve human
     commands, B (AL-2681, `20261224020000`): a live administrator of the
-    tenant (a staff row with the flag) whose profile has an email, and since
-    AL-2910 whose login is on the platform operator list. The recipient
+    tenant (a staff row with the flag) who has an email, and since AL-2910 whose
+    login is on the platform operator list. Since `20270318010000`
+    (AL-2671) the email is the login's current address, not the profile's
+    copy. The recipient
     command, the trigger above and the notification worker's read ask it; it
     names profiles beside the membership's `tenant_id` and reads no
     profile's tenant.
