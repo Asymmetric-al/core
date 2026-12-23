@@ -590,6 +590,30 @@ const unconfirmedToast = (page: Page) =>
     .getByRole("listitem")
     .filter({ hasText: UNCONFIRMED_CHANGE });
 
+const ACTIVITY = "**/api/auth/activity";
+const ASSIGNMENT = "**/api/assignment";
+
+const stopActivitySignals = (page: Page) =>
+  page.route(ACTIVITY, (route) => route.abort());
+
+const SAVES = /^\/api\/(?!auth\/|csp-report)/;
+
+const refuseAssignmentReads = (page: Page) =>
+  page.route(ASSIGNMENT, (route) => route.abort());
+
+async function stopAssignmentReads(page: Page) {
+  await refuseAssignmentReads(page);
+  await page.waitForEvent(
+    "requestfailed",
+    (request) => new URL(request.url()).pathname === "/api/assignment",
+  );
+}
+
+async function allowSessionReads(page: Page) {
+  await page.unroute(ASSIGNMENT);
+  await page.unroute(ACTIVITY);
+}
+
 async function expireStaffSessions(userId: string) {
   if (!env) {
     throw new Error("Needs a local Supabase stack.");
@@ -750,12 +774,9 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
   test("a half-typed note is covered when the session expires, comes back to the same person after they sign in in a new tab, and is saved exactly once", async ({
     page,
   }) => {
+    await stopActivitySignals(page);
     await halfTypeANote(page);
-    await page.route("**/api/assignment", (route) => route.abort());
-    await page.waitForEvent(
-      "requestfailed",
-      (request) => new URL(request.url()).pathname === "/api/assignment",
-    );
+    await stopAssignmentReads(page);
     await expireTheSession();
 
     const [refused] = await Promise.all([
@@ -769,7 +790,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
 
     expect(refused.status()).toBe(401);
     await expect(heldNotice(page)).toBeVisible();
-    await page.unroute("**/api/assignment");
+    await allowSessionReads(page);
     await expect(page.getByLabel("Body")).toBeHidden();
     await expect(page.getByLabel("Body")).toHaveValue(BODY);
     expect(await savedNotes()).toEqual([]);
@@ -1042,6 +1063,7 @@ test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR
         path: "/donor-dashboard/settings",
         field: (page: Page) => page.locator("#settings-last-name"),
         save: /^save/i,
+        stopReads: refuseAssignmentReads,
       },
     ],
     [
@@ -1050,6 +1072,7 @@ test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR
         path: `${TENANT_HOME}/profile`,
         field: (page: Page) => page.getByLabel("Location"),
         save: /^save/i,
+        stopReads: stopAssignmentReads,
       },
     ],
   ]);
@@ -1073,6 +1096,7 @@ test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR
     const { email, userId } = SEEDED.owner;
     await signIn(page, email, SEEDED_PASSWORD);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    await stopActivitySignals(page);
     await page.goto(surface.path);
     const field = surface.field(page);
     await expect(field).toBeVisible();
@@ -1086,17 +1110,17 @@ test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR
     page.on("request", (request) => {
       const { pathname } = new URL(request.url());
 
-      if (request.method() !== "GET" && !pathname.startsWith("/api/auth/")) {
+      if (request.method() !== "GET" && SAVES.test(pathname)) {
         writes.push(`${request.method()} ${pathname}`);
       }
     });
-    await page.route("**/api/assignment", (route) => route.abort());
+    await surface.stopReads(page);
     await expireStaffSessions(userId);
     await page.getByRole("button", { name: surface.save }).first().click();
     await expect(heldNotice(page).getByRole("alert")).toContainText(
       UNCONFIRMED_CHANGE,
     );
-    await page.unroute("**/api/assignment");
+    await allowSessionReads(page);
     await comeBackInANewTab(page, { email, password: SEEDED_PASSWORD });
 
     await expect(field).toBeVisible();
