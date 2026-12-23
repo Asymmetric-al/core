@@ -41,6 +41,8 @@ import type { FieldAccountCaller } from "./field-accounts-harness";
 
 const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
 
+const ANY_TIME: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/u);
+
 const MORE_THAN_ONE = { outcome: "blocked", reason: "multi_entity_not_ready" };
 
 const MIGRATIONS = path.resolve(
@@ -115,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
               doorway: {
                 status: "not_started",
                 legalEntity: { id: org.entity, name: "Quiet Org Inc." },
-                observedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/u),
+                observedAt: ANY_TIME,
               },
             });
           }
@@ -381,7 +383,7 @@ describe.skipIf(!ADMIN_URL)(
           doorway: {
             status: "not_started",
             legalEntity: { id: org.entity, name: "Quiet Org Inc." },
-            observedAt: expect.any(String),
+            observedAt: ANY_TIME,
           },
         });
       });
