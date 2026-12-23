@@ -8,6 +8,7 @@ import {
   postedChangesHandler,
   postedChangesGET,
   postedChangesPOST,
+  postedSplitPreviewGET,
 } from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 
 import { administrator, callerHeaders } from "../organization-funds-fixture";
@@ -63,6 +64,7 @@ beforeEach(() => {
       "read_contribution_change_approvals",
       "apply_posted_gift_item",
       "request_contribution_change",
+      "preview_posted_gift_split",
     ],
     rpc,
   );
@@ -265,3 +267,129 @@ test.each([false, true])(
     await expectGiftManagementGate("POST");
   },
 );
+
+const previewUrl = (fields: Record<string, string>) =>
+  `http://localhost/api/admin/contribution-operations/posted-changes/preview?${new URLSearchParams(
+    {
+      giftId: "10000000-0000-4000-8000-000000000001",
+      action: "refund",
+      amountCents: "750",
+      revision: "0",
+      ...fields,
+    },
+  )}`;
+
+const previewAs = async (
+  caller: typeof administrator,
+  fields: Record<string, string> = {},
+) => {
+  stubCommands(caller, ["preview_posted_gift_split"], rpc);
+
+  return await postedSplitPreviewGET(
+    new NextRequest(previewUrl(fields), { headers: callerHeaders(caller) }),
+  );
+};
+
+test("passes a preview to the staff session in cents and returns its lines", async () => {
+  const answer = {
+    giftId: "10000000-0000-4000-8000-000000000001",
+    currency: "usd",
+    revision: 0,
+    action: "refund",
+    amountCents: 750,
+    lines: [
+      {
+        id: "10000000-0000-4000-8000-000000000003",
+        number: 1,
+        isFeeCover: false,
+        currentCents: 1000,
+        changeCents: -750,
+      },
+    ],
+  };
+
+  rpc.mockResolvedValue({ data: answer, error: null });
+  const reply = await previewAs(administrator);
+
+  expect(reply.status).toBe(200);
+  await expect(reply.json()).resolves.toEqual(answer);
+  expect(reply.headers.get("cache-control")).toContain("no-store");
+  expect(rpc.mock.calls).toEqual([
+    [
+      "preview_posted_gift_split",
+      {
+        p_gift_id: "10000000-0000-4000-8000-000000000001",
+        p_revision: 0,
+        p_action: "refund",
+        p_amount_cents: 750,
+      },
+    ],
+  ]);
+});
+
+test.each([
+  ["an unknown action", { action: "imported_void" }],
+  ["a missing revision", { revision: "" }],
+  ["a zero amount", { amountCents: "0" }],
+  ["a part of a cent", { amountCents: "7.5" }],
+  ["an exponent", { amountCents: "1e3" }],
+  ["an unknown field", { lines: "{}" }],
+])("refuses %s before the preview RPC", async (_name, fields) => {
+  expect((await previewAs(administrator, { ...fields })).status).toBe(400);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["40001", "private diagnostic", 409],
+  ["P0002", "private diagnostic", 404],
+  ["42501", "private diagnostic", 403],
+  ["22023", "Refund exceeds available balance", 400],
+])(
+  "answers a refused preview %s as a refused change",
+  async (code, message, status) => {
+    rpc.mockResolvedValue({ data: null, error: { code, message } });
+    const reply = await previewAs(administrator);
+
+    expect(reply.status).toBe(status);
+    const body = z.object({ error: z.string() }).parse(await reply.json());
+    expect(body.error === message).toBe(status === 400);
+  },
+);
+
+test("previews a correction, but not a refund, for staff who may only ask for one", async () => {
+  const fundraiser = {
+    ...administrator,
+    isTenantAdmin: false,
+    staffRole: "development" as const,
+  };
+
+  rpc.mockResolvedValue({ data: {}, error: null });
+
+  expect((await previewAs(fundraiser)).status).toBe(403);
+  expect(rpc).not.toHaveBeenCalled();
+  expect(
+    (await previewAs(fundraiser, { action: "amount_correction" })).status,
+  ).toBe(200);
+});
+
+test("refuses a donor before the preview RPC", async () => {
+  const donor = {
+    ...administrator,
+    role: "donor" as const,
+    staffRole: null,
+    isTenantAdmin: false,
+  };
+
+  const observed = stubCaller(donor, async () => {
+    throw new Error("Unexpected donor query");
+  });
+
+  const before = observed.rpc.mock.calls.length;
+
+  const denied = await postedSplitPreviewGET(
+    new NextRequest(previewUrl({}), { headers: callerHeaders(donor) }),
+  );
+
+  expect(denied.status).toBe(403);
+  expect(observed.rpc).toHaveBeenCalledTimes(before);
+});

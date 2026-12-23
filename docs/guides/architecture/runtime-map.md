@@ -436,6 +436,7 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
 | admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                                                   |
 | admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |
+| admin | `/api/admin/contribution-operations/posted-changes/preview`  | Node.js (no `runtime` segment export) | Preview how a refund or a new amount is shared over the gift lines                                |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file`     | Node.js (no `runtime` segment export) | Staff receipt file state                                                                          |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf` | Node.js (no `runtime` segment export) | Staff receipt file PDF download                                                                   |
 

@@ -1,5 +1,5 @@
 import type { AuthenticatedContext, Capability } from "@asym/auth/context";
-import { requireCapability } from "@asym/auth/context";
+import { hasContextCapability, requireCapability } from "@asym/auth/context";
 import { toJsonObject } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
@@ -43,6 +43,15 @@ const decision = z.strictObject({
   requestId: z.guid(),
   decision: z.enum(["approve", "reject"]),
   ...confirmation,
+});
+
+const wholeNumber = z.string().regex(/^\d+$/).transform(Number);
+
+const splitPreview = z.strictObject({
+  giftId: z.guid(),
+  action: z.enum(["refund", "amount_correction"]),
+  amountCents: wholeNumber.pipe(z.number().int().positive()),
+  revision: wholeNumber.pipe(z.number().int().nonnegative()),
 });
 
 function result(data: Json, error: { code: string; message: string } | null) {
@@ -241,6 +250,38 @@ export const postedChangesGET = withOperation(
       return result(data, error);
     } catch (error) {
       return toErrorResponse(error, "Could not load gift requests.", requestId);
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);
+
+export const postedSplitPreviewGET = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    try {
+      const params = new URL(request.url).searchParams;
+      const proposed = splitPreview.parse(Object.fromEntries(params));
+
+      if (proposed.action === "refund") {
+        requireCapability(auth, "contributions.run_refunds");
+      } else if (
+        !hasContextCapability(auth, "contributions.apply_corrections")
+      ) {
+        requireCapability(auth, "contributions.request_corrections");
+      }
+
+      const { data, error } = await sessionClient.rpc(
+        "preview_posted_gift_split",
+        {
+          p_gift_id: proposed.giftId,
+          p_revision: proposed.revision,
+          p_action: proposed.action,
+          p_amount_cents: proposed.amountCents,
+        },
+      );
+
+      return result(data, error);
+    } catch (error) {
+      return toErrorResponse(error, "Could not preview a change.", requestId);
     }
   },
   { capability: "admin.gifts.manage" },
