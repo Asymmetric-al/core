@@ -9,7 +9,22 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { ComponentType } from "react";
 
-const workspace = { role: "admin", capabilities: new Array<string>() };
+import { STAFF_PERSONAS } from "../../../../fixtures/staff-personas";
+
+interface Workspace {
+  role: string;
+  capabilities: readonly string[];
+}
+
+const workspace: Workspace = {
+  role: STAFF_PERSONAS.tenant_admin.role,
+  capabilities: STAFF_PERSONAS.tenant_admin.capabilities,
+};
+
+function signInAs({ role, capabilities }: Workspace) {
+  workspace.role = role;
+  workspace.capabilities = capabilities;
+}
 
 function renderSettings() {
   const user = { id: "user-1", email: "staff@example.test" };
@@ -64,8 +79,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  workspace.role = "admin";
-  workspace.capabilities = [];
+  signInAs(STAFF_PERSONAS.tenant_admin);
 });
 
 /** The admin page file an href renders, Web Studio's catch-all included. */
@@ -82,7 +96,13 @@ function routeExists(href: string) {
 test("links only to administration pages that exist", () => {
   renderSettings();
   const links = screen.getAllByRole("link");
-  expect(links.length).toBeGreaterThanOrEqual(3);
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "/settings/teams",
+    "/settings/integrations/resend",
+    "/settings/payments",
+    "/settings/funds",
+    "/settings/sites",
+  ]);
 
   for (const link of links) {
     const href = link.getAttribute("href") ?? "";
@@ -113,14 +133,15 @@ test("shows no unavailable controls or invented service health", () => {
   expect(screen.queryByText(/Postmark/)).toBeNull();
 });
 
-test("lists Eve only for admins while offering Members read-only to all live staff", () => {
-  workspace.role = "finance";
+test("lists Eve for nobody and offers Members, read-only there, to all live staff", () => {
+  signInAs(STAFF_PERSONAS.finance);
   renderSettings();
   expect(screen.queryByRole("link", { name: /^eve/i })).toBeNull();
   expect(
     screen.getByRole("link", { name: /^members/i }).getAttribute("href"),
   ).toBe("/settings/teams");
-  expect(screen.getByRole("link", { name: /email delivery/i })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /email delivery/i })).toBeNull();
+  expect(screen.queryByRole("link", { name: /payment accounts/i })).toBeNull();
 });
 
 test("lists Sites under Public identity only for an assignment that holds sites.manage (AL-2676 WP3b part 3)", () => {
@@ -140,8 +161,7 @@ test("lists Sites under Public identity only for an assignment that holds sites.
   cleanup();
   vi.unstubAllGlobals();
 
-  workspace.role = "finance";
-  workspace.capabilities = [];
+  signInAs(STAFF_PERSONAS.finance);
   renderSettings();
   expect(screen.queryByRole("link", { name: /^sites/i })).toBeNull();
 });
@@ -168,12 +188,7 @@ test("lists Funds under Giving only for an assignment that holds contributions.m
   cleanup();
   vi.unstubAllGlobals();
 
-  workspace.role = "finance";
-  workspace.capabilities = [
-    "admin.dashboard.access",
-    "admin.reports.view",
-    "admin.gifts.manage",
-  ];
+  signInAs(STAFF_PERSONAS.finance);
   renderSettings();
   expect(screen.queryByRole("region", { name: "Giving" })).toBeNull();
   expect(screen.queryByRole("link", { name: /^funds/i })).toBeNull();
