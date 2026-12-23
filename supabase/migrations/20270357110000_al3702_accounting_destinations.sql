@@ -62,7 +62,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.accounting_destinations') IS NOT NULL;
--- Down: rollback_20270350100000_al3702_accounting_destinations.sql, which
+-- Down: rollback_20270357110000_al3702_accounting_destinations.sql, which
 -- refuses while any row exists.
 
 BEGIN;

@@ -18,7 +18,7 @@
 | `public.abandon_native_books(uuid, uuid, bigint, text, uuid, uuid)`                       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.approve_native_books(uuid, uuid, bigint, text, boolean, text, uuid, uuid)`        | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270350100000_al3702_accounting_destinations.sql` adds four guarded human commands with their `public` wrappers. `read_accounting_books` needs `accounting.view` and writes nothing. `prepare_native_books`, `abandon_native_books` and `approve_native_books` need `accounting.manage_setup`; approval also needs a fresh sign-in proof. Each appends its own rows and one audit row, or nothing.
+Migration `20270357110000_al3702_accounting_destinations.sql` adds four guarded human commands with their `public` wrappers. `read_accounting_books` needs `accounting.view` and writes nothing. `prepare_native_books`, `abandon_native_books` and `approve_native_books` need `accounting.manage_setup`; approval also needs a fresh sign-in proof. Each appends its own rows and one audit row, or nothing.
 
 `private.accounting_destinations`, `private.accounting_native_preparations` and `private.accounting_native_decisions` are never changed or removed: triggers that stay on in replica mode refuse it for every role. No request role reads them, the service role included.
 

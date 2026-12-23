@@ -1,4 +1,4 @@
--- Rollback of 20270350100000_al3702_accounting_destinations.sql. Operator use
+-- Rollback of 20270357110000_al3702_accounting_destinations.sql. Operator use
 -- only; the migration runner never applies it. Run it only while that migration
 -- is the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any destination, preparation or decision exists.
