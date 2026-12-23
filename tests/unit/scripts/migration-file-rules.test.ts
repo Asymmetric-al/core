@@ -221,6 +221,48 @@ describe("AL-2671 FR-25: a migration that runs its own transaction names its rec
     );
   });
 
+  it.each([
+    "rollback_20270201010000_gift_notes.sql",
+    "20270201010000_gift_notes.sql",
+  ])("refuses a paragraph copied from another file, named %s", (named) => {
+    const copied = [
+      "-- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.",
+      "-- This file has committed when this read-only check is true:",
+      "--   SELECT to_regclass('public.gift_notes') IS NOT NULL;",
+      `-- Down: ${named}, only while the table is empty.`,
+    ];
+
+    const { detail } = only(recovery(file(copied, BODY)));
+    expect(detail).toContain("20270201010000");
+    expect(detail).toContain(VERSION);
+  });
+
+  it("accepts a paragraph that names another file's version beside its own", () => {
+    const both = [
+      "-- Recovery. After 20270201010000, a second run stops at CREATE TABLE (42P07).",
+      "-- Committed when: SELECT to_regclass('public.gift_notes') IS NOT NULL.",
+      `-- Down: rollback_${VERSION}_gift_notes.sql.`,
+    ];
+
+    expect(recovery(file(both, BODY))).toEqual([]);
+  });
+
+  it("does not take a check block for another purpose as the recovery check", () => {
+    const beforeRelease = [
+      "-- Count the duplicates before the release.",
+      "-- Check begins",
+      "-- SELECT count(*) = 0 FROM public.gifts WHERE note IS NULL;",
+      "-- Check ends",
+      "--",
+      "-- Recovery. A second run stops at its first ALTER TABLE (42701).",
+      `-- This file's version is ${VERSION}.`,
+    ];
+
+    expect(only(recovery(file(beforeRelease, BODY))).detail).toContain(
+      "gives no read-only check",
+    );
+  });
+
   it("refuses another file's version and a check that writes", () => {
     const copied = PROSE_RECOVERY.map((line) =>
       line.replace(VERSION, "20270201010000"),

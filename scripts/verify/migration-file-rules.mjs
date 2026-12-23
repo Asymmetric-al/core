@@ -517,7 +517,9 @@ export function recoveryProblems(sql, version) {
 
   const check =
     committedCheck(paragraph.text) ??
-    (CHECK_BEGINS_RE.test(headerText) ? committedCheck(headerText) : null);
+    (/\bcheck\b/i.test(paragraph.text) && CHECK_BEGINS_RE.test(headerText)
+      ? committedCheck(headerText)
+      : null);
 
   if (check === null) {
     at(
@@ -545,7 +547,7 @@ export function recoveryProblems(sql, version) {
     }
   }
 
-  const versions = paragraph.text.match(/\b\d{14}\b/g) ?? [];
+  const versions = paragraph.text.match(/(?<!\d)\d{14}(?!\d)/g) ?? [];
 
   if (versions.length > 0 && !versions.includes(version)) {
     at(

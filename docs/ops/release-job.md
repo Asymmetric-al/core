@@ -1292,9 +1292,10 @@ unchanged) and gives a `SELECT` that only reads and is true only once the file
 has committed. It also refuses a paragraph that names only another file's
 version. The check stands in the prose, with `SELECT` and `FROM` in capitals,
 where it ends at its `;` or at the period that closes its sentence, or whole
-between a line `Check begins` and a line `Check ends`, in the paragraph or
-elsewhere in the header. The same gate requires each such file to bound its lock
-waits: `supabase/AGENTS.md`, "Locks on large tables".
+between a line `Check begins` and a line `Check ends`, in the paragraph, or
+elsewhere in the header when the paragraph mentions the check. The same gate
+requires each such file to bound its lock waits: `supabase/AGENTS.md`, "Locks on
+large tables".
 
 The 103 forward migrations from `20270255010000` through `20270356010000` were
 merged before that rule. Each was applied twice to a replayed database without
