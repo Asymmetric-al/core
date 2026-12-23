@@ -45,10 +45,10 @@ describe("Web Studio native switches in the admin build", () => {
     60_000,
   );
 
-  it("leaves an unset switch for the server to read when it runs", async () => {
-    const environment = await browserEnvironment();
-
-    expect(SWITCHES.filter((name) => name in environment)).toEqual([]);
+  it("fixes an unset switch at build time, so the server cannot read a later value the browser never sees", async () => {
+    await expect(browserEnvironment()).resolves.toMatchObject(
+      Object.fromEntries(SWITCHES.map((name) => [name, ""])),
+    );
   }, 60_000);
 
   it("rebuilds instead of reusing a cached build when a switch changes", () => {

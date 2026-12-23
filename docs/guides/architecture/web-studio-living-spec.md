@@ -154,7 +154,7 @@ The five prototype `/api/cms/public/*` routes (`pages`, `navigation`, `updates`,
 
 ### Feature flags (fallback)
 
-`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface. The Web Studio menu and top bar read these values in the browser, so `apps/admin/next.config.ts` puts them into the build and a change needs a new admin build.
+`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface. The Web Studio menu and top bar read these values in the browser, so `apps/admin/next.config.ts` fixes them at build time for the server and the browser alike. A change needs a new admin build; setting a variable only when the app starts does nothing.
 
 ---
 
