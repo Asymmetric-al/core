@@ -330,6 +330,34 @@ describe("staff cancel", () => {
     expect(dispatch.sendOperation).toHaveBeenCalledWith(OP);
   });
 
+  it("returns a stop recorded for a lost payment account without trying to send it", async () => {
+    const dispatch = { sendOperation: vi.fn().mockResolvedValue(undefined) };
+    const { cancelPOST } = recurringRoutes({ dispatch });
+    const { post, rpc } = staff("finance");
+
+    const answer = {
+      outcome: "stop_recorded",
+      group_id: GROUP,
+      status: "stop_pending",
+      revision: 4,
+      op_id: OP,
+    };
+
+    rpc.mockResolvedValue({ data: answer, error: null });
+
+    const response = await cancelPOST(
+      post(path, { reason: "Guest asked by phone", revision: 3 }),
+      groupParams,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ result: answer });
+    expect(
+      dispatch.sendOperation,
+      "Core makes no call on an account it no longer controls",
+    ).not.toHaveBeenCalled();
+  });
+
   it("keeps the recorded stop when the immediate send fails", async () => {
     const dispatch = {
       sendOperation: vi.fn().mockRejectedValue(new Error("provider down")),
