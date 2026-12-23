@@ -249,9 +249,9 @@
     "@shadscan/cli": "0.17.0",
     "@tailwindcss/postcss": "4.3.3",
     "@tanstack/cli": "0.72.0",
-    "@tanstack/eslint-plugin-oracles": "0.0.1",
+    "@tanstack/eslint-plugin-oracles": "0.0.2",
     "@tanstack/eslint-plugin-query": "5.108.9",
-    "@tanstack/oracles": "0.0.1",
+    "@tanstack/oracles": "0.0.9",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@tiptap/react": "3.32.0",
@@ -317,6 +317,7 @@
   "patchedDependencies": {
     "@supabase-labs/tanstack-db@0.1.0": "packages/database/patches/@supabase-labs%2Ftanstack-db@0.1.0.patch",
     "ultracite@8.4.1": "tooling/quality/patches/ultracite@8.4.1.patch",
+    "@tanstack/oracles@0.0.9": "tooling/quality/patches/@tanstack%2Foracles@0.0.9.patch",
     "@payloadcms/drizzle@4.0.0-beta.9": "apps/admin/patches/@payloadcms%2Fdrizzle@4.0.0-beta.9.patch"
   }
 }
