@@ -530,6 +530,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
           function:
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
         },
+        {
+          function:
+            "public.checkout_giving_config_with_terms(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
+        },
         { function: "public.list_public_organization_funds(p_host text)" },
         {
           function:
@@ -556,7 +560,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       ],
     });
     expect(allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH))).toHaveLength(
-      12,
+      13,
     );
   });
 
