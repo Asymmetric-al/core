@@ -7,6 +7,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
+import { watchWaitingChange } from "../session-hold";
 
 import type { UseMutationOptions } from "@tanstack/react-query";
 
@@ -93,14 +94,22 @@ async function postCrmNote(
 export function useCrmNoteSubmission<Input extends CrmNoteInput = CrmNoteInput>(
   options: Omit<
     UseMutationOptions<CrmNoteReceipt, Error, ExactCrmNoteInput<Input>>,
-    "mutationFn"
+    "mutationFn" | "onMutate"
   > = {},
 ) {
   const pending = React.useRef<Submission | null>(null);
+  const waiting = React.useRef(new WeakMap<CrmNoteInput, () => boolean>());
 
   return useMutation<CrmNoteReceipt, Error, ExactCrmNoteInput<Input>>({
     ...options,
-    mutationFn: (input) => {
+    onMutate: (input) => {
+      waiting.current.set(input, watchWaitingChange());
+    },
+    mutationFn: async (input) => {
+      if (waiting.current.get(input)?.()) {
+        throw new Error("The session ended before this note was sent.");
+      }
+
       const payload = canonicalPayload(input);
 
       const submission =
@@ -110,7 +119,7 @@ export function useCrmNoteSubmission<Input extends CrmNoteInput = CrmNoteInput>(
 
       pending.current = submission;
 
-      return postCrmNote(payload, submission.key);
+      return await postCrmNote(payload, submission.key);
     },
     onSuccess: (...args) => {
       if (pending.current?.payload === canonicalPayload(args[1])) {

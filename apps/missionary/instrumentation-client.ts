@@ -8,6 +8,7 @@ import {
   replayOffSignInScreens,
   scrubInviteFragmentFromUrl,
 } from "@asym/lib/monitoring/sentry-policy";
+import { hearTraversalsFirst } from "@asym/ui/lib/traversals";
 import {
   addIntegration,
   browserSessionIntegration,
@@ -17,6 +18,8 @@ import {
 } from "@sentry/nextjs";
 
 captureAndStripInviteFragment();
+
+hearTraversalsFirst();
 
 const REPLAY_SESSION_RATE = process.env.NODE_ENV === "production" ? 0.1 : 1;
 

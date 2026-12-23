@@ -12,6 +12,7 @@ import {
 import type { AppId } from "@asym/auth/demo-login";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
+import type { SessionEndReason } from "@asym/database/session-end";
 import {
   fetchJsonResult,
   isJsonObject,
@@ -41,7 +42,14 @@ export interface LoginScreenProps {
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
   accountNote?: React.ReactNode;
+  endReason?: SessionEndReason | null;
 }
+
+const END_NOTICE: Record<SessionEndReason, string> = {
+  expired: "Your session ended for security. Sign in again to continue.",
+  signed_out:
+    "You signed out in this browser. Unsaved changes on open pages were not kept.",
+};
 
 function resolveDemoAvailability(payload: FetchJsonValue, role: AppRole) {
   if (!isJsonObject(payload)) {
@@ -191,7 +199,9 @@ export function LoginScreen({
   forgotPasswordHref = "/forgot-password",
   showRegisterLink = true,
   accountNote,
+  endReason,
 }: LoginScreenProps) {
+  const notice = endReason ? END_NOTICE[endReason] : null;
   const router = useTenantRouter();
   const demoRole = getDemoRoleForApp(appId);
   const defaultPostLoginPath = getDefaultPostLoginPathForApp(appId);
@@ -292,6 +302,7 @@ export function LoginScreen({
           buttonLabel="Demo access"
           isLoading={isDemoSubmitting}
           error={error}
+          notice={notice}
           onDemoLogin={handleDemoLogin}
         />
       ) : (
@@ -308,6 +319,7 @@ export function LoginScreen({
           forgotPasswordHref={forgotPasswordHref}
           showRegisterLink={showRegisterLink}
           accountNote={accountNote}
+          notice={notice}
           onEmailChange={setEmail}
           onPasswordChange={setPassword}
           onSubmit={handleFullLogin}

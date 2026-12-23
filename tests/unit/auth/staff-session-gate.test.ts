@@ -212,7 +212,7 @@ test("the admitted front keeps an expiry redirect on Core when the upstream is t
 
   const result = await gate(req, { nameTenantId: tenant, nameGeneration: 1 });
   expect(rebaseLocation(result, upstream, origin).headers.get("location")).toBe(
-    `${upstream}/login`,
+    `${upstream}/login?reason=expired`,
   );
 });
 
