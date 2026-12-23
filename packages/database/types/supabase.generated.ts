@@ -16779,9 +16779,6 @@ export type Database = {
           org_settings: Json | null;
           slug: string;
           status: string;
-          stripe_publishable_key: string | null;
-          stripe_secret_key: string | null;
-          stripe_webhook_secret: string | null;
           updated_at: string | null;
         };
         ComputedFields: never;
@@ -16796,9 +16793,6 @@ export type Database = {
           org_settings?: Json | null;
           slug: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Update: {
@@ -16812,9 +16806,6 @@ export type Database = {
           org_settings?: Json | null;
           slug?: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Relationships: [];
