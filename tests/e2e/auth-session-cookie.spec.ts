@@ -842,15 +842,28 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
   });
 
   async function pressBesideTheCover(page: Page) {
-    const focusInTheCover = () =>
-      page.evaluate(() =>
-        document
-          .querySelector('[role="alertdialog"]')
-          ?.contains(document.activeElement),
+    const focusIn = (part: string) =>
+      page.evaluate(
+        (selector) =>
+          document.activeElement !== null &&
+          document.activeElement.closest(selector) !== null,
+        part,
       );
 
+    const expectFocusKeptInTheCover = async (when: string) => {
+      expect(
+        await focusIn(".staff-session-status-portal"),
+        `never on the page beneath, ${when}`,
+      ).toBe(true);
+      await expect
+        .poll(() => focusIn('[role="alertdialog"]'), {
+          message: `back in the cover, ${when}`,
+        })
+        .toBe(true);
+    };
+
     await page.mouse.click(20, 20);
-    expect(await focusInTheCover(), "after a click beside it").toBe(true);
+    await expectFocusKeptInTheCover("after a click beside it");
 
     for (const key of ["Escape", "Space", "ControlOrMeta+k", "/", "Escape"]) {
       await page.keyboard.press(key);
@@ -861,7 +874,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
 
     for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]) {
       await page.keyboard.press(key);
-      expect(await focusInTheCover(), `after ${key}`).toBe(true);
+      await expectFocusKeptInTheCover(`after ${key}`);
     }
 
     await expect(heldNotice(page)).toBeVisible();
