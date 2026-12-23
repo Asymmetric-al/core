@@ -309,6 +309,64 @@ test("shows a read-only profile as read-only instead of discarding edits", async
   ).toBe(true);
 });
 
+const SIGN_IN_ENDED =
+  "Your sign-in has ended. Copy your changes, then sign in again.";
+
+test("keeps what was typed when a save finds the sign-in has ended, and says what to do", async () => {
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Unauthorized" }, { status: 401 }),
+  );
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555 0100" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+      SIGN_IN_ENDED,
+    ),
+  );
+  expect(textbox("Phone").value).toBe("555 0100");
+  expect(textbox("Phone").readOnly).toBe(false);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
+});
+
+test("keeps what was typed when a refresh finds the sign-in has ended", async () => {
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555 0100" } });
+  fixture.refetch.mockResolvedValueOnce(
+    Response.json({ error: "Unauthorized" }, { status: 401 }),
+  );
+  await act(async () => {
+    await getQueryClient().refetchQueries({ queryKey });
+  });
+
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+      SIGN_IN_ENDED,
+    ),
+  );
+  expect(fixture.refetch).toHaveBeenCalledOnce();
+  expect(textbox("Phone").value).toBe("555 0100");
+});
+
+test("still takes the profile away when a refresh is refused for this account", async () => {
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555 0100" } });
+  fixture.refetch.mockResolvedValueOnce(
+    Response.json({ error: "Forbidden" }, { status: 403 }),
+  );
+  await act(async () => {
+    await getQueryClient().refetchQueries({ queryKey });
+  });
+
+  await waitFor(() =>
+    expect(
+      screen.getByText("Your profile is unavailable in this account."),
+    ).toBeTruthy(),
+  );
+  expect(screen.queryByRole("textbox", { name: "Phone" })).toBeNull();
+});
+
 test("keeps focus on the photo controls after removing the photo", () => {
   fixture.avatarUrl = "https://example.test/ava.jpg";
   renderPage();
