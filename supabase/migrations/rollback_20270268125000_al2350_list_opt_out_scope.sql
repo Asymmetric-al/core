@@ -1,4 +1,4 @@
--- Rollback of 20270268054000_al2350_list_opt_out_scope.sql.
+-- Rollback of 20270268125000_al2350_list_opt_out_scope.sql.
 --
 -- Restores the unique rule of one row per address and kind, the key on
 -- group_id alone, and the five function bodies, with their owner, marks and
