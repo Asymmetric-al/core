@@ -1706,6 +1706,9 @@ A per-gift visibility preference hiding the donor's identity from missionary
 and public views only. Finance, admins, receipts, reconciliation, and audit
 records always retain the donor. Stored on the contribution itself; donor
 defaults only seed the per-gift choice.
+In the donor export and the monthly gift list, other Mission Control staff see
+the donor unless the donor explicitly chose anonymity; no stated choice is not
+anonymity for staff.
 _Avoid_: donor-level-only flag, hidden-from-finance gift, deleted donor
 identity
 

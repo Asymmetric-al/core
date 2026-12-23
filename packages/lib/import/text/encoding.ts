@@ -1,3 +1,4 @@
+import type { TextBlock } from "./blocks";
 import type { ImportTextEncoding } from "./types";
 
 export interface DecodedText {
@@ -21,38 +22,46 @@ function markedEncoding(bytes: Uint8Array): ImportTextEncoding | null {
   return first === 0xfe && second === 0xff ? "utf-16be" : null;
 }
 
-export function decodeText(
-  bytes: Uint8Array,
+export function createDecoder(
   chosen: "windows-1252" | undefined,
-  sampleBytes = bytes.length,
-): DecodedText | null {
-  const marked = markedEncoding(bytes);
+): (block: TextBlock) => DecodedText | null {
+  let started: { encoding: ImportTextEncoding; decoder: TextDecoder } | null =
+    null;
 
-  if (chosen !== undefined && marked !== null) {
-    return null;
-  }
+  const start = (bytes: Uint8Array) => {
+    const marked = markedEncoding(bytes);
 
-  const encoding = chosen ?? marked ?? "utf-8";
-
-  try {
-    const content = new TextDecoder(encoding, { fatal: true }).decode(
-      bytes.subarray(0, sampleBytes),
-      { stream: sampleBytes < bytes.length },
-    );
-
-    if (
-      content.includes("\0") ||
-      (encoding === "windows-1252" && UNDEFINED_IN_WINDOWS_1252.test(content))
-    ) {
+    if (chosen !== undefined && marked !== null) {
       return null;
     }
 
-    return { content, encoding };
-  } catch (error) {
-    if (error instanceof TypeError) {
+    const encoding = chosen ?? marked ?? "utf-8";
+
+    return { encoding, decoder: new TextDecoder(encoding, { fatal: true }) };
+  };
+
+  return ({ bytes, last }) => {
+    started ??= start(bytes);
+
+    if (started === null) {
       return null;
     }
 
-    throw error;
-  }
+    const { encoding, decoder } = started;
+
+    try {
+      const content = decoder.decode(bytes, { stream: !last });
+
+      return content.includes("\0") ||
+        (encoding === "windows-1252" && UNDEFINED_IN_WINDOWS_1252.test(content))
+        ? null
+        : { content, encoding };
+    } catch (error) {
+      if (error instanceof TypeError) {
+        return null;
+      }
+
+      throw error;
+    }
+  };
 }

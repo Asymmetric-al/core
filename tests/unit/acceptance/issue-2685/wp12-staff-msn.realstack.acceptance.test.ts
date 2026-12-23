@@ -148,6 +148,22 @@ async function visibleDonor(db: pg.Client, side: Side, name: string) {
   return donor;
 }
 
+async function donorWith(
+  db: pg.Client,
+  side: Side,
+  name: string,
+  preferences: unknown,
+) {
+  const donor = await existingDonor(db, side, { name });
+  await role(db, null);
+  await db.query(
+    "UPDATE public.donors SET giving_preferences=$2::jsonb WHERE id=$1",
+    [donor, JSON.stringify(preferences)],
+  );
+
+  return donor;
+}
+
 async function missionaryCaller(db: pg.Client, side: Side) {
   const p = await person(db, side, { link: true, worker: true });
 
@@ -372,7 +388,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
       await commitment(db, A, { donor: named, anonymous: true });
       await commitment(db, A, { donor: named, needsProof: true });
-      await commitment(db, A, { donor: quiet });
+      const undecided = await commitment(db, A, { donor: quiet });
       await commitment(db, A, { donor: restricted });
       const rows = rowsOf(await readStaff(db, reader));
       expect(rows).toHaveLength(5);
@@ -383,9 +399,14 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         donor_id: named,
         lines: [expect.objectContaining({ label: "Field partner" })],
       });
+      expect(
+        rows.find((row) => row.group_id === undecided.group),
+      ).toMatchObject({ donor_label: "Quiet giver", donor_id: quiet });
 
       for (const row of rows.filter(
-        (item) => item.group_id !== identified.group,
+        (item) =>
+          item.group_id !== identified.group &&
+          item.group_id !== undecided.group,
       )) {
         expect(row).toMatchObject({ donor_id: null, donor_label: null });
       }
@@ -399,6 +420,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       );
 
       expect(filtered.map((row) => row.group_id)).toEqual([identified.group]);
+      await expect(giftsOf(db, reader, quiet)).resolves.toMatchObject([
+        { group_id: undecided.group, donor_label: "Quiet giver" },
+      ]);
 
       for (const staffRole of ["mobilizer", "hr", "member_care"]) {
         expect(
@@ -467,6 +491,96 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
   );
 
   it.each(["development", "mobilizer", "hr", "member_care"])(
+    "names a donor to %s staff unless one of the two settings is exactly true",
+    (staffRole) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const reader = await staffIn(db, A, staffRole);
+
+        const cases: [string, unknown, boolean][] = [
+          ["No settings", {}, true],
+          [
+            "Both off",
+            {
+              defaultAnonymousToPublic: false,
+              defaultAnonymousToRecipient: false,
+            },
+            true,
+          ],
+          ["Unrelated setting", { receiptFormat: true }, true],
+          [
+            "Text instead of a switch",
+            {
+              defaultAnonymousToPublic: "true",
+              defaultAnonymousToRecipient: "true",
+            },
+            true,
+          ],
+          [
+            "Number and null",
+            { defaultAnonymousToPublic: 1, defaultAnonymousToRecipient: null },
+            true,
+          ],
+          [
+            "Nested switch",
+            {
+              defaultAnonymousToPublic: { value: true },
+              defaultAnonymousToRecipient: [true],
+            },
+            true,
+          ],
+          ["List of settings", ["defaultAnonymousToPublic", true], true],
+          [
+            "Hidden from the public",
+            {
+              defaultAnonymousToPublic: true,
+              defaultAnonymousToRecipient: false,
+            },
+            false,
+          ],
+          [
+            "Hidden from missionaries",
+            {
+              defaultAnonymousToPublic: false,
+              defaultAnonymousToRecipient: true,
+            },
+            false,
+          ],
+          [
+            "Hidden beside a malformed setting",
+            {
+              defaultAnonymousToPublic: "no",
+              defaultAnonymousToRecipient: true,
+            },
+            false,
+          ],
+        ];
+
+        const expected = new Map<unknown, unknown>();
+
+        for (const [name, preferences, shown] of cases) {
+          const donor = await donorWith(db, A, name, preferences);
+          const gift = await commitment(db, A, { donor });
+          expected.set(gift.group, shown ? [donor, name] : [null, null]);
+
+          expect(
+            (await giftsOf(db, reader, donor)).map((row) => row.group_id),
+            name,
+          ).toEqual(shown ? [gift.group] : []);
+        }
+
+        expect(
+          new Map(
+            rowsOf(await readStaff(db, reader)).map((row) => [
+              row.group_id,
+              [row.donor_id, row.donor_label],
+            ]),
+          ),
+        ).toEqual(expected);
+      }),
+  );
+
+  it.each(["development", "mobilizer", "hr", "member_care"])(
     "answers %s staff the same for a donor without a monthly gift and for one whose gift hides its donor",
     (staffRole) =>
       inTx(db, async () => {
@@ -474,12 +588,22 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const reader = await staffIn(db, A, staffRole);
         const none = await visibleDonor(db, A, "Not a monthly giver");
         const anonymous = await visibleDonor(db, A, "Anonymous giver");
-        const undecided = await existingDonor(db, A, { name: "Quiet giver" });
+
+        const hiddenFromPublic = await donorWith(db, A, "Public setting", {
+          defaultAnonymousToPublic: true,
+          defaultAnonymousToRecipient: false,
+        });
+
+        const hiddenFromRecipient = await donorWith(db, A, "Other setting", {
+          defaultAnonymousToRecipient: true,
+        });
+
         const restricted = await visibleDonor(db, A, "Restricted giver");
         const matched = await visibleDonor(db, A, "Matched giver");
         await restrict(db, A, restricted);
         await commitment(db, A, { donor: anonymous, anonymous: true });
-        await commitment(db, A, { donor: undecided });
+        await commitment(db, A, { donor: hiddenFromPublic });
+        await commitment(db, A, { donor: hiddenFromRecipient });
         await commitment(db, A, { donor: restricted });
         await commitment(db, A, { donor: matched, needsProof: true });
 
@@ -491,7 +615,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         for (const [name, donor] of Object.entries({
           anonymous,
-          undecided,
+          hiddenFromPublic,
+          hiddenFromRecipient,
           restricted,
           matched,
         })) {
@@ -503,7 +628,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             row.donor_id,
             row.donor_label,
           ]),
-        ).toEqual(Array.from({ length: 4 }, () => [null, null]));
+        ).toEqual(Array.from({ length: 5 }, () => [null, null]));
       }),
   );
 
