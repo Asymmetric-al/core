@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSharedContributionRowFields,
+  deriveSharedRecurringLinkState,
   formatSharedContributionAmount,
   isSharedReceiptSuppressed,
   SHARED_CRM_POST_STATUS_LABELS,
@@ -86,6 +87,22 @@ describe("admin/contribution-shared/row-contract", () => {
       correctionState: "none",
       recurringLinkState: "none",
     });
+  });
+
+  it.each([
+    [{ pledge_id: "pledge-1", is_recurring: true }, "agreement_linked"],
+    [{ pledge_id: "pledge-1", is_recurring: false }, "agreement_linked"],
+    [{ intake_format: "line_based", is_recurring: true }, "agreement_linked"],
+    [{ intake_format: "line_based", is_recurring: false }, "none"],
+    [{ intake_format: "line_based", is_recurring: null }, "none"],
+    [{ intake_format: "legacy_header", is_recurring: true }, "provider_only"],
+    [{ intake_format: null, is_recurring: true }, "provider_only"],
+    [{ is_recurring: true }, "provider_only"],
+    [{ recurring_interval: "month" }, "provider_only"],
+    [{ intake_format: "legacy_header", is_recurring: false }, "none"],
+    [{}, "none"],
+  ])("reads the recurring link state of %j as %s", (donation, state) => {
+    expect(deriveSharedRecurringLinkState(donation)).toBe(state);
   });
 
   it("derives missionary identity from a missionary fund when no missionary input is given", () => {

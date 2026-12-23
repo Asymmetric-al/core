@@ -75,6 +75,7 @@ test("is one shared toggle group: a single tab stop, arrow keys, and All clearin
     "People",
     "Organizations",
     "Churches",
+    "Not known",
     "Households",
     "Pledges",
   ]);
