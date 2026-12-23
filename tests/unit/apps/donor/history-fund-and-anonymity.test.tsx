@@ -242,3 +242,26 @@ describe("a gift given anonymously in giving history", () => {
     expect(within(unposted).queryByText(/anonym/i)).toBeNull();
   });
 });
+
+describe("a gift that was never paid in giving history (FR-77)", () => {
+  it("prints the day it was started under that name, and a paid gift's own date plainly", async () => {
+    await show([
+      portalGift(
+        "g-processing",
+        6,
+        { fund: "Clean Water" },
+        { status: "Processing", dateKind: "started" },
+      ),
+      portalGift("g-paid", 5, { fund: "Relief" }),
+    ]);
+    const [processing, paid] = await cards();
+    assert.isDefined(processing);
+    assert.isDefined(paid);
+
+    expect(
+      within(processing).getByText(`Started Jan 6, ${thisYear}`),
+    ).toBeTruthy();
+    expect(within(paid).getByText(`Jan 5, ${thisYear}`)).toBeTruthy();
+    expect(within(paid).queryByText(/Started/)).toBeNull();
+  });
+});

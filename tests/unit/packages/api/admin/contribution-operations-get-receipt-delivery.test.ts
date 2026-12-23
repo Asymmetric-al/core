@@ -359,6 +359,7 @@ async function readDetail(
         },
       ],
       staged_gift_allocations: [],
+      gift_disputes: [],
       donation_crm_links: [],
       email_send_logs: deliveryRows(),
     },

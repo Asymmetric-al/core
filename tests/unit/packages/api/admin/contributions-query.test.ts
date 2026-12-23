@@ -40,6 +40,10 @@ const listAnswer = z.looseObject({
       id: z.string(),
       receiptStatus: z.string(),
       receiptState: z.unknown(),
+      shared: z.looseObject({
+        postingState: z.string().optional(),
+        giftDatePending: z.boolean().optional(),
+      }),
     }),
   ),
 });
@@ -681,6 +685,7 @@ const ROWS = {
   contribution_correction_requests: [],
   contribution_adjustments: [],
   staged_gift_allocations: [],
+  gift_disputes: [],
   posted_gifts: [],
   funds: [
     { id: `${TENANT_A}-fund`, tenant_id: TENANT_A, name: "Water A" },
@@ -754,10 +759,11 @@ function sessionOf(
   tenantId: string,
   directory: Directory = DIRECTORY,
   donorMatches: string[] = [],
+  stored: Record<string, import("@asym/database/types").JsonObject[]> = ROWS,
 ) {
   const tables: Record<string, import("@asym/database/types").JsonObject[]> =
     Object.fromEntries(
-      Object.entries(ROWS).map(([table, rows]) => [
+      Object.entries(stored).map(([table, rows]) => [
         table,
         rows.filter((row) => row.tenant_id === tenantId),
       ]),
@@ -1035,6 +1041,37 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     expect(text.replaceAll('"giverWithheld":', "")).not.toContain("held");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["with its own date", "2026-10-01", undefined],
+    ["without one", null, true],
+  ])(
+    "reads the staged gift's date, so an unposted gift %s answers whether its date is still open (FR-77)",
+    async (_name, stagedDate, giftDatePending) => {
+      const session = sessionOf(TENANT_A, DIRECTORY, [], {
+        ...ROWS,
+        donations: ROWS.donations.map((gift) => ({
+          ...gift,
+          intake_format: "line_based",
+        })),
+        staged_gifts: ROWS.staged_gifts.map((gift) => ({
+          ...gift,
+          gift_date: stagedDate,
+        })),
+      });
+
+      installCaller(TENANT_A, session);
+
+      const response = await contributionsGET(listRequest());
+      expect(response.status).toBe(200);
+
+      const [row] = listAnswer.parse(await response.json()).rows;
+
+      expect(row?.id).toBe("gift-a1");
+      expect(row?.shared.postingState).toBe("needs_review");
+      expect(row?.shared.giftDatePending).toBe(giftDatePending);
+    },
+  );
 
   it("refuses a sessionless end-to-end bypass request with 401 SESSION_REQUIRED: the service-role fallback is gone (Q5)", async () => {
     vi.stubGlobal("fetch", routeMocks.sessionRequest);
@@ -1475,6 +1512,7 @@ const FILTER_ROWS = {
   contribution_correction_requests: [],
   contribution_adjustments: [],
   staged_gift_allocations: [],
+  gift_disputes: [],
   funds: [
     { id: FILTER_FUND_A1, tenant_id: TENANT_A, name: "General A1" },
     { id: FILTER_FUND_A2, tenant_id: TENANT_A, name: "Adjusted A2" },

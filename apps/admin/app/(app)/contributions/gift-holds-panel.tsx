@@ -20,6 +20,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { useSingleFlight } from "./single-flight";
 
 import {
   isUnknownOutcome,
@@ -81,6 +82,8 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
 
+  const flight = useSingleFlight();
+
   const resolution = useMutation({
     mutationFn: resolveGiftHold,
     onError(error) {
@@ -96,6 +99,7 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
       toast.success("Hold resolved.");
       await invalidateContributionOperationQueries(queryClient);
     },
+    onSettled: flight.settle,
   });
 
   const submit = () => {
@@ -112,7 +116,7 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
     }
 
     setReasonError(null);
-    resolution.mutate({ holdId, reason: trimmed });
+    flight.start(() => resolution.mutate({ holdId, reason: trimmed }));
   };
 
   return (

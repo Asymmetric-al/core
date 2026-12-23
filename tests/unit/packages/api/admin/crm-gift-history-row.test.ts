@@ -154,7 +154,7 @@ describe("admin/crm/detail/gift-history", () => {
     expect(row.twentyRecordId).toBe("twenty-1");
   });
 
-  it("uses the gift_date and No fund fallbacks like the Hub does", () => {
+  it("leaves a missing gift date empty and falls back to No fund like the Hub does", () => {
     const row = buildCrmGiftHistoryRow({
       donation: { ...donation, fund_id: null, gift_date: null },
       donor,
@@ -164,7 +164,7 @@ describe("admin/crm/detail/gift-history", () => {
       corrections: [],
     });
 
-    expect(row.giftDate).toBe(donation.created_at);
+    expect(row.giftDate).toBe("");
     expect(row.fundName).toBe("No fund");
     expect(row.stagedGiftId).toBeNull();
   });

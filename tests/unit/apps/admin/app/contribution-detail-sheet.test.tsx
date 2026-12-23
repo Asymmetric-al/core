@@ -134,6 +134,7 @@ describe("ContributionDetailSheet gift calendar date", () => {
 
       const contribution = {
         ...firstContribution,
+        shared: { ...firstContribution.shared, giftDate: "2026-07-01" },
         date: "2026-07-01",
       };
 
@@ -400,7 +401,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
     it.each([
       ["resend_receipt", "Receipt"],
-      ["approve_staged_gift", "Import review"],
+      ["approve_staged_gift", "Posting"],
     ])("after an unconfirmed %s, %s", (thing, label) => {
       const contribution = {
         ...firstContribution,
@@ -690,7 +691,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
 
   function workflowDot(view: ReturnType<typeof render>) {
     const term = view
-      .getAllByText("Import review")
+      .getAllByText("Posting")
       .find((node) => node.tagName === "DT");
 
     return term?.nextElementSibling?.querySelector('[aria-hidden="true"]');
@@ -748,7 +749,7 @@ describe("ContributionDetailSheet closed gift whose whole amount went back", () 
     const view = renderClosed();
 
     expect(view.getAllByText("Reversed")).toHaveLength(2);
-    expect(detailFieldValue(view, "Import review")).toBe("Reversed");
+    expect(detailFieldValue(view, "Posting")).toBe("Reversed");
 
     const dot = workflowDot(view);
 

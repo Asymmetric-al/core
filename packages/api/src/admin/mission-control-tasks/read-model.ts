@@ -1,6 +1,8 @@
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
+import { sharedReviewReasonSummary } from "../contribution-shared/gift-state-labels";
+
 import type { MissionControlIssueType, MissionControlUrgency } from "./types";
 
 const attentionDetailsSchema = z.object({
@@ -131,6 +133,50 @@ export function mapNeedsAttentionRow(
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };
+}
+
+export const NEEDS_ATTENTION_LIMIT = 100;
+
+export interface GiftUnderReviewRow {
+  id: string;
+  donation_id: string;
+  review_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapGiftUnderReview(
+  row: GiftUnderReviewRow,
+): NeedsAttentionItem {
+  const issueType = "staged_gift_review";
+
+  return {
+    id: `staged:${row.id}`,
+    taskId: null,
+    issueType,
+    issueLabel: ISSUE_LABELS.get(issueType) ?? issueType,
+    urgency: "normal",
+    status: "open",
+    summary: sharedReviewReasonSummary(row.review_reason),
+    contributionId: row.donation_id,
+    donorId: null,
+    firstSeenAt: row.created_at,
+    lastSeenAt: row.updated_at,
+  };
+}
+
+export function mergeGiftsUnderReview(
+  items: readonly NeedsAttentionItem[],
+  gifts: readonly NeedsAttentionItem[],
+): NeedsAttentionItem[] {
+  const named = new Set(items.map((item) => item.contributionId));
+
+  return [...items, ...gifts.filter((gift) => !named.has(gift.contributionId))]
+    .sort(
+      (left, right) =>
+        Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt),
+    )
+    .slice(0, NEEDS_ATTENTION_LIMIT);
 }
 
 export function buildNeedsAttentionGroups(

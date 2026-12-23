@@ -247,6 +247,27 @@ describe("donor overview", () => {
     expect(alerts).toEqual([]);
   });
 
+  it("says when a failed gift was started, not that it was given that day", () => {
+    const [alert] = overviewAlerts({
+      snapshot: snapshot({
+        donations: [
+          donation({
+            id: "failed",
+            date: "2026-10-20T15:00:00.000Z",
+            dateKind: "started",
+            status: "Failed",
+            missionary: team,
+          }),
+        ],
+      }),
+      wallet: wallet(4, 2029),
+      now: NOW,
+    });
+
+    expect(alert?.detail).toContain("Field Team 1, started Oct 20, didn’t go");
+    expect(alert?.detail).not.toContain("on Oct 20");
+  });
+
   it("does not treat another recipient or gift type as recovery", () => {
     const failed = donation({
       id: "failed",

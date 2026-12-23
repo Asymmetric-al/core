@@ -178,7 +178,8 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Date" />,
     cell: ({ row }) => (
       <span className="whitespace-nowrap text-sm text-foreground">
-        {format(makeDisplayDate(row.getValue("date")), "MMM d, yyyy")}
+        {row.original.dateKind === "started" ? "Started " : null}
+        {format(makeDisplayDate(row.original.date), "MMM d, yyyy")}
       </span>
     ),
     meta: { label: "Date" },

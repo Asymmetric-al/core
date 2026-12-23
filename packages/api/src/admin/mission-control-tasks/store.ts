@@ -1,6 +1,9 @@
 import {
   buildNeedsAttentionGroups,
+  mapGiftUnderReview,
   mapNeedsAttentionRow,
+  mergeGiftsUnderReview,
+  NEEDS_ATTENTION_LIMIT,
   RETIRED_NEEDS_ATTENTION_ISSUE_TYPES,
   withoutRetiredNeedsAttention,
 } from "./read-model";
@@ -145,29 +148,46 @@ export async function listContributionNeedsAttention(input: {
   sessionClient: Pick<RequestSessionClient, "from">;
   tenantId: string;
 }) {
-  const { data, error } = await input.sessionClient
-    .from("mission_control_attention_items")
-    .select(
-      "id, task_id, issue_type, urgency, status, summary, dedupe_key, first_seen_at, last_seen_at, details",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("status", "open")
-    // Retired kinds are excluded in the query so they never use up the row
-    // limit; the rows stay in place as history.
-    .not(
-      "issue_type",
-      "in",
-      `(${RETIRED_NEEDS_ATTENTION_ISSUE_TYPES.join(",")})`,
-    )
-    .order("last_seen_at", { ascending: false })
-    .limit(100);
+  const [attention, underReview] = await Promise.all([
+    input.sessionClient
+      .from("mission_control_attention_items")
+      .select(
+        "id, task_id, issue_type, urgency, status, summary, dedupe_key, first_seen_at, last_seen_at, details",
+      )
+      .eq("tenant_id", input.tenantId)
+      .eq("status", "open")
+      // Retired kinds are excluded in the query so they never use up the row
+      // limit; the rows stay in place as history.
+      .not(
+        "issue_type",
+        "in",
+        `(${RETIRED_NEEDS_ATTENTION_ISSUE_TYPES.join(",")})`,
+      )
+      .order("last_seen_at", { ascending: false })
+      .limit(NEEDS_ATTENTION_LIMIT),
+    input.sessionClient
+      .from("staged_gifts")
+      .select(
+        "id, donation_id, review_reason, created_at, updated_at, donations!staged_gifts_donation_id_fkey!inner(intake_format)",
+      )
+      .eq("tenant_id", input.tenantId)
+      .eq("status", "needs_review")
+      .eq("donations.intake_format", "line_based")
+      .order("updated_at", { ascending: false })
+      .limit(NEEDS_ATTENTION_LIMIT),
+  ]);
+
+  const error = attention.error ?? underReview.error;
 
   if (error) {
     throw new Error(error.message);
   }
 
-  const items = withoutRetiredNeedsAttention(
-    (data ?? []).map(mapNeedsAttentionRow),
+  const items = mergeGiftsUnderReview(
+    withoutRetiredNeedsAttention(
+      (attention.data ?? []).map(mapNeedsAttentionRow),
+    ),
+    (underReview.data ?? []).map(mapGiftUnderReview),
   );
 
   return {

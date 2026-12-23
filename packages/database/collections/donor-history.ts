@@ -18,6 +18,7 @@ function cloneValue<T>(value: T): T {
 const donorHistoryTransactionSchema = z.object({
   id: z.string().min(1),
   date: z.string().min(1),
+  dateKind: z.literal("started").optional(),
   amount: z.number(),
   amountCents: z.number().optional(),
   refundedAmount: z.number().optional(),
@@ -105,6 +106,7 @@ const historyGiftSchema = z.looseObject({
   ...donorHistoryTransactionSchema.pick({
     id: true,
     date: true,
+    dateKind: true,
     amount: true,
     amountCents: true,
     refundedAmount: true,
@@ -172,6 +174,10 @@ export function toDonorHistoryTransaction(
     method: donation.method,
     status: donation.status,
   };
+
+  if (donation.dateKind) {
+    transaction.dateKind = donation.dateKind;
+  }
 
   if (donation.isAnonymous) {
     transaction.isAnonymous = true;

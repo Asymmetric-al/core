@@ -1246,6 +1246,50 @@ describe("CRM record drawer", () => {
     },
   );
 
+  it("prints an undated gift's day as the day it was started, and no day at all when there is none", () => {
+    const entry = {
+      kind: "gift" as const,
+      description: null,
+      amountCents: 5000,
+      currencyCode: "USD",
+      paymentStatus: "pending" as const,
+      source: "platform" as const,
+      visibility: "standard" as const,
+    };
+
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          timeline: [
+            {
+              ...entry,
+              id: "gift:started",
+              title: "Gift waiting for review",
+              occurredAt: "2026-12-22T12:00:00.000Z",
+              dateKind: "started",
+            },
+            {
+              ...entry,
+              id: "gift:undated",
+              title: "Gift pending",
+              occurredAt: "",
+            },
+          ],
+        }),
+      ),
+    );
+
+    const timeline = within(renderDrawer()).getByRole("region", {
+      name: "Timeline",
+    });
+
+    const [started, undated] = within(timeline).getAllByRole("listitem");
+
+    expect(started?.textContent).toContain("Started Dec 22, 2026");
+    expect(undated?.querySelector("time")).toBeNull();
+    expect(undated?.textContent).toContain("No gift date yet");
+  });
+
   it("adds a plus only to gifts that settled, and says what happened to the rest", () => {
     const giftEntry = (
       id: string,

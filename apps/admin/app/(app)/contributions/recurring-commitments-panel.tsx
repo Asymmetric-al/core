@@ -42,6 +42,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { useSingleFlight } from "./single-flight";
 
 import {
   isUnknownOutcome,
@@ -274,7 +275,10 @@ function CancelCommitmentForm({
   const field = useReasonField();
   const [requestKey] = useState(() => crypto.randomUUID());
 
+  const flight = useSingleFlight();
+
   const cancel = useMutation({
+    onSettled: flight.settle,
     mutationFn: (reason: string) =>
       writeRoute(
         () =>
@@ -318,7 +322,7 @@ function CancelCommitmentForm({
         const reason = field.check();
 
         if (reason && !cancel.isPending) {
-          cancel.mutate(reason);
+          flight.start(() => cancel.mutate(reason));
         }
       }}
     >
@@ -436,7 +440,10 @@ function AdoptCaseForm({
     );
   };
 
+  const flight = useSingleFlight();
+
   const adopt = useMutation({
+    onSettled: flight.settle,
     mutationFn: (input: {
       lines: { line_id: string; amount_cents: number }[];
       reason: string;
@@ -543,7 +550,9 @@ function AdoptCaseForm({
 
       if (lines && !adopt.isPending) {
         onIssue(null);
-        adopt.mutate({ lines, reason: value.reason.trim() });
+        flight.start(() =>
+          adopt.mutate({ lines, reason: value.reason.trim() }),
+        );
       }
     },
   });

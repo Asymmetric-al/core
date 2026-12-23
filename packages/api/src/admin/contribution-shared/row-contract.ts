@@ -13,6 +13,12 @@ import {
   normalizeSharedCurrencyCode,
   resolveSharedGiftFundName,
 } from "./fund-display";
+import {
+  deriveSharedPostingState,
+  deriveSharedReceiptDue,
+  isLineBasedIntake,
+  isSharedGiftDatePending,
+} from "./gift-state";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
 
@@ -21,6 +27,7 @@ import type {
   SharedContributionCorrectionState,
   SharedContributionCrmPostStatus,
   SharedContributionDesignationSummary,
+  SharedContributionDispute,
   SharedContributionPaymentStatus,
   SharedContributionReceiptStatus,
   SharedContributionRefundState,
@@ -54,6 +61,7 @@ export interface SharedContributionDonationInput {
   is_recurring?: boolean | null;
   recurring_interval?: string | null;
   pledge_id?: string | null;
+  intake_format?: string | null;
 }
 
 export interface SharedContributionDonorInput {
@@ -75,6 +83,7 @@ export interface SharedContributionStagedGiftInput {
   status: string | null;
   receipt_status: string | null;
   crm_post_status: string | null;
+  gift_date?: string | null;
 }
 
 export interface SharedContributionCorrectionInput {
@@ -113,6 +122,8 @@ export interface BuildSharedContributionRowFieldsInput {
   /** Original provider charge when donation.amount contains corrected values. */
   refundBasis?: { originalAmountCents: number };
   amountNetOfRefunds?: boolean;
+  isPosted?: boolean;
+  dispute?: SharedContributionDispute;
   /**
    * Full designation set when the caller has loaded allocation lines. When
    * provided, the designation summary derives from the set (ADR-CD-008);
@@ -170,6 +181,12 @@ export function projectCurrentReceiptFields(
     projected.receiptSuppressed = true;
   } else {
     delete projected.receiptSuppressed;
+  }
+
+  if (delivery?.state === "not_due") {
+    projected.receiptDue = "not_due";
+  } else if (delivery || receiptStatus !== "pending") {
+    delete projected.receiptDue;
   }
 
   return projected;
@@ -330,12 +347,6 @@ export function normalizeSharedCrmPostStatus(
   }
 
   return null;
-}
-
-export function deriveSharedGiftDate(
-  donation: Pick<SharedContributionDonationInput, "gift_date" | "created_at">,
-): string {
-  return donation.gift_date || donation.created_at || "";
 }
 
 export function deriveSharedRefundState(
@@ -500,7 +511,9 @@ function buildFallbackDesignationSummary(input: {
 export function buildSharedContributionRowFields(
   input: BuildSharedContributionRowFieldsInput,
 ): SharedContributionRowContract {
-  const { donation, fund, missionary, stagedGift } = input;
+  const { donation, fund, missionary, stagedGift, dispute } = input;
+  const intakeFormat = donation.intake_format;
+  const giftDate = donation.gift_date ?? "";
 
   const refundState = deriveSharedRefundState({
     amount: input.refundBasis?.originalAmountCents ?? donation.amount,
@@ -513,21 +526,40 @@ export function buildSharedContributionRowFields(
     paymentStatus = "reversed";
   } else if (refundState === "refunded") {
     paymentStatus = "refunded";
+  } else if (input.isPosted && donation.amount <= 0) {
+    paymentStatus = "reversed";
   } else {
     paymentStatus = normalizeSharedPaymentStatus(donation.status);
   }
+
+  const receiptStatus = normalizeSharedReceiptStatus(
+    stagedGift?.receipt_status,
+  );
+
+  const postingState = deriveSharedPostingState({
+    intakeFormat,
+    stagedStatus: stagedGift?.status,
+    isPosted: input.isPosted === true,
+  });
+
+  const receiptDue = deriveSharedReceiptDue({
+    intakeFormat,
+    postingState,
+    paymentStatus,
+    receiptStatus,
+  });
 
   const row: SharedContributionRowContract = {
     donationId: donation.id,
     amountCents: donation.amount,
     currencyCode: normalizeSharedCurrencyCode(donation.currency),
-    giftDate: deriveSharedGiftDate(donation),
+    giftDate,
     ...deriveSharedGiver(input),
     designationSummary: input.designationSet
       ? summarizeContributionDesignationSet(input.designationSet)
       : buildFallbackDesignationSummary({ donation, fund, missionary }),
     paymentStatus,
-    receiptStatus: normalizeSharedReceiptStatus(stagedGift?.receipt_status),
+    receiptStatus,
     crmPostStatus: normalizeSharedCrmPostStatus(stagedGift?.crm_post_status),
     refundState,
     refundedAmountCents: Math.max(0, donation.refund_amount),
@@ -544,6 +576,29 @@ export function buildSharedContributionRowFields(
 
   if (input.amountNetOfRefunds) {
     row.amountNetOfRefunds = true;
+  }
+
+  if (postingState) {
+    row.postingState = postingState;
+  }
+
+  if (receiptDue) {
+    row.receiptDue = receiptDue;
+  }
+
+  if (
+    isSharedGiftDatePending({
+      intakeFormat,
+      postingState,
+      giftDate,
+      stagedGiftDate: stagedGift?.gift_date,
+    })
+  ) {
+    row.giftDatePending = true;
+  }
+
+  if (dispute && isLineBasedIntake(intakeFormat)) {
+    row.dispute = dispute;
   }
 
   return row;
