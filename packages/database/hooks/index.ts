@@ -150,6 +150,14 @@ export {
 export type { DonorWallet, DonorWalletPaymentMethod } from "./donor-portal";
 
 export {
+  useMissionaryTaskCache,
+  useMissionaryTaskCounts,
+  useMissionaryTaskView,
+} from "./missionary-tasks";
+
+export type { MissionaryTaskCache } from "./missionary-tasks";
+
+export {
   PENDING_FOLLOW_REQUESTS_QUERY_KEY,
   refreshPendingFollowRequestCount,
   useMissionaryPortalSnapshot,

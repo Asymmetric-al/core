@@ -3,6 +3,7 @@ import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffGiftReaderRows } from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { standardWorker } from "../../../../../packages/api/tests/fixtures/worker-names";
 import { isObject, isString } from "../../../helpers/workflow-values";
@@ -427,6 +428,17 @@ function createFakeClient(
         return new FakeQuery(tables.donors ?? []).eq("tenant_id", TENANT);
       }
 
+      if (fn === "missionary_own_pledge_rows") {
+        return new FakeQuery(tables.donor_pledges ?? []);
+      }
+
+      if (fn === "donor_own_record") {
+        return new FakeQuery(tables.donors ?? []).in(
+          "party_id",
+          (tables.account_links ?? []).map((link) => link.party_id),
+        );
+      }
+
       if (fn === "missionary_own_legacy_gifts") {
         return new FakeQuery(tables.donations ?? [])
           .eq("tenant_id", TENANT)
@@ -434,14 +446,11 @@ function createFakeClient(
           .neq("intake_format", "line_based");
       }
 
-      if (
-        fn === "missionary_own_tasks" ||
-        fn === "missionary_workspace_tasks"
-      ) {
-        return new FakeQuery(tables.missionary_tasks ?? []).eq(
-          "tenant_id",
-          TENANT,
-        );
+      if (fn === "missionary_task_page") {
+        return Promise.resolve({
+          data: { tasks: [], next: null },
+          error: null,
+        });
       }
 
       if (fn === "missionary_own_donor_activities") {
@@ -529,6 +538,12 @@ function createFakeClient(
         fn === "donor_own_receipt_file_projections"
       ) {
         return Promise.resolve({ data: [], error: null });
+      }
+
+      const gifts = staffGiftReaderRows(fn, args, tables, TENANT);
+
+      if (gifts) {
+        return new FakeQuery(gifts);
       }
 
       const handler = rpcHandlers[fn];
@@ -1067,7 +1082,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           },
         ],
         donor_pledges: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -1098,8 +1112,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     ]);
   });
 
-  it("missionary metrics history excludes unposted line-based donations and reads posted worker lines once via tenant or staff reader", async () => {
-    const { client: tenantReader } = createFakeClient(
+  it("missionary metrics history excludes unposted line-based donations and reads posted worker lines once via the missionary or the staff reader", async () => {
+    const { client: missionaryReader } = createFakeClient(
       { donations: MIXED_DONATIONS },
       {
         posted_gift_effective_lines_for_tenant: (args) =>
@@ -1107,16 +1121,16 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       },
     );
 
-    const fromTenant = await readMissionaryGiftHistory(
-      tenantReader,
+    const fromMissionary = await readMissionaryGiftHistory(
+      missionaryReader,
       WORKER_1,
       "2026-01-01T00:00:00.000Z",
-      { tenantId: TENANT },
+      { tenantId: TENANT, useMissionaryReader: true },
     );
 
-    expect(fromTenant.error).toBeNull();
+    expect(fromMissionary.error).toBeNull();
     expect(
-      (fromTenant.data ?? []).map((gift) => ({
+      (fromMissionary.data ?? []).map((gift) => ({
         id: gift.id,
         amount: gift.amount,
         donor_id: gift.donor_id,
@@ -1129,12 +1143,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
 
     const { client: staffReader } = createFakeClient(
       {
-        donations: MIXED_DONATIONS.map((row) => ({
-          ...row,
-          is_anonymous: null,
-          "naming_donor.ministry_assignment_id": WORKER_1,
-          naming_donor: { id: DONOR },
-        })),
+        donations: MIXED_DONATIONS,
+        donors: [
+          { id: DONOR, tenant_id: TENANT, ministry_assignment_id: WORKER_1 },
+        ],
       },
       {
         posted_gift_effective_lines_for_staff: (args) =>
@@ -1785,7 +1797,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         missionaries: [
           { id: WORKER_1, tenant_id: TENANT, profile_id: profileId },
         ],
-        missionary_tasks: [],
         donations: [
           {
             id: "legacy-m-1",
@@ -1937,7 +1948,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -2018,7 +2028,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         funds: [],
         donor_pledges: [],
         donor_feed_preferences: [],
-        missionary_tasks: [],
         posts: [],
       },
       {
@@ -2065,7 +2074,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       afterClient,
       WORKER_1,
       "2026-11-01T00:00:00.000Z",
-      { tenantId: TENANT },
+      { tenantId: TENANT, useMissionaryReader: true },
     );
 
     expect(metricsAfter.error).toBeNull();

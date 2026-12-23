@@ -14,6 +14,10 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+} from "../../apps/missionary/task-server";
 
 const unexpected: string[] = [];
 
@@ -71,7 +75,6 @@ const snapshot = {
   support: null,
   donorRelationships: [],
   recentGifts: [],
-  tasks: [],
   ministryUpdates: [],
 };
 
@@ -99,6 +102,10 @@ function serve(state: { failing: boolean }) {
       request === "GET /api/missionaries/explicit-fixture/metrics?months=25"
     ) {
       return Response.json({ currency: "USD", donations: [] });
+    }
+
+    if (isTaskCountsRead(path, init?.method)) {
+      return taskCountsAnswer(path, []);
     }
 
     if (

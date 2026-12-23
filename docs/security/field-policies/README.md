@@ -385,8 +385,10 @@ visible on the public surface alone, never editable or exportable.
 `public_worker_frames.name` is `contact`: the worker's alias, else the approved
 profile's display name, never the Party's display name or the legal name.
 `public_worker_frames.updates` is `public`: at most three approved, published,
-public posts that are not withheld, each its title, text and date created; the
-page renders the text as plain paragraphs, never a link, image or embed.
+public posts that are not withheld, each its title, text and date created, and
+the organization's time zone name (`tenants.default_timezone`), which the page
+uses to draw that date; the page renders the text as plain paragraphs, never a
+link, image or embed.
 `public_project_frames.name` is `contact`: an organization fund's own name;
 for every fund that belongs to a worker, of any kind, the worker, as checkout
 names a worker's fund and as `public_worker_frames.name` names the worker (the

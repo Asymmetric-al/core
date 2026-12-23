@@ -66,15 +66,18 @@ test("reserves every donor route, and /home, which the proxy answers now that ne
   }
 });
 
-test("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {
-  for (const slug of ["give", "donate", "donate/monthly"]) {
+test("frees give and missionaries as one segment, and donate, which no route or redirect owns, and keeps every deeper give and missionaries address", () => {
+  for (const slug of ["give", "missionaries", "donate", "donate/monthly"]) {
     expect(publicPage.isReservedPublicPageSlug(slug), slug).toBe(false);
   }
 
-  expect(publicPage.isReservedPublicPageSlug("give/monthly")).toBe(true);
-  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).toContain("missionaries");
-  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("give");
-  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("donate");
+  for (const slug of ["give/monthly", "missionaries/x", "Missionaries/x/y"]) {
+    expect(publicPage.isReservedPublicPageSlug(slug), slug).toBe(true);
+  }
+
+  for (const segment of ["give", "missionaries", "donate"]) {
+    expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain(segment);
+  }
 });
 
 test("the route policy holds exactly the first segments a donor route serves", async () => {
@@ -116,6 +119,7 @@ describe("the public catch-all streams again, and still refuses a reserved slug 
     "invite/x",
     "admin/x",
     "give/monthly",
+    "missionaries/x",
   ])(
     "refuses %s, with a forged live release ID, before either the metadata or the document reads a release",
     async (slug) => {

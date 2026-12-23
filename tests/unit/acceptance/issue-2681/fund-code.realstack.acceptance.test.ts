@@ -589,6 +589,10 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         const fund = await newFund(A);
         const missionary = await worker(db, A, "restricted");
         await db.query(
+          "insert into private.worker_pseudonym_confirmations (party_id, tenant_id, alias_folded, source) select party_id, tenant_id, 'harbor', 'import' from public.missionaries where id=$1",
+          [missionary],
+        );
+        await db.query(
           "update public.parties set display_name='Harbor', public_alias='Harbor' where id=(select party_id from public.missionaries where id=$1)",
           [missionary],
         );

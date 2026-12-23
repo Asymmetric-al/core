@@ -212,6 +212,22 @@ export const postedChangeViewSchema = z.discriminatedUnion("action", [
 
 export type PostedChangeView = z.infer<typeof postedChangeViewSchema>;
 
+export const postedGiftHistoryItemSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  kind: z.string(),
+  deltaCents: z.number().int().nullish(),
+  lineNumber: z.number().int().positive().nullish(),
+  fromFund: z.string().nullish(),
+  toFund: z.string().nullish(),
+  designation: z.string().nullish(),
+  anonymous: z.boolean().nullish(),
+  reason: z.string().nullish(),
+  author: z.string().nullish(),
+});
+
+export type PostedGiftHistoryItem = z.infer<typeof postedGiftHistoryItemSchema>;
+
 export const postedChangesViewSchema = z.object({
   giftId: z.guid(),
   currency: z.string().regex(/^[a-z]{3}$/i),
@@ -225,6 +241,10 @@ export const postedChangesViewSchema = z.object({
   lines: z
     .array(z.object({ id: z.guid(), number: z.number().int().positive() }))
     .default([]),
+  history: z.array(postedGiftHistoryItemSchema).nullish(),
+  historyTruncated: z.boolean().nullish(),
+  corrected: z.boolean().nullish(),
+  originalAmountCents: z.number().int().nullish(),
 });
 
 export type PostedChangesView = z.infer<typeof postedChangesViewSchema>;

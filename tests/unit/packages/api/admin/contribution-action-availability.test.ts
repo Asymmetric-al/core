@@ -688,7 +688,6 @@ describe("posted line-based gift availability guidance", () => {
 
     const inline = buildInlineContributionActions({
       availability,
-      providerPaymentIntentId: "pi_posted_1",
       viewerCapabilities: [
         "contributions.request_corrections",
         "contributions.run_refunds",
@@ -784,7 +783,6 @@ describe("posted line-based gift availability guidance", () => {
 
     const inlineOffline = buildInlineContributionActions({
       availability: offline,
-      providerPaymentIntentId: null,
       viewerCapabilities: [
         "contributions.request_corrections",
         "contributions.run_refunds",

@@ -79,7 +79,6 @@ const FIXTURE_ROWS = {
   missionaries: ["mA", "mB", "m2"],
   follows: ["fA", "fC", "f2", "fB"],
   donor_feed_preferences: ["pfA", "pfC", "pf2", "pfB"],
-  parties: ["pDA", "pDAB", "pDC", "pD2", "pMA", "pMB", "pM2"],
 } satisfies Record<string, (keyof Ids)[]>;
 
 describe.skipIf(!ADMIN_URL)(
@@ -250,18 +249,6 @@ describe.skipIf(!ADMIN_URL)(
         staff: [],
         staffB: [],
       },
-      parties: {
-        donorA: ["pDA"],
-        claimed: ["pDC"],
-        donor2: ["pD2"],
-        donorAinB: ["pDAB"],
-        donorAforgedB: [],
-        missionary: ["pMA"],
-        missionary2: ["pM2"],
-        missionaryInB: ["pMB"],
-        staff: ["pD2", "pDA", "pDC", "pM2", "pMA"],
-        staffB: ["pDAB", "pMB"],
-      },
     } satisfies Record<string, Partial<Record<Who, string[]>>>;
 
     it("account_links: the owner reads their own link (claimed and backfilled), another user of the tenant and the same user in another tenant read none of it, a forged header reads nothing, and staff read every link of their own tenant only", async () => {
@@ -342,19 +329,21 @@ describe.skipIf(!ADMIN_URL)(
 
       const ownRowSources = policies.rows.map((p) => [
         p.policyname,
-        ...new Set(p.text.match(/account_links|caller_missionary_ids/g)),
+        ...new Set(
+          p.text.match(/account_links|caller_missionary_ids|caller_donor_ids/g),
+        ),
       ]);
 
       expect(ownRowSources).toEqual([
         ["donations owner or staff select"],
         ["donor activities owner or staff select"],
         ["donor pledges owner or staff select", "caller_missionary_ids"],
-        ["donor_feed_preferences_own_insert", "account_links"],
-        ["donor_feed_preferences_own_select", "account_links"],
-        ["donor_feed_preferences_own_update", "account_links"],
+        ["donor_feed_preferences_own_insert", "caller_donor_ids"],
+        ["donor_feed_preferences_own_select", "caller_donor_ids"],
+        ["donor_feed_preferences_own_update", "caller_donor_ids"],
         ["donors owner or staff select", "account_links"],
         ["missionaries own row key read", "account_links"],
-        ["tenant scoped own or staff read", "account_links"],
+        ["tenant scoped own or staff read", "caller_donor_ids"],
       ]);
     });
 

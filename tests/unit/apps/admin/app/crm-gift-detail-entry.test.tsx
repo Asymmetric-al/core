@@ -423,8 +423,6 @@ function inlineActionsFor(donationId: string, options?: GiftScenario) {
     availability: detail.actionAvailability,
     isLineBasedGift: detail.isLineBasedGift,
     isPostedLineBasedGift: detail.isPostedLineBasedGift,
-    providerPaymentIntentId: null,
-    providerChargeId: null,
     viewerCapabilities: options?.viewerCapabilities ?? VIEWER_CAPABILITIES,
   });
 }
