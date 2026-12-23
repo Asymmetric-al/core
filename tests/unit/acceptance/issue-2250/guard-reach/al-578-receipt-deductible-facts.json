@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-578 (20270271150000): tenant_guard.gift_deductibility_inputs, a human reader under contributions.apply_corrections, compares the answer in force now with the one a receipt froze. private.deductibility_in_force picks that answer: a fund's, then the legal entity's default, then the organization's. It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path, so it reads with the rights the guard already has, and it writes nothing."
+    "AL-578 (20270276150000): tenant_guard.gift_deductibility_inputs, a human reader under contributions.apply_corrections, compares the answer in force now with the one a receipt froze. private.deductibility_in_force picks that answer: a fund's, then the legal entity's default, then the organization's. It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path, so it reads with the rights the guard already has, and it writes nothing."
   ],
   "entries": ["private.deductibility_in_force(uuid,uuid,uuid) EXECUTE"]
 }
