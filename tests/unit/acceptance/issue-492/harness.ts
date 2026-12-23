@@ -47,7 +47,9 @@ export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   sites.manage payments.manage_account web_studio.publish
   safety.restrict_publication imports.commit`);
 
-export const ACCOUNTING = words("accounting.view accounting.manage_setup");
+export const ACCOUNTING = words(
+  "accounting.view accounting.manage_setup accounting.confirm_policy",
+);
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
