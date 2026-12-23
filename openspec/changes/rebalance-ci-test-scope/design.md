@@ -489,6 +489,29 @@ good changes queued behind a broken one.
   failures 0.5 to 6 minutes sooner. No group had failures in two shards, so
   nothing was hidden in that period; a later group could hide one.
 
+- **A change to the database is checked early.** In the week to 23 December 2026
+  the queue ran `ci-integration.yml` 389 times. All 29 failures were in a
+  database job, which a pull request no longer ran. Six broken changes, behind
+  18 of the 29, failed either a suite they had edited or one that reads the
+  whole schema. `affected-database` runs those two kinds.
+- **Rejected: every database suite that names a changed file.** The search
+  `affected-tests` uses selects 33 to 41 database suites for three of the four
+  changes tried, 7 to 10 minutes of tests, because many suites share a helper.
+  Of the changes that the two kinds above miss, it caught neither of the two
+  tried.
+- **Rejected: reading the migration's SQL without a database.** It would have
+  caught four of the nine broken changes. `docs/ai/rules/testing.md` forbids it,
+  because the text does not show what the catalog ends up holding.
+- **What it misses.** Three broken changes failed only because an earlier suite
+  had left rows in the shared database. For two of them the cause was a shared
+  cleanup with a table list written by hand, which is repaired separately. Six
+  failures were timing, network or Postgres errors that no early check stops.
+- **It uses runners the queue also needs.** GitHub ran at most 60 jobs at once.
+  On 22 December at the busiest time, queue jobs waited up to 12 minutes for a
+  runner. About 16 pull requests a day change the database, at about four
+  runner-minutes a run. One failed queue group uses more than 75
+  runner-minutes, and three groups often fail together.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because

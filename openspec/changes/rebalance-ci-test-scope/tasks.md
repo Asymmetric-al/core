@@ -216,3 +216,11 @@
       `affected-tests` beside the whole suites; the search finds a relative
       import from a folder further above the changed file; and the workflow
       tests pin the plan step and cover stacked pull requests.
+- [x] 14.5 Red first: tests for which pull requests get `affected-database`,
+      which suites it runs and in what order, its database against the queue's,
+      and the gate's answer for each result. Then add the job, the script and
+      the plan's answer, and amend the pinned lists of `ci-gate`'s jobs and of
+      the jobs with permissions (#2153, #2158, #2201, #2221).
+- [ ] 14.6 After the merge, confirm on GitHub that a pull request with a
+      migration runs `affected-database`, that one without skips it, and record
+      its time.

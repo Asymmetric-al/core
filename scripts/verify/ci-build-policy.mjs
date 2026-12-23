@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { needsDatabaseCheck } from "./database-suites-for-change.mjs";
 
 export const BUILD_APPS = Object.freeze(["admin", "donor", "missionary"]);
 
@@ -138,6 +139,7 @@ export function validateCiGate({
   results,
   buildRequested,
   testsDeferred = false,
+  databaseRequested = false,
 }) {
   if (typeof buildRequested !== "boolean") {
     return false;
@@ -155,7 +157,11 @@ export function validateCiGate({
     ? results.affected === "success"
     : results.affected === "skipped" || results.affected === "success";
 
-  if (!affectedPassed) {
+  const databasePassed =
+    results.database === "success" ||
+    (databaseRequested === false && results.database === "skipped");
+
+  if (!affectedPassed || !databasePassed) {
     return false;
   }
 
@@ -236,12 +242,20 @@ function main() {
 
     const buildRequested = requestedFlag(requested);
     const testsDeferred = process.env.CI_TESTS_DEFERRED === "true";
+    const databaseRequested = process.env.CI_DATABASE_REQUESTED === "true";
 
     console.log(
-      `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}; tests left to the merge queue: ${testsDeferred}`,
+      `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}; tests left to the merge queue: ${testsDeferred}; early database check requested: ${databaseRequested}`,
     );
 
-    return validateCiGate({ results, buildRequested, testsDeferred }) ? 0 : 1;
+    return validateCiGate({
+      results,
+      buildRequested,
+      testsDeferred,
+      databaseRequested,
+    })
+      ? 0
+      : 1;
   }
 
   const event = process.env.GITHUB_EVENT_NAME;
@@ -251,11 +265,15 @@ function main() {
   const validDiff =
     /^[0-9a-f]{40}$/.test(base ?? "") && /^[0-9a-f]{40}$/.test(head ?? "");
 
+  const changedFiles = validDiff
+    ? readCompilationChanges({ base, head })
+    : null;
+
   const apps = resolveCompilation({
     event,
     branch: process.env.GITHUB_REF_NAME,
     baseBranch: process.env.GITHUB_BASE_REF,
-    changedFiles: validDiff ? readCompilationChanges({ base, head }) : null,
+    changedFiles,
   });
 
   const testsDeferred = deferTestsToQueue({
@@ -265,14 +283,16 @@ function main() {
     repository: process.env.GITHUB_REPOSITORY,
   });
 
-  const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\ntests-deferred=${testsDeferred}\n`;
+  const database = testsDeferred && needsDatabaseCheck(changedFiles);
+
+  const output = `requested=${apps.length > 0}\napps=${JSON.stringify(apps)}\ntests-deferred=${testsDeferred}\ndatabase=${database}\n`;
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, output);
   }
 
   console.log(
-    `Compilation plan: ${apps.join(", ") || "none (development feedback checks only)"}`,
+    `Compilation plan: ${apps.join(", ") || "none (development feedback checks only)"}; early database check: ${database}`,
   );
 
   return 0;

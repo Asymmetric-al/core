@@ -12,10 +12,10 @@ on every push to `production`, and on the GitHub merge queue's
 `develop` runs only the second of them (see
 [After a commit lands](#after-a-commit-lands)):
 
-| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                          | Target time                                          |
-| ----------------- | -------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                                                 | ~5–25 min                                            |
+| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                               | Target time                                          |
+| ----------------- | -------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request; ~13 min in the merge queue |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                                                                      | ~5–25 min                                            |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -42,7 +42,8 @@ the commit that lands (AL-3450). The push to `develop` does not start
 
 The fast checks are `format`, `integrity`, `lint`, `typecheck`, the build a
 change calls for and, only on the pull requests that leave the long tests to
-the queue, [`affected-tests`](#affected-tests). The long tests are `test-unit`, `acceptance-tests`, every
+the queue, [`affected-tests`](#affected-tests) and, for a change to the
+database, [`affected-database`](#affected-database). The long tests are `test-unit`, `acceptance-tests`, every
 job of `ci-integration.yml` except `instant-nav` and the production-only
 `e2e-gate`, `api-contract`, and the three `local-supabase*` jobs.
 
@@ -52,7 +53,8 @@ contexts on its own commit, where the jobs do run. The triggers stay
 unfiltered: a workflow that a trigger filter leaves out never reports, and the
 pull request would wait for it. `ci-gate` accepts the skip only when
 `compilation-plan` reports `tests-deferred=true`, both `test-unit` and
-`acceptance-tests` were skipped, and `affected-tests` succeeded. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
+`acceptance-tests` were skipped, and `affected-tests` succeeded. It fails when the plan
+asked for `affected-database` and that job did not succeed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts`
 and `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 
 The queue is now the only place these tests block a merge. Before anyone turns
@@ -217,9 +219,10 @@ database jobs, the browser smoke, the local Supabase jobs and the API contract
 check once, before the change lands. The pull request itself runs only the fast
 checks, the build of the apps a change calls for (every app on a pull
 request into `production`) and the unit tests that name a changed file
-([`affected-tests`](#affected-tests)). So a handback or a push needs the checks
-the change itself calls for: no browser spec or database suite runs again
-before the queue. The rule and its six items are in
+([`affected-tests`](#affected-tests)), and for a change to the database a short
+set of database suites ([`affected-database`](#affected-database)). So a
+handback or a push needs the checks the change itself calls for: no browser
+spec, and no other database suite, runs again before the queue. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -739,6 +742,17 @@ workspace.
 - _Time:_ In its first six hours, 72 runs took a median of 2.3 minutes and at most 6.6. The limit is 45 minutes, because a change that touches most of the repository selects most of the unit suite, and one job runs all of it.
 - _What it does not cover:_ Browser specs, database suites and the API contract check, a test that reaches a changed file only through other files, and a clash with a change that landed after the branch was last updated. The merge queue covers those.
 - _Debug locally:_ `node scripts/verify/tests-naming-changes.mjs --run`.
+
+### `affected-database`
+
+- _What it checks:_ Prepares the same database as the `migrate` jobs (every migration, the Payload migrations, the seed and its counts), then runs `node scripts/verify/database-suites-for-change.mjs --base origin/<base branch>`: first the real-stack suites the pull request edits, then the suites that read the whole schema (`SCHEMA_WIDE_SUITES` in the script).
+- _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
+- _Gate:_ `ci-gate` needs it. When the plan asked for it, any result but `success` fails `ci-gate`, so the change cannot join the queue.
+- _Why it exists:_ In the week to 23 December 2026, all 29 failed merge queue runs of `ci-integration.yml` failed in a database job. This check would have stopped 18 of them on the pull request. Most came from a new function or table missing from a list that a schema-wide suite keeps (AL-3450).
+- _Time:_ Preparing the database takes about two minutes and the schema-wide suites about half a minute on GitHub. A change that edits more than 40 suites leaves those to the merge queue.
+- _What it does not cover:_ Suites the change does not edit, and one suite that leaves rows for another. The merge queue runs every suite.
+- _Keeping the list:_ Add a suite when it reads the whole catalog, takes a few seconds and needs no other suite to run first. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
+- _Debug locally:_ On a migrated and seeded database, set `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`.
 
 ### `test-unit`
 

@@ -367,20 +367,33 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
       "ci-integration.yml smoke",
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-smoke",
+      "ci.yml affected-database",
       "local-supabase.yml local-supabase",
       "qa-smoke-preview-deploy.yml preview-database",
       "release.yml database",
     ]);
   });
 
-  it("each pulls with the workflow's own token, under packages: read and never write, with no fallback image", () => {
+  it("each pulls with the workflow's own token, under packages: read and never write, with no fallback image; ci.yml gives that right to the one job that pulls", () => {
     for (const { where, doc, job, service } of pulls) {
       expect(pullReferences, where).toContain(service.image);
       expect(service.credentials, where).toStrictEqual(
         PINNED_SERVICE_CREDENTIALS,
       );
-      expect(doc.permissions?.packages, where).toBe("read");
-      expect(job.permissions, where).toBeUndefined();
+      expect(
+        {
+          workflow: doc.permissions?.packages,
+          job: job.permissions,
+        },
+        where,
+      ).toStrictEqual(
+        where === "ci.yml affected-database"
+          ? {
+              workflow: undefined,
+              job: { contents: "read", packages: "read" },
+            }
+          : { workflow: "read", job: undefined },
+      );
     }
   });
 

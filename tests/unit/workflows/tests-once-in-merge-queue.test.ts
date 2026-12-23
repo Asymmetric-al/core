@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,6 +32,7 @@ import {
 import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
 
 const CI = ".github/workflows/ci.yml";
+const CI_INTEGRATION = ".github/workflows/ci-integration.yml";
 
 const LONG_TESTS = {
   [CI]: ["test-unit", "acceptance-tests"],
@@ -191,6 +198,78 @@ describe("a change runs the tests that name its files before it joins the queue 
   });
 });
 
+describe("a change to the database runs the schema-wide suites before it joins the queue (AL-3450)", () => {
+  const job = loadWorkflowJobs(CI)["affected-database"];
+  assert(job, `${CI} has no job affected-database`);
+  const queued = loadWorkflowJobs(CI_INTEGRATION).migrate;
+  assert(queued, `${CI_INTEGRATION} has no job migrate`);
+
+  it("runs only when the plan asks for it, and the plan succeeded", () => {
+    const runsWhen = (result: string, database: string) =>
+      EVENT_SCENARIOS.map((scenario) =>
+        evaluateIfCondition(
+          ifExpression(job) || undefined,
+          scenarioContext(scenario, {
+            "compilation-plan": { result, outputs: { database } },
+          }),
+        ),
+      );
+
+    expect(needsList(job)).toEqual(["compilation-plan"]);
+    expect(new Set(runsWhen("success", "true"))).toEqual(new Set([true]));
+    expect(new Set(runsWhen("success", "false"))).toEqual(new Set([false]));
+    expect(new Set(runsWhen("success", ""))).toEqual(new Set([false]));
+    expect(new Set(runsWhen("failure", "true"))).toEqual(new Set([false]));
+  });
+
+  it("prepares the same database, the same way, as the merge queue's jobs", () => {
+    const queueOnly = new Set([
+      "Reject fork pull requests",
+      "Verify donation fee replay",
+    ]);
+
+    const queuedSteps = queued.steps ?? [];
+    const queuedEnv = z.record(z.string(), z.string()).parse(queued.env);
+
+    const upToSeedCounts = queuedSteps.slice(
+      0,
+      queuedSteps.findIndex((step) => step.name === "Verify seed counts") + 1,
+    );
+
+    expect(job.services).toEqual(queued.services);
+    expect(job.env).toEqual({
+      ...queuedEnv,
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: queuedEnv.DATABASE_URL,
+      RELEASE_IT_ADMIN_DATABASE_URL: queuedEnv.DATABASE_URL,
+    });
+    expect(job.steps?.slice(0, -1)).toEqual(
+      upToSeedCounts
+        .filter((step) => !queueOnly.has(step.name ?? ""))
+        .map(({ if: _condition, ...step }) => step),
+    );
+  });
+
+  it("ends with the suites for the change, compared with the pull request's own base", () => {
+    const tests = job.steps?.at(-1);
+
+    expect(tests?.env).toEqual({
+      AFFECTED_BASE: `origin/\${{ github.base_ref }}`,
+    });
+    expect(tests?.run).toBe(
+      'node scripts/verify/database-suites-for-change.mjs --base "$AFFECTED_BASE"',
+    );
+  });
+
+  it("cannot be waved through", () => {
+    expect(job["continue-on-error"]).toBeUndefined();
+
+    for (const step of job.steps ?? []) {
+      expect(step.if).toBeUndefined();
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+  });
+});
+
 describe("ci-gate accepts skipped tests only when the queue will run them", () => {
   const gate = loadWorkflowJobs(CI)["ci-gate"];
   assert(gate);
@@ -264,6 +343,7 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
       typecheck: "success",
       build: "success",
       affected: "success",
+      database: "skipped",
     };
 
     for (const [unit, acceptance] of [
@@ -325,7 +405,86 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       requested: `\${{ steps.plan.outputs.requested }}`,
       apps: `\${{ steps.plan.outputs.apps }}`,
       "tests-deferred": `\${{ steps.plan.outputs.tests-deferred }}`,
+      database: `\${{ steps.plan.outputs.database }}`,
     });
+  });
+
+  it("the policy script asks for the early database check only for a database change the queue has yet to test", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "ci-plan-database-"));
+
+    const git = (...args: string[]) => {
+      const run = spawnSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args],
+        { cwd: directory, encoding: "utf-8" },
+      );
+
+      expect(run.status, run.stderr).toBe(0);
+
+      return run.stdout.trim();
+    };
+
+    const commit = (file: string) => {
+      mkdirSync(path.join(directory, path.dirname(file)), { recursive: true });
+      writeFileSync(path.join(directory, file), "x");
+      git("add", ".");
+      git("commit", "-q", "-m", file);
+
+      return git("rev-parse", "HEAD");
+    };
+
+    const answer = (env: Record<string, string>) => {
+      const output = path.join(directory, "plan.txt");
+      rmSync(output, { force: true });
+
+      const run = spawnSync(
+        process.execPath,
+        [path.resolve("scripts/verify/ci-build-policy.mjs")],
+        {
+          cwd: directory,
+          encoding: "utf-8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            CI_HEAD_REPOSITORY: "Asymmetric-al/core",
+            GITHUB_BASE_REF: "develop",
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: "Asymmetric-al/core",
+            ...env,
+          },
+        },
+      );
+
+      expect(run.status, run.stderr).toBe(0);
+
+      return /^database=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
+    };
+
+    try {
+      git("init", "-q");
+      const base = commit("docs/a.md");
+      const docs = commit("docs/b.md");
+      const migration = commit("supabase/migrations/20270101000000_a.sql");
+      const change = { CI_BASE_SHA: base, CI_HEAD_SHA: migration };
+
+      expect({
+        migration: answer(change),
+        "documents only": answer({ CI_BASE_SHA: base, CI_HEAD_SHA: docs }),
+        "unreadable change": answer({}),
+        "into production": answer({ ...change, GITHUB_BASE_REF: "production" }),
+        fork: answer({ ...change, CI_HEAD_REPOSITORY: "someone/core" }),
+        "merge queue": answer({ ...change, GITHUB_EVENT_NAME: "merge_group" }),
+      }).toEqual({
+        migration: "true",
+        "documents only": "false",
+        "unreadable change": "true",
+        "into production": "false",
+        fork: "false",
+        "merge queue": "false",
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("the policy script writes the answer the gate accepts", () => {
@@ -364,6 +523,7 @@ describe("ci.yml carries the plan's answer to the gate", () => {
           lint: "success",
           typecheck: "success",
           affected: "success",
+          database: "skipped",
           unit: "skipped",
           acceptance: "skipped",
           build: "skipped",

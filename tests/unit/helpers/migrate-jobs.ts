@@ -24,8 +24,10 @@ export const MIGRATION_JOBS = [
   ...PROGRAM_SHARDS.map(({ shard }) => `migrate-program-${shard}`),
 ];
 
+export const DATABASE_JOBS = [...MIGRATION_JOBS, "affected-database"];
+
 export const IN_MIGRATE_JOB =
   process.env.GITHUB_ACTIONS === "true" &&
-  MIGRATION_JOBS.includes(process.env.GITHUB_JOB ?? "");
+  DATABASE_JOBS.includes(process.env.GITHUB_JOB ?? "");
 
 export const SMOKE_GATE_NEEDS = [...MIGRATION_JOBS, "smoke", "test-e2e-smoke"];
