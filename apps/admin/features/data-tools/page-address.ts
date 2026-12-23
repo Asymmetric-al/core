@@ -1,10 +1,14 @@
+import { getAuthContext } from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
+import type { TenantPageRequest } from "@asym/auth/middleware";
+import { decodedOnce } from "@asym/auth/tenant-address";
 
 import { bindDataTools } from "@/features/data-tools/bindings";
 
 import type { BindDataTools, ReadCookie } from "./binding-types";
 import { openDataTools } from "./open-data-tools";
 import type { OpenedDataTools } from "./open-data-tools";
+import { requestCookie } from "./request-cookie";
 import { DATA_TOOLS_TABS } from "./tabs";
 
 export const GRANTED_PAGES = "/granted";
@@ -15,13 +19,8 @@ const ROOT = "/data-tools";
 const isInside = (pathname: string, root: string) =>
   pathname === root || pathname.startsWith(`${root}/`);
 
-function decoded(pathname: string): string {
-  try {
-    return decodeURIComponent(pathname);
-  } catch {
-    return pathname;
-  }
-}
+const withoutTrailingSlash = (pathname: string) =>
+  pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 
 async function isKnown(
   pathname: string,
@@ -57,7 +56,7 @@ export async function resolveDataToolsPage({
   readonly readCookie: ReadCookie;
   readonly bind?: BindDataTools;
 }): Promise<string> {
-  if (isInside(decoded(pathname), GRANTED_PAGES)) {
+  if (isInside(decodedOnce(pathname), GRANTED_PAGES)) {
     return UNKNOWN_PAGE;
   }
 
@@ -66,9 +65,26 @@ export async function resolveDataToolsPage({
   }
 
   const opened = await openDataTools(await readAuth(), readCookie, bind);
+  const address = withoutTrailingSlash(pathname);
 
   return opened !== null &&
-    (opened.decision.state === "no_access" || (await isKnown(pathname, opened)))
-    ? `${GRANTED_PAGES}${pathname}`
+    (opened.decision.state === "no_access" || (await isKnown(address, opened)))
+    ? `${GRANTED_PAGES}${address}`
     : pathname;
+}
+
+export async function dataToolsPage(
+  { pathname, request }: TenantPageRequest,
+  bind?: BindDataTools,
+): Promise<string> {
+  return await resolveDataToolsPage({
+    pathname,
+    readAuth: async () =>
+      await getAuthContext(request, {
+        roleClass: "staff",
+        allowAbsentScopeGeneration: true,
+      }),
+    readCookie: requestCookie(request),
+    bind,
+  });
 }

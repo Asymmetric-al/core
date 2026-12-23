@@ -6,6 +6,7 @@ import type { BindDataTools } from "../../../../apps/admin/features/data-tools/b
 import { bindDataTools } from "../../../../apps/admin/features/data-tools/bindings";
 import { grantedDestinations } from "../../../../apps/admin/features/data-tools/menu";
 import {
+  dataToolsPage,
   GRANTED_PAGES,
   resolveDataToolsPage,
   UNKNOWN_PAGE,
@@ -14,6 +15,7 @@ import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../../packages/auth/e2e-auth";
+import { createAuthMiddleware } from "../../../../packages/auth/middleware";
 import { parseTenantAddress } from "../../../../packages/auth/tenant-address";
 import type { UserRole } from "@asym/database/types";
 import {
@@ -135,11 +137,41 @@ describe("#2556 answers at Data Tools addresses", () => {
     GRANTED_PAGES,
     `${GRANTED_PAGES}/anything`,
     `${GRANTED_PAGES}/data-tools/imports`,
+    `${GRANTED_PAGES}/data-tools/imports/`,
     "/gr%61nted/data-tools/imports",
+    "/%67ranted/data-tools/imports/%ZZ",
+    "/gr%61nted/data-tools/%E0%A4%A",
   ])("answers %s as unknown to everyone, a holder too", async (address) => {
     world.permissions.grantLevel(PERSON, "admin", { tenantId: world.A });
 
     await expect(pageFor(address)).resolves.toBe(UNKNOWN_PAGE);
+  });
+
+  it("reads one trailing slash as the same address", async () => {
+    const real = [...TABS, ADDED, importAddress(IMPORT)];
+
+    for (const address of [...real, NO_ROUTE]) {
+      await expect(pageFor(`${address}/`)).resolves.toBe(opened(address));
+    }
+
+    world.permissions.grantLevel(PERSON, "view", { tenantId: world.A });
+
+    for (const address of real) {
+      await expect(pageFor(`${address}/`)).resolves.toBe(opened(address));
+    }
+
+    for (const unknown of [
+      `${NO_ROUTE}/`,
+      `${importAddress(UNKNOWN_IMPORT)}/`,
+      "/data-tools/imports//",
+    ]) {
+      await expect(pageFor(unknown)).resolves.toBe(unknown);
+    }
+
+    world.permissions.setState("absent");
+    await expect(pageFor("/data-tools/imports/")).resolves.toBe(
+      "/data-tools/imports/",
+    );
   });
 
   it("leaves every other address alone and reads nothing for it", async () => {
@@ -257,5 +289,42 @@ describe("#2556 Mission Control's proxy as it ships", () => {
         target: `${ORIGIN}${address}`,
       });
     }
+  });
+
+  it("opens for a holder under an organization's own name, whose page loads claim no scope generation", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    world.permissions.grantLevel(PERSON, "view", { tenantId: TENANT });
+
+    const named = createAuthMiddleware({
+      publicRoutes: ["/login", "/no-access"],
+      protectedRoutePrefixes: ["/"],
+      loginPath: "/login",
+      redirectAuthenticatedTo: "/",
+      unauthorizedRedirectTo: "/no-access",
+      roleClass: "staff",
+      tenantAddress: true,
+      resolvePage: async (page) => await dataToolsPage(page, bind),
+    });
+
+    const cookie = await createE2EAuthCookieValue({
+      userId: PERSON,
+      role: "admin",
+      tenantId: TENANT,
+    });
+
+    const response = await named(
+      new NextRequest(new URL("/data-tools/imports", ORIGIN), {
+        headers: {
+          host: "localhost:3030",
+          cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+        },
+      }),
+      { nameTenantId: TENANT, nameGeneration: 7 },
+    );
+
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      `${ORIGIN}/granted/data-tools/imports`,
+    );
   });
 });

@@ -1,6 +1,7 @@
 import type { AccessSubject } from "@asym/api/admin/imports-migration/data-tools-access";
 import { readServerSessionSignal } from "@asym/auth/tenant-server";
 import { withAppBasePath } from "@asym/database/document-reload";
+import { sessionCookiePolicyForHeaders } from "@asym/database/session-cookie";
 import { createHash } from "node:crypto";
 import { cookies, headers } from "next/headers";
 
@@ -32,6 +33,19 @@ export function hidesValues(
   );
 }
 
+export const hidingCookie = (
+  subject: Pick<AccessSubject, "personId">,
+  sessionSignal: string | null | undefined,
+  requestHeaders: Pick<Headers, "get">,
+) => ({
+  name: COOKIE,
+  value: hiddenFor(subject, sessionSignal),
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: sessionCookiePolicyForHeaders(requestHeaders)?.secure ?? true,
+  path: withAppBasePath("/"),
+});
+
 export async function readHideValues(subject: AccessSubject): Promise<boolean> {
   return hidesValues(
     (await cookies()).get(COOKIE)?.value,
@@ -45,20 +59,14 @@ export async function saveHideValues(
   hide: boolean,
 ): Promise<void> {
   const jar = await cookies();
-  const path = withAppBasePath("/");
 
   if (!hide) {
-    jar.delete({ name: COOKIE, path });
+    jar.delete({ name: COOKIE, path: withAppBasePath("/") });
 
     return;
   }
 
-  jar.set({
-    name: COOKIE,
-    value: hiddenFor(subject, await readServerSessionSignal()),
-    httpOnly: true,
-    sameSite: "lax",
-    secure: (await headers()).get("x-forwarded-proto") === "https",
-    path,
-  });
+  jar.set(
+    hidingCookie(subject, await readServerSessionSignal(), await headers()),
+  );
 }

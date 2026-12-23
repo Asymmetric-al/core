@@ -434,6 +434,36 @@ test.describe("Unknown addresses", () => {
     }
   });
 
+  test("answers the kept address with broken escapes as an unknown address while the module is absent", async ({
+    page,
+  }) => {
+    await openAs(page, baseURL(), "admin", { module: "absent" });
+
+    const withoutOwnAddress = async (path: string) => {
+      const { seen } = await answer(page, at(path));
+
+      const echoed = plain(path)
+        .slice(1)
+        .split("/")
+        .map((part) => String.raw`\"${part}\"`)
+        .join(",");
+
+      expect(seen.body).toContain(echoed);
+
+      return { ...seen, body: seen.body.replaceAll(echoed, "own address") };
+    };
+
+    const missing = await withoutOwnAddress("/_unknown-page");
+    expect(missing.status).toBe(404);
+
+    for (const path of [
+      "/%67ranted/data-tools/imports/%ZZ",
+      "/gr%61nted/data-tools/%E0%A4%A",
+    ]) {
+      expect(await withoutOwnAddress(path)).toEqual(missing);
+    }
+  });
+
   test("runs no command while the module is absent", async ({ page }) => {
     const { id } = await openAs(page, baseURL(), "noAccess");
     await page.goto(at("/data-tools/imports"));

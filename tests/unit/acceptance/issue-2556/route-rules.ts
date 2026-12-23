@@ -189,8 +189,8 @@ function tableProblems(file: string, text: string): string[] {
 export function routeProblems(sources: Sources): string[] {
   return [
     ...shellProblems(sources),
-    ...reachedFrom(sources)
-      .filter((file) => /(?:^|\/)data-tools\//.test(file))
-      .flatMap((file) => tableProblems(file, sources.get(file) ?? "")),
+    ...reachedFrom(sources).flatMap((file) =>
+      tableProblems(file, sources.get(file) ?? ""),
+    ),
   ];
 }

@@ -17,13 +17,13 @@ export async function register() {
 export async function onRequestError(
   ...failure: Parameters<typeof Sentry.captureRequestError>
 ) {
-  const [, request] = failure;
+  const [, { path }, { routePath }] = failure;
 
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { reportDataToolsFailure } =
       await import("./features/data-tools/server-failure");
 
-    if (reportDataToolsFailure(request.path)) {
+    if (reportDataToolsFailure({ path, routePath })) {
       return;
     }
   }

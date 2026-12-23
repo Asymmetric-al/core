@@ -52,6 +52,7 @@ describe("#2556 no production build can bind the doubles", () => {
       NODE_ENV: "development",
       NEXT_PHASE: "phase-development-server",
       E2E_AUTH_BYPASS: "true",
+      VERCEL: "",
       VERCEL_ENV: "",
       VERCEL_TARGET_ENV: "",
       ...changes,
@@ -75,6 +76,8 @@ describe("#2556 no production build can bind the doubles", () => {
     ["a test process", { NODE_ENV: "test" }],
     ["a build run as development", { NEXT_PHASE: "phase-production-build" }],
     ["the e2e sign-in off", { E2E_AUTH_BYPASS: "" }],
+    ["a build on Vercel", { VERCEL: "1" }],
+    ["a preview deployment", { VERCEL_ENV: "preview" }],
     ["a production deployment", { VERCEL_ENV: "production" }],
     ["a staging deployment", { VERCEL_TARGET_ENV: "staging" }],
   ])("never binds them with %s", (_name, changes) => {
@@ -303,6 +306,20 @@ describe("#2556 the Data Tools route guard", () => {
         }),
       ),
     ).toEqual([`${part} renders a raw table`]);
+  });
+
+  it("fails a table in a helper outside the feature's own folder", () => {
+    const helper = "apps/admin/features/imports/rows-view.tsx";
+
+    expect(
+      routeProblems(
+        withFiles({
+          [page]:
+            'import { Rows } from "@/features/imports/rows-view";\nexport default Rows;',
+          [helper]: "export const Rows = () => <table />;",
+        }),
+      ),
+    ).toEqual([`${helper} renders a raw table`]);
   });
 
   it.each([

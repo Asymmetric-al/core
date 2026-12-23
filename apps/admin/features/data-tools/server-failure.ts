@@ -1,18 +1,22 @@
 import { reportPageLoadFailure } from "@asym/api/admin/imports-migration/page-failure";
 
-const DATA_TOOLS_ADDRESS = /\/data-tools(?:\/(?:imports\/([^/?#]+))?|[?#]|$)/;
+const DATA_TOOLS_ROUTE = /^(?:\/\([^/]+\))*\/granted\/data-tools(?:\/|$)/;
+const IMPORT_ADDRESS = /^[^?#]*\/data-tools\/imports\/([^/?#]+)/;
+
+export interface FailedRequest {
+  readonly path: string;
+  readonly routePath: string;
+}
 
 export function reportDataToolsFailure(
-  address: string,
+  { path, routePath }: FailedRequest,
   report: (importId?: string) => void = reportPageLoadFailure,
 ): boolean {
-  const matched = DATA_TOOLS_ADDRESS.exec(address);
-
-  if (matched === null) {
+  if (!DATA_TOOLS_ROUTE.test(routePath)) {
     return false;
   }
 
-  report(matched[1]);
+  report(IMPORT_ADDRESS.exec(path)?.[1]);
 
   return true;
 }
