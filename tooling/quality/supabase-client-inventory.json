@@ -6670,7 +6670,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 70,
+    "line": 73,
     "column": 21,
     "kind": "wrapper",
     "name": "service",
@@ -6679,7 +6679,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 73,
+    "line": 76,
     "column": 14,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -6688,7 +6688,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 180,
+    "line": 183,
     "column": 24,
     "kind": "call",
     "name": "service",
@@ -6697,7 +6697,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 185,
+    "line": 188,
     "column": 24,
     "kind": "call",
     "name": "service",
@@ -6706,7 +6706,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 240,
+    "line": 243,
     "column": 24,
     "kind": "call",
     "name": "service",
@@ -6715,7 +6715,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-admin-views.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 246,
+    "line": 249,
     "column": 24,
     "kind": "call",
     "name": "service",
@@ -6724,7 +6724,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-retention-lane-run.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 58,
+    "line": 61,
     "column": 5,
     "kind": "wrapper",
     "name": "runClient",
@@ -6733,7 +6733,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-retention-lane-run.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 75,
+    "line": 78,
     "column": 14,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -6742,7 +6742,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/eve-retention-lane-run.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 139,
+    "line": 142,
     "column": 24,
     "kind": "call",
     "name": "runClient",
@@ -6824,7 +6824,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 277,
+    "line": 280,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6833,7 +6833,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 299,
+    "line": 302,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6842,7 +6842,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 306,
+    "line": 309,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6851,7 +6851,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 326,
+    "line": 329,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6860,7 +6860,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 372,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6869,7 +6869,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 375,
+    "line": 378,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6878,7 +6878,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 419,
+    "line": 422,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6887,7 +6887,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 428,
+    "line": 431,
     "column": 30,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6896,7 +6896,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 457,
+    "line": 460,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6905,7 +6905,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 539,
+    "line": 542,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6914,7 +6914,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 578,
+    "line": 581,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6923,7 +6923,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 586,
+    "line": 589,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6932,7 +6932,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 601,
+    "line": 604,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6941,7 +6941,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 622,
+    "line": 625,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6950,7 +6950,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 631,
+    "line": 634,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6959,7 +6959,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 682,
+    "line": 685,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6968,7 +6968,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 747,
+    "line": 750,
     "column": 28,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6977,7 +6977,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 795,
+    "line": 798,
     "column": 39,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6986,7 +6986,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 837,
+    "line": 840,
     "column": 39,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -6995,7 +6995,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 882,
+    "line": 885,
     "column": 11,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7004,7 +7004,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 937,
+    "line": 940,
     "column": 13,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7013,7 +7013,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 960,
+    "line": 963,
     "column": 32,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7022,7 +7022,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1014,
+    "line": 1017,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7031,7 +7031,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1079,
+    "line": 1082,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7040,7 +7040,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1086,
+    "line": 1089,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7049,7 +7049,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/notification-lane-worker.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1130,
+    "line": 1133,
     "column": 26,
     "kind": "call",
     "name": "supabaseAdmin",
@@ -7699,7 +7699,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 890,
+    "line": 891,
     "column": 1,
     "kind": "wrapper",
     "name": "receiptClient",
@@ -7708,7 +7708,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 891,
+    "line": 892,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -7717,7 +7717,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1363,
+    "line": 1324,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",

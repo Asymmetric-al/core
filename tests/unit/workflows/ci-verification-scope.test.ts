@@ -77,19 +77,23 @@ describe("test-unit runs every unit test as shards", () => {
     expect(strategy["max-parallel"]).toBeUndefined();
   });
 
-  it("starts after typecheck, so the gate reports a compile error without waiting for the shards (AL-3450)", () => {
-    expect(needsList(job)).toEqual(["typecheck"]);
+  it("starts after lint and typecheck, so the gate reports their errors without waiting for the shards (AL-3450)", () => {
+    expect(needsList(job)).toEqual(["lint", "typecheck"]);
 
-    for (const scenario of EVENT_SCENARIOS) {
-      expect(
-        evaluateIfCondition(
-          ifExpression(job),
-          scenarioContext(scenario, {
-            typecheck: { result: "failure", outputs: {} },
-          }),
-        ),
-        scenario.label,
-      ).toBe(false);
+    for (const failed of ["lint", "typecheck"]) {
+      for (const scenario of EVENT_SCENARIOS) {
+        expect(
+          evaluateIfCondition(
+            ifExpression(job),
+            scenarioContext(scenario, {
+              lint: { result: "success", outputs: {} },
+              typecheck: { result: "success", outputs: {} },
+              [failed]: { result: "failure", outputs: {} },
+            }),
+          ),
+          `${failed} ${scenario.label}`,
+        ).toBe(false);
+      }
     }
   });
 
