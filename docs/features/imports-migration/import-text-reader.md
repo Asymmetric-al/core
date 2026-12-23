@@ -47,11 +47,14 @@ before that.
 
 The reader asks for the next part only when the caller asks for more. It stops
 at the first fault. It closes the source when it stops, and when the caller
-leaves the loop or throws. A source that fails passes its own error on.
+leaves the loop or throws. A source that fails passes its own error on. Read it
+with `for await`. A caller that calls `next()` itself must call `return()` when
+it stops, also after a refusal.
 
 A file with more than one fault can get a different code from each function.
-`readTextInParts` gives the first fault it meets. `readText` has the whole file,
-so it gives `encoding_unknown` first, then a limit, then `columns_unresolved`.
+`readTextInParts` reads 64 KiB at a time and stops at the first block in which it
+finds a fault. Within one block it gives `encoding_unknown` first, then a limit,
+then `columns_unresolved`. `readText` uses the same order for the whole file.
 
 `buildPlan` still takes the whole text from `readText`. A plan for a file that is
 read in parts is not here yet.

@@ -11,13 +11,7 @@ import type {
   ImportTextResult,
 } from "@asym/lib/import/text";
 
-import {
-  comma,
-  d17Profile,
-  sourceOf,
-  utf16,
-  withBom,
-} from "../issue-2083/fixtures";
+import { comma, d17Profile, sourceOf, withBom } from "../issue-2083/fixtures";
 import { BLOCK, recordedReader, sourceOfParts, split } from "./in-parts";
 import type { Source } from "./in-parts";
 
@@ -301,10 +295,11 @@ describe("#3649 separator proposal in parts", () => {
   });
 
   it("closes the source of a file it cannot decode", async () => {
-    const source = split(utf16("Name\nAda", "le").subarray(2), 3);
+    const source = endless("A\n\0", "x\n");
 
     await expect(
       proposeSeparatorInParts({ parts: source.parts }, { fileType: "csv" }),
     ).resolves.toEqual({ ok: false, code: "encoding_unknown" });
+    expect(source.closed()).toBe(1);
   });
 });

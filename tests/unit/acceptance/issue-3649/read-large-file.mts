@@ -36,6 +36,7 @@ async function* fileInParts() {
 let rows = 0;
 let lastOrdinal = 0;
 let rowCount = 0;
+let peakMemory = 0;
 
 for await (const result of readTextInParts(
   { sourceRef: "ref-1", sourceDigest: "digest-1", parts: fileInParts() },
@@ -53,6 +54,8 @@ for await (const result of readTextInParts(
     },
   },
 )) {
+  peakMemory = Math.max(peakMemory, process.memoryUsage.rss());
+
   if (!result.ok) {
     throw new Error(result.code);
   }
@@ -69,7 +72,7 @@ console.log(
   JSON.stringify({
     characters,
     heapLimit: getHeapStatistics().heap_size_limit,
-    peakMemory: process.resourceUsage().maxRSS * 1024,
+    peakMemory,
     rows,
     lastOrdinal,
     rowCount,
