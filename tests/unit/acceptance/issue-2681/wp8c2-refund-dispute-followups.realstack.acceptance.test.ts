@@ -1274,7 +1274,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       const due = () =>
         machine(
-          "select coalesce(jsonb_agg(kind order by kind),'[]') r from public.money_due_work(1000) where id in ($1,$2)",
+          "select coalesce(jsonb_agg(kind order by kind),'[]') r from public.money_due_work(null) where id in ($1,$2)",
           [rid, did],
         );
 

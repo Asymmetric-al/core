@@ -565,7 +565,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
 
         const due = await db.query(
-          "select d.id from public.money_due_work(1000) d where d.kind='auto_post'",
+          "select d.id from public.money_due_work(null) d where d.kind='auto_post'",
         );
 
         await role(db, null);

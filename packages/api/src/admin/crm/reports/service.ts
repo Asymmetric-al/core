@@ -541,37 +541,6 @@ function aggregateGifts(input: {
   };
 }
 
-async function buildSyncFailureRows(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  params: AdminCrmReportParams,
-): Promise<CrmReportRow[]> {
-  const linksResult = await sessionClient
-    .from("donation_crm_links")
-    .select("id, link_status, updated_at")
-    .eq("tenant_id", tenantId)
-    .eq("scope", "parent")
-    .in("link_status", ["queued", "failed"])
-    .limit(250);
-
-  assertNoError(linksResult.error, "Failed to load leftover CRM gift links.");
-
-  const linkRows = (linksResult.data ?? []).map((row) => ({
-    amountCents: 0,
-    donorCount: 0,
-    giftCount: 0,
-    id: row.id,
-    label: "Donation CRM link requires reconciliation",
-    lastGiftAt: row.updated_at,
-    metadata: { source: "donation_crm_links" },
-    status: row.link_status,
-  }));
-
-  return linkRows.filter((row) =>
-    matchesSearch(row.label, params.filters.search),
-  );
-}
-
 interface ReportInput {
   sessionClient: RequestSessionClient;
   tenantId: string;
@@ -605,7 +574,7 @@ export function buildReportResponse(
     distinctGiftCount: number;
   },
 ): AdminCrmReportResponse {
-  const currencySummary = summarizeReportCurrencies(params.slice, rows);
+  const currencySummary = summarizeReportCurrencies(rows);
 
   return {
     audit: {
@@ -720,16 +689,6 @@ async function buildReport(
   anonymousDonors?: Set<string>,
   giftSets?: ReportGiftSets,
 ): Promise<AdminCrmReportResponse> {
-  if (input.params.slice === "sync-failures") {
-    const rows = await buildSyncFailureRows(
-      input.sessionClient,
-      input.tenantId,
-      input.params,
-    );
-
-    return buildReportResponse(input.params, rows);
-  }
-
   const donationLimit = input.maxDonations ?? CRM_REPORT_DONATION_LIMIT;
 
   const [{ complete: legacyComplete, donations }, allPostedGifts] =

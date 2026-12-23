@@ -58,7 +58,7 @@ const DONOR_SELECT = `
 `;
 
 const PROFILE_SELECT =
-  "id, email, first_name, last_name, full_name, display_name, phone, avatar_url";
+  "id, first_name, last_name, full_name, display_name, phone, avatar_url";
 
 const FEED_PREFERENCES_SELECT = `
   show_org_posts,
@@ -199,7 +199,7 @@ function normalizeGiftTargets<
 }
 
 export type DonorPortalContext = {
-  profile: DonorPortalProfileRow;
+  profile: Omit<DonorPortalProfileRow, "email">;
   donor: Omit<DonorPortalDonorRow, "giving_preferences"> & {
     giving_preferences: Json;
   };
@@ -254,7 +254,7 @@ export async function resolveDonorPortalContext(
   tenantId: string,
 ): Promise<DonorPortalContext> {
   const { user_id: loginId, ...profile } = assertResult<
-    DonorPortalProfileRow & { user_id: string }
+    DonorPortalContext["profile"] & { user_id: string }
   >(
     await client
       .from("profiles")
@@ -666,14 +666,20 @@ export async function getDonorPortalSnapshot(input: {
   sessionClient: RequestSessionClient;
   profileId: string;
   tenantId: string;
+  loginEmail: string | null;
   assignment?: PortalAssignment | null;
 }): Promise<DonorPortalSnapshot> {
-  const { profile: rawProfile, donor: rawDonor } =
+  const { profile: storedProfile, donor: rawDonor } =
     await resolveDonorPortalContext(
       input.sessionClient,
       input.profileId,
       input.tenantId,
     );
+
+  const rawProfile: DonorPortalProfileRow = {
+    ...storedProfile,
+    email: input.loginEmail,
+  };
 
   const [
     givingSnapshot,

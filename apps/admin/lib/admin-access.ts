@@ -22,7 +22,7 @@ import type { Tables } from "@asym/database/types";
 
 type AdminShellProfile = Pick<
   Tables<"profiles">,
-  "avatar_url" | "email" | "first_name" | "last_name"
+  "avatar_url" | "first_name" | "last_name"
 >;
 
 const adminShellTenantRowSchema = z.object({
@@ -184,7 +184,7 @@ async function loadShellState(
     const [profileResult, tenantResult] = await Promise.all([
       serverClient
         .from("profiles")
-        .select("email, first_name, last_name, avatar_url")
+        .select("first_name, last_name, avatar_url")
         .eq("user_id", userId)
         .maybeSingle(),
       serverClient.rpc("current_tenant_shell"),
@@ -222,7 +222,7 @@ async function loadShellState(
 
   return createMCBootstrapState({
     userId,
-    email: profile?.email ?? "",
+    email: auth.email ?? "",
     signInEmail: auth.email,
     firstName: profile?.first_name,
     lastName: profile?.last_name,

@@ -379,6 +379,53 @@ describe("mounted workflow summaries", () => {
     expect(result.counts).toEqual({ urgent: 1, visible: 5 });
   });
 
+  it("says a dispatched run was handed off only when no record keeps its outcome", async () => {
+    const running = { ...rows[0], state: "processing", last_error_code: null };
+
+    const run = (subject_type: string, dispatched_at: string | null) => ({
+      ...running,
+      subject_type,
+      dispatched_at,
+    });
+
+    const at = "2026-06-11T00:00:01.000Z";
+
+    const { response } = await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([
+        run("workflow_smoke", at),
+        run("support_bulk_move_retry", at),
+        run("workflow_smoke", null),
+        { ...run("workflow_smoke", at), state: "dead_letter" },
+        run("donation_saga_outbox", at),
+        run("stripe_raw_event", at),
+        run("email_inbound_message", at),
+        run("membership_invitation", at),
+        run("staged_gift", at),
+      ]),
+    );
+
+    expect(response.status).toBe(200);
+    const result = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(result.summaries.map((summary) => summary.state)).toEqual([
+      "handed_off",
+      "handed_off",
+      "processing",
+      "dead_letter",
+      "processing",
+      "processing",
+      "processing",
+      "processing",
+      "processing",
+    ]);
+    expect(result.summaries[0]?.notification).toEqual({
+      level: "visible",
+      reason: "Handed off; Core records no later outcome for this run.",
+    });
+  });
+
   it("applies the caller's tenant policy before counting notifications", async () => {
     const { response, reads } = await mounted(
       Response.json([{ overrides: { muteFailed: ["giving"] } }]),

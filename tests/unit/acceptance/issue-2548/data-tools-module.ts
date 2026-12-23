@@ -9,7 +9,7 @@ import type { DataToolsLevel } from "../../../../packages/api/src/admin/imports-
 
 interface GrantTerms {
   readonly tenantId: string;
-  readonly endsAt?: Date;
+  readonly endsAt?: Date | null;
 }
 
 type GroupLevel = GrantTerms & { readonly level: DataToolsLevel };

@@ -392,10 +392,19 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint one_opt_out");
         await suppress(login.email, "bounce");
         expect((await g.read())?.can_retry_suppressed).toBe(false);
-        await db.query(
-          "update public.profiles set email='invalid' where id=$1",
-          [login.user],
-        );
+
+        const setLogin = (address: string) =>
+          db.query("update auth.users set email=$2 where id=$1", [
+            login.user,
+            address,
+          ]);
+
+        const changed = `changed-${randomUUID()}@example.test`;
+        await setLogin(changed);
+        expect((await g.read())?.can_retry_suppressed).toBe(true);
+        await suppress(changed, "bounce");
+        expect((await g.read())?.can_retry_suppressed).toBe(false);
+        await setLogin("invalid");
         expect((await g.read())?.can_retry_suppressed).toBe(false);
         await expect(g.request(g.parent)).resolves.toMatchObject({
           ok: false,

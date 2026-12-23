@@ -24,6 +24,7 @@ const B = "b0000000-0000-4000-8000-000000000001";
 const OWNER = "10000000-0000-4000-8000-000000000001";
 const PERSON = "10000000-0000-4000-8000-000000000002";
 const NOW = new Date("2027-04-01T09:00:00.000Z");
+const SOONEST = new Date("2027-04-01T10:00:00.000Z");
 const SOON = new Date("2027-04-02T09:00:00.000Z");
 const LATER = new Date("2027-05-01T09:00:00.000Z");
 
@@ -167,16 +168,31 @@ describe("#2548 where and how long", () => {
     );
   });
 
-  it("returns the earliest end among the permissions it relied on", async () => {
-    phase12.grant(PERSON, "imports.switch", { tenantId: A, endsAt: LATER });
-    phase12.grant(PERSON, "clearance", { tenantId: A, endsAt: SOON });
-    phase12.grant(PERSON, "imports.view", { tenantId: A, endsAt: NOW });
+  it.each([
+    ["the second", LATER, SOON, SOON],
+    ["the first", SOON, LATER, SOON],
+    ["only the first", SOON, null, SOON],
+    ["only the second", null, SOON, SOON],
+    ["neither", null, null, null],
+  ])(
+    "returns the earliest end among the permissions it relied on when %s ends first",
+    async (_name, switchEnds, clearanceEnds, endsAt) => {
+      phase12.grant(PERSON, "imports.switch", {
+        tenantId: A,
+        endsAt: switchEnds,
+      });
+      phase12.grant(PERSON, "clearance", {
+        tenantId: A,
+        endsAt: clearanceEnds,
+      });
+      phase12.grant(PERSON, "imports.view", { tenantId: A, endsAt: SOONEST });
 
-    await expect(ask(PERSON, switchDecision("narrowing"))).resolves.toEqual({
-      allowed: true,
-      endsAt: SOON,
-    });
-  });
+      await expect(ask(PERSON, switchDecision("narrowing"))).resolves.toEqual({
+        allowed: true,
+        endsAt,
+      });
+    },
+  );
 
   it("relies on the grant that lasts longest when several give one permission", async () => {
     phase12.grant(PERSON, "imports.run", { tenantId: A, endsAt: SOON });
@@ -352,6 +368,20 @@ describe("#2548 use of a sensitive permission", () => {
 
     expect(phase12.uses).toEqual([
       { tenantId: A, personId: OWNER, key, usedAt: NOW },
+    ]);
+  });
+
+  it("records only the two identifiers of a person who arrives with more", async () => {
+    const person = {
+      ...subject(OWNER),
+      displayName: "Ruth Baker",
+      email: "ruth@example.org",
+    };
+
+    await access.use(person, { key: "imports.reverse" });
+
+    expect(phase12.uses).toEqual([
+      { tenantId: A, personId: OWNER, key: "imports.reverse", usedAt: NOW },
     ]);
   });
 

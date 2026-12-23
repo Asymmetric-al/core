@@ -302,13 +302,18 @@ staff tenant administrator, and letting the flag make a donor an administrator.
   hat. A new default holder therefore needs an amendment to ADR-0210 and a
   change to `DEFAULT_HOLDERS` together. The ruling leaves a staff row with no
   sub-role outside the law.
-- `eve.manage` is the one later capability with no holder. AL-2681 put it in
+- `eve.manage` is a later capability with no holder. AL-2681 put it in
   the tenant administration bundle; ADR-0241 says "`tenantAdministrator` grants
   zero read or write access to Eve governance state, run summaries, model
   policies, or release switches", so since AL-2910 no bundle holds it and no
   Eve command or read checks it: a verified platform operator on an aal2
   session is the only human Eve actor, and the notification and retention
   workers act under `service_role`. The default-holders law does not judge it.
+- The seven Data Tools keys (`imports.view`, `imports.prepare`, `imports.run`,
+  `imports.replace_values`, `imports.clear_values`, `imports.reverse` and
+  `imports.switch`) have no holder either. AL-2548 added them for Phase 12's Data
+  Tools module, which will grant them. The default-holders law does not judge
+  them.
 - `contributions.retry_crm_post` left the registry and every bundle with
   AL-2681. ADR-0001 retires Twenty as a product dependency and the
   contribution-operations spec queues no Twenty posting, repost or

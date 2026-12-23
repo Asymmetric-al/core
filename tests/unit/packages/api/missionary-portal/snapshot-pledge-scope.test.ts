@@ -206,6 +206,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
   }
 
@@ -263,6 +264,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1200);
@@ -293,6 +295,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
@@ -332,6 +335,7 @@ describe("missionary portal committed support", () => {
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
+      loginEmail: null,
     });
 
     // Already-read rows reflect their read time; an unrelated unread pledge

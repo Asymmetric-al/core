@@ -201,7 +201,8 @@ export function createDataToolsAccess(
 
       try {
         await ports.recordSensitiveUse({
-          ...subject,
+          tenantId: subject.tenantId,
+          personId: subject.personId,
           key,
           usedAt: ports.now(),
         });
