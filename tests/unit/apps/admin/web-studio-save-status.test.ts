@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+
+import { cleanup, renderHook } from "@testing-library/react";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import {
+  fieldRefusalSchema,
+  hurryRetry,
+  LOST_ANSWER,
+  readSaveResult,
+  readSaveStatus,
+  resetSaveStatus,
+  settleSave,
+  startSave,
+  useOpenSaveStatus,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
+
+const KEY = "pages:one";
+const NOW = Date.parse("2026-12-01T08:00:00.000Z");
+
+const answered = (status: number, headers?: Record<string, string>) =>
+  readSaveResult(new Response("{}", { headers, status }), false, null);
+
+const SAVED = answered(200);
+const FAILED = answered(503);
+
+function current(key = KEY) {
+  const status = readSaveStatus(key);
+  assert(status);
+
+  return status;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  renderHook(() => useOpenSaveStatus(KEY));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("FR-88: what one answer means", () => {
+  const field = { errors: [{ data: { errors: [{ path: "title" }] } }] };
+  const plain = { errors: [{ message: "No." }] };
+
+  it.each([
+    [200, {}, { kind: "saved" }, false],
+    [400, field, { kind: "invalid" }, false],
+    [400, plain, { kind: "stopped", noticed: false, reason: "refused" }, false],
+    [401, plain, { kind: "ended", noticed: false }, false],
+    [403, plain, { kind: "stopped", noticed: false, reason: "access" }, false],
+    [404, plain, { kind: "stopped", noticed: false, reason: "missing" }, false],
+    [408, plain, { kind: "retrying", cause: "server" }, false],
+    [409, plain, { kind: "stopped", noticed: false, reason: "refused" }, false],
+    [
+      413,
+      plain,
+      { kind: "stopped", noticed: false, reason: "too_large" },
+      false,
+    ],
+    [418, plain, { kind: "stopped", noticed: false, reason: "refused" }, false],
+    [422, field, { kind: "stopped", noticed: false, reason: "refused" }, false],
+    [423, plain, { kind: "stopped", noticed: false, reason: "locked" }, false],
+    [425, plain, { kind: "retrying", cause: "server" }, false],
+    [429, plain, { kind: "retrying", cause: "server" }, false],
+    [500, plain, { kind: "retrying", cause: "server" }, true],
+    [503, field, { kind: "retrying", cause: "server" }, true],
+  ])("reads a %i with %j", (status, answer, outcome, isUnknown) => {
+    expect(
+      readSaveResult(
+        new Response(null, { status }),
+        fieldRefusalSchema.safeParse(answer).success,
+        null,
+      ),
+    ).toEqual({ isUnknown, outcome, retryAfterMs: 0 });
+  });
+
+  it.each(Object.keys(WEB_STUDIO_REFUSAL_MESSAGES))(
+    "leaves the words to Core's own notice after the refusal %s, whatever its status",
+    (refusal) => {
+      expect(
+        [401, 403, 409].map(
+          (status) =>
+            readSaveResult(new Response(null, { status }), false, refusal)
+              .outcome,
+        ),
+      ).toEqual([
+        { kind: "ended", noticed: true },
+        { kind: "stopped", noticed: true, reason: "organization" },
+        { kind: "stopped", noticed: true, reason: "organization" },
+      ]);
+    },
+  );
+
+  it.each([
+    ["30", 30_000],
+    [new Date(NOW + 45_000).toUTCString(), 45_000],
+    [new Date(NOW - 45_000).toUTCString(), 0],
+    ["-5", 0],
+    ["86400", 300_000],
+    ["soon", 0],
+  ])("waits for Retry-After %s, never longer than 5 minutes", (value, wait) => {
+    expect(answered(503, { "retry-after": value }).retryAfterMs).toBe(wait);
+  });
+});
+
+describe("FR-88: which answer decides", () => {
+  it.each([
+    ["saved", FAILED, SAVED],
+    ["retrying", SAVED, FAILED],
+  ])(
+    "keeps %s from the save that started last when an older answer arrives after it",
+    (kind, older, newer) => {
+      const first = startSave(KEY, "one");
+      const second = startSave(KEY, "two");
+      settleSave(KEY, second, newer);
+      settleSave(KEY, first, older);
+
+      expect(current()).toMatchObject({
+        attempt: second,
+        failures: kind === "retrying" ? 1 : 0,
+        outcome: { kind },
+        overlapped: true,
+        sentText: "two",
+      });
+      expect(current().inFlight.size).toBe(0);
+    },
+  );
+
+  it("remembers a lost answer through later failures, and forgets it once a save succeeds", () => {
+    const send = (result: typeof SAVED) =>
+      settleSave(KEY, startSave(KEY, null), result);
+
+    send(LOST_ANSWER);
+    send(answered(429));
+    expect(current().isOutcomeUnknown).toBe(true);
+    send(SAVED);
+    expect(current().isOutcomeUnknown).toBe(false);
+    send(answered(429));
+    expect(current().isOutcomeUnknown).toBe(false);
+  });
+
+  it("starts clean after a newer save is loaded, yet still counts the request in flight", () => {
+    settleSave(KEY, startSave(KEY, "one"), FAILED);
+    const waiting = startSave(KEY, "two");
+    resetSaveStatus(KEY);
+
+    expect(current()).toMatchObject({
+      failures: 0,
+      inFlight: new Set([waiting]),
+      outcome: { kind: "none" },
+      sentText: null,
+    });
+    settleSave(KEY, waiting, SAVED);
+    expect(current().outcome.kind).toBe("saved");
+  });
+
+  it("forgets a document when its last editor closes, and ignores the answer that comes after", () => {
+    const other = "pages:two";
+    const first = renderHook(() => useOpenSaveStatus(other));
+    const second = renderHook(() => useOpenSaveStatus(other));
+    const attempt = startSave(other, "typed");
+    first.unmount();
+    expect(current(other).sentText).toBe("typed");
+
+    second.unmount();
+    settleSave(other, attempt, FAILED);
+    expect(readSaveStatus(other)).toBeNull();
+  });
+});
+
+describe("FR-88: when the next try is due", () => {
+  it.each([
+    [0, 4000],
+    [0.5, 5000],
+    [1, 6000],
+  ])("moves the wait by at most a fifth (random %f)", (random, wait) => {
+    vi.spyOn(Math, "random").mockReturnValue(random);
+    settleSave(KEY, startSave(KEY, null), FAILED);
+    expect(current().retry.at - NOW).toBe(wait);
+  });
+
+  it("waits as long as the server asks when that is longer than its own wait, and no less than its own", () => {
+    const wait = (seconds: string) => {
+      settleSave(
+        KEY,
+        startSave(KEY, null),
+        answered(503, { "retry-after": seconds }),
+      );
+
+      return current().retry.at - NOW;
+    };
+
+    expect(wait("30")).toBe(30_000);
+    expect(wait("1")).toBe(10_000);
+  });
+
+  it("does not move the wait for a save that is not due again", () => {
+    settleSave(KEY, startSave(KEY, null), answered(403));
+    const before = current();
+    hurryRetry(KEY);
+    expect(current()).toBe(before);
+  });
+});
