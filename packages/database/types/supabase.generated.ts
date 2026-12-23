@@ -18524,6 +18524,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      current_assignment_legal_entities: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       current_tenant_shell: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -21801,6 +21805,17 @@ export type Database = {
       };
       set_account_brand: {
         Args: { p_display_name: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      set_assignment_legal_entity: {
+        Args: {
+          p_is_granted: boolean | null;
+          p_legal_entity_id: string | null;
+          p_membership_id: string | null;
+          p_reason: string | null;
+          p_scope: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       set_auto_posting_enabled: {
