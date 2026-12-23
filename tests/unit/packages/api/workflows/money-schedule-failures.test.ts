@@ -567,6 +567,139 @@ describe("AL-2671 FR-117: what stays quiet", () => {
   });
 });
 
+describe("AL-2671 FR-117: a key that may read accounts but not their payments", () => {
+  const empty = async () => ({ payments: [], hasMore: false });
+
+  const refusal = (failure: () => Error) => async (): Promise<never> => {
+    throw failure();
+  };
+
+  const compared = {
+    compare_provider_reversals: ({ p_page }: Args) => ({
+      data: {
+        outcome: "position",
+        kind: (p_page as { kind: string }).kind,
+        cursor: "re_fr117",
+        created_gte: 1_880_000_000,
+      },
+      error: null,
+    }),
+    compare_provider_payments: {
+      data: { outcome: "compared", complete: true, payments_cursor: null },
+      error: null,
+    },
+  } satisfies Parameters<typeof database>[1];
+
+  it.each([
+    ["401", revokedKey],
+    ["403", forbiddenKey],
+  ])(
+    "a %s on the payment listing of the only account due fails the run",
+    async (status, failure) => {
+      const { rpc } = database(accounts(1));
+
+      const result = await schedule(rpc, {
+        paymentReader: () => ({ list: refusal(failure) }),
+      });
+
+      expect(part(result, "reconciliation")).toMatchObject({
+        handled: 0,
+        failures: 1,
+      });
+      await expect(ended(result)).resolves.toBe(
+        `provider_credentials_refused payment_list ${status}`,
+      );
+    },
+  );
+
+  it("a 403 on the refund listing alone fails the run, after the payments were compared", async () => {
+    const { rpc, calls } = database(accounts(1), compared);
+
+    const result = await schedule(rpc, {
+      paymentReader: () => ({
+        list: empty,
+        listRefunds: refusal(forbiddenKey),
+      }),
+    });
+
+    expect(calls.map(({ fn }) => fn)).toContain("compare_provider_payments");
+    await expect(ended(result)).resolves.toBe(
+      "provider_credentials_refused refund_list 403",
+    );
+  });
+
+  it("guard: a 500 on the payment listing of the only account due stays in the counts", async () => {
+    const { rpc } = database(accounts(1));
+
+    const result = await schedule(rpc, {
+      paymentReader: () => ({ list: refusal(providerDown) }),
+    });
+
+    expect(part(result, "reconciliation")).toMatchObject({
+      failures: 1,
+      error: "payment_list_failed 500",
+    });
+    await expect(ended(result)).resolves.toBe("COMPLETED");
+  });
+
+  it("guard: an account that took its access back before its payments were listed is not a refused key", async () => {
+    const { rpc, snapshots } = database(accounts(1));
+
+    const result = await schedule(rpc, {
+      paymentReader: () => ({ list: refusal(lostAccess) }),
+    });
+
+    expect(snapshots().at(-1)?.p_snapshot).toEqual({
+      id: "acct_fr117n0",
+      livemode: false,
+      access_lost: true,
+    });
+    await expect(ended(result)).resolves.not.toContain("credentials");
+  });
+
+  it("a comparison the database refused is named before the same account's refused refund listing", async () => {
+    const { rpc } = database(accounts(1), {
+      ...compared,
+      compare_provider_payments: {
+        data: null,
+        error: { code: "22023", message: "comparison_page_malformed" },
+      },
+    });
+
+    const result = await schedule(rpc, {
+      paymentReader: () => ({
+        list: empty,
+        listRefunds: refusal(forbiddenKey),
+      }),
+    });
+
+    await expect(ended(result)).resolves.toBe(
+      "comparison_refused 22023 comparison_page_malformed",
+    );
+  });
+
+  it("a comparison the database refused on a later account is named before an earlier account's refused listing", async () => {
+    const { rpc } = database(accounts(2), {
+      ...compared,
+      compare_provider_payments: {
+        data: null,
+        error: { code: "22023", message: "comparison_page_malformed" },
+      },
+    });
+
+    const result = await schedule(rpc, {
+      paymentReader: () => ({
+        list: async (account) =>
+          account === "acct_fr117n0" ? await refusal(forbiddenKey)() : empty(),
+      }),
+    });
+
+    await expect(ended(result)).resolves.toBe(
+      "comparison_refused 22023 comparison_page_malformed",
+    );
+  });
+});
+
 describe("AL-2671 FR-117: a reason carries codes only", () => {
   const secret = new RegExp(`sk_|rk_|${KEY_TAIL}|provided|Stripe|connection`);
 
@@ -601,8 +734,8 @@ describe("AL-2671 FR-117: a reason carries codes only", () => {
   );
 
   it.each([
-    ["401", revokedKey, "every_account_failed 8 payment_list_failed 401"],
-    ["403", forbiddenKey, "every_account_failed 8 payment_list_failed 403"],
+    ["401", revokedKey, "provider_credentials_refused payment_list 401"],
+    ["403", forbiddenKey, "provider_credentials_refused payment_list 403"],
     ["500", providerDown, "every_account_failed 8 payment_list_failed 500"],
     [
       "timeout",
@@ -654,7 +787,7 @@ describe("AL-2671 FR-117: a reason carries codes only", () => {
     });
 
     expect(part(refunds, "reconciliation")).toMatchObject({
-      error: "refund_list_failed 403",
+      error: "provider_credentials_refused refund_list 403",
     });
 
     const read = {
@@ -689,7 +822,7 @@ describe("AL-2671 FR-117: a reason carries codes only", () => {
 
     expect(part(endedAccount, "reconciliation")).toMatchObject({
       failures: 1,
-      error: "ended_payment_read_failed 401",
+      error: "provider_credentials_refused ended_payment_read 401",
     });
   });
 

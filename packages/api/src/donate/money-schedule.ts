@@ -427,8 +427,13 @@ const NO_USABLE_KEY = `${PROVIDER_CREDENTIALS_REFUSED} no_usable_key`;
 const COMPARISON_FAILURE = /^comparison_(?:refused|unrecorded)/;
 const CREDENTIALS_FAILURE = /^provider_credentials_refused [a-z_]+(?: \d+)?$/;
 
-const failsTheRun = (error = "") =>
-  COMPARISON_FAILURE.test(error) || CREDENTIALS_FAILURE.test(error);
+function runFailureRank(error = ""): 0 | 1 | 2 {
+  if (COMPARISON_FAILURE.test(error)) {
+    return 2;
+  }
+
+  return CREDENTIALS_FAILURE.test(error) ? 1 : 0;
+}
 
 const REASON_CODE =
   /^(?:provider_listing_malformed|reconcile_unrecognized_answer|recurring_due_work_failed|comparison_unfinished unknown_anchor|deadline_passed [a-z_]+|money_due_work_failed \w{1,10}|(?:account_read|payment_list|refund_list|dispute_list|ended_payment_read)_failed (?:\d{3}|no_answer))(?= |$)/;
@@ -478,26 +483,26 @@ const answeredStatus = providerFailure
   )
   .catch(null);
 
-const providerReadError = (
+function providerReadError(
   read:
     | "account_read"
     | "payment_list"
     | `${ReversalKind}_list`
     | "ended_payment_read",
   cause: unknown,
-) =>
-  new Error(`${read}_failed ${answeredStatus.parse(cause) ?? "no_answer"}`, {
-    cause,
-  });
-
-function accountReadError(cause: unknown): Error {
+): Error {
   const status = answeredStatus.parse(cause);
 
-  return status === 401 || status === 403
-    ? new Error(`${PROVIDER_CREDENTIALS_REFUSED} account_read ${status}`, {
-        cause,
-      })
-    : providerReadError("account_read", cause);
+  const keyRefused =
+    status === 401 ||
+    (status === 403 && classifyProviderReadFailure(cause) !== "access_lost");
+
+  return new Error(
+    keyRefused
+      ? `${PROVIDER_CREDENTIALS_REFUSED} ${read} ${status}`
+      : `${read}_failed ${status ?? "no_answer"}`,
+    { cause },
+  );
 }
 
 const missingResource = providerFailure.pipe(
@@ -646,8 +651,16 @@ function recordPartError(
     result.failures += 1;
   }
 
-  if (!failsTheRun(result.error)) {
-    result.error = message();
+  const kept = runFailureRank(result.error);
+
+  if (kept === 2) {
+    return;
+  }
+
+  const error = message();
+
+  if (kept === 0 || runFailureRank(error) > kept) {
+    result.error = error;
   }
 }
 
@@ -1064,7 +1077,7 @@ async function runDueRows(
 
       if (
         listingFailed === null ||
-        (!failsTheRun(listingFailed.message) && failsTheRun(step.message))
+        runFailureRank(step.message) > runFailureRank(listingFailed.message)
       ) {
         listingFailed = step;
       }
@@ -1080,10 +1093,11 @@ async function runDueRows(
       throw listingFailed;
     };
 
-    const keptRefusal = (): Error | null =>
-      listingFailed !== null && failsTheRun(listingFailed.message)
-        ? listingFailed
-        : null;
+    const keptRefusal = (later: string): Error | null => {
+      const rank = runFailureRank(listingFailed?.message);
+
+      return rank > 0 && rank >= runFailureRank(later) ? listingFailed : null;
+    };
 
     try {
       if (reconciled.payments_cursor === null) {
@@ -1146,7 +1160,7 @@ async function runDueRows(
 
       return settle(true);
     } catch (error) {
-      const refusal = keptRefusal();
+      const refusal = keptRefusal(failureMessage.parse(error));
 
       if (refusal !== null) {
         throw refusal;
@@ -1896,7 +1910,7 @@ async function runDueRows(
             readFailure =
               openedAccountReader === null
                 ? new Error(NO_USABLE_KEY, { cause: error })
-                : accountReadError(error);
+                : providerReadError("account_read", error);
 
             snapshot = { id: row.detail, livemode: false, read_failed: true };
           }
