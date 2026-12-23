@@ -64,6 +64,7 @@ function fund(
     deductibility_policy?: string;
     goods_services_fmv?: number;
     quid_pro_quo?: string;
+    fund_code_fixed?: boolean;
   },
 ) {
   return {
@@ -82,6 +83,8 @@ function fund(
     goods_services_fmv: null,
     quid_pro_quo: null,
     in_kind_description: null,
+    fund_code: `fund-${id.replaceAll("-", "")}`,
+    fund_code_fixed: false,
     created_at: "2026-12-01T00:00:00.000Z",
     updated_at: "2026-12-01T00:00:00.000Z",
     ...overrides,
@@ -96,6 +99,7 @@ function defaultFunds() {
       public_visibility: "listed",
       public_note: "Where the need is greatest",
       shortcut_rank: 1,
+      fund_code_fixed: true,
     }),
     fund(BUILDING, "Building Fund", {
       public_visibility: "direct_link_only",
@@ -555,6 +559,136 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
       restrictionClass: "unrestricted",
       publicNote: "Where the need is greatest",
     });
+  });
+
+  const BUILDING_CODE = "fund-aaaaaaaa00004000800000000000000b";
+  const BUILDING_PATH = `/api/admin/organization-funds/${BUILDING}`;
+
+  async function editing(name: string) {
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: `Edit ${name}` }));
+    const dialog = await view.findByRole("dialog");
+    const code = within(dialog).getByRole("textbox", { name: "Code" });
+    assert.instanceOf(code, HTMLInputElement);
+
+    const save = () =>
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Save changes" }),
+      );
+
+    return { view, dialog, code, save };
+  }
+
+  it("AL-696: shows each fund's code and says which can no longer change", async () => {
+    const view = await loaded();
+    expect(itemOf(view, "Building Fund").textContent).toContain(
+      `Code: ${BUILDING_CODE}`,
+    );
+    expect(itemOf(view, "Building Fund").textContent).not.toContain(
+      "can no longer change",
+    );
+    expect(itemOf(view, "General Fund").textContent).toContain(
+      "Code: fund-aaaaaaaa00004000800000000000000a (can no longer change)",
+    );
+  });
+
+  it("AL-696: changes a code alone, and changes it before the other fields", async () => {
+    const { code, dialog, save } = await editing("Building Fund");
+    expect(code.value).toBe(BUILDING_CODE);
+    expect(code.readOnly).toBe(false);
+    fireEvent.change(code, { target: { value: " building " } });
+    save();
+    await waitFor(() => expect(writes("PATCH", BUILDING_PATH)).toHaveLength(1));
+    expect(bodyOf(writes("PATCH", BUILDING_PATH)[0])).toEqual({
+      fundCode: "building",
+    });
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+    cleanup();
+    h.fetch.mockClear();
+
+    const both = await editing("Building Fund");
+    fireEvent.change(both.code, { target: { value: "building" } });
+    fireEvent.change(
+      within(both.dialog).getByRole("textbox", { name: "Name" }),
+      { target: { value: "New Building" } },
+    );
+    both.save();
+    await waitFor(() => expect(writes("PATCH", BUILDING_PATH)).toHaveLength(2));
+    expect(writes("PATCH", BUILDING_PATH).map(bodyOf)).toEqual([
+      { fundCode: "building" },
+      {
+        name: "New Building",
+        restrictionClass: "purpose_restricted",
+        publicNote: null,
+      },
+    ]);
+  });
+
+  it("AL-696: explains a code with a wrong character at the field and sends nothing", async () => {
+    const { code, dialog, save } = await editing("Building Fund");
+    fireEvent.change(code, { target: { value: "-Building" } });
+    save();
+    await within(dialog).findByText(
+      "Use 1 to 64 lowercase letters, numbers, dots, underscores, colons or hyphens. Start with a letter or number.",
+    );
+    expect(code.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(code);
+    expect(writes("PATCH")).toHaveLength(0);
+  });
+
+  it("AL-696: shows a fixed code that cannot be edited and says why", async () => {
+    const { dialog } = await editing("General Fund");
+
+    const code = within(dialog).getByRole("textbox", {
+      name: "Code",
+      description:
+        "A gift or monthly sign-up already names this fund, so its code can no longer change.",
+    });
+
+    assert.instanceOf(code, HTMLInputElement);
+    expect(code.readOnly).toBe(true);
+  });
+
+  it("AL-696: keeps the dialog open with the server's reason, and says when only the code was saved", async () => {
+    const taken = "Another fund already has this code. Choose another one.";
+    const locked = "This fund has received a gift.";
+
+    const answers = [
+      Response.json({ error: taken }, { status: 409 }),
+      Response.json({ fund: {} }),
+      Response.json({ error: locked }, { status: 409 }),
+    ];
+
+    const usual = h.fetch.getMockImplementation();
+    h.fetch.mockImplementation(async (url, init) => {
+      const answer = init?.method === "PATCH" ? answers.shift() : undefined;
+
+      if (answer) {
+        return answer;
+      }
+
+      assert.isDefined(usual);
+
+      return usual(url, init);
+    });
+
+    const { code, dialog, save } = await editing("Building Fund");
+    fireEvent.change(code, { target: { value: "building" } });
+    save();
+    await within(dialog).findByText(taken);
+
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
+      target: { value: "New Building" },
+    });
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Save changes" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    save();
+    await within(dialog).findByText(`The code was saved. ${locked}`);
   });
 
   it("AL-575: shows what donors to each fund receive, and says so when nobody has answered", async () => {

@@ -1,7 +1,11 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
+import {
+  FUND_CODE_PATTERN,
+  FUND_CODE_RULE,
+  ORGANIZATION_FUND_SHORTCUT_LIMIT,
+} from "@asym/database/types";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -51,7 +55,7 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import type { ReactNode, RefObject, SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
@@ -62,6 +66,7 @@ import {
   fundReceiveText,
 } from "./fund-deductibility";
 import {
+  FundsRequestError,
   ORGANIZATION_FUNDS_LIST_QUERY_KEY,
   ORGANIZATION_FUNDS_QUERY_PREFIX,
   closeOrganizationFund,
@@ -69,6 +74,7 @@ import {
   errorText,
   isNoAccessError,
   loadOrganizationFunds,
+  setOrganizationFundCode,
   setOrganizationFundShortcuts,
   setOrganizationFundVisibility,
   updateOrganizationFund,
@@ -267,6 +273,89 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
   return { errorMessage, inFlightRef, pending, run };
 }
 
+const CODE_FIXED_TEXT =
+  "A gift or monthly sign-up already names this fund, so its code can no longer change.";
+
+const CODE_OPEN_TEXT =
+  "A short name for staff. Donors don\u2019t see it. Don\u2019t use a worker\u2019s name. You can change it until a gift or monthly sign-up names this fund.";
+
+function FundCodeField({
+  value,
+  fixed,
+  invalid,
+  inputRef,
+  onChange,
+}: {
+  value: string;
+  fixed: boolean;
+  invalid: boolean;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+
+  return (
+    <Field data-invalid={invalid || undefined}>
+      <FieldLabel htmlFor={id}>Code</FieldLabel>
+      <Input
+        id={id}
+        ref={inputRef}
+        value={value}
+        readOnly={fixed}
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-error ${id}-hint` : `${id}-hint`}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {invalid ? (
+        <FieldError id={`${id}-error`}>{FUND_CODE_RULE}</FieldError>
+      ) : null}
+      <FieldDescription id={`${id}-hint`}>
+        {fixed ? CODE_FIXED_TEXT : CODE_OPEN_TEXT}
+      </FieldDescription>
+    </Field>
+  );
+}
+
+type FundEdit = {
+  name: string;
+  restrictionClass: FundRestrictionClass;
+  publicNote: string | null;
+};
+
+async function saveFund(
+  fund: OrganizationFund,
+  nextCode: string,
+  edit: FundEdit,
+) {
+  if (nextCode === fund.fund_code) {
+    await updateOrganizationFund(fund.id, edit);
+
+    return;
+  }
+
+  await setOrganizationFundCode(fund.id, nextCode);
+
+  if (
+    edit.name === fund.name &&
+    edit.restrictionClass === fund.restriction_class &&
+    edit.publicNote === fund.public_note
+  ) {
+    return;
+  }
+
+  try {
+    await updateOrganizationFund(fund.id, edit);
+  } catch (error) {
+    throw new FundsRequestError(
+      error instanceof FundsRequestError ? error.status : 500,
+      `The code was saved. ${errorText(error)}`,
+    );
+  }
+}
+
 function FundFormDialog({
   fund,
   onClose,
@@ -291,6 +380,9 @@ function FundFormDialog({
 
   const [publicNote, setPublicNote] = useState(fund?.public_note ?? "");
   const [nameMissing, setNameMissing] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const [code, setCode] = useState(fund?.fund_code ?? "");
+  const [codeInvalid, setCodeInvalid] = useState(false);
   const submission = useSubmission(onSettled, onClose);
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -304,12 +396,21 @@ function FundFormDialog({
       return;
     }
 
+    const nextCode = code.trim();
+
+    if (fund && !FUND_CODE_PATTERN.test(nextCode)) {
+      setCodeInvalid(true);
+      codeRef.current?.focus();
+
+      return;
+    }
+
     const note = publicNote.trim() || null;
     runDetached(
       submission.run(
         () =>
           fund
-            ? updateOrganizationFund(fund.id, {
+            ? saveFund(fund, nextCode, {
                 name: trimmed,
                 restrictionClass,
                 publicNote: note,
@@ -339,8 +440,8 @@ function FundFormDialog({
           <DialogTitle>{fund ? `Edit ${fund.name}` : "New fund"}</DialogTitle>
           <DialogDescription>
             {fund
-              ? "Change the name, class or public note. Gifts already given keep their fund."
-              : "The fund opens for staff when you create it. It’s hidden from donors by default."}
+              ? "Change the name, code, class or public note. Gifts already given keep their fund."
+              : "The fund opens for staff when you create it. It’s hidden from donors by default. Core gives it a code that you can change until its first gift."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -363,6 +464,18 @@ function FundFormDialog({
               <FieldError id={nameErrorId}>Give the fund a name.</FieldError>
             ) : null}
           </Field>
+          {fund ? (
+            <FundCodeField
+              value={code}
+              fixed={fund.fund_code_fixed}
+              invalid={codeInvalid}
+              inputRef={codeRef}
+              onChange={(next) => {
+                setCode(next);
+                setCodeInvalid(false);
+              }}
+            />
+          ) : null}
           <ChoiceGroup
             legend="Restriction"
             value={restrictionClass}
@@ -852,6 +965,10 @@ function FundsSection({
                 <ItemDescription className="line-clamp-none">
                   {fundFacts(fund)}
                 </ItemDescription>
+                <p className="text-sm text-muted-foreground">
+                  Code: {fund.fund_code}
+                  {fund.fund_code_fixed ? " (can no longer change)" : null}
+                </p>
                 <p className="text-sm break-words text-muted-foreground">
                   {fund.public_note ?? "No public note."}
                 </p>
