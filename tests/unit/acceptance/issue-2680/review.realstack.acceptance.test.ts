@@ -537,6 +537,35 @@ describe.skipIf(!ADMIN_URL)(
         await expect(sees(follower, post)).resolves.toBe(false);
       }));
 
+    it.each(["submitted", "rejected"] as const)(
+      "a stale staff withdrawal preserves the author's edited update and its %s review",
+      (current) =>
+        inSavepoint(async () => {
+          const post = await submit(missionary, id.TA, "Original");
+          expect((await decide(reviewer, "approve", post)).code).toBeNull();
+          await submit(missionary, id.TA, "Revised", { post });
+
+          if (current === "rejected") {
+            await decide(admin, "reject", post, "Revise the title");
+          }
+
+          const before = await state(post);
+          expect(before.review_state).toBe(current);
+          const history = await audits(post);
+
+          const result = await decide(
+            reviewer,
+            "withdraw",
+            post,
+            "Old location",
+          );
+
+          expect(result.code, result.message).toBe("22023");
+          await expect(state(post)).resolves.toEqual(before);
+          await expect(audits(post)).resolves.toEqual(history);
+        }),
+    );
+
     it("the author withdraws their own update without a reason; another missionary cannot; a reviewer withdraws or rejects with a reason only; nothing approves a withdrawn, rejected or draft update; an edit resubmits an approved one", () =>
       inSavepoint(async () => {
         const own = await submit(missionary, id.TA, "Mine to withdraw");
