@@ -196,4 +196,5 @@
       passes `queue-proof`, updates the Shadscan tracking issue and starts
       none of the three workflows.
 - [x] 13.9 Red first: start `develop-alert.yml` at each push to `develop` too,
-      because GitHub does not start the timer on time.
+      because GitHub does not start the timer on time, and let it look back
+      three days.

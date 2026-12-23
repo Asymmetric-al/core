@@ -302,6 +302,10 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     ["ran out of time", { conclusion: "timed_out" }],
     ["was scheduled", { event: "schedule" }],
     ["was started by hand", { event: "workflow_dispatch" }],
+    [
+      "failed three days ago, before a quiet weekend",
+      { created_at: new Date(Date.now() - 3 * 86_400_000).toISOString() },
+    ],
   ])("reports a run that %s", (_, change) => {
     expect(
       runAlert({ runs: [failedRun(1, change)], issues: [alertIssue()] }),

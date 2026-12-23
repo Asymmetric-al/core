@@ -424,25 +424,25 @@ about 88 runner-minutes for each push that finished.
   2026-12-22 were green with a failed `test-e2e` (16, 17 and 19 December).
   It stays out of the queue: a failure rate of about 3 in 100 there would
   throw out healthy entries and restart those behind them.
-- **One issue tells a person, at the next landing or timer.** GitHub emails
-  whoever started a run, and the queue's bot starts these, seven failed
-  `develop` runs on 21 and 22 December 2026 among them. `develop-alert.yml`
-  asks GitHub which runs failed in the last day and reports those its own
-  comments do not list, so a late or missed start loses nothing. It has an
-  hourly timer and also starts at each push to `develop`: in its first four
-  hours on `develop` GitHub did not start the timer once while five CI
-  Integration runs failed, and the daily timer of `mirror-ci-images.yml`
-  started 5 to 8 hours late on each of six days. GitHub lists a pull request
-  under its head branch, a fork's too, so the alert names the events it
-  reports instead of those it leaves out. A run whose job reached its time
-  limit stays unreported: the run and its jobs both read `cancelled`, as a
-  replaced run's do, and telling them apart takes a call for each cancelled
-  job. It finds the issue by a marker in the body, as the Shadscan report
-  does, and needs no checkout. Two faster forms were rejected. The runner
-  guard (rule R3) lets no `workflow_run` workflow write. A last job in each
-  workflow that a push starts would give `ci-integration.yml` and
-  `oracles.yml` a write permission that their tests forbid, and a mistake in
-  it could stop every merge.
+- **One issue tells a person, at the first landing or timer after the run
+  ends.** GitHub emails whoever started a run, and the queue's bot starts
+  these, seven failed `develop` runs on 21 and 22 December 2026 among them.
+  `develop-alert.yml` asks GitHub which runs failed in the last three days and
+  reports those its own comments do not list, so a late start or a quiet
+  weekend loses nothing. It has an hourly timer and also starts at each push to
+  `develop`: in its first four hours on `develop` GitHub did not start the
+  timer once while five CI Integration runs failed, and the daily timer of
+  `mirror-ci-images.yml` started 5 to 8 hours late on each of six days. GitHub
+  lists a pull request under its head branch, a fork's too, so the alert names
+  the events it reports instead of those it leaves out. A run whose job reached
+  its time limit stays unreported: the run and its jobs both read `cancelled`,
+  as a replaced run's do, and telling them apart takes a call for each
+  cancelled job. It finds the issue by a marker in the body, as the Shadscan
+  report does, and needs no checkout. Two faster forms were rejected. The
+  runner guard (rule R3) lets no `workflow_run` workflow write. A last job in
+  each workflow that a push starts would give `ci-integration.yml` and
+  `oracles.yml` a write permission that their tests forbid, and a mistake in it
+  could stop every merge.
 - **The conditions for a `develop` push inside `ci.yml` stay.** They are inert
   now, and restoring the trigger then restores the whole behaviour.
 - **Limit: a commit that bypassed the queue.** The manual run of `ci.yml` has

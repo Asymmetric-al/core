@@ -68,8 +68,8 @@ branch first, dispatch the workflow on it:
 
 ### After a commit lands
 
-A push to `develop` starts three workflows: `ci-integration.yml`, the only one
-that runs `test-e2e` there, `oracles.yml`, and
+A push to `develop` starts four workflows: `ci-integration.yml`, the only one
+that runs `test-e2e` there, `oracles.yml`, `develop-alert.yml` (below), and
 `.github/workflows/develop-landed.yml`. The last has two jobs. Neither is a
 required check.
 
@@ -102,17 +102,18 @@ A failure on `develop` reaches a person through one GitHub issue, "Checks
 failing on develop". GitHub emails only whoever started a run, and the merge
 queue's bot starts these. `.github/workflows/develop-alert.yml` looks for runs
 that a push, a schedule or a manual start put on `develop` and that failed or
-could not start. It looks after each landing and has an hourly timer, which
-GitHub starts hours late or not at all in this repository. A push's own run is
-still going when the alert looks, so the next landing or the timer reports it.
-It opens or reopens the issue and adds one comment
-that mentions the owner and lists those the bot has not listed there yet. Close
-the issue when `develop` is green. It is silent about a cancelled run, and
-GitHub also reports a run whose job reached its time limit as cancelled.
+could not start. It looks at each landing, and on an hourly timer that GitHub
+starts hours late or not at all in this repository. So a failure is reported at
+the first landing or timer start after the failed run ends, if that is within
+three days. It opens or reopens the issue and adds one comment that mentions
+the owner and lists those the bot has not listed there yet. Close the issue
+when `develop` is green. It is silent about a cancelled run, and GitHub also
+reports a run whose job reached its time limit as cancelled.
 
-The three workflows have no `develop` push trigger, rather than jobs that skip
-there, because GitHub counts a skipped job as a pass: on a release pull
-request, which shares its commit with `develop`, it could hide a failed check.
+`ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
+trigger, rather than jobs that skip there, because GitHub counts a skipped job
+as a pass: on a release pull request, which shares its commit with `develop`,
+it could hide a failed check.
 `tests/unit/workflows/develop-landed.test.ts` runs the proof against a
 stand-in GitHub and fails when its list differs from the eight required
 checks, when a workflow that no longer runs on the push is not started, or

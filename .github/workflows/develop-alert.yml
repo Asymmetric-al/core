@@ -3,9 +3,10 @@
 #
 # One issue holds every failure. Each start adds one comment with the failed runs
 # that the issue does not list yet, so a late or missed start loses none of the
-# last day. GitHub starts timers here hours late or not at all, so each landing
-# starts it too. The runner guard (rule R3) lets no workflow_run workflow write.
-# It checks out nothing and runs no repository code.
+# last three days. GitHub starts timers here hours late or not at all, so each
+# landing starts it too. It cannot start when a run ends: the runner guard (rule
+# R3) lets no workflow_run workflow write. It checks out nothing and runs no
+# repository code.
 name: Develop alert
 
 on:
@@ -37,7 +38,7 @@ jobs:
         run: |
           # Only what this repository runs on develop itself. A pull request
           # whose branch is named develop, a fork's too, is also listed there.
-          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs?branch=develop&created=%3E%3D$(date -u -d '1 day ago' +%F)&per_page=100" --jq '.workflow_runs[]
+          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs?branch=develop&created=%3E%3D$(date -u -d '3 days ago' +%F)&per_page=100" --jq '.workflow_runs[]
             | select(.event | IN("push", "schedule", "workflow_dispatch"))
             | select(.head_repository.full_name == .repository.full_name)
             | select(.conclusion | IN("failure", "startup_failure", "timed_out"))
