@@ -310,7 +310,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  IF p_tenant_id::TEXT IS DISTINCT FROM
+  IF p_tenant_id IS NULL OR p_tenant_id::TEXT IS DISTINCT FROM
      pg_catalog.current_setting('app.current_tenant_id', TRUE) THEN
     RAISE EXCEPTION 'accounting_earlier_activity: another organization is entered'
       USING ERRCODE = '42501';

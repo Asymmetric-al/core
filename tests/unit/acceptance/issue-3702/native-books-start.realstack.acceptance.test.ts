@@ -1000,6 +1000,28 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("answers nobody about what an entity holds on a connection that never entered an organization", async () => {
+      const fresh = new Client({ connectionString: ADMIN_URL });
+      await fresh.connect();
+
+      try {
+        await fresh.query("BEGIN");
+        await role(fresh, "tenant_guard");
+        expect(
+          (
+            await attempt(
+              fresh,
+              "SELECT private.accounting_earlier_activity(NULL, NULL)",
+              [],
+            )
+          ).code,
+        ).toBe("42501");
+      } finally {
+        await fresh.query("ROLLBACK");
+        await fresh.end();
+      }
+    });
+
     it("answers what an entity holds only for the organization that is entered", async () => {
       await inTx(db, async () => {
         const [org, other] = [await startedOrg(db), await startedOrg(db)];
