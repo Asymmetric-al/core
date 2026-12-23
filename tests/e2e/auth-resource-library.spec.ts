@@ -60,7 +60,7 @@ async function removeLibrary() {
   await withOwner(env, async (db) => {
     await db.query("begin");
     await db.query(
-      "delete from public.workspace_resources where tenant_id = $1",
+      "update public.workspace_resources set publication_state = 'unpublished', current_publication = null where tenant_id = $1",
       [DEMO],
     );
 
@@ -79,6 +79,10 @@ async function removeLibrary() {
       );
     }
 
+    await db.query(
+      "delete from public.workspace_resources where tenant_id = $1",
+      [DEMO],
+    );
     await db.query("commit");
   });
 }
@@ -136,7 +140,7 @@ async function tabTo(
   role: "button" | "checkbox" | "link",
   name: string | RegExp,
 ) {
-  const target = page.getByRole("main").getByRole(role, { name });
+  const target = page.getByRole("main").getByRole(role, { name, exact: true });
 
   await expect(async () => {
     await page.keyboard.press("Tab");

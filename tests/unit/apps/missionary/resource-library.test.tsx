@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -13,11 +14,13 @@ import {
   PathParamsContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { Activity, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ResourcePage from "../../../../apps/missionary/app/resources/library/[resourceId]/page-client";
 import ResourcesPage from "../../../../apps/missionary/app/resources/page-client";
 import { AppShell } from "../../../../apps/missionary/components/app-shell";
+import { rememberOpened } from "../../../../apps/missionary/components/resource-library-data";
 import {
   QueryClient,
   QueryClientProvider,
@@ -330,6 +333,43 @@ describe("AL-2145: finding a resource", () => {
     expect(
       asked.filter((route) => route.startsWith("/api/missionary/resources?")),
     ).toHaveLength(2);
+  });
+});
+
+describe("AL-2145: returning to a list that was only hidden", () => {
+  it("lands on the opened resource after the list was read again", async () => {
+    const change = { hide(_hidden: boolean) {} };
+    const list = <ResourcesPage />;
+
+    function Kept() {
+      const [hidden, setHidden] = useState(false);
+
+      useEffect(() => {
+        change.hide = setHidden;
+      }, []);
+
+      return <Activity mode={hidden ? "hidden" : "visible"}>{list}</Activity>;
+    }
+
+    const view = show(<Kept />);
+    await view.findByRole("link", { name: /Writing home/ });
+    act(() => change.hide(true));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    rememberOpened(LETTERS.id);
+    act(() => change.hide(false));
+    await waitFor(() =>
+      expect(
+        asked.filter((route) => route === "/api/missionary/resources"),
+      ).toHaveLength(2),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        view.getByRole("link", { name: /Writing home/ }),
+      ),
+    );
   });
 });
 

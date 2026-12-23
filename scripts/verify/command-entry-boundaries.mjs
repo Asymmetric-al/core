@@ -125,7 +125,7 @@ export const reviewedOwnMinistry = Object.freeze({
   }),
   [readOfferedResources]: Object.freeze({
     reason: readOfferedResourcesReason,
-    digest: "8f313ef95040926c4e56b5c789cbb613f5c1eeefdb1e52d38c2966b0b8731b81",
+    digest: "7aff2ced4e93573fa672d319ab2136a3597ce947828c4c24eb75d3f01a2cd858",
   }),
   [readOfferedStartingGuide]: Object.freeze({
     reason: readOfferedStartingGuideReason,

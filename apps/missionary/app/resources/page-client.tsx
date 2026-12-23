@@ -71,6 +71,7 @@ export default function ResourcesPage() {
         <LibrarySection
           place={place}
           found={library.data}
+          readAt={library.dataUpdatedAt}
           loading={library.isPlaceholderData}
         />
       ) : null}

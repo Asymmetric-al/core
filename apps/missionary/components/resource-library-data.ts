@@ -91,19 +91,29 @@ export function useOfferedResource(resourceId: string) {
   });
 }
 
-interface LastOpened {
-  resourceId: string | null;
+interface Opened {
+  readonly resourceId: string;
+  readonly leftAt: number;
 }
 
-const lastOpened: LastOpened = { resourceId: null };
+interface Last {
+  opened: Opened | null;
+}
+
+const last: Last = { opened: null };
 
 export function rememberOpened(resourceId: string) {
-  lastOpened.resourceId = resourceId;
+  last.opened = { resourceId, leftAt: Date.now() };
 }
 
-export function takeOpened() {
-  const { resourceId } = lastOpened;
-  lastOpened.resourceId = null;
+export function takeOpened(readAt: number) {
+  const { opened } = last;
 
-  return resourceId;
+  if (!opened || readAt < opened.leftAt) {
+    return null;
+  }
+
+  last.opened = null;
+
+  return opened.resourceId;
 }

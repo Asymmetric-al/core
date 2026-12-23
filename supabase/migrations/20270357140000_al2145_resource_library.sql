@@ -442,38 +442,39 @@ BEGIN
   v_take := LEAST(GREATEST(COALESCE(p_limit, 25), 1), 100);
   v_search := NULLIF(private.workspace_resource_key(p_search), '');
 
-  WITH found AS MATERIALIZED (
-    SELECT r.id, r.draft ->> 'title' AS title,
-           private.workspace_resource_key(r.draft ->> 'title') AS sort_title
-      FROM public.workspace_resources AS r
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND (v_search IS NULL
-            OR pg_catalog.strpos(private.workspace_resource_key(r.draft ->> 'title'), v_search) > 0
-            OR pg_catalog.strpos(private.workspace_resource_key(r.draft ->> 'category'), v_search) > 0)
-  ),
-  ahead AS MATERIALIZED (
-    SELECT f.id, f.title, f.sort_title,
-           pg_catalog.row_number() OVER (ORDER BY f.sort_title, f.id) AS place
-      FROM found AS f
-     WHERE p_after_id IS NULL OR (f.sort_title, f.id) > (p_after_title, p_after_id)
-     ORDER BY f.sort_title, f.id
-     LIMIT v_take + 1
-  )
   SELECT pg_catalog.jsonb_build_object(
-           'resources', COALESCE((
-             SELECT pg_catalog.jsonb_agg(
-                      pg_catalog.jsonb_build_object(
-                        'id', a.id,
-                        'title', a.title,
-                        'standing', private.workspace_resource_standing(v_ctx.tenant_id, a.id)
-                      ) ORDER BY a.place)
-               FROM ahead AS a WHERE a.place <= v_take), '[]'::JSONB),
-           'total', (SELECT pg_catalog.count(*) FROM found AS f),
-           'next', CASE WHEN (SELECT pg_catalog.count(*) FROM ahead AS a) > v_take THEN (
-             SELECT pg_catalog.jsonb_build_object('title', a.sort_title, 'id', a.id)
-               FROM ahead AS a WHERE a.place = v_take) END
+           'resources', COALESCE(
+             pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'id', a.id,
+                 'title', a.title,
+                 'standing', private.workspace_resource_standing(v_ctx.tenant_id, a.id)
+               ) ORDER BY a.place
+             ) FILTER (WHERE a.ahead AND a.place <= v_take), '[]'::JSONB),
+           'total', pg_catalog.count(*),
+           'next', CASE WHEN pg_catalog.count(*) FILTER (WHERE a.ahead) > v_take THEN
+             pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('title', a.sort_title, 'id', a.id))
+               FILTER (WHERE a.ahead AND a.place = v_take) -> 0 END
          )
-    INTO v_answer;
+    INTO v_answer
+    FROM (
+      SELECT f.id, f.title, f.sort_title, f.ahead,
+             pg_catalog.row_number() OVER (PARTITION BY f.ahead ORDER BY f.sort_title, f.id) AS place
+        FROM (
+          SELECT k.id, k.title, k.sort_title,
+                 p_after_id IS NULL OR (k.sort_title, k.id) > (p_after_title, p_after_id) AS ahead
+            FROM (
+              SELECT r.id, r.draft ->> 'title' AS title,
+                     private.workspace_resource_key(r.draft ->> 'title') AS sort_title,
+                     private.workspace_resource_key(r.draft ->> 'category') AS category_key
+                FROM public.workspace_resources AS r
+               WHERE r.tenant_id = v_ctx.tenant_id
+            ) AS k
+           WHERE v_search IS NULL
+              OR pg_catalog.strpos(k.sort_title, v_search) > 0
+              OR pg_catalog.strpos(k.category_key, v_search) > 0
+        ) AS f
+    ) AS a;
 
   RETURN v_answer;
 END;
@@ -834,58 +835,54 @@ BEGIN
   v_search := NULLIF(private.workspace_resource_key(p_search), '');
   v_category := NULLIF(private.workspace_resource_key(p_category), '');
 
-  WITH offered AS MATERIALIZED (
-    SELECT r.id, p.resource_text,
-           private.workspace_resource_key(p.resource_text ->> 'title') AS sort_title,
-           private.workspace_resource_key(p.resource_text ->> 'category') AS category_key
-      FROM public.workspace_resources AS r
-      JOIN public.workspace_resource_publications AS p
-        ON p.tenant_id = r.tenant_id
-       AND p.resource_id = r.id
-       AND p.publication_number = r.current_publication
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.publication_state = 'published'
-       AND p.resource_text -> 'audience' ? 'missionaries'
-  ),
-  found AS MATERIALIZED (
-    SELECT o.id, o.resource_text, o.sort_title
-      FROM offered AS o
-     WHERE (v_category IS NULL OR o.category_key = v_category)
-       AND (v_search IS NULL
-            OR pg_catalog.strpos(o.sort_title, v_search) > 0
-            OR pg_catalog.strpos(o.category_key, v_search) > 0
-            OR pg_catalog.strpos(
-                 private.workspace_resource_key(o.resource_text ->> 'description'), v_search) > 0)
-  ),
-  ahead AS MATERIALIZED (
-    SELECT f.id, f.resource_text, f.sort_title,
-           pg_catalog.row_number() OVER (ORDER BY f.sort_title, f.id) AS place
-      FROM found AS f
-     WHERE p_after_id IS NULL OR (f.sort_title, f.id) > (p_after_title, p_after_id)
-     ORDER BY f.sort_title, f.id
-     LIMIT v_take + 1
-  )
   SELECT pg_catalog.jsonb_build_object(
-           'offered', EXISTS (SELECT 1 FROM offered AS o),
-           'resources', COALESCE((
-             SELECT pg_catalog.jsonb_agg(
-                      (a.resource_text - 'audience') || pg_catalog.jsonb_build_object('id', a.id)
-                      ORDER BY a.place)
-               FROM ahead AS a WHERE a.place <= v_take), '[]'::JSONB),
-           'categories', COALESCE((
-             SELECT pg_catalog.jsonb_agg(c.label ORDER BY c.category_key)
-               FROM (
-                 SELECT o.category_key, pg_catalog.min(pg_catalog.btrim(o.resource_text ->> 'category')) AS label
-                   FROM offered AS o
-                  WHERE o.category_key <> ''
-                  GROUP BY o.category_key
-               ) AS c), '[]'::JSONB),
-           'total', (SELECT pg_catalog.count(*) FROM found AS f),
-           'next', CASE WHEN (SELECT pg_catalog.count(*) FROM ahead AS a) > v_take THEN (
-             SELECT pg_catalog.jsonb_build_object('title', a.sort_title, 'id', a.id)
-               FROM ahead AS a WHERE a.place = v_take) END
+           'offered', pg_catalog.count(*) > 0,
+           'resources', COALESCE(
+             pg_catalog.jsonb_agg(
+               (a.resource_text - 'audience') || pg_catalog.jsonb_build_object('id', a.id)
+               ORDER BY a.place
+             ) FILTER (WHERE a.matches AND a.ahead AND a.place <= v_take), '[]'::JSONB),
+           'categories', COALESCE(
+             pg_catalog.jsonb_agg(a.category ORDER BY a.category_key)
+               FILTER (WHERE a.category_key <> '' AND a.category_place = 1), '[]'::JSONB),
+           'total', pg_catalog.count(*) FILTER (WHERE a.matches),
+           'next', CASE WHEN pg_catalog.count(*) FILTER (WHERE a.matches AND a.ahead) > v_take THEN
+             pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('title', a.sort_title, 'id', a.id))
+               FILTER (WHERE a.matches AND a.ahead AND a.place = v_take) -> 0 END
          )
-    INTO v_answer;
+    INTO v_answer
+    FROM (
+      SELECT f.id, f.resource_text, f.sort_title, f.category, f.category_key, f.matches, f.ahead,
+             pg_catalog.row_number() OVER (
+               PARTITION BY f.matches, f.ahead ORDER BY f.sort_title, f.id) AS place,
+             pg_catalog.row_number() OVER (
+               PARTITION BY f.category_key ORDER BY f.category, f.id) AS category_place
+        FROM (
+          SELECT k.id, k.resource_text, k.sort_title, k.category, k.category_key,
+                 (v_category IS NULL OR k.category_key = v_category)
+                   AND (v_search IS NULL
+                        OR pg_catalog.strpos(k.sort_title, v_search) > 0
+                        OR pg_catalog.strpos(k.category_key, v_search) > 0
+                        OR pg_catalog.strpos(
+                             private.workspace_resource_key(k.resource_text ->> 'description'), v_search) > 0)
+                   AS matches,
+                 p_after_id IS NULL OR (k.sort_title, k.id) > (p_after_title, p_after_id) AS ahead
+            FROM (
+              SELECT r.id, p.resource_text,
+                     private.workspace_resource_key(p.resource_text ->> 'title') AS sort_title,
+                     pg_catalog.btrim(p.resource_text ->> 'category') AS category,
+                     private.workspace_resource_key(p.resource_text ->> 'category') AS category_key
+                FROM public.workspace_resources AS r
+                JOIN public.workspace_resource_publications AS p
+                  ON p.tenant_id = r.tenant_id
+                 AND p.resource_id = r.id
+                 AND p.publication_number = r.current_publication
+               WHERE r.tenant_id = v_ctx.tenant_id
+                 AND r.publication_state = 'published'
+                 AND p.resource_text -> 'audience' ? 'missionaries'
+            ) AS k
+        ) AS f
+    ) AS a;
 
   RETURN v_answer;
 END;

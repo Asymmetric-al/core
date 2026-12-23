@@ -131,22 +131,24 @@ function NothingToList({ total }: { total: number }) {
 function Results({
   place,
   found,
+  readAt,
 }: {
   place: LibraryPlace;
   found: OfferedResourcesAnswer;
+  readAt: number;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const { resources, total, next } = found;
 
   useEffect(() => {
-    const opened = takeOpened();
+    const opened = takeOpened(readAt);
 
     if (opened) {
       list.current
         ?.querySelector<HTMLElement>(`[data-resource="${opened}"]`)
         ?.focus();
     }
-  }, []);
+  }, [readAt]);
 
   return (
     <>
@@ -211,10 +213,12 @@ function Results({
 export function LibrarySection({
   place,
   found,
+  readAt,
   loading,
 }: {
   place: LibraryPlace;
   found: OfferedResourcesAnswer;
+  readAt: number;
   loading: boolean;
 }) {
   const headingId = useId();
@@ -236,7 +240,12 @@ export function LibrarySection({
       {loading ? (
         <Skeleton aria-busy="true" className="h-40 rounded-lg" />
       ) : (
-        <Results key={JSON.stringify(place)} place={place} found={found} />
+        <Results
+          key={JSON.stringify(place)}
+          place={place}
+          found={found}
+          readAt={readAt}
+        />
       )}
     </section>
   );
