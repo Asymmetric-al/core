@@ -193,6 +193,10 @@ export type VerifiedDonorCommitmentRow = z.infer<
   typeof VerifiedDonorCommitment
 >;
 
+export type UnverifiedDonorCommitmentRow = z.infer<
+  typeof UnverifiedDonorCommitment
+>;
+
 export const StaffAllocation = z.object({
   line_id: z.uuid(),
   amount_cents: cents,

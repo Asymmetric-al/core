@@ -103,10 +103,6 @@ export type PaymentOnboardingAnswer = z.infer<
   typeof paymentOnboardingAnswerSchema
 >;
 
-export type PaymentOnboardingIntent = z.infer<
-  typeof paymentOnboardingIntentSchema
->;
-
 export type PaymentTaxIdAnswer = z.infer<typeof paymentTaxIdAnswerSchema>;
 
 export type PaymentTaxTimeZoneAnswer = z.infer<

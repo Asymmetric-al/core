@@ -70,22 +70,13 @@ describe("test-unit runs every unit test as shards", () => {
     expect(strategy["max-parallel"]).toBeUndefined();
   });
 
-  it("hands each shard its index and the shard count, and nothing else", () => {
+  it("hands each shard its index and the shard count, and collects no coverage (AL-3537)", () => {
     expect(tests?.run).toBe(
-      `bun run test:unit --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
+      `bun run test:unit --no-coverage --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
     );
     expect(tests?.env).toBeUndefined();
     expect(tests?.if).toBeUndefined();
     expect(tests?.["continue-on-error"]).toBeUndefined();
-  });
-
-  it("uploads each shard's coverage under its own name", () => {
-    const upload = steps.find((s) =>
-      s.uses?.startsWith("actions/upload-artifact@"),
-    );
-
-    expect(upload?.if).toBe("always()");
-    expect(upload?.with?.name).toBe(`unit-test-coverage-\${{ matrix.shard }}`);
   });
 
   it("is still needed and read by ci-gate, which accepts only success", () => {

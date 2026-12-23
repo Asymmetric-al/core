@@ -13,10 +13,9 @@ import * as React from "react";
 
 /** Account and sign-in security; the supporter-facing page is edited at /profile. */
 export default function SettingsPage() {
-  const { profile, user, loading } = useAuth();
+  const { user, loading } = useAuth();
 
-  const accountEmail =
-    profile?.email || user?.email || (loading ? "Loading…" : "Unavailable");
+  const accountEmail = user?.email || (loading ? "Loading…" : "Unavailable");
 
   return (
     <div className="flex flex-col gap-6">

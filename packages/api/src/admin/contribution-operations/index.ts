@@ -106,7 +106,6 @@ export {
   type ContributionProviderProof,
   type ContributionReceiptDeliveryView,
   type ContributionViewerProjectionOptions,
-  type ProjectContributionDetailOptions,
   type ViewerProjectedContributionDetail,
 } from "./viewer-projection";
 

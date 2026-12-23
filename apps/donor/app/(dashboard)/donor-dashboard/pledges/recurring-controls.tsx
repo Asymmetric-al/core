@@ -4,7 +4,6 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
-import { DonorCommitment } from "@asym/api/donate/recurring-contract";
 import type {
   DonorCommitmentRow,
   VerifiedDonorCommitmentRow,
@@ -19,6 +18,7 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { useFocusHandoff } from "@asym/ui/hooks";
 import {
   CardElement,
   Elements,
@@ -26,8 +26,11 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
-import { useState } from "react";
+import { CircleStop } from "lucide-react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
+
+import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const statusText = {
   active: "Active",
@@ -234,6 +237,13 @@ function Controls({
   const [setup, setSetup] = useState<Setup | null>(null);
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
+  const stopId = useId();
+
+  const handOffStopFocus = useFocusHandoff(() => {
+    document.querySelector<HTMLElement>(`[id="${stopId}"]`)?.focus();
+
+    return true;
+  });
 
   function choose(next: Edit | null) {
     setKey(crypto.randomUUID());
@@ -270,6 +280,8 @@ function Controls({
 
     return (
       <Button
+        id={stopId}
+        ref={handOffStopFocus}
         className="justify-self-start"
         variant="outline"
         onClick={() => choose({ kind: "cancel" })}
@@ -335,7 +347,13 @@ function Controls({
           </Button>
         )}
         {wallet || !stoppable ? null : (
-          <Button variant="outline" onClick={() => choose({ kind: "cancel" })}>
+          <Button
+            id={stopId}
+            ref={handOffStopFocus}
+            variant="ghost"
+            onClick={() => choose({ kind: "cancel" })}
+          >
+            <CircleStop aria-hidden="true" />
             Stop monthly gift
           </Button>
         )}
@@ -468,6 +486,12 @@ function Controls({
     notify("card");
   }
 
+  const stopping = edit.kind === "cancel";
+
+  const stopNotice = recordOnly
+    ? "Recording this request won’t charge your card."
+    : "This request won’t charge your card. A payment already in progress may still go through.";
+
   return (
     <div className="grid gap-3 border-t pt-4">
       {line && detail ? (
@@ -484,19 +508,26 @@ function Controls({
           />
         </label>
       ) : null}
-      <p aria-live="polite">{preview}</p>
-      <p className="text-muted-foreground">
-        {recordOnly
-          ? "Recording this request won’t charge your card."
-          : "No charge today. Missed payments won’t be collected by this change."}
-      </p>
+      <div
+        id={stopping ? stopId : undefined}
+        tabIndex={stopping ? -1 : undefined}
+        className="grid gap-3"
+      >
+        <p aria-live="polite">{preview}</p>
+        <p className="text-muted-foreground">
+          {stopping
+            ? stopNotice
+            : "No charge today. Missed payments won’t be collected by this change."}
+        </p>
+      </div>
       {error ? <p role="alert">{error}</p> : null}
       {setup ? (
         <CardSetup setup={setup} save={save} close={close} />
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button
-            variant={edit.kind === "cancel" ? "destructive" : "default"}
+            variant={stopping ? "destructive" : "default"}
+            aria-describedby={stopping ? stopId : undefined}
             disabled={mutation.isPending || Boolean(line && !valid)}
             onClick={() => {
               confirm().catch(() => setError("Try again."));
@@ -505,6 +536,7 @@ function Controls({
             {mutation.isPending ? "Working…" : labels[edit.kind]}
           </Button>
           <Button
+            ref={stopping ? handOffStopFocus : undefined}
             variant="outline"
             disabled={mutation.isPending}
             onClick={close}
@@ -566,6 +598,12 @@ function GiftDetail({
   );
 }
 
+function focusLinkedHeading(heading: HTMLHeadingElement | null) {
+  if (heading && window.location.hash === `#${heading.id}`) {
+    heading.focus();
+  }
+}
+
 function MonthlyGift({
   gift,
   donorId,
@@ -604,9 +642,10 @@ function MonthlyGift({
         <div className="grid gap-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <h2
-              ref={focus ? focusHeading : undefined}
+              id={monthlyGiftAnchor(gift.group_id)}
+              ref={focus ? focusHeading : focusLinkedHeading}
               tabIndex={-1}
-              className="text-lg font-semibold tabular-nums"
+              className="scroll-mt-24 text-lg font-semibold tabular-nums"
             >
               {detail
                 ? `${money(detail, detail.amount_cents)} a month`
@@ -675,11 +714,7 @@ export function MonthlyGifts({
   hasLegacy: boolean;
   children: ReactNode;
 }) {
-  const query = useDonorRecurring(
-    donorId,
-    (rows) => DonorCommitment.array().parse(rows),
-    source,
-  );
+  const query = useDonorRecurring(donorId, parseMonthlyGifts, source);
 
   const [focusGift, setFocusGift] = useState<string>();
 

@@ -720,6 +720,57 @@ test.each([
   },
 );
 
+test.each(["Change amount for General fund", "Change card"])(
+  "distinguishes Stop monthly gift from %s and keeps the edit notice",
+  (action) => {
+    monthlyRead = { data: [gift] };
+    show(false);
+    const stop = screen.getByRole("button", { name: "Stop monthly gift" });
+    const edit = screen.getByRole("button", { name: action });
+    expect(stop.dataset.variant).not.toBe(edit.dataset.variant);
+    fireEvent.click(edit);
+    expect(screen.getByText(/no charge today.*missed payments/i)).toBeTruthy();
+    expect(screen.queryByText(/payment already in progress/i)).toBeNull();
+  },
+);
+
+test.each([
+  { row: gift, action: "Stop monthly gift" },
+  { row: { ...gift, status: "past_due" }, action: "Stop monthly gift" },
+  { row: failedStop, action: "Retry stop" },
+])(
+  "explains payments in progress before $action ($row.status)",
+  ({ row, action }) => {
+    monthlyRead = { data: [row] };
+    show(false);
+    const stop = screen.getByRole("button", { name: action });
+    stop.focus();
+    fireEvent.click(stop);
+    expect(screen.queryByText(/no charge today|missed payments/i)).toBeNull();
+
+    const confirm = screen.getByRole("button", {
+      name: "Confirm stop",
+      description:
+        /all destinations.*payments may continue until the provider confirms/i,
+    });
+
+    expect(confirm.dataset.variant).toBe("destructive");
+    expect(document.activeElement?.id).toBe(
+      confirm.getAttribute("aria-describedby"),
+    );
+    expect(document.activeElement?.textContent).toMatch(
+      /request won’t charge your card.*payment already in progress may still go through/i,
+    );
+    const back = screen.getByRole("button", { name: "Back" });
+    back.focus();
+    fireEvent.click(back);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: action }),
+    );
+    expect(apiFetch).not.toHaveBeenCalled();
+  },
+);
+
 test("lets the donor confirm another stop request without promising the gift has stopped", async () => {
   monthlyRead = { data: [failedStop] };
   const { change, expectPost } = observeChange();
@@ -1140,4 +1191,27 @@ test("offers no further page once access to monthly gifts is lost", () => {
   expect(
     screen.queryByRole("button", { name: "Show more monthly gifts" }),
   ).toBeNull();
+});
+
+test("opens on the monthly gift its link names", () => {
+  const linked = { ...gift, group_id: "6f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a11" };
+  monthlyRead = { data: [gift, { ...linked, amount_cents: 700 }] };
+  window.history.replaceState(null, "", `#monthly-gift-${linked.group_id}`);
+
+  show(false);
+
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { name: "$7.00 a month" }),
+  );
+  window.history.replaceState(null, "", window.location.pathname);
+});
+
+test("leaves focus alone when the link names something else", () => {
+  monthlyRead = { data: [gift] };
+  window.history.replaceState(null, "", "#monthly-gift-another");
+
+  show(false);
+
+  expect(document.activeElement).toBe(document.body);
+  window.history.replaceState(null, "", window.location.pathname);
 });

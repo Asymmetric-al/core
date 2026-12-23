@@ -483,6 +483,27 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     expect(h.refreshSession).toHaveBeenCalledOnce();
   });
 
+  it("AL-2910: the platform history answers a signed-out request 401 and a person who is not on the operator list 404, at aal2 as well, and reads no history", async () => {
+    h.level = "aal2";
+    h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+
+    const signedOut = await providerRequests.handle(readHistory)(
+      get("/api/operator/history"),
+    );
+
+    expect(signedOut.status).toBe(401);
+    h.operator = false;
+
+    const notListed = await providerRequests.handle(readHistory)(
+      get("/api/operator/history"),
+    );
+
+    expect(notListed.status).toBe(404);
+    expect(h.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "caller_is_platform_operator",
+    ]);
+  });
+
   it("the platform history is read on the server only at aal2", async () => {
     const below = await providerRequests.handle(readHistory)(
       get("/api/operator/history"),

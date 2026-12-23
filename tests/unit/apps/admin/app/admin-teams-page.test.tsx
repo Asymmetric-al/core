@@ -204,6 +204,10 @@ describe("Members screen", () => {
     expect(
       view.getByRole("heading", { level: 1, name: "Members" }),
     ).toBeTruthy();
+    expect(
+      view.getByRole("heading", { level: 2, name: "Active memberships" }),
+    ).toBeTruthy();
+    expect(view.getByLabelText("Search members")).toBeTruthy();
 
     const dualCells = await view.findAllByText("Alex Dual");
     expect(dualCells).toHaveLength(2);
@@ -217,6 +221,63 @@ describe("Members screen", () => {
     expect(view.getByRole("button", { name: /invite member/i })).toBeTruthy();
     expect(view.getByRole("button", { name: /give up admin/i })).toBeTruthy();
   });
+
+  it.each([
+    [
+      "an administrator",
+      { role: "admin", canManageMembers: true, currentMembershipId: "m-self" },
+      ["Change role", "Revoke"],
+    ],
+    [
+      "a finance member",
+      {
+        role: "finance",
+        canManageMembers: false,
+        currentMembershipId: "m-fin",
+      },
+      [],
+    ],
+  ])(
+    "on a phone, offers %s only the member controls they may use",
+    async (_who, viewer, controls) => {
+      vi.stubGlobal("innerWidth", 390);
+      Object.assign(workspace, viewer);
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.startsWith("/api/admin/members/invitations")) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
+        return {
+          ok: true,
+          json: async () => ({
+            users: [
+              {
+                id: "u-1",
+                membership_id: "m-1",
+                user_id: "u-1",
+                tenant_id: "t-1",
+                display_name: "Zoe Staff",
+                email: "zoe@example.org",
+                role: "staff",
+                staff_role: "development",
+                is_tenant_admin: false,
+                updated_at: "2026-11-23T09:00:00.000Z",
+              },
+            ],
+          }),
+        };
+      });
+
+      const view = show();
+      await expect(view.findByText("Zoe Staff")).resolves.toBeTruthy();
+      expect(view.getByRole("combobox", { name: "Sort members" })).toBeTruthy();
+      expect(
+        view
+          .queryAllByRole("button", { name: /change role|revoke/i })
+          .map((button) => button.textContent),
+      ).toEqual(controls);
+    },
+  );
 
   it("R3: lets a non-administrator staff member view the Members list read-only with zero management controls and zero invitation fetches", async () => {
     workspace.role = "finance";
@@ -260,6 +321,135 @@ describe("Members screen", () => {
       ),
     ).toBe(false);
     expect(view.getByRole("note").textContent).toContain("Read-only directory");
+  });
+
+  it("reports no pending invitations only after a successful read and keeps Retry available on failure", async () => {
+    const first = Promise.withResolvers<MemberReply>();
+    let reads = 0;
+    fetchMock.mockImplementation(async (url) => {
+      if (url === "/api/admin/members/invitations") {
+        reads += 1;
+
+        return reads === 1
+          ? await first.promise
+          : { ok: true, json: async () => ({ invitations: [] }) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+
+    const section = within(
+      view.getByRole("region", { name: "Pending invitations" }),
+    );
+
+    expect(section.queryByText("No pending invitations.")).toBeNull();
+    expect(section.getByRole("status").textContent).toBe(
+      "Checking invitations…",
+    );
+    first.resolve({ ok: false, status: 503 });
+    await expect(
+      section.findByText("Could not load invitations"),
+    ).resolves.toBeTruthy();
+    expect(section.queryByText("No pending invitations.")).toBeNull();
+    fireEvent.click(section.getByRole("button", { name: "Retry" }));
+    await expect(
+      section.findByText("No pending invitations."),
+    ).resolves.toBeTruthy();
+    expect(section.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(reads).toBe(2);
+  });
+
+  it("warns before giving up administrator access and keeps the current staff sub-role", async () => {
+    const updatedAt = "2026-11-23T09:12:34.567890+00:00";
+    const membershipId = "00000000-0000-4000-8000-00000000a0a3";
+    workspace.currentMembershipId = membershipId;
+    const refusal = "Make someone else an administrator first.";
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/admin/members/role" && init?.method === "POST") {
+        return {
+          ok: false,
+          status: 403,
+          json: async () => ({ error: refusal }),
+        };
+      }
+
+      if (url === "/api/admin/members/invitations") {
+        return { ok: true, json: async () => ({ invitations: [] }) };
+      }
+
+      return {
+        ok: true,
+        json: async () => ({
+          users: [
+            {
+              id: "p-self",
+              membership_id: membershipId,
+              user_id: workspace.userId,
+              tenant_id: "t-1",
+              display_name: "Ada Admin",
+              email: "ada@example.org",
+              role: "staff",
+              staff_role: "finance",
+              is_tenant_admin: true,
+              updated_at: updatedAt,
+            },
+          ],
+        }),
+      };
+    });
+
+    const view = show();
+    fireEvent.click(await view.findByRole("button", { name: "Give up admin" }));
+
+    const dialog = await view.findByRole("dialog", {
+      name: "Give up administrator role",
+    });
+
+    const form = within(dialog);
+    const reason = form.getByRole("textbox", { name: "Reason" });
+
+    const confirm = form.getByRole("button", {
+      name: "Give up administrator role",
+    });
+
+    expect(confirm.dataset.variant).toBe("destructive");
+    expect(reason.getAttribute("placeholder")).toBe("Why give up this role?");
+    expect(reason.hasAttribute("required")).toBe(true);
+    expect(dialog.textContent).toContain(
+      "Another administrator must remain active.",
+    );
+    expect(dialog.textContent).toContain(
+      "If you have no other administrator role here",
+    );
+    expect(dialog.textContent).toContain(
+      "pending member invitations you issued will be revoked",
+    );
+    expect(form.queryByRole("combobox")).toBeNull();
+    expect(form.queryByRole("checkbox")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+    ).toBe(false);
+    fireEvent.change(reason, {
+      target: { value: "Handing over administration" },
+    });
+    fireEvent.click(confirm);
+    await expect(form.findByText(refusal)).resolves.toBeTruthy();
+
+    const post = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    );
+
+    expect(post?.[0]).toBe("/api/admin/members/role");
+    expect(JSON.parse(z.string().parse(post?.[1]?.body))).toEqual({
+      membershipId,
+      role: "staff",
+      staffRole: "finance",
+      isTenantAdmin: false,
+      reason: "Handing over administration",
+      expectedUpdatedAt: updatedAt,
+    });
   });
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
@@ -578,13 +768,17 @@ describe("Members screen", () => {
   );
 
   describe("reads the route's answer with the route's own schema (review of pull request 2993)", () => {
-    function answering(post: { ok: boolean; body: object }) {
+    function answering(post: { ok: boolean; status?: number; body: object }) {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (
           url === "/api/admin/members/invitations" &&
           init?.method === "POST"
         ) {
-          return { ok: post.ok, json: async () => post.body };
+          return {
+            ok: post.ok,
+            status: post.status,
+            json: async () => post.body,
+          };
         }
 
         if (url.startsWith("/api/admin/members/invitations")) {
@@ -635,6 +829,15 @@ describe("Members screen", () => {
       const field = await view.findByLabelText("Private invitation link");
       assert.instanceOf(field, HTMLInputElement);
 
+      expect(
+        view.getByRole("dialog", {
+          name: /existing account/i,
+          description:
+            /sign in with the invited email address.*share.*privately/i,
+        }).textContent,
+      ).toMatch(
+        /revoke this invitation and invite them again once .*sender is ready/i,
+      );
       expect(field.value === handoffUrl && field.readOnly).toBe(true);
       expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
       expect(
@@ -701,6 +904,23 @@ describe("Members screen", () => {
       ).resolves.toBeTruthy();
     });
 
+    it.each([409, 403])(
+      "explains the private link restriction only for invitation conflicts (HTTP %i)",
+      async (status) => {
+        const error = "Could not create the invitation.";
+        answering({ ok: false, status, body: { error } });
+        const view = await invite();
+        const alert = await view.findByRole("alert");
+        expect(alert.textContent).toContain(error);
+        expect(alert.textContent).toMatch(
+          status === 409
+            ? /private link.*unavailable.*pending or unconfirmed.*even after revocation.*email sender is ready/i
+            : /^Could not create the invitation\.$/,
+        );
+        expect(view.queryByLabelText("Private invitation link")).toBeNull();
+      },
+    );
+
     it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
       fetchMock.mockImplementation(async (url: string) => {
         if (url.startsWith("/api/admin/members/invitations")) {
@@ -738,6 +958,38 @@ describe("Members screen", () => {
     },
   );
 
+  function showPendingInvitation(
+    deliveryMode: string,
+    mailDelivery: string | null,
+  ) {
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes("/invitations")
+          ? {
+              invitations: [
+                {
+                  id: "inv-status",
+                  tenant_id: "t-1",
+                  email: "pending@example.org",
+                  role: "missionary",
+                  staff_role: null,
+                  is_tenant_admin: false,
+                  purpose: "member_invite",
+                  delivery_mode: deliveryMode,
+                  status: "issued",
+                  created_at: "2026-12-01",
+                  expires_at: "2099-01-01",
+                  mail_delivery: mailDelivery,
+                },
+              ],
+            }
+          : { users: [] },
+    }));
+
+    return show();
+  }
+
   it.each([
     ["waiting", "Waiting to send"],
     ["sent", "Email sent"],
@@ -751,41 +1003,30 @@ describe("Members screen", () => {
   ])(
     "shows %s from the pending invitation and how to reissue when needed",
     async (delivery, copy) => {
-      fetchMock.mockImplementation(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("/invitations")
-            ? {
-                invitations: [
-                  {
-                    id: "inv-status",
-                    tenant_id: "t-1",
-                    email: "pending@example.org",
-                    role: "missionary",
-                    staff_role: null,
-                    is_tenant_admin: false,
-                    purpose: "member_invite",
-                    delivery_mode: "email",
-                    status: "issued",
-                    created_at: "2026-12-01",
-                    expires_at: "2099-01-01",
-                    mail_delivery: delivery,
-                  },
-                ],
-              }
-            : { users: [] },
-      }));
-      const view = show();
+      const view = showPendingInvitation("email", delivery);
       await view.findByText("pending@example.org");
+      const description = await view.findByText(new RegExp(copy, "i"));
+      expect(description.textContent).toContain(copy);
       expect(
-        (await view.findByText(new RegExp(copy, "i"))).textContent,
-      ).toContain(copy);
+        description.textContent?.includes("when your email sender is ready"),
+      ).toBe(["not_sent", "uncertain"].includes(delivery));
 
       expect(
         view.queryByText(/revoke this invitation and invite again/i) !== null,
       ).toBe(!["sent", "waiting"].includes(delivery));
     },
   );
+
+  it("keeps the new-account instructions on a pending handoff without showing the private link again", async () => {
+    const view = showPendingInvitation("member_handoff", null);
+    await view.findByText("pending@example.org");
+    expect(
+      view.getByText(/private link.*existing account/i).textContent,
+    ).toMatch(
+      /revoke this invitation and invite them again once .*sender is ready/i,
+    );
+    expect(view.queryByLabelText("Private invitation link")).toBeNull();
+  });
 
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: { url: string; method: string; body: unknown }[] = [];
@@ -908,6 +1149,12 @@ describe("Members screen", () => {
 
     fireEvent.click(
       view.getByRole("button", { name: "Change role for Sam Staff" }),
+    );
+    expect(
+      view.getByRole("button", { name: "Save role" }).dataset.variant,
+    ).toBe("default");
+    expect(view.getByLabelText("Reason").getAttribute("placeholder")).toBe(
+      "Why change this role?",
     );
     fireEvent.change(view.getByLabelText("Reason"), {
       target: { value: "Promote Sam" },
@@ -1300,6 +1547,7 @@ describe("a members write whose outcome is unknown is never offered again until 
   function serving(write: {
     url: string;
     answer: () => Promise<MemberReply>;
+    initialInvitations?: (typeof pending)[];
     secondUsers?: Promise<MemberReply>;
     secondInvitations?: Promise<MemberReply>;
   }) {
@@ -1318,7 +1566,12 @@ describe("a members write whose outcome is unknown is never offered again until 
           return await write.secondInvitations;
         }
 
-        return { ok: true, json: async () => ({ invitations: [pending] }) };
+        return {
+          ok: true,
+          json: async () => ({
+            invitations: write.initialInvitations ?? [pending],
+          }),
+        };
       }
 
       reads.users += 1;
@@ -1800,10 +2053,12 @@ describe("a members write whose outcome is unknown is never offered again until 
         new Promise((resolve) => {
           answerInvite = resolve;
         }),
+      initialInvitations: [],
       secondInvitations: new Promise(() => {}),
     });
 
     const view = show();
+    await view.findByText("No pending invitations.");
     fireEvent.click(
       await view.findByRole("button", { name: /invite member/i }),
     );
@@ -1827,6 +2082,8 @@ describe("a members write whose outcome is unknown is never offered again until 
 
     await waitFor(() => expect(reads.invitations).toBe(2));
     await expect(view.findByText(UNKNOWN_INVITATION)).resolves.toBeTruthy();
+    expect(view.queryByText("No pending invitations.")).toBeNull();
+    expect(view.getByText("Checking invitations…")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: /invite member/i }));
     expect(
       unavailable(

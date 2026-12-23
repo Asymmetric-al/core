@@ -2,8 +2,10 @@
 
 Recorded on 20 December 2026 from the acceptance test for
 [criterion 1 of #2068](https://github.com/Asymmetric-al/core/issues/2068#issuecomment-6357332555).
-This records the existing test contract. Acceptance owns the test, including
-its mutations. Implementers must preserve its expectations.
+Amended on 22 December 2026 under
+[#3537](https://github.com/Asymmetric-al/core/issues/3537): the unit test now
+holds the whole contract. The acceptance tests that ran it again in child
+processes (#2068 criterion 1 and #2206) are gone.
 
 ## Decision
 
@@ -14,9 +16,11 @@ computes it. The pre-change and post-change catalog commits each need their
 own correct pin. The test also checks the exported serializer version
 (`"1"`), the manifest algorithm (`"sha256"`) and the manifest schema version.
 
-The [acceptance test](../../unit/acceptance/issue-2068/criterion-1-pinned-digest.acceptance.test.ts)
-reads the current pin, mutates each primitive catalog field in turn and checks
-that both digests change. It also runs the pinned test in a child Vitest
-process. With no mutation the child must pass. With a selected catalog or
-serializer mutation it must report an assertion failure. A command that fails
-to start would say nothing about whether the pin protects the catalog.
+The same test changes each primitive catalog value in turn and requires a
+digest other than the pin. This catches a serializer that ignores a field,
+which the pin alone misses once someone updates it. The manifest must also list
+every catalog entry unchanged.
+
+The ICU default locale is fixed at process start, so the test runs itself again
+in a fresh process under each of four locales. Each child reports its collation
+order, which proves that the locale took effect.

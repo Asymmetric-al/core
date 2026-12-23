@@ -226,7 +226,7 @@ describe("ci-integration workflow contract", () => {
     );
   });
 
-  it("keeps develop merges gated by smoke while full E2E is continue-on-error on develop", () => {
+  it("keeps develop merges gated by smoke, and lets a full E2E failure on develop fail the run (AL-3537)", () => {
     const testE2e = jobBlock(workflow, "test-e2e");
     const testE2eSmoke = jobBlock(workflow, "test-e2e-smoke");
     const integrationGate = jobBlock(workflow, "integration-gate");
@@ -268,9 +268,7 @@ describe("ci-integration workflow contract", () => {
     expect(testE2e).not.toContain("ASYM_E2E_SERVER_MODE");
     expect(testE2e).not.toContain("next start");
 
-    expect(testE2e).toContain(
-      `continue-on-error: \${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}`,
-    );
+    expect(testE2e).not.toMatch(/^ {4}continue-on-error:/m);
     expect(testE2e).toContain(
       "NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co",
     );
@@ -1015,7 +1013,9 @@ describe("ci-integration workflow contract", () => {
 
   it("runs the resolved smoke inventory under projects that include each file", () => {
     expect(scripts["test:e2e:smoke"]).toContain("--project=chromium");
-    expect(scripts["test:e2e:smoke"]).toContain("--project=chromium-donor");
+    expect(scripts["test:e2e:smoke"]).toContain(
+      "tests/e2e/upload-crop.spec.ts --project=chromium-donor",
+    );
 
     const chromiumSmoke = listPlaywrightTests([
       "tests/e2e/demo-auth-preflight.spec.ts",
