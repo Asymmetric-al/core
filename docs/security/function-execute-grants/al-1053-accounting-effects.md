@@ -1,4 +1,4 @@
-## AL-1053 a posted gift becomes one balanced effect
+## AL-1053 a posted gift becomes one balanced accounting effect
 
 | Function                                                                        | Security | EXECUTE grantees (exact)           |
 | ------------------------------------------------------------------------------- | -------- | ---------------------------------- |
