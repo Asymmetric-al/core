@@ -160,13 +160,21 @@ describe("setting a pause", () => {
     await expect(
       adapter.pauseCollection(asked({ skip_date: "2027-02-10" })),
     ).resolves.toEqual(PAUSED);
-    expect(update.mock.calls.map(([, params]) => params)).toEqual([
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenNthCalledWith(
+      1,
+      "sub_1",
       sent(""),
+      expect.objectContaining({
+        idempotencyKey: "rec:group:rev:2:pause:clear",
+      }),
+    );
+    expect(update).toHaveBeenNthCalledWith(
+      2,
+      "sub_1",
       sent({ behavior: "void" }),
-    ]);
-    expect(
-      update.mock.calls.map((sentCall) => sentCall[2].idempotencyKey),
-    ).toEqual(["rec:group:rev:2:pause:clear", "rec:group:rev:2:pause"]);
+      expect.objectContaining({ idempotencyKey: "rec:group:rev:2:pause" }),
+    );
   });
 
   it("sets the pause on the next attempt when the second answer was lost, even over today's paused draft", async () => {

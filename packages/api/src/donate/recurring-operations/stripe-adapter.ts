@@ -159,7 +159,9 @@ function skipHolds(
 }
 
 function cardProblem(method: Stripe.PaymentMethod | null) {
-  if (!method?.card || !method.customer) {
+  const holder = method?.customer ?? null;
+
+  if (!method?.card || holder === null) {
     return "card_missing";
   }
 
