@@ -53,6 +53,20 @@ const automationPart = (value: Json): JsonArgument => ({
   value,
 });
 
+const accountingChoices: JsonArgument = {
+  namesNoRow:
+    "Answers to the accounting policy questions, and other keys are refused",
+  value: {
+    refunds: "within_contribution_income",
+    lost_disputes: "within_contribution_income",
+  },
+};
+
+const deductibilityAnswer: JsonArgument = {
+  namesNoRow: "A tax deductibility answer, checked by its shape",
+  value: { deductibility_policy: "fully_deductible" },
+};
+
 const jsonArguments = {
   "adopt_recurring_invoice_case.lines": {
     names: (organization) => [
@@ -91,6 +105,10 @@ const jsonArguments = {
     }),
   },
   "apply_posted_gift_item.proposal": { names: fundCorrection },
+  "change_imports_switch.gates": {
+    namesNoRow: "Names of safety checks and of the switch each belongs to",
+    value: [],
+  },
   "checkout_giving_config.targets": {
     names: (organization) => [{ fund_id: idOf(organization, "public.funds") }],
   },
@@ -109,6 +127,7 @@ const jsonArguments = {
     namesNoRow: "The row counts of the reviewed import, compared as one value",
     value: {},
   },
+  "confirm_accounting_policy.choices": accountingChoices,
   "correct_posted_gift.proposal": { names: fundCorrection },
   "create_crm_table_named_view.settings": tableLayout,
   "create_email_template.binding": templateBinding,
@@ -147,6 +166,15 @@ const jsonArguments = {
     namesNoRow: "The function reads only its own arguments and opens no table",
     value: [],
   },
+  "missionary_task_page.after": {
+    names: (organization) => ({
+      done: false,
+      sort: -1,
+      created: "2100-01-01T00:00:00Z",
+      id: idOf(organization, "other task"),
+    }),
+  },
+  "read_accounting_policy.choices": accountingChoices,
   "record_eve_governance_decision.record": {
     names: (organization) => ({
       id: idOf(organization, "public.eve_run_summaries"),
@@ -224,6 +252,12 @@ const jsonArguments = {
   "save_mission_control_automation_rule.actions": automationPart([]),
   "save_mission_control_automation_rule.conditions": automationPart([]),
   "save_mission_control_automation_rule.trigger": automationPart({}),
+  "save_workspace_guide_draft.draft": {
+    namesNoRow: "The text of the guide, stored and never looked up",
+    value: { title: "Sweep guide", introduction: "", suggestions: [] },
+  },
+  "set_fund_deductibility.answer": deductibilityAnswer,
+  "set_gift_line_deductibility.answer": deductibilityAnswer,
   "set_recurring_pm.card": {
     names: (organization) => ({
       setup_intent_id: String(
@@ -233,6 +267,9 @@ const jsonArguments = {
   },
   "staff_giving_report.filters": reportFilters,
   "staff_giving_report_members.filters": reportFilters,
+  "staff_giving_report_snapshot.filters": {
+    names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
+  },
   "submit_ministry_update.media": { names: uploadedImage },
   "support_send_reply.attachments": {
     namesNoRow: "File name, type, size and address, stored on the new message",
