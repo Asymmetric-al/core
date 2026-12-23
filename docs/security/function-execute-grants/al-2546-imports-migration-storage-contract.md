@@ -1,4 +1,4 @@
-## AL-2546 Phase 30 storage contract
+## AL-2546 imports-migration storage contract (Phase 30)
 
 | Function                                   | Security | EXECUTE grantees (exact) |
 | ------------------------------------------ | -------- | ------------------------ |
