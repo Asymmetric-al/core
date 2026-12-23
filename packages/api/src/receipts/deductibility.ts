@@ -220,7 +220,9 @@ function feeCoverFacts(
   line: DeductibilityLine,
   donorLines: readonly DeductibilityFacts[],
 ): DeductibilityFacts {
-  const isDeductible = donorLines.some((item) => item.is_deductible);
+  const isDeductible =
+    donorLines.some((item) => (item.deductible_amount ?? 0) > 0) ||
+    (donorLines.length > 0 && donorLines.every((item) => item.is_deductible));
 
   return {
     line_id: line.line_id,
