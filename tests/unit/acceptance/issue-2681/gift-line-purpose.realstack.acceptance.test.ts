@@ -28,8 +28,6 @@ import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
-const LEGAL_NAME = "Rest1 worker";
-
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
 
@@ -325,7 +323,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
       });
     }));
 
-  it("saves the same on a signed-in gift, and only a worker's public name on a gift to a worker", () =>
+  it("saves the same on a signed-in gift, and no name on a gift to a worker", () =>
     inTx(db, async () => {
       const { A, hosts } = await world();
       const fund = await wells(A);
@@ -363,7 +361,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
       const toWorker = await signedIn({ missionary });
       expect(toWorker.values).toMatchObject([
         {
-          identity: workerIdentity(missionary, "Field partner"),
+          identity: workerIdentity(missionary, null),
           organization_fund_class: "not_recorded",
           donor_terms: { state: "not_captured" },
         },
@@ -514,6 +512,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
   it.each([
     [
       "between them",
+      [3000, 2000, 2000],
       [
         [2000, 2],
         [3000, 1],
@@ -522,24 +521,57 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
     ],
     [
       "after them",
+      [3000, 2000, 2000],
       [
-        [2000, 2],
         [2000, 3],
+        [2000, 2],
         [3000, 1],
       ],
     ],
+    [
+      "before them",
+      [2000, 2000, 3000],
+      [
+        [3000, 3],
+        [2000, 2],
+        [2000, 1],
+      ],
+    ],
   ])(
-    "matches each unchanged line to its own donor line when staff move the other line %s",
-    (_where, saved) =>
+    "names the donor line that the receipt uses for each unchanged line when staff move the other line %s",
+    (_where, given, saved) =>
       inTx(db, async () => {
         const { A, admin } = await world();
         const fund = await wells(A);
 
-        const stage = await staged(A, admin, [
-          { fund, amount: 3000 },
-          { fund, amount: 2000 },
-          { fund, amount: 2000 },
-        ]);
+        const stage = await staged(
+          A,
+          admin,
+          given.map((amount) => ({ fund, amount })),
+        );
+
+        const donorLines = await kit.rows(
+          "select id from public.donation_intake_lines where donation_id=$1 order by line_number",
+          [stage.donation],
+        );
+
+        for (const [index, line] of donorLines.entries()) {
+          outcomeOf(
+            await asCaller(
+              db,
+              admin,
+              "select public.set_gift_line_deductibility($1,$2,$3::jsonb,'Reviewed') r",
+              [
+                A.tenant,
+                readRowId(line),
+                JSON.stringify({
+                  deductibility_policy: "in_kind",
+                  in_kind_description: `Donor line ${index + 1}`,
+                }),
+              ],
+            ),
+          );
+        }
 
         await review(
           stage,
@@ -558,7 +590,79 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
             donor_terms: { evidence: { reference: { line_number: line } } },
           })),
         );
+        await expect(
+          kit.rows(
+            `select answer->>'in_kind_description' as line, is_confirmed
+               from private.gift_line_answers($1,$2,$3) order by line_number`,
+            [A.tenant, stage.stageId, stage.donation],
+          ),
+        ).resolves.toEqual(
+          saved.map(([, line]) => ({
+            line: `Donor line ${line}`,
+            is_confirmed: true,
+          })),
+        );
       }),
+  );
+
+  it.each(["approve", "auto"] as const)(
+    "posts a gift to 99 workers that review changed within the time a request has (%s)",
+    (lane) =>
+      inTx(db, async () => {
+        const { A, admin } = await world();
+        const missionaries: string[] = [];
+
+        while (missionaries.length < 99) {
+          missionaries.push(await worker(db, A, "standard"));
+        }
+
+        const stage = await staged(
+          A,
+          admin,
+          missionaries.map((missionary) => ({ missionary, amount: 100 })),
+        );
+
+        await review(
+          stage,
+          missionaries.map((missionary_id, index) => ({
+            missionary_id,
+            amount: [150, 50][index] ?? 100,
+            line_number: index + 1,
+          })),
+        );
+        await kit.clearHolds(admin, stage.stageId);
+        await kit.rows("set local statement_timeout='8s'");
+
+        const gift =
+          lane === "approve"
+            ? (await kit.approve(stage)).posted_gift_id
+            : await kit.autoPost(stage);
+
+        await kit.rows("set local statement_timeout=0");
+        const lines = (await purposes(gift)).map((value) => readRow(value));
+        const allocation = readRow(lines[0]?.allocation);
+
+        expect(lines).toHaveLength(99);
+        expect(allocation).toMatchObject({
+          state: "changed_in_review",
+          donor_lines: missionaries.map((missionary, index) => ({
+            missionary_id: missionary,
+            missionary_display_name: "Field partner",
+            amount: 100,
+            line_number: index + 1,
+          })),
+        });
+
+        for (const [index, line] of lines.entries()) {
+          expect(line.allocation).toEqual(allocation);
+          expect(line.policy_version).toEqual(lines[0]?.policy_version);
+          expect(line).toMatchObject({
+            identity: { missionary_id: missionaries[index] },
+            coverage: { amount: [150, 50][index] ?? 100 },
+          });
+        }
+      }),
+    120_000,
   );
 
   it.each([
@@ -588,14 +692,14 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
         const moved = await staged(A, admin, lines);
 
         await expect(intakePurposes(kept.donation)).resolves.toMatchObject([
-          { identity: workerIdentity(missionary, LEGAL_NAME) },
+          { identity: workerIdentity(missionary, null) },
           {
             identity: {
               fund_id: own,
               fund_kind: "missionary",
               fund_code: defaultCode(own),
               fund_name: null,
-              missionary_display_name: LEGAL_NAME,
+              missionary_display_name: null,
               public_note: null,
               external_ref: null,
             },
