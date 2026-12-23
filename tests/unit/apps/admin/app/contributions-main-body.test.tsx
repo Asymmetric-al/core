@@ -148,6 +148,7 @@ function makeContribution(overrides: Partial<Contribution> = {}): Contribution {
     notes: null,
     notesPreview: null,
     isAnonymous: false,
+    giverWithheld: false,
     ...overrides,
   };
 }
@@ -480,6 +481,20 @@ describe("staff monthly gifts", () => {
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
   });
 
+  it("marks a quarantined gift as view only even when a payment needs review", async () => {
+    const quarantined = { ...held, ctrl_state: "quarantined" };
+
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(page([quarantined])),
+    );
+    await expect(screen.findByText("View only")).resolves.toBeTruthy();
+    expect(screen.getByText(/Paid amount differs/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Adopt as gift" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeNull();
+  });
+
   it("keeps live monthly controls out of the sample contributions body", () => {
     renderMainBody([makeContribution()]);
     expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();
@@ -502,6 +517,63 @@ describe("staff monthly gifts", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     await expect(screen.findByText("No monthly gifts.")).resolves.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  const hint =
+    "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+
+  it.each([true, false])(
+    "gives one answer on a donor's record with nothing to show, for a reader who may act %s",
+    async (mayAct) => {
+      await open(
+        vi.fn<typeof fetch>().mockResolvedValueOnce(
+          Response.json({
+            commitments: [],
+            canCancel: mayAct,
+            canAdopt: mayAct,
+          }),
+        ),
+        donor,
+      );
+      await expect(
+        screen.findByText(`No monthly gifts to show for this donor. ${hint}`),
+      ).resolves.toBeTruthy();
+    },
+  );
+
+  it("adds only the hint below the gifts on a donor's record", async () => {
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(page([gift])),
+      donor,
+    );
+
+    const card = await screen.findByText(/Maria Chen/);
+    const note = screen.getByText(hint);
+
+    expect(
+      card.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText(/No monthly gifts/)).toBeNull();
+  });
+
+  it("keeps the hint out of the organization's list", async () => {
+    await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([gift])));
+    await expect(screen.findByText(/Maria Chen/)).resolves.toBeTruthy();
+    expect(screen.queryByText(/listed only in Contributions/)).toBeNull();
+  });
+
+  it("keeps the wording of an empty older page and the hint on a donor's record", async () => {
+    await open(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([gift], group))
+        .mockResolvedValueOnce(page([])),
+      donor,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Older gifts" }));
+    await expect(
+      screen.findByText(`No older monthly gifts. ${hint}`),
+    ).resolves.toBeTruthy();
   });
 
   it("identifies otherwise identical commitments and carries the donor filter to older gifts", async () => {
@@ -539,19 +611,86 @@ describe("staff monthly gifts", () => {
     expect(screen.queryByText("Last payment failed")).toBeNull();
   });
 
-  it("can record money already collected after losing provider control, without offering a stop", async () => {
+  it("can record money already collected after losing provider control, and offers only a recorded stop, never a sent cancellation", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(page([{ ...held, ctrl_state: "control_lost" }]));
 
     await open(fetchMock);
     await expect(
-      screen.findByText("Not controlled by Core"),
+      screen.findByText("Can’t stop payments here"),
     ).resolves.toBeTruthy();
     expect(screen.getByRole("button", { name: "Adopt as gift" })).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Cancel monthly gift" }),
     ).toBeNull();
+    expect(screen.getByRole("button", { name: "Record stop" })).toBeTruthy();
+    expect(
+      screen.getByText(/sends nothing to the payment provider/i),
+    ).toBeTruthy();
+  });
+
+  it("records a staff stop on a gift Core no longer controls and says the provider may keep charging", async () => {
+    const lost = { ...gift, ctrl_state: "control_lost" };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([lost]))
+      .mockResolvedValueOnce(
+        Response.json({
+          result: {
+            outcome: "stop_recorded",
+            group_id: group,
+            status: "stop_pending",
+            revision: 4,
+            op_id: "10000000-0000-4000-8000-000000000077",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        page([
+          { ...lost, status: "stop_pending", stop_failed: false, revision: 4 },
+        ]),
+      );
+
+    await open(fetchMock);
+    await screen.findByRole("button", { name: "Record stop" });
+    fireEvent.change(screen.getByLabelText("Reason to stop"), {
+      target: { value: "Guest phoned the office" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record stop" }));
+
+    await waitFor(() => {
+      expect(
+        receiptToasts().some(
+          (entry) =>
+            "type" in entry &&
+            entry.type === "success" &&
+            /stop recorded.*cannot send.*payments may continue/i.test(
+              z.string().parse(entry.title),
+            ),
+        ),
+      ).toBe(true);
+    });
+
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      `/api/admin/recurring/${group}/cancel`,
+    );
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toEqual({
+      reason: "Guest phoned the office",
+      revision: 3,
+    });
+    await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Record stop" })).toBeNull();
+    expect(
+      receiptToasts().some(
+        (entry) =>
+          "title" in entry &&
+          /until the provider confirms/i.test(z.string().parse(entry.title)),
+      ),
+      "a recorded stop is never announced as sent to the provider",
+    ).toBe(false);
   });
 
   it("withholds cancellation until a pending gift has a current subscription", async () => {

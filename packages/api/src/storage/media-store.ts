@@ -1016,8 +1016,6 @@ function parseFinalizeRpcResult(data: Json): FinalizeRpcResult {
   };
 }
 
-export type MediaFinalizeLane = "cms" | "ministry" | "care" | "donor_avatar";
-
 type MediaSessionClient = SupabaseClient<Database> | CommandClient;
 
 type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
@@ -2256,7 +2254,6 @@ export async function runDisposableMediaPurgeAndSweep(options: {
 export {
   assertMatchingDonorAvatarTarget,
   parseLegacyDonorAvatarObjectKey,
-  type LegacyDonorAvatarBackfillSummary,
 } from "./donor-avatar-backfill";
 
 export async function backfillLegacyDonorAvatars(options?: {

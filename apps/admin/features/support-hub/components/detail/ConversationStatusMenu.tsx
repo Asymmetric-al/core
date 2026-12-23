@@ -71,8 +71,16 @@ export function ConversationStatusMenu({
               })
             }
           >
-            {SUPPORT_CONVERSATION_STATUSES.map((status) => (
-              <DropdownMenuRadioItem key={status} value={status} closeOnClick>
+            {SUPPORT_CONVERSATION_STATUSES.filter(
+              (status) =>
+                status !== "snoozed" || conversation.status === "snoozed",
+            ).map((status) => (
+              <DropdownMenuRadioItem
+                key={status}
+                value={status}
+                disabled={status === "snoozed"}
+                closeOnClick
+              >
                 {STATUS_LABELS[status]}
               </DropdownMenuRadioItem>
             ))}

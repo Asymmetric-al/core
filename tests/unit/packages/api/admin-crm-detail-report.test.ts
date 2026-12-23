@@ -3,13 +3,20 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  standardWorker,
+  WORKER_NAMES_SELECT,
+} from "../../../../packages/api/tests/fixtures/worker-names";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { z } from "zod";
+
+import { parseAdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 import { assert, describe, expect, it, vi } from "vitest";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
 import { policies } from "./projection/fixtures";
 
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
+import { deriveGiftHistoryRows } from "../../../../packages/api/src/admin/crm/gift-history-row-model";
 import {
   buildAdminCrmReport,
   buildAdminCrmExportGroups,
@@ -18,14 +25,12 @@ import {
 type Row = JsonObject & {
   id?: string;
   posted_gift_id?: string;
-  profile?: JsonObject;
 };
 
 const text = z.coerce.string();
 
 const parameters = z.looseObject({
   p_contribution_ids: z.array(z.string()).optional(),
-  p_ids: z.array(z.string()).optional(),
   p_posted_gift_ids: z.array(z.string()).optional(),
   p_profile_ids: z.array(z.string()).optional(),
   p_tenant_id: z.string().optional(),
@@ -34,8 +39,7 @@ const parameters = z.looseObject({
 class QueryBuilder {
   private readonly filters: ((row: Row) => boolean)[] = [];
   private limitCount: number | null = null;
-  private orderColumn: string | null = null;
-  private orderAscending = true;
+  private readonly orders: { column: string; ascending: boolean }[] = [];
   private rangeWindow: { from: number; to: number } | null = null;
 
   private readonly rows: Row[];
@@ -95,9 +99,16 @@ class QueryBuilder {
     return this;
   }
 
+  withoutEmbedded(embedded: Row[]) {
+    this.filters.push(
+      (row) => !embedded.some((link) => link.donation_id === row.id),
+    );
+
+    return this;
+  }
+
   order(column: string, options?: { ascending?: boolean }) {
-    this.orderColumn = column;
-    this.orderAscending = options?.ascending ?? true;
+    this.orders.push({ column, ascending: options?.ascending ?? true });
 
     return this;
   }
@@ -119,15 +130,20 @@ class QueryBuilder {
       this.filters.every((filter) => filter(row)),
     );
 
-    if (this.orderColumn) {
-      const column = this.orderColumn;
-      const direction = this.orderAscending ? 1 : -1;
-      rows = [...rows].sort(
-        (left, right) =>
-          text
+    if (this.orders.length > 0) {
+      rows = rows.toSorted((left, right) => {
+        for (const { column, ascending } of this.orders) {
+          const compared = text
             .parse(left[column] ?? "")
-            .localeCompare(text.parse(right[column] ?? "")) * direction,
-      );
+            .localeCompare(text.parse(right[column] ?? ""));
+
+          if (compared !== 0) {
+            return ascending ? compared : -compared;
+          }
+        }
+
+        return 0;
+      });
     }
 
     if (this.rangeWindow) {
@@ -138,7 +154,11 @@ class QueryBuilder {
   }
 }
 
-function readRows(query: QueryBuilder, params: URLSearchParams) {
+function readRows(
+  query: QueryBuilder,
+  params: URLSearchParams,
+  tables: Record<string, Row[]> = {},
+) {
   for (const [column, term] of params) {
     if (column === "select" || column === "offset" || column === "limit") {
       continue;
@@ -168,6 +188,8 @@ function readRows(query: QueryBuilder, params: URLSearchParams) {
       query.lte(column, term.slice(4));
     } else if (term === "not.is.null") {
       query.not(column, "is", null);
+    } else if (term === "is.null" && column === "posted_gifts") {
+      query.withoutEmbedded(tables[column] ?? []);
     } else {
       throw new Error(`Unexpected report filter ${column}: ${term}`);
     }
@@ -185,16 +207,36 @@ function readRows(query: QueryBuilder, params: URLSearchParams) {
   return query.resolveRows();
 }
 
+const LOCKED_COLUMN = {
+  code: "42501",
+  details: null,
+  hint: null,
+  message: "permission denied for table posted_gifts",
+};
+
+function readsLockedColumn(route: string, params: URLSearchParams) {
+  return (
+    route === "posted_gifts" &&
+    (params.has("donor_id") ||
+      /\*|\bdonor_id\b/.test(params.get("select") ?? "*"))
+  );
+}
+
 function createSupabaseFixture(
   tables: Record<string, Row[]>,
   donorError?: { code?: string; message: string },
+  embeddedTables: Record<string, Row[]> = tables,
 ) {
-  const selects = new Map<string, string>();
+  const selects = new Map<string, string[]>();
   const from = vi.fn();
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "posted_gift_effective_lines_for_staff") {
       return tables.posted_gift_effective_lines ?? [];
+    }
+
+    if (name === "staff_posted_contribution_rows") {
+      return tables.staff_posted_contribution_rows ?? [];
     }
 
     if (name === "posted_gift_anonymity_for_staff") {
@@ -215,21 +257,6 @@ function createSupabaseFixture(
         .map((row) => ({ ...row, profile_id: row.id }));
     }
 
-    if (name === "crm_missionary_labels") {
-      return (tables.missionaries ?? [])
-        .filter(
-          (row) =>
-            row.tenant_id === args.p_tenant_id &&
-            args.p_ids?.includes(String(row.id)),
-        )
-        .map((row) => ({
-          id: row.id,
-          profile_id: row.id,
-          member_profile_id: row.id,
-          ...row.profile,
-        }));
-    }
-
     throw new Error(`Unexpected RPC ${name}`);
   });
 
@@ -246,17 +273,32 @@ function createSupabaseFixture(
 
     from(route);
 
+    if (route === "donation_crm_links") {
+      return Response.json(
+        { code: "42501", message: "permission denied" },
+        { status: 403 },
+      );
+    }
+
     if (route === "donors" && donorError) {
       return Response.json(donorError, { status: 400 });
+    }
+
+    if (readsLockedColumn(route, searchParams)) {
+      return Response.json(LOCKED_COLUMN, { status: 403 });
     }
 
     const columns = searchParams.get("select");
 
     if (columns !== null) {
-      selects.set(route, columns);
+      selects.set(route, [...(selects.get(route) ?? []), columns]);
     }
 
-    const rows = readRows(new QueryBuilder(tables[route] ?? []), searchParams);
+    const rows = readRows(
+      new QueryBuilder(tables[route] ?? []),
+      searchParams,
+      embeddedTables,
+    );
 
     if (
       new Headers(init?.headers).get("accept") ===
@@ -283,16 +325,6 @@ const baseTables = {
       incoming_donor_id: "donor-2",
       existing: { id: "donor-1", name: "Ada Donor" },
       incoming: { id: "donor-2", name: "Pat Partner" },
-    },
-  ],
-  donation_crm_links: [
-    {
-      donation_id: "donation-1",
-      id: "link-1",
-      link_status: "active",
-      staged_gift_id: "staged-gift-1",
-      tenant_id: "tenant-1",
-      twenty_record_id: "twenty-gift-1",
     },
   ],
   donations: [
@@ -356,15 +388,7 @@ const baseTables = {
     },
   ],
   funds: [{ id: "fund-1", tenant_id: "tenant-1", name: "General Fund" }],
-  missionaries: [
-    {
-      tenant_id: "tenant-1",
-      id: "missionary-1",
-      profile: {
-        display_name: "Mina Missionary",
-      },
-    },
-  ],
+  missionaries: [standardWorker("missionary-1", "tenant-1", "Mina Missionary")],
   staged_gifts: [
     {
       created_at: "2026-05-10T00:00:00.000Z",
@@ -574,6 +598,68 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ).toBeNull();
   });
 
+  it("asks for attention on a recurring gift only when no agreement can be found for it", async () => {
+    const gift = (id: string, extra: Row) => ({
+      ...baseTables.donations[0],
+      id,
+      pledge_id: null,
+      recurring_interval: null,
+      ...extra,
+    });
+
+    const { sessionClient, selects } = createSupabaseFixture({
+      ...baseTables,
+      donations: [
+        gift("monthly", { intake_format: "line_based", is_recurring: true }),
+        gift("one-time", { intake_format: "line_based", is_recurring: false }),
+        gift("pledged", {
+          intake_format: "legacy_header",
+          is_recurring: true,
+          pledge_id: "pledge-1",
+        }),
+        gift("unlinked", {
+          intake_format: "legacy_header",
+          is_recurring: true,
+        }),
+      ],
+      staged_gifts: [],
+    });
+
+    const { giftHistory } = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(
+      selects
+        .get("donations")
+        ?.some((columns) => columns.split(/\s*,\s*/).includes("intake_format")),
+    ).toBe(true);
+    expect(
+      Object.fromEntries(
+        giftHistory.map((row) => [row.id, row.shared.recurringLinkState]),
+      ),
+    ).toEqual({
+      monthly: "agreement_linked",
+      "one-time": "none",
+      pledged: "agreement_linked",
+      unlinked: "provider_only",
+    });
+    expect(
+      deriveGiftHistoryRows({
+        gifts: giftHistory,
+        filtersSort: {
+          issue: "needs_attention",
+          paymentStatus: "all",
+          sortDirection: "desc",
+          sortField: "giftDate",
+        },
+      }).map((row) => row.id),
+    ).toEqual(["unlinked"]);
+  });
+
   it("titles a gift closed by a lost dispute before posting as reversed", async () => {
     const [donation] = baseTables.donations ?? [];
     const [stagedGift] = baseTables.staged_gifts ?? [];
@@ -617,6 +703,146 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
   });
 
+  describe("AL-2671 FR-68, FR-77, FR-116: a gift's state on the CRM record", () => {
+    const STARTED_AT = "2026-12-22T09:15:00.000Z";
+
+    async function recordOf({
+      donation = {},
+      staged = {},
+      extra = {},
+    }: {
+      donation?: Row;
+      staged?: Row;
+      extra?: Record<string, Row[]>;
+    }) {
+      const detail = await getAdminCrmDonorDetail({
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donations: [
+            {
+              ...baseTables.donations[0],
+              id: "paid",
+              intake_format: "line_based",
+              gift_date: STARTED_AT,
+              created_at: STARTED_AT,
+              ...donation,
+            },
+          ],
+          staged_gifts: [
+            {
+              ...baseTables.staged_gifts[0],
+              donation_id: "paid",
+              id: "staged-paid",
+              status: "needs_review",
+              receipt_status: "pending",
+              posted_at: null,
+              gift_date: null,
+              ...staged,
+            },
+          ],
+          ...extra,
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      const row = detail.giftHistory.find((gift) => gift.id === "paid");
+      const entry = detail.timeline.find((item) => item.id === "gift:paid");
+
+      if (!row || !entry) {
+        throw new Error("The record lists no gift.");
+      }
+
+      return { row, entry };
+    }
+
+    it("a paid gift under review is waiting, not received, and says it was started (red: Gift received)", async () => {
+      const { row, entry } = await recordOf({});
+
+      expect(entry).toMatchObject({
+        title: "Gift waiting for review",
+        paymentStatus: "pending",
+        dateKind: "started",
+        occurredAt: STARTED_AT,
+      });
+      expect(row.shared).toMatchObject({
+        postingState: "needs_review",
+        giftDatePending: true,
+        receiptDue: "not_yet",
+        paymentStatus: "completed",
+      });
+      expect(row.receiptLabel).toBe("Not yet");
+    });
+
+    it("a dated gift that is ready to post says so, under its own date", async () => {
+      const { entry } = await recordOf({
+        donation: { gift_date: "2026-12-21" },
+        staged: { status: "ready_to_post", gift_date: "2026-12-21" },
+      });
+
+      expect(entry).toMatchObject({
+        title: "Gift ready to post",
+        paymentStatus: "pending",
+        occurredAt: "2026-12-21",
+      });
+      expect(entry?.dateKind).toBeUndefined();
+    });
+
+    it("a dispute the viewer may read is on the gift; without the right to read it nothing says one exists", async () => {
+      const dispute = {
+        tenant_id: "tenant-1",
+        donation_id: "paid",
+        status: "open",
+        reserved_cents: 4000,
+        amount_cents: 4000,
+        currency: "usd",
+      };
+
+      const seen = await recordOf({ extra: { gift_disputes: [dispute] } });
+      const unseen = await recordOf({});
+
+      expect(seen.row.shared.dispute).toEqual({
+        state: "open",
+        amountCents: 4000,
+        currencyCode: "USD",
+      });
+      expect(JSON.stringify(unseen)).not.toMatch(/dispute/i);
+    });
+
+    it("shows the receipt state the contributions list shows, without its version", async () => {
+      const { row } = await recordOf({
+        extra: {
+          staff_receipt_delivery_states: [
+            {
+              contribution_id: "paid",
+              state: "held",
+              receipt_status: "pending",
+              facts_version: 1,
+              receipt_number: 12,
+              reason: null,
+              attempted_at: null,
+              next_attempt_at: null,
+            },
+          ],
+        },
+      });
+
+      expect(row.receiptLabel).toBe("Held");
+      expect(row.shared).not.toHaveProperty("receiptDue");
+    });
+
+    it("a gift with no date at all never appears in 1970", async () => {
+      const { row, entry } = await recordOf({
+        donation: { gift_date: null, created_at: null },
+      });
+
+      expect(row.shared.giftDate).toBe("");
+      expect(entry.occurredAt).toBe("");
+      expect(JSON.stringify([row, entry])).not.toContain("1970");
+    });
+  });
+
   it("selects the donor's assignment without the owner login", async () => {
     const client = createSupabaseFixture(baseTables);
     await getAdminCrmDonorDetail({
@@ -625,7 +851,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       sessionClient: client.sessionClient,
       tenantId: "tenant-1",
     });
-    const columns = client.selects.get("donors")?.split(/\s*,\s*/);
+    const columns = client.selects.get("donors")?.[0]?.split(/\s*,\s*/);
     expect(columns).toContain("ministry_assignment_id");
     expect(columns).not.toContain("missionary_id");
   });
@@ -641,16 +867,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ...baseTables,
       donors: [donorWithOwner],
       missionaries: [
-        {
-          tenant_id: "tenant-1",
-          id: "missionary-1",
-          profile: { profile_id: "login-other", display_name: "Someone Else" },
-        },
-        {
-          tenant_id: "tenant-1",
-          id: "worker-owner",
-          profile: { profile_id: "login-owner", display_name: "Priya Nair" },
-        },
+        standardWorker("missionary-1", "tenant-1", "Someone Else"),
+        standardWorker("worker-owner", "tenant-1", "Priya Nair"),
       ],
       profiles: [{ id: "login-other", display_name: "Someone Else" }],
     });
@@ -666,19 +884,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.missionaryName).toBe("Priya Nair");
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
-      "crm_missionary_labels",
       "posted_gift_effective_lines_for_staff",
       "staff_receipt_delivery_states",
     ]);
-
-    const labelCall = client.rpc.mock.calls.find(
-      ([name]) => name === "crm_missionary_labels",
-    );
-
-    expect(labelCall?.[1].p_ids).toContain("worker-owner");
+    expect(client.selects.get("missionaries")).toEqual([WORKER_NAMES_SELECT]);
   });
 
-  it("keeps an assignment returned by the organization's labels without a readable name", async () => {
+  it("keeps an assignment whose worker record cannot be read, and withholds the name", async () => {
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -689,11 +901,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         ],
         missionaries: [
           ...baseTables.missionaries,
-          {
-            tenant_id: "tenant-1",
-            id: "worker-owner",
-            profile: { profile_id: null },
-          },
+          { tenant_id: "tenant-1", id: "worker-owner", party: null },
         ],
       }).sessionClient,
       tenantId: "tenant-1",
@@ -701,7 +909,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(detail.donor).toMatchObject({
       ownerAssignmentId: "worker-owner",
-      missionaryName: null,
+      missionaryName: "Name withheld",
     });
   });
 
@@ -725,11 +933,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           ],
           missionaries: [
             ...baseTables.missionaries,
-            {
-              tenant_id: "tenant-2",
-              id: "worker-b",
-              profile: { display_name: "Other Org Worker" },
-            },
+            standardWorker("worker-b", "tenant-2", "Other Org Worker"),
           ],
         }).sessionClient,
         tenantId: "tenant-1",
@@ -817,11 +1021,9 @@ describe("Phase 5 CRM donor detail and reports", () => {
       "contributions.request_corrections",
     ];
 
-    // Without a policy row, the conservative default requires approval, so
-    // request affordances surface for request-capable staff.
     const fixture = createSupabaseFixture(baseTables);
 
-    const conservative = await getAdminCrmDonorDetail({
+    const withoutSavedPolicy = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
@@ -838,7 +1040,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     // Provider-touching requests still require their direct provider
     // capabilities; request-only staff receive correction requests only.
     expect(
-      conservative.giftHistory[0]?.inlineActions?.entries
+      withoutSavedPolicy.giftHistory[0]?.inlineActions?.entries
         .map((entry) => entry.actionType)
         .sort(),
     ).toEqual(["amount_correction", "fund_correction"]);
@@ -889,7 +1091,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
-        donation_crm_links: [],
         donations,
         staged_gifts: [],
       }).sessionClient,
@@ -898,6 +1099,186 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(detail.giftHistory).toHaveLength(100);
     expect(detail.giftHistoryTruncated).toBe(true);
+  });
+
+  it("lists a gift once when it posts between the unposted-intake read and the posted-record read", async () => {
+    const [donationTemplate] = baseTables.donations;
+
+    assert.isDefined(donationTemplate);
+
+    const racedDonation = {
+      ...donationTemplate,
+      id: "donation-raced",
+      intake_format: "line_based",
+      gift_date: "2026-02-15",
+      created_at: "2026-02-15T12:00:00.000Z",
+      amount: 5000,
+    };
+
+    const postedGiftHeader = {
+      id: "posted-raced",
+      tenant_id: "tenant-1",
+      donor_id: "donor-1",
+      donation_id: "donation-raced",
+      amount: 5000,
+      fee_cover_amount_cents: 0,
+      posted_at: "2026-02-15T12:00:01.000Z",
+    };
+
+    const postedGiftLine = {
+      tenant_id: "tenant-1",
+      posted_gift_id: "posted-raced",
+      legal_entity_id: "le-1",
+      gift_date: "2026-02-15",
+      currency: "usd",
+      effective_amount_cents: 5000,
+      fund_id: "fund-1",
+      missionary_id: null,
+      donor_id: "donor-1",
+      recorded_outside_asym: false,
+    };
+
+    const tables = {
+      ...baseTables,
+      donations: [racedDonation],
+      staged_gifts: [],
+      posted_gifts: [postedGiftHeader],
+      posted_gift_effective_lines: [postedGiftLine],
+      staff_posted_contribution_rows: [
+        {
+          donation_id: "donation-raced",
+          correction_state: "none",
+          line_count: 1,
+          lines: [
+            {
+              line_number: 1,
+              fund_id: "fund-1",
+              fund_name: "General Fund",
+              missionary_id: null,
+              worker_public_name: null,
+              is_fee_cover: false,
+              amount: 5000,
+            },
+          ],
+        },
+      ],
+    } satisfies Record<string, Row[]>;
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture(tables, undefined, {
+        posted_gifts: [],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toHaveLength(1);
+    expect(detail.giftHistory[0]?.id).toBe("donation-raced");
+    expect(detail.support.lifetimeGivingCents).toBe(5000);
+  });
+
+  it("lists a gift that posts while its effective lines are read, with one read of its posted_gifts header", async () => {
+    const postedGiftHeader = {
+      id: "posted-mid-request",
+      tenant_id: "tenant-1",
+      donor_id: "donor-1",
+      donation_id: null,
+      amount: 6500,
+      fee_cover_amount_cents: 0,
+      posted_at: "2026-02-18T12:00:01.000Z",
+    };
+
+    const postedGiftLine = {
+      tenant_id: "tenant-1",
+      posted_gift_id: "posted-mid-request",
+      legal_entity_id: "le-1",
+      gift_date: "2026-02-18",
+      currency: "usd",
+      effective_amount_cents: 6500,
+      fund_id: "fund-1",
+      missionary_id: null,
+      donor_id: "donor-1",
+      recorded_outside_asym: true,
+    };
+
+    const postedGifts: Row[] = [];
+
+    const tables = {
+      ...baseTables,
+      donations: [],
+      staged_gifts: [],
+      posted_gifts: postedGifts,
+      get posted_gift_effective_lines() {
+        postedGifts.push(postedGiftHeader);
+
+        return [postedGiftLine];
+      },
+    };
+
+    const fixture = createSupabaseFixture(tables);
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: fixture.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(
+      fixture.from.mock.calls.filter(([route]) => route === "posted_gifts"),
+    ).toHaveLength(1);
+    expect(detail.giftHistory).toHaveLength(1);
+    expect(detail.giftHistory[0]?.id).toBe("posted-mid-request");
+    expect(detail.support.lifetimeGivingCents).toBe(6500);
+  });
+
+  it("omits the USD unlisted-giving hint when an unlisted settled legacy gift is non-USD", async () => {
+    const [donationTemplate] = baseTables.donations;
+
+    assert.isDefined(donationTemplate);
+
+    const usdRecentGifts = Array.from({ length: 100 }, (_, index) => ({
+      ...donationTemplate,
+      id: `donation-usd-${String(index + 1).padStart(3, "0")}`,
+      intake_format: "legacy_header",
+      currency: "usd",
+      status: "completed",
+      gift_date: "2026-02-10",
+      created_at: new Date(Date.UTC(2026, 1, 10, 0, index)).toISOString(),
+      amount: 1000,
+    }));
+
+    const cadOlderGift = {
+      ...donationTemplate,
+      id: "donation-cad-unlisted",
+      intake_format: "legacy_header",
+      currency: "cad",
+      status: "completed",
+      gift_date: "2025-01-01",
+      created_at: "2025-01-01T00:00:00.000Z",
+      amount: 7500,
+    };
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donations: [...usdRecentGifts, cadOlderGift],
+        staged_gifts: [],
+        posted_gifts: [],
+        posted_gift_effective_lines: [],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toHaveLength(100);
+    expect(detail.giftHistoryTruncated).toBe(true);
+    expect(detail.support.unlistedGivingCents).toBe(0);
   });
 
   it("says the timeline holds only the newest activities when the donor has more than 50 (FR-05, SD-07)", async () => {
@@ -1137,34 +1518,142 @@ describe("Phase 5 CRM donor detail and reports", () => {
     },
   );
 
-  it("reports leftover CRM gift-link rows that still need reconciliation", async () => {
-    const report = await buildAdminCrmReport({
-      params: {
-        filters: {
-          dateFrom: null,
-          dateTo: null,
-          search: null,
+  describe("one gift split between a real General Fund, a worker and a fund that cannot be found (FR-69)", () => {
+    const baseDonation = baseTables.donations[0];
+
+    const splitTables = {
+      ...baseTables,
+      staged_gifts: [],
+      donations: [
+        {
+          ...baseDonation,
+          id: "donation-split",
+          amount: 10_000,
+          refund_amount: 0,
+          fund_id: null,
+          missionary_id: null,
         },
-        slice: "sync-failures",
-      },
-      sessionClient: createSupabaseFixture({
-        donation_crm_links: [
-          {
-            id: "link-1",
-            link_status: "queued",
-            scope: "parent",
-            tenant_id: "tenant-1",
-            updated_at: "2026-05-10T00:00:00.000Z",
+      ],
+      contribution_adjustments: [
+        {
+          id: "adjustment-split",
+          tenant_id: "tenant-1",
+          donation_id: "donation-split",
+          adjustment_type: "allocation",
+          status: "applied",
+          created_at: "2026-05-11T00:00:00.000Z",
+          effective_values: {
+            designationLines: [
+              { id: "l1", amountCents: 5000, fundId: "fund-1" },
+              { id: "l2", amountCents: 3000, missionaryId: "missionary-1" },
+              { id: "l3", amountCents: 2000, fundId: "fund-lost" },
+            ].map((line) => ({
+              fundId: null,
+              missionaryId: null,
+              memo: null,
+              ...line,
+            })),
           },
-        ],
-      }).sessionClient,
-      tenantId: "tenant-1",
+        },
+      ],
+    } satisfies Record<string, Row[]>;
+
+    it("groups each part under its own label in the record's giving summary", async () => {
+      const detail = await getAdminCrmDonorDetail({
+        crmWritesEnabled: false,
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture(splitTables).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      expect(
+        detail.support.byFund.map((fund) => [
+          fund.fundId,
+          fund.fundName,
+          fund.amountCents,
+        ]),
+      ).toEqual([
+        ["fund-1", "General Fund", 5000],
+        [null, "No fund", 3000],
+        ["fund-lost", "Unnamed fund", 2000],
+      ]);
     });
 
-    expect(report.rows.map((row) => row.metadata.source)).toEqual([
-      "donation_crm_links",
-    ]);
-    expect(report.rows[0]?.label).toMatch(/leftover|reconciliation/i);
+    it("groups each part under its own label in the fund report", async () => {
+      const report = await buildAdminCrmReport({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture(splitTables).sessionClient,
+        params: {
+          slice: "funds",
+          filters: { dateFrom: null, dateTo: null, search: null },
+        },
+      });
+
+      expect(report.rows.map((row) => [row.label, row.amountCents])).toEqual([
+        ["General Fund", 5000],
+        ["No fund", 3000],
+        ["Unnamed fund", 2000],
+      ]);
+    });
+
+    it("writes the same two labels to the CSV", async () => {
+      const [splitGift] = splitTables.contribution_adjustments;
+      const [donation] = splitTables.donations;
+      assert.isDefined(splitGift);
+      assert.isDefined(donation);
+
+      const groups = await buildAdminCrmExportGroups({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture({
+          ...splitTables,
+          donations: [{ ...donation, amount: 8000 }],
+          contribution_adjustments: [
+            {
+              ...splitGift,
+              effective_values: {
+                designationLines:
+                  splitGift.effective_values.designationLines.slice(0, 2),
+              },
+            },
+          ],
+        }).sessionClient,
+        params: {
+          slice: "funds",
+          filters: { dateFrom: null, dateTo: null, search: null },
+        },
+      });
+
+      const { csv } = serializeAdminCrmReportCsv(
+        groups,
+        {
+          assignmentId: "membership-1",
+          userId: "user-1",
+          tenantId: "tenant-1",
+          revision: "v1",
+          membershipRole: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+        policies("mission_control", "crm_report_groups", [
+          { fieldKey: "label" },
+          { fieldKey: "net_amount_cents" },
+        ]),
+      );
+
+      expect(csv).toContain('"General Fund","5000"');
+      expect(csv).toContain('"No fund","3000"');
+      expect(csv).not.toContain("Unassigned");
+    });
+  });
+
+  it("answers the removed sync-failures slice as it answers any unknown slice", () => {
+    const parse = (slice: string) => () =>
+      parseAdminCrmReportParams(new URLSearchParams({ slice }));
+
+    expect(parse("sync-failures")).toThrow(z.ZodError);
+    expect(parse("regions")).toThrow(z.ZodError);
+    expect(parse("funds")()).toMatchObject({ slice: "funds" });
   });
 
   it("A11: identity-restricted export treats a donor with named defaults whose posted gift in period was anonymous as anonymous and omits their group id from audit", async () => {

@@ -1,7 +1,7 @@
+import { z } from "zod";
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import { isCompletedContributionPaymentStatus } from "./catalog";
-import { mergeCrmPostLinksByAuthority } from "./crm-post-state";
 import { buildContributionDetail } from "./detail-read-model";
 import { resolveTenantReceiptDeliveryPolicy } from "./receipt-delivery";
 import type { ContributionActionType } from "./types";
@@ -14,18 +14,20 @@ import {
   loadStaffGiftHolds,
 } from "../../shared/line-based-gifts";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
-import { missionariesWithLoginProfiles } from "../../shared/queries";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
+import {
+  CONTRIBUTION_GIVER_COLUMNS,
+  contributionGiverColumnsSchema,
+  contributionGiverFromColumns,
+} from "../contribution-shared/giver-visibility";
 import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
-import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 import { loadCrmMissionaryLabels } from "../crm/member-labels";
 
-import type { CrmPostLinkInput } from "./crm-post-state";
 import type { ContributionDetail } from "./detail-read-model";
 import type {
   DesignationAllocationInput,
@@ -35,7 +37,10 @@ import type {
   ContributionAdjustmentEffectiveValues,
   ContributionAdjustmentRecord,
 } from "../contribution-shared/effective-values";
-import type { SharedContributionCorrectionState } from "../contribution-shared/row-contract";
+import type {
+  SharedContributionCorrectionState,
+  SharedContributionGiverInput,
+} from "../contribution-shared/row-contract";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Json, JsonObject, Tables } from "@asym/database/types";
 
@@ -117,10 +122,7 @@ function normalizeDonation(row: Partial<Tables<"donations">>) {
     stripeRefundIds: asStringArray(row.stripe_refund_ids),
     providerAccountRef: asString(row.provider_account_ref),
     livemode: asNullableBoolean(row.livemode),
-    giftDate:
-      asString(row.gift_date) ??
-      asString(row.created_at) ??
-      new Date(0).toISOString(),
+    giftDate: asString(row.gift_date) ?? "",
     campaignId: asString(row.campaign_id),
     pledgeId: asString(row.pledge_id),
     processedAt: asString(row.processed_at),
@@ -259,37 +261,13 @@ async function loadDesignationMissionaries(
   input: ContributionDetailReader & { tenantId: string },
   missionaryIds: string[],
 ): Promise<{ id: string; display_name: string | null }[]> {
-  if (missionaryIds.length === 0) {
-    return [];
-  }
-
-  if (input.sessionClient) {
-    const labels = await loadCrmMissionaryLabels(
-      input.sessionClient,
-      input.tenantId,
-      missionaryIds,
-    );
-
-    return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
-  }
-
-  const missionariesResult = await missionariesWithLoginProfiles(
-    input.supabaseAdmin,
+  const labels = await loadCrmMissionaryLabels(
+    tableReaderOf(input),
     input.tenantId,
     missionaryIds,
   );
 
-  assertNoError(
-    missionariesResult.error,
-    "Failed to load contribution missionary metadata.",
-  );
-
-  return (missionariesResult.data ?? []).map((row) => ({
-    id: asString(row.id) ?? "",
-    display_name: resolveContributionProfileLabel(
-      isRecord(row.profile) ? row.profile : null,
-    ),
-  }));
+  return Array.from(labels, ([id, display_name]) => ({ id, display_name }));
 }
 
 export function readDesignationAllocation(
@@ -316,6 +294,7 @@ export function readDesignationFund(row: JsonObject): DesignationFundInput {
     end_date: asString(row.end_date),
     system_purpose: asString(row.system_purpose),
     fund_kind: asString(row.fund_kind),
+    restriction_class: asString(row.restriction_class),
   };
 }
 
@@ -370,7 +349,7 @@ export async function loadDesignationSetData(
       ? reader
           .from("funds")
           .select(
-            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+            "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind, restriction_class",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)
@@ -408,29 +387,6 @@ function collectEffectiveReferenceIds(input: {
   }
 
   return { fundIds, missionaryIds };
-}
-
-type CrmLinkRow = Pick<
-  Tables<"donation_crm_links">,
-  | "id"
-  | "scope"
-  | "allocation_id"
-  | "link_status"
-  | "twenty_record_id"
-  | "last_error"
->;
-
-function mapCrmLinks(rows: CrmLinkRow[] | null): CrmPostLinkInput[] {
-  const links: CrmPostLinkInput[] = (rows ?? []).map((link) => ({
-    id: asString(link.id) ?? "",
-    scope: link.scope === "designation" ? "designation" : "parent",
-    allocationId: asString(link.allocation_id),
-    linkStatus: asString(link.link_status),
-    twentyRecordId: asString(link.twenty_record_id),
-    lastError: asString(link.last_error),
-  }));
-
-  return [...new Map(links.map((link) => [link.id, link])).values()];
 }
 
 const HISTORY_LIMIT = 50;
@@ -522,19 +478,57 @@ async function loadContributionHolds(
   return await loadGiftHolds(input.supabaseAdmin, input.tenantId, stagedGiftId);
 }
 
+const DETAIL_DONATION_COLUMNS =
+  "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode";
+
+async function readDetailDonation(
+  input: ContributionDetailReadInput,
+  reader: TableReader,
+) {
+  if (input.sessionClient) {
+    return await input.sessionClient
+      .rpc("staff_contribution_list", {
+        p_donation_ids: [input.contributionId],
+      })
+      .select(`${DETAIL_DONATION_COLUMNS}, ${CONTRIBUTION_GIVER_COLUMNS}`)
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.contributionId)
+      .single();
+  }
+
+  return await reader
+    .from("donations")
+    .select(`${DETAIL_DONATION_COLUMNS}, is_anonymous`)
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.contributionId)
+    .single();
+}
+
+const detailGiverColumnsSchema = contributionGiverColumnsSchema.extend({
+  pledge_id: z.string().nullish(),
+});
+
+function detailGiverOf(
+  input: ContributionDetailReadInput,
+  row: z.infer<typeof detailGiverColumnsSchema>,
+): SharedContributionGiverInput {
+  if (input.sessionClient) {
+    return contributionGiverFromColumns(row);
+  }
+
+  return {
+    isAnonymous: row.is_anonymous === true,
+    withheld: false,
+    pledgeLinked: (row.pledge_id ?? null) !== null,
+    intakeContact: null,
+  };
+}
+
 async function loadContributionOperationDetail(
   input: ContributionDetailReadInput,
 ): Promise<ContributionDetail> {
   const reader = tableReaderOf(input);
-
-  const donationResult = await reader
-    .from("donations")
-    .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.contributionId)
-    .single();
+  const donationResult = await readDetailDonation(input, reader);
 
   if (
     donationResult.error ||
@@ -549,6 +543,11 @@ async function loadContributionOperationDetail(
 
   const donation = normalizeDonation(donationResult.data);
 
+  const giver = detailGiverOf(
+    input,
+    detailGiverColumnsSchema.parse(donationResult.data),
+  );
+
   const adjustments = await loadContributionAdjustments({
     reader,
     tenantId: input.tenantId,
@@ -561,7 +560,6 @@ async function loadContributionOperationDetail(
     auditResult,
     correctionResult,
     correctionRequestResult,
-    crmLinksResult,
     pledgeRow,
     pledgeGiftHistoryResult,
   ] = await Promise.all([
@@ -604,14 +602,6 @@ async function loadContributionOperationDetail(
       .eq("donation_id", input.contributionId)
       .order("created_at", { ascending: false })
       .limit(50),
-    reader
-      .from("donation_crm_links")
-      .select(
-        "id, scope, allocation_id, link_status, twenty_record_id, last_error",
-      )
-      .eq("tenant_id", input.tenantId)
-      .eq("donation_id", input.contributionId)
-      .order("created_at", { ascending: true }),
     maybeFetchTenantRow({
       reader,
       table: "donor_pledges",
@@ -643,7 +633,6 @@ async function loadContributionOperationDetail(
     "Failed to load correction requests.",
   );
 
-  assertNoError(crmLinksResult.error, "Failed to load CRM record links.");
   assertNoError(
     pledgeGiftHistoryResult.error,
     "Failed to load recurring agreement gift history.",
@@ -736,65 +725,16 @@ async function loadContributionOperationDetail(
     ? asString(pledgeRow.missionary_id)
     : null;
 
-  const [designationData, stagedGiftParentCrmLinksResult] = await Promise.all([
-    loadDesignationSetData({
-      ...detailReaderOf(input),
-      tenantId: input.tenantId,
-      stagedGiftId: stagedGift?.id ?? null,
-      donationFundId: donation.fundId,
-      extraFundIds: [...effectiveReferences.fundIds, pledgeFundId],
-      extraMissionaryIds: [
-        ...effectiveReferences.missionaryIds,
-        pledgeMissionaryId,
-      ],
-    }),
-    stagedGift?.id
-      ? reader
-          .from("donation_crm_links")
-          .select(
-            "id, scope, allocation_id, link_status, twenty_record_id, last_error",
-          )
-          .eq("tenant_id", input.tenantId)
-          .eq("scope", "parent")
-          .eq("staged_gift_id", stagedGift.id)
-          .order("created_at", { ascending: true })
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-
-  assertNoError(
-    stagedGiftParentCrmLinksResult.error,
-    "Failed to load staged gift CRM record links.",
-  );
-
-  const allocationIds = uniqueReferenceIds(
-    designationData.allocations.map((allocation) => allocation.id),
-  );
-
-  const designationCrmLinksResult =
-    allocationIds.length > 0
-      ? await reader
-          .from("donation_crm_links")
-          .select(
-            "id, scope, allocation_id, link_status, twenty_record_id, last_error",
-          )
-          .eq("tenant_id", input.tenantId)
-          .eq("scope", "designation")
-          .in("allocation_id", allocationIds)
-          .order("created_at", { ascending: true })
-      : { data: [], error: null };
-
-  assertNoError(
-    designationCrmLinksResult.error,
-    "Failed to load designation CRM record links.",
-  );
-
-  const crmLinks = mergeCrmPostLinksByAuthority({
-    // A staged gift is the current parent authority. Keep it ahead of a
-    // donation-keyed legacy parent so the detail model cannot surface stale
-    // CRM status, record IDs, or errors.
-    stagedGiftParentLinks: mapCrmLinks(stagedGiftParentCrmLinksResult.data),
-    donationLinks: mapCrmLinks(crmLinksResult.data),
-    designationLinks: mapCrmLinks(designationCrmLinksResult.data),
+  const designationData = await loadDesignationSetData({
+    ...detailReaderOf(input),
+    tenantId: input.tenantId,
+    stagedGiftId: stagedGift?.id ?? null,
+    donationFundId: donation.fundId,
+    extraFundIds: [...effectiveReferences.fundIds, pledgeFundId],
+    extraMissionaryIds: [
+      ...effectiveReferences.missionaryIds,
+      pledgeMissionaryId,
+    ],
   });
 
   const pledgeFund = pledgeFundId
@@ -862,6 +802,7 @@ async function loadContributionOperationDetail(
     postedLines,
     postedCorrectionState,
     donation,
+    giver,
     donor:
       donorRow || donation.donorId
         ? {
@@ -899,7 +840,6 @@ async function loadContributionOperationDetail(
     allocations: designationData.allocations,
     allocationFunds: designationData.funds,
     allocationMissionaries: designationData.missionaries,
-    crmLinks,
     recurringAgreement: pledgeRow
       ? {
           id: asString(pledgeRow.id) ?? donation.pledgeId ?? "",

@@ -511,10 +511,12 @@ export interface ParkedProviderResolution {
 export interface ParkedProviderWorkItem {
   id: string;
   kind: ParkedProviderResolution["item_kind"];
+  provenance?: "event" | "reconciliation";
   state: string;
   generation: number;
   attempt?: number;
   createdAt: string;
+  eventType?: string;
   requestKind?: "create_payment" | "cancel_payment" | "refund";
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;

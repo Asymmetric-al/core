@@ -17,6 +17,6 @@ remains. Gift begin keeps no GraphQL adapter, and `donation-lifecycle` (as
 amended by this change) holds its HTTP path. WP4b removes the endpoint, its
 handler and its approved exception in the data-access boundary guide in the
 same change, with the comment and reaction command modules that only the
-handler called. No comment command runs after that: HTTP comments POST remains
-a read-only demo no-op, and `atomic_add_post_comment` stays in the database
-until a contract migration drops it (ADR-0120).
+handler called. No comment command runs after that: HTTP comments POST
+refuses until comments are saved (AL-2911), and `atomic_add_post_comment` stays
+in the database until a contract migration drops it (ADR-0120).

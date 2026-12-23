@@ -168,14 +168,18 @@ below record the set as #2256 froze it, not current authorization:
     verified platform operator on an aal2 session who holds the
     administrator flag, and no bundle holds `eve.manage`.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
-  - `validate_eve_notification_recipient`: since WP2c, a live
-    administrator of the tenant (a staff row with the flag) whose profile
-    has an email, in the release that opens the recipient PATCH to
-    platform operators.
+  - `validate_eve_notification_recipient`: since AL-2910
+    (`20270312004000`) it asks `eve_notification_recipient_eligible` below
+    and names no profile, so it leaves the set.
   - `eve_notification_recipient_eligible`: added by the Eve human
-    commands, B (AL-2681, `20261224020000`), the same condition for the
-    recipient command, read before it writes; it names profiles beside the
-    membership's `tenant_id` and reads no profile's tenant.
+    commands, B (AL-2681, `20261224020000`): a live administrator of the
+    tenant (a staff row with the flag) who has an email, and since AL-2910 whose
+    login is on the platform operator list. Since `20270318010000`
+    (AL-2671) the email is the login's current address, not the profile's
+    copy. The recipient
+    command, the trigger above and the notification worker's read ask it; it
+    names profiles beside the membership's `tenant_id` and reads no
+    profile's tenant.
   - `assert_eve_launch_profile`: a live row of the role's kind since R1;
     since WP2c the `super_admin` actor is a platform operator (the operator
     list) with a live row in the tenant.
@@ -256,12 +260,16 @@ below record the set as #2256 froze it, not current authorization:
     login also links, has no photo and is named only by an
     alias or not at all.
   - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4; updated by WP4b
-    PR 1, `20270134010000`): the Member Care directory and detail reader, gated
-    on active tenant scope and `care.access`. It resolves linked logins through
-    `public.account_links` joined to `public.profiles` on `user_id` (no longer
-    joining `missionaries.profile_id`) and filters only `missionaries.tenant_id`
-    and `account_links.tenant_id`, never `profiles.tenant_id`; the lexical scan
-    keeps it.
+    PR 1, `20270134010000`, and by AL-2671 FR-38, `20270261020000`): the
+    Member Care directory and detail reader, gated on active tenant scope and
+    `care.access`. It resolves linked logins through `public.account_links`
+    joined to `public.profiles` on `user_id` (no longer joining
+    `missionaries.profile_id`) and filters only `missionaries.tenant_id` and
+    `account_links.tenant_id`, never `profiles.tenant_id`; the lexical scan
+    keeps it. It names a worker by the staff directory's rule (D-411): a
+    restricted or high-risk worker has no `first_name`, `last_name` or
+    `full_name` and is named through `private.worker_public_name_for`, because
+    `care.access` is not Security Clearance (Phase 10 PRD A7).
   - `admin_missionary_directory_rows` (AL-2677, WP4b PR 1, `20270134010000`;
     W4b-R22, W4b-R23): the 7-column non-care staff directory reader, gated on
     `authz.current_tenant_id()` and `authz.staff_read()`. It resolves linked
@@ -371,9 +379,11 @@ function and trigger off `profiles.role`, `profiles.tenant_id`,
 is the Party its account link names, never a copy on the row, and a worker
 row answers for a login only while that login is its Party's sole account link
 (`account_links` allows several logins per Party). The assignment resolver, the
-own-ministry and Add Partner commands, the ministry-update commands, the worker
-names in CRM and contribution readers and `linkedLoginsByParty` in
-`packages/api` all apply that rule. `authenticated` gains a column grant on
+own-ministry and Add Partner commands, the ministry-update commands and
+`linkedLoginsByParty` in `packages/api` all apply that rule. The worker names
+staff see in CRM and contribution readers do not use a login: they come from the
+worker's Party through `staffWorkerName`, which shows only the alias of a
+restricted or high-risk worker. `authenticated` gains a column grant on
 `missionaries.party_id`, the key the invoker readers
 `crm_missionary_labels` and `crm_relationships_page` follow to the account
 link; row security still decides which rows a caller sees. No trigger column

@@ -64,7 +64,7 @@ function caller() {
     isTenantAdmin: false,
     userId: id,
     profileId: id,
-    email: null,
+    email: "person@example.test",
     assignmentId: assignment,
     revision: "1",
   };
@@ -233,6 +233,7 @@ const tables = new Set([
   "donor_pledges",
   "posts",
   "donations",
+  "posted_gifts",
   "donor_activities",
   "donor_merge_candidates",
   "contribution_approval_policies",
@@ -249,6 +250,7 @@ const functions = new Set([
   "missionary_own_donor_activities",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
+  "missionary_posted_gift_history",
   "write_missionary_task",
   "decide_follower_request",
   "record_missionary_partner_activity",
@@ -408,14 +410,14 @@ const routes = [
     "missionary profile update",
     "update_own_profile",
     (handlers = mounted) =>
-      handlers.profileUpdate(request("PATCH", { missionField: "Training" })),
+      handlers.profileUpdate(request("PATCH", { location: "Training" })),
   ],
 ] as const;
 
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
-  email: "worker@example.test",
+  email: "person@example.test",
   avatar_url: null,
 };
 
@@ -615,7 +617,7 @@ beforeEach(() => {
         throw new Error("unscoped access");
       }
 
-      return query({ id, ...expectedProfile });
+      return query({ id, ...expectedProfile, email: "before@example.test" });
     },
   );
   fake.rpcReply.mockImplementation((fn: string) => {
@@ -636,7 +638,8 @@ beforeEach(() => {
       case "missionary_own_follower_requests":
       case "missionary_own_donor_activities":
       case "missionary_tenant_directory":
-      case "missionary_posted_effective_lines": {
+      case "missionary_posted_effective_lines":
+      case "missionary_posted_gift_history": {
         return query([]);
       }
 
@@ -942,7 +945,7 @@ describe("missionary handler delegation", () => {
         name === "field_policies"
           ? fieldPolicyQuery(params)
           : query(
-              name === "profiles" ? { id, email: "person@example.test" } : [],
+              name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
     fake.rpcReply.mockImplementation((fn: string) =>
@@ -1109,7 +1112,7 @@ describe("missionary handler delegation", () => {
 
   it("refuses a donor update without a selected missionary row", async () => {
     const response = await unassigned.updateDonor(
-      request("PATCH", { tags: [] }),
+      request("PATCH", { spouse: "Sam" }),
       {
         params: Promise.resolve({ donorId: id }),
       },
@@ -1124,7 +1127,7 @@ describe("missionary handler delegation", () => {
   });
 
   it.each([
-    () => patchDonor(request("PATCH", { tags: [] }), invalid),
+    () => patchDonor(request("PATCH", { spouse: "Sam" }), invalid),
     () =>
       tasks.GET(
         new NextRequest(

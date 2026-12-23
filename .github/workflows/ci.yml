@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [develop, production]
+    branches: [production]
   merge_group:
     types: [checks_requested]
 
@@ -28,6 +28,7 @@ jobs:
       requested: ${{ steps.plan.outputs.requested }}
       apps: ${{ steps.plan.outputs.apps }}
       tests-deferred: ${{ steps.plan.outputs.tests-deferred }}
+      database: ${{ steps.plan.outputs.database }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -273,12 +274,107 @@ jobs:
         timeout-minutes: 6
         run: node scripts/verify/ci-build.mjs --debug-prerender
 
-  # Every unit test on every event, split across shards to cut wall time
-  # (Vitest --shard: equal file counts, assigned by path hash). Each shard
-  # repeats setup, so billed minutes rise while wall time falls. fail-fast is
-  # off so one red shard cannot cancel the others and hide their failures;
+  # Before a change joins the merge queue: the unit tests that name a file it
+  # changed, and the tests that scan all app and package source.
+  affected-tests:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.base_ref != 'production' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Required by @asym/env when any test imports packages that load env (e.g. auth context).
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage verified canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh stage
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Require the repository's Bun and Node.js
+        run: node scripts/verify/bun-version.mjs --runtime
+      - run: bun ci --no-cache --backend=copyfile
+      - name: Verify installed canvas prebuild
+        run: bash scripts/github/canvas-prebuild.sh verify
+      - name: Run the unit tests that name a changed file
+        env:
+          AFFECTED_BASE: origin/${{ github.base_ref }}
+        run: node scripts/verify/tests-naming-changes.mjs --base "$AFFECTED_BASE" --run
+
+  # An early warning for a change to the database. The merge queue runs every
+  # database suite; this job runs the ones the change edits and the ones that
+  # read the whole schema, which a new table or function breaks most often.
+  affected-database:
+    needs: [compilation-plan]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.compilation-plan.outputs.database == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      RELEASE_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-migration-database
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Verify seed counts
+        run: node scripts/verify/seed-counts.mjs
+      - name: Run the database suites this change can break
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/verify/database-suites-for-change.mjs --base "$CI_BASE_SHA" --head "$CI_HEAD_SHA"
+
+  # Every unit test on every event that runs the long tests, split across
+  # shards to cut wall time (Vitest --shard: equal file counts, assigned by
+  # path hash). In the merge queue the first red shard stops the others, so the
+  # changes behind it restart sooner; elsewhere every shard finishes.
   # needs.test-unit.result is success only when every shard succeeded.
   test-unit:
+    needs: [lint, typecheck]
     if: >-
       (github.event_name != 'pull_request' ||
         github.base_ref == 'production') &&
@@ -287,7 +383,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
         shard: [1, 2, 3]
     env:
@@ -313,17 +409,7 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run unit tests
-        run: bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      # Each shard's coverage covers only its own files. Nothing merges or
-      # reads these reports; they are kept for inspection.
-      - name: Upload coverage artifact (best effort)
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: unit-test-coverage-${{ matrix.shard }}
-          path: coverage/
-          if-no-files-found: ignore
-          retention-days: 7
+        run: bun run test:unit --no-coverage --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   acceptance-tests:
     if: >-
@@ -372,6 +458,8 @@ jobs:
         lint,
         typecheck,
         build,
+        affected-tests,
+        affected-database,
         test-unit,
         acceptance-tests,
       ]
@@ -387,8 +475,9 @@ jobs:
         env:
           CI_BUILD_REQUESTED: ${{ needs.compilation-plan.outputs.requested }}
           CI_TESTS_DEFERRED: ${{ needs.compilation-plan.outputs.tests-deferred }}
+          CI_DATABASE_REQUESTED: ${{ needs.compilation-plan.outputs.database }}
           CI_RESULTS: >-
-            {"plan":"${{ needs.compilation-plan.result }}","format":"${{ needs.format.result }}","integrity":"${{ needs.integrity.result }}","lint":"${{ needs.lint.result }}","typecheck":"${{ needs.typecheck.result }}","unit":"${{ needs.test-unit.result }}","build":"${{ needs.build.result }}","acceptance":"${{ needs.acceptance-tests.result }}"}
+            {"plan":"${{ needs.compilation-plan.result }}","format":"${{ needs.format.result }}","integrity":"${{ needs.integrity.result }}","lint":"${{ needs.lint.result }}","typecheck":"${{ needs.typecheck.result }}","unit":"${{ needs.test-unit.result }}","build":"${{ needs.build.result }}","affected":"${{ needs.affected-tests.result }}","database":"${{ needs.affected-database.result }}","acceptance":"${{ needs.acceptance-tests.result }}"}
         run: node scripts/verify/ci-build-policy.mjs --gate
 
   ci-gate-comment:

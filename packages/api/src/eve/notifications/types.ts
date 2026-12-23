@@ -83,6 +83,7 @@ export interface EveNotificationRecord {
     secondsLeft: number;
     measuredFromMs: number;
     answeredAtMs: number;
+    leaseSeconds: number;
   };
 }
 
@@ -98,7 +99,5 @@ export interface EveNotificationRequest {
 }
 
 export interface EveNotificationRenderedMessage {
-  subject?: string;
   text: string;
-  html?: string;
 }

@@ -12,7 +12,7 @@ import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const ORG_FUND_SELECT =
-  "id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, public_note, is_active, shortcut_rank, created_at, updated_at";
+  "id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, public_note, is_active, shortcut_rank, deductibility_policy, goods_services_fmv, quid_pro_quo, in_kind_description, fund_code, created_at, updated_at";
 
 export const GET = withOperation(
   async ({ auth, sessionClient, requestId }) => {
@@ -34,8 +34,25 @@ export const GET = withOperation(
         );
       }
 
+      const fixed = await sessionClient.rpc("organization_fund_fixed_codes", {
+        p_tenant_id: auth.tenantId,
+      });
+
+      if (fixed.error) {
+        return rpcErrorResponse(
+          fixed.error,
+          "Failed to list organization-level funds.",
+          requestId,
+        );
+      }
+
+      const fixedIds = new Set(fixed.data);
+
       return noStoreJson({
-        funds: data ?? [],
+        funds: (data ?? []).map((fund) => ({
+          ...fund,
+          fund_code_fixed: fixedIds.has(fund.id),
+        })),
         requestId,
       });
     } catch (error) {

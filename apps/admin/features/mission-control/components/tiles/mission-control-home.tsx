@@ -317,11 +317,6 @@ function DashboardFiguresUnavailable() {
 export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   const { role, capabilities } = useMC();
 
-  const canOpenContributions = TILES.some(
-    (tile) =>
-      tile.id === "contributions" && isTileAllowed(tile, role, capabilities),
-  );
-
   const [showAllTools, setShowAllTools] = useState(false);
   const [modulesExpanded, setModulesExpanded] = useState(false);
   const quickActionsHeadingId = useId();
@@ -333,7 +328,10 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
       isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
   );
 
-  const { actions, workflows } = getHomeTasks(role, visibleTiles);
+  const canOpen = (tileId: string) =>
+    visibleTiles.some((tile) => tile.id === tileId);
+
+  const { actions, workflows } = getHomeTasks(role, capabilities, visibleTiles);
 
   const allTiles = [...TILES].sort(
     (a, b) =>
@@ -356,7 +354,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           Mission Control
         </h1>
 
-        {canOpenContributions ? <NeedsAttentionSummary /> : null}
+        {canOpen("contributions") ? <NeedsAttentionSummary /> : null}
 
         <section
           aria-labelledby={quickActionsHeadingId}
@@ -382,9 +380,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
           <>
             <MissionControlMetrics
               overviewMetrics={buildOverviewMetrics(stats)}
-              canOpenCrm={navigation.some(
-                (item) => item.href === "/crm" && item.roles.includes(role),
-              )}
+              canOpenCrm={canOpen("crm")}
             />
             <GivingTrendCard trend={stats.givingTrend} />
           </>

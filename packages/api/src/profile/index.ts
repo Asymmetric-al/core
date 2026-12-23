@@ -114,7 +114,6 @@ const profilePatchSchema = z
     displayName: z.string().trim().max(240).optional(),
     bio: z.string().trim().max(5000).nullable().optional(),
     tagline: z.string().trim().max(280).nullable().optional(),
-    missionField: z.string().trim().max(240).nullable().optional(),
     location: z.string().trim().max(240).nullable().optional(),
     phone: z.string().trim().max(80).nullable().optional(),
     avatarUrl: z.string().min(1).max(2048).nullable().optional(),
@@ -410,7 +409,7 @@ async function getProfile({ sessionClient, auth, request }: OperationContext) {
     }
   }
 
-  let profileResponseRow: OwnProfileRow = profile;
+  let profileResponseRow: OwnProfileRow = { ...profile, email: ctx.email };
 
   if (isDonor) {
     const donorAvatarUrl = await resolveDonorOwnAvatarUrl(
@@ -418,7 +417,7 @@ async function getProfile({ sessionClient, auth, request }: OperationContext) {
       profile.avatar_url,
     );
 
-    profileResponseRow = { ...profile, avatar_url: donorAvatarUrl };
+    profileResponseRow = { ...profileResponseRow, avatar_url: donorAvatarUrl };
   }
 
   const projected = await projectOwnProfileResponse({
@@ -611,10 +610,6 @@ export async function patchProfile({
     missionaryUpdate.tagline = patch.tagline || null;
   }
 
-  if (patch.missionField !== undefined) {
-    missionaryUpdate.mission_field = patch.missionField || null;
-  }
-
   if (patch.location !== undefined) {
     missionaryUpdate.location = patch.location || null;
   }
@@ -736,7 +731,7 @@ export async function patchProfile({
       throw toApiHttpError(profileError, "Unable to load profile.");
     }
 
-    profile = fetchedProfile;
+    profile = { ...fetchedProfile, email: ctx.email };
   }
 
   let responseProfile: OwnProfileRow = profile;

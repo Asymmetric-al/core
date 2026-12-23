@@ -87,7 +87,6 @@ export const isExempt = (file) =>
 
 export const CEILING_ROWS = `
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
-packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
 packages/api/src/auth/password.ts visitor_forwarding_fetch 2 ruling:D-2910
 packages/api/src/auth/sign-in.ts visitor_forwarding_fetch 1 ruling:D-2910

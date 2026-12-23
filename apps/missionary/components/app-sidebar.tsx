@@ -35,6 +35,7 @@ import {
 import { getNavGroups } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
+import { useResourcesOffered } from "./starting-guide-data";
 
 interface AppSidebarProps {
   role?: UserRole;
@@ -67,9 +68,10 @@ export function AppSidebar({
   tenantName = siteConfig.name,
 }: AppSidebarProps) {
   const pathname = usePathname();
-  const groups = getNavGroups(role);
   const { isMobile, setOpenMobile } = useSidebar();
   const isMissionary = role === "missionary";
+  const resources = useResourcesOffered({ enabled: isMissionary });
+  const groups = getNavGroups(role, { resources });
   const overdueTasks = useOverdueTaskCount(isMissionary);
 
   const followRequests =
@@ -113,25 +115,25 @@ export function AppSidebar({
       <SidebarHeader className="p-3">
         <Link
           href="/"
-          aria-label={`${tenantName} home`}
           onClick={closeOnMobile}
           className="group flex min-w-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           {tenantLogo ? (
             <Avatar className="size-8">
-              <AvatarImage src={tenantLogo} alt={tenantName} />
+              <AvatarImage src={tenantLogo} alt="" />
               <AvatarFallback>{tenantName.charAt(0)}</AvatarFallback>
             </Avatar>
           ) : (
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sm font-semibold text-sidebar-primary-foreground">
               {tenantName.charAt(0)}
             </div>
-          )}
-          <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
+          )}{" "}
+          <div className="flex min-w-0 flex-col group-data-[collapsible=icon]:sr-only">
             <span className="truncate text-sm font-semibold leading-tight tracking-tight text-sidebar-foreground">
               {tenantName}
             </span>
-          </div>
+          </div>{" "}
+          <span className="sr-only">home</span>
         </Link>
       </SidebarHeader>
       <SidebarContent

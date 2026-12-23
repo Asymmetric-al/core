@@ -46,3 +46,41 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-c33aa773f794
 - **WHEN** it attempts to read `public.donors` or to create a table
 - **THEN** the database refuses both
 - **AND** row isolation between tenants inside `cms` remains the responsibility of Payload's access functions, tested with two tenants
+
+### Requirement: An Open Page Ends With The Assignment It Was Rendered For
+
+An open page of Mission Control, the missionary workspace or Web Studio MUST stop showing its content within 3 seconds, while it is visible and the server answers within half a second, of the end of the assignment it was rendered for, or of its person's loss of the tenant administrator flag.
+
+The server MUST decide whether an assignment is live. A failed read, an unreachable server or an expired staff session MUST NOT be treated as an ended assignment, and asking MUST NOT count as staff activity.
+
+#### Scenario: A role changes while a record is on screen
+
+- **GIVEN** a person has a private care note open under their member care assignment
+- **WHEN** an administrator moves them to another role
+- **THEN** the note leaves the screen within 3 seconds with nobody at the page
+- **AND** the page's cached records are removed from the browser's memory
+
+#### Scenario: An answer arrives after the role ended
+
+- **GIVEN** a page asked for a record while its assignment was live
+- **WHEN** the assignment ends and the whole answer has arrived only after the page ended, or more than 2 seconds after it was asked for
+- **THEN** the page does not show the record
+
+#### Scenario: A person holds a role in two organizations
+
+- **GIVEN** a person has one page open in each of tenants A and B
+- **WHEN** their membership in tenant A is revoked
+- **THEN** the page in tenant A stops showing its content
+- **AND** the page in tenant B keeps working
+
+#### Scenario: The browser returns to a page it kept
+
+- **GIVEN** the browser kept a page in memory when its person left it
+- **WHEN** the person returns to it with Back
+- **THEN** its content is shown only after the server confirms that the assignment is live
+
+#### Scenario: The server cannot say
+
+- **WHEN** an open page cannot learn whether its assignment is live
+- **THEN** the page stays open
+- **AND** an answer whose last part arrived more than 2 seconds after it was asked for is not shown until the assignment is confirmed

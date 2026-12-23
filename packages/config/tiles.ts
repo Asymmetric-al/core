@@ -1,5 +1,5 @@
-import { EVERY_ROLE } from "./navigation";
-import type { Role } from "./navigation";
+import { isAccessAllowed } from "./navigation";
+import type { AccessRule, Role } from "./navigation";
 
 export interface QuickAction {
   label: string;
@@ -15,7 +15,7 @@ export interface RoleFeature {
   roles: Role[];
 }
 
-export interface Tile {
+export interface Tile extends AccessRule {
   id: string;
   title: string;
   route: string;
@@ -30,8 +30,6 @@ export interface Tile {
   /** Features listed after `inside`, only to these roles. */
   roleInside?: RoleFeature[];
   quickActions: QuickAction[];
-  roles: Role[];
-  requiredCapability?: string;
 }
 
 export const tiles: Tile[] = [
@@ -47,7 +45,7 @@ export const tiles: Tile[] = [
     quickActions: [
       { label: "Open Web Studio", href: "/web-studio", icon: "Globe" },
     ],
-    roles: ["fundraising", "staff", "admin"],
+    requiredAnyCapability: ["web_studio.edit", "web_studio.publish"],
   },
   {
     id: "crm",
@@ -66,14 +64,7 @@ export const tiles: Tile[] = [
         icon: "Users",
       },
     ],
-    roles: [
-      "fundraising",
-      "mobilizers",
-      "member_care",
-      "events",
-      "staff",
-      "admin",
-    ],
+    requiredCapability: "admin.crm.manage",
   },
   {
     id: "contributions",
@@ -89,7 +80,7 @@ export const tiles: Tile[] = [
         icon: "DollarSign",
       },
     ],
-    roles: ["finance", "events", "admin"],
+    requiredCapability: "admin.gifts.manage",
   },
   {
     id: "email",
@@ -101,7 +92,7 @@ export const tiles: Tile[] = [
     quickActions: [
       { label: "Open Email Studio", href: "/email", icon: "Mail" },
     ],
-    roles: ["fundraising", "admin"],
+    roles: ["admin"],
   },
   {
     id: "pdf",
@@ -114,7 +105,7 @@ export const tiles: Tile[] = [
     quickActions: [
       { label: "Open PDF Studio", href: "/pdf", icon: "FileText" },
     ],
-    roles: ["finance", "admin"],
+    roles: ["admin"],
   },
   {
     id: "sign",
@@ -125,7 +116,7 @@ export const tiles: Tile[] = [
     purpose: "Send documents for signature and keep the signed copies.",
     inside: "Signature requests · Templates · Signed documents",
     quickActions: [],
-    roles: ["mobilizers", "events", "admin"],
+    requiredCapability: "admin.dashboard.access",
   },
   {
     id: "mobilize",
@@ -143,7 +134,7 @@ export const tiles: Tile[] = [
         icon: "Globe",
       },
     ],
-    roles: ["mobilizers", "admin"],
+    requiredCapability: "admin.dashboard.access",
   },
   {
     id: "reports",
@@ -155,7 +146,7 @@ export const tiles: Tile[] = [
     quickActions: [
       { label: "View reports", href: "/reports", icon: "BarChart3" },
     ],
-    roles: ["finance", "fundraising", "member_care", "events", "admin"],
+    requiredCapability: "admin.reports.view",
   },
   {
     id: "support",
@@ -169,7 +160,7 @@ export const tiles: Tile[] = [
       { label: "Open inbox", href: "/support", icon: "HelpCircle" },
       { label: "Support reports", href: "/support/reports", icon: "BarChart3" },
     ],
-    roles: ["member_care", "admin"],
+    requiredCapability: "admin.dashboard.access",
   },
   {
     id: "automations",
@@ -181,7 +172,7 @@ export const tiles: Tile[] = [
     quickActions: [
       { label: "Open Automations", href: "/automations", icon: "Zap" },
     ],
-    roles: ["mobilizers", "admin"],
+    roles: ["admin"],
   },
   {
     id: "admin",
@@ -198,7 +189,13 @@ export const tiles: Tile[] = [
         icon: "Users",
       },
     ],
-    roles: ["finance", "admin"],
+    requiredAnyCapability: [
+      "people.manage_members",
+      "payments.manage_account",
+      "contributions.manage_settings",
+      "sites.manage",
+      "workspace_guide.manage",
+    ],
   },
   {
     id: "care",
@@ -211,7 +208,6 @@ export const tiles: Tile[] = [
       { label: "Open Member Care", href: "/care", icon: "Heart" },
       { label: "View care directory", href: "/care/directory", icon: "Users" },
     ],
-    roles: EVERY_ROLE,
     requiredCapability: "care.access",
   },
   {
@@ -224,7 +220,7 @@ export const tiles: Tile[] = [
     purpose: "Event registrations, venues, speakers and attendees.",
     inside: "Registrations · Venues · Speakers · Attendees",
     quickActions: [],
-    roles: ["events", "admin"],
+    requiredCapability: "admin.dashboard.access",
   },
   {
     id: "feed",
@@ -236,7 +232,7 @@ export const tiles: Tile[] = [
     purpose: "Review missionary posts and flagged comments.",
     inside: "Moderation · Flagged comments",
     quickActions: [{ label: "Review posts", href: "/feed", icon: "Megaphone" }],
-    roles: EVERY_ROLE,
+    requiredCapability: "admin.dashboard.access",
   },
   {
     id: "tasks",
@@ -244,26 +240,21 @@ export const tiles: Tile[] = [
     route: "/tasks",
     icon: "CheckSquare",
     // The Tasks page is Mission Control's follow-up queue.
-    purpose:
-      "Follow-ups Mission Control raised, each linked to its gift or donor.",
+    purpose: "Review follow-ups flagged by Mission Control.",
     inside: "Open follow-ups · Urgency · Linked gifts and donors",
     quickActions: [
       { label: "View follow-ups", href: "/tasks", icon: "CheckSquare" },
     ],
-    roles: EVERY_ROLE,
+    requiredCapability: "admin.dashboard.access",
   },
 ];
 
 export function isTileAllowed(
-  tile: Pick<Tile, "roles" | "requiredCapability">,
+  tile: AccessRule,
   role: Role,
   capabilities?: readonly string[],
 ): boolean {
-  if (tile.requiredCapability) {
-    return Boolean(capabilities?.includes(tile.requiredCapability));
-  }
-
-  return tile.roles.includes(role);
+  return isAccessAllowed(tile, role, capabilities);
 }
 
 /** The tile's shortcuts this role may follow. */

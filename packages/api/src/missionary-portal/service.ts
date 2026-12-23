@@ -21,7 +21,7 @@ import {
   toApiHttpError,
 } from "../shared/http-errors";
 import { isRecord, isText } from "../shared/json-coerce";
-import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
+import { loadMissionaryPostedGiftHistory } from "../shared/line-based-gifts";
 import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { MissionaryScope } from "../shared/missionary-authority";
@@ -38,7 +38,7 @@ type SupabaseResult<T> = {
 };
 
 const PROFILE_SELECT =
-  "id, email, first_name, last_name, full_name, display_name, phone";
+  "id, first_name, last_name, full_name, display_name, phone";
 
 const MISSIONARY_SELECT = `
   id,
@@ -286,6 +286,8 @@ type ScopedClient = MissionaryScope & {
   assignment?: PortalAssignment | null;
 };
 
+type PortalOwner = ScopedClient & { loginEmail: string | null };
+
 function readPublicProfile(value: Json) {
   if (!isRecord(value)) {
     return null;
@@ -300,7 +302,7 @@ function readPublicProfile(value: Json) {
 }
 
 export async function resolveMissionaryPortalContext(
-  input: ScopedClient,
+  input: PortalOwner,
 ): Promise<MissionaryPortalContext> {
   const profileResult = await input.sessionClient
     .from("profiles")
@@ -321,7 +323,7 @@ export async function resolveMissionaryPortalContext(
   );
 
   return {
-    profile,
+    profile: { ...profile, email: input.loginEmail },
     missionary: {
       ...missionary,
       worker_public_profile: readPublicProfile(
@@ -335,7 +337,7 @@ export async function resolveMissionaryPortalContext(
 }
 
 export async function getMissionaryPortalSnapshot(
-  input: ScopedClient,
+  input: PortalOwner,
 ): Promise<MissionaryPortalSnapshot> {
   const { profile, missionary: rawMissionary } =
     await resolveMissionaryPortalContext(input);
@@ -355,7 +357,7 @@ export async function getMissionaryPortalSnapshot(
       .eq("tenant_id", input.tenantId)
       .order("gift_date", { ascending: false })
       .limit(250),
-    loadPostedEffectiveLinesForMissionary(input.sessionClient),
+    loadMissionaryPostedGiftHistory(input.sessionClient),
     readAllAfterId(async (afterId, pageSize) => {
       let query = input.sessionClient
         .rpc("missionary_own_partners")
@@ -445,8 +447,8 @@ export async function getMissionaryPortalSnapshot(
         amount: Math.max(0, line.effective_amount_cents),
         currency: line.currency,
         status: "completed",
-        donation_type: "one_time",
-        is_recurring: false,
+        donation_type: line.is_recurring ? "recurring" : "one_time",
+        is_recurring: line.is_recurring,
         gift_date: line.gift_date,
         created_at: line.posted_at || `${line.gift_date}T00:00:00.000Z`,
       });

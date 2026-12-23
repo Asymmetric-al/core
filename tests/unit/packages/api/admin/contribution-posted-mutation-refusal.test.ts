@@ -26,6 +26,7 @@ import {
   administrator,
   callerFetch,
   callerHeaders,
+  contributionListRows,
 } from "./organization-funds-fixture";
 
 vi.hoisted(() => {
@@ -139,6 +140,13 @@ function stubContributionSession(options: {
   }
 
   function rpc(name: string, args: Payload) {
+    if (name === "staff_contribution_list") {
+      return {
+        data: contributionListRows([donationRow], args)[0],
+        error: null,
+      };
+    }
+
     if (name === "staff_staged_gift_holds") {
       expect(args).toEqual({ p_staged_gift_id: STAGED_GIFT_ID });
 
@@ -366,7 +374,6 @@ function stubContributionSession(options: {
         "contribution_operation_audit_events",
         "contribution_corrections",
         "contribution_correction_requests",
-        "donation_crm_links",
         "audit_logs",
         "staged_gift_holds",
         "staged_gift_allocations",
@@ -809,7 +816,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
       expect(entry?.available, `inline ${actionType}`).toBe(false);
       expect(entry?.blockedReason, `inline ${actionType}`).toMatch(
-        /allocation review/i,
+        /allocation review.*gift total must stay the same/i,
+      );
+      expect(entry?.nextStep, `inline ${actionType}`).toMatch(
+        /permission to apply corrections.*allocation review API/i,
       );
     }
 

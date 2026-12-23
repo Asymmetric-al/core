@@ -23,6 +23,7 @@ import {
   seedTwoTenants,
   setThreshold,
   staff,
+  stopAutoPostingElsewhere,
   storeEvent,
   uniqueEmail,
   worker,
@@ -129,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const outcome = async (giftId: string) => outcomeOf(await autoPost(giftId));
 
-    async function due(limit: number) {
+    async function due(limit: number | null = null) {
       const listed = await asService(
         "SELECT d.id FROM public.money_due_work($1) AS d WHERE d.kind = 'auto_post'",
         [limit],
@@ -440,14 +441,14 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "auto_posting_off",
           staged_gift_id: id,
         });
-        await expect(due(500)).resolves.not.toContain(id);
+        await expect(due()).resolves.not.toContain(id);
 
         await setting(adminA, true);
         await setting(adminA, false);
         await expect(outcome(id)).resolves.toMatchObject({
           outcome: "auto_posting_off",
         });
-        await expect(due(500)).resolves.not.toContain(id);
+        await expect(due()).resolves.not.toContain(id);
         await expect(postedOf(id)).resolves.toEqual([]);
         await expect(holdsOf(db, id)).resolves.toEqual([]);
         await expect(stateOf(id)).resolves.toEqual(before);
@@ -460,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
         const a = await paidGift(fx.A);
         const b = await paidGift(fx.B);
 
-        const listed = await due(500);
+        const listed = await due();
         expect(listed).toContain(b.id);
         expect(listed).not.toContain(a.id);
         await expect(outcome(a.id)).resolves.toMatchObject({
@@ -503,7 +504,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "held",
             recorded: [],
           });
-          await expect(due(500)).resolves.not.toContain(id);
+          await expect(due()).resolves.not.toContain(id);
 
           await resolveHolds(financeA, id);
           expect(
@@ -513,7 +514,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "held",
             recorded: [],
           });
-          await expect(due(500)).resolves.not.toContain(id);
+          await expect(due()).resolves.not.toContain(id);
           await expect(postedOf(id)).resolves.toEqual([]);
 
           expect(outcomeOf(await approve(financeA, id))).toMatchObject({
@@ -545,7 +546,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "held",
             recorded: [],
           });
-          await expect(due(500)).resolves.not.toContain(id);
+          await expect(due()).resolves.not.toContain(id);
           await expect(postedOf(id)).resolves.toEqual([]);
         }
       }));
@@ -649,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await expect(holdsOf(db, id)).resolves.toHaveLength(1);
           await expect(postedOf(id)).resolves.toEqual([]);
-          await expect(due(500)).resolves.not.toContain(id);
+          await expect(due()).resolves.not.toContain(id);
         }
       }));
 
@@ -673,7 +674,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const { id } of [throughFund, bothForms]) {
           await expect(holdsOf(db, id)).resolves.toEqual([]);
-          await expect(due(500)).resolves.toContain(id);
+          await expect(due()).resolves.toContain(id);
         }
 
         await setLevel(adminA, w, "high_risk");
@@ -702,7 +703,7 @@ describe.skipIf(!ADMIN_URL)(
             review_reason: "held",
           });
           await expect(postedOf(id)).resolves.toEqual([]);
-          await expect(due(500)).resolves.not.toContain(id);
+          await expect(due()).resolves.not.toContain(id);
         }
       }));
 
@@ -843,7 +844,7 @@ describe.skipIf(!ADMIN_URL)(
           [deferred.id, "deferred_event"],
         ] as const;
 
-        const listed = await due(500);
+        const listed = await due();
 
         for (const [id, on] of waiting) {
           await expect(outcome(id)).resolves.toMatchObject({
@@ -883,7 +884,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant],
         );
 
-        const relisted = await due(500);
+        const relisted = await due();
 
         for (const [id] of waiting) {
           expect(relisted).toContain(id);
@@ -924,7 +925,7 @@ describe.skipIf(!ADMIN_URL)(
           waiting_on: "refund_reserved",
         });
         await expect(holdsOf(db, reserved.id)).resolves.toEqual([]);
-        await expect(due(500)).resolves.not.toContain(reserved.id);
+        await expect(due()).resolves.not.toContain(reserved.id);
 
         await role(db, null);
         await db.query(
@@ -934,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
           [reservation],
         );
 
-        await expect(due(500)).resolves.toContain(reserved.id);
+        await expect(due()).resolves.toContain(reserved.id);
         await expect(outcome(reserved.id)).resolves.toMatchObject({
           outcome: "held",
           recorded: ["large_gift"],
@@ -945,13 +946,14 @@ describe.skipIf(!ADMIN_URL)(
           review_reason: "held",
         });
         await expect(postedOf(reserved.id)).resolves.toEqual([]);
-        await expect(due(500)).resolves.not.toContain(reserved.id);
+        await expect(due()).resolves.not.toContain(reserved.id);
       }));
 
     it("money_due_work lists at most its limit of clean gifts, oldest first, and a second run takes the rest", () =>
       inTx(db, async () => {
         const { fx, adminA } = await world();
         await setting(adminA, true);
+        await stopAutoPostingElsewhere(db, fx.A.tenant);
         const gifts: string[] = [];
 
         for (const [i, amount] of [1100, 1200, 1300].entries()) {

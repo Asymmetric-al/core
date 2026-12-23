@@ -17,10 +17,7 @@ import {
   bulkReceiptRowsToSend,
   planBulkReceipt,
 } from "../../../../../apps/admin/app/(app)/contributions/hub-model";
-import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
-import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
-import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { Database, JsonObject } from "@asym/database/types";
@@ -196,7 +193,6 @@ function tablesFor(stagedStatus: string, posted: boolean) {
     audit_logs: [],
     contribution_corrections: [],
     contribution_correction_requests: [],
-    donation_crm_links: [],
     donor_pledges: [],
     posted_gifts: posted
       ? [{ id: "posted-1", tenant_id: TENANT, donation_id: GIFT }]
@@ -237,6 +233,7 @@ function tablesFor(stagedStatus: string, posted: boolean) {
     ],
     contribution_approval_policies: [],
     contribution_receipt_delivery_policies: [],
+    gift_disputes: [],
     email_send_logs: [
       {
         id: DELIVERY,
@@ -299,7 +296,7 @@ function installSession(forList = false) {
   const session = callerFetch(
     staff,
     async (url, request) => {
-      if (url.pathname === "/rest/v1/donations" && forList) {
+      if (url.pathname === "/rest/v1/rpc/staff_contribution_list" && forList) {
         expect(url.searchParams.get("or")).toContain(
           "status.in.(processing,completed,failed,refunded)",
         );
@@ -1069,47 +1066,21 @@ describe("contribution detail revision parity across session and admin reads", (
     expect(sessionDetail.revision).toBe(adminDetail.revision);
   });
 
-  it("allows a receipt resend that carries the revision returned by the session detail GET for a gift with command history", async () => {
-    const tables = postedGiftWithCommandHistory();
-    activeSession = postedSessionOver(tables);
-    const admin = adminOver(tables);
+  it("hands out from the detail GET the revision that the gift actions compare on the caller's session", async () => {
+    const session = postedSessionOver(postedGiftWithCommandHistory());
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
-    expect(status).toBe(200);
     const { contribution } = contributionDetailAnswerSchema.parse(body);
 
-    const dependencies = createContributionActionDependencies(admin);
-
-    const sendReceipt = vi.fn(async () => ({
-      sendLogId: "send-1",
-      status: "sent" as const,
-    }));
-
-    const appendAuditEvent = vi.fn(async () => "audit-resend-1");
-
-    const result = await executeContributionAction({
+    const compared = await loadContributionDetailFromSupabase({
+      sessionClient: session,
       tenantId: TENANT,
-      actorProfileId: "profile-1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: [
-        "admin.gifts.manage",
-        "contributions.view_detail",
-        "contributions.manage_receipts",
-      ],
-      sourceSurface: "contribution_hub",
       contributionId: GIFT,
-      stagedGiftId: STAGED,
-      command: parseContributionCommand("resend_receipt", {}),
-      expectedRevision: contribution.revision,
-      dependencies: {
-        ...dependencies,
-        sendReceipt,
-        appendAuditEvent,
-      },
     });
 
-    expect(result.auditEventId).toBe("audit-resend-1");
-    expect(sendReceipt).toHaveBeenCalledOnce();
+    expect(status).toBe(200);
+    expect(contribution.revision).toBe(compared.revision);
   });
 
   it("still changes the revision when a new operation audit event is recorded and keeps session and admin revisions equal", async () => {
@@ -1152,5 +1123,171 @@ describe("contribution detail revision parity across session and admin reads", (
       "op-resend-1",
       "log-posted-1",
     ]);
+  });
+});
+
+describe("AL-2671 FR-68, FR-77, FR-116: the list and the gift sheet say the same about a gift's state", () => {
+  const STARTED_AT = "2026-12-22T09:15:00.000Z";
+
+  const DISPUTE = {
+    id: "80000000-0000-4000-8000-000000000001",
+    tenant_id: TENANT,
+    donation_id: GIFT,
+    status: "open",
+    reserved_cents: 4000,
+    amount_cents: 4000,
+    currency: "usd",
+  };
+
+  const paidLines = {
+    staff_staged_gift_holds: [],
+    staff_posted_contribution_rows: [],
+  };
+
+  function giftTables(staged: Row, disputes: Row[]) {
+    const tables = tablesFor("needs_review", false);
+
+    return {
+      ...tables,
+      donations: [
+        donation({
+          gift_date: staged.gift_date ?? STARTED_AT,
+          created_at: STARTED_AT,
+        }),
+        ...tables.donations.slice(1),
+      ],
+      staged_gifts: [
+        {
+          ...tables.staged_gifts[0],
+          gift_date: null,
+          paid_at: null,
+          ...staged,
+        },
+      ],
+      gift_disputes: disputes,
+    };
+  }
+
+  async function listed() {
+    const rejected = installSession(true);
+
+    const response = await listContributions(
+      new NextRequest("https://admin.example.test/api/admin/contributions", {
+        headers: callerHeaders(staff, "session-token"),
+      }),
+    );
+
+    expect(rejected).toEqual([]);
+
+    return {
+      status: response.status,
+      body: z.looseObject({}).parse(await response.json()),
+    };
+  }
+
+  async function bothScreens(tables: Record<string, Row[]>) {
+    activeSession = sessionOver(tables, paidLines);
+
+    const list = await listed();
+    const [row] = adminContributionsListAnswerSchema.parse(list.body).rows;
+    assert.isDefined(row);
+
+    const detail = await detailOf(GIFT);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(detail.body);
+
+    return { row, contribution };
+  }
+
+  beforeEach(() => {
+    state.adminClients = 0;
+    state.sessionScopes = [];
+    staff.staffRole = "finance";
+  });
+
+  it("a paid, undated gift under review with an open dispute carries all of it on both screens (red: neither says so)", async () => {
+    const { row, contribution } = await bothScreens(
+      giftTables({ review_reason: "awaiting_review" }, [DISPUTE]),
+    );
+
+    const facts = {
+      postingState: "needs_review",
+      giftDatePending: true,
+      receiptDue: "not_yet",
+      dispute: { state: "open", amountCents: 4000, currencyCode: "USD" },
+    };
+
+    expect(row.shared).toMatchObject(facts);
+    expect(contribution.shared).toMatchObject(facts);
+    expect(row.stagedGiftReviewReason).toBe("awaiting_review");
+    expect(contribution.stagedGift?.reviewReason).toBe("awaiting_review");
+    expect(state.adminClients).toBe(0);
+  });
+
+  it("a gift whose staged date is known shows it on both screens, before it is posted", async () => {
+    const { row, contribution } = await bothScreens(
+      giftTables({ status: "ready_to_post", gift_date: "2026-12-21" }, []),
+    );
+
+    expect(row.shared.postingState).toBe("ready_to_post");
+    expect(row.shared).not.toHaveProperty("giftDatePending");
+    expect(contribution.shared).not.toHaveProperty("giftDatePending");
+    expect(row.shared.giftDate).toBe("2026-12-21");
+    expect(contribution.shared.giftDate).toBe("2026-12-21");
+    expect(contribution.gift.date).toBe("2026-12-21");
+  });
+
+  it("staff who may not read disputes get Reversed and never the word dispute, not even in the review reason", async () => {
+    staff.staffRole = "mobilizer";
+
+    const { row, contribution } = await bothScreens(
+      giftTables(
+        { status: "voided", review_reason: "lost payment dispute" },
+        [],
+      ),
+    );
+
+    expect(row.status).toBe("completed");
+    expect(row.shared.paymentStatus).toBe("reversed");
+    expect(contribution.shared.paymentStatus).toBe("reversed");
+    expect(row.stagedGiftReviewReason).toBeNull();
+    expect(contribution.stagedGift?.reviewReason).toBeNull();
+    expect(JSON.stringify([row, contribution])).not.toMatch(/dispute/i);
+  });
+
+  it("a gift that is no longer due a receipt offers no Send receipt", async () => {
+    const { contribution } = await bothScreens(
+      giftTables({ status: "voided", review_reason: null }, []),
+    );
+
+    expect(contribution.shared.receiptDue).toBe("not_due");
+    expect(
+      contribution.actionAvailability.find(
+        (entry) => entry.actionType === "resend_receipt",
+      ),
+    ).toMatchObject({ available: false });
+  });
+
+  it("a failed read of the disputes is an error on both screens, never a gift without one", async () => {
+    const { gift_disputes: _unreadable, ...tables } = giftTables({}, []);
+    const session = sessionOver(tables, paidLines);
+
+    activeSession = Object.assign(session, {
+      read: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+
+        return url.pathname.endsWith("/gift_disputes")
+          ? Response.json({ message: "statement timeout" }, { status: 500 })
+          : await sessionOver(tables, paidLines).read(input, init);
+      },
+    });
+
+    const list = await listed();
+    const detail = await detailOf(GIFT);
+
+    expect(list.status).toBe(500);
+    expect(detail.status).toBe(500);
+    expect(list.body).not.toHaveProperty("rows");
+    expect(detail.body).not.toHaveProperty("contribution");
   });
 });

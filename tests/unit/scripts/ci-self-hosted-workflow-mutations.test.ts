@@ -260,7 +260,10 @@ const PINNED_TRIGGERS = [
   "workflow_dispatch",
 ];
 
-const PINNED_PUSH_BRANCHES = ["develop", "production"];
+const PINNED_PUSH_BRANCHES: Record<WorkflowPath, readonly string[]> = {
+  [CI]: ["production"],
+  [CI_INTEGRATION]: ["develop", "production"],
+};
 
 /** How the harness runs a reject/gate body (before the temp script file). */
 const RUNNER_ARGV = ["bash", ["--noprofile", "--norc", "-eo", "pipefail"]];
@@ -414,6 +417,8 @@ const ciGateRun = (jobs: WorkflowJobs, overrides: Record<string, string>) =>
       lint: "success",
       typecheck: "success",
       build: "success",
+      "affected-tests": "success",
+      "affected-database": "success",
       "test-unit": "success",
       "acceptance-tests": "success",
       ...overrides,
@@ -482,7 +487,7 @@ describe("hosted-only CI routing", () => {
   const expectedNeeds = new Map<string, readonly string[]>(
     Object.entries({
       build: ["compilation-plan"],
-      "test-unit": [],
+      "test-unit": ["lint", "typecheck"],
       ...Object.fromEntries(MIGRATION_JOBS.map((id) => [id, []])),
       smoke: ["migrate"],
       "test-e2e-smoke": [],
@@ -506,9 +511,6 @@ describe("hosted-only CI routing", () => {
           const production =
             github.base_ref === "production" ||
             github.ref === "refs/heads/production";
-
-          const developPush =
-            github.event_name === "push" && github.ref === "refs/heads/develop";
 
           const expectedRuns = expectedHostedJobRuns(
             id,
@@ -537,9 +539,7 @@ describe("hosted-only CI routing", () => {
             ]);
             expect(evaluateIfCondition(job.if, ctx), label).toBe(expectedRuns);
             expect(evaluateFlag(job["continue-on-error"], ctx), label).toBe(
-              // instant-nav runs on develop pull requests as a visible,
-              // non-required check (#2711), so it has no continue-on-error.
-              id === "test-e2e" && developPush,
+              false,
             );
           }
         }
@@ -573,7 +573,7 @@ describe("MAJOR-4: CI trigger coverage stays pinned after hosted migration", () 
       expect(workflowTriggerEvents(doc)).toEqual(PINNED_TRIGGERS);
       expect(unmodeledTriggerEvents(doc)).toEqual([]);
       expect(workflowOnSchema.parse(doc.on).push?.branches).toEqual(
-        PINNED_PUSH_BRANCHES,
+        PINNED_PUSH_BRANCHES[file],
       );
     });
 
@@ -1435,6 +1435,8 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       integrity: "success",
       lint: "success",
       typecheck: "success",
+      affected: "skipped",
+      database: "success",
       unit: "success",
       build: "success",
       acceptance: "success",
@@ -3235,6 +3237,8 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
         integrity: "success",
         lint: "success",
         typecheck: "success",
+        affected: "skipped",
+        database: "success",
         unit: "success",
         build: "success",
         acceptance: "success",
@@ -4105,7 +4109,7 @@ describe.each(PROGRAM_SHARDS)(
         const command = RUN.replace(
           "bun x vitest run",
           `${JSON.stringify(process.execPath)} node_modules/vitest/vitest.mjs run`,
-        ).replaceAll("tests/unit/acceptance/issue-26", empty);
+        ).replaceAll(/tests\/unit\/acceptance\/issue-\d+/gu, empty);
 
         expect(command).toContain(empty);
         expect(command).not.toContain("bun x vitest");

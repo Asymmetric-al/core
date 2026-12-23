@@ -417,6 +417,258 @@ export function createCallerClient(
   return Object.assign(client, { rpcCalls, fromCalls });
 }
 
+const optionalTexts = z.array(z.string()).nullish();
+
+const contributionListArgs = z.looseObject({
+  p_donation_ids: optionalTexts,
+  p_statuses: optionalTexts,
+  p_donation_types: optionalTexts,
+  p_payment_methods: optionalTexts,
+  p_sources: optionalTexts,
+  p_gift_date_from: z.string().nullish(),
+  p_gift_date_to: z.string().nullish(),
+  p_amount_min: z.number().nullish(),
+  p_amount_max: z.number().nullish(),
+  p_anonymous_only: z.boolean().nullish(),
+  p_search_pattern: z.string().nullish(),
+  p_search_donor_ids: optionalTexts,
+  p_sort: z
+    .enum([
+      "gift_date",
+      "amount",
+      "created_at",
+      "status",
+      "payment_method",
+      "source",
+    ])
+    .nullish(),
+  p_descending: z.boolean().nullish(),
+  p_after_value: z.string().nullish(),
+  p_after_id: z.string().nullish(),
+  p_limit: z.number().nullish(),
+});
+
+const listedRow = z.looseObject({
+  id: z.string(),
+  amount: z.number().optional(),
+  gift_date: z.string().nullish(),
+  created_at: z.string().nullish(),
+  status: z.string().nullish(),
+  donation_type: z.string().nullish(),
+  payment_method: z.string().nullish(),
+  source: z.string().nullish(),
+  stripe_payment_intent_id: z.string().nullish(),
+  stripe_charge_id: z.string().nullish(),
+  donor_id: z.string().nullish(),
+  pledge_id: z.string().nullish(),
+  is_anonymous: z.boolean().nullish(),
+  giver_withheld: z.boolean().nullish(),
+});
+
+type ListedRow = z.infer<typeof listedRow>;
+
+type SortValue = string | number | null;
+
+function likeMatches(value: string | null | undefined, pattern: string) {
+  if (value === null || value === undefined) {
+    return false;
+  }
+
+  const literal = (character: string) =>
+    character.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+
+  let source = "";
+
+  for (let index = 0; index < pattern.length; index += 1) {
+    const character = pattern.charAt(index);
+
+    if (character === "\\") {
+      index += 1;
+      source += literal(pattern.charAt(index));
+    } else if (character === "%") {
+      source += "[\\s\\S]*";
+    } else if (character === "_") {
+      source += "[\\s\\S]";
+    } else {
+      source += literal(character);
+    }
+  }
+
+  return new RegExp(`^${source}$`, "iu").test(value);
+}
+
+function inList(
+  values: readonly string[] | null | undefined,
+  value: string | null | undefined,
+) {
+  if (!values || values.length === 0) {
+    return true;
+  }
+
+  return value !== null && value !== undefined && values.includes(value);
+}
+
+function sortValueOf(
+  row: ListedRow,
+  column: NonNullable<z.infer<typeof contributionListArgs>["p_sort"]>,
+): SortValue {
+  switch (column) {
+    case "amount": {
+      return row.amount ?? null;
+    }
+
+    case "created_at": {
+      return row.created_at ?? null;
+    }
+
+    case "status": {
+      return row.status ?? null;
+    }
+
+    case "payment_method": {
+      return row.payment_method ?? null;
+    }
+
+    case "source": {
+      return row.source ?? null;
+    }
+
+    case "gift_date": {
+      return row.gift_date ?? null;
+    }
+
+    default: {
+      return row.gift_date ?? null;
+    }
+  }
+}
+
+function compareSortValues(left: string | number, right: string | number) {
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
+
+function withinBounds(
+  row: ListedRow,
+  args: z.infer<typeof contributionListArgs>,
+) {
+  const amount = row.amount ?? 0;
+  const giftDate = row.gift_date ?? "";
+
+  return (
+    (!args.p_gift_date_from || giftDate >= args.p_gift_date_from) &&
+    (!args.p_gift_date_to || giftDate <= args.p_gift_date_to) &&
+    (args.p_amount_min === null ||
+      args.p_amount_min === undefined ||
+      amount >= args.p_amount_min) &&
+    (args.p_amount_max === null ||
+      args.p_amount_max === undefined ||
+      amount <= args.p_amount_max)
+  );
+}
+
+function searchMatches(
+  row: ListedRow,
+  args: z.infer<typeof contributionListArgs>,
+) {
+  const pattern = args.p_search_pattern;
+
+  if (!pattern) {
+    return true;
+  }
+
+  return (
+    likeMatches(row.stripe_payment_intent_id, pattern) ||
+    likeMatches(row.stripe_charge_id, pattern) ||
+    (row.giver_withheld !== true &&
+      row.donor_id !== null &&
+      row.donor_id !== undefined &&
+      (args.p_search_donor_ids ?? []).includes(row.donor_id))
+  );
+}
+
+export function contributionListRows(
+  donations: readonly Row[],
+  params: Row = {},
+): Row[] {
+  const args = contributionListArgs.parse(params);
+  const sortColumn = args.p_sort ?? "gift_date";
+  const direction = args.p_descending === false ? 1 : -1;
+
+  const rows = donations.flatMap((source) => {
+    const row = listedRow.parse(source);
+
+    const listed =
+      (!args.p_donation_ids || args.p_donation_ids.includes(row.id)) &&
+      inList(args.p_statuses, row.status) &&
+      inList(args.p_donation_types, row.donation_type) &&
+      inList(args.p_payment_methods, row.payment_method) &&
+      inList(args.p_sources, row.source) &&
+      withinBounds(row, args) &&
+      (args.p_anonymous_only !== true || row.is_anonymous === true) &&
+      searchMatches(row, args);
+
+    return listed ? [{ row, source }] : [];
+  });
+
+  const order = (
+    left: { id: string; value: SortValue },
+    right: { id: string; value: SortValue },
+  ) => {
+    if (left.value === null || right.value === null) {
+      if (left.value !== right.value) {
+        return left.value === null ? 1 : -1;
+      }
+    } else if (compareSortValues(left.value, right.value) !== 0) {
+      return direction * compareSortValues(left.value, right.value);
+    }
+
+    return direction * compareSortValues(left.id, right.id);
+  };
+
+  const keyOf = ({ row }: { row: ListedRow }) => ({
+    id: row.id,
+    value: sortValueOf(row, sortColumn),
+  });
+
+  const sorted = rows.toSorted((left, right) =>
+    order(keyOf(left), keyOf(right)),
+  );
+
+  const afterId = args.p_after_id;
+  const afterText = args.p_after_value ?? null;
+
+  const after = {
+    id: afterId ?? "",
+    value:
+      sortColumn === "amount" && afterText !== null
+        ? Number(afterText)
+        : afterText,
+  };
+
+  const page = afterId
+    ? sorted.filter((entry) => order(keyOf(entry), after) > 0)
+    : sorted;
+
+  const limited =
+    args.p_limit === null || args.p_limit === undefined
+      ? page
+      : page.slice(0, args.p_limit);
+
+  return limited.map(({ source: row }) => ({
+    ...row,
+    is_anonymous: row.is_anonymous ?? false,
+    giver_withheld: row.giver_withheld ?? false,
+    pledge_linked: row.pledge_linked ?? (row.pledge_id ?? null) !== null,
+    intake_first_name: row.intake_first_name ?? null,
+    intake_last_name: row.intake_last_name ?? null,
+    intake_email: row.intake_email ?? null,
+  }));
+}
+
 export function strictReadFetch(
   tables: Record<string, Row[]>,
   onSelect?: (name: string, columns: string) => void,
@@ -425,6 +677,30 @@ export function strictReadFetch(
   return async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const table = z.string().parse(pathname.split("/").at(-1));
+
+    if (table === "staff_contribution_list" && tables.donations) {
+      const params = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      const columns = z.string().parse(searchParams.get("select"));
+      onSelect?.(table, columns);
+
+      const query = new StrictTableQuery(
+        table,
+        contributionListRows(tables.donations, params),
+      ).select(columns);
+
+      applyReadFilters(query, searchParams);
+
+      const single =
+        new Headers(init?.headers).get("accept") ===
+        "application/vnd.pgrst.object+json";
+
+      const { error, data } = single ? await query.single() : await query;
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
 
     if (pathname.includes("/rpc/") && rpc) {
       return await rpc(
@@ -657,44 +933,13 @@ export const POSTED_LINES: Row[] = [
   }),
 ];
 
-export const STAGED_GIFTS: Row[] = [
+export const FUNDS_AWAITING_REVIEW: Row[] = [
   {
-    id: "ffffffff-0000-4000-8000-000000000001",
     tenant_id: TENANT,
-    status: "needs_review",
-    intake_format: "line_based",
-    currency: "usd",
-  },
-  {
-    id: "ffffffff-0000-4000-8000-000000000002",
-    tenant_id: TENANT,
-    status: "posted",
-    intake_format: "line_based",
-    currency: "usd",
-  },
-];
-
-export const STAGED_ALLOCATIONS: Row[] = [
-  {
-    id: "alloc-1",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000001",
     fund_id: ORG_GENERAL,
-    amount: 700,
-  },
-  {
-    id: "alloc-2",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000001",
-    fund_id: FEE_COVER,
-    amount: 100,
-  },
-  {
-    id: "alloc-3",
-    tenant_id: TENANT,
-    staged_gift_id: "ffffffff-0000-4000-8000-000000000002",
-    fund_id: ORG_GENERAL,
-    amount: 900,
+    gift_count: 1,
+    amount_cents: 700,
+    currencies: ["usd"],
   },
 ];
 
@@ -730,8 +975,7 @@ export function givingTables() {
     contribution_adjustments: ADJUSTMENTS,
     posted_gift_effective_lines: POSTED_LINES,
     posted_gifts: POSTED_GIFTS,
-    staged_gifts: STAGED_GIFTS,
-    staged_gift_allocations: STAGED_ALLOCATIONS,
+    staff_organization_funds_awaiting_review: FUNDS_AWAITING_REVIEW,
     donors: [],
   };
 }

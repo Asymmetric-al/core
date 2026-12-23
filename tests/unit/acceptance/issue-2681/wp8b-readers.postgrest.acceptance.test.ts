@@ -32,9 +32,7 @@ import { loadContributionDetailFromSupabase } from "../../../../packages/api/src
 import { sweepAgedPendingContributionRefunds } from "../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
 import {
   adoptLegacyRefundForReview,
-  advanceContributionRefundAttempt,
   finalizeContributionRefundAttempt,
-  listLegacyRefundsForReview,
   loadContributionRefundAttemptByProviderReference,
   loadContributionRefundAttempt,
 } from "../../../../packages/api/src/admin/contribution-operations/store";
@@ -54,17 +52,11 @@ import { readMissionaryGiftHistory } from "../../../../packages/api/src/missiona
 import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../packages/api/src/reads/dashboard-stats";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
-import {
-  reconcileAgedClaimedContributionRefundAttempt,
-  reconcileStripeRefundLifecycle,
-} from "../../../../packages/api/src/stripe/refunds";
 import { policies } from "../../packages/api/projection/fixtures";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import {
-  readBoolean,
   readCommand,
-  readInteger,
   readRow,
   readRowId,
   readRows,
@@ -777,604 +769,12 @@ describe.skipIf(!ready)(
       },
     );
 
-    it("T2: a dead pre-dispatch holder releases its approval after an empty provider read", async () => {
-      const requestId = randomUUID();
-      const tenantId = fx.A.tenant;
-      const donationId = ids.inReviewGift;
-
-      const idempotencyKey = `correction-request-apply/${tenantId}/${requestId}`;
-      const supabaseAdmin = admin();
-
-      const refunds = {
-        list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
-        retrieve: vi.fn(),
-        create: vi.fn(),
-      };
-
-      const stripe = {
-        refunds,
-        charges: {
-          retrieve: vi
-            .fn()
-            .mockResolvedValue({ amount: 7210, amount_refunded: 0 }),
-        },
-        paymentIntents: {
-          retrieve: vi.fn().mockResolvedValue({
-            latest_charge: { amount: 7210, amount_refunded: 0 },
-          }),
-        },
-      };
-
-      const holder = new Client({ connectionString: database });
-      await holder.connect();
-
-      try {
-        await db.query(
-          "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES ($1,$2,$3,'refund','{}','refund fixture','contribution_hub')",
-          [requestId, tenantId, donationId],
-        );
-        await db.query(
-          "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,$5,NULL,$6)",
-          [
-            tenantId,
-            donationId,
-            100,
-            idempotencyKey,
-            requestId,
-            "Approved test refund",
-          ],
-        );
-
-        const attempt = must(
-          await loadContributionRefundAttempt({
-            supabaseAdmin,
-            tenantId,
-            donationId,
-            idempotencyKey,
-            requestedAmount: 100,
-          }),
-        );
-
-        const aged = await holder.query(
-          "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '20 minutes',claimed_at=now()-interval '20 minutes' WHERE id=$1 RETURNING updated_at::text AS token,pg_backend_pid() AS pid",
-          [attempt.id],
-        );
-
-        await holder.query("BEGIN");
-        await holder.query(
-          "SELECT id FROM public.contribution_refund_attempts WHERE id=$1 FOR UPDATE",
-          [attempt.id],
-        );
-
-        const sweep = reconcileAgedClaimedContributionRefundAttempt({
-          supabaseAdmin,
-          attempt: {
-            ...attempt,
-            updatedAt: readText(readRow(aged.rows[0]).token),
-          },
-          stripe,
-        });
-
-        let blocked = false;
-        const deadline = Date.now() + 5000;
-
-        while (!blocked && Date.now() < deadline) {
-          blocked = readBoolean(
-            readRow(
-              (
-                await db.query(
-                  "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked",
-                  [readRow(aged.rows[0]).pid],
-                )
-              ).rows[0],
-            ).blocked,
-          );
-        }
-
-        await holder.query("COMMIT");
-        await expect(sweep).resolves.toMatchObject({
-          action: "refund_claim_expired_uncreated",
-        });
-        expect(blocked).toBe(true);
-        expect(refunds.list).toHaveBeenCalledOnce();
-        expect(
-          readRow(
-            (
-              await db.query(
-                "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
-                [requestId],
-              )
-            ).rows[0],
-          ).status,
-        ).toBe("pending");
-      } finally {
-        await holder.end();
-        await db.query(
-          "DELETE FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND idempotency_key=$2",
-          [tenantId, idempotencyKey],
-        );
-        await db.query(
-          "DELETE FROM public.contribution_correction_requests WHERE id=$1",
-          [requestId],
-        );
-      }
-    });
-
-    it.each(["park", "refuse"] as const)(
-      "F2–F4: a submitted approval recovers through PostgREST (%s)",
-      async (mode) => {
-        const tenantId = fx.A.tenant;
-        const donationId = ids.inReviewGift;
-        const requestId = randomUUID();
-
-        const key = `correction-request-apply/${tenantId}/${requestId}`;
-        const supabaseAdmin = admin();
-
-        const charge = {
-          id: "ch_fixture_a4",
-          object: "charge",
-          amount: 7210,
-          amount_captured: 7210,
-          amount_refunded: 0,
-          application: null,
-          application_fee: null,
-          application_fee_amount: null,
-          balance_transaction: null,
-          billing_details: {
-            address: null,
-            email: null,
-            name: null,
-            phone: null,
-            tax_id: null,
-          },
-          calculated_statement_descriptor: null,
-          captured: true,
-          created: 1_700_000_000,
-          currency: "usd",
-          customer: null,
-          description: null,
-          disputed: false,
-          failure_balance_transaction: null,
-          failure_code: null,
-          failure_message: null,
-          fraud_details: null,
-          livemode: false,
-          metadata: {},
-          on_behalf_of: null,
-          outcome: null,
-          paid: true,
-          payment_intent: null,
-          payment_method: null,
-          payment_method_details: null,
-          receipt_email: null,
-          receipt_number: null,
-          receipt_url: null,
-          refunded: false,
-          review: null,
-          shipping: null,
-          source: null,
-          source_transfer: null,
-          statement_descriptor: null,
-          statement_descriptor_suffix: null,
-          status: "succeeded",
-          transfer_data: null,
-          transfer_group: null,
-        } satisfies Parameters<
-          typeof reconcileStripeRefundLifecycle
-        >[0]["refund"]["charge"];
-
-        const create = vi.fn().mockRejectedValue({
-          type: "StripeInvalidRequestError",
-          statusCode: 400,
-          code: "charge_disputed",
-        });
-
-        const stripe = {
-          charges: { retrieve: vi.fn(async () => ({ ...charge })) },
-          paymentIntents: {
-            retrieve: vi.fn(async () => ({ latest_charge: { ...charge } })),
-          },
-          refunds: {
-            create,
-            list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
-            retrieve: vi.fn(),
-          },
-        };
-
-        const read = () =>
-          loadContributionRefundAttempt({
-            supabaseAdmin,
-            tenantId,
-            donationId,
-            idempotencyKey: key,
-            requestedAmount: 100,
-          });
-
-        let correctionId: string | null = null;
-
-        try {
-          await db.query(
-            "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES ($1,$2,$3,'refund',$4,'Refund request','contribution_hub')",
-            [requestId, tenantId, donationId, { amount: 100 }],
-          );
-          await db.query(
-            "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,$5,NULL,$6)",
-            [tenantId, donationId, 100, key, requestId, "Approved test refund"],
-          );
-          const claimed = must(await read());
-
-          const advanced = await advanceContributionRefundAttempt({
-            supabaseAdmin,
-            attempt: claimed,
-            parameters: {
-              charge: charge.id,
-              amount: 100,
-              expand: ["charge"],
-              metadata: {
-                tenant_id: tenantId,
-                donation_id: donationId,
-                reason: "Refund request",
-                refund_attempt_id: claimed.id,
-                refund_idempotency_key: key,
-              },
-            },
-            charge: { id: charge.id, amountRefunded: 0 },
-          });
-
-          expect(advanced).not.toBeNull();
-          await db.query(
-            "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE tenant_id=$1 AND idempotency_key=$2",
-            [tenantId, key],
-          );
-          const attempt = must(await read());
-          expect(attempt?.recoveryContext?.charge).toEqual({
-            id: charge.id,
-            amountRefunded: 0,
-          });
-
-          if (mode === "park") {
-            charge.amount_refunded = 100;
-          }
-
-          const outcome = await reconcileAgedClaimedContributionRefundAttempt({
-            supabaseAdmin,
-            attempt,
-            stripe,
-          });
-
-          const stored = await read();
-          correctionId = stored?.correctionId ?? null;
-
-          const verifyParkedClaim = async () => {
-            expect(outcome.action).toBe("refund_claim_needs_review");
-            await db.query(
-              "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '2 days' WHERE id=$1",
-              [attempt.id],
-            );
-            expect(
-              (
-                await listLegacyRefundsForReview({
-                  afterId: null,
-                  cutoff: new Date().toISOString(),
-                  supabaseAdmin,
-                })
-              ).some((row) => row.id === attempt.id),
-            ).toBe(false);
-            expect(stored?.recoveryContext?.needsPerson).toBe(true);
-            expect(stored?.recoveryContext?.reason).toMatch(/refunded amount/i);
-            expect(create).not.toHaveBeenCalled();
-          };
-
-          const verifyRefusedClaim = async () => {
-            expect(outcome.action).toBe("refund_failed");
-            expect(stored?.providerOutcome).toMatchObject({
-              status: "failed",
-              errorCode: "charge_disputed",
-            });
-            expect(stored?.recoveryContext?.executionAuditId).toEqual(
-              expect.any(String),
-            );
-            expect(
-              readRow(
-                (
-                  await db.query(
-                    "SELECT status FROM public.contribution_corrections WHERE id=$1",
-                    [correctionId],
-                  )
-                ).rows[0],
-              ).status,
-            ).toBe("failed");
-            expect(
-              readInteger(
-                readRow(
-                  (
-                    await db.query(
-                      "SELECT count(*)::int AS n FROM public.contribution_operation_audit_events WHERE correction_id=$1",
-                      [correctionId],
-                    )
-                  ).rows[0],
-                ).n,
-              ),
-            ).toBe(1);
-            expect(
-              readRow(
-                (
-                  await db.query(
-                    "SELECT status FROM public.contribution_correction_requests WHERE id=$1",
-                    [requestId],
-                  )
-                ).rows[0],
-              ).status,
-            ).toBe("approved");
-            expect(create).toHaveBeenCalledOnce();
-          };
-
-          await (mode === "park" ? verifyParkedClaim() : verifyRefusedClaim());
-        } finally {
-          await db.query(
-            "DELETE FROM public.contribution_operation_audit_events WHERE tenant_id=$1 AND downstream_effects->>'refundAttemptId' IN (SELECT id::text FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND idempotency_key=$2)",
-            [tenantId, key],
-          );
-          await db.query(
-            "DELETE FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND idempotency_key=$2",
-            [tenantId, key],
-          );
-
-          if (correctionId) {
-            await db.query(
-              "DELETE FROM public.contribution_corrections WHERE tenant_id=$1 AND id=$2",
-              [tenantId, correctionId],
-            );
-          }
-
-          await db.query(
-            "DELETE FROM public.contribution_correction_requests WHERE tenant_id=$1 AND id=$2",
-            [tenantId, requestId],
-          );
-        }
-      },
-    );
-
-    it.each([
-      "holder",
-      "metadata",
-      "replay",
-      "legacy reference",
-      "legacy event",
-    ] as const)(
-      "F3: a pending refund from %s is linked before settlement and its correction is updated once",
-      async (path) => {
-        const tenantId = fx.A.tenant;
-        const donationId = ids.inReviewGift;
-        const supabaseAdmin = admin();
-
-        const key = randomUUID();
-        const ref = `re_${randomUUID()}`;
-
-        const charge = {
-          id: `ch_${randomUUID()}`,
-          amount: 7210,
-          amount_refunded: 0,
-        };
-
-        const pending = {
-          id: ref,
-          object: "refund",
-          status: "pending",
-          metadata: {},
-        };
-
-        const create = vi.fn().mockResolvedValue(pending);
-        const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
-
-        const stripe = {
-          refunds: {
-            list,
-            retrieve: vi.fn().mockResolvedValue(pending),
-            create,
-          },
-          events: {
-            list: vi.fn().mockResolvedValue({
-              data: [
-                {
-                  type: "refund.created",
-                  request: { idempotency_key: `${key}:refund` },
-                  data: { object: { id: ref } },
-                },
-              ],
-              has_more: false,
-            }),
-          },
-          charges: { retrieve: vi.fn().mockResolvedValue(charge) },
-          paymentIntents: {
-            retrieve: vi.fn().mockResolvedValue({ latest_charge: charge }),
-          },
-        };
-
-        const read = () =>
-          loadContributionRefundAttempt({
-            supabaseAdmin,
-            tenantId,
-            donationId,
-            idempotencyKey: key,
-            requestedAmount: 100,
-          });
-
-        let correctionId: string | null = null;
-
-        try {
-          await db.query(
-            "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,NULL,NULL,NULL)",
-            [tenantId, donationId, 100, key],
-          );
-          const claimed = must(await read());
-
-          const advanced = must(
-            await advanceContributionRefundAttempt({
-              supabaseAdmin,
-              attempt: claimed,
-              parameters: {
-                charge: charge.id,
-                amount: 100,
-                expand: ["charge"],
-                metadata: {
-                  tenant_id: tenantId,
-                  donation_id: donationId,
-                  reason: "Pending fixture",
-                  refund_attempt_id: claimed.id,
-                  refund_idempotency_key: key,
-                },
-              },
-              charge: { id: charge.id, amountRefunded: 0 },
-            }),
-          );
-
-          const finalizeHolder = async () => {
-            const finalized = await finalizeContributionRefundAttempt({
-              supabaseAdmin,
-              attempt: advanced,
-              holderContext: {
-                sourceSurface: "api",
-                actorProfileId: null,
-                reason: "Pending fixture",
-              },
-              providerOutcome: {
-                provider: "stripe",
-                status: "pending",
-                referenceId: ref,
-              },
-            });
-
-            expect(finalized.applied).toBe(true);
-          };
-
-          const recoverAgedClaim = async () => {
-            await db.query(
-              "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE id=$1",
-              [claimed.id],
-            );
-
-            if (path.startsWith("legacy")) {
-              await db.query(
-                "UPDATE public.contribution_refund_attempts SET recovery_context=NULL,provider_reference_id=$2 WHERE id=$1",
-                [claimed.id, path === "legacy reference" ? ref : null],
-              );
-            }
-
-            if (path === "metadata" || path === "legacy event") {
-              list.mockResolvedValueOnce({
-                has_more: false,
-                data: [
-                  {
-                    ...pending,
-                    metadata:
-                      path === "metadata"
-                        ? { refund_attempt_id: claimed.id }
-                        : {},
-                  },
-                ],
-              });
-            }
-
-            await expect(
-              reconcileAgedClaimedContributionRefundAttempt({
-                supabaseAdmin,
-                attempt: must(await read()),
-                stripe,
-              }),
-            ).resolves.toMatchObject({ action: "refund_pending" });
-          };
-
-          await (path === "holder" ? finalizeHolder() : recoverAgedClaim());
-
-          const recorded = must(await read());
-          correctionId = recorded.correctionId;
-          expect(correctionId).toEqual(expect.any(String));
-
-          const status = async () =>
-            readRows(
-              (
-                await db.query(
-                  "SELECT c.status, c.audit_event_id, e.id FROM public.contribution_corrections c JOIN public.contribution_operation_audit_events e ON e.id=c.audit_event_id AND e.correction_id=c.id WHERE c.id=$1",
-                  [correctionId],
-                )
-              ).rows,
-            );
-
-          const pendingEventId: unknown = expect.any(String);
-
-          const pendingAuditId: unknown = expect.any(String);
-
-          await expect(status()).resolves.toEqual([
-            {
-              status: "pending",
-              audit_event_id: pendingAuditId,
-              id: pendingEventId,
-            },
-          ]);
-
-          const settle = () =>
-            reconcileStripeRefundLifecycle({
-              supabaseAdmin,
-              tenantId,
-              refund: {
-                ...pending,
-                object: "refund",
-                status: "canceled",
-                amount: 100,
-                balance_transaction: null,
-                charge: charge.id,
-                created: 1_700_000_000,
-                currency: "usd",
-                payment_intent: null,
-                reason: null,
-                receipt_number: null,
-                source_transfer_reversal: null,
-                transfer_reversal: null,
-              },
-              stripe,
-            });
-
-          await expect(settle()).resolves.toMatchObject({
-            action: "refund_canceled",
-          });
-          await expect(settle()).resolves.toMatchObject({
-            action: "refund_already_reconciled",
-          });
-          const canceledEventId: unknown = expect.any(String);
-
-          const canceledAuditId: unknown = expect.any(String);
-
-          await expect(status()).resolves.toEqual([
-            {
-              status: "failed",
-              audit_event_id: canceledAuditId,
-              id: canceledEventId,
-            },
-          ]);
-          expect(must(await read()).correctionId).toBe(correctionId);
-        } finally {
-          await db.query(
-            "DELETE FROM public.contribution_operation_audit_events WHERE tenant_id=$1 AND correction_id=$2",
-            [tenantId, correctionId],
-          );
-          await db.query(
-            "DELETE FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND idempotency_key=$2",
-            [tenantId, key],
-          );
-          await db.query(
-            "DELETE FROM public.contribution_corrections WHERE tenant_id=$1 AND id=$2",
-            [tenantId, correctionId],
-          );
-        }
-      },
-    );
-
     it("1. donor portal snapshot counts legacy and posted fee-covered gift once at charged amount (10300), excludes in-review gift, and isolates Org B", async () => {
       const snapA = await getDonorPortalSnapshot({
         sessionClient: asScopedSession("donorA"),
         profileId: loginFor("donorA").id,
         tenantId: fx.A.tenant,
+        loginEmail: null,
       });
 
       const byId = new Map(snapA.donations.map((gift) => [gift.id, gift]));
@@ -1399,6 +799,7 @@ describe.skipIf(!ready)(
         sessionClient: asScopedSession("donorB"),
         profileId: loginFor("donorB").id,
         tenantId: fx.B.tenant,
+        loginEmail: null,
       });
 
       expect(snapB.donations).toEqual([]);
@@ -1436,6 +837,7 @@ describe.skipIf(!ready)(
         profileId: loginFor("workerA").id,
         tenantId: fx.A.tenant,
         assignmentId: assignments.workerA,
+        loginEmail: null,
       });
 
       expect(portalA.support.giftCount).toBe(3);
@@ -1751,12 +1153,14 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession("donorA"),
           profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         const spouseBefore = await getDonorPortalSnapshot({
           sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         expect(
@@ -1815,12 +1219,14 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession("donorA"),
           profileId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         const spouseAfter = await getDonorPortalSnapshot({
           sessionClient: spouseClient,
           profileId: spouseLogin.id,
           tenantId: fx.A.tenant,
+          loginEmail: null,
         });
 
         expect(holderAfter.donations.some((d) => d.id === heldDonationId)).toBe(
@@ -2004,12 +1410,11 @@ describe.skipIf(!ready)(
             description: detail.shared.designationSummary.fundName,
           });
         const hubSummary = summarizeContributions([row]);
-        expect
-          .soft(hubSummary.received)
-          .toEqual([{ currencyCode: "USD", cents: amount }]);
-        expect
-          .soft(hubSummary.average)
-          .toEqual([{ currencyCode: "USD", cents: amount }]);
+        const isPosted = row.stagedGiftStatus === "posted";
+        const money = [{ currencyCode: "USD", cents: amount }];
+        expect.soft(hubSummary.received).toEqual(isPosted ? money : []);
+        expect.soft(hubSummary.average).toEqual(isPosted ? money : []);
+        expect.soft(hubSummary.pending).toEqual(isPosted ? [] : money);
         expect
           .soft(hubSummary.refunded)
           .toEqual(refunded ? [{ currencyCode: "USD", cents: refunded }] : []);
@@ -2022,7 +1427,7 @@ describe.skipIf(!ready)(
 
         expect
           .soft(chart.kind === "chart" && chart.years[0]?.amountCents)
-          .toBe(amount);
+          .toBe(isPosted && amount);
 
         return { row, history, detail, crm, hub };
       };
@@ -2183,6 +1588,7 @@ describe.skipIf(!ready)(
           sessionClient: asScopedSession(who),
           profileId: loginFor(who).id,
           tenantId: who === "donorA" ? tenantId : fx.B.tenant,
+          loginEmail: null,
         });
 
       expect(

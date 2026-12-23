@@ -91,6 +91,18 @@ function supportSchedule(line: MissionarySupportRow) {
     : "No upcoming gift";
 }
 
+function skippedGifts(line: MissionarySupportRow) {
+  const past = line.skipped_dates ?? [];
+
+  if (line.skipped_next && !past.includes(line.skipped_next)) {
+    return `This partner is skipping the gift on ${formatGiftDay(line.skipped_next)}.`;
+  }
+
+  return past[0]
+    ? `This partner skipped the gift on ${formatGiftDay(past[0])}.`
+    : null;
+}
+
 function MonthlySupportLines({ donorId }: { donorId: string }) {
   const support = useQuery({
     queryKey: ["missionary", "monthly-support", donorId],
@@ -151,6 +163,11 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
             <p className="w-full text-xs text-muted-foreground">
               {supportSchedule(line)}
             </p>
+            {skippedGifts(line) ? (
+              <p className="w-full text-xs text-muted-foreground">
+                {skippedGifts(line)}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ))}
@@ -235,6 +252,9 @@ export function DonorsPageDetailRecurring() {
           className="flex flex-col gap-4"
         >
           {selectedDonor.recurring_donations.map((recurring, i) => {
+            const paymentMethod = recurring.payment_method?.trim();
+            const paymentIcon = getPaymentMethodIcon(paymentMethod);
+
             const progress = moneyProgress(
               recurring.total_paid,
               recurring.currency,
@@ -264,7 +284,9 @@ export function DonorsPageDetailRecurring() {
                           : "bg-muted",
                       )}
                     >
-                      {getPaymentMethodIcon(recurring.payment_method)}
+                      {paymentIcon ?? (
+                        <Repeat className="size-4 text-muted-foreground" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -331,8 +353,8 @@ export function DonorsPageDetailRecurring() {
                   {[
                     {
                       label: "Payment Method",
-                      value: recurring.payment_method || "Online",
-                      icon: true,
+                      value: paymentMethod || "Unavailable",
+                      icon: paymentIcon,
                     },
                     {
                       label: "Total Paid",
@@ -366,9 +388,7 @@ export function DonorsPageDetailRecurring() {
                         {item.label}
                       </p>
                       <div className="flex items-center gap-1.5">
-                        {item.icon
-                          ? getPaymentMethodIcon(recurring.payment_method)
-                          : null}
+                        {item.icon}
                         <p
                           className={cn(
                             "text-sm font-semibold",

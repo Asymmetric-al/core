@@ -1,7 +1,11 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
+import {
+  FUND_CODE_PATTERN,
+  FUND_CODE_RULE,
+  ORGANIZATION_FUND_SHORTCUT_LIMIT,
+} from "@asym/database/types";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
@@ -49,14 +53,20 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, TriangleAlert } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import type { ReactNode, RefObject, SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { runDetached } from "../../_lib/route-guards";
 
 import {
+  DeductibilityDefaultsSection,
+  FundDeductibilityDialog,
+  fundReceiveText,
+} from "./fund-deductibility";
+import {
+  FundsRequestError,
   ORGANIZATION_FUNDS_LIST_QUERY_KEY,
   ORGANIZATION_FUNDS_QUERY_PREFIX,
   closeOrganizationFund,
@@ -64,6 +74,7 @@ import {
   errorText,
   isNoAccessError,
   loadOrganizationFunds,
+  setOrganizationFundCode,
   setOrganizationFundShortcuts,
   setOrganizationFundVisibility,
   updateOrganizationFund,
@@ -91,7 +102,7 @@ const VISIBILITY_HINTS: Record<FundVisibility, string> = {
   listed:
     "Can appear on your website’s home page. It checks only the first 12 listed funds by name and shows the ones that can take gifts now. Donors can also give with a direct link.",
   direct_link_only: "Not listed; donors can give with a direct link.",
-  hidden: "Not offered to donors.",
+  hidden: "Donors can’t start new gifts, even with a direct link.",
 };
 
 const VISIBILITY_ORDER: FundVisibility[] = [
@@ -105,7 +116,17 @@ const CLASS_ORDER: FundRestrictionClass[] = [
   "purpose_restricted",
 ];
 
+const RESTRICTION_CLASS_HINTS: Record<FundRestrictionClass, string> = {
+  unrestricted:
+    "For general use. Financial activity locks the restriction. You can still rename the fund.",
+  purpose_restricted:
+    "For a specific purpose. Financial activity locks the restriction and the fund name.",
+};
+
 const REASON_TEXT = "Give a reason of at least 3 characters.";
+
+const WEB_STUDIO_WARNING =
+  "Web Studio can’t publish pages that give to a closed or hidden fund. Give links to this fund stop working on published pages. Republish those pages without this fund to keep them available.";
 
 interface VisibilityUpdatePayload {
   publicVisibility: FundVisibility;
@@ -252,6 +273,96 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
   return { errorMessage, inFlightRef, pending, run };
 }
 
+const CODE_FIXED_TEXT =
+  "A gift or monthly sign-up already names this fund, so its code can no longer change.";
+
+const CODE_OPEN_TEXT =
+  "A short name for staff. Donors don\u2019t see it. Don\u2019t use a worker\u2019s name. You can change it until a gift or monthly sign-up names this fund.";
+
+function FundCodeField({
+  value,
+  fixed,
+  invalid,
+  inputRef,
+  onChange,
+}: {
+  value: string;
+  fixed: boolean;
+  invalid: boolean;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+
+  return (
+    <Field data-invalid={invalid || undefined}>
+      <FieldLabel htmlFor={id}>Code</FieldLabel>
+      <Input
+        id={id}
+        ref={inputRef}
+        value={value}
+        readOnly={fixed}
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-error ${id}-hint` : `${id}-hint`}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {invalid ? (
+        <FieldError id={`${id}-error`}>{FUND_CODE_RULE}</FieldError>
+      ) : null}
+      <FieldDescription id={`${id}-hint`}>
+        {fixed ? CODE_FIXED_TEXT : CODE_OPEN_TEXT}
+      </FieldDescription>
+    </Field>
+  );
+}
+
+type FundEdit = {
+  name: string;
+  restrictionClass: FundRestrictionClass;
+  publicNote: string | null;
+};
+
+type TypedFund = {
+  name?: string;
+  code?: string;
+  restrictionClass?: FundRestrictionClass;
+  publicNote?: string;
+};
+
+async function saveFund(
+  fund: OrganizationFund,
+  nextCode: string,
+  edit: FundEdit,
+) {
+  if (nextCode === fund.fund_code) {
+    await updateOrganizationFund(fund.id, edit);
+
+    return;
+  }
+
+  await setOrganizationFundCode(fund.id, nextCode);
+
+  if (
+    edit.name === fund.name &&
+    edit.restrictionClass === fund.restriction_class &&
+    edit.publicNote === fund.public_note
+  ) {
+    return;
+  }
+
+  try {
+    await updateOrganizationFund(fund.id, edit);
+  } catch (error) {
+    throw new FundsRequestError(
+      error instanceof FundsRequestError ? error.status : 500,
+      `The code was saved. ${errorText(error)}`,
+    );
+  }
+}
+
 function FundFormDialog({
   fund,
   onClose,
@@ -266,16 +377,27 @@ function FundFormDialog({
   const noteId = useId();
   const noteHintId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(fund?.name ?? "");
+  const [typed, setTyped] = useState<TypedFund>({});
+  const name = typed.name ?? fund?.name ?? "";
 
-  const [restrictionClass, setRestrictionClass] =
-    useState<FundRestrictionClass>(fund?.restriction_class ?? "unrestricted");
+  const restrictionClass =
+    typed.restrictionClass ?? fund?.restriction_class ?? "unrestricted";
+
+  const publicNote = typed.publicNote ?? fund?.public_note ?? "";
+
+  const code = fund?.fund_code_fixed
+    ? fund.fund_code
+    : (typed.code ?? fund?.fund_code ?? "");
+
+  const type = (change: TypedFund) =>
+    setTyped((current) => ({ ...current, ...change }));
 
   const [publicVisibility, setPublicVisibility] =
     useState<FundVisibility>("hidden");
 
-  const [publicNote, setPublicNote] = useState(fund?.public_note ?? "");
   const [nameMissing, setNameMissing] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const [codeInvalid, setCodeInvalid] = useState(false);
   const submission = useSubmission(onSettled, onClose);
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -289,12 +411,21 @@ function FundFormDialog({
       return;
     }
 
+    const nextCode = code.trim();
+
+    if (fund && !FUND_CODE_PATTERN.test(nextCode)) {
+      setCodeInvalid(true);
+      codeRef.current?.focus();
+
+      return;
+    }
+
     const note = publicNote.trim() || null;
     runDetached(
       submission.run(
         () =>
           fund
-            ? updateOrganizationFund(fund.id, {
+            ? saveFund(fund, nextCode, {
                 name: trimmed,
                 restrictionClass,
                 publicNote: note,
@@ -324,8 +455,8 @@ function FundFormDialog({
           <DialogTitle>{fund ? `Edit ${fund.name}` : "New fund"}</DialogTitle>
           <DialogDescription>
             {fund
-              ? "Change the name, class or public note. Gifts already given keep their fund."
-              : "A new fund starts open. Choose who can see it."}
+              ? "Change the name, code, class or public note. Gifts already given keep their fund."
+              : "The fund opens for staff when you create it. It’s hidden from donors by default. Core gives it a code that you can change until its first gift."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -340,7 +471,7 @@ function FundFormDialog({
               aria-invalid={nameMissing || undefined}
               aria-describedby={nameMissing ? nameErrorId : undefined}
               onChange={(event) => {
-                setName(event.target.value);
+                type({ name: event.target.value });
                 setNameMissing(false);
               }}
             />
@@ -348,16 +479,29 @@ function FundFormDialog({
               <FieldError id={nameErrorId}>Give the fund a name.</FieldError>
             ) : null}
           </Field>
+          {fund ? (
+            <FundCodeField
+              value={code}
+              fixed={fund.fund_code_fixed}
+              invalid={codeInvalid}
+              inputRef={codeRef}
+              onChange={(next) => {
+                type({ code: next });
+                setCodeInvalid(false);
+              }}
+            />
+          ) : null}
           <ChoiceGroup
             legend="Restriction"
             value={restrictionClass}
             options={CLASS_ORDER}
             labels={RESTRICTION_CLASS_LABELS}
-            onChange={setRestrictionClass}
+            hints={RESTRICTION_CLASS_HINTS}
+            onChange={(next) => type({ restrictionClass: next })}
           />
           {fund ? null : (
             <ChoiceGroup
-              legend="Who can see it"
+              legend="Donor visibility"
               value={publicVisibility}
               options={VISIBILITY_ORDER}
               labels={VISIBILITY_LABELS}
@@ -372,7 +516,7 @@ function FundFormDialog({
               value={publicNote}
               maxLength={500}
               aria-describedby={noteHintId}
-              onChange={(event) => setPublicNote(event.target.value)}
+              onChange={(event) => type({ publicNote: event.target.value })}
             />
             <FieldDescription id={noteHintId}>
               Donors see this under the fund&apos;s name. Leave it empty for
@@ -464,14 +608,18 @@ function VisibilityDialog({
     >
       <DialogContent scrollable>
         <DialogHeader>
-          <DialogTitle>Who can see {fund.name}</DialogTitle>
+          <DialogTitle>
+            Change visibility of{" "}
+            <span className="wrap-anywhere">{fund.name}</span>
+          </DialogTitle>
           <DialogDescription>
-            Staff always see every fund. This only changes what donors see.
+            A hidden fund stays open for staff. You can make it visible to
+            donors again.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <ChoiceGroup
-            legend="Who can see it"
+            legend="Donor visibility"
             value={visibility}
             options={VISIBILITY_ORDER}
             labels={VISIBILITY_LABELS}
@@ -483,13 +631,7 @@ function VisibilityDialog({
           />
           {visibility === "hidden" && fund.public_visibility !== "hidden" ? (
             <Alert role="note">
-              <AlertDescription>
-                Donors can&apos;t give to a hidden fund, and Web Studio pages
-                that give to it can&apos;t be published while it&apos;s hidden.
-                Pages already public that give to this fund stay public, and
-                their Give link stops working until the page is published again
-                without it.
-              </AlertDescription>
+              <AlertDescription>{WEB_STUDIO_WARNING}</AlertDescription>
             </Alert>
           ) : null}
           <Field data-invalid={reasonMissing || undefined}>
@@ -547,6 +689,7 @@ function CloseFundDialog({
   onClose: () => void;
   onSettled: Settle;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const reasonId = useId();
   const reasonErrorId = useId();
   const [reason, setReason] = useState("");
@@ -577,19 +720,28 @@ function CloseFundDialog({
         }
       }}
     >
-      <AlertDialogContent scrollable>
+      <AlertDialogContent scrollable initialFocus={titleRef}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Close {fund.name}?</AlertDialogTitle>
+          <AlertDialogTitle ref={titleRef} tabIndex={-1}>
+            Close <span className="wrap-anywhere">{fund.name}</span>?
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Closing stops new gifts to this fund and hides it from donors. It
-            leaves the shortcuts on Home, Reports and search, and Web Studio
-            pages that give to it can&apos;t be published while it&apos;s
-            closed. Pages already public that give to this fund stay public, and
-            their Give link stops working until the page is published again
-            without it. Its gifts stay in Reports. This page can&apos;t reopen
-            it.
+            <strong>You can’t reopen this fund here.</strong> Closing hides it
+            from donors and stops new gifts.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
+          <li>
+            Gifts already in progress can still go through. Past gifts stay in
+            Reports.
+          </li>
+          <li>Closing removes any shortcut from Home, Reports and search.</li>
+          <li>
+            Active monthly gifts or unallocated monthly payments can block
+            closure.
+          </li>
+          <li>{WEB_STUDIO_WARNING}</li>
+        </ul>
         <Field data-invalid={reasonMissing || undefined}>
           <FieldLabel htmlFor={reasonId}>Reason</FieldLabel>
           <Textarea
@@ -780,7 +932,10 @@ function fundFacts(fund: OrganizationFund) {
 
 type FundDialog =
   | { kind: "create" }
-  | { kind: "edit" | "visibility" | "close"; fund: OrganizationFund }
+  | {
+      kind: "edit" | "visibility" | "close" | "deductibility";
+      fundId: string;
+    }
   | null;
 
 function FundsSection({
@@ -795,6 +950,11 @@ function FundsSection({
   const headingId = useId();
   const [dialog, setDialog] = useState<FundDialog>(null);
   const closeDialog = () => setDialog(null);
+
+  const dialogFund =
+    dialog && "fundId" in dialog
+      ? funds.find((fund) => fund.id === dialog.fundId)
+      : undefined;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -811,69 +971,96 @@ function FundsSection({
           Six funds are pinned. Unpin one to pin another.
         </p>
       ) : null}
-      <ul aria-label="Organization funds" className="flex flex-col gap-3">
+      <ul
+        aria-label="Organization funds"
+        className="flex flex-col gap-3 wrap-anywhere"
+      >
         {funds.map((fund) => {
           const pinned = shortcuts.pinnedIds.includes(fund.id);
 
           return (
-            <li key={fund.id} className="wrap-anywhere">
-              <Item variant="outline">
-                <ItemContent className="min-w-0 basis-64">
-                  <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {fundFacts(fund)}
-                  </ItemDescription>
-                  <p className="text-sm break-words text-muted-foreground">
-                    {fund.public_note ?? "No public note."}
-                  </p>
-                </ItemContent>
-                <ItemActions className="max-w-full flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Edit ${fund.name}`}
-                    onClick={() => setDialog({ kind: "edit", fund })}
-                  >
-                    Edit
-                  </Button>
-                  {fund.is_active ? (
-                    <>
+            <Item key={fund.id} variant="outline" render={<li />}>
+              <ItemContent className="min-w-0 basis-64">
+                <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {fundFacts(fund)}
+                </ItemDescription>
+                <p className="text-sm text-muted-foreground">
+                  Code: {fund.fund_code}
+                  {fund.fund_code_fixed ? " (can no longer change)" : null}
+                </p>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fund.public_note ?? "No public note."}
+                </p>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fundReceiveText(fund)}
+                </p>
+              </ItemContent>
+              <ItemActions className="max-w-full flex-wrap">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Edit ${fund.name}`}
+                  onClick={() => setDialog({ kind: "edit", fundId: fund.id })}
+                >
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`What donors receive: ${fund.name}`}
+                  onClick={() =>
+                    setDialog({ kind: "deductibility", fundId: fund.id })
+                  }
+                >
+                  What donors receive
+                </Button>
+                {fund.is_active ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Change visibility of ${fund.name}`}
+                      onClick={() =>
+                        setDialog({ kind: "visibility", fundId: fund.id })
+                      }
+                    >
+                      Change visibility
+                    </Button>
+                    {pinned ? null : (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Change visibility of ${fund.name}`}
-                        onClick={() => setDialog({ kind: "visibility", fund })}
+                        aria-label={`Pin ${fund.name}`}
+                        disabled={shortcuts.pending || shortcuts.atLimit}
+                        onClick={() => shortcuts.pin(fund.id)}
                       >
-                        Visibility
+                        Pin
                       </Button>
-                      {pinned ? null : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Pin ${fund.name}`}
-                          disabled={shortcuts.pending || shortcuts.atLimit}
-                          onClick={() => shortcuts.pin(fund.id)}
-                        >
-                          Pin
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Close ${fund.name}`}
-                        onClick={() => setDialog({ kind: "close", fund })}
-                      >
-                        Close
-                      </Button>
-                    </>
-                  ) : null}
-                </ItemActions>
-              </Item>
-            </li>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Close ${fund.name}`}
+                      onClick={() =>
+                        setDialog({ kind: "close", fundId: fund.id })
+                      }
+                    >
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="text-destructive"
+                      />
+                      Close
+                    </Button>
+                  </>
+                ) : null}
+              </ItemActions>
+            </Item>
           );
         })}
       </ul>
@@ -884,26 +1071,34 @@ function FundsSection({
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "edit" ? (
+      {dialogFund && dialog?.kind === "edit" ? (
         <FundFormDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "visibility" ? (
+      {dialogFund && dialog?.kind === "visibility" ? (
         <VisibilityDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />
       ) : null}
-      {dialog?.kind === "close" ? (
+      {dialogFund && dialog?.kind === "deductibility" ? (
+        <FundDeductibilityDialog
+          key={dialogFund.id}
+          fund={dialogFund}
+          onClose={closeDialog}
+          onSettled={onSettled}
+        />
+      ) : null}
+      {dialogFund && dialog?.kind === "close" ? (
         <CloseFundDialog
-          key={dialog.fund.id}
-          fund={dialog.fund}
+          key={dialogFund.id}
+          fund={dialogFund}
           onClose={closeDialog}
           onSettled={onSettled}
         />
@@ -939,6 +1134,7 @@ function FundsLoaded({
     <div className="flex flex-col gap-8">
       <ShortcutsSection funds={funds} shortcuts={shortcuts} />
       <FundsSection funds={funds} shortcuts={shortcuts} onSettled={onSettled} />
+      <DeductibilityDefaultsSection onSettled={onSettled} />
     </div>
   );
 }

@@ -7,7 +7,10 @@ export type {
   SharedContributionCorrectionState,
   SharedContributionCrmPostStatus,
   SharedContributionDesignationSummary,
+  SharedContributionDispute,
   SharedContributionPaymentStatus,
+  SharedContributionPostingState,
+  SharedContributionReceiptDue,
   SharedContributionReceiptStatus,
   SharedContributionRecurringLinkState,
   SharedContributionRefundState,
@@ -79,11 +82,14 @@ export type {
   CrmReportSlice,
 } from "./crm-reports";
 
-export { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "./organization-funds";
+export {
+  FUND_CODE_PATTERN,
+  FUND_CODE_RULE,
+  ORGANIZATION_FUND_SHORTCUT_LIMIT,
+} from "./organization-funds";
 
 export type {
   OrganizationFundGiftsResponse,
-  OrganizationFundRecord,
   OrganizationFundRestrictionClass,
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
@@ -190,6 +196,7 @@ export { rpcArgs } from "./rpc";
 export type { RpcArgs, RpcClient, RpcFunctionName, RpcResponse } from "./rpc";
 
 export type {
+  ActiveImport,
   ApplyImportChunkArgs,
   Claim,
   ClaimImportChunkArgs,
@@ -213,6 +220,9 @@ export type {
   ImportWorkerSecurityLevel,
   IssueImportUploadArgs,
   Parsed,
+  PurgeDue,
+  PurgeImportChunkArgs,
+  PurgeReport,
   ReadImportBatchArgs,
   ResumeImportArgs,
   ReverseImportArgs,

@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -34,6 +35,7 @@ import {
   useLivePreviewContext,
   usePreferences,
 } from "@payloadcms/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
@@ -48,6 +50,7 @@ import {
   isString,
 } from "../../../../../../lib/value-guards";
 
+import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
 import { DocumentPinToggle } from "./document-pin-toggle";
 import {
@@ -92,6 +95,7 @@ import {
 import { getWebStudioCollectionConfig } from "../../config";
 import { CollectionImage } from "../collection-image";
 import { DocumentReference } from "../list-workspace/document-reference";
+import { PAGE_PUBLICATION_QUERY_KEY } from "../list-workspace/page-publication";
 
 import type {
   JsonBodyObject,
@@ -563,19 +567,19 @@ function resolvePreviewLinks({
 
 /** The document facts list: ids, counts and the viewer's access. */
 function NativeCollectionDetailsList({
+  canPublish,
   docPermissions,
-  hasPublishPermission,
   inspectorItems,
 }: {
+  canPublish: boolean;
   docPermissions: { read?: boolean; update?: boolean } | null | undefined;
-  hasPublishPermission: boolean | undefined;
   inspectorItems: InspectorItem[];
 }) {
   const access = docPermissions
     ? [
         docPermissions.read ? "read" : null,
         docPermissions.update ? "edit" : null,
-        hasPublishPermission ? "publish" : null,
+        canPublish ? "publish" : null,
       ].filter(Boolean)
     : [];
 
@@ -654,9 +658,9 @@ function NativeCollectionStateStrip({
 }
 
 function NativeCollectionInspector({
+  canPublish,
   data,
   docPermissions,
-  hasPublishPermission,
   heading,
   inspectorItems,
   mediaPreviewUrl,
@@ -665,9 +669,9 @@ function NativeCollectionInspector({
   publicPreviewURL,
   setStateTarget,
 }: {
+  canPublish: boolean;
   data: JsonBodyObject | null | undefined;
   docPermissions: { read?: boolean; update?: boolean } | null | undefined;
-  hasPublishPermission: boolean | undefined;
   heading: string;
   inspectorItems: InspectorItem[];
   mediaPreviewUrl: string | null;
@@ -721,8 +725,8 @@ function NativeCollectionInspector({
               </div>
             ) : null}
             <NativeCollectionDetailsList
+              canPublish={canPublish}
               docPermissions={docPermissions}
-              hasPublishPermission={hasPublishPermission}
               inspectorItems={inspectorItems}
             />
           </CardContent>
@@ -939,6 +943,7 @@ function NativeDocumentFormBridge({
   } = useDocumentInfo();
 
   const documentData = isJsonBodyRecord(data) ? data : null;
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const hasInvalidFields = useFormFields(([fields]) => hasInvalidField(fields));
   const backgroundProcessing = useFormBackgroundProcessing();
@@ -1074,6 +1079,14 @@ function NativeDocumentFormBridge({
               headState={publishHeadData}
               headAvailable={releaseHead.status === "ready"}
               onChanged={() => {
+                if (publishDocKind === "page") {
+                  runDetached(
+                    queryClient.invalidateQueries({
+                      queryKey: PAGE_PUBLICATION_QUERY_KEY,
+                    }),
+                  );
+                }
+
                 runDetached(releaseHead.refetch());
               }}
             />,
@@ -1125,12 +1138,12 @@ export function NativeCollectionEditView({
 }: NativeCollectionEditViewProps) {
   const studioConfig = getWebStudioCollectionConfig(studioCollection);
   const { title } = useDocumentTitle();
+  const { user } = useAuth();
 
   const {
     collectionSlug,
     data,
     docPermissions,
-    hasPublishPermission,
     hasSavePermission,
     unpublishedVersionCount,
     versionCount,
@@ -1169,10 +1182,21 @@ export function NativeCollectionEditView({
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
 
+  const fundUnavailable =
+    releaseHead.confirmedHead?.status === "live"
+      ? releaseHead.confirmedHead.hasUnavailableFund
+      : false;
+
   const publicPreviewURL = usePublishedPageURL(
     studioConfig,
     releaseHead.confirmedHead,
     releaseHead.confirmedSiteHost,
+  );
+
+  const canPublish = canPublishDocument(
+    studioCollection,
+    releaseHead.data?.canPublish,
+    user,
   );
 
   const model = resolveNativeCollectionEditModel({
@@ -1275,6 +1299,16 @@ export function NativeCollectionEditView({
             studioConfig={studioConfig}
           />
 
+          {fundUnavailable || fundUnavailable === null ? (
+            <Alert variant="warning">
+              <AlertDescription>
+                {fundUnavailable
+                  ? "A fund in the published version is closed or hidden. Visitors can’t give to it. Check the fund or update the link before publishing again."
+                  : "We couldn’t check whether funds in the published version are available. Reload to try again."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           <NativeDocumentWorkspaceSettingsDialog
             open={settingsOpen}
             onOpenChange={handleSettingsOpenChange}
@@ -1286,8 +1320,8 @@ export function NativeCollectionEditView({
             <NativeCollectionStateStrip
               details={
                 <NativeCollectionDetailsList
+                  canPublish={canPublish}
                   docPermissions={docPermissions}
-                  hasPublishPermission={hasPublishPermission}
                   inspectorItems={model.inspectorItems}
                 />
               }
@@ -1336,9 +1370,9 @@ export function NativeCollectionEditView({
             </div>
             {workspace.inspectorOpen ? (
               <NativeCollectionInspector
+                canPublish={canPublish}
                 data={documentData}
                 docPermissions={docPermissions}
-                hasPublishPermission={hasPublishPermission}
                 heading={model.heading}
                 inspectorItems={model.inspectorItems}
                 mediaPreviewUrl={model.mediaPreviewUrl}

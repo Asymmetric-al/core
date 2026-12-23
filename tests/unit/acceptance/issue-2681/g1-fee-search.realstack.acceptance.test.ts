@@ -25,6 +25,7 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 const fee = "private.refund_fee_balance(uuid,uuid)";
 const search = "public.search_crm_donors(uuid,text)";
@@ -292,6 +293,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await entry(id, 3, -50);
         await entry(id, 1, -100);
+        await allowOlderEntriesWithoutLine(db);
         await db.query(
           `INSERT INTO public.posted_gift_entries
           (tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)

@@ -7,4 +7,4 @@ export type Theme = DonorTheme;
 
 export const theme = () => adminTheme;
 
-export const loadConsole = () => import("../../apps/factory-console/src/theme");
+export const loadMissionary = () => import("../../apps/missionary/theme");

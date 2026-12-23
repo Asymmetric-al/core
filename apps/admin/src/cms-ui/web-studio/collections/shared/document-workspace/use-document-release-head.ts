@@ -19,6 +19,7 @@ export type DocumentReleaseHeadStatus =
 export type DocumentReleaseHead = {
   id: string;
   status: "live" | "withdrawn";
+  hasUnavailableFund?: boolean | null;
   path: string | null;
   releaseId: string | null;
   headRevision: number;
@@ -69,6 +70,7 @@ const releaseHeadValue = z
   .object({
     id: z.string(),
     status: z.enum(["live", "withdrawn"]),
+    hasUnavailableFund: z.boolean().nullable().optional().catch(null),
     path: optionalText,
     releaseId: optionalText,
     headRevision: z.number().catch(0),

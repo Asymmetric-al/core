@@ -94,6 +94,7 @@ beforeEach(() => {
         [
           "GET /api/auth/session?profile=1",
           "GET /api/missionary/portal",
+          "GET /api/missionary/starting-guide/entry",
           "GET /api/follower-requests?status=pending",
         ].includes(request)
       ) {
@@ -273,7 +274,7 @@ test.each(accountScreens)(
     expect(view.container.firstElementChild).toBe(view.getByRole("main"));
 
     expect(
-      view.queryByText(/Self-service registration is not available/) !== null,
+      view.queryByText(/Ask your administrator for an invitation/) !== null,
     ).toBe(pathname === "/register");
     expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
     expect(

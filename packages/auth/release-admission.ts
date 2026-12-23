@@ -349,10 +349,15 @@ export async function admitPublicRequest(
 
     answer = await withinPublicReadDeadline((signal) =>
       ("from" in admissionClient
-        ? admissionClient.rpc(
-            "admit_public_request_v2",
-            rpcArgs("admit_public_request_v2", { p_host: host, p_path: path }),
-          )
+        ? admissionClient
+            .rpc(
+              "admit_public_request_v2",
+              rpcArgs("admit_public_request_v2", {
+                p_host: host,
+                p_path: path,
+              }),
+            )
+            .setHeader("x-asym-live-fund-links", "1")
         : admissionClient.rpc("admit_public_request_v2", {
             p_host: host,
             p_path: path,

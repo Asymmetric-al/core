@@ -74,7 +74,6 @@ function lookupReceipt(lookupMessage?: string) {
       contribution_correction_requests: [],
       contribution_operation_audit_events: [],
       staged_gift_allocations: [],
-      donation_crm_links: [],
       audit_logs: [],
       posted_gifts: [],
     },

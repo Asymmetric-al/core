@@ -3,13 +3,11 @@ import { z } from "zod";
 import { CONTRIBUTION_ACTION_TYPES } from "./types";
 import {
   contributionDesignationSetSchema,
-  sharedContributionCrmPostStatusSchema,
   sharedContributionRowFieldsSchema,
 } from "../contribution-shared/row-schema";
 import { receiptDeliveryStateSchema } from "../contribution-shared/receipt-delivery-state";
 
 import type { ContributionActionAvailability } from "./action-availability";
-import type { ContributionCrmPostState } from "./crm-post-state";
 import type {
   ContributionDetail,
   ContributionDetailInput,
@@ -91,34 +89,6 @@ const recurringAgreementSchema = z.object({
   NonNullable<ContributionDetailInput["recurringAgreement"]>
 >;
 
-const crmPostStatus = sharedContributionCrmPostStatusSchema.nullable();
-
-const crmPostStateSchema = z.object({
-  parent: z.object({
-    status: crmPostStatus,
-    twentyRecordId: nullableString,
-    lastError: nullableString,
-  }),
-  designationRecords: z.array(
-    z.object({
-      allocationId: nullableString,
-      status: crmPostStatus,
-      twentyRecordId: nullableString,
-      lastError: nullableString,
-    }),
-  ),
-  failedScopes: z.array(
-    z.discriminatedUnion("scope", [
-      z.object({ scope: z.literal("parent") }),
-      z.object({
-        scope: z.literal("designation"),
-        allocationId: nullableString,
-      }),
-    ]),
-  ),
-  adapterLimitation: nullableString,
-}) satisfies z.ZodType<ContributionCrmPostState>;
-
 const actionAvailabilitySchema = z.object({
   actionType: contributionActionTypeSchema,
   available: z.boolean(),
@@ -169,6 +139,7 @@ export const contributionDetailSchema = z.object({
       organization: nullableString,
     })
     .nullable(),
+  giver: z.object({ isAnonymous: z.boolean(), withheld: z.boolean() }),
   gift: z.object({
     date: z.string(),
     createdAt: z.string(),
@@ -213,10 +184,6 @@ export const contributionDetailSchema = z.object({
     providerRecurrenceWithoutAgreement: z.boolean(),
   }),
   stagedGift: stagedGiftSchema,
-  crm: crmPostStateSchema.extend({
-    postStatus: nullableString,
-    twentyRecordId: nullableString,
-  }),
   auditEvents: z.array(
     z.object({
       id: z.string(),
@@ -303,6 +270,7 @@ export const viewerProjectedContributionDetailSchema =
   contributionDetailSchema.extend({
     canReviewPostedChanges: z.boolean().optional(),
     canResolveHolds: z.boolean().optional(),
+    canSetDeductibility: z.boolean().optional(),
     providerProof: providerProofSchema.nullable(),
     receiptDelivery: receiptDeliveryViewSchema.nullish(),
     receiptFileVisible: z.boolean().optional(),

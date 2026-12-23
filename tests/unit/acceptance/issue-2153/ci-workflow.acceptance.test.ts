@@ -31,7 +31,6 @@ const job = () => requiredJob(ID);
 const gate = () => requiredJob("ci-gate");
 const OUTCOMES = ["success", "failure", "skipped", "cancelled"];
 
-/** ci-gate `needs` and CI_RESULTS keys at 4e31ff33. */
 const BASE_KEYS = {
   plan: "compilation-plan",
   format: "format",
@@ -40,6 +39,8 @@ const BASE_KEYS = {
   typecheck: "typecheck",
   unit: "test-unit",
   build: "build",
+  affected: "affected-tests",
+  database: "affected-database",
 } satisfies Record<string, string>;
 
 const res = (id: string) => `\${{ needs.${id}.result }}`;

@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe("linkRootEnvToApps", () => {
-  it("never links the root env, with its Supabase and CRM secrets, into the operator Console", () => {
+  it("links the root env into the three product apps by default", () => {
     const repoRoot = makeRepoRoot();
 
     const results = linkRootEnvToApps(repoRoot);
@@ -63,11 +63,6 @@ describe("linkRootEnvToApps", () => {
         return result.app;
       }),
     ).toEqual(["admin", "donor", "missionary"]);
-    expect(
-      fs.existsSync(
-        path.join(repoRoot, "apps", "factory-console", ".env.local"),
-      ),
-    ).toBe(false);
   });
 
   it("creates app-local links to the repo-root env file", () => {

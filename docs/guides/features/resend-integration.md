@@ -108,19 +108,10 @@ contact refuses the send. The mail
 schedule never takes up a `typed` record, since it cannot be rebuilt: a test
 send the provider did not answer is reported as one that may still arrive,
 its record stays open until it expires `unknown`, and the person sends again.
-The assistant's operator notifications by email (`operator_notification`) go
-to a person in their role, by their own notification settings, so they refuse
-only on a hard suppression of the address in the organization (bounce, spam
-complaint, or a manual block). A donor record that shares the address does not
-stop them, whether it asked for no contact or opted out of email, and neither
-does a marketing opt-out. A consent read that fails makes no call and opens no
-record; the notification records `consent_read_failed` and is retried on its
-usual schedule. A notification whose call had no answer is retried as its
-record's take-up under the same key: the next attempt is due eleven minutes
-after the outcome, past the claim's ten minutes. An attempt that the claim
-refuses because the earlier call is still inside those ten minutes makes no
-call, and the notification is put back, due eleven minutes later, without
-counting an attempt.
+Eve's operator notices never go through an organization's connection. Core
+sends none by email until it has a mail sender of its own
+([Eve operator notifications](../operations/eve-operator-notifications.md)).
+The purpose `operator_notification` stays for the records already written.
 
 Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
@@ -310,23 +301,41 @@ relationship" carve-out and this schema's own `EmailMessageType` +
 `bypassListManagement` design. A donation receipt or a contribution-correction
 notice is _transactional_; a campaign or appeal is _marketing_.
 
-| Signal (per recipient)                         | Blocks marketing | Blocks transactional |
-| ---------------------------------------------- | :--------------: | :------------------: |
-| donor `do_not_contact` (all channels)          |        ✔         |          ✔           |
-| suppression `bounce` (dead address)            |        ✔         |          ✔           |
-| suppression `spam` (complaint)                 |        ✔         |          ✔           |
-| suppression `manual` (admin/provider block)    |        ✔         |          ✔           |
-| donor `do_not_email` (email opt-out)           |        ✔         |          ✘           |
-| suppression `unsubscribe` (marketing list-out) |        ✔         |          ✘           |
+| Signal (per recipient)                      | Blocks marketing | Blocks transactional |
+| ------------------------------------------- | :--------------: | :------------------: |
+| donor `do_not_contact` (all channels)       |        ✔         |          ✔           |
+| suppression `bounce` (dead address)         |        ✔         |          ✔           |
+| suppression `spam` (complaint)              |        ✔         |          ✔           |
+| suppression `manual` (admin/provider block) |        ✔         |          ✔           |
+| donor `do_not_email` (email opt-out)        |        ✔         |          ✘           |
+| suppression `unsubscribe` with no list      |        ✔         |          ✘           |
+| suppression `unsubscribe` from one list     |  that list only  |          ✘           |
+
+A list is an `email_suppression_groups` row, named by `email_suppressions.group_id`.
+A marketing message says which list it is sent to in `suppressionGroupId`. An
+opt-out from another list lets it through only when both lists exist in the
+organization. A message that names no list, or a list the organization does not
+have, is stopped by every opt-out of the address. "Stop all marketing" is an
+opt-out with no list, and so is an older or imported opt-out whose list is not
+known. Deleting a list clears it from its opt-outs, which then stop all
+marketing; the delete is refused while an address on that list already holds an
+opt-out with no list. Two lists that one address left cannot both be deleted,
+because each delete would leave it an opt-out with no list. No application code
+writes a list opt-out yet, and no marketing sender exists.
 
 Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
 (`do_not_email` / `unsubscribe`), but a global `do_not_contact`, a hard bounce,
 or a spam complaint always stops it — the last two also protect deliverability
 and honor Resend's terms. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
-just one. PostgreSQL derives the suppression key from the original recipient field with
+just one. An address with more than 150 rows stops every send, because the gate
+cannot tell what it did not read; `private.member_invitation_handoff_allowed`
+and `public.staff_receipt_delivery_states` use the same limit. PostgreSQL derives the suppression key from the original recipient field with
 `public.mail_suppression_key`. The webhook, row trigger, migration and consent
-lookup use that same function. A missing key stops the send before the provider call.
+lookup use that same function. The key folds case with the database's ICU `en-US` collation: ASCII and
+non-ASCII letters lowercase by ICU `en-US` rules (for example, `É` matches `é`,
+whereas Turkish `İ` lowers to `i` plus a combining dot above so `İ@…` does not
+match `i@…`). A missing key stops the send before the provider call.
 
 Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
 
@@ -370,9 +379,11 @@ A worker-publication restriction queues a new receipt version when frozen design
 
 An ordinary public rename preserves the name approved for the receipt. The mail schedule may submit one safe reissue for a gift with no prior acceptance or uncertain attempt. If an applied correction has no verified PDF, the schedule records one “Not sent” delivery and gift detail explains that the corrected PDF is pending. A previously accepted receipt needs a reviewed linked resend. A receipt manager with an active staff assignment can authorize one resend of an unknown delivery after personally inspecting a provider case that confirms non-delivery at the exact message ID or submission key. The database checks stored provider events itself. It records the manager, timestamp and reference privately. Silence, elapsed time or a donor report alone leave the outcome unknown. The original delivery history remains intact; later acceptance before the new claim cancels the copy.
 
-The receipt-file schedule runs every 30 minutes. Each database call gives historical discovery 3.5 seconds, leaving time within the five-second budget for file work. With a renderer, the schedule makes up to ten one-file claims. Without one, it makes a single hold call that can prepare up to ten safe versions.
+The receipt-file schedule runs every 30 minutes. Each database call gives historical discovery 3.5 seconds, leaving time within the five-second budget for file work. With a renderer, the schedule claims one file at a time and starts no new one after 180 seconds. Each claim goes to the organization that has had the fewest files in this run, so an organization with a backlog does not hold back the others. Ten failed renders in a row end the run, so a provider that is down uses one attempt of ten files at most. The result reports how many files are still due and how old the oldest is; receipts that have no file row yet are not counted, and the first claim of a run makes up to 200 such rows. Without a renderer, the schedule makes a single hold call that can prepare up to ten safe versions.
 
-A local PostgreSQL 17 benchmark started with 24,032 versions, including 24,000 ready worker PDFs, half newly restricted. The ten one-file claims examined all 24,032 versions and prepared ten successors in 18.953 seconds of database time. The longest claim took 3.728 seconds. Starting from the same backlog, one hold call examined 4,454 versions and prepared ten successors in 3.878 seconds. These measurements exclude PDF rendering and vary with the stored gifts and database load.
+Requests to the PDF provider stay one at a time. The 180 seconds in each half hour, the three attempts per file and the 30 minutes between them limit how many there are; a file that is already stored is never rendered again.
+
+A local PostgreSQL 17 benchmark started with 24,032 versions, including 24,000 ready worker PDFs, half newly restricted. Ten one-file claims examined all 24,032 versions and prepared ten successors in 18.953 seconds of database time. The longest claim took 3.728 seconds. Starting from the same backlog, one hold call examined 4,454 versions and prepared ten successors in 3.878 seconds. These measurements exclude PDF rendering and vary with the stored gifts and database load.
 
 Run this as the migration owner to see how much historical discovery and file preparation remain:
 
@@ -420,9 +431,6 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   `422 consent_*`. When the admin client is unavailable, or the consent read
   or the record's open fails, the route answers
   `503 delivery_records_unavailable` and sends nothing.
-- `sendEveNotificationEmail` — the assistant's operator notifications by email
-  (`packages/api/src/eve/notifications/delivery.ts`): hard suppressions only
-  (bounce, spam complaint, manual block).
 - Sign-in links and notices (`packages/api/src/identity/auth-mail-store.ts`):
   invitations take the transactional rule, do-not-contact included, over every
   donor reachable at the address; recovery, registration, a change of sign-in
@@ -434,8 +442,8 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
   **no email consumer/worker yet**. Any future consumer must call
   `evaluateEmailConsent()` before sending.
 - Campaign/marketing sends do not exist yet. When added they must pass
-  `messageType: "marketing"` (which honors every opt-out) and additionally
-  respect campaign suppression groups.
+  `messageType: "marketing"` and the list they are sent to as
+  `suppressionGroupId`. Without a list, every opt-out stops them.
 
 ## Error Codes
 
@@ -643,6 +651,73 @@ Receipts and updated receipts go through the mail gateway
 to the record only when the call returns. Each send carries one constant tag,
 `asym_record` with the value `1`, and no organization tag.
 
+The transaction that opens a delivery record also writes one row to
+`communication_events`, and to `communication_event_relations` the gift, when
+the delivery record names one. The receipt version is reachable through the
+delivery record until #558 adds the relation. The row names the donor's Party.
+For password recovery and address-change mail it names the login's Party, or the
+login when no Party is linked. For staff alerts it always names the login. It
+holds no address. These mails leave no row:
+
+- test sends;
+- registration, invitation and account-claim mail;
+- password recovery and address-change mail to a login with neither a Party nor
+  a live membership in the organization;
+- staff alerts to a login without a live membership in the organization, whatever
+  its Party.
+
+The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
+delivery record's `consent`, the consent gate's own answer, with
+`snapshot_version` and the donor's `preferred_language`, which is `null` unless
+it reads as a language tag such as `es` or `es-MX`. The gate reads
+hard suppressions only for account mail and staff alerts, so there
+`donor_found: false` and the two false flags mean "not read". Text that is not
+code-like becomes `null`, or `other` for a suppression type, so that a snapshot
+never stops a mail. When a later attempt gets another answer while the record is
+still `pending`, the delivery record and the snapshot both take it and keep the
+first one under `at_open`; a refusal also turns the history row `suppressed`.
+When a record already claimed is taken up again, only the delivery record takes
+the new answer, because the first call may have reached Resend. When the claim
+ends a mail for another reason first (withheld, or a changed request), the later
+answer is not stored. A later change to a donor or a suppression changes no
+snapshot.
+
+Later delivery facts move that row's `status`, in the transaction that records
+them, and never add a row. A mail with more than one row changes none of them.
+The rule is `private.communication_delivery_step`. It follows the reducer table
+of the Phase 17 requirements, which has only provider events, and adds `unknown`
+and `not_sent` for outcomes Core sets itself:
+
+- What Core learns when it claims, settles or sweeps a mail, or replaces its
+  receipt, gives `sent`, `failed`, `unknown`, `not_sent` or `suppressed`. A
+  record that is `pending` or `submitting` leaves the row as it is.
+- A provider event gives `sent`, `delayed`, `delivered`, `failed`, `bounced` or
+  `suppressed`. The last four are final. A late or repeated weaker event changes
+  nothing.
+- `unknown` gives way to any other fact and replaces only `queued`. `not_sent`
+  replaces only `queued` and `unknown`; with any other fact it is a conflict, in
+  either order.
+- A complaint sets `complained_at`, the provider's time of the complaint that
+  Core received first. It sets `delivered` when no final fact is known.
+- A fact that contradicts the status, such as `delivered` after `bounced`, does
+  not replace it. `delivery_conflict` keeps the first such fact and
+  `delivery_conflict_at` the moment Core found it. That is the one repair case
+  of the message. Later contradictions stay in `email_events` only. No screen
+  shows the case yet; #898 owns that work.
+- `email.opened`, `email.clicked` and unknown types stay in `email_events` only.
+
+The delivery record and the row can differ on purpose. After a failure and then
+a delivery, the record and the gift's receipt say `sent`, while the row says
+`failed` with the conflict `delivered`. Mail without a row keeps its evidence in
+`email_events`. Facts recorded before this rule was installed, or while it is
+rolled back, are not applied to the row, and a contradiction across that gap
+opens no case.
+
+A new mail purpose must be added to `private.record_mail_communication`; until
+then, opening its record fails. Business code cannot import the provider's send
+functions: the lint configuration (`oxlint.config.mts`) allows only the gateway
+and the two modules that hand it a send.
+
 - An outbound event whose message has a delivery record is governed by that
   record, marked or not: `mail_delivery_apply_event` writes the event and moves
   the record and its gift in one transaction, in the record's organization,
@@ -842,8 +917,10 @@ tables:
   `mail_delivery_apply_event`. The event id is the verified `svix-id`, which
   Resend keeps across the retries of one event, so a retry stays one event and
   two events with equal bodies stay two.
-- `email_suppressions`: one row per `(tenant_id, email, suppression_type)`, the
-  address in its normal form, written by `mail_delivery_apply_event`.
+- `email_suppressions`: one row per
+  `(tenant_id, email, suppression_type, group_id)`, where two rows with no list
+  count as equal; the address in its normal form, written by
+  `mail_delivery_apply_event`.
 - `private.mail_event_holds`: one row per event id.
 - `email_inbound_messages`: one row per `resend_email_id`, stored by
   `mail_inbound_store`; the first organization keeps it.

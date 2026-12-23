@@ -57,6 +57,24 @@ async function tryRecordBlockedDecision(
   }
 }
 
+export async function recordEveRunOutcome(
+  store: EveGovernanceStore,
+  record: EveGovernanceDecisionRecord & { status: "completed" | "failed" },
+): Promise<void> {
+  try {
+    await store.recordDecision(record);
+  } catch {
+    try {
+      await store.recordDecision(record);
+    } catch {
+      console.warn("Eve run summary update unconfirmed", {
+        runId: record.id,
+        status: record.status,
+      });
+    }
+  }
+}
+
 export async function runGovernedEveAction<Value>(input: {
   action: string;
   domain: EveAutonomousDomain;
@@ -140,21 +158,17 @@ export async function runGovernedEveAction<Value>(input: {
   try {
     value = await input.effect();
   } catch (error) {
-    await input.store
-      .recordDecision({
-        ...startedRecord,
-        status: "failed",
-      })
-      .catch(() => undefined);
+    await recordEveRunOutcome(input.store, {
+      ...startedRecord,
+      status: "failed",
+    });
     throw error;
   }
 
-  await input.store
-    .recordDecision({
-      ...startedRecord,
-      status: "completed",
-    })
-    .catch(() => undefined);
+  await recordEveRunOutcome(input.store, {
+    ...startedRecord,
+    status: "completed",
+  });
 
   return { executed: true, value };
 }

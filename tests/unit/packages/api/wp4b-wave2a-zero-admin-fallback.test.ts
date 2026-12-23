@@ -480,6 +480,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           "missionary_tenant_directory",
           "missionary_own_legacy_gifts",
           "missionary_posted_effective_lines",
+          "missionary_posted_gift_history",
           "missionary_own_partners",
           "missionary_own_tasks",
           "donor_own_giving_years",
@@ -586,7 +587,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             {
               method: "PATCH",
               headers: JSON_AUTH_HEADERS,
-              body: JSON.stringify({ tags: ["vip"] }),
+              body: JSON.stringify({ spouse: "Sam" }),
             },
           ),
           { params: Promise.resolve({ donorId: DONOR_ID }) },

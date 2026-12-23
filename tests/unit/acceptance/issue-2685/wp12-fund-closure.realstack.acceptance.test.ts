@@ -26,6 +26,7 @@ import {
   attempt,
   blockedBy,
   claimEvent,
+  endClean,
   feeFund,
   inTx,
   outcomeOf,
@@ -85,9 +86,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
     });
 
-    afterAll(async () => {
-      await db.end();
-    });
+    afterAll(() => endClean(db));
 
     async function setup(amountCents = 4317) {
       const { A, B } = await seedTwoTenants(db);
@@ -413,6 +412,27 @@ describe.skipIf(!ADMIN_URL)(
             closures: 0,
           },
         ]);
+      }));
+
+    it("AL-696: lets staff change the fund's code until a monthly sign-up names the fund", () =>
+      inTx(db, async () => {
+        const { A, admin, fund, checkout } = await setup();
+
+        const setCode = (code: string) =>
+          asCaller(
+            db,
+            admin,
+            "SELECT public.set_organization_fund_code($1,$2,$3) AS r",
+            [A.tenant, fund, code],
+          );
+
+        await expect(setCode("relief")).resolves.toMatchObject({ ok: true });
+        outcomeOf(await checkout(db));
+        await expect(setCode("relief-2027")).resolves.toMatchObject({
+          ok: false,
+          code: "23514",
+          hint: "fund_code_fixed",
+        });
       }));
 
     it("blocks active, past-due and stop-pending commitments until the subscription stop is confirmed", () =>

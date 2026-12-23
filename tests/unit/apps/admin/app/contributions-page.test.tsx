@@ -63,6 +63,8 @@ const repoRoot = new NodeURL("../../../../../", import.meta.url);
 
 type WorkspaceProps = React.ComponentProps<typeof Workspace>;
 
+const abortSignal: unknown = expect.any(AbortSignal);
+
 const contributions = vi.fn<() => WorkspaceProps["contributionsQuery"]>();
 const attention = vi.fn<() => WorkspaceProps["needsAttentionQuery"]>();
 
@@ -201,14 +203,6 @@ function makeDetailPayload(donationId: string, donorName: string) {
         providerRecurrenceWithoutAgreement: false,
       },
       stagedGift: null,
-      crm: {
-        postStatus: null,
-        twentyRecordId: null,
-        parent: { status: null, twentyRecordId: null, lastError: null },
-        designationRecords: [],
-        failedScopes: [],
-        adapterLimitation: null,
-      },
       auditEvents: [],
       corrections: [],
       // Original donation truth — the refund shell derives its figures from
@@ -340,6 +334,7 @@ function makeHubContribution(input: {
     notes: null,
     notesPreview: null,
     isAnonymous: false,
+    giverWithheld: false,
   };
 }
 
@@ -1026,18 +1021,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
-          crm: {
-            postStatus: "failed",
-            twentyRecordId: null,
-            parent: {
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the gift record.",
-            },
-            designationRecords: [],
-            failedScopes: [{ scope: "parent" }],
-            adapterLimitation: null,
-          },
           auditEvents: [],
           corrections: [],
           tasks: [],
@@ -1063,6 +1046,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000123",
         {
           headers: new Headers({ accept: "application/json" }),
+          signal: abortSignal,
           credentials: "same-origin",
           cache: "no-store",
         },
@@ -1165,14 +1149,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
-          crm: {
-            postStatus: null,
-            twentyRecordId: null,
-            parent: { status: null, twentyRecordId: null, lastError: null },
-            designationRecords: [],
-            failedScopes: [],
-            adapterLimitation: null,
-          },
           auditEvents: [],
           corrections: [],
           tasks: [],
@@ -1196,6 +1172,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       "/api/admin/contribution-operations/00000000-0000-4000-8000-000000000124",
       {
         headers: new Headers({ accept: "application/json" }),
+        signal: abortSignal,
         credentials: "same-origin",
         cache: "no-store",
       },
@@ -1319,6 +1296,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         ...contribution,
         gift: { ...contribution.gift, source: "mail" },
         shared: { ...contribution.shared, donorId: null },
+        giver: { isAnonymous: true, withheld: true },
       },
     };
 
@@ -1335,7 +1313,70 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.getByText("Mail")).toBeTruthy();
   });
 
-  it("keeps historical designation failures visible", async () => {
+  it("names a deep-linked gift with no donor record by what its intake holds, and never as anonymous unless it is (FR-101)", async () => {
+    const donationId = "00000000-0000-4000-8000-000000000130";
+    mockSearch = `gift=${donationId}`;
+
+    const { requestId, contribution } = makeDetailPayload(
+      donationId,
+      "Walk-in Giver",
+    );
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        requestId,
+        contribution: {
+          ...contribution,
+          shared: { ...contribution.shared, donorId: null },
+          giver: { isAnonymous: false, withheld: false },
+        },
+      }),
+    });
+
+    serveGift(donationId, fetchMock);
+
+    const view = renderContributionsPage();
+
+    await expect(view.findAllByText("Walk-in Giver")).resolves.not.toHaveLength(
+      0,
+    );
+    expect(view.queryByText("Anonymous donor")).toBeNull();
+    expect(view.queryByText("Asked to be anonymous")).toBeNull();
+  });
+
+  it("names the giver of a deep-linked anonymous gift to a reader the server shows it to, and says the giver asked for anonymity (FR-101)", async () => {
+    const donationId = "00000000-0000-4000-8000-000000000132";
+    mockSearch = `gift=${donationId}`;
+
+    const { requestId, contribution } = makeDetailPayload(
+      donationId,
+      "Shown Giver",
+    );
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        requestId,
+        contribution: {
+          ...contribution,
+          giver: { isAnonymous: true, withheld: false },
+        },
+      }),
+    });
+
+    serveGift(donationId, fetchMock);
+
+    const view = renderContributionsPage();
+
+    await expect(
+      view.findByText("Asked to be anonymous"),
+    ).resolves.toBeTruthy();
+    expect(view.getAllByText("Shown Giver")).not.toHaveLength(0);
+    expect(view.queryByText("Anonymous donor")).toBeNull();
+  });
+
+  it("opens a gift with a recorded CRM post failure without a CRM post section", async () => {
     const donationId = "00000000-0000-4000-8000-000000000131";
     mockSearch = `gift=${donationId}`;
     const baseDetail = makeDetailPayload(donationId, "Scoped Retry Donor");
@@ -1353,25 +1394,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           twentyRecordId: null,
         },
         actionAvailability: [],
-        crm: {
-          postStatus: "failed",
-          twentyRecordId: null,
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-9",
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        },
       },
     };
 
@@ -1404,9 +1426,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const view = renderContributionsPage();
 
     await expect(
-      view.findByText("Historical CRM posting"),
+      view.findByRole("region", { name: "Details" }),
     ).resolves.toBeTruthy();
-    expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
+    expect(
+      view.queryByRole("region", { name: "Historical CRM posting" }),
+    ).toBeNull();
+    expect(view.queryByText("CRM post status")).toBeNull();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
     ).toBe(false);
@@ -1692,6 +1717,10 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       { queryKey: ADMIN_CRM_RECORDS_QUERY_KEY_VALUE },
       { throwOnError: false },
     );
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: ["admin", "gift-deductibility"] },
+      { throwOnError: false },
+    );
   });
 
   it("propagates throwOnError so refresh failures can surface to callers", async () => {
@@ -1702,7 +1731,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       throwOnError: true,
     });
 
-    expect(invalidate).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledTimes(6);
 
     for (const call of invalidate.mock.calls) {
       expect(call[1]).toEqual({ throwOnError: true });
@@ -2123,7 +2152,11 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
       const filter = view.getByRole("region", { name: "Fund filter" });
       expect(filter.textContent).toContain("General Fund");
-      expect(filter.textContent).toMatch(/checks and bank transfers.*import/i);
+      expect(
+        within(filter).getByText(
+          /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+        ),
+      ).toBeTruthy();
       expect(filter.textContent).toContain("Unrestricted");
       expect(filter.textContent).toContain("$85.00");
       expect(filter.textContent).toContain("2 gifts");

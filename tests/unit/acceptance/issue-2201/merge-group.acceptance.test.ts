@@ -42,7 +42,7 @@ function requiredJob(index: W.WorkflowJobs, id: string) {
   return job;
 }
 
-const OUT = { requested: "true" };
+const OUT = { requested: "true", database: "false" };
 const TRIGGERS = ["merge_group", "pull_request", "push", "workflow_dispatch"];
 
 /** Jobs reading secrets.* that run under merge_group (criterion 9). */
@@ -85,9 +85,10 @@ const allJobs = [CI, CII].flatMap((f) => Object.entries(jobs(f)));
 const ids = (pick: (j: Job) => boolean) =>
   allJobs.flatMap(([id, j]) => (pick(j) ? [id] : [])).join(" ");
 
-/** "*" = every need (ci-gate: plan/format/integrity/lint/typecheck/build/unit). */
 const heavyOf = (job: Job, heavy: string) =>
-  heavy === "*" ? W.needsList(job) : heavy.split(" ");
+  heavy === "*"
+    ? W.needsList(job).filter((id) => runs(requiredJob(jobs(CI), id)))
+    : heavy.split(" ");
 
 const usesSecrets = (j: Job) => JSON.stringify(j).includes("secrets");
 
@@ -95,18 +96,21 @@ const runs = (job: Job, res?: Record<string, string>, s = MG) =>
   evalIf(W.ifExpression(job) || undefined, ctxFor(s, job, res));
 
 describe("#2201 criteria 1-3, 13: on: triggers", () => {
-  describe.each([CI, CII])("%s", (file) => {
+  describe.each([
+    [CI, ["production"]],
+    [CII, ["develop", "production"]],
+  ])("%s", (file, pushBranches) => {
     it(`${file}: on: is exactly the four triggers; merge_group unfiltered`, () => {
       const on = triggerMap(doc(file).on);
       expect(Object.keys(on).sort()).toEqual(TRIGGERS);
       expect(on.merge_group).toStrictEqual({ types: ["checks_requested"] });
     });
 
-    it(`${file}: other triggers unfiltered; push runs on develop and production only`, () => {
+    it(`${file}: other triggers unfiltered; push runs on ${pushBranches.join(" and ")} only (AL-3537: ci.yml leaves a landed commit to its queue run)`, () => {
       const on = triggerMap(doc(file).on);
       expect(on.workflow_dispatch).toBeNull();
       expect(on.pull_request).toBeNull();
-      expectPushBranches(on.push, ["develop", "production"]);
+      expectPushBranches(on.push, pushBranches);
     });
   });
 });
@@ -190,7 +194,7 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
       { contents: "read", packages: "read" },
     ]);
     expect(ids((j) => Boolean(j.permissions))).toBe(
-      "shadscan-report ci-gate-comment",
+      "shadscan-report affected-database ci-gate-comment",
     );
     expect(ids((j) => Boolean(j.environment))).toBe("");
     // Amended by AL-2674: test-e2e runs hermetically on placeholder Supabase

@@ -40,10 +40,11 @@ const R1_MESSAGE =
 
 type FundResult = {
   data: unknown;
-  error: { code?: string; message: string } | null;
+  error: { code?: string; message: string; hint?: string } | null;
 };
 
-function makeRpcClient(result?: FundResult) {
+function makeRpcClient(result?: FundResult, ...later: FundResult[]) {
+  const results = result ? [result, ...later] : [];
   const requests: URL[] = [];
 
   const rpc = vi.fn();
@@ -58,7 +59,9 @@ function makeRpcClient(result?: FundResult) {
         ![
           "close_organization_fund",
           "create_organization_fund",
+          "organization_fund_fixed_codes",
           "pin_organization_fund",
+          "set_organization_fund_code",
           "set_organization_fund_shortcuts",
           "set_organization_fund_visibility",
           "update_organization_fund",
@@ -72,13 +75,15 @@ function makeRpcClient(result?: FundResult) {
       throw new Error("Unexpected fund endpoint");
     }
 
-    if (!result || requests.length !== 1) {
+    const answer = results[requests.length - 1];
+
+    if (!answer) {
       throw new Error("Unexpected fund request");
     }
 
-    return result.error
-      ? Response.json(result.error, { status: 400 })
-      : Response.json(result.data);
+    return answer.error
+      ? Response.json(answer.error, { status: 400 })
+      : Response.json(answer.data);
   });
 
   return { rpc, requests, transport };
@@ -163,14 +168,17 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       public_note: "Core ministry support",
       is_active: true,
       shortcut_rank: 1,
+      fund_code: "general",
       created_at: "2026-12-01T00:00:00Z",
       updated_at: "2026-12-01T00:00:00Z",
     };
 
-    const { transport, requests } = makeRpcClient({
-      data: [row],
-      error: null,
-    });
+    const untouched = { ...row, id: ENTITY_ID, fund_code: "building" };
+
+    const { transport, requests, rpc } = makeRpcClient(
+      { data: [row, untouched], error: null },
+      { data: [FUND_ID], error: null },
+    );
 
     const res = await listFunds(
       fundRequest({
@@ -182,14 +190,29 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     await expect(res.json()).resolves.toEqual({
-      funds: [row],
+      funds: [
+        { ...row, fund_code_fixed: true },
+        { ...untouched, fund_code_fixed: false },
+      ],
       requestId,
     });
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+    expect(rpc).toHaveBeenCalledWith("organization_fund_fixed_codes", {
+      p_tenant_id: TENANT_ID,
+    });
     expect(requests[0]?.pathname).toBe("/rest/v1/funds");
     expect(requests[0]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
     expect(requests[0]?.searchParams.get("fund_kind")).toBe("eq.organization");
     expect(requests[0]?.searchParams.get("system_purpose")).toBe("is.null");
+    expect(requests[0]?.searchParams.get("select")?.split(",")).toEqual(
+      expect.arrayContaining([
+        "deductibility_policy",
+        "goods_services_fmv",
+        "quid_pro_quo",
+        "in_kind_description",
+        "fund_code",
+      ]),
+    );
   });
 
   it("POST creates an organization-level fund via create_organization_fund RPC and rejects blank/control/bidi names", async () => {
@@ -294,6 +317,110 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       p_restriction_class: "purpose_restricted",
       p_clear_public_note: true,
     });
+  });
+
+  it("AL-696: GET fails when it cannot tell which codes are fixed", async () => {
+    const { transport } = makeRpcClient(
+      { data: [], error: null },
+      { data: null, error: { code: "42501", message: "missing_capability" } },
+    );
+
+    const res = await listFunds(
+      fundRequest({
+        transport,
+        request: new Request("http://admin.test/api/admin/organization-funds"),
+      }),
+    );
+
+    expect(res.status).toBe(403);
+  });
+
+  it("AL-696: PATCH sends a code alone to its own command and returns that command's refusal", async () => {
+    const saved = makeRpcClient({
+      data: { id: FUND_ID, fund_code: "water", changed: true },
+      error: null,
+    });
+
+    const context = { params: Promise.resolve({ fundId: FUND_ID }) };
+
+    const res = await updateFund(
+      fundRequest({
+        transport: saved.transport,
+        request: jsonRequest("PATCH", { fundCode: "water" }),
+      }),
+      context,
+    );
+
+    expect(res.status).toBe(200);
+    expect(saved.rpc).toHaveBeenCalledExactlyOnceWith(
+      "set_organization_fund_code",
+      { p_tenant_id: TENANT_ID, p_fund_id: FUND_ID, p_fund_code: "water" },
+    );
+
+    const message =
+      "A gift or monthly sign-up already names this fund, so its code can no longer change.";
+
+    const refused = makeRpcClient({
+      data: null,
+      error: { code: "23514", message },
+    });
+
+    const refusal = await updateFund(
+      fundRequest({
+        transport: refused.transport,
+        request: jsonRequest("PATCH", { fundCode: "wells" }),
+      }),
+      context,
+    );
+
+    expect(refusal.status).toBe(409);
+    await expect(refusal.json()).resolves.toMatchObject({ error: message });
+  });
+
+  it("AL-696: PATCH says only that a refused code is not available, whatever the reason", async () => {
+    const message = "This code is not available. Choose another one.";
+
+    const refused = makeRpcClient({
+      data: null,
+      error: {
+        code: "23514",
+        message,
+        hint: "fund_code_unavailable",
+      },
+    });
+
+    const refusal = await updateFund(
+      fundRequest({
+        transport: refused.transport,
+        request: jsonRequest("PATCH", { fundCode: "janet-doe" }),
+      }),
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+
+    expect(refusal.status).toBe(409);
+    const answer: unknown = await refusal.json();
+    expect(answer).toEqual({
+      error: message,
+      requestId: expect.any(String) as unknown,
+    });
+  });
+
+  it.each([
+    { fundCode: "-water" },
+    { fundCode: "Water" },
+    { fundCode: "a".repeat(65) },
+    { fundCode: "" },
+    { fundCode: "water", name: "Water" },
+  ])("AL-696: PATCH refuses %j before any command runs", async (body) => {
+    const { transport, rpc } = makeRpcClient();
+
+    const res = await updateFund(
+      fundRequest({ transport, request: jsonRequest("PATCH", body) }),
+      { params: Promise.resolve({ fundId: FUND_ID }) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("PATCH leaves omitted fields unchanged, clears publicNote only on explicit null or empty string, and rejects empty bodies (R6)", async () => {

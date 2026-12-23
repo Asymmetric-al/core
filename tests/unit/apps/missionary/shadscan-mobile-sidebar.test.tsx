@@ -42,6 +42,10 @@ beforeEach(() => {
       return Response.json({ requests: [] });
     }
 
+    if (route === "/api/missionary/starting-guide/entry") {
+      return Response.json({ state: "not_offered" });
+    }
+
     if (route === "/api/missionary/portal") {
       return Response.json({ error: "Portal unavailable" }, { status: 503 });
     }
@@ -129,7 +133,7 @@ test("shows the signed-in missionary instead of a placeholder identity", async (
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
   await expect(
     within(sidebar).findByRole("button", {
-      name: "Account menu for Jordan Hale",
+      name: "Account menu for JH Jordan Hale jordan@example.org",
     }),
   ).resolves.toBeTruthy();
   expect(within(sidebar).queryByText("User Name")).toBeNull();
