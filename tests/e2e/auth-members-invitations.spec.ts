@@ -2021,7 +2021,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       !env?.dbUrl,
       "requires local Supabase stack (bun run test:e2e:auth-mail)",
     );
-    test.slow();
+    test.setTimeout(270_000);
     const { stack } = requireState();
     const careTenant = randomUUID();
     const careOrganization = `Care Org ${careTenant.slice(0, 8)}`;
