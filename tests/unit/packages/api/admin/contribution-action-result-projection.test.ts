@@ -149,7 +149,6 @@ describe("admin/contribution-operations route action-result projection", () => {
           strongerApprovalCategories: [],
           reminderHours: 24,
           escalationHours: null,
-          secondApproverAmountCents: null,
         },
       },
     );

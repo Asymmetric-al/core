@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import {
@@ -53,6 +54,21 @@ const APPLY =
 
 const DECIDE =
   "SELECT public.decide_contribution_change_request($1,'approve','Checked the gift',true) AS answer";
+
+const MIGRATION = "20270350110000_al2896_second_approver_amount.sql";
+
+const FUNCTIONS = `SELECT p.oid::regprocedure::text AS routine,pg_catalog.pg_get_functiondef(p.oid) AS definition,
+    p.proowner::regrole::text AS owner,
+    ARRAY(SELECT a.item::text FROM unnest(p.proacl) AS a(item) ORDER BY a.item::text COLLATE "C") AS grants
+  FROM pg_catalog.pg_proc p
+  WHERE p.prokind IN ('f','p') AND p.pronamespace IN ('public'::regnamespace,'private'::regnamespace,'tenant_guard'::regnamespace)
+  ORDER BY p.oid::regprocedure::text COLLATE "C"`;
+
+function insideTransaction(file: string) {
+  return readFileSync(`supabase/migrations/${file}`, "utf-8")
+    .replace(/^BEGIN;$/m, "")
+    .replace(/^COMMIT;$/m, "");
+}
 
 type CommittedFixtures = Parameters<typeof removeTenantsAndLogins>[1];
 
@@ -192,7 +208,7 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
   async function databaseAsks(
     who: Staff,
     gift: string,
-    example: SecondApproverCase,
+    example: Pick<SecondApproverCase, "proposedCents"> & { action: string },
   ) {
     await role(db, null);
     await db.query("SELECT set_config('request.headers',$1,true)", [
@@ -264,6 +280,25 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
         await expect(
           databaseAsks(f.preparer, f.gift.id, example),
         ).resolves.toBe(example.preparerAsks);
+      }),
+  );
+
+  it.each([
+    { size: "exactly the amount", giftCents: 50_000, asks: false },
+    { size: "one cent above the amount", giftCents: 50_001, asks: true },
+  ])(
+    "judges the void of an imported gift by the gift: $size",
+    ({ asks, giftCents }) =>
+      inTx(db, async () => {
+        const f = await fixture(giftCents);
+        await savePolicy(f.A.tenant, "one_approver", 50_000);
+
+        await expect(
+          databaseAsks(f.approver, f.gift.id, {
+            action: "imported_void",
+            proposedCents: null,
+          }),
+        ).resolves.toBe(asks);
       }),
   );
 
@@ -516,13 +551,13 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
         [f.A.tenant],
       );
 
-      expect(rows).toEqual([
+      expect(rows).toMatchObject([
         {
           user_id: f.approver.user,
-          details: expect.objectContaining({
+          details: {
             mode: "no_approval_required",
             second_approver_amount_cents: 50_000,
-          }),
+          },
         },
       ]);
     }));
@@ -634,28 +669,59 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
     }
   }
 
-  it("lets one of two refunds through when both start below the amount and pass it together", async () => {
-    const f = await committedFixture();
+  it.each([
+    {
+      command: "request_gift_refund",
+      statement: REFUND,
+      values: (gift: string) => [gift, 30_000, randomUUID()],
+    },
+    {
+      command: "apply_posted_gift_item",
+      statement: APPLY,
+      values: (gift: string) => [
+        gift,
+        randomUUID(),
+        "refund",
+        { amountCents: 30_000 },
+        0,
+      ],
+    },
+  ])(
+    "$command lets one of two refunds through when both start below the amount and pass it together",
+    async ({ statement, values }) => {
+      const f = await committedFixture();
 
-    const send = (who: Staff) => (session: Client) =>
-      asCaller(session, who, REFUND, [f.gift.id, 30_000, randomUUID()]);
+      const send = (who: Staff) => (session: Client) =>
+        asCaller(session, who, statement, values(f.gift.id));
 
-    const { earlier, later, waited } = await atOnce(
-      send(f.approver),
-      send(f.other),
-    );
-
-    expect(waited).toBe(true);
-    expect(answer(earlier).status).toBe("queued");
-    expect(later.code).toBe("40001");
-    await expect(writes(f)).resolves.toMatchObject({ refunds: 1 });
-
-    await inTx(db, async () => {
-      expect(answer(await refund(f.other, f.gift.id, 30_000)).status).toBe(
-        "approval_required",
+      const { earlier, later, waited } = await atOnce(
+        send(f.approver),
+        send(f.other),
       );
-    });
-  });
+
+      expect(waited).toBe(true);
+      expect(answer(earlier).status).toBe("queued");
+      expect(later.code).toBe("40001");
+      await expect(writes(f)).resolves.toMatchObject({ refunds: 1 });
+
+      await inTx(db, async () => {
+        expect(answer(await refund(f.other, f.gift.id, 30_000)).status).toBe(
+          "approval_required",
+        );
+      });
+    },
+  );
+
+  it("goes down and up again to the same functions, owners and grants", () =>
+    inTx(db, async () => {
+      const installed = (await db.query(FUNCTIONS)).rows;
+      await db.query(insideTransaction(`rollback_${MIGRATION}`));
+      const before = (await db.query(FUNCTIONS)).rows;
+      await db.query(insideTransaction(MIGRATION));
+
+      expect(before.length).toBeLessThan(installed.length);
+      expect((await db.query(FUNCTIONS)).rows).toEqual(installed);
+    }));
 
   it("keeps the first of two edits that reviewed the same policy", async () => {
     const f = await committedFixture();

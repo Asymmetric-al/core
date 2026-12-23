@@ -1085,7 +1085,7 @@ test.each([
     expect(screen.getByRole("button", { name: label })).toBeTruthy();
     expect(
       screen.getByText(
-        "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too.",
+        "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too. Up to $500.00, one approver is enough.",
       ),
     ).toBeTruthy();
     expect(
@@ -1093,6 +1093,25 @@ test.each([
         .getByRole("link", { name: "See or change the approval policy" })
         .getAttribute("href"),
     ).toBe("/settings/approval-policy");
+  },
+);
+
+test.each([
+  ["500.00", "Apply correction"],
+  ["500.01", "Submit for approval"],
+])(
+  "judges an amount correction by the larger amount: %s is sent as %s",
+  async (proposed, label) => {
+    show(vi.fn(), {
+      ...governed,
+      directActions: ["amount_correction"],
+      approval: { ...governed.approval, giftCents: 40_000, refundedCents: 0 },
+    });
+    fireEvent.change(await screen.findByLabelText("Amount (USD)"), {
+      target: { value: proposed },
+    });
+
+    expect(screen.getByRole("button", { name: label })).toBeTruthy();
   },
 );
 

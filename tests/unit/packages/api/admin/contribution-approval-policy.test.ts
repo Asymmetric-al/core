@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   correctionRequiresApproval,
+  isAboveSecondApproverAmount,
   resolveCorrectionApprovalPolicy,
 } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { SECOND_APPROVER_CASES } from "../../../../fixtures/second-approver-cases";
@@ -203,7 +204,20 @@ describe("admin/contribution-operations/approval-policy", () => {
     const policy = resolveCorrectionApprovalPolicy({
       ownership_mode: example.mode,
       suppressed_gates: example.suppressed,
-      second_approver_amount_cents: example.limit,
+    });
+
+    const above = isAboveSecondApproverAmount({
+      actionType: example.action,
+      policy: {
+        secondApproverAmountCents: example.limit,
+        suppressedGates: example.suppressed,
+      },
+      money: {
+        giftCents: example.giftCents,
+        refundedCents: example.refundedCents,
+        proposedCents: example.proposedCents,
+        currency: example.currency,
+      },
     });
 
     for (const [actorCapabilities, expected] of [
@@ -211,18 +225,34 @@ describe("admin/contribution-operations/approval-policy", () => {
       [PREPARER, example.preparerAsks],
     ] as const) {
       expect(
-        correctionRequiresApproval({
-          actionType: example.action,
-          policy,
-          actorCapabilities,
-          money: {
-            giftCents: example.giftCents,
-            refundedCents: example.refundedCents,
-            proposedCents: example.proposedCents,
-            currency: example.currency,
-          },
-        }),
+        above ||
+          correctionRequiresApproval({
+            actionType: example.action,
+            policy,
+            actorCapabilities,
+          }),
       ).toBe(expected);
     }
   });
+
+  it.each([
+    { giftCents: 50_000, above: false },
+    { giftCents: 50_001, above: true },
+  ])(
+    "judges the void of an imported gift of $giftCents cents by the gift",
+    ({ above, giftCents }) => {
+      expect(
+        isAboveSecondApproverAmount({
+          actionType: "imported_void",
+          policy: { secondApproverAmountCents: 50_000, suppressedGates: [] },
+          money: {
+            giftCents,
+            refundedCents: 0,
+            proposedCents: null,
+            currency: "usd",
+          },
+        }),
+      ).toBe(above);
+    },
+  );
 });

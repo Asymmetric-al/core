@@ -223,6 +223,31 @@ const SOURCE_TEXT: Record<ApprovalPolicySettings["source"], string> = {
   chosen: "Your organization chose this.",
 };
 
+const EXCEPTION_RULES: Record<Deciders, string> = {
+  second_person: "always need two people",
+  approver: "need one approver",
+  nobody: "need no approval",
+};
+
+function exceptionsText(rule: ApprovalRule): string {
+  const plain = { ...rule, stronger: [], suppressed: [] };
+
+  const exceptions = CHANGE_ORDER.flatMap((action) => {
+    const own = ruleFor(rule, action);
+    const ordinary = ruleFor(plain, action);
+
+    return own.decides === ordinary.decides && own.limit === ordinary.limit
+      ? []
+      : [
+          ` Exception: ${CHANGES[action].title.toLowerCase()} ${EXCEPTION_RULES[own.decides]}.`,
+        ];
+  });
+
+  return exceptions.length > 0
+    ? `${exceptions.join("")} Saving here keeps exceptions as they are.`
+    : "";
+}
+
 export function currentRuleText(
   rule: ApprovalRule,
   source: ApprovalPolicySettings["source"],
@@ -234,7 +259,7 @@ export function currentRuleText(
 
   const second = rule.ownershipMode === "one_approver" ? "a second one" : "one";
 
-  return `${APPROVAL_MODE_LABELS[rule.ownershipMode]}${limit === null ? "" : `, and ${second} above ${usd(limit)}`}. ${SOURCE_TEXT[source]}`;
+  return `${APPROVAL_MODE_LABELS[rule.ownershipMode]}${limit === null ? "" : `, and ${second} above ${usd(limit)}`}. ${SOURCE_TEXT[source]}${exceptionsText(rule)}`;
 }
 
 function isChange(action: string): action is Change {
@@ -259,7 +284,7 @@ export function giftRuleSentence(
 
   if (limit !== null) {
     return currency.toLowerCase() === "usd"
-      ? `${change.title} above ${usd(limit)} need a second approver. ${"countsHere" in change ? change.countsHere : change.counts}`
+      ? `${change.title} above ${usd(limit)} need a second approver. ${"countsHere" in change ? change.countsHere : change.counts} Up to ${usd(limit)}, ${decides === "approver" ? "one approver is enough" : "no approver is needed"}.`
       : `${change.title} in ${currency.toUpperCase()} always need a second approver, because your organization’s amount is in US dollars.`;
   }
 

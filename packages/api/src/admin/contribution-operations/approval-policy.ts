@@ -18,7 +18,6 @@ export interface CorrectionApprovalPolicy {
   reminderHours: number;
   /** Hours before a pending request escalates; null disables escalation. */
   escalationHours: number | null;
-  secondApproverAmountCents: number | null;
 }
 
 export interface ContributionMoney {
@@ -34,7 +33,6 @@ export interface CorrectionApprovalPolicyRow {
   stronger_approval_categories?: string[] | null;
   reminder_hours?: number | null;
   escalation_hours?: number | null;
-  second_approver_amount_cents?: number | null;
 }
 
 const DEFAULT_OWNERSHIP_MODE: CorrectionApprovalOwnershipMode = "one_approver";
@@ -72,7 +70,6 @@ export function resolveCorrectionApprovalPolicy(
     ),
     reminderHours: row?.reminder_hours ?? 24,
     escalationHours: row?.escalation_hours ?? null,
-    secondApproverAmountCents: row?.second_approver_amount_cents ?? null,
   };
 }
 
@@ -131,9 +128,8 @@ export function correctionRequiresApproval(input: {
   actionType: ContributionActionType;
   policy: CorrectionApprovalPolicy;
   actorCapabilities: readonly string[];
-  money?: ContributionMoney;
 }): boolean {
-  const { actionType, actorCapabilities, money, policy } = input;
+  const { actionType, actorCapabilities, policy } = input;
 
   if (actionType === "donor_relink") {
     return false;
@@ -145,10 +141,6 @@ export function correctionRequiresApproval(input: {
 
   if (!isHighRiskContributionAction(actionType)) {
     return false;
-  }
-
-  if (money && isAboveSecondApproverAmount({ actionType, policy, money })) {
-    return true;
   }
 
   if (

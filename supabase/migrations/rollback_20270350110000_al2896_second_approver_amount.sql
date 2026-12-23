@@ -107,7 +107,8 @@ DO $patch$
 DECLARE
   routine constant regprocedure := 'tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)'::regprocedure;
   before_1 constant text := $old$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),
-    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id),$old$;
+    'approval', private.posted_gift_approval_facts(v_ctx.tenant_id,v_gift.id)
+      || pg_catalog.jsonb_build_object('canChange','contributions.manage_settings'=ANY(v_caps)),$old$;
   after_1 constant text := $new$'revision', private.posted_action_revision(v_ctx.tenant_id,v_gift.id),$new$;
   before_2 constant text := $old$private.posted_change_needs_approval(v_ctx.tenant_id,a.action,v_gift.id,CASE a.action WHEN 'refund' THEN 1 END,NULL)$old$;
   after_2 constant text := $new$private.posted_action_needs_approval(v_ctx.tenant_id,a.action)$new$;

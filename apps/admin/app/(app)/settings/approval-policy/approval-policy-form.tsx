@@ -35,6 +35,7 @@ import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { saveApprovalPolicy } from "./approval-policy-api";
+import type { SavedApprovalPolicy } from "./approval-policy-api";
 
 import {
   APPROVAL_MODE_HINTS,
@@ -46,7 +47,7 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 type Mode = ApprovalPolicySettings["ownershipMode"];
 
 const AMOUNT_PROBLEM =
-  "Enter an amount above zero, like 500.00, or leave this empty.";
+  "Enter an amount above zero in digits only, like 1000.00, or leave this empty.";
 
 const REASON_PROBLEM = "Give a reason of 3 to 500 characters.";
 
@@ -108,9 +109,11 @@ function Consequences({
 
 export function ApprovalPolicyForm({
   settings,
+  onSaved,
   onSettled,
 }: {
   settings: ApprovalPolicySettings;
+  onSaved: (saved: SavedApprovalPolicy) => void;
   onSettled: () => Promise<void>;
 }) {
   const id = useId();
@@ -129,14 +132,19 @@ export function ApprovalPolicyForm({
     typedAmount ?? amountText(settings.secondApproverAmountCents);
 
   const twoPeople = mode === "separation_of_duties";
-  const amount = twoPeople ? null : readAmount(amountValue);
-  const reasonLength = [...reason.trim()].length;
-  const reasonValid = reasonLength >= 3 && reasonLength <= 500;
-  const confirmed = confirmedFor === settings.revision;
+
+  const amount = twoPeople
+    ? settings.secondApproverAmountCents
+    : readAmount(amountValue);
+
+  const reasonValid = /^.{3,500}$/su.test(reason.trim());
+  const shown = `${settings.revision} ${settings.approvers} ${settings.waiting}`;
+  const confirmed = confirmedFor === shown;
 
   const save = useMutation({
     mutationFn: saveApprovalPolicy,
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      onSaved(saved);
       setTypedMode(null);
       setTypedAmount(null);
       setReason("");
@@ -238,7 +246,7 @@ export function ApprovalPolicyForm({
         </FieldSet>
         {twoPeople ? (
           <p className="text-sm text-muted-foreground">
-            Every amount already needs two people, so there is no amount to set.
+            With this choice there is no amount to set.
           </p>
         ) : (
           <Field data-invalid={amountProblem || undefined}>
@@ -315,7 +323,7 @@ export function ApprovalPolicyForm({
               confirmProblem ? `${id}-confirm-error` : undefined
             }
             onCheckedChange={(checked) =>
-              setConfirmedFor(checked ? settings.revision : null)
+              setConfirmedFor(checked ? shown : null)
             }
           />
           <FieldContent>

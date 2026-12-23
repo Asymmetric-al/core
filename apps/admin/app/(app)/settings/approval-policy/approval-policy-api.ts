@@ -38,6 +38,11 @@ export type ApprovalPolicyChange = Pick<
   | "revision"
 > & { reason: string; confirmed: true };
 
+export type SavedApprovalPolicy = Pick<
+  ApprovalPolicySettings,
+  "ownershipMode" | "stronger" | "suppressed" | "secondApproverAmountCents"
+>;
+
 export async function saveApprovalPolicy(change: ApprovalPolicyChange) {
   return await writeRoute(
     () =>

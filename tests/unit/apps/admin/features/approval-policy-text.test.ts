@@ -200,6 +200,49 @@ describe("whose choice the present rule is", () => {
   });
 });
 
+describe("the exceptions stored for one kind of change", () => {
+  const KEPT = "Saving here keeps exceptions as they are.";
+
+  it.each<[string, Partial<ApprovalRule>, string]>([
+    [
+      "a suppressed one",
+      { ownershipMode: "separation_of_duties", suppressed: ["refund"] },
+      `Two people, every time. Your organization chose this. Exception: refunds need no approval. ${KEPT}`,
+    ],
+    [
+      "a stronger one",
+      { stronger: ["refund"] },
+      `One approver. Your organization chose this. Exception: refunds always need two people. ${KEPT}`,
+    ],
+    [
+      "one of each",
+      { stronger: ["fund_correction"], suppressed: ["refund"] },
+      `One approver. Your organization chose this. Exception: refunds need no approval. Exception: fund corrections always need two people. ${KEPT}`,
+    ],
+    [
+      "one that only the amount makes different",
+      {
+        ownershipMode: "no_approval_required",
+        secondApproverAmountCents: 50_000,
+        suppressed: ["refund"],
+      },
+      `No approval, and one above $500.00. Your organization chose this. Exception: refunds need no approval. ${KEPT}`,
+    ],
+    [
+      "a redundant one",
+      { ownershipMode: "separation_of_duties", stronger: ["refund"] },
+      "Two people, every time. Your organization chose this.",
+    ],
+    [
+      "one for a change this page does not list",
+      { stronger: ["receipt_correction"], suppressed: ["metadata_update"] },
+      "One approver. Your organization chose this.",
+    ],
+  ])("names %s only when it changes the rule", (_name, part, text) => {
+    expect(currentRuleText(rule(part), "chosen")).toBe(text);
+  });
+});
+
 describe("the rule as a contribution screen says it", () => {
   const above = { secondApproverAmountCents: 50_000 };
 
@@ -208,19 +251,25 @@ describe("the rule as a contribution screen says it", () => {
       above,
       "refund",
       "USD",
-      "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too.",
+      "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too. Up to $500.00, one approver is enough.",
+    ],
+    [
+      { ...above, ownershipMode: "no_approval_required" },
+      "refund",
+      "usd",
+      "Refunds above $500.00 need a second approver. What was already refunded or is waiting to be refunded on this gift counts too. Up to $500.00, no approver is needed.",
     ],
     [
       above,
       "amount_correction",
       "usd",
-      "Amount corrections above $500.00 need a second approver. The larger of the old and the new amount counts.",
+      "Amount corrections above $500.00 need a second approver. The larger of the old and the new amount counts. Up to $500.00, one approver is enough.",
     ],
     [
       above,
       "fund_correction",
       "usd",
-      "Fund corrections above $500.00 need a second approver. The amount of the gift counts.",
+      "Fund corrections above $500.00 need a second approver. The amount of the gift counts. Up to $500.00, one approver is enough.",
     ],
     [
       above,

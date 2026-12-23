@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -33,6 +34,7 @@ let stored = first;
 const write = vi.fn<(body: unknown) => Response | Promise<Response>>();
 const reads = vi.fn<() => void>();
 let readFails = false;
+let client: QueryClient;
 
 function read() {
   reads();
@@ -56,12 +58,10 @@ function show(capabilities = ["contributions.manage_settings"]) {
     }),
   );
 
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MCProvider
         initialState={createMCBootstrapState({
           userId: "staff",
@@ -76,6 +76,8 @@ function show(capabilities = ["contributions.manage_settings"]) {
     </QueryClientProvider>,
   );
 }
+
+const OUT_OF_DATE = "What you see below may be out of date.";
 
 const amount = () =>
   screen.getByRole("textbox", { name: /amount that needs a second approver/i });
@@ -123,6 +125,77 @@ test("shows whose choice the rule is and what a new amount would do before anyth
   expect(write).not.toHaveBeenCalled();
 });
 
+test("says why an organization keeps one approver, or asks for a second person", async () => {
+  show();
+  await screen.findByText(/This is Core’s default/);
+
+  expect(
+    screen.getByText(
+      /One approver suits a small office: one authorized person can act at once, with a reason, a confirmation and a record every time\./,
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(/A second person catches mistakes/)).toBeTruthy();
+});
+
+test("shows the saved policy, marked as possibly out of date, when it cannot be read again", async () => {
+  show();
+  await fill("500");
+  readFails = true;
+  fireEvent.click(saveButton());
+
+  await screen.findByText(OUT_OF_DATE);
+  expect(
+    screen.getByText(
+      /One approver, and a second one above \$500\.00\. Your organization chose this\./,
+    ),
+  ).toBeTruthy();
+  expect(amount()).toHaveProperty("value", "500.00");
+  expect(screen.queryByText("Now:")).toBeNull();
+
+  readFails = false;
+  stored = {
+    ...first,
+    secondApproverAmountCents: 50_000,
+    source: "chosen",
+    revision: "b",
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Now:");
+  expect(screen.queryByText(OUT_OF_DATE)).toBeNull();
+});
+
+test("does not call the old policy the present one after a lost answer and a failed read", async () => {
+  write.mockReturnValue(new Response("", { status: 502 }));
+  show();
+  await fill("500");
+  readFails = true;
+  fireEvent.click(saveButton());
+
+  await screen.findByText(OUT_OF_DATE);
+  expect(screen.getByText("The policy may have been saved")).toBeTruthy();
+  expect(screen.queryByText("Now:")).toBeNull();
+  expect(amount()).toHaveProperty("value", "500");
+
+  readFails = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Now:");
+  expect(screen.queryByText(OUT_OF_DATE)).toBeNull();
+  expect(amount()).toHaveProperty("value", "500");
+});
+
+test("takes the confirmation back when the words above it change with the same revision", async () => {
+  stored = { ...first, approvers: 2 };
+  show();
+  await fill("500");
+  expect(confirmBox().getAttribute("aria-checked")).toBe("true");
+
+  stored = { ...first, approvers: 1 };
+  await act(() => client.invalidateQueries());
+
+  await screen.findByText("Not enough approvers");
+  expect(confirmBox().getAttribute("aria-checked")).toBe("false");
+});
+
 test("saves the amount with the reviewed revision and the stored exceptions", async () => {
   show();
   await fill("500.50");
@@ -147,10 +220,11 @@ test("saves the amount with the reviewed revision and the stored exceptions", as
   expect(confirmBox().getAttribute("aria-checked")).toBe("false");
 });
 
-test("offers no amount when every amount needs two people, and saves none", async () => {
+test("offers no amount when every change needs two people, and keeps the saved one", async () => {
   stored = { ...first, secondApproverAmountCents: 50_000 };
   show();
   await screen.findByText(/This is Core’s default/);
+  change(amount(), "700");
   fireEvent.click(
     screen.getByRole("radio", { name: "Two people, every time" }),
   );
@@ -159,9 +233,7 @@ test("offers no amount when every amount needs two people, and saves none", asyn
     screen.queryByRole("textbox", { name: /second approver/i }),
   ).toBeNull();
   expect(
-    screen.getByText(
-      "Every amount already needs two people, so there is no amount to set.",
-    ),
+    screen.getByText("With this choice there is no amount to set."),
   ).toBeTruthy();
 
   change(screen.getByLabelText("Reason"), "The board asked for this");
@@ -171,13 +243,13 @@ test("offers no amount when every amount needs two people, and saves none", asyn
     expect(write).toHaveBeenCalledWith(
       expect.objectContaining({
         ownershipMode: "separation_of_duties",
-        secondApproverAmountCents: null,
+        secondApproverAmountCents: 50_000,
       }),
     ),
   );
 });
 
-test.each(["0", "-5", "12.345", "ten"])(
+test.each(["0", "-5", "12.345", "ten", "1,000", "$500"])(
   "refuses the amount %j, says why and moves focus there",
   async (value) => {
     show();
@@ -186,7 +258,7 @@ test.each(["0", "-5", "12.345", "ten"])(
 
     expect(
       screen.getByText(
-        "Enter an amount above zero, like 500.00, or leave this empty.",
+        "Enter an amount above zero in digits only, like 1000.00, or leave this empty.",
       ),
     ).toBeTruthy();
     expect(document.activeElement).toBe(amount());

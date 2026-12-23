@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApprovalPolicySettings } from "@asym/api/admin/contribution-operations/approval-policy-answer";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
@@ -35,6 +36,33 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+function ReadProblem({
+  message,
+  note,
+  onRetry,
+  title,
+}: {
+  title: string;
+  message: string;
+  note?: string;
+  onRetry: () => void;
+}) {
+  return (
+    <Alert variant="destructive" role="alert">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>
+        <p>{message}</p>
+        {note ? <p>{note}</p> : null}
+        <div className="pt-2">
+          <Button type="button" variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function ApprovalPolicyScreen() {
   const queryClient = useQueryClient();
 
@@ -43,16 +71,30 @@ function ApprovalPolicyScreen() {
     queryFn: ({ signal }) => loadApprovalPolicy(signal),
   });
 
+  const retry = () => runDetached(query.refetch());
+
   if (query.data) {
     return (
       <Shell>
+        {query.isError ? (
+          <ReadProblem
+            title="The approval policy wasn’t read again"
+            message={query.error.message}
+            note="What you see below may be out of date."
+            onRetry={retry}
+          />
+        ) : null}
         <div className="flex flex-col gap-2 text-sm">
           <p>
-            <span className="font-medium">Now: </span>
+            <span className="font-medium">
+              {query.isError ? "Last known:" : "Now:"}
+            </span>{" "}
             {currentRuleText(query.data, query.data.source)}
           </p>
           <p className="text-muted-foreground">
-            A second person catches mistakes and protects both the money and the
+            One approver suits a small office: one authorized person can act at
+            once, with a reason, a confirmation and a record every time. A
+            second person catches mistakes and protects both the money and the
             people who handle it. An amount keeps small fixes quick and asks for
             a second person only when more is at stake.
           </p>
@@ -63,6 +105,12 @@ function ApprovalPolicyScreen() {
         </div>
         <ApprovalPolicyForm
           settings={query.data}
+          onSaved={(saved) => {
+            queryClient.setQueryData<ApprovalPolicySettings>(
+              APPROVAL_POLICY_QUERY_KEY,
+              (known) => known && { ...known, ...saved, source: "chosen" },
+            );
+          }}
           onSettled={() =>
             queryClient.invalidateQueries({
               queryKey: APPROVAL_POLICY_QUERY_KEY,
@@ -76,21 +124,11 @@ function ApprovalPolicyScreen() {
   return (
     <Shell>
       {query.isError ? (
-        <Alert variant="destructive" role="alert">
-          <AlertTitle>The approval policy didn’t load</AlertTitle>
-          <AlertDescription>
-            <p>{query.error.message}</p>
-            <div className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => runDetached(query.refetch())}
-              >
-                Try again
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
+        <ReadProblem
+          title="The approval policy didn’t load"
+          message={query.error.message}
+          onRetry={retry}
+        />
       ) : (
         <div
           role="status"
