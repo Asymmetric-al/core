@@ -16816,6 +16816,70 @@ export type Database = {
         };
         Relationships: [];
       };
+      workflow_chunk_leases: {
+        Row: {
+          chunk_key: number;
+          completed_at: string | null;
+          created_at: string;
+          dispatch_request_id: string;
+          fencing_token: number;
+          idempotency_key: string;
+          lease_expires_at: string | null;
+          plan_revision: number;
+          result: Json | null;
+          status: string;
+          subject_id: string;
+          subject_type: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          chunk_key: number;
+          completed_at?: string | null;
+          created_at?: string;
+          dispatch_request_id: string;
+          fencing_token: number;
+          idempotency_key?: never;
+          lease_expires_at?: string | null;
+          plan_revision: number;
+          result?: Json | null;
+          status: string;
+          subject_id: string;
+          subject_type: string;
+          tenant_id: string;
+        };
+        Update: {
+          chunk_key?: number;
+          completed_at?: string | null;
+          created_at?: string;
+          dispatch_request_id?: string;
+          fencing_token?: number;
+          idempotency_key?: never;
+          lease_expires_at?: string | null;
+          plan_revision?: number;
+          result?: Json | null;
+          status?: string;
+          subject_id?: string;
+          subject_type?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "workflow_chunk_leases_dispatch_request_fkey";
+            columns: ["tenant_id", "dispatch_request_id"];
+            isOneToOne: false;
+            referencedRelation: "workflow_dispatch_requests";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "workflow_chunk_leases_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       workflow_dispatch_requests: {
         Row: {
           context: NonNullable<Json>;
@@ -18148,6 +18212,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_workflow_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_held_token?: number | null;
+          p_lease_seconds: number | null;
+          p_recovery_limit?: number | null;
+        };
+        Returns: Json;
+      };
       claim_workflow_dispatch_request: {
         Args: { p_lease_seconds?: number | null; p_request_id: string | null };
         Returns: Json;
@@ -18225,6 +18299,16 @@ export type Database = {
           p_failure_code?: string | null;
           p_fencing_token: string | null;
           p_outcome: string | null;
+        };
+        Returns: Json;
+      };
+      complete_workflow_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_has_next: boolean | null;
+          p_result: Json | null;
         };
         Returns: Json;
       };
@@ -21711,6 +21795,15 @@ export type Database = {
             };
             Returns: Json;
           };
+      renew_workflow_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_fencing_token: number | null;
+          p_lease_seconds: number | null;
+        };
+        Returns: Json;
+      };
       replace_staged_gift_allocations: {
         Args: {
           p_allocations: Json | null;
