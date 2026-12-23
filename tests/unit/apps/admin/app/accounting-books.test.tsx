@@ -489,7 +489,16 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     await fill(view);
     answers.write = lost;
     click(view, "Save preparation");
-    await view.findByText("We don’t know if the preparation was saved");
+
+    const title = await view.findByText(
+      "We don’t know if the preparation was saved",
+    );
+
+    expect(
+      view
+        .getByRole("checkbox", { name: STATEMENT })
+        .compareDocumentPosition(title),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     answers.write = json(
       { code: "stale", error: BOOKS_CHANGED },
       { status: 409 },
@@ -507,6 +516,25 @@ describe("AL-3702: where a legal entity's books are kept", () => {
 
     expect(second).toBe(first);
     expect(third).not.toBe(first);
+  });
+
+  it("says beside the button that the books may have started, and keeps the reason", async () => {
+    answers.books = json(found({ canStart: true, preparations: [ready] }));
+    answers.write = lost;
+    const view = await section();
+    click(view, "Approve and start");
+    fireEvent.change(view.getByRole("textbox"), {
+      target: { value: "Our board agreed." },
+    });
+    fireEvent.click(view.getByRole("checkbox"));
+    click(view, "Approve and start");
+    const title = await view.findByText("We don’t know if the books started");
+    const form = view.getByRole("form", { name: "Start these books in Asym?" });
+    expect(form.contains(title)).toBe(true);
+    expect(view.getByRole("textbox")).toHaveProperty(
+      "value",
+      "Our board agreed.",
+    );
   });
 
   it("finds out by itself that a request without an answer was saved", async () => {

@@ -371,7 +371,6 @@ export function BooksForm({
           }))}
         />
       ) : null}
-      {children}
       {QUESTION_ORDER.map((question) => (
         <RadioQuestion
           key={question}
@@ -422,6 +421,7 @@ export function BooksForm({
       >
         {books.attestation.text}
       </TickBox>
+      {children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>
           {pending ? "Saving…" : "Save preparation"}

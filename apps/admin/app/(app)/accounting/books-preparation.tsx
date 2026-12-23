@@ -181,6 +181,7 @@ function DecisionForm({
   destructive = false,
   onDecide,
   onCancel,
+  children,
 }: {
   title: string;
   description: string;
@@ -192,6 +193,7 @@ function DecisionForm({
   destructive?: boolean;
   onDecide: (reason: string) => void;
   onCancel: () => void;
+  children?: ReactNode;
 }) {
   const id = useId();
   const attempts = useRef(0);
@@ -277,6 +279,7 @@ function DecisionForm({
           {acceptance}
         </TickBox>
       ) : null}
+      {children}
       <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
@@ -331,7 +334,7 @@ export function OpenPreparation({
 
   return (
     <div className="flex flex-col gap-6">
-      {children}
+      {deciding === null ? children : null}
       <WaitingFor preparation={preparation} />
       <Answered preparation={preparation} />
       <EarlierRecords found={books.earlierActivity} />
@@ -362,7 +365,9 @@ export function OpenPreparation({
             onChange({ action: "abandon", body: { ...target, reason } })
           }
           onCancel={goBack}
-        />
+        >
+          {children}
+        </DecisionForm>
       ) : null}
       {canManage && deciding === "approve" ? (
         <DecisionForm
@@ -385,7 +390,9 @@ export function OpenPreparation({
             })
           }
           onCancel={goBack}
-        />
+        >
+          {children}
+        </DecisionForm>
       ) : null}
       {canManage ? null : (
         <p className="text-sm text-muted-foreground">
