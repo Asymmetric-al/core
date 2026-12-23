@@ -1549,7 +1549,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [
           { id: FUND_A, tenant_id: TENANT, name: "General Fund" },
@@ -1637,7 +1636,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_activities: [],
         donor_pledges: [],
         donor_merge_candidates: [],
-        donation_crm_links: [],
         contribution_adjustments: [],
         funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
         missionaries: [],

@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import {
   ACCOUNT_READ_DEADLINE_MS,
+  AUTO_POSTING_BUDGET_MS,
   DATABASE_CALL_DEADLINE_MS,
   INLINE_SEND_BUDGET_MS,
   boundedScheduleRpc,
@@ -294,6 +295,7 @@ async function runWithAdminClient() {
     paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
+    postingBudgetMs: AUTO_POSTING_BUDGET_MS,
   };
 
   if (serverEnv.STRIPE_SECRET_KEY) {
