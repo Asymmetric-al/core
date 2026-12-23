@@ -132,7 +132,7 @@ const usual: Answers = {
 
 const answers = { ...usual };
 
-const sentSchema = z.looseObject({ commandId: z.string() });
+const sentSchema = z.looseObject({ commandId: z.uuid() });
 
 const sent = vi.fn<(route: string, body: z.infer<typeof sentSchema>) => void>();
 
@@ -164,7 +164,7 @@ function show() {
     }
 
     if (init?.method === "POST") {
-      sent(url, sentSchema.parse(JSON.parse(String(init.body))));
+      sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
 
       return await answers.write();
     }
@@ -307,7 +307,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
         expectedPreparation: 0,
         attested: true,
         attestationSha256: "a".repeat(64),
-        commandId: expect.any(String),
+        commandId: sent.mock.calls[0]?.[1].commandId,
       },
     ]);
     await focused();
@@ -455,7 +455,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
           contentSha256: "b".repeat(64),
           accepted: true,
           reason: "Our board agreed.",
-          commandId: expect.any(String),
+          commandId: sent.mock.calls[0]?.[1].commandId,
         },
       ],
     ]);

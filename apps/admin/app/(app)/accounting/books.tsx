@@ -251,7 +251,7 @@ function BooksContent({
   };
 
   const problem =
-    change.error && change.variables ? (
+    change.status === "error" ? (
       <ChangeProblem
         error={change.error}
         change={change.variables}

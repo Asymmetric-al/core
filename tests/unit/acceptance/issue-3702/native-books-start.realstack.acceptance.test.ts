@@ -735,13 +735,13 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               `SELECT action, user_id, resource_type, resource_id, details FROM public.audit_logs
-                WHERE tenant_id = $1 AND action LIKE 'native_books_%' ORDER BY created_at, action`,
+                WHERE tenant_id = $1 AND action LIKE 'native_books_%' ORDER BY action, created_at`,
               [org.tenant],
             )
           ).rows,
         );
 
-        expect(audits.map(({ action }) => action).toSorted()).toEqual([
+        expect(audits.map(({ action }) => action)).toEqual([
           "native_books_abandoned",
           "native_books_approved",
           "native_books_prepared",
@@ -1166,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("lets no other function read or lock these tables", async () => {
       await inTx(db, async () => {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{ name: string }>(
           `SELECT n.nspname || '.' || p.proname AS name
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE p.prosrc ~ '(accounting_destinations|accounting_native_|accounting_books_state|accounting_books:)'
