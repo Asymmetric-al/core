@@ -121,6 +121,7 @@ export function usePagePublication(
             );
 
             if (!response.ok) {
+              await response.text().catch(() => undefined);
               throw new Error("The publication state request failed.");
             }
 

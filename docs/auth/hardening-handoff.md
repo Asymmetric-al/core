@@ -64,10 +64,15 @@ This document captures where auth hardening currently stands, how it is wired, a
 ## What is complete
 
 - Shared login/register auth surfaces are in place across donor/admin/missionary.
-- Session-guard + permissions + registration-policy E2E coverage exists:
-  - `tests/e2e/auth-session-guards.spec.ts`
-  - `tests/e2e/auth-permissions.spec.ts`
-  - `tests/e2e/auth-registration-policy.spec.ts`
+- Session-guard, permissions and registration-policy coverage runs in required
+  jobs:
+  - redirects by session and role: `tests/unit/auth/middleware.test.ts`
+  - sign-out: `tests/unit/auth/client-session.test.ts`
+  - what registration asks for:
+    `tests/unit/packages/ui/register-screen-on-name.test.tsx`
+  - the real form and session on each app:
+    `tests/e2e/auth-sign-in-through-core.spec.ts` and
+    `tests/e2e/auth-session-cookie.spec.ts`
 - Security hardening implemented:
   - donor-enforced signup role assignment in DB trigger
   - role allowlist constraint on `profiles.role`

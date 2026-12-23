@@ -16,6 +16,7 @@ import { createAuthMiddleware } from "@asym/auth/middleware";
 import {
   admitOperationsSignIn,
   admitOperatorArea,
+  OPERATOR_AREA_ROOT,
   refuseEveOffOperations,
 } from "@asym/auth/operator-area";
 import {
@@ -52,6 +53,7 @@ const authProxy = createAuthMiddleware({
   loginPath: "/login",
   redirectAuthenticatedTo: "/",
   unauthorizedRedirectTo: "/no-access",
+  operatorRedirectTo: OPERATOR_AREA_ROOT,
   roleClass: "staff",
   allowedRoles: ["staff", "admin"],
   resolveUserRole: resolveUserRoleFromDatabase,

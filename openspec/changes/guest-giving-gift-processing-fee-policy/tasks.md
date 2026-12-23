@@ -8,10 +8,12 @@
 
 ## 2. Gift intake
 
-- [x] 2.1 `donatePostSchema` accepts `cover_fees` (default false) and
+- [x] 2.1 Gift intake accepted `cover_fees` (default false) and
       `payment_method` (default card); `amount` remains the gift in dollars.
-- [x] 2.2 `POST /api/donate` recomputes charged cents and passes them as
-      `begin_donation_saga` `p_amount`.
+      The schema that did this has been removed: the body schema in
+      `donate/guest/intake-handler.ts` replaced it.
+- [x] 2.2 `POST /api/donate` recomputes the fee and passes it to
+      `begin_line_gift` as `p_fee_cover`, next to the gift lines.
 - [x] 2.3 First-shot PaymentIntent metadata carries the quote without overriding
       `donation_id`. Staff `packages/api/src/donations/index.ts` unchanged.
 
@@ -30,8 +32,8 @@
 - [x] 4.2 `bun run openspec -- validate guest-giving-gift-processing-fee-policy --type change --strict` passes.
       Full current-spec and active-change validation remains part of the
       integration gate. Archive this change only after deployment verification.
-- [x] 4.3 Gift intake POST test asserts `begin_donation_saga` `p_amount`
-      equals `resolveGiftIntakeCharge().chargedAmountCents`.
+- [x] 4.3 `guest-intake-handler.test.ts` asserts that `begin_line_gift` gets
+      the gift lines and, as `p_fee_cover`, the fee cents Core quotes for them.
 - [x] 4.4 ADR-0118, runbook Guest Giving charged-amount section, and
       `docs/guides/features/guest-giving-cover-fees.md` document recovery
       extras and the staff-path exclusion.
