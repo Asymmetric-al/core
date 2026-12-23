@@ -10,6 +10,7 @@ import type {
   PaymentBindingStatus,
   PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { loadDocument } from "@asym/database/document-reload";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -20,7 +21,7 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
@@ -151,10 +152,11 @@ function getServerOnboardingNoticeSnapshot(): "return" | "refresh" | null {
 
 type FetchPaymentAccountsResult =
   | { ok: true; data: PaymentAccountsResponse }
-  | { ok: false; error: string; transient: boolean };
+  | { ok: false; error: string; noAccess: boolean; transient: boolean };
 
 type AccountsState =
   | { status: "loading"; data: null }
+  | { status: "no-access"; data: null }
   | { status: "ready" | "refreshing"; data: PaymentAccountsResponse }
   | { status: "error"; data: PaymentAccountsResponse | null; error: string };
 
@@ -196,6 +198,7 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
     return {
       ok: false,
       error: UNREAD_ACCOUNTS,
+      noAccess: false,
       transient: error instanceof TypeError,
     };
   }
@@ -211,6 +214,7 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
     return {
       ok: false,
       error: failureText(error, UNREAD_ACCOUNTS),
+      noAccess: response.status === 403,
       transient:
         response.status >= 500 || [408, 425, 429].includes(response.status),
     };
@@ -235,11 +239,66 @@ function statusBadgeVariant(
   return "outline";
 }
 
+function unconfirmedIntent(
+  entity: LegalEntityPaymentAccount,
+): LegalEntityPaymentAccount["openIntent"] {
+  const current = entity.currentBinding;
+
+  return !current || current.status === "disconnected"
+    ? entity.openIntent
+    : null;
+}
+
+type OnboardingContinuation = LegalEntityPaymentAccount[
+  | "currentBinding"
+  | "openIntent"];
+
+function onboardingContinuation(
+  entity: LegalEntityPaymentAccount,
+): OnboardingContinuation {
+  const binding = entity.currentBinding;
+
+  return binding?.status === "pending" || binding?.status === "restricted"
+    ? binding
+    : unconfirmedIntent(entity);
+}
+
+function onboardingTarget(
+  entityId: string,
+  continuation: OnboardingContinuation,
+) {
+  if (!continuation) {
+    return { legal_entity_id: entityId };
+  }
+
+  const reference = { id: continuation.id, legal_entity_id: entityId };
+
+  if (!("provider_account_ref" in continuation)) {
+    return { open_intent: reference };
+  }
+
+  return continuation.status === "pending"
+    ? { pending_binding: reference }
+    : { restricted_binding: reference };
+}
+
+function bindingBadgeVariant(
+  current: LegalEntityPaymentAccount["currentBinding"],
+  intent: LegalEntityPaymentAccount["openIntent"],
+): "default" | "secondary" | "destructive" | "outline" {
+  return intent ? "secondary" : statusBadgeVariant(current?.status ?? null);
+}
+
 function onboardingActionLabel(
   current: LegalEntityPaymentAccount["currentBinding"],
+  intent: LegalEntityPaymentAccount["openIntent"],
 ): string {
-  if (current?.status === "pending") {
+  if (intent || current?.status === "pending") {
     return "Continue Stripe onboarding";
+  }
+
+  if (current?.status === "restricted") {
+    return "Resolve Stripe requirements";
   }
 
   if (current?.status === "disconnected") {
@@ -252,9 +311,14 @@ function onboardingActionLabel(
 function bindingBadgeLabel(
   onboardingHeld: boolean,
   current: LegalEntityPaymentAccount["currentBinding"],
+  intent: LegalEntityPaymentAccount["openIntent"],
 ): string {
   if (onboardingHeld) {
     return NOT_CONFIRMED;
+  }
+
+  if (intent) {
+    return `Onboarding started (v${intent.version})`;
   }
 
   if (current) {
@@ -265,6 +329,25 @@ function bindingBadgeLabel(
 }
 
 type ZoneDraft = { zone: string };
+
+function PaymentAccountsNoAccess() {
+  return (
+    <Alert role="note">
+      <AlertTitle>No access to payment accounts</AlertTitle>
+      <AlertDescription>
+        <p>
+          Your active assignment can&apos;t manage your organization&apos;s
+          payment accounts. Ask an administrator of this organization.
+        </p>
+        <div className="pt-2">
+          <ButtonLink variant="outline" render={<Link href="/" />}>
+            Go to home
+          </ButtonLink>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export default function PaymentAccountsPage() {
   const [accounts, setAccounts] = useState<AccountsState>({
@@ -316,10 +399,14 @@ export default function PaymentAccountsPage() {
     getServerOnboardingNoticeSnapshot,
   );
 
-  const withdrawAccounts = useCallback((error: string) => {
+  const withdrawAccounts = useCallback((error: string, noAccess = false) => {
     accessVersion.current += 1;
     readSeq.current += 1;
-    setAccounts({ status: "error", data: null, error });
+    setAccounts(
+      noAccess
+        ? { status: "no-access", data: null }
+        : { status: "error", data: null, error },
+    );
     setReasons({});
     setTaxIds({});
     setTaxIdReasons({});
@@ -354,7 +441,10 @@ export default function PaymentAccountsPage() {
   const applyAccountsResult = useCallback(
     (seq: number, result: FetchPaymentAccountsResult) => {
       if (!result.ok && !result.transient && seq > lastSuccessfulRead.current) {
-        withdrawAccounts(result.error);
+        withdrawAccounts(
+          result.error,
+          result.noAccess && lastSuccessfulRead.current === 0,
+        );
 
         return false;
       }
@@ -500,6 +590,9 @@ export default function PaymentAccountsPage() {
 
     const reason = (reasons[entity.id] ?? "").trim();
 
+    const continuation = onboardingContinuation(entity);
+    const target = onboardingTarget(entity.id, continuation);
+
     if (!reason) {
       setMissingOnboardingReasons((prev) => toggled(prev, entity.id, true));
 
@@ -515,12 +608,9 @@ export default function PaymentAccountsPage() {
           ownApiFetch("/api/admin/payment-accounts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              legal_entity_id: entity.id,
-              reason,
-            }),
+            body: JSON.stringify({ ...target, reason }),
           }),
-        paymentOnboardingReceiptSchema(entity.id),
+        paymentOnboardingReceiptSchema(entity.id, continuation),
         { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
       );
 
@@ -670,6 +760,8 @@ export default function PaymentAccountsPage() {
         <Skeleton className="h-44 rounded-xl" />
       </div>
     );
+  } else if (accounts.status === "no-access") {
+    contentSection = <PaymentAccountsNoAccess />;
   } else if (accounts.data === null) {
     contentSection = (
       <Alert variant="destructive">
@@ -761,15 +853,14 @@ export default function PaymentAccountsPage() {
           <div className="flex flex-col gap-4">
             {entities.map((entity) => {
               const current = entity.currentBinding;
+              const intent = unconfirmedIntent(entity);
 
               const canStartOnboarding =
-                configured &&
-                (!current ||
-                  current.status === "pending" ||
-                  current.status === "disconnected");
+                configured && current?.status !== "active";
 
-              const actionLabel = onboardingActionLabel(current);
+              const actionLabel = onboardingActionLabel(current, intent);
               const inputId = `onboard-reason-${entity.id}`;
+              const continuation = onboardingContinuation(entity);
               const onboardingErrorId = `${inputId}-error`;
               const missingReason = missingOnboardingReasons.has(entity.id);
               const taxIdInputId = `tax-id-${entity.id}`;
@@ -836,16 +927,24 @@ export default function PaymentAccountsPage() {
                         variant={
                           onboardingHeld
                             ? "outline"
-                            : statusBadgeVariant(current?.status ?? null)
+                            : bindingBadgeVariant(current, intent)
                         }
                       >
-                        {bindingBadgeLabel(onboardingHeld, current)}
+                        {bindingBadgeLabel(onboardingHeld, current, intent)}
                       </Badge>
                     </div>
                   </CardHeader>
 
                   <CardContent className="flex flex-col gap-4">
                     {bindingDetails}
+
+                    {intent && !onboardingHeld ? (
+                      <p className="text-sm text-muted-foreground">
+                        Stripe has not yet confirmed the connected account for
+                        onboarding version {intent.version}, started{" "}
+                        {new Date(intent.created_at).toLocaleDateString()}.
+                      </p>
+                    ) : null}
 
                     <form
                       onSubmit={(event) =>
@@ -1011,7 +1110,9 @@ export default function PaymentAccountsPage() {
                     {canStartOnboarding ? (
                       <Field data-invalid={missingReason || undefined}>
                         <FieldLabel htmlFor={inputId}>
-                          Stripe onboarding audit reason
+                          {continuation
+                            ? "Reason for requesting a Stripe link"
+                            : "Stripe onboarding audit reason"}
                         </FieldLabel>
                         <Input
                           id={inputId}
@@ -1020,7 +1121,12 @@ export default function PaymentAccountsPage() {
                           aria-required="true"
                           aria-invalid={missingReason || undefined}
                           aria-describedby={
-                            missingReason ? onboardingErrorId : undefined
+                            [
+                              continuation ? `${inputId}-description` : null,
+                              missingReason ? onboardingErrorId : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" ") || undefined
                           }
                           onChange={(event) => {
                             const nextValue = event.target.value;
@@ -1035,12 +1141,24 @@ export default function PaymentAccountsPage() {
                               );
                             }
                           }}
-                          placeholder="e.g. Initial Stripe Connect onboarding for US entity"
+                          placeholder={
+                            continuation
+                              ? "e.g. Update verification details"
+                              : "e.g. Initial Stripe Connect onboarding for US entity"
+                          }
                           disabled={readOnly || submitting}
                         />
+                        {continuation ? (
+                          <FieldDescription id={`${inputId}-description`}>
+                            Only the original onboarding reason is saved in the
+                            audit log.
+                          </FieldDescription>
+                        ) : null}
                         {missingReason ? (
                           <FieldError id={onboardingErrorId}>
-                            Enter a reason for Stripe onboarding.
+                            {continuation
+                              ? "Enter a reason to request a Stripe link."
+                              : "Enter a reason for Stripe onboarding."}
                           </FieldError>
                         ) : null}
                       </Field>
@@ -1101,13 +1219,15 @@ export default function PaymentAccountsPage() {
           </Alert>
         ) : null}
 
-        {onboardingNotice === "refresh" ? (
+        {onboardingNotice === "refresh" && accounts.status !== "no-access" ? (
           <Alert>
             <RefreshCw aria-hidden="true" className="size-4" />
             <AlertTitle>Onboarding link expired</AlertTitle>
             <AlertDescription>
-              Start or continue onboarding below to generate a fresh hosted
-              Stripe link.
+              The expired link does not identify an account here. Check the
+              legal entity and version first. Choose Continue Stripe onboarding
+              or Resolve Stripe requirements only for the account you intend to
+              update. Starting a new version creates a separate Stripe account.
             </AlertDescription>
           </Alert>
         ) : null}

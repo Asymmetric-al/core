@@ -185,7 +185,7 @@ for (const viewport of [
 
         const account = page.getByTestId("account-menu");
         const accountChevron = account.locator("svg.lucide-chevron-down");
-        const loadedAccountName = "Account menu for Avery Lopez";
+        const loadedAccountName = "Account menu for AL Avery Lopez";
         await expect(support).toBeVisible({
           timeout: 90_000,
         });

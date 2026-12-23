@@ -6,6 +6,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  screen,
   within,
   waitFor,
 } from "@testing-library/react";
@@ -125,7 +126,7 @@ describe("Mission Control composed navigation names", () => {
       </AppRouterContext>,
     );
 
-    fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
+    fireEvent.click(view.getByRole("button", { name: "J Open profile menu" }));
     const menu = await view.findByRole("menu");
     expect(menu.textContent).toContain("staff@example.test");
     expect(menu.textContent).not.toContain("profile@example.test");
@@ -151,6 +152,43 @@ describe("Mission Control composed navigation names", () => {
     ).toBeNull();
   });
 
+  it("FR-95: names the profile button with the initials it shows, and with its purpose alone while it shows none", () => {
+    const view = render(
+      <AppRouterContext value={router}>
+        <PathnameContext value={shellState.pathname}>
+          <MCShell
+            initialState={createMCBootstrapState({
+              role: "admin",
+              userId: "staff",
+              tenantId: "t1",
+              email: "erin@example.test",
+              firstName: "Erin",
+              lastName: "Ellis",
+              tenant: { id: "t1", name: "Give Hope", slug: "give-hope" },
+            })}
+          >
+            <h1>Content</h1>
+          </MCShell>
+        </PathnameContext>
+      </AppRouterContext>,
+    );
+
+    expect(
+      view
+        .getByRole("button", { name: "EE Open profile menu" })
+        .hasAttribute("aria-label"),
+    ).toBe(false);
+    cleanup();
+    render(
+      <Shell>
+        <h1>Content</h1>
+      </Shell>,
+    );
+    expect(
+      screen.getByRole("button", { name: "Open profile menu" }),
+    ).toBeTruthy();
+  });
+
   it("renders header controls and a stable shortcut before hydration", () => {
     const html = renderToString(
       <Shell>
@@ -158,7 +196,7 @@ describe("Mission Control composed navigation names", () => {
       </Shell>,
     );
 
-    expect(html).toContain("Open Mission Control search");
+    expect(html).toContain("Search pages in Mission Control");
     expect(html).toContain("Open profile menu");
     expect(html).toContain("Ctrl+K");
   });
@@ -188,7 +226,7 @@ describe("Mission Control composed navigation names", () => {
       view.queryByRole("button", { name: "Open profile menu" }),
     ).toBeNull();
     expect(
-      view.queryByRole("button", { name: "Open Mission Control search" }),
+      view.queryByRole("button", { name: "Search pages in Mission Control" }),
     ).toBeNull();
     expect(view.getByRole("heading", { name: "Studio editor" })).toBeTruthy();
     view.rerender(

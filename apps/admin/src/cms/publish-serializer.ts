@@ -834,7 +834,7 @@ export function serializeNavigationForPublish(
 
   const rawItems = isJsonBodyArray(doc.items) ? doc.items : [];
 
-  const items = rawItems.map((item) => {
+  const items = rawItems.map((item, index) => {
     if (!isJsonBodyRecord(item)) {
       throw new Error("Invalid navigation item.");
     }
@@ -898,7 +898,9 @@ export function serializeNavigationForPublish(
         sources,
       );
     } else {
-      throw new Error("Navigation external href is invalid.");
+      throw new Error(
+        `Navigation item ${index + 1} ("${itemLabel}") needs a full web address starting with https://.`,
+      );
     }
 
     return {
