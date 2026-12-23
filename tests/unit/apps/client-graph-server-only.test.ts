@@ -267,7 +267,7 @@ function scriptKind(path: string) {
     : ScriptKind.TS;
 }
 
-function isUseClient(text: string, path: string): boolean {
+function hasDirective(directive: string, text: string, path: string): boolean {
   const source = createSourceFile(
     path,
     text,
@@ -284,13 +284,20 @@ function isUseClient(text: string, path: string): boolean {
       return false;
     }
 
-    if (statement.expression.text === "use client") {
+    if (statement.expression.text === directive) {
       return true;
     }
   }
 
   return false;
 }
+
+const isServerFunctions = (path: string) =>
+  hasDirective(
+    "use server",
+    readFileSync(nodePath.join(root, path), "utf-8"),
+    path,
+  );
 
 /** Module specifiers a file imports at run time (type-only imports are erased). */
 function runtimeSpecifiers(path: string): string[] {
@@ -388,7 +395,8 @@ function clientEntries(): string[] {
     .flatMap((file) => {
       const entry = file.replaceAll("\\", "/");
 
-      return isUseClient(
+      return hasDirective(
+        "use client",
         readFileSync(nodePath.join(root, entry), "utf-8"),
         entry,
       )
@@ -425,7 +433,7 @@ function walkClientGraph(entries: string[]): ClientGraph {
       continue;
     }
 
-    if (!hasExtension(current)) {
+    if (!hasExtension(current) || isServerFunctions(current)) {
       continue;
     }
 
@@ -481,6 +489,20 @@ describe("client module graph (AL-2675)", () => {
 
   it("reaches no module that needs the request or is marked server-only", () => {
     expect(graph.paths.map((path) => path.join("\n  -> "))).toEqual([]);
+  });
+
+  it("stops where a module holds Server Functions, which reach the browser as references only", () => {
+    const actions = "apps/admin/features/data-tools/actions.ts";
+    const { paths } = walkClientGraph([actions]);
+
+    expect(isServerFunctions(actions)).toBe(true);
+    expect(isServerFunctions("apps/admin/features/data-tools/gate.ts")).toBe(
+      false,
+    );
+    expect(paths).toEqual([]);
+    expect(
+      findClientPathsToServerOnly(["apps/admin/features/data-tools/gate.ts"]),
+    ).not.toEqual([]);
   });
 
   it("resolves every relative, @/ and @asym/ import it reaches", () => {

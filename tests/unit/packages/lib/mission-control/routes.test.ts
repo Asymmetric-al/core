@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { navigation } from "../../../../../packages/config/navigation";
-import { NAV_ITEMS } from "../../../../../packages/lib/mission-control/nav";
 import { resolveMissionControlHref } from "../../../../../packages/lib/mission-control/routes";
 import { TILES } from "../../../../../packages/lib/mission-control/tiles";
 
@@ -39,9 +38,6 @@ describe("resolveMissionControlHref", () => {
 describe("mission control contributions navigation", () => {
   it("uses canonical contributions hrefs in shared nav configs", () => {
     expect(navigation.find((item) => item.id === "contributions")?.href).toBe(
-      "/contributions",
-    );
-    expect(NAV_ITEMS.find((item) => item.id === "contributions")?.href).toBe(
       "/contributions",
     );
   });

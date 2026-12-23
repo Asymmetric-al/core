@@ -47,7 +47,7 @@ const donor: Omit<DonorPortalDonorRow, "tenant_id"> = {
   do_not_contact: false,
   do_not_email: false,
   has_active_pledge: true,
-  stripe_customer_id: "cus_demo_000001",
+  stripe_customer_configured: true,
 };
 
 const donations: DonorPortalDonationRow[] = [

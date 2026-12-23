@@ -96,6 +96,11 @@ function rankGroup(
   return { heading, matches, score: matches[0]?.score ?? 0 };
 }
 
+interface FundResults {
+  funds?: OrganizationFundSummary[];
+  fundPeriod?: string;
+}
+
 interface NavigationResultsProps {
   inputRef: RefObject<HTMLInputElement | null>;
   items: NavItem[];
@@ -105,11 +110,13 @@ interface NavigationResultsProps {
 
 function NavigationOption({
   command,
+  fundPeriod,
   inputRef,
   onSelect,
-}: Pick<NavigationResultsProps, "inputRef" | "onSelect"> & {
-  command: NavigationCommand;
-}) {
+}: Pick<NavigationResultsProps, "inputRef" | "onSelect"> &
+  Pick<FundResults, "fundPeriod"> & {
+    command: NavigationCommand;
+  }) {
   const optionRef = useRef<HTMLDivElement>(null);
   const selected = useCommandState((state) => state.value === command.href);
 
@@ -138,7 +145,7 @@ function NavigationOption({
           <span>{command.title}</span>
           <span className="text-xs text-muted-foreground tabular-nums">
             {RESTRICTION_CLASS_LABELS[command.fund.restrictionClass]} ·{" "}
-            {fundNetGivingText(command.fund)} all time
+            {fundNetGivingText(command.fund)} {fundPeriod}
           </span>
         </span>
       ) : (
@@ -158,7 +165,8 @@ function NavigationResults({
   query,
   onSelect,
   funds,
-}: NavigationResultsProps & { funds?: OrganizationFundSummary[] }) {
+  fundPeriod,
+}: NavigationResultsProps & FundResults) {
   const pinned = pinnedOrganizationFunds(funds ?? []);
   const pinnedIds = new Set(pinned.map((fund) => fund.id));
   const pages = rankGroup("Pages", items.flatMap(pageCommands), query);
@@ -191,6 +199,7 @@ function NavigationResults({
           <NavigationOption
             key={command.href}
             command={command}
+            fundPeriod={fundPeriod}
             inputRef={inputRef}
             onSelect={onSelect}
           />
@@ -202,16 +211,28 @@ function NavigationResults({
 function NavigationResultsWithFunds(props: NavigationResultsProps) {
   const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
 
-  return <NavigationResults {...props} funds={summary?.funds} />;
+  return (
+    <NavigationResults
+      {...props}
+      funds={summary?.funds}
+      fundPeriod={
+        summary?.completeness.complete === false
+          ? "in the most recent gifts"
+          : "all time"
+      }
+    />
+  );
 }
 
 export function MissionControlNavigationSearch({
   role,
   capabilities,
+  granted,
   onNavigate,
 }: {
   role: Role;
   capabilities?: readonly string[];
+  granted?: readonly NavItem[];
   onNavigate: (href: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -219,7 +240,7 @@ export function MissionControlNavigationSearch({
   const returnFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const items = getNavItemsByRole(role, capabilities);
+  const items = getNavItemsByRole(role, capabilities, granted);
 
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;

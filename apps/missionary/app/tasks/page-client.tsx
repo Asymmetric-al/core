@@ -1,9 +1,10 @@
 "use client";
 
 import { useTasks } from "@asym/lib/hooks";
-import { getFullTaskMoveIndex } from "@asym/lib/hooks/task-move-index";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
 import { motion, AnimatePresence } from "@asym/lib/motion";
+import { LoadMoreTasks } from "@asym/missionary/components/load-more-tasks";
+import type { TaskPaging } from "@asym/missionary/components/load-more-tasks";
 import {
   PausableDropdownMenu,
   PausedOverlays,
@@ -11,6 +12,7 @@ import {
 import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
+import type { BoardPaging } from "@asym/missionary/components/task-kanban-board";
 import { TaskRow } from "@asym/missionary/components/task-row";
 import type { TaskCompletionControl } from "@asym/missionary/components/task-row";
 import {
@@ -60,7 +62,6 @@ import {
 } from "@asym/ui/components/shadcn/toggle-group";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
-import { isToday, isPast } from "date-fns";
 import {
   Plus,
   CheckCircle2,
@@ -76,16 +77,17 @@ import {
   LayoutGrid,
   List,
 } from "lucide-react";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import * as React from "react";
 
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
-import { taskMatchesClientSearch } from "./task-search-match";
 import { TasksStatsGrid } from "./tasks-stats";
 import type { TasksSummary } from "./tasks-stats";
 
 import type {
   Task,
+  TaskCountsState,
+  TaskQuery,
   TaskType,
   TaskStatus,
   TaskPriority,
@@ -197,6 +199,9 @@ type ViewFilter =
   | "deferred";
 
 type ViewMode = "list" | "board";
+
+const SEARCH_DELAY_MS = 300;
+const SEARCH_LENGTH = 500;
 
 const emptyTaskTitles: Record<ViewFilter, string> = {
   all: "No tasks yet",
@@ -445,7 +450,12 @@ type TasksContentProps = {
   clearRefinements: () => void;
   error: string | null;
   loading: boolean;
+  changing: boolean;
   displayedTasks: Task[];
+  listPaging: TaskPaging | null;
+  boardPaging: BoardPaging;
+  deferredCount: number;
+  loadMore: ReturnType<typeof useTasks>["loadMore"];
   viewMode: ViewMode;
   viewFilter: ViewFilter;
   refresh: () => void | Promise<void>;
@@ -493,7 +503,12 @@ function TasksContent({
   clearRefinements,
   error,
   loading,
+  changing,
   displayedTasks,
+  listPaging,
+  boardPaging,
+  deferredCount,
+  loadMore,
   viewMode,
   viewFilter,
   refresh,
@@ -517,6 +532,15 @@ function TasksContent({
     landing: pageHeading,
   });
 
+  const focusRow = useCallback(
+    (_task: Task, index: number) => {
+      listRef.current?.children[index]
+        ?.querySelector<HTMLElement>('[data-slot="checkbox"]')
+        ?.focus();
+    },
+    [listRef],
+  );
+
   let body: React.ReactNode;
 
   if (loadRetry.error) {
@@ -539,7 +563,7 @@ function TasksContent({
         </Button>
       </div>
     );
-  } else if (loading && displayedTasks.length === 0) {
+  } else if ((loading || changing) && displayedTasks.length === 0) {
     body = (
       <BoneyardSkeleton
         name="missionary-tasks-list"
@@ -555,7 +579,11 @@ function TasksContent({
         <div />
       </BoneyardSkeleton>
     );
-  } else if (displayedTasks.length === 0 && hasRefinements) {
+  } else if (
+    displayedTasks.length === 0 &&
+    deferredCount === 0 &&
+    hasRefinements
+  ) {
     body = (
       <Empty>
         <EmptyHeader>
@@ -587,13 +615,17 @@ function TasksContent({
       >
         {/* Above the columns, so it is seen without scrolling past cards. */}
         <DeferredTasksNote
-          count={
-            displayedTasks.filter((task) => task.status === "deferred").length
-          }
+          count={deferredCount}
           showDeferredInList={showDeferredInList}
         />
         <Board
           tasks={displayedTasks}
+          paging={boardPaging}
+          onLoadMore={(status) => {
+            if (status !== "deferred") {
+              loadMore(status).catch(() => undefined);
+            }
+          }}
           onMoveTask={moveTask}
           onEditTask={handleEdit}
           onCompleteTask={(task) => handleComplete(task, "board")}
@@ -606,28 +638,42 @@ function TasksContent({
     body = (
       <motion.div
         key={`list-view-${viewFilter}`}
-        ref={listRef}
-        onClickCapture={rememberTaskAction}
-        onFocusCapture={rememberTaskAction}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        // One shrinkable column: long partner names truncate instead of
-        // widening every card past a phone screen.
-        className="grid grid-cols-1 gap-3"
+        aria-busy={changing}
+        className="flex flex-col gap-3"
       >
-        {displayedTasks.map((task, index) => (
-          <TaskRow
-            key={task.id}
-            task={task}
-            onComplete={(control) => {
-              handleComplete(task, control).catch(() => undefined);
+        <div
+          ref={listRef}
+          onClickCapture={rememberTaskAction}
+          onFocusCapture={rememberTaskAction}
+          // One shrinkable column: long partner names truncate instead of
+          // widening every card past a phone screen.
+          className="grid grid-cols-1 gap-3"
+        >
+          {displayedTasks.map((task, index) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              onComplete={(control) => {
+                handleComplete(task, control).catch(() => undefined);
+              }}
+              onEdit={() => handleEdit(task)}
+              onDelete={() => handleDeleteClick(task)}
+              index={index}
+            />
+          ))}
+        </div>
+        {listPaging ? (
+          <LoadMoreTasks
+            paging={listPaging}
+            onLoadMore={() => {
+              loadMore().catch(() => undefined);
             }}
-            onEdit={() => handleEdit(task)}
-            onDelete={() => handleDeleteClick(task)}
-            index={index}
+            focusTask={focusRow}
           />
-        ))}
+        ) : null}
       </motion.div>
     );
   } else {
@@ -728,21 +774,116 @@ function DeleteTaskDialog({
   );
 }
 
-function useTasksPageController(source: ReturnType<typeof useTasks>) {
+function useSettledSearch(searchTerm: string) {
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(searchTerm), SEARCH_DELAY_MS);
+
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  return searchTerm === "" ? "" : settled.slice(0, SEARCH_LENGTH);
+}
+
+export function useTasksPageView() {
+  const [viewFilter, setViewFilter] = useState<ViewFilter>("active");
+  /** Null until the missionary picks a view; until then it follows the screen. */
+  const [chosenViewMode, setViewMode] = useState<ViewMode | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TaskType | "all">("all");
+
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">(
+    "all",
+  );
+
+  // Phones open on the list: the board's columns would scroll sideways.
+  const isPhone = useMediaQuery("(max-width: 767px)");
+  const viewMode: ViewMode = chosenViewMode ?? (isPhone ? "list" : "board");
+  const search = useSettledSearch(searchTerm);
+  const listView = viewFilter === "active" ? "open" : viewFilter;
+
+  const query = useMemo<TaskQuery>(
+    () => ({
+      view: viewMode === "board" ? "board" : listView,
+      type: typeFilter === "all" ? undefined : typeFilter,
+      priority: priorityFilter === "all" ? undefined : priorityFilter,
+      search: search || undefined,
+    }),
+    [listView, priorityFilter, search, typeFilter, viewMode],
+  );
+
+  return {
+    query,
+    viewMode,
+    setViewMode,
+    viewFilter,
+    setViewFilter,
+    searchTerm,
+    setSearchTerm,
+    typeFilter,
+    setTypeFilter,
+    priorityFilter,
+    setPriorityFilter,
+  };
+}
+
+function summaryOf(counts: TaskCountsState): TasksSummary {
+  if (counts === "loading" || counts === "unavailable") {
+    return counts;
+  }
+
+  const { by_status, overdue, due_today } = counts;
+
+  return {
+    notStarted: by_status.not_started,
+    inProgress: by_status.in_progress + by_status.waiting,
+    completed: by_status.completed,
+    overdue,
+    dueToday: due_today,
+  };
+}
+
+function hasNoTasks(counts: TaskCountsState): boolean {
+  return (
+    counts !== "loading" &&
+    counts !== "unavailable" &&
+    Object.values(counts.by_status).every((count) => count === 0)
+  );
+}
+
+function useTasksPageController(
+  source: ReturnType<typeof useTasks>,
+  page: ReturnType<typeof useTasksPageView>,
+) {
   const {
-    tasks,
+    view,
+    tasks: displayedTasks,
+    counts,
+    changing,
     loading,
     error,
     notSetUp,
     markNotSetUp,
-    filteredTasks,
-    stats,
     completeTask,
     reopenTask,
     deleteTask,
-    moveTask: moveTaskInFullColumn,
+    moveTask,
+    loadMore,
     refresh,
   } = source;
+
+  const {
+    viewMode,
+    setViewMode,
+    viewFilter,
+    setViewFilter,
+    searchTerm,
+    setSearchTerm,
+    typeFilter,
+    setTypeFilter,
+    priorityFilter,
+    setPriorityFilter,
+  } = page;
 
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
@@ -764,10 +905,6 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
     control: string;
   } | null>(null);
 
-  const [viewFilter, setViewFilter] = useState<ViewFilter>("active");
-  /** Null until the missionary picks a view; until then it follows the screen. */
-  const [chosenViewMode, setChosenViewMode] = useState<ViewMode | null>(null);
-  const [searchTerm, setSearchTerm] = useState("");
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
@@ -777,27 +914,14 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
-  const [typeFilter, setTypeFilter] = useState<TaskType | "all">("all");
-
-  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">(
-    "all",
-  );
-
-  // Phones open on the list: the board's columns would scroll sideways.
-  const isPhone = useMediaQuery("(max-width: 767px)");
-  const viewMode: ViewMode = chosenViewMode ?? (isPhone ? "list" : "board");
-
-  const setViewMode = useCallback((value: ViewMode) => {
-    setChosenViewMode(value);
-  }, []);
-
   // The deferred note leaves with the board when the list opens, so focus
   // moves to the now-selected List view control instead of the page body.
+
   const showDeferredInList = useCallback(() => {
     focusListViewAfterSwitch.current = true;
     setViewFilter("deferred");
-    setChosenViewMode("list");
-  }, []);
+    setViewMode("list");
+  }, [setViewFilter, setViewMode]);
 
   React.useEffect(() => {
     if (viewMode !== "list" || !focusListViewAfterSwitch.current) {
@@ -807,129 +931,6 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
     focusListViewAfterSwitch.current = false;
     listViewRef.current?.focus();
   }, [viewMode]);
-  // Until tasks have loaded there are no counts to report; zeros would
-  // misstate the workload (first load, retry after a failure, or an error).
-  const pendingSummary = loading ? "loading" : "unavailable";
-
-  const summary: TasksSummary =
-    (loading || error) && filteredTasks.length === 0 ? pendingSummary : stats;
-
-  const displayedTasks = useMemo(() => {
-    let result = [...filteredTasks];
-
-    if (searchTerm) {
-      const search = searchTerm.toLowerCase();
-      result = result.filter((t) => taskMatchesClientSearch(t, search));
-    }
-
-    if (typeFilter !== "all") {
-      result = result.filter((t) => t.task_type === typeFilter);
-    }
-
-    if (priorityFilter !== "all") {
-      result = result.filter((t) => t.priority === priorityFilter);
-    }
-
-    if (viewMode === "list") {
-      switch (viewFilter) {
-        case "active": {
-          result = result.filter(
-            (t) => t.status !== "completed" && t.status !== "deferred",
-          );
-          break;
-        }
-
-        case "completed": {
-          result = result.filter((t) => t.status === "completed");
-          break;
-        }
-
-        case "deferred": {
-          result = result.filter((t) => t.status === "deferred");
-          break;
-        }
-
-        case "overdue": {
-          result = result.filter((t) => {
-            if (t.status === "completed" || t.status === "deferred") {
-              return false;
-            }
-
-            if (!t.due_date) {
-              return false;
-            }
-
-            return (
-              isPast(new Date(t.due_date)) && !isToday(new Date(t.due_date))
-            );
-          });
-          break;
-        }
-
-        case "today": {
-          // Matches the Due Today count, which leaves out deferred tasks.
-          result = result.filter((t) => {
-            if (t.status === "completed" || t.status === "deferred") {
-              return false;
-            }
-
-            if (!t.due_date) {
-              return false;
-            }
-
-            return isToday(new Date(t.due_date));
-          });
-          break;
-        }
-
-        case "all": {
-          break;
-        }
-
-        default: {
-          const exhaustive: never = viewFilter;
-          throw new Error(`Unhandled task view filter: ${String(exhaustive)}`);
-        }
-      }
-
-      result.sort((a, b) => {
-        if (a.status === "completed" && b.status !== "completed") {
-          return 1;
-        }
-
-        if (a.status !== "completed" && b.status === "completed") {
-          return -1;
-        }
-
-        return a.sort_key - b.sort_key;
-      });
-    }
-
-    return result;
-  }, [
-    filteredTasks,
-    viewFilter,
-    viewMode,
-    searchTerm,
-    typeFilter,
-    priorityFilter,
-  ]);
-
-  const moveTask = useCallback(
-    (taskId: string, status: TaskStatus, visibleIndex: number) =>
-      moveTaskInFullColumn(
-        taskId,
-        status,
-        getFullTaskMoveIndex(
-          tasks,
-          displayedTasks,
-          taskId,
-          status,
-          visibleIndex,
-        ),
-      ),
-    [tasks, displayedTasks, moveTaskInFullColumn],
-  );
 
   const handleComplete = async (task: Task, from: TaskCompletionOrigin) => {
     const index = displayedTasks.findIndex(({ id }) => id === task.id);
@@ -1154,8 +1155,13 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
 
   return {
     viewMode,
-    hasTasks: filteredTasks.length > 0,
+    hasTasks: displayedTasks.length > 0 || !hasNoTasks(counts),
     loading,
+    changing,
+    listPaging: view?.lanes.list ?? null,
+    boardPaging: view?.lanes ?? {},
+    deferredCount: view?.deferred ?? 0,
+    loadMore,
     refresh,
     addTaskRef,
     listViewRef,
@@ -1166,7 +1172,7 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
     setTaskDialogOpen,
     setEditingTask,
     setInitialStatus,
-    summary,
+    summary: summaryOf(counts),
     viewFilter,
     setViewFilter,
     showDeferredInList,
@@ -1202,9 +1208,11 @@ function useTasksPageController(source: ReturnType<typeof useTasks>) {
 
 export function TasksPageView({
   source,
+  page,
   board = TaskKanbanBoard,
 }: {
   source: ReturnType<typeof useTasks>;
+  page: ReturnType<typeof useTasksPageView>;
   board?: React.ComponentType<React.ComponentProps<typeof TaskKanbanBoard>>;
 }) {
   const searchRef = React.useRef<HTMLInputElement>(null);
@@ -1214,6 +1222,11 @@ export function TasksPageView({
     viewMode,
     hasTasks,
     loading,
+    changing,
+    listPaging,
+    boardPaging,
+    deferredCount,
+    loadMore,
     refresh,
     addTaskRef,
     listViewRef,
@@ -1254,7 +1267,7 @@ export function TasksPageView({
     handleDeleteOpenChange,
     handleDeleteConfirm,
     markNotSetUp,
-  } = useTasksPageController(source);
+  } = useTasksPageController(source, page);
 
   const sessionFailure = useSessionReadFailure(
     source.sessionReadFailed,
@@ -1364,7 +1377,12 @@ export function TasksPageView({
                   }}
                   error={error}
                   loading={loading}
+                  changing={changing}
                   displayedTasks={displayedTasks}
+                  listPaging={listPaging}
+                  boardPaging={boardPaging}
+                  deferredCount={deferredCount}
+                  loadMore={loadMore}
                   viewMode={viewMode}
                   viewFilter={viewFilter}
                   refresh={refresh}
@@ -1399,7 +1417,8 @@ export function TasksPageView({
 }
 
 export default function TasksPage() {
-  const source = useTasks();
+  const page = useTasksPageView();
+  const source = useTasks({ query: page.query });
 
-  return <TasksPageView source={source} />;
+  return <TasksPageView source={source} page={page} />;
 }

@@ -23,8 +23,10 @@ import type pg from "pg";
 
 export type StaffKind = "mobilizer" | "finance" | "admin";
 
+export type StaffRoleKind = StaffKind | "development" | "hr" | "member_care";
+
 export type StaffReader = {
-  kind: StaffKind;
+  kind: StaffRoleKind;
   user: string;
   email: string;
   tenant: string;
@@ -121,7 +123,7 @@ function newGiver(label: string, token: string): Giver {
 async function staffReader(
   db: pg.Client,
   side: Side,
-  kind: StaffKind,
+  kind: StaffRoleKind,
 ): Promise<StaffReader> {
   const user = randomUUID();
   const email = `fr101-${kind}-${user.slice(0, 8)}@example.test`;
@@ -173,6 +175,18 @@ async function signIn(stack: LiveStack, db: pg.Client, reader: StaffReader) {
   const token = mintToken(claims, stack.jwtSecret);
 
   return { token, headers, client: dataApiClient(stack, token, headers) };
+}
+
+export async function addStaffReader(
+  stack: LiveStack,
+  db: pg.Client,
+  side: Side,
+  kind: StaffRoleKind,
+): Promise<StaffReader> {
+  const reader = await commit(db, () => staffReader(db, side, kind));
+  const { token, headers } = await signIn(stack, db, reader);
+
+  return { ...reader, token, headers };
 }
 
 async function intakeOf(
@@ -279,6 +293,40 @@ async function linkPledge(db: pg.Client, side: Side, gift: FixtureGift) {
   gift.pledgeId = pledgeId;
 }
 
+async function paidGift(
+  db: pg.Client,
+  side: Side,
+  giver: Giver,
+  anonymous: boolean,
+  amount: number,
+): Promise<FixtureGift> {
+  const intake = await intakeOf(db, side, giver, { anonymous, amount });
+  await pay(db, intake);
+  const row = await readGift(db, intake.donationId);
+  giver.donorId = row.donor_id;
+  giver.partyId = row.party_id;
+  await fillDonorRecord(db, giver);
+
+  return {
+    donationId: intake.donationId,
+    amount,
+    giver,
+    postedGiftId: null,
+    pledgeId: null,
+  };
+}
+
+export async function addPaidGift(
+  db: pg.Client,
+  side: Side,
+  giver: Giver,
+  options: { anonymous: boolean; amount: number },
+): Promise<FixtureGift> {
+  return await commit(db, () =>
+    paidGift(db, side, giver, options.anonymous, options.amount),
+  );
+}
+
 export async function createAnonymousGiverFixture(
   stack: LiveStack,
   db: pg.Client,
@@ -323,27 +371,12 @@ export async function createAnonymousGiverFixture(
 
     const financeB = await staffReader(db, fx.B, "finance");
 
-    const paid = async (
+    const paid = (
       side: Side,
       giver: Giver,
       anonymous: boolean,
       amount: number,
-    ) => {
-      const intake = await intakeOf(db, side, giver, { anonymous, amount });
-      await pay(db, intake);
-      const row = await readGift(db, intake.donationId);
-      giver.donorId = row.donor_id;
-      giver.partyId = row.party_id;
-      await fillDonorRecord(db, giver);
-
-      return {
-        donationId: intake.donationId,
-        amount,
-        giver,
-        postedGiftId: null,
-        pledgeId: null,
-      };
-    };
+    ) => paidGift(db, side, giver, anonymous, amount);
 
     const declined = async (
       giver: Giver,
