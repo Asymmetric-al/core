@@ -177,23 +177,19 @@ export const GET = withOperation(
       return toErrorResponse(error);
     }
 
-    const counted = (column?: "status" | "review_state", value?: string) => {
-      let count = sessionClient
+    const counted = () =>
+      sessionClient
         .from("posts")
         .select("*", { count: "exact", head: true })
         .eq("tenant_id", ctx.tenantId);
 
-      if (column && value) {
-        count = count.eq(column, value);
-      }
-
-      return count;
-    };
-
-    const flagged = await counted("status", "flagged");
-    const hidden = await counted("status", "hidden");
+    const flagged = await counted().eq("status", "flagged");
+    const hidden = await counted().eq("status", "hidden");
     const total = await counted();
-    const waiting = await counted("review_state", "submitted");
+
+    const waiting = await counted()
+      .eq("status", "published")
+      .eq("review_state", "submitted");
 
     const countError =
       flagged.error ?? hidden.error ?? total.error ?? waiting.error;

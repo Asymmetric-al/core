@@ -6,12 +6,14 @@ import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
   resolveSharedDesignationLabel,
+  sharedGiftMoneyBucket,
+  sharedGiftStatus,
   SHARED_NO_FUND_LABEL,
 } from "@asym/api/admin/contribution-shared";
 
 import { isString } from "../_lib/route-guards";
 
-import type { Contribution } from "./types";
+import type { Contribution, ContributionDisplayStatus } from "./types";
 
 /**
  * Pure read-model helpers for the Contributions Hub: donor labels, the
@@ -148,7 +150,6 @@ export interface ContributionHubSummary {
   /** Refunded money, per currency (full and partial refunds). */
   refunded: CurrencyAmount[];
   refundedCount: number;
-  /** Pending and processing gifts, per currency. */
   pending: CurrencyAmount[];
   pendingCount: number;
   /** Average completed gift, per currency (rounded to whole cents). */
@@ -177,14 +178,6 @@ function toAmounts(
   }));
 }
 
-/**
- * Summary totals for the loaded gifts, kept per currency so gifts in
- * different currencies are never added together. Settled gifts (grid status
- * completed) count as received net of refunds; completed counts use the
- * shared payment status, as the Status filter does (issue #274), so a fully
- * refunded gift is counted as refunded, not completed. Pending and
- * processing gifts are pending.
- */
 export function summarizeContributions(
   contributions: readonly Contribution[],
 ): ContributionHubSummary {
@@ -206,21 +199,15 @@ export function summarizeContributions(
       addCents(refunded, currencyCode, refundedCents);
     }
 
-    if (contribution.status === "completed") {
-      if (
-        contribution.shared.paymentStatus !== "refunded" &&
-        contribution.shared.paymentStatus !== "reversed"
-      ) {
-        const receivedCents = contribution.shared.amountNetOfRefunds
-          ? Math.max(0, cents)
-          : Math.max(0, cents - refundedCents);
+    const bucket = sharedGiftMoneyBucket(contribution.shared);
 
-        addCents(received, currencyCode, receivedCents);
-      }
-    } else if (
-      contribution.status === "pending" ||
-      contribution.status === "processing"
-    ) {
+    if (bucket === "received") {
+      const receivedCents = contribution.shared.amountNetOfRefunds
+        ? Math.max(0, cents)
+        : Math.max(0, cents - refundedCents);
+
+      addCents(received, currencyCode, receivedCents);
+    } else if (bucket === "pending") {
       addCents(pending, currencyCode, cents);
     }
 
@@ -248,19 +235,15 @@ export function summarizeContributions(
   };
 }
 
-/**
- * The status a gift's badge shows: its grid status, except that a fully
- * refunded gift (whose `donations.status` stays "completed") reads Refunded,
- * the same shared payment status the Status filter matches (issue #274).
- */
-export function effectiveContributionStatus(
-  contribution: Contribution,
-): Contribution["status"] {
-  const { paymentStatus } = contribution.shared;
+export function effectiveContributionStatus({
+  shared,
+  status,
+}: Pick<Contribution, "shared" | "status">): ContributionDisplayStatus {
+  const giftStatus = sharedGiftStatus(shared);
 
-  return paymentStatus === "refunded" || paymentStatus === "reversed"
-    ? paymentStatus
-    : contribution.status;
+  return giftStatus === "pending" && status === "processing"
+    ? "processing"
+    : giftStatus;
 }
 
 /** "$1,200.00", or "$1,200.00 + €50.00" when gifts span currencies. */

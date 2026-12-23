@@ -693,6 +693,146 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
   });
 
+  describe("AL-2671 FR-68, FR-77, FR-116: a gift's state on the CRM record", () => {
+    const STARTED_AT = "2026-12-22T09:15:00.000Z";
+
+    async function recordOf({
+      donation = {},
+      staged = {},
+      extra = {},
+    }: {
+      donation?: Row;
+      staged?: Row;
+      extra?: Record<string, Row[]>;
+    }) {
+      const detail = await getAdminCrmDonorDetail({
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donations: [
+            {
+              ...baseTables.donations[0],
+              id: "paid",
+              intake_format: "line_based",
+              gift_date: STARTED_AT,
+              created_at: STARTED_AT,
+              ...donation,
+            },
+          ],
+          staged_gifts: [
+            {
+              ...baseTables.staged_gifts[0],
+              donation_id: "paid",
+              id: "staged-paid",
+              status: "needs_review",
+              receipt_status: "pending",
+              posted_at: null,
+              gift_date: null,
+              ...staged,
+            },
+          ],
+          ...extra,
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      const row = detail.giftHistory.find((gift) => gift.id === "paid");
+      const entry = detail.timeline.find((item) => item.id === "gift:paid");
+
+      if (!row || !entry) {
+        throw new Error("The record lists no gift.");
+      }
+
+      return { row, entry };
+    }
+
+    it("a paid gift under review is waiting, not received, and says it was started (red: Gift received)", async () => {
+      const { row, entry } = await recordOf({});
+
+      expect(entry).toMatchObject({
+        title: "Gift waiting for review",
+        paymentStatus: "pending",
+        dateKind: "started",
+        occurredAt: STARTED_AT,
+      });
+      expect(row.shared).toMatchObject({
+        postingState: "needs_review",
+        giftDatePending: true,
+        receiptDue: "not_yet",
+        paymentStatus: "completed",
+      });
+      expect(row.receiptLabel).toBe("Not yet");
+    });
+
+    it("a dated gift that is ready to post says so, under its own date", async () => {
+      const { entry } = await recordOf({
+        donation: { gift_date: "2026-12-21" },
+        staged: { status: "ready_to_post", gift_date: "2026-12-21" },
+      });
+
+      expect(entry).toMatchObject({
+        title: "Gift ready to post",
+        paymentStatus: "pending",
+        occurredAt: "2026-12-21",
+      });
+      expect(entry?.dateKind).toBeUndefined();
+    });
+
+    it("a dispute the viewer may read is on the gift; without the right to read it nothing says one exists", async () => {
+      const dispute = {
+        tenant_id: "tenant-1",
+        donation_id: "paid",
+        status: "open",
+        reserved_cents: 4000,
+        amount_cents: 4000,
+        currency: "usd",
+      };
+
+      const seen = await recordOf({ extra: { gift_disputes: [dispute] } });
+      const unseen = await recordOf({});
+
+      expect(seen.row.shared.dispute).toEqual({
+        state: "open",
+        amountCents: 4000,
+        currencyCode: "USD",
+      });
+      expect(JSON.stringify(unseen)).not.toMatch(/dispute/i);
+    });
+
+    it("shows the receipt state the contributions list shows, without its version", async () => {
+      const { row } = await recordOf({
+        extra: {
+          staff_receipt_delivery_states: [
+            {
+              contribution_id: "paid",
+              state: "held",
+              receipt_status: "pending",
+              facts_version: 1,
+              receipt_number: 12,
+              reason: null,
+              attempted_at: null,
+              next_attempt_at: null,
+            },
+          ],
+        },
+      });
+
+      expect(row.receiptLabel).toBe("Held");
+      expect(row.shared).not.toHaveProperty("receiptDue");
+    });
+
+    it("a gift with no date at all never appears in 1970", async () => {
+      const { row, entry } = await recordOf({
+        donation: { gift_date: null, created_at: null },
+      });
+
+      expect(row.shared.giftDate).toBe("");
+      expect(entry.occurredAt).toBe("");
+      expect(JSON.stringify([row, entry])).not.toContain("1970");
+    });
+  });
+
   it("selects the donor's assignment without the owner login", async () => {
     const client = createSupabaseFixture(baseTables);
     await getAdminCrmDonorDetail({

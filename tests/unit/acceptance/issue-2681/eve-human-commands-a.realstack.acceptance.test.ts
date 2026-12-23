@@ -39,7 +39,13 @@ const MAPPING_BEFORE =
 const SHA = "ab".repeat(32);
 const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
 const RETIRED_CRM_POST = "contributions.retry_crm_post";
-const ACCOUNTING = new Set(["accounting.manage_setup", "accounting.view"]);
+
+const ACCOUNTING = new Set([
+  "accounting.confirm_policy",
+  "accounting.manage_setup",
+  "accounting.view",
+]);
+
 const KEPT_MARK = "PARALLEL SAFE";
 
 const MARK_BEFORE =
@@ -883,7 +889,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the capability mapping", () => {
-      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000; D-18, AL-1041: the two accounting capabilities came later, held by live finance staff and tenant administrators, and are compared by themselves)", () =>
+      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000; D-18, AL-1041 and AL-1052: the three accounting capabilities came later, held by live finance staff and tenant administrators, and are compared by themselves)", () =>
         inTx(db, async () => {
           const tenant = await eveOrg(db, "capabilities");
           await db.query(

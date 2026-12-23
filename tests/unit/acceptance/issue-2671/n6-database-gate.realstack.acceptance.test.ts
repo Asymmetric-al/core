@@ -16,6 +16,7 @@ const GUARDED_COMMANDS = [
   "begin_payment_account_onboarding",
   "cancel_domain_verification",
   "change_membership_role",
+  "confirm_accounting_policy",
   "create_site",
   "designate_home",
   "invite_member",

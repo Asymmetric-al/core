@@ -14,7 +14,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ImportBatchPanel } from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
+import {
+  ActiveImportNotice,
+  ImportBatchPanel,
+} from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
 import {
   importNotFound,
   pendingImportStart,
@@ -633,6 +636,38 @@ describe("AL-2686 the import screen", () => {
       message.closest('[hidden], [aria-hidden="true"], .sr-only'),
     ).toBeNull();
     expect(window.getComputedStyle(message).display).not.toBe("none");
+  });
+
+  it("withdraws the recovery link when a refresh is refused and retries without a stale ID", async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ batch_id: BATCH_ID }))
+      .mockResolvedValueOnce(answer({ error: "Refused." }, 403))
+      .mockResolvedValueOnce(answer({ batch_id: null }));
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ActiveImportNotice />
+      </QueryProvider>,
+    );
+    const name = "Open current import";
+    expect(
+      (await screen.findByRole("link", { name })).getAttribute("href"),
+    ).toBe(`/crm/imports?batch=${BATCH_ID}`);
+    expect(screen.getByRole("status").textContent).toContain(
+      "An import is still open",
+    );
+    await act(async () => {
+      await getQueryClient().invalidateQueries();
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(retry.getAttribute("type")).toBe("button");
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("link", { name })).toBeNull();
   });
 
   it("shows a refused import and reads the batch again", async () => {

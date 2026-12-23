@@ -1080,17 +1080,21 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           cancelAsStaff(db, finance, stale.group, "no", 3, randomUUID()),
         ).resolves.toMatchObject({ ok: false, code: "22023" });
 
-        const lost = await commitment(db, A, { donor, ctrl: "control_lost" });
+        const quarantined = await commitment(db, A, {
+          donor,
+          ctrl: "quarantined",
+        });
 
         await expect(
           cancelAsStaff(
             db,
             finance,
-            lost.group,
+            quarantined.group,
             "Donor asked",
             3,
             randomUUID(),
           ),
+          "a quarantined cohort has no record-only stop path and stays refused",
         ).resolves.toMatchObject({ ok: false, code: "55000" });
 
         const ended = await commitment(db, A, { donor, status: "cancelled" });
@@ -1157,6 +1161,133 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             )
           ).rows[0],
         ).toEqual({ status: "active" });
+      }),
+    60_000,
+  );
+
+  it(
+    "records a staff stop on a guest's gift after its payment account disconnects, parked for the lost account and never sent",
+    () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const c = await commitment(db, A, { donor: null });
+        const key = randomUUID();
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.payment_account_bindings SET status='disconnected',disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, A.binding],
+        );
+
+        const recorded = z
+          .object({
+            outcome: z.literal("stop_recorded"),
+            group_id: z.uuid(),
+            status: z.literal("stop_pending"),
+            revision: z.int().nonnegative(),
+            op_id: z.uuid(),
+          })
+          .parse(
+            answerOf(
+              await cancelAsStaff(
+                db,
+                finance,
+                c.group,
+                "Guest phoned the office",
+                3,
+                key,
+              ),
+            ),
+          );
+
+        expect(recorded).toMatchObject({ group_id: c.group, revision: 4 });
+
+        for (const [revision, retryKey] of [
+          [3, key],
+          [4, randomUUID()],
+        ] as const) {
+          expect(
+            answerOf(
+              await cancelAsStaff(
+                db,
+                finance,
+                c.group,
+                "Guest phoned again",
+                revision,
+                retryKey,
+              ),
+            ),
+            "a repeat returns the same recorded stop without queuing a send",
+          ).toEqual({
+            outcome: "stop_recorded",
+            group_id: c.group,
+            status: "stop_pending",
+            revision: 4,
+            op_id: recorded.op_id,
+          });
+        }
+
+        await role(db, null);
+
+        expect(
+          (
+            await db.query(
+              `SELECT id, request_kind, idem_key, status, park_reason, parked_at IS NOT NULL AS parked, attempts, sent_at, req_params
+                 FROM public.recurring_provider_ops WHERE group_id=$1`,
+              [c.group],
+            )
+          ).rows,
+          "the stop is kept for the lost account and is never made sendable",
+        ).toEqual([
+          {
+            id: recorded.op_id,
+            request_kind: "cancel_subscription",
+            idem_key: `rec:${c.group}:cancel`,
+            status: "parked",
+            park_reason: "binding_disconnected",
+            parked: true,
+            attempts: 0,
+            sent_at: null,
+            req_params: {
+              subscription: c.sub,
+              invoice_now: false,
+              prorate: false,
+            },
+          },
+        ]);
+
+        expect(
+          (
+            await db.query(
+              `SELECT g.commitment_status AS status, g.cancel_kind, g.cancel_reason, g.cancel_user_id, g.ended_at, c.ctrl_state
+                 FROM public.recurring_groups g JOIN public.recurring_cohorts c ON c.group_id=g.id WHERE g.id=$1`,
+              [c.group],
+            )
+          ).rows,
+          "the gift reads as stop pending, never as ended, and Core still does not control it",
+        ).toEqual([
+          {
+            status: "stop_pending",
+            cancel_kind: "staff",
+            cancel_reason: "Guest phoned the office",
+            cancel_user_id: finance.user,
+            ended_at: null,
+            ctrl_state: "control_lost",
+          },
+        ]);
+
+        expect(
+          rowsOf(await readStaff(db, finance)),
+          "staff see the stop as recorded and not as a failed send",
+        ).toEqual([
+          expect.objectContaining({
+            group_id: c.group,
+            status: "stop_pending",
+            ctrl_state: "control_lost",
+            stop_failed: false,
+          }),
+        ]);
       }),
     60_000,
   );

@@ -409,10 +409,12 @@ describe.skipIf(!ADMIN_URL)(
           netRows.map((r) => [r.line_number, r.net_amount_cents]),
         );
 
-        const netLines = baseLines.map((item) => ({
-          ...item,
-          amount_cents: byLine.get(Number(item.line_number)),
-        }));
+        const netLines = baseLines.map(
+          ({ deductibility: _withoutAnswer, ...item }) => ({
+            ...item,
+            amount_cents: byLine.get(Number(item.line_number)),
+          }),
+        );
 
         const factId = readRowId(
           (
