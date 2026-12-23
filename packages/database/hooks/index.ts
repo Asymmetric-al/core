@@ -120,6 +120,7 @@ export {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
+  type MissionControlAttentionDestination,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 

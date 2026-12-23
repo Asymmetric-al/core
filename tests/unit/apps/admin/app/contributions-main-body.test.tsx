@@ -462,6 +462,56 @@ describe("staff monthly gifts", () => {
     return client;
   }
 
+  it("opens on the requested stops a follow-up links to, and shows every gift on request", async () => {
+    const stopped = { ...gift, status: "stop_pending", stop_failed: true };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => page([stopped]));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { RecurringCommitmentsPanel } =
+      await import("../../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel");
+
+    const onViewChange = vi.fn<(view: "all" | null) => void>();
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+
+    const panel = (view: "stopping" | "all" | null) => (
+      <QueryClientProvider client={client}>
+        <RecurringCommitmentsPanel view={view} onViewChange={onViewChange} />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(panel(null));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    rerender(panel("stopping"));
+    await expect(screen.findByText("Stop failed")).resolves.toBeTruthy();
+    expect(screen.getByText("Showing only requested stops.")).toBeTruthy();
+    expect(fetchMock.mock.lastCall?.[0]).toBe(
+      "/api/admin/recurring?status=stop_pending",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show all monthly gifts" }),
+    );
+    expect(onViewChange).toHaveBeenLastCalledWith("all");
+
+    rerender(panel("all"));
+    await waitFor(() =>
+      expect(fetchMock.mock.lastCall?.[0]).toBe("/api/admin/recurring"),
+    );
+    expect(screen.queryByText("Showing only requested stops.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    expect(onViewChange).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByText("Stop failed")).toBeNull();
+  });
+
   it("shows staff a recorded stop that Core cannot send to the provider", async () => {
     const pending = {
       ...gift,
