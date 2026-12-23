@@ -125,6 +125,30 @@ test("distinguishes events received together without relying on a visible accoun
   });
 });
 
+test("names card updates that need a retry", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        "payment_method.updated",
+        "payment_method.automatically_updated",
+      ].map((eventType, index) => ({
+        kind: "event",
+        state: "dead_letter",
+        createdAt: "2026-12-07T00:00:00Z",
+        generation: 8,
+        id: `00000000-0000-4000-8000-00000000040${index}`,
+        eventType,
+      })),
+      next: null,
+    }),
+  );
+  const rows = await show().findAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringContaining("Payment method updated ·"),
+    expect.stringContaining("Card updated automatically ·"),
+  ]);
+});
+
 test("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,

@@ -188,12 +188,12 @@ describe("the real packages/api inventory", () => {
     const portal = sites.filter(
       (s) =>
         s.file === "packages/api/src/missionary-portal/service.ts" &&
-        s.table === "donor_pledges",
+        s.table === "posts",
     );
 
     expect(
       portal.length,
-      "Home reads legacy gifts through the missionary_own_legacy_gifts RPC since AL-2671 lane A4, which this inventory leaves to the real-stack suites; its pledges select stays a .from() chain",
+      "Home reads gifts and pledges through the missionary_own_* RPCs (AL-2671), which this inventory leaves to the real-stack suites; its posts select stays a .from() chain",
     ).toBeGreaterThan(0);
   });
 

@@ -20,7 +20,9 @@
 --      send on the request, and at the limit it makes the request a dead letter
 --      instead (abandoned), also when no worker ever claimed the chunk.
 --      p_chunk_size: the first claim that names a size fixes it for the plan
---      revision, and every claim answers the fixed size.
+--      revision, and every claim answers the fixed size. Until a size is
+--      fixed, claims of one revision wait for each other on an advisory lock,
+--      so two chunks that start at once cannot fix two sizes.
 --      p_stop: the job stops at this chunk. The request leaves the scan and a
 --      lease that nobody else holds ends now, so a new request can claim the
 --      chunk at once. It makes no lease row and raises no token.
@@ -33,7 +35,8 @@
 --    transaction loses its writes too. Such a caller completes first and
 --    writes only when the answer is completed, not replayed.
 --    Each command locks the request, then the lease, and reads the clock of
---    the database once both locks are held.
+--    the database once both locks are held. The advisory lock of a claim comes
+--    between the two.
 -- 3. public.workflow_dispatch_requests.lease_expires_at follows the lease that
 --    the request holds, so the recovery scan finds lost chunks on the ledger.
 --    The column exists; no code used it for a dispatched request. A trigger
@@ -245,6 +248,22 @@ BEGIN
 
   v_given_up := v_request.status = 'dead_letter'
     OR COALESCE(v_request.dispatch_attempts >= p_recovery_limit, false);
+
+  -- Claims of different chunks share no row lock, so the first size of a
+  -- revision is settled under a lock of its own.
+  IF p_chunk_size IS NOT NULL AND NOT p_stop AND NOT EXISTS (
+    SELECT 1
+      FROM public.workflow_chunk_leases AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.subject_type = v_request.subject_type
+       AND l.subject_id = v_request.subject_id
+       AND l.plan_revision = v_revision
+       AND l.chunk_size IS NOT NULL
+  ) THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'workflow_chunk_size:' || p_tenant_id::text || '/' || v_request.subject_type
+        || '/' || v_request.subject_id || '/' || v_revision::text, 0));
+  END IF;
 
   SELECT l.chunk_size INTO v_size
     FROM public.workflow_chunk_leases AS l

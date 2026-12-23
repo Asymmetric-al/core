@@ -172,7 +172,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
   async function member(
     who: Login,
-    tenant = tenantA,
+    tenant: string = tenantA,
     live = true,
     role: "staff" | "donor" | "missionary" = "staff",
   ): Promise<Login> {
