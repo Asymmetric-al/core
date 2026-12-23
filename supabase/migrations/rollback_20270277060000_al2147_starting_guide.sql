@@ -1,4 +1,4 @@
--- Rollback of 20270276130000_al2147_starting_guide.sql. Operator use only;
+-- Rollback of 20270277060000_al2147_starting_guide.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any starting guide exists.
