@@ -4,6 +4,7 @@ import { queryAllByRole, queryAllByText } from "@testing-library/dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getNavItemsByRole } from "../../../packages/config/navigation";
+import { STAFF_PERSONAS } from "../../fixtures/staff-personas";
 
 import "../../e2e/development-smoke/donor.smoke.spec";
 import "../../e2e/development-smoke/missionary.smoke.spec";
@@ -268,7 +269,9 @@ describe("hosted smoke dashboard surface contracts", () => {
     }: { adminHref?: string; staffHref?: string } = {},
     hosted: Hosted = {},
   ) {
-    const members = getNavItemsByRole("admin")
+    const { role, capabilities } = STAFF_PERSONAS.tenant_admin;
+
+    const members = getNavItemsByRole(role, capabilities)
       .find((item) => item.id === "admin")
       ?.items?.find((item) => item.id === "admin-teams");
 

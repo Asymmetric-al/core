@@ -115,9 +115,9 @@ function renderFlow(
 
     if (
       (init?.method ?? "GET") === "GET" &&
-      url === "/api/cms/site-presentations?limit=100&pagination=false&depth=0"
+      url === "/api/cms/web-studio/sites"
     ) {
-      return Response.json({ docs: [{ id: SITE }] });
+      return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
     }
 
     if (

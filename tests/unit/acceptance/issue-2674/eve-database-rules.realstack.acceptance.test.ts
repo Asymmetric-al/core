@@ -143,8 +143,78 @@ describe.skipIf(!ADMIN_URL)(
           "updated_at",
         ],
       ],
+      [
+        "eve_replay_artifacts",
+        [
+          "artifact_kind",
+          "byte_size",
+          "category",
+          "content_type",
+          "created_at",
+          "deletion_started_at",
+          "expires_at",
+          "id",
+          "owner_profile_id",
+          "redacted_summary",
+          "redaction_version",
+          "run_id",
+          "sha256",
+          "status",
+          "storage_bucket",
+          "storage_deleted_at",
+          "storage_path",
+          "tenant_id",
+          "updated_at",
+          "uploaded_at",
+        ],
+      ],
+      [
+        "eve_notification_channel_configs",
+        [
+          "channel",
+          "created_at",
+          "dedupe_window_seconds",
+          "destination_key",
+          "enabled",
+          "max_attempts",
+          "minimum_severity",
+          "paused",
+          "policy_version",
+          "retry_base_seconds",
+          "rich_detail_enabled",
+          "tenant_id",
+          "updated_at",
+        ],
+      ],
+      [
+        "eve_notification_records",
+        [
+          "attempt_count",
+          "channel",
+          "created_at",
+          "dedupe_key",
+          "delivery_expires_at",
+          "destination_class",
+          "finding_id",
+          "id",
+          "idempotency_key",
+          "last_error_code",
+          "lease_expires_at",
+          "lease_token",
+          "next_attempt_at",
+          "provider_message_id",
+          "provider_response_class",
+          "recipient_profile_id",
+          "retention_category",
+          "retention_expires_at",
+          "safe_envelope",
+          "status",
+          "tenant_id",
+          "updated_at",
+        ],
+      ],
     ])(
-      "%s has no column that nobody checked for prompts, reasoning, payloads, tokens or messages",
+      "%s has no column that nobody checked for prompts, reasoning, payloads, provider secrets or messages",
       async (table, checked) => {
         const { rows } = await db.query<{ name: string }>(
           `SELECT attname::text AS name FROM pg_attribute
@@ -156,7 +226,7 @@ describe.skipIf(!ADMIN_URL)(
           rows
             .map(({ name }) => name)
             .filter((name) => !checked.includes(name)),
-          `${table} must never store a prompt, model reasoning, a payload, a continuation token or a message (docs/adr/0020-eve-audit-tracer.md, docs/adr/0027-eve-admin-auth-session-ownership.md). If the new column holds none of these, add its name to this list`,
+          `${table} must never store a prompt, model reasoning, a payload, a continuation token, a provider secret or a message (docs/adr/0020-eve-audit-tracer.md, 0025-eve-retention-replay-lifecycle.md, 0027-eve-admin-auth-session-ownership.md, 0037-eve-email-discord-notifications.md). If the new column holds none of these, add its name to this list`,
         ).toEqual([]);
       },
     );
@@ -286,6 +356,171 @@ describe.skipIf(!ADMIN_URL)(
             [randomUUID()],
           ),
         ).resolves.toBe("accepted 1");
+      }));
+
+    it("Eve's release switch, a new launch permission and a new notification channel start switched off, so a person must switch each on", () =>
+      inTx(db, async () => {
+        const { tenant, user } = await caller(
+          db,
+          await eveOrg(db, "closed defaults"),
+          "admin",
+        );
+
+        await expect(
+          insert("eve_launch_permission_grants", {
+            tenant_id: tenant,
+            profile_id: user,
+            permission: "release.activate",
+            granted_by_profile_id: user,
+            reason: "Closed default",
+          }),
+        ).resolves.toBe("accepted 1");
+        await expect(
+          insert("eve_notification_channel_configs", {
+            tenant_id: tenant,
+            channel: "discord",
+            minimum_severity: "high",
+            destination_key: "discord:ops-primary",
+            dedupe_window_seconds: 3600,
+            max_attempts: 5,
+            retry_base_seconds: 60,
+            policy_version: 1,
+          }),
+        ).resolves.toBe("accepted 1");
+
+        await db.query("DELETE FROM public.eve_governance_state");
+        await db.query(
+          "INSERT INTO public.eve_governance_state DEFAULT VALUES",
+        );
+
+        const { rows } = await db.query(
+          `SELECT s.release_enabled, s.policy_status, g.is_active, c.enabled, c.paused, c.rich_detail_enabled
+             FROM public.eve_launch_permission_grants AS g
+             JOIN public.eve_notification_channel_configs AS c USING (tenant_id)
+            CROSS JOIN public.eve_governance_state AS s
+            WHERE tenant_id = $1`,
+          [tenant],
+        );
+
+        expect(rows).toEqual([
+          {
+            release_enabled: false,
+            policy_status: "not_configured",
+            is_active: false,
+            enabled: false,
+            paused: true,
+            rich_detail_enabled: false,
+          },
+        ]);
+      }));
+
+    it("each kind of Eve record keeps its retention period, and telemetry, notifications and launch evidence stay metadata only", async () => {
+      const { rows } = await db.query(
+        "SELECT category, retention_days, metadata_only FROM public.eve_retention_categories ORDER BY category",
+      );
+
+      expect(rows).toEqual([
+        { category: "audit_record", retention_days: 180, metadata_only: false },
+        {
+          category: "gateway_telemetry",
+          retention_days: 30,
+          metadata_only: true,
+        },
+        {
+          category: "launch_manifest",
+          retention_days: 365,
+          metadata_only: true,
+        },
+        {
+          category: "notification_record",
+          retention_days: 180,
+          metadata_only: true,
+        },
+        {
+          category: "replay_artifact",
+          retention_days: 180,
+          metadata_only: false,
+        },
+        { category: "run_summary", retention_days: 180, metadata_only: false },
+      ]);
+    });
+
+    it("a replay file is JSON or plain text, not empty and at most 5 MB", () =>
+      inTx(db, async () => {
+        const { tenant, user } = await caller(
+          db,
+          await eveOrg(db, "replay files"),
+          "admin",
+        );
+
+        const store = (content_type: string, byte_size: number) =>
+          insert("eve_replay_artifacts", {
+            tenant_id: tenant,
+            owner_profile_id: user,
+            artifact_kind: "replay",
+            storage_path: `${tenant}/${user}/${randomUUID()}.json`,
+            redacted_summary: "Redacted replay",
+            content_type,
+            byte_size,
+            expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+          });
+
+        for (const type of ["application/json", "text/plain"]) {
+          await expect(store(type, 5_000_000)).resolves.toBe("accepted 1");
+        }
+
+        for (const size of [5_000_001, 0, -1]) {
+          await expect(
+            store("application/json", size),
+            `${size} bytes`,
+          ).resolves.toBe("23514 eve_replay_artifacts_byte_size_check");
+        }
+
+        await expect(store("text/html", 1)).resolves.toBe(
+          "23514 eve_replay_artifacts_content_type_check",
+        );
+      }));
+
+    it("two notifications of one organization never share the key the provider uses to drop repeats, delivered or not, and an envelope that names a secret is refused", () =>
+      inTx(db, async () => {
+        const now = Date.now();
+
+        const notify = (tenant: string, status = "pending", details = {}) =>
+          insert("eve_notification_records", {
+            id: randomUUID(),
+            tenant_id: tenant,
+            channel: "discord",
+            destination_class: "discord:ops-primary",
+            safe_envelope: JSON.stringify({
+              version: "eve-notification-v1",
+              sourceKind: "engineering_monitor",
+              redactionVersion: "eve-notification-redaction-v1",
+              ...details,
+            }),
+            dedupe_key: randomUUID().replaceAll("-", "").repeat(2),
+            idempotency_key: "eve-one-delivery",
+            status,
+            next_attempt_at: new Date(now).toISOString(),
+            delivery_expires_at: new Date(now + 3_600_000).toISOString(),
+            retention_category: "notification_record",
+            retention_expires_at: new Date(now + 86_400_000).toISOString(),
+          });
+
+        for (const first of ["pending", "delivered"]) {
+          const tenant = await eveOrg(db, `one ${first}`);
+          await expect(notify(tenant, first), first).resolves.toBe(
+            "accepted 1",
+          );
+          await expect(notify(tenant), first).resolves.toBe(
+            "23505 eve_notification_records_tenant_id_idempotency_key_key",
+          );
+        }
+
+        await expect(
+          notify(await eveOrg(db, "unsafe envelope"), "pending", {
+            decisionSummary: "The provider password was printed.",
+          }),
+        ).resolves.toBe("23514 eve_notification_records_safe_envelope_check");
       }));
 
     it("eve_session_ownership ties an admin session to the admin who started it and a service session to no person", () =>

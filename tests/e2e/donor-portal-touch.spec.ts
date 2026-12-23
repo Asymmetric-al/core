@@ -281,7 +281,7 @@ for (const width of [320, 768, 1024, 1280]) {
     const nav = page.getByRole("navigation", { name: "Donor workspace" });
 
     const account = page.getByRole("button", {
-      name: "Account menu for Avery Brooks",
+      name: "Account menu for AB Avery Brooks",
     });
 
     await expect(account).toBeVisible();

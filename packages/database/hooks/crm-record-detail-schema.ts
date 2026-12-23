@@ -32,6 +32,18 @@ const inlineActions = z.looseObject({
 const sharedContribution = z.looseObject({
   receiptSuppressed: z.literal(true).optional(),
   amountNetOfRefunds: z.literal(true).optional(),
+  postingState: z
+    .enum(["needs_review", "ready_to_post", "posted", "closed"])
+    .optional(),
+  receiptDue: z.enum(["not_yet", "not_due"]).optional(),
+  giftDatePending: z.literal(true).optional(),
+  dispute: z
+    .looseObject({
+      state: z.enum(["open", "lost"]),
+      amountCents: z.number(),
+      currencyCode: z.string(),
+    })
+    .optional(),
   donationId: z.string(),
   amountCents: z.number(),
   currencyCode: z.string(),
@@ -75,12 +87,17 @@ const gift = z.looseObject({
   missionaryId: z.string().nullable(),
   missionaryName: z.string().nullable(),
   inlineActions: inlineActions.optional(),
+  postedOnly: z.literal(true).optional(),
+  recordedOutsideAsym: z.literal(true).optional(),
+  voided: z.literal(true).optional(),
+  receiptLabel: z.string().optional(),
 });
 
 const timelineEntry = z.looseObject({
   id: z.string(),
   kind: z.enum(["gift", "receipt", "note", "task", "activity", "support"]),
   occurredAt: z.string(),
+  dateKind: z.literal("started").optional(),
   title: z.string(),
   description: z.string().nullable(),
   amountCents: z.number().nullable(),
@@ -112,6 +129,7 @@ const donor = z.looseObject({
 
 const support = z.looseObject({
   lifetimeGivingCents: z.number(),
+  unlistedGivingCents: z.number().optional(),
   lastGiftAt: z.string().nullable(),
   activeRecurringCommitments: z.number(),
   lapsedCommitments: z.number(),

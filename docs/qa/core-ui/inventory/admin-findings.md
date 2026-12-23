@@ -51,7 +51,7 @@ Root/admin/UI AGENTS, frontend/testing/general rules, protected paths, canonical
 ## Existing meaningful checks to reuse
 
 - Shell: `tests/unit/apps/admin/mc-shell-navigation-names.test.tsx`, navigation-search tests, `tests/e2e/development-smoke/admin.profile-dropdown.spec.ts`, instant-navigation suite.
-- Tables/shared: Base UI fixture specs `workspace-navigation`, `task-toolbar`, `admin-shadscan`, `admin-availability`; `admin-table-pages-smoke.spec.ts`, `mc-contributions-live-query.spec.ts`.
+- Tables/shared: Base UI fixture specs `workspace-navigation`, `task-toolbar`, `admin-shadscan`, `admin-availability`; `admin-table-pages-smoke.spec.ts`; unit test `parked-work-followups.test.tsx`.
 - Contribution/CRM: existing gift-detail/history-view tests, contribution main-body/page/detail/operation/batch-continuation tests, shared-filter test, date-display and route/history/focus tests. Preserve every business assertion.
 - Tasks: `tests/unit/apps/admin/app/tasks/task-surface.test.tsx`, task-form-model and existing linked-record/reminder tests. Add statistic semantics test only if accepted behavior change.
 - Workflow: `tests/unit/apps/admin/features/mission-control/workflow-summaries-table.test.tsx` owns row/caption/state display; add page loading/error seams only if substantive announcement/retry behavior changes.

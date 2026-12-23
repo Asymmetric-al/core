@@ -281,6 +281,7 @@ test("opens a contact form instead of fabricating a check-in; retains notes afte
   fireEvent.click(screen.getByRole("button", { name: "Log contact" }));
   expect(log).not.toHaveBeenCalled();
   const dialog = screen.getByRole("dialog");
+  expect(dialog.textContent).toContain("Record contact with this worker.");
   fireEvent.change(within(dialog).getByLabelText("Contact note"), {
     target: { value: "  We spoke about rest.  " },
   });
@@ -379,8 +380,10 @@ test("keeps a 50 alongside other scores and missing signals", () => {
   expect(signals.queryByText(/match the default/i)).toBeNull();
   expect(signals.getAllByRole("meter")).toHaveLength(3);
   expect(
-    signals.getByRole("meter", { name: "Emotional health 50 out of 100" }),
-  ).toBeTruthy();
+    signals
+      .getByRole("meter", { name: "Emotional health" })
+      .getAttribute("aria-valuetext"),
+  ).toBe("50 out of 100");
   expect(signals.getByText("Not assessed")).toBeTruthy();
 });
 
@@ -563,7 +566,7 @@ test("uses real goal IDs and updates the selected saved cadence", async () => {
     ),
   ).toBeNull();
   expect(screen.getAllByText("Rest")).toHaveLength(2);
-  fireEvent.click(screen.getByRole("button", { name: "Mark done: Rest" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark done Rest" }));
   await waitFor(() =>
     expect(goal).toHaveBeenCalledWith({
       personnelId: "member",
@@ -573,7 +576,7 @@ test("uses real goal IDs and updates the selected saved cadence", async () => {
       targetDate: "2026-12-01",
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Reopen: Rest" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reopen Rest" }));
   await waitFor(() =>
     expect(goal).toHaveBeenCalledWith(
       expect.objectContaining({ id: "goal-2", status: "active" }),
@@ -620,11 +623,10 @@ test("names each goal button after its goal and keeps the pressed one focusable 
   );
 
   fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
-  const markDone = screen.getByRole("button", { name: "Mark done: Rest" });
+  const markDone = screen.getByRole("button", { name: "Mark done Rest" });
   expect(markDone.textContent).toBe("Mark done");
   expect(
-    screen.getByRole("button", { name: "Reopen: Visit the clinic" })
-      .textContent,
+    screen.getByRole("button", { name: "Reopen Visit the clinic" }).textContent,
   ).toBe("Reopen");
 
   act(() => markDone.focus());
@@ -641,6 +643,59 @@ test("names each goal button after its goal and keeps the pressed one focusable 
   expect(markDone.hasAttribute("disabled")).toBe(false);
   expect(markDone.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(markDone);
+});
+
+test("builds a goal button's name from its visible text and the goal's title, not from a label attribute", () => {
+  const goals = [
+    {
+      id: "goal-record-1",
+      personnelId: "member",
+      title: "Rest",
+      status: "active" as const,
+    },
+    {
+      id: "goal-record-2",
+      personnelId: "member",
+      title: "Visit the clinic",
+      status: "completed" as const,
+    },
+  ];
+
+  render(
+    <PersonnelProfile
+      personnel={person}
+      activities={[]}
+      privateNotes={[]}
+      goals={goals}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
+
+  const markDone = screen.getByRole("button", { name: "Mark done Rest" });
+
+  const reopen = screen.getByRole("button", {
+    name: "Reopen Visit the clinic",
+  });
+
+  expect(markDone.textContent).toBe("Mark done");
+  expect(reopen.textContent).toBe("Reopen");
+
+  const list = markDone.closest("ul");
+  assert.isNotNull(list);
+  expect(list.contains(reopen)).toBe(true);
+  expect(list.querySelectorAll("[aria-label]")).toHaveLength(0);
+
+  const attributes = [...list.querySelectorAll("*")].flatMap((element) =>
+    [...element.attributes].map((attribute) => attribute.value),
+  );
+
+  for (const { id, title } of goals) {
+    expect(attributes.filter((value) => value.includes(title))).toEqual([]);
+    expect(attributes.filter((value) => value.includes(id))).toEqual([]);
+  }
+
+  const ids = [...list.querySelectorAll("[id]")].map(({ id }) => id);
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 test("keeps focus on a completed goal's button when the list moves it to the end", async () => {
@@ -661,7 +716,7 @@ test("keeps focus on a completed goal's button when the list moves it to the end
   );
 
   fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
-  const markDone = screen.getByRole("button", { name: "Mark done: Rest" });
+  const markDone = screen.getByRole("button", { name: "Mark done Rest" });
   act(() => markDone.focus());
   fireEvent.click(markDone);
   const moves: number[] = [];
@@ -680,7 +735,7 @@ test("keeps focus on a completed goal's button when the list moves it to the end
       goals={[careGoal("Rest", "completed"), careGoal("Other", "active")]}
     />,
   );
-  const reopen = screen.getByRole("button", { name: "Reopen: Rest" });
+  const reopen = screen.getByRole("button", { name: "Reopen Rest" });
   await Promise.resolve();
   // The keyed reorder really detaches the row; React DOM refocuses it after the commit.
   expect(moves).toContain(1);

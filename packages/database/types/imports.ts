@@ -6,6 +6,12 @@ export type ImportWorkerSecurityLevel =
 
 export type ImportFundRestrictionClass = "unrestricted" | "purpose_restricted";
 
+export type ImportDonorType =
+  | "individual"
+  | "church"
+  | "foundation"
+  | "organization";
+
 export type ImportGiftLineKind = "worker" | "fund";
 
 export interface ImportGiftLine {
@@ -39,6 +45,7 @@ export interface ImportDonorFileRow {
   external_id: string;
   name: string;
   email?: string | null;
+  type?: ImportDonorType | null;
 }
 
 export interface ImportGiftFileRow {
@@ -109,6 +116,10 @@ export interface Status {
   reverse_until: string | null;
   discard_at: string | null;
   discarded: boolean;
+}
+
+export interface ActiveImport {
+  batch_id: string | null;
 }
 
 export interface Upload {
@@ -220,6 +231,7 @@ export interface PurgeImportChunkArgs {
 }
 
 export interface ImportApi {
+  read_active_import: () => Promise<ActiveImport>;
   issue_import_upload: (args: IssueImportUploadArgs) => Promise<SignedUpload>;
   start_import_dry_run: (args: StartImportDryRunArgs) => Promise<Status>;
   read_import_batch: (args: ReadImportBatchArgs) => Promise<Status>;

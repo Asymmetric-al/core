@@ -55,6 +55,7 @@ function page(
     contribution_correction_requests: [],
     contribution_adjustments: [],
     staged_gift_allocations: [],
+    gift_disputes: [],
     posted_gifts: [
       { tenant_id: header ? "a" : "b", donation_id: "gift", id: "posted" },
       { tenant_id: "a", donation_id: "second", id: "posted2" },
@@ -292,7 +293,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
   let read: typeof fetch;
 
   const staff = staffRequests("contribution-session", async (url, request) => {
-    if (url.pathname === "/rest/v1/donations") {
+    if (url.pathname === "/rest/v1/rpc/staff_contribution_list") {
       if (url.searchParams.get("or") !== `(${COUNTED_INTAKE_FILTER})`) {
         throw new Error("Unexpected intake filter");
       }
@@ -395,6 +396,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       contribution_correction_requests: [],
       contribution_adjustments: [],
       staged_gift_allocations: [],
+      gift_disputes: [],
       funds: [
         {
           id: fundId,

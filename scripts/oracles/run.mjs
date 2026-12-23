@@ -3,7 +3,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { stripVTControlCharacters } from "node:util";
 
 import {
   ORACLE_CONFIG,
@@ -14,10 +13,6 @@ import { EXPLORE_RUNS_MULTIPLIER, REPOSITORY_SEED } from "./lib/seed.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
-
-const SHELL = String.raw`( \((?:PowerShell|cmd)\))?`;
-const REPLAY = new RegExp(`^Replay${SHELL}: (.+) vitest run (-t .+)$`);
-const RERUN = new RegExp(`^Rerun${SHELL}: (-t .+)$`);
 
 export function oracleEnvironment(env, explore) {
   if (explore) {
@@ -53,21 +48,6 @@ export const oracleVitestArguments = (passthrough) => [
   ...passthrough,
 ];
 
-export function coreReplayLine(line, workspaceDir) {
-  const plain = stripVTControlCharacters(line).trim();
-  const replay = REPLAY.exec(plain);
-
-  if (replay !== null) {
-    return `Core replay${replay[1] ?? ""}: ${replay[2]} bun run test:oracles ${workspaceDir} -- ${replay[3]}`;
-  }
-
-  const rerun = RERUN.exec(plain);
-
-  return rerun === null
-    ? null
-    : `Core rerun${rerun[1] ?? ""}: bun run test:oracles ${workspaceDir} -- ${rerun[2]}`;
-}
-
 export function emptyWorkspaceProblem(workspace) {
   return workspace.oracleFiles.length === 0
     ? `${workspace.dir}: ${ORACLE_CONFIG} is present and ${ORACLE_DIRECTORY} holds no oracle file`
@@ -86,35 +66,10 @@ function runWorkspace(root, workspace, env, passthrough) {
         cwd: path.join(root, workspace.dir),
         env,
         shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ["ignore", "inherit", "inherit"],
       },
     );
 
-    const forward = (stream, sink) => {
-      let pending = "";
-      stream.on("data", (chunk) => {
-        pending += chunk.toString();
-        const lines = pending.split("\n");
-        pending = lines.pop() ?? "";
-
-        for (const line of lines) {
-          sink.write(`${line}\n`);
-          const core = coreReplayLine(line, workspace.dir);
-
-          if (core !== null) {
-            sink.write(`${core}\n`);
-          }
-        }
-      });
-      stream.on("end", () => {
-        if (pending !== "") {
-          sink.write(pending);
-        }
-      });
-    };
-
-    forward(child.stdout, process.stdout);
-    forward(child.stderr, process.stderr);
     child.on("close", (code) => resolve(code ?? 1));
   });
 }

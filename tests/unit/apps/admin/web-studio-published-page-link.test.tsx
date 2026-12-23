@@ -53,7 +53,6 @@ const fixture = vi.hoisted(() => ({
     },
     docPermissions: { read: true, update: true },
     hasPublishedDoc: false,
-    hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
     isTrashed: false,
@@ -128,7 +127,6 @@ beforeEach(() => {
     },
     docPermissions: { read: true, update: true },
     hasPublishedDoc: false,
-    hasPublishPermission: true,
     hasSavePermission: true,
     isInitializing: false,
     isTrashed: false,
@@ -213,6 +211,7 @@ function headResponse(
     canPublish?: boolean;
     withdrawalCause?: "manual" | "worker_restriction";
     head?: null;
+    hasUnavailableFund?: boolean | null;
     siteHost?: string | null;
   } = {},
 ) {
@@ -234,6 +233,7 @@ function headResponse(
             releaseId: overrides.status === "withdrawn" ? null : REL_A,
             withdrawalCause: overrides.withdrawalCause ?? null,
             headRevision: 1,
+            hasUnavailableFund: overrides.hasUnavailableFund,
             reach: overrides.reach === undefined ? "listed" : overrides.reach,
             sourceVersionId:
               overrides.sourceVersionId === undefined
@@ -370,6 +370,34 @@ describe("Web Studio published page address from Core heads", () => {
     fixture.info.versionCount += 1;
     view.rerender(editor());
     await expectPublishedLinks("https://www.mission.example/");
+  });
+
+  it("warns editors about the live version’s fund even with a newer draft, and clears the warning on recovery", async () => {
+    fetchMock.mockResolvedValueOnce(
+      headResponse({
+        hasUnavailableFund: true,
+        latestVersionId: VER_2,
+      }),
+    );
+    const view = render(editor());
+    await expectPublishedLinks("https://site-a.example.org/about");
+    expect(screen.getByRole("alert").textContent).toContain("closed or hidden");
+    expect(screen.getAllByText("Older version public").length).toBeGreaterThan(
+      0,
+    );
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ hasUnavailableFund: false }),
+    );
+    fixture.info.versionCount += 1;
+    view.rerender(editor());
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("keeps the published link and reports an unknown fund status when the check fails", async () => {
+    fetchMock.mockResolvedValueOnce(headResponse({ hasUnavailableFund: null }));
+    render(editor());
+    await expectPublishedLinks("https://site-a.example.org/about");
+    expect(screen.getByRole("alert").textContent).toContain("couldn’t check");
   });
 
   it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {

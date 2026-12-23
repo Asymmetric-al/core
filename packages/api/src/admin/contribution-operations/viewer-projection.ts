@@ -63,6 +63,7 @@ export interface ContributionReceiptDeliveryView {
 export type ViewerProjectedContributionDetail = ContributionDetail & {
   canReviewPostedChanges?: boolean;
   canResolveHolds?: boolean;
+  canSetDeductibility?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
   /**
@@ -77,11 +78,6 @@ export type ViewerProjectedContributionDetail = ContributionDetail & {
 };
 
 export interface ContributionViewerProjectionOptions {
-  /**
-   * Tenant correction approval policy. When omitted, the same conservative
-   * default as the executor and the CRM inline builder applies
-   * (`resolveCorrectionApprovalPolicy(null)`).
-   */
   approvalPolicy?: CorrectionApprovalPolicy | null;
 }
 
@@ -131,11 +127,37 @@ function viewerScopedActionAvailability(input: {
   return [...baseEntries, ...correctionEntries];
 }
 
-export function projectContributionDetailForViewer(
+function withoutUnreadableDisputes(
   detail: ContributionDetail,
+  viewerCapabilities: string[],
+): ContributionDetail {
+  const { stagedGift } = detail;
+
+  if (
+    !stagedGift?.holds ||
+    viewerCapabilities.includes("contributions.apply_corrections")
+  ) {
+    return detail;
+  }
+
+  return {
+    ...detail,
+    stagedGift: {
+      ...stagedGift,
+      holds: stagedGift.holds.filter(
+        ({ reason }) => reason !== "dispute_review",
+      ),
+    },
+  };
+}
+
+export function projectContributionDetailForViewer(
+  source: ContributionDetail,
   viewerCapabilities: string[],
   options: ContributionViewerProjectionOptions = {},
 ): ViewerProjectedContributionDetail {
+  const detail = withoutUnreadableDisputes(source, viewerCapabilities);
+
   const approvalPolicy =
     options.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
 
