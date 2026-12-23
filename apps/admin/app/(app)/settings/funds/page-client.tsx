@@ -830,73 +830,74 @@ function FundsSection({
           Six funds are pinned. Unpin one to pin another.
         </p>
       ) : null}
-      <ul aria-label="Organization funds" className="flex flex-col gap-3">
+      <ul
+        aria-label="Organization funds"
+        className="flex flex-col gap-3 wrap-anywhere"
+      >
         {funds.map((fund) => {
           const pinned = shortcuts.pinnedIds.includes(fund.id);
 
           return (
-            <li key={fund.id} className="wrap-anywhere">
-              <Item variant="outline">
-                <ItemContent className="min-w-0 basis-64">
-                  <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {fundFacts(fund)}
-                  </ItemDescription>
-                  <p className="text-sm break-words text-muted-foreground">
-                    {fund.public_note ?? "No public note."}
-                  </p>
-                </ItemContent>
-                <ItemActions className="max-w-full flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Edit ${fund.name}`}
-                    onClick={() => setDialog({ kind: "edit", fund })}
-                  >
-                    Edit
-                  </Button>
-                  {fund.is_active ? (
-                    <>
+            <Item key={fund.id} variant="outline" render={<li />}>
+              <ItemContent className="min-w-0 basis-64">
+                <ItemTitle className="max-w-full">{fund.name}</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  {fundFacts(fund)}
+                </ItemDescription>
+                <p className="text-sm break-words text-muted-foreground">
+                  {fund.public_note ?? "No public note."}
+                </p>
+              </ItemContent>
+              <ItemActions className="max-w-full flex-wrap">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Edit ${fund.name}`}
+                  onClick={() => setDialog({ kind: "edit", fund })}
+                >
+                  Edit
+                </Button>
+                {fund.is_active ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Change visibility of ${fund.name}`}
+                      onClick={() => setDialog({ kind: "visibility", fund })}
+                    >
+                      Change visibility
+                    </Button>
+                    {pinned ? null : (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Change visibility of ${fund.name}`}
-                        onClick={() => setDialog({ kind: "visibility", fund })}
+                        aria-label={`Pin ${fund.name}`}
+                        disabled={shortcuts.pending || shortcuts.atLimit}
+                        onClick={() => shortcuts.pin(fund.id)}
                       >
-                        Change visibility
+                        Pin
                       </Button>
-                      {pinned ? null : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Pin ${fund.name}`}
-                          disabled={shortcuts.pending || shortcuts.atLimit}
-                          onClick={() => shortcuts.pin(fund.id)}
-                        >
-                          Pin
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Close ${fund.name}`}
-                        onClick={() => setDialog({ kind: "close", fund })}
-                      >
-                        <TriangleAlert
-                          aria-hidden="true"
-                          className="text-destructive"
-                        />
-                        Close
-                      </Button>
-                    </>
-                  ) : null}
-                </ItemActions>
-              </Item>
-            </li>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Close ${fund.name}`}
+                      onClick={() => setDialog({ kind: "close", fund })}
+                    >
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="text-destructive"
+                      />
+                      Close
+                    </Button>
+                  </>
+                ) : null}
+              </ItemActions>
+            </Item>
           );
         })}
       </ul>

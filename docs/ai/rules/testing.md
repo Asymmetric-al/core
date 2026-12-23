@@ -257,6 +257,23 @@ Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
 this machine, migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
 extra production builds and a Payload database in a job of its own.
 
+The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
+`next.config.ts` needs it to compile the instant-navigation testing API in. It
+never reaches a started server or Playwright: with any `VERCEL_ENV` set the
+apps accept only the `__Host-` session cookie, so on `http://localhost` every
+signed-in test would read as signed out. The started server gets
+`SUPABASE_SERVICE_ROLE_KEY=stub-service-role-key`, the stub's own key and never
+the shell's, because the sign-in form reserves each attempt through Core's
+sign-in limits. The stub answers those functions for that key only, checks
+their arguments and keeps no count, so it never refuses an attempt as one too
+many.
+
+Read a prefetch's body by answering the request through `page.route`, as
+`recordPrefetches` in `tests/e2e/admin-tenant-address.spec.ts` does. The router
+cancels a streamed App Shell as it ends, so `response.text()` often has nothing
+to return, and a check that finds no tenant data in an empty string proves
+nothing.
+
 ## The content policy on production builds
 
 `tests/e2e/helpers/content-policy.ts` exports a Playwright `test` whose
@@ -372,9 +389,9 @@ already reachable from `develop`.
 
 - The required `e2e-smoke-gate` workflow job on `develop` runs
   `bun run test:e2e:smoke`
-  (demo auth preflight paths, usability smoke, donate, upload-crop, and Support
-  Hub smoke). It blocks merges without running the full broad Playwright
-  inventory.
+  (demo auth preflight paths, usability smoke, donate, upload-crop, Support Hub
+  smoke, and the sign-in setup and tenant-scope helper specs). It blocks merges
+  without running the full broad Playwright inventory.
 - The smoke gate is not an accessibility, hydration, performance, or full auth
   gate. For a change in those areas, run the specs that cover it by path (the
   browser-spec lookup in `docs/ci.md`), `bun run test:a11y` or

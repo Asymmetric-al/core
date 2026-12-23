@@ -13,6 +13,7 @@ import { useMC } from "@asym/lib/mission-control/context";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useState } from "react";
+import { toast } from "sonner";
 
 import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 import type {
@@ -265,18 +266,29 @@ export function authorName(author: ModerationAuthor | null) {
   );
 }
 
+export function workerLabel(revision: ModerationProfile): string {
+  return (
+    revision.worker?.display_name?.trim() ||
+    `Worker ${revision.ministry_assignment_id.slice(0, 8)}`
+  );
+}
+
 export const ModerationNotice = createContext<{
   unconfirmed: (key: string, notice: string, shows: Shows) => void;
   settle: (key: string) => void;
   held: (key: string) => boolean;
   dialogVisibility: (id: string, visible: boolean) => void;
   begin: (key: string) => { latest: () => boolean; report: () => boolean };
+  acting: (from: HTMLElement | null) => void;
+  settled: () => void;
 }>({
   unconfirmed: () => undefined,
   settle: () => undefined,
   held: () => false,
   dialogVisibility: () => undefined,
   begin: () => ({ latest: () => true, report: () => true }),
+  acting: () => undefined,
+  settled: () => undefined,
 });
 
 type Sent = { status: number | null; error: string | null; unknown: boolean };
@@ -345,6 +357,28 @@ async function sendJson(
     ? { status: response.status, error: refused, unknown: false }
     : { status: response.status, error: null, unknown: true };
 }
+
+function announceDone(
+  { status, unknown }: Sent,
+  request: { latest: () => boolean },
+  text: string,
+) {
+  if (!unknown && status !== null && status < 300 && request.latest()) {
+    toast.success(text);
+  }
+}
+
+const UPDATE_OUTCOMES = {
+  approve: "was approved",
+  reject: "was not approved",
+  withdraw: "was withdrawn",
+} as const;
+
+const PROFILE_OUTCOMES = {
+  approve: "was approved",
+  reject: "was rejected",
+  withdraw: "was withdrawn",
+} as const;
 
 type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
   name: string;
@@ -416,6 +450,7 @@ export function useModerationActions() {
       notices.settle(key);
     }
 
+    announceDone(sent, request, `“${post.name}” ${UPDATE_OUTCOMES[decision]}.`);
     await refresh();
 
     return request.latest()
@@ -477,6 +512,11 @@ export function useModerationActions() {
         notices.settle(key);
       }
 
+      announceDone(
+        result,
+        request,
+        `The profile revision for ${workerLabel(revision)} ${PROFILE_OUTCOMES[decision]}.`,
+      );
       await refresh();
 
       return request.latest() ? result.error : null;
@@ -514,6 +554,11 @@ export function useModerationActions() {
         notices.settle(key);
       }
 
+      announceDone(
+        sent,
+        request,
+        `The ${policy.path === "profile" ? "profile publication policy" : "publication policy"} for ${author} was saved.`,
+      );
       await refresh();
 
       return request.latest() ? sent.error : null;

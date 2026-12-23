@@ -175,6 +175,30 @@ const readStaff = (
     [args.p_tenant, args.p_donor, args.p_status, args.p_limit],
   );
 
+async function staffIn(
+  db: pg.Client,
+  side: Side,
+  staffRole: string,
+  administrator = false,
+) {
+  const who = await staff(db, side, "development");
+  await db.query(
+    "UPDATE authz.memberships SET staff_role=$2::authz.staff_role, is_tenant_admin=$3 WHERE id=$1",
+    [who.assignment, staffRole, administrator],
+  );
+
+  return who;
+}
+
+async function restrict(db: pg.Client, side: Side, donor: string) {
+  await role(db, null);
+  await db.query(
+    `UPDATE public.parties SET security_level='restricted', security_level_source='manual', public_alias='Private giver'
+     WHERE tenant_id=$1 AND id=(SELECT party_id FROM public.donors WHERE tenant_id=$1 AND id=$2)`,
+    [side.tenant, donor],
+  );
+}
+
 const readSupport = (
   db: pg.Client,
   who: Staff,
@@ -216,6 +240,12 @@ function answerOf(a: Attempt) {
 
 function rowsOf(a: Attempt) {
   return z.array(z.record(z.string(), z.unknown())).parse(answerOf(a));
+}
+
+async function giftsOf(db: pg.Client, who: Staff, donorId: string) {
+  return rowsOf(
+    await readStaff(db, who, staffCommitmentsArgs(who.tenant, { donorId })),
+  );
 }
 
 function stopOf(a: Attempt) {
@@ -321,10 +351,10 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       ).resolves.toMatchObject({ ok: false, code: "P0002" });
     }));
 
-  it("names verified donors only when visible and keeps a restricted worker's alias", () =>
+  it("names verified donors to staff without finance rights only when visible and keeps a restricted worker's alias", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
-      const finance = await staff(db, A, "finance");
+      const reader = await staff(db, A, "development");
       const named = await visibleDonor(db, A, "Named giver");
       const quiet = await existingDonor(db, A, { name: "Quiet giver" });
       const restricted = await visibleDonor(db, A, "Restricted giver");
@@ -344,7 +374,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       await commitment(db, A, { donor: named, needsProof: true });
       await commitment(db, A, { donor: quiet });
       await commitment(db, A, { donor: restricted });
-      const rows = rowsOf(await readStaff(db, finance));
+      const rows = rowsOf(await readStaff(db, reader));
       expect(rows).toHaveLength(5);
       expect(
         rows.find((row) => row.group_id === identified.group),
@@ -363,13 +393,119 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       const filtered = rowsOf(
         await readStaff(
           db,
-          finance,
+          reader,
           staffCommitmentsArgs(A.tenant, { donorId: named }),
         ),
       );
 
       expect(filtered.map((row) => row.group_id)).toEqual([identified.group]);
+
+      for (const staffRole of ["mobilizer", "hr", "member_care"]) {
+        expect(
+          rowsOf(await readStaff(db, await staffIn(db, A, staffRole))),
+          staffRole,
+        ).toEqual(rows);
+      }
     }));
+
+  it.each([
+    ["finance", false],
+    ["development", true],
+  ] as const)(
+    "names the donor of every confirmed monthly gift to %s staff, administrator %s",
+    (staffRole, administrator) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const reader = await staffIn(db, A, staffRole, administrator);
+        const named = await visibleDonor(db, A, "Named giver");
+        const undecided = await existingDonor(db, A, { name: "Quiet giver" });
+        const restricted = await visibleDonor(db, A, "Restricted giver");
+        const matched = await visibleDonor(db, A, "Matched giver");
+        await restrict(db, A, restricted);
+
+        const open = await commitment(db, A, { donor: named });
+
+        const anonymous = await commitment(db, A, {
+          donor: named,
+          anonymous: true,
+        });
+
+        const quiet = await commitment(db, A, { donor: undecided });
+        const hidden = await commitment(db, A, { donor: restricted });
+
+        const unproven = await commitment(db, A, {
+          donor: matched,
+          needsProof: true,
+        });
+
+        const donors = new Map(
+          rowsOf(await readStaff(db, reader)).map((row) => [
+            row.group_id,
+            [row.donor_id, row.donor_label],
+          ]),
+        );
+
+        expect(donors).toEqual(
+          new Map([
+            [open.group, [named, "Named giver"]],
+            [anonymous.group, [named, "Named giver"]],
+            [quiet.group, [undecided, "Quiet giver"]],
+            [hidden.group, [null, null]],
+            [unproven.group, [null, null]],
+          ]),
+        );
+
+        expect(
+          (await giftsOf(db, reader, named)).map((row) => row.group_id),
+        ).toEqual([open.group, anonymous.group].sort());
+        await expect(giftsOf(db, reader, undecided)).resolves.toMatchObject([
+          { group_id: quiet.group, donor_label: "Quiet giver" },
+        ]);
+        await expect(giftsOf(db, reader, restricted)).resolves.toEqual([]);
+        await expect(giftsOf(db, reader, matched)).resolves.toEqual([]);
+      }),
+  );
+
+  it.each(["development", "mobilizer", "hr", "member_care"])(
+    "answers %s staff the same for a donor without a monthly gift and for one whose gift hides its donor",
+    (staffRole) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const reader = await staffIn(db, A, staffRole);
+        const none = await visibleDonor(db, A, "Not a monthly giver");
+        const anonymous = await visibleDonor(db, A, "Anonymous giver");
+        const undecided = await existingDonor(db, A, { name: "Quiet giver" });
+        const restricted = await visibleDonor(db, A, "Restricted giver");
+        const matched = await visibleDonor(db, A, "Matched giver");
+        await restrict(db, A, restricted);
+        await commitment(db, A, { donor: anonymous, anonymous: true });
+        await commitment(db, A, { donor: undecided });
+        await commitment(db, A, { donor: restricted });
+        await commitment(db, A, { donor: matched, needsProof: true });
+
+        const answer = (donorId: string) =>
+          readStaff(db, reader, staffCommitmentsArgs(A.tenant, { donorId }));
+
+        const nothing = await answer(none);
+        expect(rowsOf(nothing)).toEqual([]);
+
+        for (const [name, donor] of Object.entries({
+          anonymous,
+          undecided,
+          restricted,
+          matched,
+        })) {
+          await expect(answer(donor), name).resolves.toEqual(nothing);
+        }
+
+        expect(
+          rowsOf(await readStaff(db, reader)).map((row) => [
+            row.donor_id,
+            row.donor_label,
+          ]),
+        ).toEqual(Array.from({ length: 4 }, () => [null, null]));
+      }),
+  );
 
   it("uses billing order for latest status and still flags an earlier unpaid invoice", () =>
     inTx(db, async () => {
