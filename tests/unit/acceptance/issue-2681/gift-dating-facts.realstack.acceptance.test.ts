@@ -34,6 +34,7 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import { unwindGiftDateAtPayment } from "./wp8a-p2r1a-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -380,6 +381,19 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]),
         );
+      }));
+
+    it("never stops a gift: under the posting rules from before the tax time zone it still posts, and reads as not recorded", () =>
+      inTx(db, async () => {
+        const w = await world();
+        await setZone(w.A.entity, NEW_YORK);
+        const gift = await paidGift(w.A, NEW_YEARS_EVE.settled_at);
+        await role(db, null);
+        await unwindGiftDateAtPayment(db);
+
+        const approval = await approve(w.admin, gift.staged);
+        expect(approval.ok, approval.message).toBe(true);
+        await expect(factsOf(gift.staged)).resolves.toEqual([]);
       }));
 
     it("writes the fact in the gift's own transaction: when the fact cannot be stored, the gift is not posted", () =>

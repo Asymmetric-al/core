@@ -3506,7 +3506,7 @@ SELECT p.tenant_id, p.id
   LEFT JOIN public.contribution_dating_facts AS f
     ON f.tenant_id = p.tenant_id AND f.posted_gift_id = p.id
  WHERE p.created_at > :'release_time'::timestamptz
-   AND (p.staged_gift_id IS NOT NULL OR p.recorded_outside_asym)
+   AND (p.gift_date_time_zone IS NOT NULL OR p.recorded_outside_asym)
    AND f.id IS NULL;
 ```
 

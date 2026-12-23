@@ -646,20 +646,49 @@ describe.skipIf(!ADMIN_URL)(
           email: `${randomUUID()}@example.test`,
         });
 
-        await role(db, null);
-        await db.query(
-          "UPDATE public.staged_gifts SET donor_id = $2, donor_match_status = 'matched' WHERE donation_id = $1",
-          [donationId, donor],
+        const staged = readStagedGift(await giftOf(db, donationId));
+
+        const revision = async () => {
+          await role(db, null);
+
+          const row = await db.query(
+            "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+            [staged.id],
+          );
+
+          return readText(readRow(row.rows[0]).rev);
+        };
+
+        const linked = await asCaller(
+          db,
+          admin,
+          "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
+          [
+            A.tenant,
+            staged.id,
+            donor,
+            await revision(),
+            "The giver called about this gift",
+          ],
         );
 
-        const staged = readRow(
-          (
-            await db.query(
-              "SELECT id, updated_at::text AS rev FROM public.staged_gifts WHERE donation_id = $1",
-              [donationId],
-            )
-          ).rows[0],
+        expect(linked.ok, linked.message).toBe(true);
+
+        await role(db, null);
+
+        const hold = await db.query(
+          "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'provider_adoption_review' AND resolved_at IS NULL",
+          [staged.id],
         );
+
+        const cleared = await asCaller(
+          db,
+          admin,
+          "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+          [A.tenant, readRowId(hold.rows[0]), "Reviewed the adoption"],
+        );
+
+        expect(cleared.ok, cleared.message).toBe(true);
 
         const posted = await asCaller(
           db,
@@ -668,7 +697,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             A.tenant,
             staged.id,
-            staged.rev,
+            await revision(),
             randomUUID(),
             "Post the adopted gift",
           ],

@@ -40,7 +40,8 @@
 -- has two successors, and issuer and tender stay as first recorded.
 --
 -- This refuses no gift that posts today: the trigger only writes, from values
--- the posting guard has already required.
+-- the posting guard has already required. If that guard is ever rolled back, a
+-- gift posted without a time zone still posts, and reads as not recorded.
 --
 -- Locks: SHARE ROW EXCLUSIVE on posted_gifts, legal_entities and tenants for
 -- the trigger and the foreign keys, held to the end of this short transaction;
@@ -262,7 +263,8 @@ BEGIN
       FROM public.staged_gifts AS s
       LEFT JOIN public.stripe_connect_events AS e
         ON e.tenant_id = s.tenant_id AND e.stripe_event_id = s.stripe_event_id
-     WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.staged_gift_id;
+     WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.staged_gift_id
+       AND s.paid_at IS NOT NULL;
   END IF;
 
   RETURN NULL;
@@ -275,7 +277,7 @@ REVOKE ALL ON FUNCTION private.posted_gifts_record_dating_fact()
 CREATE TRIGGER posted_gifts_record_dating_fact
   AFTER INSERT ON public.posted_gifts
   FOR EACH ROW
-  WHEN (NEW.recorded_outside_asym OR NEW.staged_gift_id IS NOT NULL)
+  WHEN (NEW.recorded_outside_asym OR (NEW.staged_gift_id IS NOT NULL AND NEW.gift_date_time_zone IS NOT NULL))
   EXECUTE FUNCTION private.posted_gifts_record_dating_fact();
 
 INSERT INTO public.field_policies (
