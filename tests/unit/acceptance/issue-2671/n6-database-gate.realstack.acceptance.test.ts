@@ -25,6 +25,7 @@ const GUARDED_COMMANDS = [
   "set_account_brand",
   "set_legal_entity_tax_id",
   "set_legal_entity_tax_time_zone",
+  "set_own_member_care",
   "set_site_identity",
   "set_site_status",
   "start_domain_verification",
