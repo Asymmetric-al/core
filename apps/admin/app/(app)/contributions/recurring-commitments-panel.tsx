@@ -78,6 +78,11 @@ const STATUS_LABELS: Record<StaffCommitmentRow["status"], string> = {
   not_started: "Not started",
 };
 
+const CONTROL_LABELS = {
+  control_lost: "Can’t stop payments here",
+  quarantined: "View only",
+};
+
 const AMOUNT_STATUS = {
   failed: "The amount change failed. The monthly amount is unchanged.",
   pending: "Amount change pending. The last confirmed amount is shown.",
@@ -662,7 +667,9 @@ function CommitmentCard({
                 <Badge variant="warning">Needs proof</Badge>
               ) : null}
               {commitment.ctrl_state === "managed" ? null : (
-                <Badge variant="warning">Not controlled by Core</Badge>
+                <Badge variant="warning">
+                  {CONTROL_LABELS[commitment.ctrl_state]}
+                </Badge>
               )}
             </div>
           </div>
@@ -743,6 +750,19 @@ function CommitmentCard({
   );
 }
 
+const DONOR_RECORD_HINT =
+  "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+
+function emptyMessage(donorId: string | undefined, after: string | undefined) {
+  if (after) {
+    return "No older monthly gifts.";
+  }
+
+  return donorId
+    ? "No monthly gifts to show for this donor."
+    : "No monthly gifts.";
+}
+
 function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1);
@@ -805,13 +825,15 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
 
   const { commitments, canCancel, canAdopt, nextCursor } = list.data;
 
+  const note = [
+    commitments.length === 0 ? emptyMessage(donorId, after) : null,
+    donorId ? DONOR_RECORD_HINT : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div className="flex flex-col gap-3">
-      {commitments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {after ? "No older monthly gifts." : "No monthly gifts."}
-        </p>
-      ) : null}
       {commitments.map((commitment) => (
         <CommitmentCard
           key={commitment.group_id}
@@ -820,6 +842,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
           canAdopt={canAdopt}
         />
       ))}
+      {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
       {newer || nextCursor ? (
         <div className="flex flex-wrap justify-end gap-2">
           {newer}

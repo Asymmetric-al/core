@@ -18,6 +18,7 @@ import {
   attempt,
   blockedBy,
   claimEvent,
+  endClean,
   giftOf,
   inTx,
   outcomeOf,
@@ -63,7 +64,7 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
+  afterAll(() => endClean(db));
 
   it("refuses deferral if the event lease expires while waiting on the payment lock", () =>
     twoSessions(db, ADMIN_URL, async (worker, locker, { A }) => {

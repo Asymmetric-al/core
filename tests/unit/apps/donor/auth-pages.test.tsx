@@ -1,0 +1,97 @@
+import "next/dist/server/node-environment-baseline";
+import type { RegisterScreenProps } from "@asym/ui/components/auth/RegisterScreen";
+import { isValidElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import LoginPage from "../../../../apps/donor/app/(auth)/login/page";
+import RegisterPage from "../../../../apps/donor/app/(auth)/register/page";
+
+import { portalRequest } from "./portal-request";
+
+const portal = portalRequest();
+const FUND = "40000000-0000-4000-8000-000000000001";
+const GIFT = `/checkout?fund_id=${FUND}&amount=25.00&coverFees=1`;
+
+type Page = (props: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) => Promise<React.ReactElement>;
+
+async function propsOf(page: Page, next?: string) {
+  const element: unknown = await portal.inPortal(() =>
+    page({ searchParams: Promise.resolve(next === undefined ? {} : { next }) }),
+  );
+
+  if (!isValidElement<Partial<RegisterScreenProps>>(element)) {
+    throw new Error("the page rendered no element");
+  }
+
+  return element.props;
+}
+
+beforeEach(() => {
+  portal.begin();
+  portal.state.role = "out";
+  vi.stubEnv("DEMO_ONLY_LOGIN", "");
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await portal.end();
+});
+
+describe("registering starts from the organization's website (FR-96)", () => {
+  it("offers the form when the website handed the visitor over", async () => {
+    await expect(propsOf(RegisterPage)).resolves.toMatchObject({
+      enabled: true,
+    });
+  });
+
+  it("without an entry Site, where no link can be sent to anyone, says where to start instead of asking for an address", async () => {
+    portal.state.entry = false;
+    const props = await propsOf(RegisterPage);
+    expect(props.enabled).toBe(false);
+    expect(props.disabledNote).toMatch(
+      /start from your organization’s website/,
+    );
+  });
+});
+
+describe("the return address goes with the visitor between sign-in and registration (FR-102)", () => {
+  it("from sign-in to registration and back", async () => {
+    await expect(propsOf(LoginPage, GIFT)).resolves.toMatchObject({
+      nextPath: GIFT,
+      registerHref: `/register?next=${encodeURIComponent(GIFT)}`,
+    });
+    await expect(propsOf(RegisterPage, GIFT)).resolves.toMatchObject({
+      nextPath: GIFT,
+      loginHref: `/login?next=${encodeURIComponent(GIFT)}`,
+    });
+  });
+
+  it("without one, both links stay plain", async () => {
+    await expect(propsOf(LoginPage)).resolves.toMatchObject({
+      registerHref: "/register",
+    });
+    await expect(propsOf(RegisterPage)).resolves.toMatchObject({
+      nextPath: null,
+      loginHref: "/login",
+    });
+  });
+
+  it.each([
+    "https://evil.test",
+    "//evil.test",
+    "/\\evil.test",
+    ["javascript", "alert(1)"].join(":"),
+    "/%2f%2fevil.test",
+  ])("drops %s", async (next) => {
+    await expect(propsOf(LoginPage, next)).resolves.toMatchObject({
+      nextPath: null,
+      registerHref: "/register",
+    });
+    await expect(propsOf(RegisterPage, next)).resolves.toMatchObject({
+      nextPath: null,
+      loginHref: "/login",
+    });
+  });
+});

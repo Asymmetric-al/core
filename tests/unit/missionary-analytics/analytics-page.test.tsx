@@ -46,6 +46,9 @@ type Gift = Omit<ReturnType<typeof gift>, "currency"> & {
   currency: string | null;
 };
 
+const OFFLINE_NOTICE =
+  /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u;
+
 let readingSession = false;
 let metrics: Promise<Response>;
 
@@ -242,6 +245,20 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
   });
 
+  it("states the middle gift as the typical one, apart from the average", async () => {
+    metrics = giving([
+      gift(1, 70_667, "a"),
+      gift(2, 1050, "b", "one_time"),
+      gift(3, 12_345, "c", "one_time"),
+    ]);
+    await showAnalytics();
+    const typical = screen.getByRole("region", { name: "Typical gift" });
+    expect(within(typical).getByText("$123.45")).toBeTruthy();
+    expect(
+      within(typical).getByText("Middle of 3 gifts · average $280.21"),
+    ).toBeTruthy();
+  });
+
   it("shows how people gave as parts of the whole", async () => {
     await showAnalytics();
     const mix = screen.getByRole("region", { name: "How people gave" });
@@ -378,6 +395,39 @@ describe("missionary analytics", () => {
 
     expect(months[0]).toBe("January");
     expect(months.at(-1)).toBe("December");
+  });
+
+  it("says under the figures that check and bank-transfer gifts are not shown yet (8B-R13, FR-98)", async () => {
+    await showAnalytics();
+    const notice = await screen.findByText(OFFLINE_NOTICE);
+    const lastFigure = screen.getByRole("region", { name: "Typical gift" });
+
+    const chart = screen.getByRole("region", {
+      name: "The last 12 months beside the year before",
+    });
+
+    expect(
+      lastFigure.compareDocumentPosition(notice) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      notice.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getAllByText(OFFLINE_NOTICE)).toHaveLength(1);
+  });
+
+  it("says the same when there is no gift to show, where a mailed check matters most (8B-R13, FR-98)", async () => {
+    metrics = giving([]);
+    await showAnalytics();
+    await screen.findByText("No completed gifts in the last 12 months.");
+    expect(screen.getAllByText(OFFLINE_NOTICE)).toHaveLength(1);
+  });
+
+  it("reads a gift older than both reporting years as no gifts, not as an unknown currency (FR-99)", async () => {
+    metrics = giving([gift(24, 10_050, "a")]);
+    await showAnalytics();
+    await screen.findByText("No completed gifts in the last 12 months.");
+    expect(document.body.textContent).not.toMatch(/unavailable|currenc/iu);
   });
 
   it("says so plainly when there is no history yet", async () => {

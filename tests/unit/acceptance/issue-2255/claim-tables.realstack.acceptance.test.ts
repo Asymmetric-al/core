@@ -700,7 +700,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       for (const t of TABLES) {
         const cons = (
           await rows(
-            `SELECT contype::text || ' ' || pg_get_constraintdef(oid) AS d FROM pg_constraint
+            `SELECT (contype::text || ' ' || pg_get_constraintdef(oid)) COLLATE "C" AS d FROM pg_constraint
            WHERE conrelid = $1::regclass AND contype IN ('p', 'f') ORDER BY 1`,
             [`public.${t}`],
           )

@@ -317,6 +317,16 @@ describe("Recurring gifts", () => {
     expect(screen.getAllByText("$0.03 every 2 weeks")).toHaveLength(2);
   });
 
+  it("rounds a monthly total up from two thirds of a cent", () => {
+    state.gifts = [
+      gift({ frequency: "biweekly", amountCents: 1000, amount: 10 }),
+    ];
+    renderGifts();
+
+    expect(screen.getByText("$10.00 every 2 weeks")).toBeTruthy();
+    expect(screen.getByText("$21.67 a month")).toBeTruthy();
+  });
+
   it("explains spreading only for quarterly and annual gifts", () => {
     const spread = /spread across the months/;
     state.gifts = [gift({ id: "monthly-only" })];

@@ -49,19 +49,3 @@ export interface OrganizationFundGiftsResponse {
   completeness: AdminCrmReportCompleteness;
   requestId?: string;
 }
-
-export interface OrganizationFundRecord {
-  id: string;
-  tenant_id: string;
-  legal_entity_id: string | null;
-  name: string;
-  currency: string | null;
-  fund_kind: "organization";
-  public_visibility: OrganizationFundVisibility;
-  restriction_class: OrganizationFundRestrictionClass;
-  public_note: string | null;
-  is_active: boolean;
-  shortcut_rank: number | null;
-  created_at: string;
-  updated_at: string;
-}

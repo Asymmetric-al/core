@@ -163,17 +163,20 @@ function chooserDescription(
 function ChooserNotice({
   refused,
   cameFrom,
+  confirm,
 }: {
   refused: boolean;
   cameFrom: string | undefined;
+  confirm: boolean;
 }) {
   if (refused) {
     return (
       <Alert variant="destructive">
         <AlertTitle>That choice didn’t go through</AlertTitle>
         <AlertDescription>
-          You may no longer hold that role, or it changed after this page
-          opened. Choose again from the list below.
+          {confirm
+            ? "Confirm the organization below to continue."
+            : "Choose again from the available options below."}
         </AlertDescription>
       </Alert>
     );
@@ -223,7 +226,7 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
   const only = organizations.length === 1 ? (organizations[0] ?? null) : null;
   const showNames = only === null;
 
-  const confirm = props.choose && only?.options.length === 1;
+  const confirm = props.choose !== undefined && only?.options.length === 1;
 
   let title = only
     ? `Choose your role in ${only.name}`
@@ -244,6 +247,7 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
         <ChooserNotice
           refused={props.choose?.refused === true}
           cameFrom={props.choose?.cameFrom}
+          confirm={confirm}
         />
         <ul className="flex flex-col gap-5">
           {props.choose === undefined
@@ -306,6 +310,15 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
                 </OrganizationEntry>
               ))}
         </ul>
+        {props.choose ? (
+          <ButtonLink
+            href={withAppBasePath("/")}
+            variant="link"
+            size="multiline"
+          >
+            Back to Mission Control
+          </ButtonLink>
+        ) : null}
       </div>
     </ChooserFrame>
   );

@@ -107,6 +107,69 @@ async function home(page: Page, width: number, height: number) {
 const top = (element: Locator) =>
   element.evaluate((node) => node.getBoundingClientRect().top);
 
+test("a phone opens on the first gift and keeps the jump link in reach with a fund selected", async ({
+  page,
+}) => {
+  const { endpoints } = buildPopulatedBodies();
+  const response = endpoints["GET /api/admin/contributions"];
+  const rows = response.rows.slice(0, 10);
+
+  await page.route(
+    (url) => url.pathname === "/api/admin/contributions",
+    (route) =>
+      route.fulfill({
+        json: { ...response, rows, hasMore: false, nextCursor: null },
+      }),
+  );
+  await page.route("**/api/admin/mission-control/needs-attention**", (route) =>
+    route.fulfill({ json: { items: [], groups: [] } }),
+  );
+  await page.route("**/api/admin/organization-funds/gifts**", (route) =>
+    route.fulfill({
+      json: {
+        fund: null,
+        donationIds: rows.map((row) => row.id),
+        giftCount: rows.length,
+        netGivingCents: 12_345,
+        currencies: ["USD"],
+        completeness: {
+          complete: true,
+          includedGiftCount: rows.length,
+          donationLimit: null,
+        },
+      },
+    }),
+  );
+  const url = new URL(demoTenantPath("/contributions"), adminBaseURL);
+
+  const firstGift = page
+    .getByRole("list", { name: "Gifts" })
+    .getByRole("listitem")
+    .first()
+    .getByRole("button");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url.href);
+  await expect(firstGift).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByRole("region", { name: "Summary" })).toBeInViewport();
+  await expect.soft(firstGift).toBeInViewport({ ratio: 1 });
+  const jump = page.getByRole("link", { name: "Jump to gifts" });
+  await jump.tap();
+  await expect(firstGift).toBeFocused();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  url.searchParams.set("funds", "organization");
+  await page.goto(url.href);
+  await expect(page.getByRole("region", { name: "Fund filter" })).toContainText(
+    "$123.45",
+  );
+  await expect(jump).toBeInViewport({ ratio: 1 });
+  await jump.tap();
+  await expect(firstGift).toBeFocused();
+  await expect(firstGift).toBeInViewport({ ratio: 1 });
+});
+
 test("the gift card keeps fund, amount and receipt in view at narrow widths", async ({
   page,
 }) => {
@@ -259,7 +322,7 @@ test("CRM notes and the location list show full titles on a phone", async ({
   ).toBeVisible();
 });
 
-test("the relationship list can load its second page by touch", async ({
+test("the relationship list shows the first card and loads its second page by touch", async ({
   page,
 }) => {
   const { datasets, endpoints } = buildPopulatedBodies();
@@ -297,12 +360,30 @@ test("the relationship list can load its second page by touch", async ({
     exact: true,
   });
 
-  await expect(list.getByRole("listitem")).toHaveCount(initial.rows.length);
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(initial.rows.length);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(cards.first()).toBeInViewport({ ratio: 1 });
+
+  const toggle = page.getByRole("button", { name: "Relationship summary" });
+  const summary = page.getByRole("region", { name: "Relationship summary" });
+  await expect(summary).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(summary).toBeVisible();
+  await expect(summary.getByText("Monthly commitments")).toBeVisible();
+  await toggle.tap();
+  await expect(summary).toBeHidden();
+  await expect(cards.first()).toBeInViewport({ ratio: 1 });
   await more.tap();
   await expect(list.getByRole("listitem")).toHaveCount(
     datasets.crmRelationships.length,
   );
   await expect(more).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(summary).toBeVisible();
+  await expect(toggle).toBeHidden();
 });
 
 test("Support search keeps the query visible and shows full assignee options", async ({
@@ -736,8 +817,8 @@ test("phone navigation separates page links, section toggles, and search control
     page.getByRole("button", { name, exact: true });
 
   const toggle = button("Toggle Sidebar");
-  const search = button("Open Mission Control search");
-  const account = button("Open profile menu");
+  const search = button("Search pages in Mission Control");
+  const account = page.getByRole("button", { name: /Open profile menu$/ });
 
   for (const control of [toggle, search, account]) {
     await expectTouchTarget(control);
@@ -931,6 +1012,7 @@ test("report filters and summary stay inside the viewport when the staff sidebar
 test("on a phone each fund shows its name, status, and actions together", async ({
   page,
 }) => {
+  const fundName = fund.padEnd(160, "A");
   await page.setViewportSize({ width: 320, height: 640 });
   await page.route(
     (url) => url.pathname === "/api/admin/organization-funds",
@@ -940,7 +1022,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
           funds: [
             {
               id: "c1000000-0000-4000-8000-000000000001",
-              name: fund,
+              name: fundName,
               public_visibility: "listed",
               restriction_class: "purpose_restricted",
               public_note: "Published on the ministry site.",
@@ -955,7 +1037,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
     new URL(demoTenantPath("/settings/funds"), adminBaseURL).href,
   );
   const list = page.getByRole("list", { name: "Organization funds" });
-  const label = list.getByText(fund, { exact: true });
+  const label = list.getByText(fundName, { exact: true });
   await expect(label).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect
@@ -970,7 +1052,7 @@ test("on a phone each fund shows its name, status, and actions together", async 
     .soft(await facts.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
   await list
-    .getByRole("button", { name: `Change visibility of ${fund}` })
+    .getByRole("button", { name: `Change visibility of ${fundName}` })
     .tap();
   const dialog = page.getByRole("dialog");
   await waitForOverlayOpen(dialog);
@@ -978,8 +1060,21 @@ test("on a phone each fund shows its name, status, and actions together", async 
   expect
     .soft(await dialog.evaluate((el) => el.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(632);
+  expect
+    .soft(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
   await dialog.getByRole("button", { name: "Cancel" }).tap();
   await expect(dialog).toBeHidden();
+
+  await list.getByRole("button", { name: `Close ${fundName}` }).tap();
+  const confirmation = page.getByRole("alertdialog");
+  await waitForOverlayOpen(confirmation);
+  await expect(confirmation.getByText(/You can’t reopen/)).toBeInViewport();
+  expect
+    .soft(await confirmation.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await confirmation.getByRole("button", { name: "Cancel" }).tap();
+  await expect(confirmation).toBeHidden();
 });
 
 test("an overview fits the location pins, including more than one place at one point", async ({

@@ -344,6 +344,60 @@ type OperationHandler<Context, RouteContext extends OperationRouteContext> = (
   routeContext?: RouteContext,
 ) => Promise<NextResponse>;
 
+type CallerSession =
+  | { readonly refusal: NextResponse }
+  | {
+      readonly refusal?: undefined;
+      readonly sessionClient: RequestSessionClient;
+    };
+
+async function openCallerSession(
+  context: BaseOperationContext,
+  options: OperationOptions | undefined,
+): Promise<CallerSession> {
+  const scope = requestScopeOf(context.auth);
+
+  if (!scope) {
+    return {
+      refusal: NextResponse.json(
+        { error: "Active assignment required" },
+        { status: 403, headers: SESSION_CACHE_HEADERS },
+      ),
+    };
+  }
+
+  if (!requestCarriesSupabaseSession(context.request)) {
+    return {
+      refusal: NextResponse.json(
+        {
+          error: "A Supabase session is required.",
+          code: "SESSION_REQUIRED",
+        },
+        { status: 401, headers: SESSION_CACHE_HEADERS },
+      ),
+    };
+  }
+
+  const sessionClient = await createRequestSessionClient(
+    context.request,
+    scope,
+  );
+
+  if (options?.freshProof) {
+    const refusal = await requireFreshProof(
+      context.request,
+      context.auth,
+      sessionClient,
+    );
+
+    if (refusal) {
+      return { refusal };
+    }
+  }
+
+  return { sessionClient };
+}
+
 export function withOperation<
   RouteContext extends OperationRouteContext = OperationRouteContext,
 >(
@@ -353,44 +407,16 @@ export function withOperation<
 ) {
   return authenticatedOperation<RouteContext>(
     async (context, routeContext) => {
-      const scope = requestScopeOf(context.auth);
+      const session = await openCallerSession(context, options);
 
-      // Defense in depth: requireAuth above already requires the active assignment.
-      if (!scope) {
-        return NextResponse.json(
-          { error: "Active assignment required" },
-          { status: 403, headers: SESSION_CACHE_HEADERS },
-        );
+      if (session.refusal) {
+        return session.refusal;
       }
 
-      if (!requestCarriesSupabaseSession(context.request)) {
-        return NextResponse.json(
-          {
-            error: "A Supabase session is required.",
-            code: "SESSION_REQUIRED",
-          },
-          { status: 401, headers: SESSION_CACHE_HEADERS },
-        );
-      }
-
-      const sessionClient = await createRequestSessionClient(
-        context.request,
-        scope,
+      return await handler(
+        { ...context, sessionClient: session.sessionClient },
+        routeContext,
       );
-
-      if (options?.freshProof) {
-        const refusal = await requireFreshProof(
-          context.request,
-          context.auth,
-          sessionClient,
-        );
-
-        if (refusal) {
-          return refusal;
-        }
-      }
-
-      return await handler({ ...context, sessionClient }, routeContext);
     },
     options,
     ports,
@@ -406,6 +432,14 @@ export function withPlatformOperation<
 ) {
   return authenticatedOperation<RouteContext>(
     async (context, routeContext) => {
+      if (options?.freshProof) {
+        const { refusal } = await openCallerSession(context, options);
+
+        if (refusal) {
+          return refusal;
+        }
+      }
+
       const { client: supabaseAdmin, error } = getAdminClient();
 
       if (!supabaseAdmin) {

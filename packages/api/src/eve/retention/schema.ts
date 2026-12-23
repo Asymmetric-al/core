@@ -45,5 +45,3 @@ export const mutateEveRetentionSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
-
-export type EveRetentionMutation = z.infer<typeof mutateEveRetentionSchema>;

@@ -269,8 +269,8 @@ describe("the runtime order check", () => {
 
   const guard = `      - name: Require the repository's Bun and Node.js\n        run: ${RUNTIME_GUARD}\n`;
 
-  const canvas =
-    "      - name: Install system dependencies (canvas)\n        run: bash scripts/github/install-canvas-deps.sh\n";
+  const postgres =
+    "      - name: Install PostgreSQL client\n        run: bash scripts/github/install-postgresql-client.sh\n";
 
   const install =
     "      - name: Install dependencies\n        run: bun ci --no-cache --backend=copyfile\n";
@@ -278,7 +278,7 @@ describe("the runtime order check", () => {
   it("passes the order that installs the repository's Bun last and checks it first", () => {
     expect(
       runtimeOrderProblems(
-        job(checkout + pin + cli + bun + guard + canvas + install),
+        job(checkout + pin + cli + bun + guard + postgres + install),
       ),
     ).toEqual([]);
   });
@@ -303,10 +303,10 @@ describe("the runtime order check", () => {
   it("refuses a repository script that runs before the guard", () => {
     expect(
       runtimeOrderProblems(
-        job(checkout + canvas + cli + bun + guard + install),
+        job(checkout + postgres + cli + bun + guard + install),
       ),
     ).toEqual([
-      "step 2 (Install system dependencies (canvas)) runs repository code before the runtime guard",
+      "step 2 (Install PostgreSQL client) runs repository code before the runtime guard",
     ]);
   });
 

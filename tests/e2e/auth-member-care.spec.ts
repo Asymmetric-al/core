@@ -295,7 +295,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}/care/directory`);
 
     const subjectLink = page
-      .getByRole("region", { name: /Member Care personnel/i })
+      .getByRole("region", { name: "Care directory", exact: true })
       .getByRole("link", { name: new RegExp(subjectFullName) })
       .first();
 
@@ -308,6 +308,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(
       page.getByRole("heading", { level: 1, name: subjectFullName }),
     ).toBeVisible();
+
+    const signals = page.getByRole("region", { name: "Health signals" });
+    await expect(signals).toContainText("match the default of 50");
+    await expect(signals.getByRole("meter")).toHaveCount(0);
 
     const [attentionReply] = await Promise.all([
       page.waitForResponse(
@@ -323,6 +327,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(
       page.getByRole("button", { name: "Clear attention flag" }),
     ).toBeVisible();
+    const details = page.getByRole("region", { name: "Details", exact: true });
+    await expect(details.getByText("Flagged")).toBeVisible();
+    await expect(details.getByText("Healthy")).toBeVisible();
+    await expect(signals).toContainText("match the default of 50");
 
     const contactText = `Contact check-in ${runTag}`;
     await page.getByRole("button", { name: "Log contact" }).click();
@@ -435,7 +443,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await page.goto(`/${DEMO}~member_care/care/directory`);
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();
@@ -477,7 +485,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     ).toBeVisible();
     await expect(
       page
-        .getByRole("region", { name: /Member Care personnel/i })
+        .getByRole("region", { name: "Care directory", exact: true })
         .getByRole("link", { name: new RegExp(subjectFullName) })
         .first(),
     ).toBeVisible();

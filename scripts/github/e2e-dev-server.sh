@@ -175,7 +175,7 @@ start_app() {
   fi
 
   echo "==> E2E dev server: ${APP} on ${listen_host}:${port}"
-  NODE_OPTIONS="$node_options" setsid nohup node scripts/run-with-ci-env.mjs -- \
+  NODE_OPTIONS="$node_options" setsid nohup node scripts/run-with-ci-env.mjs --app-server -- \
     bun run --cwd "$app_dir" dev -- \
     --port "$port" --hostname "$listen_host" >"$log" 2>&1 &
   echo $! >"$pidfile"
