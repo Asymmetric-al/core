@@ -1,5 +1,7 @@
+import path from "node:path";
+
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   CAPABILITY_BUNDLES,
@@ -23,6 +25,9 @@ import {
   repositorySources,
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
+import { compileNativeOverlay } from "../../../setup/native-compiler";
+import type { NativeDiagnostic } from "../../../setup/native-compiler";
+import { ROOT } from "../issue-2545/harness";
 
 const LOWEST_LEVEL = {
   view: ["imports.view"],
@@ -83,6 +88,7 @@ const ROLE_NAMES = new Set([
   "missionary",
   "mobilizer",
   "development",
+  "operator_support",
   "platform_admin",
   "staff",
   "super_admin",
@@ -90,7 +96,15 @@ const ROLE_NAMES = new Set([
 ]);
 
 const ROLE_READS = new Set([
+  "confirmPlatformOperator",
+  "hasContextRoleClass",
   "hasRole",
+  "isPlatformOperator",
+  "isTenantAdministrator",
+  "requireRole",
+  "requireRoleClass",
+  "requireTenantAdministrator",
+  "withPlatformOperation",
   "is_super_admin",
   "isSuperAdmin",
   "is_tenant_admin",
@@ -125,10 +139,13 @@ function roleProblems(file: string, text: string): string[] {
   return problems;
 }
 
-const phase30RoleProblems = (sources: Sources) =>
-  [...phase30Files(sources).modules].flatMap((file) =>
+function phase30RoleProblems(sources: Sources): string[] {
+  const { modules, routes } = phase30Files(sources);
+
+  return [...new Set([...modules, ...routes])].flatMap((file) =>
     roleProblems(file, sources.get(file) ?? ""),
   );
+}
 
 const registryImporters = (sources: Sources) =>
   [...phase30Files(sources).modules].filter((file) =>
@@ -208,6 +225,61 @@ describe("#2548 level placement", () => {
     ).toEqual([`${key} is on ${level}`, `${key} is not placed exactly once`]);
   });
 
+  describe("in the types", () => {
+    const source = "packages/api/src/admin/imports-migration/data-tools-levels";
+    const text = sources.get(`${source}.ts`) ?? "";
+
+    const MISPLACED = [
+      ["view", 'adds: ["imports.view"'],
+      ["manage", 'adds: ["imports.prepare"'],
+    ].flatMap(([level = "", start = ""]) =>
+      SENSITIVE_KEYS.map((key) => ({
+        level,
+        key,
+        file: path.join(ROOT, `${source}-${level}-${key}.ts`),
+        text: text.replace(start, `${start}, "${key}"`),
+      })),
+    );
+
+    const UNCHANGED = path.join(ROOT, `${source}-unchanged.ts`);
+    let diagnostics: NativeDiagnostic[];
+
+    beforeAll(() => {
+      const files = new Map([
+        [UNCHANGED, text],
+        ...MISPLACED.map((mutant) => [mutant.file, mutant.text] as const),
+      ]);
+
+      ({ diagnostics } = compileNativeOverlay({
+        config: path.join(ROOT, "packages/api/tsconfig.json"),
+        compilerOptions: { noEmit: true, incremental: false, rootDir: ROOT },
+        roots: [...files.keys()],
+        files,
+      }));
+    });
+
+    const errorsIn = (file: string) =>
+      diagnostics.filter(
+        (diagnostic) => path.resolve(diagnostic.file) === file,
+      );
+
+    it("builds with the placement as it is", () => {
+      expect(text).not.toBe("");
+      expect(errorsIn(UNCHANGED)).toEqual([]);
+    });
+
+    it.each(MISPLACED)("does not build with $key on $level", (mutant) => {
+      expect(mutant.text).not.toBe(text);
+      expect(errorsIn(mutant.file)).toEqual([
+        expect.objectContaining({
+          message: expect.stringContaining(
+            `Type '"${mutant.key}"' is not assignable to type`,
+          ),
+        }),
+      ]);
+    });
+  });
+
   it.each(LEVELS)("refuses %s without its description", (level) => {
     expect(
       placementProblems({
@@ -232,9 +304,36 @@ describe("#2548 names never decide", () => {
     'const allowed = grants.has("tenant_admin");',
     "const { staffRole } = assignment;",
     "const { data } = await client.rpc(names.is_super_admin);",
+    "requireTenantAdministrator(auth);",
+    "const allowed = isTenantAdministrator(auth);",
+    "const allowed = hasContextRoleClass(auth, classes);",
+    "requireRoleClass(auth, classes);",
+    "const operator = await confirmPlatformOperator(input);",
+    "export const POST = withPlatformOperation(handler);",
+    'const operation = { purpose: "operator_support" };',
   ])("would find %s", (text) => {
     const file = `${DOMAIN}preview.ts`;
 
     expect(phase30RoleProblems(new Map([[file, text]]))).not.toEqual([]);
+  });
+
+  it("would find a role in a route that reaches Phase 30 through another file", () => {
+    const route = "apps/admin/app/api/people/route.ts";
+
+    expect(
+      phase30RoleProblems(
+        new Map([
+          [`${DOMAIN}preview.ts`, "export const preview = 1;"],
+          [
+            "packages/api/src/admin/people.ts",
+            'export { preview } from "./imports-migration/preview";',
+          ],
+          [
+            route,
+            'import { preview } from "../../../../../packages/api/src/admin/people";\nrequireTenantAdministrator(auth);\nexport const GET = preview;',
+          ],
+        ]),
+      ),
+    ).toEqual([`${route} reads requireTenantAdministrator`]);
   });
 });
