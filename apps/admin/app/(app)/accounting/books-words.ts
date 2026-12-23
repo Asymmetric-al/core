@@ -111,7 +111,7 @@ export const stateWords = (
 
 export const LIMITS = [
   "Once Asym keeps these books, they can’t move to other accounting software yet.",
-  "If this legal entity banks cash or checks, Asym can’t close a year for it until Asym can record deposits.",
+  "If this legal entity receives gifts by cash, check, wire, bank transfer straight to its own account, church remittance or stock, Asym can’t close a year for it until Asym can record them.",
 ];
 
 export const EARLIER_RECORDS: readonly {

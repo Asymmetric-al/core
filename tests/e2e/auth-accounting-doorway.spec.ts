@@ -453,9 +453,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(
       books.getByText("Not managed in Asym", { exact: true }),
     ).toBeVisible();
-    await expect(
-      books.getByText("Asym can’t start books for this legal entity yet"),
-    ).toBeVisible();
+    await expect(books.getByText(/^Asym already holds/u)).toBeVisible();
     await expect(books.getByRole("button")).toHaveCount(0);
     await capture(page, "books-refused");
   });
@@ -556,8 +554,14 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     const abandon = books.getByRole("button", { name: "Abandon preparation" });
     await abandon.press("Enter");
-    await expect(books.getByRole("textbox")).toBeFocused();
+    const reason = books.getByRole("textbox");
+    await expect(reason).toBeFocused();
+    await abandon.press("Enter");
+    await expect(books.getByRole("alert")).toBeFocused();
+    await books.getByRole("alert").getByRole("link").press("Enter");
+    await expect(reason).toBeFocused();
     await page.keyboard.type("We chose another opening date.");
+    await expect(reason).toHaveValue("We chose another opening date.");
     await capture(page, "books-abandoning");
     await page.setViewportSize({ width: 320, height: 800 });
     await expectNoSidewaysScroll(page);

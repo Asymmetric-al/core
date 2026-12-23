@@ -19,7 +19,7 @@ import { AlertCircle, Hourglass } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
-import { ProblemSummary, TickBox } from "./books-form";
+import { ProblemSummary, TickBox, focusSoon } from "./books-form";
 import {
   EARLIER_RECORDS,
   LIMITS,
@@ -186,31 +186,31 @@ function DecisionForm({
   title: string;
   description: string;
   reasonLabel: string;
-  acceptance: string | null;
+  acceptance: { text: string; sha256: string } | null;
   submitLabel: string;
   pendingLabel: string;
   pending: boolean;
   destructive?: boolean;
-  onDecide: (reason: string) => void;
+  onDecide: (reason: string, accepted: string) => void;
   onCancel: () => void;
   children?: ReactNode;
 }) {
   const id = useId();
-  const attempts = useRef(0);
+  const summary = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState("");
-  const [accepted, setAccepted] = useState(false);
-  const [checked, setChecked] = useState(0);
+  const [ticked, setTicked] = useState("");
+  const [checked, setChecked] = useState(false);
+  const accepted = acceptance === null || ticked === acceptance.sha256;
   const missingReason = reasonProblem(reason.trim());
 
-  const missingTick =
-    acceptance && !accepted ? BOOKS_REFUSED.acceptance_missing : undefined;
+  const missingTick = accepted ? undefined : BOOKS_REFUSED.acceptance_missing;
 
   const problems = [
     missingReason ? { id: `${id}-reason`, message: missingReason } : null,
     missingTick ? { id: `${id}-accepted`, message: missingTick } : null,
   ].filter((problem) => problem !== null);
 
-  const reasonShown = checked > 0 ? missingReason : undefined;
+  const reasonShown = checked ? missingReason : undefined;
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -220,13 +220,13 @@ function DecisionForm({
     }
 
     if (problems.length > 0) {
-      attempts.current += 1;
-      setChecked(attempts.current);
+      setChecked(true);
+      focusSoon(summary);
 
       return;
     }
 
-    onDecide(reason.trim());
+    onDecide(reason.trim(), ticked);
   };
 
   return (
@@ -242,9 +242,9 @@ function DecisionForm({
         </h3>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
-      {checked > 0 && problems.length > 0 ? (
+      {checked && problems.length > 0 ? (
         <ProblemSummary
-          key={checked}
+          ref={summary}
           title="Something is missing"
           problems={problems}
         />
@@ -273,10 +273,10 @@ function DecisionForm({
         <TickBox
           id={`${id}-accepted`}
           checked={accepted}
-          onChange={setAccepted}
-          problem={checked > 0 ? missingTick : undefined}
+          onChange={(tick) => setTicked(tick ? acceptance.sha256 : "")}
+          problem={checked ? missingTick : undefined}
         >
-          {acceptance}
+          {acceptance.text}
         </TickBox>
       ) : null}
       {children}
@@ -302,11 +302,15 @@ function DecisionForm({
   );
 }
 
+export type Deciding = "approve" | "abandon";
+
 export function OpenPreparation({
   books,
   preparation,
   canManage,
   pending,
+  deciding,
+  onDeciding,
   onChange,
   onLeave,
   children,
@@ -315,21 +319,17 @@ export function OpenPreparation({
   preparation: BooksPreparation;
   canManage: boolean;
   pending: boolean;
+  deciding: Deciding | null;
+  onDeciding: (deciding: Deciding) => void;
   onChange: (change: BooksChange) => void;
   onLeave: () => void;
   children?: ReactNode;
 }) {
-  const [deciding, setDeciding] = useState<"approve" | "abandon" | null>(null);
   const ready = preparation.waitingFor.length === 0;
 
   const target = {
     legalEntityId: books.legalEntityId,
     preparation: preparation.preparation,
-  };
-
-  const goBack = () => {
-    setDeciding(null);
-    onLeave();
   };
 
   return (
@@ -342,11 +342,11 @@ export function OpenPreparation({
       {canManage && deciding === null ? (
         <div className="flex flex-wrap gap-2">
           {ready ? (
-            <Button onClick={() => setDeciding("approve")}>
+            <Button onClick={() => onDeciding("approve")}>
               Approve and start
             </Button>
           ) : null}
-          <Button variant="outline" onClick={() => setDeciding("abandon")}>
+          <Button variant="outline" onClick={() => onDeciding("abandon")}>
             Abandon preparation
           </Button>
         </div>
@@ -364,7 +364,7 @@ export function OpenPreparation({
           onDecide={(reason) =>
             onChange({ action: "abandon", body: { ...target, reason } })
           }
-          onCancel={goBack}
+          onCancel={onLeave}
         >
           {children}
         </DecisionForm>
@@ -374,30 +374,33 @@ export function OpenPreparation({
           title="Start these books in Asym?"
           description="From then on, Asym keeps the books of this legal entity. You can’t undo this."
           reasonLabel="Why are you starting them?"
-          acceptance="I have the authority to approve this for our organization, and I approve that these books open at zero."
+          acceptance={{
+            text: preparation.acceptance,
+            sha256: preparation.contentSha256,
+          }}
           submitLabel="Approve and start"
           pendingLabel="Starting…"
           pending={pending}
-          onDecide={(reason) =>
+          onDecide={(reason, accepted) =>
             onChange({
               action: "approve",
               body: {
                 ...target,
-                contentSha256: preparation.contentSha256,
+                contentSha256: accepted,
                 accepted: true,
                 reason,
               },
             })
           }
-          onCancel={goBack}
+          onCancel={onLeave}
         >
           {children}
         </DecisionForm>
       ) : null}
       {canManage ? null : (
         <p className="text-sm text-muted-foreground">
-          Finance staff and administrators of this organization can approve or
-          abandon this.
+          Finance staff and administrators of this organization can{" "}
+          {ready ? "approve or abandon" : "abandon"} this.
         </p>
       )}
     </div>
