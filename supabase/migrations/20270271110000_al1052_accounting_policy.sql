@@ -17,9 +17,15 @@
 --      period of those are not covered yet: #1090 owns them. No column of the
 --      ledger entry holds the source's own date today;
 --      posted_gift_entries.effective_at is when Core wrote the row.
+--    - A gift dated before the books begin, or in a closed period, is not
+--      covered either (#1090).
 --    - Disputes. Core writes dispute_reversal only when a dispute is lost and
 --      dispute_reinstatement only when it is won after that. An open dispute
---      is not covered.
+--      is not covered. A loss clears the receivable an open dispute makes, so
+--      its credit side is not covered either.
+--    - A refund that comes back, and a dispute won after a loss, name what they
+--      undo and no account. They take the exact opposite of the lines booked
+--      for it, whatever the version in force says by then.
 --    - Account roles are D7's names. 'refund' and 'dispute' are lines that
 --      lower contributions, never an expense.
 --    - The order in which a reduction is taken is a fixed rule: liability,
@@ -38,7 +44,9 @@
 --    asks it.
 -- 5. private.accounting_policy_admission(...): what the command that admits
 --    source work (#1053) calls beside private.accounting_source_admission. It
---    answers the version in force when it is asked, not on the gift's date. It
+--    answers the version in force when it is asked, not on the gift's date,
+--    and event_date_not_covered while that version has no accounting date for
+--    the event. It
 --    waits for a confirmation in progress and holds the next one back until
 --    the caller's transaction ends, and writes nothing. Readiness and policy
 --    stay two questions.
@@ -190,22 +198,20 @@ BEGIN
         'recorded_as', 'refund_reinstatement',
         'source_date', 'source_effective_date',
         'accounting_date', 'not_covered_yet',
-        'debit', 'processor_clearing',
-        'credit', v_refund_role
+        'undoes', 'refund'
       ),
       'dispute_lost', pg_catalog.jsonb_build_object(
         'recorded_as', 'dispute_reversal',
         'source_date', 'source_effective_date',
         'accounting_date', 'not_covered_yet',
         'debit', v_dispute_role,
-        'credit', 'processor_clearing'
+        'credit', 'not_covered_yet'
       ),
       'dispute_won_after_loss', pg_catalog.jsonb_build_object(
         'recorded_as', 'dispute_reinstatement',
         'source_date', 'source_effective_date',
         'accounting_date', 'not_covered_yet',
-        'debit', 'processor_clearing',
-        'credit', v_dispute_role
+        'undoes', 'dispute_lost'
       )
     ),
     'fee_cover', 'contribution_income_on_its_own_line',
@@ -227,6 +233,7 @@ BEGIN
       'open_dispute', 'gift_correction', 'gift_void', 'gift_write_off',
       'conditional_gift', 'gift_held_as_agent', 'gift_toward_missionary',
       'gift_in_kind', 'gift_outside_online_processor', 'gift_in_other_currency',
+      'gift_dated_before_the_books', 'gift_dated_in_a_closed_period',
       'exchange_payment', 'processor_fee', 'dispute_fee', 'payout'
     ),
     'acceptance', 'Our organization and its accountant decide how our books are kept. '
@@ -402,6 +409,8 @@ BEGIN
     status := 'event_excluded';
   ELSIF pg_catalog.jsonb_exists(v_content -> 'events', p_event) IS NOT TRUE THEN
     status := 'event_unknown';
+  ELSIF v_content #>> ARRAY['events', p_event, 'accounting_date'] = 'not_covered_yet' THEN
+    status := 'event_date_not_covered';
   ELSE
     status := 'confirmed';
     policy_version := v_policy.version;
@@ -461,8 +470,12 @@ BEGIN
 
   v_choices := COALESCE(
     p_choices,
-    v_policy.content::JSONB -> 'choices',
-    (SELECT pg_catalog.jsonb_object_agg(k.choice, k.starting_answer)
+    (SELECT pg_catalog.jsonb_object_agg(
+              k.choice,
+              CASE WHEN v_policy.content::JSONB #>> ARRAY['choices', k.choice] = ANY (k.answers)
+                THEN v_policy.content::JSONB #>> ARRAY['choices', k.choice]
+                ELSE k.starting_answer
+              END)
        FROM private.accounting_policy_choices() AS k
       WHERE k.source_family = p_source_family),
     '{}'::JSONB
@@ -564,7 +577,8 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  v_reason := NULLIF(pg_catalog.btrim(p_reason, E' \t\r\n'), '');
+  v_reason := CASE WHEN p_reason ~ '[^[:space:]]'
+    THEN pg_catalog.btrim(p_reason, E' \t\r\n') END;
   v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
 
   SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at

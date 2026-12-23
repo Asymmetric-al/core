@@ -27,6 +27,7 @@ import { NotCovered, RuleList } from "./rule-list";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
+import { POLICY_CHANGED } from "@asym/api/admin/accounting/answer";
 import type { Confirmation } from "./gift-rules-form";
 import type {
   PolicyConfirmed,
@@ -86,16 +87,44 @@ function EarlierVersions({ versions }: { versions: readonly PolicyVersion[] }) {
   );
 }
 
-function ConfirmProblem({ error }: { error: Error }) {
+type Fate = "stored" | "overtaken" | "unknown";
+
+function fateOf(
+  { command }: Confirmation,
+  versions: readonly PolicyVersion[],
+): Fate {
+  const next = versions.find(
+    ({ version }) => version === command.expectedVersion + 1,
+  );
+
+  if (!next) {
+    return "unknown";
+  }
+
+  return next.contentSha256 === command.contentSha256 &&
+    next.reason === command.reason
+    ? "stored"
+    : "overtaken";
+}
+
+function ConfirmProblem({ error, fate }: { error: Error; fate: Fate }) {
+  const unanswered = isUnknownOutcome(error);
+
+  if (unanswered && fate === "stored") {
+    return null;
+  }
+
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
       <AlertTitle>
-        {isUnknownOutcome(error)
+        {unanswered && fate === "unknown"
           ? "We don’t know if the rules were confirmed"
           : "The rules weren’t confirmed"}
       </AlertTitle>
-      <AlertDescription>{error.message}</AlertDescription>
+      <AlertDescription>
+        {unanswered && fate === "overtaken" ? POLICY_CHANGED : error.message}
+      </AlertDescription>
     </Alert>
   );
 }
@@ -133,13 +162,14 @@ function useConfirmRules(
 ) {
   const queryClient = useQueryClient();
   const attempt = useRef({ id: "", content: "" });
+  const [fateAtReread, setFateAtReread] = useState<Fate>("unknown");
 
   const finish = () => {
     onConfirmed();
     heading.current?.focus();
   };
 
-  return useMutation({
+  const confirm = useMutation({
     mutationFn: ({ command }: Confirmation) => {
       const content = JSON.stringify(command);
 
@@ -160,7 +190,7 @@ function useConfirmRules(
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
       finish();
     },
-    onError: async (error, { command }) => {
+    onError: async (error, confirmation) => {
       if (!isUnknownOutcome(error)) {
         attempt.current = { id: "", content: "" };
       }
@@ -169,15 +199,20 @@ function useConfirmRules(
 
       const latest = queryClient.getQueryData<PostingSetupAnswer>(CURRENT);
 
-      if (
-        isUnknownOutcome(error) &&
-        latest?.state === "found" &&
-        latest.setup.version > command.expectedVersion
-      ) {
+      const fate =
+        latest?.state === "found"
+          ? fateOf(confirmation, latest.setup.versions)
+          : "unknown";
+
+      setFateAtReread(fate);
+
+      if (isUnknownOutcome(error) && fate === "stored") {
         finish();
       }
     },
   });
+
+  return { confirm, fateAtReread };
 }
 
 function Rules({
@@ -190,16 +225,25 @@ function Rules({
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const [editing, setEditing] = useState(false);
-  const confirm = useConfirmRules(heading, () => setEditing(false));
+
+  const { confirm, fateAtReread } = useConfirmRules(heading, () =>
+    setEditing(false),
+  );
+
   const [inForce, ...earlier] = setup.versions;
   const open = canConfirm && (editing || !inForce);
 
-  const problem =
-    confirm.error &&
-    (confirm.variables?.command.expectedVersion === setup.version ||
-      !isUnknownOutcome(confirm.error)) ? (
-      <ConfirmProblem error={confirm.error} />
-    ) : null;
+  const fateNow =
+    confirm.variables === undefined
+      ? "unknown"
+      : fateOf(confirm.variables, setup.versions);
+
+  const problem = confirm.error ? (
+    <ConfirmProblem
+      error={confirm.error}
+      fate={fateNow === "unknown" ? fateAtReread : fateNow}
+    />
+  ) : null;
 
   return (
     <div className="flex flex-col gap-6">

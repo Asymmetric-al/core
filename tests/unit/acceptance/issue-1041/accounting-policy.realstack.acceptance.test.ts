@@ -86,13 +86,19 @@ const OTHER = COMBINATIONS[3];
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-const later = (source: string, debit: string, credit: string) => ({
+const later = (source: string, entry: JsonObject) => ({
   recorded_as: source,
   source_date: "source_effective_date",
   accounting_date: "not_covered_yet",
-  debit,
-  credit,
+  ...entry,
 });
+
+const RETURNS = {
+  refund_returned: later("refund_reinstatement", { undoes: "refund" }),
+  dispute_won_after_loss: later("dispute_reinstatement", {
+    undoes: "dispute_lost",
+  }),
+};
 
 const rulesFor = ({
   refunds,
@@ -127,14 +133,12 @@ const rulesFor = ({
         debit: processor,
         credit: "contribution_income",
       },
-      refund: later("refund_reversal", refund, processor),
-      refund_returned: later("refund_reinstatement", processor, refund),
-      dispute_lost: later("dispute_reversal", dispute, processor),
-      dispute_won_after_loss: later(
-        "dispute_reinstatement",
-        processor,
-        dispute,
-      ),
+      refund: later("refund_reversal", { debit: refund, credit: processor }),
+      dispute_lost: later("dispute_reversal", {
+        debit: dispute,
+        credit: "not_covered_yet",
+      }),
+      ...RETURNS,
     },
     fee_cover: "contribution_income_on_its_own_line",
     reductions: {
@@ -162,6 +166,8 @@ const rulesFor = ({
       "gift_in_kind",
       "gift_outside_online_processor",
       "gift_in_other_currency",
+      "gift_dated_before_the_books",
+      "gift_dated_in_a_closed_period",
       "exchange_payment",
       "processor_fee",
       "dispute_fee",
@@ -293,6 +299,91 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(digests.size).toBe(4);
+      });
+    });
+
+    it("lets a return name what it undoes and no account, whatever the organization chose", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+
+        for (const choices of COMBINATIONS) {
+          const { content } = await reviewed(db, org, choices);
+
+          const { refund_returned, dispute_won_after_loss } = readRow(
+            content.events,
+          );
+
+          expect({ refund_returned, dispute_won_after_loss }).toEqual(RETURNS);
+        }
+      });
+    });
+
+    it("still reads the version in force after the closed list gains a choice", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        await confirm(db, org, OTHER);
+        const [stored] = await versionsOf(db, org.tenant);
+        await role(db, null);
+        await db.query(
+          `CREATE OR REPLACE FUNCTION private.accounting_policy_choices()
+           RETURNS TABLE (source_family TEXT, choice TEXT, answers TEXT[], starting_answer TEXT)
+           LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
+             VALUES
+               ('posted_contributions', 'refunds', ARRAY['${WITHIN}', '${SEPARATE}'], '${WITHIN}'),
+               ('posted_contributions', 'lost_disputes', ARRAY['${WITHIN}'], '${WITHIN}'),
+               ('posted_contributions', 'third', ARRAY['one', 'two'], 'two')
+           $$`,
+        );
+
+        expect((await read(db, org)).data).toMatchObject({
+          outcome: "found",
+          version: 1,
+          proposed: {
+            content: {
+              choices: {
+                refunds: SEPARATE,
+                lost_disputes: WITHIN,
+                third: "two",
+              },
+            },
+          },
+          versions: [
+            {
+              version: 1,
+              content: rulesFor(OTHER),
+              content_sha256: readRow(stored).content_sha256,
+            },
+          ],
+        });
+        await expect(versionsOf(db, org.tenant)).resolves.toEqual([stored]);
+      });
+    });
+
+    it("shows nothing to confirm when the database proposes rules this release has no words for", async () => {
+      await inTx(db, async () => {
+        const org = await startedOrg(db);
+        await role(db, null);
+
+        const { source } = readRow(
+          (
+            await db.query(
+              "SELECT pg_get_functiondef('private.accounting_policy_content(text, integer, jsonb)'::regprocedure) AS source",
+            )
+          ).rows[0],
+        );
+
+        const newer = readText(source).replace(
+          "'rules_version', 1",
+          "'rules_version', 2",
+        );
+
+        expect(newer).not.toBe(source);
+        await db.query(newer);
+        await expect(
+          policyServiceFor(db, org.finance).getPostingSetup({}),
+        ).resolves.toMatchObject({ outcome: "unavailable" });
+        signIn(org.finance);
+        expect((await get()).status).toBe(503);
       });
     });
 
@@ -510,7 +601,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toMatchObject({ outcome: "applied" });
         const after = await policyEffects(db, [org.tenant]);
 
-        for (const reason of [null, "", " \t\r\n "]) {
+        for (const reason of [null, "", " \t\r\n ", "\f", "\v", " \f\v\n"]) {
           expect(
             (await confirm(db, org, OTHER, { p_reason: reason })).data,
           ).toEqual(refused("reason_missing"));
@@ -1001,25 +1092,20 @@ describe.skipIf(!ADMIN_URL)(
         await confirm(db, org, OTHER);
         const { digest } = await reviewed(db, org, OTHER);
 
-        for (const event of [
-          "gift_posted",
-          "refund",
-          "refund_returned",
-          "dispute_lost",
-          "dispute_won_after_loss",
-        ]) {
-          await expect(
-            policyAdmission(db, org, { event }),
-            event,
-          ).resolves.toEqual({
-            status: "confirmed",
-            version: 2,
-            digest,
-            content: rulesFor(OTHER),
-          });
-        }
+        await expect(policyAdmission(db, org)).resolves.toEqual({
+          status: "confirmed",
+          version: 2,
+          digest,
+          content: rulesFor(OTHER),
+        });
 
         for (const [given, status] of [
+          [{ event: "refund" }, "event_date_not_covered"],
+          [{ event: "refund_returned" }, "event_date_not_covered"],
+          [{ event: "dispute_lost" }, "event_date_not_covered"],
+          [{ event: "dispute_won_after_loss" }, "event_date_not_covered"],
+          [{ event: "gift_dated_before_the_books" }, "event_not_covered"],
+          [{ event: "gift_dated_in_a_closed_period" }, "event_not_covered"],
           [{ event: "open_dispute" }, "event_not_covered"],
           [{ event: "gift_correction" }, "event_not_covered"],
           [{ event: "gift_toward_missionary" }, "event_not_covered"],
@@ -1098,8 +1184,11 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(answer.setup.proposed.events[1]).toEqual({
           event: "refund",
-          debit: "refund",
-          credit: "processor_clearing",
+          entry: { debit: "refund", credit: "processor_clearing" },
+        });
+        expect(answer.setup.proposed.events[2]).toEqual({
+          event: "refund_returned",
+          entry: { undoes: "refund" },
         });
 
         const command = {
@@ -1115,6 +1204,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(missing.status).toBe(422);
         await expect(missing.json()).resolves.toMatchObject({
           code: "acceptance_missing",
+        });
+        await expect(
+          service.confirmPolicy({ ...command, accepted: false }),
+        ).resolves.toEqual({
+          outcome: "invalid",
+          reason: "acceptance_missing",
         });
         const applied = await post(command);
         expect(applied.status).toBe(200);
@@ -1209,7 +1304,27 @@ describe.skipIf(!ADMIN_URL)(
         const org = await oneEntityTenant(db);
         signIn(org.finance);
         await expect((await get()).json()).resolves.toEqual({
-          state: "setup_not_started",
+          state: "blocked",
+          reason: "setup_not_started",
+        });
+
+        const command = {
+          choices: { refunds: WITHIN, lostDisputes: WITHIN },
+          expectedVersion: 0,
+          contentSha256: "0".repeat(64),
+          accepted: true,
+          reason: null,
+          commandId: randomUUID(),
+        };
+
+        await expect(
+          policyServiceFor(db, org.finance).confirmPolicy(command),
+        ).resolves.toEqual({ outcome: "blocked", reason: "setup_not_started" });
+        const answer = await post(command);
+        expect(answer.status).toBe(409);
+        await expect(answer.json()).resolves.toMatchObject({
+          code: "setup_not_started",
+          error: "Start accounting setup before you confirm these rules.",
         });
       });
     });
@@ -1279,9 +1394,9 @@ describe.skipIf(!ADMIN_URL)(
           });
           const waiting = confirm(s2, org, OTHER);
           await expect(blockedBy(db, pid)).resolves.toBe(true);
-          await expect(
-            policyAdmission(s1, org, { event: "refund" }),
-          ).resolves.toMatchObject({ version: 1 });
+          await expect(policyAdmission(s1, org)).resolves.toMatchObject({
+            version: 1,
+          });
           await launch(s1, "COMMIT");
           expect((await waiting).data).toMatchObject({
             outcome: "applied",

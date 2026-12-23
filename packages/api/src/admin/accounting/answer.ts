@@ -128,20 +128,26 @@ export const POLICY_NOT_COVERED = [
   "gift_in_kind",
   "gift_outside_online_processor",
   "gift_in_other_currency",
+  "gift_dated_before_the_books",
+  "gift_dated_in_a_closed_period",
   "exchange_payment",
   "processor_fee",
   "dispute_fee",
   "payout",
 ] as const;
 
+export const policyEntrySchema = z.union([
+  z.object({
+    debit: z.enum(POLICY_ACCOUNT_ROLES),
+    credit: z.enum([...POLICY_ACCOUNT_ROLES, "not_covered_yet"]),
+  }),
+  z.object({ undoes: z.enum(["refund", "dispute_lost"]) }),
+]);
+
 const policyRulesSchema = z.object({
   choices: policyChoicesSchema,
   events: z.array(
-    z.object({
-      event: z.enum(POLICY_EVENTS),
-      debit: z.enum(POLICY_ACCOUNT_ROLES),
-      credit: z.enum(POLICY_ACCOUNT_ROLES),
-    }),
+    z.object({ event: z.enum(POLICY_EVENTS), entry: policyEntrySchema }),
   ),
   notCovered: z.array(z.enum(POLICY_NOT_COVERED)),
   acceptance: z.string().min(1),
@@ -168,10 +174,19 @@ export const postingSetupSchema = z.object({
 
 export type PostingSetup = z.infer<typeof postingSetupSchema>;
 
+export const POLICY_CHANGED =
+  "The rules changed since you opened this page. Check them again before you confirm.";
+
+export const policyBlockSchema = z.enum([
+  ...accountingBlockSchema.options,
+  "setup_not_started",
+]);
+
+export type PolicyBlock = z.infer<typeof policyBlockSchema>;
+
 export const postingSetupAnswerSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("found"), setup: postingSetupSchema }),
-  z.object({ state: z.literal("blocked"), reason: accountingBlockSchema }),
-  z.object({ state: z.literal("setup_not_started") }),
+  z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),
 ]);
 
 export type PostingSetupAnswer = z.infer<typeof postingSetupAnswerSchema>;

@@ -54,7 +54,10 @@ function found(started = false, statuses: Statuses = {}) {
 const answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
   read: () => Promise.resolve(Response.json(found())),
-  policy: () => Promise.resolve(Response.json({ state: "setup_not_started" })),
+  policy: () =>
+    Promise.resolve(
+      Response.json({ state: "blocked", reason: "setup_not_started" }),
+    ),
   write: () =>
     Promise.resolve(
       Response.json({

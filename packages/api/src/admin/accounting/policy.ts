@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { POLICY_CHANGED } from "./answer";
 import {
   BLOCKED,
   NO_STORE,
@@ -12,8 +13,7 @@ import {
 } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
-import type { PolicyRefusal, PostingSetupAnswer } from "./answer";
-import type { PostingSetupResult } from "./service";
+import type { PolicyBlock, PolicyRefusal, PostingSetupAnswer } from "./answer";
 
 const RELOAD = "These rules can’t be confirmed. Reload the page and try again.";
 
@@ -31,23 +31,16 @@ const REFUSED: Record<PolicyRefusal, string> = {
   reason_too_long: "Keep the reason to 500 characters or fewer.",
 };
 
+const POLICY_BLOCKED: Record<PolicyBlock, string> = {
+  ...BLOCKED,
+  setup_not_started: "Start accounting setup before you confirm these rules.",
+};
+
 const invalid = () =>
   refuse(400, "invalid", "Check the request and try again.");
 
-function answerOf(
-  result: Extract<
-    PostingSetupResult,
-    { outcome: "found" | "blocked" | "setup_not_started" }
-  >,
-): PostingSetupAnswer {
-  if (result.outcome === "found") {
-    return { state: "found", setup: result.setup };
-  }
-
-  return result.outcome === "blocked"
-    ? { state: "blocked", reason: result.reason }
-    : { state: "setup_not_started" };
-}
+const answer = (body: PostingSetupAnswer) =>
+  NextResponse.json(body, { headers: NO_STORE });
 
 export const GET = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
@@ -77,10 +70,12 @@ export const GET = withOperation(
         );
       }
 
-      case "found":
-      case "blocked":
-      case "setup_not_started": {
-        return NextResponse.json(answerOf(result), { headers: NO_STORE });
+      case "found": {
+        return answer({ state: "found", setup: result.setup });
+      }
+
+      case "blocked": {
+        return answer({ state: "blocked", reason: result.reason });
       }
 
       default: {
@@ -106,16 +101,15 @@ export const POST = withOperation(
       }
 
       case "invalid": {
-        return invalid();
+        return result.reason
+          ? refuse(422, result.reason, REFUSED[result.reason])
+          : invalid();
       }
 
       case "stale": {
-        return refuse(
-          409,
-          "stale",
-          "The rules changed since you opened this page. Check them again before you confirm.",
-          { currentVersion: result.currentVersion },
-        );
+        return refuse(409, "stale", POLICY_CHANGED, {
+          currentVersion: result.currentVersion,
+        });
       }
 
       case "semantic_conflict": {
@@ -126,20 +120,8 @@ export const POST = withOperation(
         );
       }
 
-      case "refused": {
-        return refuse(422, result.reason, REFUSED[result.reason]);
-      }
-
-      case "setup_not_started": {
-        return refuse(
-          409,
-          "setup_not_started",
-          "Start accounting setup before you confirm these rules.",
-        );
-      }
-
       case "blocked": {
-        return refuse(409, result.reason, BLOCKED[result.reason]);
+        return refuse(409, result.reason, POLICY_BLOCKED[result.reason]);
       }
 
       case "unavailable":

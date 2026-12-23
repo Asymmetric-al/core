@@ -24,6 +24,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
   AccountingBlock,
   AccountingSetupStarted,
+  PolicyBlock,
   PolicyConfirmed,
   PolicyRefusal,
   PostingSetup,
@@ -66,17 +67,14 @@ export type StartSetupResult =
   | Unavailable
   | Unconfirmed;
 
-type SetupNotStarted = { readonly outcome: "setup_not_started" };
-
-type PolicyRefused = {
-  readonly outcome: "refused";
-  readonly reason: PolicyRefusal;
+type PolicyBlocked = {
+  readonly outcome: "blocked";
+  readonly reason: PolicyBlock;
 };
 
 export type PostingSetupResult =
   | { readonly outcome: "found"; readonly setup: PostingSetup }
-  | SetupNotStarted
-  | Blocked
+  | PolicyBlocked
   | NotFound
   | { readonly outcome: "invalid" }
   | Unavailable;
@@ -84,14 +82,17 @@ export type PostingSetupResult =
 export type ConfirmPolicyResult =
   | PolicyConfirmed
   | { readonly outcome: "stale"; readonly currentVersion: number }
-  | PolicyRefused
   | SemanticConflict
-  | { readonly outcome: "invalid" }
-  | SetupNotStarted
-  | Blocked
+  | { readonly outcome: "invalid"; readonly reason?: PolicyRefusal }
+  | PolicyBlocked
   | NotFound
   | Unavailable
   | Unconfirmed;
+
+const SETUP_NOT_STARTED: PolicyBlocked = {
+  outcome: "blocked",
+  reason: "setup_not_started",
+};
 
 const NOT_FOUND: NotFound = { outcome: "not_permitted_or_not_found" };
 
@@ -187,7 +188,7 @@ function confirmationOf(data: Json): ConfirmPolicyResult {
   }
 
   if (setupNotStartedRow.safeParse(data).success) {
-    return { outcome: "setup_not_started" };
+    return SETUP_NOT_STARTED;
   }
 
   if (semanticConflictRow.safeParse(data).success) {
@@ -203,7 +204,7 @@ function confirmationOf(data: Json): ConfirmPolicyResult {
   const refused = policyRefusedRow.safeParse(data);
 
   if (refused.success) {
-    return refused.data;
+    return { outcome: "invalid", reason: refused.data.reason };
   }
 
   const confirmed = policyConfirmedRow.safeParse(data);
@@ -370,7 +371,7 @@ export function createAccountingOperationsService(
       }
 
       if (setupNotStartedRow.safeParse(data).success) {
-        return { outcome: "setup_not_started" };
+        return SETUP_NOT_STARTED;
       }
 
       const row = postingSetupRow.safeParse(data);

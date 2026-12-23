@@ -1,29 +1,25 @@
 import { z } from "zod";
 
 import {
-  POLICY_ACCOUNT_ROLES,
   POLICY_ANSWERS,
   POLICY_EVENTS,
   POLICY_NOT_COVERED,
   policyConfirmedSchema,
+  policyEntrySchema,
   policyRefusalSchema,
   postingSetupSchema,
 } from "./answer";
 import type { PolicyChoices } from "./answer";
 
-const entrySchema = z.object({
-  debit: z.enum(POLICY_ACCOUNT_ROLES),
-  credit: z.enum(POLICY_ACCOUNT_ROLES),
-});
-
 const rulesRow = z
   .object({
     content: z.object({
+      rules_version: z.literal(1),
       choices: z.strictObject({
         refunds: z.enum(POLICY_ANSWERS),
         lost_disputes: z.enum(POLICY_ANSWERS),
       }),
-      events: z.record(z.enum(POLICY_EVENTS), entrySchema),
+      events: z.record(z.enum(POLICY_EVENTS), policyEntrySchema),
       not_covered_yet: z.array(z.enum(POLICY_NOT_COVERED)),
       acceptance: z.string(),
     }),
@@ -36,8 +32,7 @@ const rulesRow = z
     },
     events: POLICY_EVENTS.map((event) => ({
       event,
-      debit: content.events[event].debit,
-      credit: content.events[event].credit,
+      entry: content.events[event],
     })),
     notCovered: content.not_covered_yet,
     acceptance: content.acceptance,

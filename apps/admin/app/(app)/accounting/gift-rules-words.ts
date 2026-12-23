@@ -44,6 +44,9 @@ export const NOT_COVERED: Record<(typeof POLICY_NOT_COVERED)[number], string> =
     gift_outside_online_processor:
       "Gifts that didn’t come through your online payment processor, such as checks and cash",
     gift_in_other_currency: "Gifts in another currency",
+    gift_dated_before_the_books: "Gifts dated before your books begin",
+    gift_dated_in_a_closed_period:
+      "Gifts dated in a period you’ve already closed",
     gift_in_kind: "Gifts that aren’t money",
     conditional_gift: "Gifts with a condition that isn’t met yet",
     gift_held_as_agent: "Money you hold for someone else",
@@ -85,16 +88,26 @@ export function rulesInWords({ choices }: Pick<PolicyRules, "choices">) {
     },
     {
       title: "Refunds",
-      description: `${REDUCTIONS.refunds[choices.refunds]} If a refund fails and the money comes back, it’s undone the same way.`,
+      description: `${REDUCTIONS.refunds[choices.refunds]} If a refund fails and the money comes back, what it lowered goes back up.`,
     },
     {
       title: "Lost disputes",
-      description: `${REDUCTIONS.lostDisputes[choices.lostDisputes]} If you win it later, it’s undone the same way.`,
+      description: `${REDUCTIONS.lostDisputes[choices.lostDisputes]} If you win it later, what it lowered goes back up.`,
+    },
+    {
+      title: "What a refund or lost dispute lowers first",
+      description:
+        "A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. Only the income part is covered so far. Anything else waits.",
     },
     {
       title: "Donor restrictions",
       description:
         "A restriction comes only from the terms the donor accepted. A fund you set up yourself never counts as one. A gift whose terms aren’t decided waits.",
+    },
+    {
+      title: "What stays separate",
+      description:
+        "Asym never works out one of these from the other: a gift or a payment for something, a gift with or without a condition, a donor’s restriction or your own designation, an expense’s type or its purpose.",
     },
   ];
 }

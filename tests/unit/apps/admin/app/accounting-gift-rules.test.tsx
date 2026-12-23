@@ -41,8 +41,7 @@ const rules = (choices: PolicyChoices) => ({
   choices,
   events: POLICY_EVENTS.map((event) => ({
     event,
-    debit: "processor_clearing",
-    credit: "contribution_income",
+    entry: { debit: "processor_clearing", credit: "contribution_income" },
   })),
   notCovered: POLICY_NOT_COVERED,
   acceptance: ACCEPTANCE,
@@ -181,6 +180,31 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
 
     expect(view.getByText(/A refund lowers contribution income/u)).toBeTruthy();
     expect(view.getByText("Gifts toward a missionary")).toBeTruthy();
+    expect(view.getByText("Gifts dated before your books begin")).toBeTruthy();
+    expect(
+      view.getByText("Gifts dated in a period you’ve already closed"),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        "A refund or a lost dispute first lowers what you still owe on that gift, then income, and last a promise it had paid, which the donor then owes again. Only the income part is covered so far. Anything else waits.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        "Asym never works out one of these from the other: a gift or a payment for something, a gift with or without a condition, a donor’s restriction or your own designation, an expense’s type or its purpose.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        /Asym won’t record a lost dispute until it also has a rule for open ones/u,
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        "Asym never adds imported gifts, the ones marked “Recorded outside Asym”, to your books by itself.",
+      ),
+    ).toBeTruthy();
+    expect(view.getAllByText(/what it lowered goes back up/u)).toHaveLength(2);
     expect(
       view
         .getByRole("checkbox", { name: ACCEPTANCE })
@@ -342,6 +366,60 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     ).toBeNull();
   });
 
+  it.each([
+    {
+      whose: "other rules",
+      first: { choices: { refunds: SEPARATE, lostDisputes: SEPARATE } },
+      later: [],
+    },
+    {
+      whose: "other rules, followed by the ones this person sent",
+      first: { choices: { refunds: SEPARATE, lostDisputes: SEPARATE } },
+      later: [{ choices: START, reason: null }],
+    },
+  ])(
+    "says that the rules weren’t confirmed when a colleague confirmed $whose and the answer never came",
+    async ({ first, later }) => {
+      const view = show();
+      fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
+      server.write = () => {
+        server.versions = [{ ...first, reason: null }, ...later];
+
+        return Response.json({ error: "No" }, { status: 503 });
+      };
+
+      fireEvent.click(await confirmButton(view));
+      const alert = await view.findByRole("alert");
+      expect(alert.textContent).toContain("The rules weren’t confirmed");
+      expect(alert.textContent).toContain(
+        "The rules changed since you opened this page. Check them again before you confirm.",
+      );
+      expect(document.activeElement?.textContent).not.toBe(
+        "How your books record gifts",
+      );
+    },
+  );
+
+  it("keeps the form open when a colleague replaced the rules for another reason", async () => {
+    server.versions = [{ choices: START, reason: null }];
+    const view = show();
+    fireEvent.click(await view.findByRole("button", { name: "Change rules" }));
+    fireEvent.change(view.getByLabelText(/Why are the rules changing/u), {
+      target: { value: "Mine" },
+    });
+    fireEvent.click(view.getByRole("checkbox", { name: ACCEPTANCE }));
+    server.write = () => {
+      server.versions.push({ choices: START, reason: "Theirs" });
+
+      return Response.json({ error: "No" }, { status: 503 });
+    };
+
+    fireEvent.click(await confirmButton(view));
+    await view.findByText("The rules weren’t confirmed");
+    expect(view.getByText("Why it changed: Theirs")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Confirm rules" })).toBeTruthy();
+  });
+
   it("shows the confirmation although the page cannot be read again", async () => {
     const view = show();
     fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
@@ -356,6 +434,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const view = show();
     const again = await view.findByRole("button", { name: "Try again" });
     expect(view.queryByText(/contribution income/u)).toBeNull();
+    expect(view.queryByRole("button", { name: "Confirm rules" })).toBeNull();
     server.readable = true;
     fireEvent.click(again);
     await confirmButton(view);
