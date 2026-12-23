@@ -439,7 +439,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(firstPage(filtered).report).toEqual(firstPage(pages).report);
     });
 
-    it("care: a caller without care.access gets the same response, every page and filter, before and after care activity is added, sensitive or not; a care reader sees the activity they may and the sensitive counted", async () => {
+    it("care: every caller, the care reader included, gets the same response, every page and filter, before and after care activity is added (AL-2899 criterion 3)", async () => {
       const listings = [
         "/api/admin/crm/relationships",
         "/api/admin/crm/relationships?domain=activity",
@@ -460,6 +460,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const before = {
         staff: await capture("staff"),
         admin: await capture("admin"),
+        care: await capture("care"),
       };
 
       await db.query(
@@ -477,35 +478,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect({
         staff: await capture("staff"),
         admin: await capture("admin"),
+        care: await capture("care"),
       }).toEqual(before);
-      expect(
-        firstPage(before.staff["/api/admin/crm/relationships"]).report,
-      ).toMatchObject({
-        excludedCareActivityCount: 0,
-        recentActivityCount: 0,
-        domainCounts: { activity: 0 },
-      });
-
-      const reader = await allPages(
-        relationships,
-        "/api/admin/crm/relationships?domain=activity",
-        "care",
+      expect(JSON.stringify(before.care)).not.toMatch(
+        /"activity"|excludedCareActivityCount|recentActivityCount|Asym member care|member_care/,
       );
-
-      expect(
-        reader
-          .flatMap((page) =>
-            page.rows.map((row) => readResponseText(row, "displayName")),
-          )
-          .sort(),
-      ).toEqual(["Home visit", "Weekly check-in"]);
-      expect(firstPage(reader).totalCount).toBe(2);
-      expect(firstPage(reader).report).toMatchObject({
-        excludedCareActivityCount: 3,
-        recentActivityCount: 2,
-        totalRows: 1152,
-      });
-      expect(JSON.stringify(reader)).not.toMatch(/Confidential|private call/i);
     });
   },
 );
