@@ -7,6 +7,9 @@ export const STALE_DOCUMENT_CODE = "stale_document";
 export const STALE_DOCUMENT_MESSAGE =
   "This was saved somewhere else after you opened it, so your last change was not saved. Copy anything you want to keep, then reload to continue from the newest version.";
 
+export const LOST_ANSWER_MESSAGE =
+  "An earlier save may have gone through without this page hearing back. Copy anything you want to keep, then reload.";
+
 const SAVE_CHECKED_COLLECTIONS = ["pages", "navigation"] as const;
 
 export type SaveCheckedCollection = (typeof SAVE_CHECKED_COLLECTIONS)[number];

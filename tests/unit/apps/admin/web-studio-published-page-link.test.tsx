@@ -40,6 +40,9 @@ const VER_1 = "77777777-7777-4777-8777-777777777777";
 const VER_2 = "88888888-8888-4888-8888-888888888888";
 
 const fixture = vi.hoisted(() => ({
+  fields: {},
+  navigate: () => undefined,
+  router: { push: () => undefined },
   info: {
     id: "11111111-1111-4111-8111-111111111111",
     collectionSlug: "pages",
@@ -90,7 +93,13 @@ vi.mock(
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,
+    useAllFormFields: () => [fixture.fields],
     useForm: () => ({ isValid: true }),
+    useFormFields: (select: (context: [object]) => boolean) =>
+      select([fixture.fields]),
+    useRouter: () => fixture.router,
+    useRouteTransition: () => ({ startRouteTransition: fixture.navigate }),
+    useTranslation: () => ({ t: (key: string) => key }),
     useFormBackgroundProcessing: () => false,
     useFormInitializing: () => false,
     useFormModified: () => false,
