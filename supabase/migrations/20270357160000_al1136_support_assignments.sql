@@ -250,24 +250,23 @@ BEGIN
              'id', le.id,
              'name', COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name),
              'currency', le.currency,
-             'confirmed_currency', c.confirmed
+             'confirmed_currency', (
+               SELECT pg_catalog.jsonb_build_object(
+                        'version', d.version,
+                        'currency', d.currency,
+                        'confirmed_at', d.effective_from
+                      )
+                 FROM private.field_account_default_currencies AS d
+                WHERE d.tenant_id = le.tenant_id
+                  AND d.legal_entity_id = le.id
+                ORDER BY d.version DESC
+                LIMIT 1
+             )
            )
            ORDER BY COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name), le.id
          )
     INTO v_entities
     FROM public.legal_entities AS le
-    LEFT JOIN LATERAL (
-      SELECT pg_catalog.jsonb_build_object(
-               'version', d.version,
-               'currency', d.currency,
-               'confirmed_at', d.effective_from
-             ) AS confirmed
-        FROM private.field_account_default_currencies AS d
-       WHERE d.tenant_id = le.tenant_id
-         AND d.legal_entity_id = le.id
-       ORDER BY d.version DESC
-       LIMIT 1
-    ) AS c ON TRUE
    WHERE le.tenant_id = v_ctx.tenant_id
      AND le.id = ANY (v_allowed);
 
