@@ -118,7 +118,7 @@ fact, a release or an external provider.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
-`20270276110000_al1052_accounting_policy.sql`. The same two subjects hold it.
+`20270277030000_al1052_accounting_policy.sql`. The same two subjects hold it.
 Confirming also needs a fresh sign-in proof, and it posts nothing.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
