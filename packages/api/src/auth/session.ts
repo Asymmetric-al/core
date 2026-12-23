@@ -16,13 +16,11 @@ async function readProfile(
   try {
     const { data, error } = await supabase
       .from("profiles")
-      .select(
-        "id, user_id, email, first_name, last_name, display_name, avatar_url",
-      )
+      .select("id, user_id, first_name, last_name, display_name, avatar_url")
       .eq("user_id", user.id)
       .maybeSingle();
 
-    return error ? null : sessionProfileOf(data);
+    return error ? null : sessionProfileOf(data, user.email ?? null);
   } catch {
     return null;
   }

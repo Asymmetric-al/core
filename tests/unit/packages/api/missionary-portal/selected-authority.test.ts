@@ -64,7 +64,7 @@ function caller() {
     isTenantAdmin: false,
     userId: id,
     profileId: id,
-    email: null,
+    email: "person@example.test",
     assignmentId: assignment,
     revision: "1",
   };
@@ -417,7 +417,7 @@ const routes = [
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
-  email: "worker@example.test",
+  email: "person@example.test",
   avatar_url: null,
 };
 
@@ -617,7 +617,7 @@ beforeEach(() => {
         throw new Error("unscoped access");
       }
 
-      return query({ id, ...expectedProfile });
+      return query({ id, ...expectedProfile, email: "before@example.test" });
     },
   );
   fake.rpcReply.mockImplementation((fn: string) => {
@@ -945,7 +945,7 @@ describe("missionary handler delegation", () => {
         name === "field_policies"
           ? fieldPolicyQuery(params)
           : query(
-              name === "profiles" ? { id, email: "person@example.test" } : [],
+              name === "profiles" ? { id, email: "before@example.test" } : [],
             ),
     );
     fake.rpcReply.mockImplementation((fn: string) =>

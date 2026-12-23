@@ -41,6 +41,10 @@ function fakeAdmin(
         });
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return Promise.resolve({ data: false, error: null });
+      }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
@@ -99,6 +103,7 @@ function fakeAdmin(
         return Response.json({
           id: "p-1",
           display_name: "Dana",
+          email: "dana.before@example.test",
           user_id: "u-1",
         });
       }
@@ -158,6 +163,7 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.donations).toHaveLength(250);
@@ -171,6 +177,7 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.donations).toHaveLength(250);
@@ -195,6 +202,7 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.recurringGifts).toHaveLength(100);
@@ -208,10 +216,33 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.recurringGiftsComplete).toBe(true);
   });
+});
+
+describe("donor portal snapshot contact address (AL-2671, FR-37)", () => {
+  it.each([
+    ["dana@example.test", "dana@example.test"],
+    [null, ""],
+  ])(
+    "shows the login's current address %j, never the stored copy",
+    async (loginEmail, shown) => {
+      const { client } = fakeAdmin([]);
+
+      const snapshot = await getDonorPortalSnapshot({
+        sessionClient: client,
+        profileId: "p-1",
+        tenantId: "t-1",
+        loginEmail,
+      });
+
+      expect(snapshot.profile.email ?? "").toBe(shown);
+      expect(JSON.stringify(snapshot)).not.toContain("dana.before");
+    },
+  );
 });
 
 describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, the filter that keeps the person's own and counted gifts, and the read of the login's gifts without a donor, none (fix round F2))", () => {
@@ -224,6 +255,7 @@ describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, th
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.donations[0]).toMatchObject({
@@ -241,6 +273,7 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
     const lifetime = rpcs.filter((r) => r.fn.includes("lifetime"));
 
@@ -296,6 +329,10 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
 
           if (fn === "donor_own_pledges") {
             return Promise.resolve({ data: [], error: null });
+          }
+
+          if (fn === "donor_own_news_opt_out") {
+            return Promise.resolve({ data: false, error: null });
           }
 
           if (fn === "donor_own_avatar_state") {
@@ -364,12 +401,14 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       sessionClient: makeClient(holder),
       profileId: holder.profileId,
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     const guestBefore = await getDonorPortalSnapshot({
       sessionClient: makeClient(guest),
       profileId: guest.profileId,
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(holderBefore.donations).toEqual([]);
@@ -382,12 +421,14 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       sessionClient: makeClient(holder),
       profileId: holder.profileId,
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     const guestAfter = await getDonorPortalSnapshot({
       sessionClient: makeClient(guest),
       profileId: guest.profileId,
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(holderAfter.donations).toEqual([]);
@@ -432,6 +473,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.donationsComplete).toBe(false);
@@ -471,6 +513,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
+      loginEmail: null,
     });
 
     expect(snapshot.donationsComplete).toBe(true);
@@ -517,7 +560,11 @@ describe("the donor gift detail snapshot", () => {
       },
     );
 
-    return getDonorPortalSnapshot({ ...caller, sessionClient: client });
+    return getDonorPortalSnapshot({
+      ...caller,
+      sessionClient: client,
+      loginEmail: null,
+    });
   }
 
   it("uses one financial version for a linked gift across a refund", async () => {
@@ -596,6 +643,7 @@ test("keeps both allocations and the gift-wide reversal together across a page b
     sessionClient: client,
     profileId: "p-1",
     tenantId: "t-1",
+    loginEmail: null,
   });
 
   expect(snapshot.donations.find((g) => g.id === "split")).toMatchObject({

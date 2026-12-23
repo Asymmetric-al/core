@@ -18,6 +18,7 @@ export type AuditAction =
   | "donation_initiated"
   | "crm_export_created"
   | "support_report_exported"
+  | "receipt_file_downloaded"
   | "post_created"
   | "post_updated"
   | "post_deleted"
@@ -37,7 +38,7 @@ export type AuditAction =
 
 export type ExportAuditAction = Extract<
   AuditAction,
-  "crm_export_created" | "support_report_exported"
+  "crm_export_created" | "support_report_exported" | "receipt_file_downloaded"
 >;
 
 export type AuditDetailValue =

@@ -1292,8 +1292,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         if (
           pathname === "/rest/v1/profiles" &&
           searchParams.get("id") === `eq.${PROFILE_DONOR_A}` &&
-          searchParams.get("select") ===
-            "id,email,first_name,last_name,avatar_url"
+          searchParams.get("select") === "id,first_name,last_name,avatar_url"
         ) {
           return Response.json({
             id: PROFILE_DONOR_A,
