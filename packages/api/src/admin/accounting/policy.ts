@@ -25,6 +25,7 @@ const REFUSED: Record<PolicyRefusal, string> = {
   choice_unknown: RELOAD,
   choice_missing: RELOAD,
   choice_answer_unknown: RELOAD,
+  native_choices_not_asked: RELOAD,
   acceptance_missing: "Tick the box to confirm the rules.",
   reason_missing: "Say why the rules are changing.",
   reason_not_expected: RELOAD,

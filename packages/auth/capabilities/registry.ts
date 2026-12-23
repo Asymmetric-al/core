@@ -74,7 +74,7 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "accounting.manage_setup": {
     label: "Manage accounting setup",
     description:
-      "Start accounting setup for a legal entity, and prepare, abandon or approve its books in Asym.",
+      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, and change their accounts and board designations.",
     domain: "accounting",
     source: "code",
   },

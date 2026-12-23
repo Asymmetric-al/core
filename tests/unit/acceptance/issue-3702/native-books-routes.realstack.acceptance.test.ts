@@ -29,11 +29,13 @@ import type { Org } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import {
+  CHART,
   NOTHING,
   OPENING,
   bookEffects,
   booksServiceFor,
   callBooks,
+  confirmNativePolicy,
   whileBooksCanStart,
 } from "./native-books-harness";
 
@@ -45,6 +47,10 @@ const ANSWERS = {
   fieldOffices: "none",
   fiscalYearFirstMonth: 1,
   openingDate: OPENING,
+  chart: CHART.map(({ account_role: accountRole, ...words }) => ({
+    accountRole,
+    ...words,
+  })),
 };
 
 describe.skipIf(!ADMIN_URL)(
@@ -159,9 +165,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(prepared).toMatchObject({
           answers: ANSWERS,
           attestation: books.attestation.text,
-          waitingFor: ["books_not_usable_yet"],
+          waitingFor: ["policy_not_confirmed", "books_not_usable_yet"],
           decision: null,
         });
+        await confirmNativePolicy(db, org);
 
         const approval = {
           legalEntityId: org.entity,
@@ -236,6 +243,26 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("says in plain words what is wrong with the chart", async () => {
+      await inOrg(async (org) => {
+        const chart = ANSWERS.chart.filter(
+          ({ accountRole }) => accountRole !== "bank",
+        );
+
+        const response = await send(
+          POST,
+          await preparing({ answers: { ...ANSWERS, chart } }),
+        );
+
+        expect(response.status).toBe(422);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "role_needs_account",
+          error: BOOKS_REFUSED.role_needs_account,
+        });
+        await expect(bookEffects(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
     it("answers a malformed request, a foreign entity and an unknown field without writing", async () => {
       await inOrg(async (org) => {
         const other = await startedOrg(db);
@@ -245,6 +272,8 @@ describe.skipIf(!ADMIN_URL)(
           { answers: { ...ANSWERS, basis: "cash" } },
           { answers: { ...ANSWERS, openingDate: "2026-02-30" } },
           { answers: { ...ANSWERS, rate: 1 } },
+          { answers: { ...ANSWERS, chart: undefined } },
+          { answers: { ...ANSWERS, chart: [{ accountRole: "cash" }] } },
           { expectedPreparation: -1 },
           { attested: "yes" },
           { attestationSha256: "short" },

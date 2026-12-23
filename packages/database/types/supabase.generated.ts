@@ -17990,6 +17990,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_accounting_account: {
+        Args: {
+          p_account_id: string | null;
+          p_account_role: string | null;
+          p_action: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_name: string | null;
+          p_number: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       change_imports_switch: {
         Args: {
           p_expected_revision: number | null;
@@ -21285,6 +21301,10 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_chart: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_accounting_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -21491,6 +21511,22 @@ export type Database = {
           p_recipient_user_id: string | null;
           p_selector: string | null;
           p_surface: string | null;
+        };
+        Returns: Json;
+      };
+      record_board_designation: {
+        Args: {
+          p_amount_cents: number | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_decided_by: string | null;
+          p_decided_on: string | null;
+          p_designation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_name: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

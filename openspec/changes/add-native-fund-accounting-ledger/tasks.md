@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1 and 1.2 are built. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 2.2 and 2.3 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -49,7 +49,7 @@ Needs the accounting root (#1041).
 
 Needs the accounting policy (#1052).
 
-- [ ] 2.1 Offer a starter chart of accounts that finds every account by its role,
+- [x] 2.1 Offer a starter chart of accounts that finds every account by its role,
       from the confirmed policy version. Add to #1052's policy version the choices that
       ADR-0246 lists for Native books, the year-end exception standard, and the amount
       above which uncorrected differences are referred. For QuickBooks and Xero
@@ -58,9 +58,11 @@ Needs the accounting policy (#1052).
 - [ ] 2.2 Use Giving's Funds with their live restriction class, and add only what
       accounting needs: the program Fund for a missionary's support (#1055), and
       board designations. The mapping has no provider binding and does not wait for
-      a Posting Profile.
+      a Posting Profile. The live Funds and the board designations are built; the
+      program Fund waits for #1055.
 - [ ] 2.3 Hold what depends on a policy that nobody has confirmed, and tell Finance.
-      Test both the refusal and the posting.
+      Test both the refusal and the posting. The refusal is built and tested through
+      the one admission every posting will ask; the posting half comes with group 4.
 
 ## 3. Periods and close
 

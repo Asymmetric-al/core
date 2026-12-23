@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start/u;
+  /accounting_roots|accounting_source_|accounting_policy|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -40,11 +40,11 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
-  it("never touches the accounting table from the service, only the eight commands", () => {
+  it("never touches the accounting table from the service, only the eleven commands", () => {
     const service = read(SERVICE);
 
     expect(service).not.toMatch(
-      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_/u,
+      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_accounts|accounting_board_designations/u,
     );
     expect(service).not.toContain(".from(");
     expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
@@ -56,6 +56,9 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("prepare_native_books"',
       '.rpc("abandon_native_books"',
       '.rpc("approve_native_books"',
+      '.rpc("read_accounting_chart"',
+      '.rpc("change_accounting_account"',
+      '.rpc("record_board_designation"',
     ]);
   });
 
@@ -77,7 +80,23 @@ describe("AL-1041: one way in to Accounting", () => {
       ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/books";`);
     }
 
-    for (const file of ["index.ts", "policy.ts", "books.ts", "responses.ts"]) {
+    for (const [route, exported] of [
+      ["chart", "GET"],
+      ["chart/accounts", "ACCOUNT as POST"],
+      ["chart/designations", "DESIGNATION as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/chart";`);
+    }
+
+    for (const file of [
+      "index.ts",
+      "policy.ts",
+      "books.ts",
+      "chart.ts",
+      "responses.ts",
+    ]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
         /\.rpc\(|\.from\(/u,
       );
@@ -103,7 +122,11 @@ describe("AL-1041: one way in to Accounting", () => {
       .join("\n");
 
     expect(new Set(page.match(/@asym\/api\/[a-z/-]+/gu))).toStrictEqual(
-      new Set(["@asym/api/admin/accounting/answer"]),
+      new Set([
+        "@asym/api/admin/accounting/answer",
+        "@asym/api/admin/accounting/chart-answer",
+        "@asym/api/admin/accounting/native-choices",
+      ]),
     );
   });
 });
