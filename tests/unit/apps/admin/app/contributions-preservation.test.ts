@@ -78,7 +78,12 @@ describe("contributions lint repair preservation", () => {
       false,
     );
 
-    const anonymousRow = { ...firstRow, isAnonymous: true };
+    const anonymousRow = {
+      ...firstRow,
+      isAnonymous: true,
+      giverWithheld: true,
+    };
+
     expect(matchesContributionSearch(anonymousRow, "Sarah")).toBe(false);
     expect(matchesContributionSearch(anonymousRow, "anonymous")).toBe(true);
   });

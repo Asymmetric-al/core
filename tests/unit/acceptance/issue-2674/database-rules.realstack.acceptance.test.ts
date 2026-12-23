@@ -113,6 +113,14 @@ describe.skipIf(!ADMIN_URL)(
         ...giftRecord(side),
         action_type: "refund",
       }),
+      contribution_corrections: (side: Organization): Values => ({
+        ...giftRecord(side),
+        correction_type: "refund",
+      }),
+      contribution_operation_audit_events: (side: Organization): Values => ({
+        ...giftRecord(side),
+        operation: "refund",
+      }),
       contribution_receipt_snapshots: (side: Organization): Values => ({
         tenant_id: side.tenant,
         donation_id: side.donation,
@@ -291,14 +299,20 @@ describe.skipIf(!ADMIN_URL)(
           [
             [
               "contribution_adjustments",
+              "contribution_approval_notification_preferences",
+              "contribution_approval_notification_settings",
+              "contribution_approval_notifications",
               "contribution_approval_policies",
               "contribution_correction_requests",
+              "contribution_corrections",
               "contribution_notification_events",
               "contribution_notification_settings",
+              "contribution_operation_audit_events",
               "contribution_receipt_delivery_policies",
               "contribution_receipt_snapshots",
               "contribution_refund_attempts",
               "email_template_system_bindings",
+              "eve_run_summaries",
               "gift_receipt_records",
               "mission_control_attention_items",
               "mission_control_queues",
@@ -309,6 +323,15 @@ describe.skipIf(!ADMIN_URL)(
               "mission_control_tasks",
             ],
           ],
+        ),
+      ).resolves.toHaveProperty("rows", []);
+    });
+
+    it("no API role may enter the private schema, where migrations keep their saved copies", async () => {
+      await expect(
+        db.query(
+          `SELECT name FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS name
+            WHERE has_schema_privilege(name, 'private', 'USAGE')`,
         ),
       ).resolves.toHaveProperty("rows", []);
     });
@@ -344,9 +367,11 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ).resolves.toBe(refusal);
 
-          await outcome("DELETE FROM public.donations WHERE id = $1", [
-            side.donation,
-          ]);
+          await expect(
+            outcome("DELETE FROM public.donations WHERE id = $1 RETURNING id", [
+              side.donation,
+            ]),
+          ).resolves.toBe("accepted 1");
 
           await expect(
             outcome(pointsNowhere(table, "donation_id", "donations"), [id]),
@@ -384,7 +409,6 @@ describe.skipIf(!ADMIN_URL)(
       (table, column, parent, refusal) =>
         inTx(db, async () => {
           const side = await organization("A");
-          const parentTable = `contribution_${parent}s`;
 
           const id = await create(table, {
             ...validRow[table](side),
@@ -398,16 +422,18 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ).resolves.toBe(refusal);
 
-          await outcome(`DELETE FROM public.${parentTable} WHERE id = $1`, [
-            side[parent],
-          ]);
-
           await expect(
-            outcome(`SELECT 1 FROM public.${table} WHERE id = $1`, [id]),
+            outcome(
+              `DELETE FROM public.contribution_${parent}s WHERE id = $1 RETURNING id`,
+              [side[parent]],
+            ),
           ).resolves.toBe("accepted 1");
           await expect(
-            outcome(pointsNowhere(table, column, parentTable), [id]),
-          ).resolves.toBe("accepted 0");
+            outcome(
+              `SELECT 1 FROM public.${table} WHERE id = $1 AND ${column} IS NULL`,
+              [id],
+            ),
+          ).resolves.toBe("accepted 1");
         }),
     );
 
@@ -454,25 +480,41 @@ describe.skipIf(!ADMIN_URL)(
         await expect(claim(1)).resolves.toBe("accepted 1");
       }));
 
-    it("contribution_refund_attempts lets the service role update an attempt and never delete one", () =>
-      inTx(db, async () => {
-        const side = await organization("A");
-        await role(db, "service_role");
+    it.each([
+      ["contribution_refund_attempts", "idempotency_key", "refund-2"],
+      ["contribution_adjustments", "reason", "Changed"],
+      ["gift_receipt_records", "receipt_number", "R-2"],
+      ["contribution_corrections", "reason", "Changed"],
+      ["contribution_operation_audit_events", "reason", "Changed"],
+      ["contribution_correction_requests", "reason", "Changed"],
+      ["contribution_receipt_snapshots", "kind", "pdf"],
+    ] as const)(
+      "%s lets the service role add, read and update a row and never delete one",
+      (table, column, value) =>
+        inTx(db, async () => {
+          const side = await organization("A");
+          await role(db, "service_role");
 
-        const table = "contribution_refund_attempts";
-        const refusal = `42501 permission denied for table ${table}`;
-        const id = await create(table, validRow[table](side));
+          const refusal = `42501 permission denied for table ${table}`;
+          const id = await create(table, validRow[table](side));
 
-        await expect(
-          change(table, id, "idempotency_key", "refund-2"),
-        ).resolves.toBe("accepted 1");
-        await expect(
-          outcome(`DELETE FROM public.${table} WHERE id = $1`, [id]),
-        ).resolves.toBe(refusal);
-        await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
-          refusal,
-        );
-      }));
+          await expect(change(table, id, column, value)).resolves.toBe(
+            "accepted 1",
+          );
+          await expect(
+            outcome(`DELETE FROM public.${table} WHERE id = $1`, [id]),
+          ).resolves.toBe(refusal);
+          await expect(outcome(`TRUNCATE public.${table}`)).resolves.toBe(
+            refusal,
+          );
+          await expect(
+            outcome(
+              `SELECT 1 FROM public.${table} WHERE id = $1 AND ${column} = $2`,
+              [id, value],
+            ),
+          ).resolves.toBe("accepted 1");
+        }),
+    );
 
     describe("a row cannot point at another organization's record", () => {
       it.each([

@@ -61,7 +61,6 @@ import {
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
 import {
-  Activity,
   ArrowLeft,
   ChevronDown,
   HandCoins,
@@ -141,12 +140,7 @@ const CRM_RELATIONSHIP_EXTRA_SORT_LABELS = {
 const CRM_RELATIONSHIPS_LIST_ID = "crm-relationships-list";
 const CRM_RELATIONSHIPS_SUMMARY_ID = "crm-relationships-summary";
 
-/**
- * Below this panel width the toolbar cannot hold the search, every type
- * filter and the actions on one row, so Refresh and View join the search's
- * row and the types take the second (two rows, not three, at 1024).
- */
-const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1120;
+const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
 /**
  * Detail for the commitments figure: how many active pledges it covers, and
@@ -167,12 +161,11 @@ function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
   const parts: string[] = [];
 
   for (const { value, label } of CRM_RELATIONSHIP_DOMAIN_OPTIONS) {
-    const count = counts[value];
+    const count = counts[value] ?? 0;
 
     if (count > 0) {
-      const plural = value === "activity" ? "Activities" : label;
-      const noun = count === 1 ? crmRelationshipDomainLabel(value) : plural;
-      parts.push(`${count}\u00A0${noun.toLowerCase()}`);
+      const noun = count === 1 ? crmRelationshipDomainLabel(value) : label;
+      parts.push(`${count} ${noun.toLowerCase()}`.replaceAll(" ", "\u00A0"));
     }
   }
 
@@ -181,12 +174,6 @@ function describeRelationships(counts: CrmRelationshipReport["domainCounts"]) {
   ) : null;
 }
 
-/**
- * The report's four figures in the shared metric cards, one row of four from
- * 1024 up (compact on phones), so the first relationship starts soon after
- * the page heading. Each card has one line saying what its figure counts,
- * from the data where it can be, so the row reads evenly.
- */
 function CrmRelationshipsMetrics({
   report,
   isLoading,
@@ -235,26 +222,12 @@ function CrmRelationshipsMetrics({
       )
     : null;
 
-  const excludedCare = report?.excludedCareActivityCount;
   const counts = report?.domainCounts;
 
   const relationshipsDetail = counts ? describeRelationships(counts) : null;
 
-  let activityDetail: string | null = null;
-
-  if (excludedCare !== undefined) {
-    activityDetail =
-      excludedCare > 0
-        ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
-        : "From Member Care";
-  }
-
   return (
-    <MetricGrid
-      label="Relationship summary"
-      busy={state === "loading"}
-      className="lg:grid-cols-4"
-    >
+    <MetricGrid label="Relationship summary" busy={state === "loading"}>
       <MetricCard
         compactOnPhone
         icon={Network}
@@ -282,18 +255,6 @@ function CrmRelationshipsMetrics({
         }
         value={report?.householdCount}
         detail="Donors with a spouse on record"
-      />
-      <MetricCard
-        compactOnPhone
-        icon={Activity}
-        label="Activity"
-        state={
-          state === "ready" && report?.recentActivityCount === undefined
-            ? "unavailable"
-            : state
-        }
-        value={report?.recentActivityCount}
-        detail={activityDetail ?? DETAIL_PLACEHOLDER}
       />
     </MetricGrid>
   );
@@ -334,8 +295,8 @@ function CrmRelationshipsSourceBadges({
             monthly totals for each currency.
           </p>
           <p>
-            Activity comes from Member Care. Sensitive care entries are always
-            left out.
+            Member Care records stay in Member Care and are never listed or
+            counted here.
           </p>
         </div>
       </CollapsibleContent>
@@ -485,10 +446,6 @@ function CrmRelationshipProperty({
   );
 }
 
-/**
- * Every field of a relationship without a CRM record (pledges, activity,
- * missionaries): what the narrower grid tiers and phone cards leave out.
- */
 function CrmRelationshipDialog({
   relationship,
   onClose,

@@ -1316,6 +1316,8 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         "UPDATE public.email_send_logs SET error_code='email.complained',error_message='551' WHERE id=$1",
         [clean.id],
       );
+      await db.query("REINDEX INDEX public.mail_scrub_events");
+      await db.query("REINDEX INDEX public.mail_scrub_event_errors");
       await db.query(`CREATE OR REPLACE FUNCTION private.mail_reason_tokens(p_text text)
         RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
         BEGIN

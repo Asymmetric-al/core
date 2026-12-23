@@ -515,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
             const a = await acl(t);
             expect(a.anon ?? []).toEqual([]);
             expect(a.PUBLIC ?? []).toEqual([]);
+            expect(a.service_role ?? []).toContain("SELECT");
             expect(a.authenticated ?? []).toEqual(
               serverOnlyMissionaries(t) ? [] : ["SELECT"],
             );

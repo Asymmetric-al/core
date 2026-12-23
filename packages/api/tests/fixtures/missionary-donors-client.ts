@@ -225,7 +225,10 @@ export function createDonorListClient(
         return respondWithResult({ ...base, data: sliced }, range);
       }
 
-      if (name === "missionary_posted_effective_lines") {
+      if (
+        name === "missionary_posted_effective_lines" ||
+        name === "missionary_own_legacy_gifts"
+      ) {
         return Response.json([]);
       }
 

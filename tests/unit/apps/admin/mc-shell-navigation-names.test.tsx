@@ -6,6 +6,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  screen,
   within,
   waitFor,
 } from "@testing-library/react";
@@ -26,20 +27,29 @@ import { MCShell } from "../../../../apps/admin/app/mc-shell";
 import { useRef } from "react";
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { useStudioFullscreen } from "../../../../apps/admin/components/studio/shell-navigation-guard";
+import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
 
-const capabilities: string[] = [];
+import type {
+  StaffPersona,
+  StaffPersonaName,
+} from "../../../fixtures/staff-personas";
 
-const shellState = {
-  role: "admin",
+interface ShellState {
+  persona: StaffPersona;
+  pathname: string;
+  tenantName: string;
+}
+
+const shellState: ShellState = {
+  persona: STAFF_PERSONAS.tenant_admin,
   pathname: "/feed",
   tenantName: "Give Hope",
-  capabilities,
 };
 
 function initialState() {
   return createMCBootstrapState({
-    role: shellState.role,
-    capabilities: shellState.capabilities,
+    role: shellState.persona.role,
+    capabilities: shellState.persona.capabilities,
     tenant: { id: "t1", name: shellState.tenantName, slug: "give-hope" },
   });
 }
@@ -89,11 +99,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  shellState.role = "admin";
+  shellState.persona = STAFF_PERSONAS.tenant_admin;
   shellState.pathname = "/feed";
-
   shellState.tenantName = "Give Hope";
-  shellState.capabilities = [];
 });
 
 function FullscreenEditor({ active }: { active: boolean }) {
@@ -125,7 +133,7 @@ describe("Mission Control composed navigation names", () => {
       </AppRouterContext>,
     );
 
-    fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
+    fireEvent.click(view.getByRole("button", { name: "J Open profile menu" }));
     const menu = await view.findByRole("menu");
     expect(menu.textContent).toContain("staff@example.test");
     expect(menu.textContent).not.toContain("profile@example.test");
@@ -151,6 +159,43 @@ describe("Mission Control composed navigation names", () => {
     ).toBeNull();
   });
 
+  it("FR-95: names the profile button with the initials it shows, and with its purpose alone while it shows none", () => {
+    const view = render(
+      <AppRouterContext value={router}>
+        <PathnameContext value={shellState.pathname}>
+          <MCShell
+            initialState={createMCBootstrapState({
+              role: "admin",
+              userId: "staff",
+              tenantId: "t1",
+              email: "erin@example.test",
+              firstName: "Erin",
+              lastName: "Ellis",
+              tenant: { id: "t1", name: "Give Hope", slug: "give-hope" },
+            })}
+          >
+            <h1>Content</h1>
+          </MCShell>
+        </PathnameContext>
+      </AppRouterContext>,
+    );
+
+    expect(
+      view
+        .getByRole("button", { name: "EE Open profile menu" })
+        .hasAttribute("aria-label"),
+    ).toBe(false);
+    cleanup();
+    render(
+      <Shell>
+        <h1>Content</h1>
+      </Shell>,
+    );
+    expect(
+      screen.getByRole("button", { name: "Open profile menu" }),
+    ).toBeTruthy();
+  });
+
   it("renders header controls and a stable shortcut before hydration", () => {
     const html = renderToString(
       <Shell>
@@ -158,7 +203,7 @@ describe("Mission Control composed navigation names", () => {
       </Shell>,
     );
 
-    expect(html).toContain("Open Mission Control search");
+    expect(html).toContain("Search pages in Mission Control");
     expect(html).toContain("Open profile menu");
     expect(html).toContain("Ctrl+K");
   });
@@ -188,7 +233,7 @@ describe("Mission Control composed navigation names", () => {
       view.queryByRole("button", { name: "Open profile menu" }),
     ).toBeNull();
     expect(
-      view.queryByRole("button", { name: "Open Mission Control search" }),
+      view.queryByRole("button", { name: "Search pages in Mission Control" }),
     ).toBeNull();
     expect(view.getByRole("heading", { name: "Studio editor" })).toBeTruthy();
     view.rerender(
@@ -348,14 +393,14 @@ describe("Mission Control composed navigation names", () => {
     expect(view.container.querySelector('img[src*="shadcnstudio"]')).toBeNull();
   });
 
-  it.each([
-    ["admin", ["Account", "Administration", "Members", "About"]],
-    ["finance", ["Account", "Administration", "Members", "About"]],
-    ["staff", ["Account", "About"]],
+  it.each<[StaffPersonaName, string[]]>([
+    ["tenant_admin", ["Account", "Administration", "Members", "About"]],
+    ["finance", ["Account", "About"]],
+    ["mobilizer", ["Account", "About"]],
   ])(
     "offers %s only the profile shortcuts their sidebar shows",
-    async (role, expected) => {
-      shellState.role = role;
+    async (name, expected) => {
+      shellState.persona = STAFF_PERSONAS[name];
 
       const view = render(
         <Shell>
@@ -375,10 +420,10 @@ describe("Mission Control composed navigation names", () => {
     },
   );
 
-  it.each(["admin", "finance", "staff"] as const)(
+  it.each(["tenant_admin", "finance", "mobilizer"] as const)(
     "offers %s their own account, outside the administration pages (N4)",
-    async (role) => {
-      shellState.role = role;
+    async (name) => {
+      shellState.persona = STAFF_PERSONAS[name];
 
       const view = render(
         <Shell>
@@ -392,10 +437,10 @@ describe("Mission Control composed navigation names", () => {
     },
   );
 
-  it.each(["admin", "finance"] as const)(
+  it.each(["tenant_admin", "member_care_tenant_admin"] as const)(
     "points %s profile menu shortcuts at /settings and /settings/teams",
-    async (role) => {
-      shellState.role = role;
+    async (name) => {
+      shellState.persona = STAFF_PERSONAS[name];
 
       const view = render(
         <Shell>
@@ -529,7 +574,7 @@ describe("Mission Control composed navigation names", () => {
   });
 
   it("lists only the destinations the viewer's role works in", () => {
-    shellState.role = "finance";
+    shellState.persona = STAFF_PERSONAS.finance;
 
     const view = render(
       <Shell>
@@ -538,7 +583,9 @@ describe("Mission Control composed navigation names", () => {
     );
 
     expect(view.getByRole("link", { name: "Contributions" })).toBeTruthy();
-    expect(view.queryByRole("link", { name: "CRM" })).toBeNull();
+    expect(view.getByRole("link", { name: "CRM" })).toBeTruthy();
+    expect(view.queryByRole("link", { name: "Member Care" })).toBeNull();
+    expect(view.queryByRole("link", { name: "Administration" })).toBeNull();
   });
 
   it("lists Member Care in the sidebar only when the signed-in context carries care.access", () => {
@@ -553,7 +600,7 @@ describe("Mission Control composed navigation names", () => {
     ).toHaveLength(0);
     cleanup();
 
-    shellState.capabilities = ["care.access"];
+    shellState.persona = STAFF_PERSONAS.member_care_tenant_admin;
 
     const withCare = render(
       <Shell>

@@ -167,6 +167,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
+  "public.crm_donor_giving_keys(p_tenant_id uuid, p_sort text, p_descending boolean, p_limit integer, p_after_value text, p_after_id uuid)",
   "public.crm_donor_posted_summaries(p_tenant_id uuid, p_donor_ids uuid[])",
   "public.current_tenant_shell()",
   "public.current_user_memberships(target_tenant uuid)",
@@ -207,8 +208,10 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
+  "public.staff_contribution_list(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[], p_donation_ids uuid[], p_statuses text[], p_donation_types text[], p_payment_methods text[], p_sources text[], p_gift_date_from date, p_gift_date_to date, p_amount_min numeric, p_amount_max numeric, p_anonymous_only boolean, p_search_pattern text, p_search_donor_ids uuid[], p_sort text, p_descending boolean, p_after_value text, p_after_id uuid, p_limit integer)",
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[])",
+  "public.staff_giving_months(p_from_month date, p_to_month date)",
   "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
   "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
   "public.staff_post_authors(p_post_ids uuid[])",
@@ -234,6 +237,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_missionary_subject(p_tenant_id uuid, p_missionary_id uuid)",
   "public.web_studio_publish_hold(p_tenant_id uuid, p_doc_kind text, p_doc_id uuid)",
   "public.web_studio_publish_hosts(p_tenant_id uuid)",
+  "public.web_studio_release_fund_unavailable(p_tenant_id uuid, p_release_id uuid)",
   "public.web_studio_site_live_host(p_tenant_id uuid, p_site_id uuid)",
   "public.worker_records(p_assignment_id uuid)",
 ]);
@@ -262,6 +266,7 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_entries",
   "gift_receipt_facts",
   "posted_gift_successors",
+  "contribution_dating_facts",
 ]);
 
 export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
@@ -688,6 +693,11 @@ posted_identities as (
                 and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
                 and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='command_digest')
              then 'posted_gift_successors'
+           when (n.nspname = 'public' and c.relname = 'contribution_dating_facts')
+             or exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='supersedes_dating_fact_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='delivery_basis')
+             then 'contribution_dating_facts'
          end as canonical
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
@@ -1059,7 +1069,8 @@ select jsonb_build_object(
       (2, 'posted_gift_lines'),
       (3, 'posted_gift_entries'),
       (4, 'gift_receipt_facts'),
-      (5, 'posted_gift_successors')
+      (5, 'posted_gift_successors'),
+      (6, 'contribution_dating_facts')
     ) as t(ord, name)
     where (
       t.name in ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries')
@@ -1080,7 +1091,9 @@ select jsonb_build_object(
         or exists (select 1 from posted_identities pi where pi.canonical = 'gift_receipt_facts')
       )
     ) or (t.name = 'posted_gift_successors' and (to_regprocedure('private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)') is not null
-      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))), '[]'::jsonb),
+      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))
+      or (t.name = 'contribution_dating_facts' and (to_regprocedure('private.contribution_dating_facts_insert_guard()') is not null
+      or exists (select 1 from posted_identities pi where pi.canonical='contribution_dating_facts')))), '[]'::jsonb),
   'posted_triggers', coalesce((
     select jsonb_agg(jsonb_build_object(
       'table', pi.table_name,
@@ -4763,6 +4776,7 @@ DECLARE
   v_entry_id UUID;
   v_fact_id UUID;
   v_successor_id UUID;
+  v_dating_fact_id UUID;
   v_mode TEXT;
   v_tbl TEXT;
   v_row_id UUID;
@@ -4843,6 +4857,16 @@ BEGIN
     ) RETURNING id INTO STRICT v_successor_id;
   END IF;
 
+  IF to_regclass('public.contribution_dating_facts') IS NOT NULL THEN
+    INSERT INTO public.contribution_dating_facts (
+      tenant_id, posted_gift_id, legal_entity_id, currency, gift_method, delivery_basis,
+      policy_identity, policy_version, policy_digest, time_zone, gift_date, tax_year, idempotency_key
+    ) VALUES (
+      v_tenant_id, v_gift_id, v_entity_id, 'usd', 'cash', 'received',
+      'probe', 1, 'probe', 'UTC', CURRENT_DATE, EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER, 'probe'
+    ) RETURNING id INTO STRICT v_dating_fact_id;
+  END IF;
+
   SET CONSTRAINTS ALL IMMEDIATE;
 
   FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
@@ -4855,7 +4879,8 @@ BEGIN
           ('posted_gift_lines', v_line_id),
           ('posted_gift_entries', v_entry_id),
           ('gift_receipt_facts', v_fact_id),
-          ('posted_gift_successors', v_successor_id)
+          ('posted_gift_successors', v_successor_id),
+          ('contribution_dating_facts', v_dating_fact_id)
         ) AS t(tbl, row_id)
        WHERE t.row_id IS NOT NULL
     LOOP

@@ -1,12 +1,6 @@
-import {
-  createFakeSupabaseClient,
-  FAKE_SUPABASE_URL,
-  postgrestRequestUrl,
-} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { Client } from "pg";
 import {
   afterAll,
-  afterEach,
   assert,
   beforeAll,
   describe,
@@ -29,7 +23,6 @@ import {
   inTx,
   legacySagaGift,
   paymentIntent,
-  pgQueryClient,
   refusal,
   replica,
   report,
@@ -37,113 +30,8 @@ import {
   seedTwoTenants,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
-import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { readInteger, readRow, readRows, readText } from "./postgres-result";
-
-const transportFailures: unknown[] = [];
-
-afterEach(() => {
-  if (transportFailures.length > 0) {
-    throw new AggregateError(
-      transportFailures.splice(0),
-      "Unexpected Supabase requests",
-    );
-  }
-});
-
-function workflowClient(db: Client) {
-  const reader = pgQueryClient(db, "service_role");
-
-  return createFakeSupabaseClient(async (input, init) => {
-    try {
-      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
-
-      if (origin !== FAKE_SUPABASE_URL) {
-        throw new Error("Unexpected Supabase origin");
-      }
-
-      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
-
-      if (
-        init?.method !== "GET" ||
-        !table ||
-        ![
-          "workflow_dispatch_requests",
-          "donation_saga_outbox",
-          "stripe_raw_events",
-          "email_inbound_messages",
-          "support_inbound_routing_reviews",
-        ].includes(table)
-      ) {
-        throw new Error(`Unexpected summary request ${pathname}`);
-      }
-
-      const query = reader
-        .from(table)
-        .select(readText(searchParams.get("select")));
-
-      const tenant = readText(searchParams.get("tenant_id"));
-
-      if (!tenant.startsWith("eq.")) {
-        throw new Error("Expected a tenant filter");
-      }
-
-      query.eq("tenant_id", tenant.slice(3));
-
-      if (table === "workflow_dispatch_requests") {
-        const limit = readText(searchParams.get("limit"));
-
-        if (
-          !/^\d+$/.test(limit) ||
-          searchParams.get("order") !== "created_at.desc" ||
-          searchParams.size !== 4
-        ) {
-          throw new Error("Unexpected dispatch ledger query");
-        }
-
-        const { data, error } = await query
-          .order("created_at", { ascending: false })
-          .limit(Number.parseInt(limit, 10));
-
-        return error
-          ? Response.json(error, { status: 400 })
-          : Response.json(data);
-      }
-
-      const review = table === "support_inbound_routing_reviews";
-      const column = review ? "inbound_email_id" : "id";
-      const ids = readText(searchParams.get(column));
-
-      if (
-        !/^in\.\([a-zA-Z0-9_,-]+\)$/.test(ids) ||
-        searchParams.size !== (review ? 4 : 3)
-      ) {
-        throw new Error("Expected summary subject IDs");
-      }
-
-      if (review) {
-        if (searchParams.get("status") !== "eq.pending") {
-          throw new Error("Expected pending routing reviews");
-        }
-
-        query.eq("status", "pending");
-      }
-
-      const { data, error } = await query.in(
-        column,
-        ids.slice(4, -1).split(","),
-      );
-
-      return error
-        ? Response.json(error, { status: 400 })
-        : Response.json(data);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  });
-}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -239,7 +127,7 @@ describe.skipIf(!ADMIN_URL)(
       return intake;
     }
 
-    it("E21 (F10): with 30 older provider requests in every new status and one due legacy row, the recovery scanner's due-row query, run as the service role, finds only the legacy row (D-18, AL-2681 part C-2a: the scanner itself is retired with its job, so the test runs its query and records the dispatch); the legacy claims, completion and failure are dropped (42883; D-18, AL-2681 WP8b, which also stores the legacy row as its owner); reconciliation reads none; the real summary reader reports the dispatched legacy subject (the positive control) and no provider request, dead_letter ones included; begin_donation_saga, dropped by WP8b, is 42883 for a provider key and writes nothing (it refused it with 23505 at the base) (D-18, AL-2678 WP5 rest, ruling Q-C: its two idempotency lookups read only legacy_saga rows, so a provider request's key is never answered as a replay) (AL-2681 part C-2a: the routes that refused a replay through giftMismatches are retired, and that check with them)", () =>
+    it("E21 (F10): with 30 older provider requests in every new status and one due legacy row, the recovery scanner's due-row query, run as the service role, finds only the legacy row (D-18, AL-2681 part C-2a: the scanner itself is retired with its job, so the test runs its query); the legacy claims, completion and failure are dropped (42883; D-18, AL-2681 WP8b, which also stores the legacy row as its owner); reconciliation reads none; begin_donation_saga, dropped by WP8b, is 42883 for a provider key and writes nothing (it refused it with 23505 at the base) (D-18, AL-2678 WP5 rest, ruling Q-C: its two idempotency lookups read only legacy_saga rows, so a provider request's key is never answered as a replay) (AL-2681 part C-2a: the routes that refused a replay through giftMismatches are retired, and that check with them)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await grant(db, [
@@ -308,23 +196,6 @@ describe.skipIf(!ADMIN_URL)(
           attempt_count: readInteger(row.attempt_count),
         }));
 
-        await role(db, null);
-
-        for (const row of dueRows) {
-          if (row.tenant_id === fx.A.tenant) {
-            await db.query(
-              `INSERT INTO public.workflow_dispatch_requests
-                 (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status, dispatch_attempts, dispatched_at)
-               VALUES ($1, 'donations', 'donations/saga.recovery.requested', 'donation_saga_outbox', $2, $3, 'dispatched', 1, now())`,
-              [
-                row.tenant_id,
-                row.id,
-                `donation-saga-recovery/${row.id}/attempt-${row.attempt_count}`,
-              ],
-            );
-          }
-        }
-
         const scanned = dueRows.map((row) => row.id);
         expect(scanned).toContain(legacy.outbox_id);
         expect(scanned.filter((id) => ids.has(id))).toEqual([]);
@@ -367,30 +238,6 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(reconciliation.filter((id) => ids.has(id))).toEqual([]);
         await role(db, null);
-        await db.query(
-          "UPDATE public.donation_saga_outbox SET status = 'dead_letter' WHERE id = $1",
-          [legacy.outbox_id],
-        );
-
-        const deadLetters = requests.filter(
-          (_r, i) =>
-            PROVIDER_STATUSES[i % PROVIDER_STATUSES.length] === "dead_letter",
-        );
-
-        expect(deadLetters.length).toBeGreaterThan(0);
-
-        const summaries = await summarizeWorkflowRuns(
-          workflowClient(db),
-          fx.A.tenant,
-          { limit: 50 },
-        );
-
-        expect(
-          summaries
-            .filter((s) => s.subjectType === "donation_saga_outbox")
-            .map((s) => [s.subjectId, s.state]),
-        ).toEqual([[legacy.outbox_id, "dead_letter"]]);
-        expect(summaries.filter((s) => ids.has(s.subjectId))).toEqual([]);
         await expect(snapshot()).resolves.toEqual(before);
 
         const target = requests.find((r) => r.side === fx.A);

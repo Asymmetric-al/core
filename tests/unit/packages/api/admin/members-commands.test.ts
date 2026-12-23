@@ -821,6 +821,71 @@ describe.each([
   },
 );
 
+describe("a missionary's invitation is made from their worker record, never from the Members command (FR-109)", () => {
+  const rpc = vi.fn();
+
+  beforeEach(() => {
+    selectMember(makeAuth("staff", { isTenantAdmin: true }));
+    h.dispatch.mockClear();
+    rpc.mockReset().mockResolvedValue({
+      data: {
+        invitation_id: INV_ID,
+        tenant_id: TENANT,
+        role: "missionary",
+        staff_role: null,
+        is_tenant_admin: false,
+        expires_at: "2026-12-07T00:00:00Z",
+        outcome: "queued",
+        dispatch_id: TARGET_ROW,
+      },
+      error: null,
+    });
+    h.session.mockResolvedValue({ rpc });
+  });
+
+  it.each([
+    ["as Members sent it before", { staffRole: null, isTenantAdmin: false }],
+    ["with a staff sub-role", { staffRole: "finance", isTenantAdmin: false }],
+    ["as an administrator", { staffRole: null, isTenantAdmin: true }],
+    ["with no reason", { staffRole: null, isTenantAdmin: false, reason: " " }],
+  ])(
+    "refuses a missionary %s with 400 and what to do, and never reaches the database or the mail queue",
+    async (_case, fields) => {
+      const response = await invitationsPOST(
+        jsonRequest("/api/admin/members/invitations", {
+          email: "missionary@example.org",
+          role: "missionary",
+          reason: "Joining the field team",
+          ...fields,
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      await expect(response.json()).resolves.toMatchObject({
+        error:
+          "A missionary's invitation names their worker record. Reload Members and choose the worker.",
+      });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(h.dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a class it does not know without the missionary's words, and never reaches the database", async () => {
+    const response = await invitationsPOST(
+      jsonRequest("/api/admin/members/invitations", {
+        email: "donor@example.org",
+        role: "donor",
+        reason: "Not a member class",
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.text()).resolves.not.toContain("worker record");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
   const base = {
     id: INV_ID,

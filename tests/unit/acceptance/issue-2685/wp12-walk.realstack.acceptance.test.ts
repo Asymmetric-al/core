@@ -11,7 +11,10 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 import { readCommand } from "../issue-2681/postgres-result";
-import { MissionarySupportLine } from "../../../../packages/api/src/donate/recurring-contract";
+import {
+  MissionarySupportLine,
+  VerifiedDonorCommitment,
+} from "../../../../packages/api/src/donate/recurring-contract";
 import {
   adoptInvoiceCase,
   cancelCommitmentAsStaff,
@@ -23,10 +26,12 @@ import {
   claimArgs,
   reportArgs,
 } from "../../../../packages/api/src/donate/recurring-operations/run";
+import { readInvoicePayments } from "../../../../packages/api/src/donate/recurring-operations/invoice-payments";
 import { donorRecurring } from "../../../../packages/api/src/donor-portal/recurring";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 import {
   invoiceApplyArgs,
+  storedEventPayload,
   subscriptionApplyArgs,
 } from "../../../../packages/api/src/stripe/payment-event-types";
 import {
@@ -72,6 +77,38 @@ type CallerCommand =
 
 const sid = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+
+type Method = {
+  id: string;
+  type: string;
+  card?: {
+    brand: string;
+    last4: string;
+    exp_month: number;
+    exp_year: number;
+  };
+};
+
+const cardMethod = (
+  brand: string,
+  last4: string,
+  exp_month: number,
+  exp_year: number,
+  id = sid("pm"),
+): Method => ({
+  id,
+  type: "card",
+  card: { brand, last4, exp_month, exp_year },
+});
+
+const shownCard = (
+  pm_brand: string | null,
+  pm_last4: string | null,
+  pm_exp_month: number | null,
+  pm_exp_year: number | null,
+) => ({ pm_brand, pm_last4, pm_exp_month, pm_exp_year });
+
+const noCard = shownCard(null, null, null, null);
 
 type Gift = {
   group: string;
@@ -253,7 +290,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     cycle: number,
     amount: number,
     due = amount,
+    paidWith: { method?: Method; at?: number; saved?: Method | null } = {},
   ) {
+    const { method, at, saved = method } = paidWith;
     const id = cycle === 0 ? gift.firstInvoice : sid("in");
     const start = T0 + cycle * MONTH;
     const pi = cycle === 0 ? gift.firstIntent : sid("pi");
@@ -294,14 +333,20 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
     const stored = await storeEvent(db, side, {
       type: "invoice.paid",
+      created: at,
       payload: (e) => ({ ...e, data: { object } }),
     });
 
     const claimed = await claimEvent(db, stored.id);
 
-    const args = invoiceApplyArgs(stored.id, readInteger(claimed.attempt), {
+    const read = await readInvoicePayments(async () => ({
       id,
       object: "invoice",
+      parent: {
+        subscription_details: {
+          subscription: { id: gift.sub, default_payment_method: saved ?? null },
+        },
+      },
       payments: {
         object: "list",
         data: [
@@ -309,11 +354,22 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
             id: sid("inpay"),
             object: "invoice_payment",
             status: "paid",
-            payment: { type: "payment_intent", payment_intent: pi },
+            payment: {
+              type: "payment_intent",
+              payment_intent: method
+                ? { id: pi, payment_method: method.id }
+                : pi,
+            },
           },
         ],
       },
-    });
+    }));
+
+    const args = invoiceApplyArgs(
+      stored.id,
+      readInteger(claimed.attempt),
+      read,
+    );
 
     return await asService(
       "SELECT public.apply_invoice(p_event => $1::uuid, p_attempt => $2::integer, p_payments => $3::jsonb) AS r",
@@ -333,6 +389,307 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
     return { A, ...start };
   }
+
+  describe("AL-3627: the card that pays the monthly gift", () => {
+    async function donorGift() {
+      const { A, workerA } = await world(db);
+      const owner = await person(db, A, { link: true });
+
+      const caller = session({
+        user: owner.user,
+        tenant: A.tenant,
+        assignment: await donorAssignment(db, A.tenant, owner.user),
+      });
+
+      const { gift } = await checkout(A, owner, workerA, {
+        customer: sid("cus"),
+        product: sid("prod"),
+      });
+
+      let next: Method | undefined;
+
+      const portal = donorRecurring({
+        rpc: caller.rpc,
+        tenantId: A.tenant,
+        adapter: {
+          createSetupIntent: async () => ({
+            setupIntentId: sid("seti"),
+            clientSecret: "fixture",
+          }),
+          retrieveSetupIntent: async ({ setupIntentId }) => ({
+            id: setupIntentId,
+            status: "succeeded",
+            customer: gift.customer,
+            usage: "off_session",
+            livemode: false,
+            payment_method: {
+              ...requiredFixture(next),
+              customer: gift.customer,
+            },
+          }),
+        },
+      });
+
+      async function changeCard(method: Method, answered?: Method) {
+        next = method;
+        const { revision } = requiredFixture((await portal.list())[0]);
+
+        const { setupId, setupIntentId } = await portal.setup(gift.group, {
+          revision,
+        });
+
+        const change = await portal.confirm(gift.group, {
+          revision,
+          key: randomUUID(),
+          setupId,
+          setupIntentId,
+        });
+
+        await send(change.op_id, () => ({
+          result: "succeeded",
+          providerObjectId: gift.sub,
+          paymentMethod: answered,
+        }));
+      }
+
+      async function cardReport(
+        method: Method,
+        at: number,
+        name = "payment_method.automatically_updated",
+      ) {
+        const stored = await storeEvent(db, A, {
+          type: name,
+          created: at,
+          payload: (event) =>
+            readRow(
+              storedEventPayload(name, {
+                ...event,
+                data: {
+                  object: {
+                    ...method,
+                    object: "payment_method",
+                    customer: gift.customer,
+                    billing_details: { name: "Private Name" },
+                    card: { ...method.card, fingerprint: "PrivatePrint" },
+                  },
+                },
+              }),
+            ),
+        });
+
+        const claimed = await claimEvent(db, stored.id);
+
+        const args = subscriptionApplyArgs(
+          stored.id,
+          readInteger(claimed.attempt),
+        );
+
+        return {
+          stored,
+          result: await asService(
+            "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
+            [args.p_event, args.p_attempt],
+          ),
+        };
+      }
+
+      const pays = async (
+        cycle: number,
+        method: Method | undefined,
+        at: number,
+        saved = method,
+      ) => {
+        await expect(
+          invoicePaid(A, gift, cycle, 2500, 2500, {
+            method,
+            at,
+            saved: saved ?? null,
+          }),
+        ).resolves.toMatchObject({ outcome: "applied" });
+      };
+
+      return { A, gift, portal, changeCard, cardReport, pays };
+    }
+
+    const now = () => Math.floor(Date.now() / 1000);
+
+    it("the first paid month shows the donor the card that paid", () =>
+      inTx(db, async () => {
+        const { portal, pays } = await donorGift();
+        await pays(0, cardMethod("visa", "4242", 1, 2027), now());
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("visa", "4242", 1, 2027),
+        ]);
+      }));
+
+    it("a confirmed change shows the new card, and no card while its details are unknown", () =>
+      inTx(db, async () => {
+        const { changeCard, portal, pays } = await donorGift();
+        await pays(0, cardMethod("visa", "4242", 1, 2027), now() - 60);
+        const second = cardMethod("mastercard", "4444", 11, 2030);
+        await changeCard(second, second);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("mastercard", "4444", 11, 2030),
+        ]);
+        const third = cardMethod("amex", "0005", 8, 2031);
+        await changeCard(third);
+        await expect(portal.list()).resolves.toMatchObject([noCard]);
+        await pays(1, third, now() + 60);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("amex", "0005", 8, 2031),
+        ]);
+      }));
+
+    it("a late payment report of the previous card does not undo a confirmed change", () =>
+      inTx(db, async () => {
+        const { portal, changeCard, cardReport, pays } = await donorGift();
+        const old = cardMethod("visa", "4242", 1, 2027);
+        await pays(0, old, now() - 120);
+        const replacement = cardMethod("mastercard", "4444", 11, 2030);
+        await changeCard(replacement, replacement);
+        await pays(1, old, now() - 60);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("mastercard", "4444", 11, 2030),
+        ]);
+
+        const late = await cardReport(
+          { ...old, card: { ...requiredFixture(old.card), exp_year: 2032 } },
+          now() + 60,
+        );
+
+        expect(late.result).toMatchObject({ outcome: "not_recurring" });
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("mastercard", "4444", 11, 2030),
+        ]);
+      }));
+
+    it.each(["payment_method.automatically_updated", "payment_method.updated"])(
+      "the gift follows %s, and an older or repeated one changes nothing",
+      (type) =>
+        inTx(db, async () => {
+          const { portal, cardReport, pays } = await donorGift();
+          const card = cardMethod("visa", "4242", 1, 2027);
+          const at = now();
+          await pays(0, card, at);
+
+          const beforePayment = await cardReport(
+            cardMethod("visa", "4242", 1, 2030, card.id),
+            at - 10,
+            type,
+          );
+
+          expect(beforePayment.result).toMatchObject({ outcome: "unchanged" });
+          await expect(portal.list()).resolves.toMatchObject([
+            shownCard("visa", "4242", 1, 2027),
+          ]);
+
+          const elsewhere = await donorGift();
+          await elsewhere.pays(0, card, at);
+
+          const renewed = cardMethod("visa", "1881", 1, 2031, card.id);
+          const { stored, result } = await cardReport(renewed, at + 20, type);
+          expect(result).toMatchObject({ outcome: "applied" });
+          expect(JSON.stringify(stored.payload)).not.toContain("Private");
+          await expect(portal.list()).resolves.toMatchObject([
+            shownCard("visa", "1881", 1, 2031),
+          ]);
+
+          const older = await cardReport(card, at + 10, type);
+          expect(older.result).toMatchObject({ outcome: "unchanged" });
+          const repeated = await cardReport(renewed, at + 20, type);
+          expect(repeated.result).toMatchObject({ outcome: "unchanged" });
+          await expect(portal.list()).resolves.toMatchObject([
+            shownCard("visa", "1881", 1, 2031),
+          ]);
+
+          await expect(elsewhere.portal.list()).resolves.toMatchObject([
+            shownCard("visa", "4242", 1, 2027),
+          ]);
+        }),
+    );
+
+    it("a month paid with another card shows it once it is the saved one", () =>
+      inTx(db, async () => {
+        const { portal, pays } = await donorGift();
+        const at = now();
+        await pays(0, cardMethod("visa", "4242", 1, 2027), at);
+        await pays(1, cardMethod("mastercard", "4444", 11, 2030), at + 10);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("mastercard", "4444", 11, 2030),
+        ]);
+      }));
+
+    it("a month paid with another card keeps the saved one while that stays saved", () =>
+      inTx(db, async () => {
+        const { portal, pays } = await donorGift();
+        const saved = cardMethod("visa", "4242", 1, 2027);
+        const other = cardMethod("mastercard", "4444", 11, 2030);
+        const at = now();
+        await pays(0, saved, at);
+        await pays(1, other, at + 10, saved);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("visa", "4242", 1, 2027),
+        ]);
+      }));
+
+    it("a payment read before a renewal does not put the earlier expiry back", () =>
+      inTx(db, async () => {
+        const { portal, cardReport, pays } = await donorGift();
+        const card = cardMethod("visa", "4242", 1, 2027);
+        const at = now();
+        await pays(0, card, at);
+        const renewed = cardMethod("visa", "4242", 1, 2031, card.id);
+        await cardReport(renewed, at + 20);
+        await pays(1, card, at + 10);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("visa", "4242", 1, 2031),
+        ]);
+      }));
+
+    it("reports of an earlier month do not replace the card of a later one", () =>
+      inTx(db, async () => {
+        const { portal, pays } = await donorGift();
+        const at = now();
+        await pays(1, cardMethod("mastercard", "4444", 11, 2030), at);
+        await pays(0, cardMethod("visa", "4242", 1, 2027), at - 100);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("mastercard", "4444", 11, 2030),
+        ]);
+      }));
+
+    it("a month paid without a card empties the card, and one without details changes nothing", () =>
+      inTx(db, async () => {
+        const { portal, cardReport, pays } = await donorGift();
+        const at = now();
+        const card = cardMethod("visa", "4242", 1, 2027);
+        await pays(0, undefined, at);
+        await expect(portal.list()).resolves.toMatchObject([noCard]);
+        await pays(1, card, at + 10);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("visa", "4242", 1, 2027),
+        ]);
+        await pays(2, undefined, at + 20);
+        await pays(3, card, at + 30, { id: card.id, type: "card" });
+        await cardReport({ id: card.id, type: "card" }, at + 40);
+        await expect(portal.list()).resolves.toMatchObject([
+          shownCard("visa", "4242", 1, 2027),
+        ]);
+        await pays(4, { id: sid("pm"), type: "us_bank_account" }, at + 50);
+        await expect(portal.list()).resolves.toMatchObject([noCard]);
+      }));
+
+    it("a card report for a payment method no monthly gift uses is not a monthly gift's", () =>
+      inTx(db, async () => {
+        const { cardReport } = await donorGift();
+
+        const report = await cardReport(
+          cardMethod("visa", "4242", 1, 2027),
+          now(),
+        );
+
+        expect(report.result).toMatchObject({ outcome: "not_recurring" });
+      }));
+  });
 
   it("retries confirm the collected first invoice while its allocation stays in review without a gift", () =>
     inTx(db, async () => {
@@ -619,17 +976,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       });
 
       const [mine] = await portal.list();
-      expect(mine).toMatchObject({
+      const gift = VerifiedDonorCommitment.parse(mine);
+      expect(gift).toMatchObject({
         group_id: first.gift.group,
         status: "active",
         amount_cents: 2500,
       });
-      const gift = requiredFixture(mine);
+      const lineId = requiredFixture(gift.lines[0]).line_id;
 
       const raised = await portal.amount(first.gift.group, {
         revision: gift.revision,
         key: randomUUID(),
-        lineId: requiredFixture(gift.lines[0]).line_id,
+        lineId,
         cents: 3000,
         fee: 0,
       });
@@ -639,7 +997,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         providerObjectId: first.gift.sub,
         items: [
           {
-            lineId: requiredFixture(gift.lines[0]).line_id,
+            lineId,
             itemId: first.gift.item,
             priceId: sid("price"),
           },
