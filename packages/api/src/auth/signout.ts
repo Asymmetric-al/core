@@ -147,6 +147,9 @@ function createAuthClient(request: Request) {
 
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
 
+  const endCookies = () =>
+    sessionEndCookies(policy, "signed_out", requestCookies);
+
   const currentCookies = () => {
     const jar = new Map(requestCookies.map((c) => [c.name, c.value]));
 
@@ -183,6 +186,7 @@ function createAuthClient(request: Request) {
     supabase,
     settle: session.settle,
     revokePreRelease,
+    endCookies,
     pendingCookies,
     pendingHeaders,
   };
@@ -283,7 +287,7 @@ function noStoreJson<TBody>(body: TBody, init?: ResponseInit) {
   return response;
 }
 
-function clearSessionCookies(request: Request, response: NextResponse) {
+async function endSessionCookies(request: Request, response: NextResponse) {
   const policy = sessionCookiePolicyForRequest(request);
 
   if (!policy) {
@@ -291,26 +295,12 @@ function clearSessionCookies(request: Request, response: NextResponse) {
   }
 
   const present = parseCookieHeader(request.headers.get("cookie"));
+  const ended = await sessionEndCookies(policy, "signed_out", present);
 
-  for (const { name, value, options } of sessionCookieClears(policy, present)) {
-    response.cookies.set(name, value, options);
-  }
-}
-
-async function recordSignOut(request: Request, response: NextResponse) {
-  const policy = sessionCookiePolicyForRequest(request);
-
-  if (!policy) {
-    return;
-  }
-
-  const present = parseCookieHeader(request.headers.get("cookie"));
-
-  for (const { name, value, options } of await sessionEndCookies(
-    policy,
-    "signed_out",
-    present,
-  )) {
+  for (const { name, value, options } of [
+    ...ended,
+    ...sessionCookieClears(policy, present),
+  ]) {
     response.cookies.set(name, value, options);
   }
 }
@@ -321,7 +311,6 @@ export async function endBrowserSession(
 ): Promise<NextResponse | "unconfigured" | "failed"> {
   if (isE2EAuthBypassEnabled()) {
     const response = answer(new Headers());
-    await recordSignOut(request, response);
     // The legacy cookie and this app's own (`E2E_AUTH_COOKIE_NAMES`), which
     // the E2E sign-in and Demo Access set and the proxy reads first. The
     // other apps' cookies share the host and keep their own sessions.
@@ -340,14 +329,20 @@ export async function endBrowserSession(
       });
     }
 
-    clearSessionCookies(request, response);
+    await endSessionCookies(request, response);
     clearSharedWebStudioCookieWhenUnderPaths(response);
 
     return markSharedOriginSessionChange(response);
   }
 
-  const { supabase, settle, revokePreRelease, pendingCookies, pendingHeaders } =
-    createAuthClient(request);
+  const {
+    supabase,
+    settle,
+    revokePreRelease,
+    endCookies,
+    pendingCookies,
+    pendingHeaders,
+  } = createAuthClient(request);
 
   if (!supabase) {
     return "unconfigured";
@@ -362,7 +357,11 @@ export async function endBrowserSession(
   await revokePreRelease();
   await settle();
   const response = answer(pendingHeaders);
-  await recordSignOut(request, response);
+
+  for (const { name, value, options } of await endCookies()) {
+    response.cookies.set(name, value, options);
+  }
+
   pendingCookies.forEach((cookie) => {
     response.cookies.set(
       cookie.name,

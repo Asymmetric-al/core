@@ -1257,7 +1257,7 @@
   {
     "file": "packages/api/src/auth/signout.ts",
     "scope": "production",
-    "line": 180,
+    "line": 183,
     "column": 20,
     "kind": "factory",
     "name": "createServerClient",
@@ -1267,8 +1267,8 @@
   {
     "file": "packages/api/src/auth/signout.ts",
     "scope": "production",
-    "line": 350,
-    "column": 5,
+    "line": 345,
+    "column": 7,
     "kind": "call",
     "name": "createAuthClient",
     "database": "generated"
