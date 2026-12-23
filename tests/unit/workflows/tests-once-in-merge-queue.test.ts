@@ -72,11 +72,20 @@ const longTests = Object.entries(LONG_TESTS).flatMap(([file, ids]) => {
   });
 });
 
-function runs(job: WorkflowJob, scenario: EventScenario, result = "success") {
+const longTestIds = new Set(longTests.map(([id]) => id));
+
+function runs(
+  job: WorkflowJob,
+  scenario: EventScenario,
+  notRun: ReadonlySet<string> = new Set(),
+) {
   const needs = Object.fromEntries(
     needsList(job).map((id) => [
       id,
-      { result, outputs: { requested: "true" } },
+      {
+        result: notRun.has(id) ? "skipped" : "success",
+        outputs: { requested: "true" },
+      },
     ]),
   );
 
@@ -108,8 +117,8 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
   });
 
   it.each(longTests)("%s is skipped on those pull requests", (_id, job) => {
-    for (const scenario of deferred) {
-      expect(runs(job, scenario, "skipped"), scenario.label).toBe(false);
+    for (const scenario of [...deferred, ...stacked]) {
+      expect(runs(job, scenario, longTestIds), scenario.label).toBe(false);
     }
   });
 
@@ -134,7 +143,7 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
     const job = loadWorkflowJobs(CI)[id];
     assert(job, `${CI} has no job ${id}`);
 
-    for (const scenario of sameRepository) {
+    for (const scenario of [...sameRepository, ...stacked]) {
       expect(runs(job, scenario), scenario.label).toBe(true);
     }
   });
@@ -198,8 +207,8 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
 
   const skipped = { "test-unit": "skipped", "acceptance-tests": "skipped" };
 
-  it("passes a same-repository develop pull request whose fast checks passed", () => {
-    for (const scenario of deferred) {
+  it("passes a same-repository pull request, stacked ones included, whose fast checks passed", () => {
+    for (const scenario of [...deferred, ...stacked]) {
       const execution = run(scenario, skipped);
       expect([execution.jobRan, execution.status]).toEqual([true, 0]);
     }
