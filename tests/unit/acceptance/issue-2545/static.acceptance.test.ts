@@ -1,14 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { DOMAIN, repositorySources, WRAPPER } from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
 import { read } from "./harness";
-import {
-  confinementProblems,
-  DOMAIN,
-  repositorySources,
-  WRAPPER,
-  wrapperCallProblems,
-} from "./source-rules";
-import type { Sources } from "./source-rules";
+import { confinementProblems, wrapperCallProblems } from "./source-rules";
 
 const REVIEW_RULES = "docs/ai/rules/review-bots.md";
 const HOLD_CHECK = "node scripts/github/q21-hold-check.mts";

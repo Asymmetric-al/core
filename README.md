@@ -113,12 +113,11 @@ flowchart LR
 
 Core is a Bun + Turborepo monorepo of Next.js App Router applications:
 
-| App                    | Package                 | Dev port | Surface                                                                                     |
-| ---------------------- | ----------------------- | -------: | ------------------------------------------------------------------------------------------- |
-| `apps/admin`           | `@asym/admin`           |     3030 | Mission Control: staff operations; also hosts Payload CMS (Web Studio)                      |
-| `apps/donor`           | `@asym/donor`           |     3000 | Public ministry website (`app/(public)`) and authenticated donor portal (`app/(dashboard)`) |
-| `apps/missionary`      | `@asym/missionary-app`  |     4000 | Missionary workspace                                                                        |
-| `apps/factory-console` | `@asym/factory-console` |     3092 | Private operator console for the software factory VM; not a product app                     |
+| App               | Package                | Dev port | Surface                                                                                     |
+| ----------------- | ---------------------- | -------: | ------------------------------------------------------------------------------------------- |
+| `apps/admin`      | `@asym/admin`          |     3030 | Mission Control: staff operations; also hosts Payload CMS (Web Studio)                      |
+| `apps/donor`      | `@asym/donor`          |     3000 | Public ministry website (`app/(public)`) and authenticated donor portal (`app/(dashboard)`) |
+| `apps/missionary` | `@asym/missionary-app` |     4000 | Missionary workspace                                                                        |
 
 Shared code lives in `packages/*` (`api`, `auth`, `database`, `env`, `ui` and
 others), lint and TypeScript configuration in `tooling/*`, operational scripts
@@ -199,11 +198,11 @@ directories only for tools that require app-local env files.
 | `bun run format:check`           | Oxfmt check over the repository                                                                 |
 | `bun run lint:fast -- <paths>`   | Untyped Oxlint feedback for an edit                                                             |
 | `bun run lint`                   | Typed Oxlint followed by the three ESLint checks in parallel                                    |
-| `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it)            |
+| `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the Samson workflow run it)    |
 | `bun run ci:preflight -- --fast` | On push, check changed files and affected workspaces, with full lint for shared policy changes  |
 | `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                                |
 | `bun run test:e2e`               | Playwright suite with CI env defaults                                                           |
-| `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`, `factory-console`)                 |
+| `bun run build:<app>`            | Production build of one app (`admin`, `donor`, `missionary`)                                    |
 
 A pull request is ready when the required checks are green on its exact head.
 Most pull requests run only the fast checks, and the merge queue runs the whole

@@ -138,7 +138,6 @@ test.each([
 
 test.each([
   "tests/fixtures/skills/sample.mjs",
-  "scripts/archon-factory/pack/owner.js",
   "apps/admin/.next/static/runtime.js",
   "apps/admin/app/(payload)/web-studio/importMap.js",
   "docs/proofs/fixture.mjs",
@@ -211,7 +210,7 @@ test("the bridge preserves compiler failures when options are supplied", async (
   );
 });
 
-test.each(["admin", "donor", "factory-console", "missionary"])(
+test.each(["admin", "donor", "missionary"])(
   "retains React deprecations in %s while the typed successor has gaps",
   async (app) => {
     const file = `apps/${app}/src/old.jsx`;

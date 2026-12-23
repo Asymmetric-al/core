@@ -38,11 +38,7 @@ export default [
     },
   },
   {
-    files: [
-      "apps/{admin,donor,missionary}/**/*.{cts,js,jsx,mjs,mts,ts,tsx}",
-      "apps/factory-console/{src,tests}/**/*.{cts,js,jsx,mjs,mts,ts,tsx}",
-      "apps/factory-console/{next,playwright,vitest}.config.ts",
-    ],
+    files: ["apps/{admin,donor,missionary}/**/*.{cts,js,jsx,mjs,mts,ts,tsx}"],
     languageOptions: { parser },
     ignores: ["**/*.config.mjs"],
     plugins: { react, "react-hooks": hooks },
