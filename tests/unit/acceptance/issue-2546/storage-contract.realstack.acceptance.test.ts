@@ -36,6 +36,7 @@ import type {
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
 const SWITCHES = "20270313050000_al2552_import_switches.sql";
+const NAMESPACES = "20270322510000_al2554_import_source_namespaces.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1380,6 +1381,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${NAMESPACES}`));
       await db.query(batch(`rollback_${SWITCHES}`));
 
       const left = await db.query(
@@ -1407,6 +1409,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ]);
       await db.query(batch(NAME));
       await db.query(batch(SWITCHES));
+      await db.query(batch(NAMESPACES));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
@@ -1427,6 +1430,18 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       );
       await expect(
         attempt("postgres", batch(`rollback_${SWITCHES}`)),
+      ).resolves.toMatchObject({ code: "P0001" });
+    });
+
+    it("the source namespaces rollback refuses while a namespace is recorded", async () => {
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}source_namespaces
+           (tenant_id, environment, source_system, installation, mode, registered_by, retention_class)
+         values ($1, 'preview', 'sitestacker', 'Main-01', 'live', gen_random_uuid(), 'run_evidence')`,
+        [A],
+      );
+      await expect(
+        attempt("postgres", batch(`rollback_${NAMESPACES}`)),
       ).resolves.toMatchObject({ code: "P0001" });
     });
   });
