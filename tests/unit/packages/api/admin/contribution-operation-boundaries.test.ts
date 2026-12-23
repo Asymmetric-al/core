@@ -214,7 +214,7 @@ describe("contribution operation boundaries", () => {
       ]);
 
       expect(staff.canonicalContribution).toMatchObject({
-        revision: "2026-05-20T00:00:00Z#0#5d2b7c0d5581e90d",
+        revision: "2026-05-20T00:00:00Z#0#290b26f8e41a9810",
         payment: { stripe: { chargeId: null } },
       });
       expect(staff).not.toHaveProperty("providerOutcome");

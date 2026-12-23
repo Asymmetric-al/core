@@ -339,6 +339,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     `'missionaries', ${id("workerRecord")}, 'usd', current_date - 30, current_date + 1`,
     STAFF,
   ),
+  read("staff_organization_funds_awaiting_review", "", STAFF),
   read(
     "staff_posted_contribution_rows",
     `${organization}, ${list("donation")}`,

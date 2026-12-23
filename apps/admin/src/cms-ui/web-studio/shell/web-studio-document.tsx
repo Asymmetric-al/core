@@ -7,6 +7,7 @@ import { createContext, useContext } from "react";
 
 import { installWebStudioDocumentFetch } from "./web-studio-document-fetch";
 import { WebStudioRefusalDialog } from "./web-studio-refusal-dialog";
+import { WebStudioStaleDocumentNotice } from "./web-studio-stale-document-notice";
 import { installWebStudioLeaveGuard } from "../../../cms/web-studio-document-load";
 
 import type { ReactNode } from "react";
@@ -68,6 +69,7 @@ export function WebStudioDocument({
         />
         {children}
         <WebStudioRefusalDialog />
+        <WebStudioStaleDocumentNotice />
       </WebStudioOrganizationContext.Provider>
     </DocumentScopeProvider>
   );

@@ -61,7 +61,7 @@ describe("api/profile/queries", () => {
     expect(mock.requests).toHaveLength(1);
     expect(mock.requests[0]?.pathname).toBe("/rest/v1/profiles");
     expect([...(mock.requests[0]?.searchParams ?? [])]).toEqual([
-      ["select", "id,email,first_name,last_name,avatar_url"],
+      ["select", "id,first_name,last_name,avatar_url"],
       ["id", "eq.profile-1"],
     ]);
   });
