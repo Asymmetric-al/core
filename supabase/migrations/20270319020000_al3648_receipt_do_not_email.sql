@@ -38,7 +38,7 @@
 --    address there is nothing to key.
 --
 -- private.donor_mail_key(uuid, uuid) is new and gives points 2, 3 and 4 the one
--- address: the donor's own if a receipt can be sent to it, else the profile
+-- address: the donor's own if a receipt can be sent to it, else the sign-in
 -- address of the one login linked to the Party, as the receipt sender chooses
 -- (packages/api/src/giving/receipts.ts). If neither can be sent to, it takes
 -- the first of the two that can be keyed. The key is
@@ -48,7 +48,8 @@
 -- No role gains a right on public.email_suppressions. The staff reader is
 -- patched from its definition in the database, and the migration stops if the
 -- text it replaces is not there exactly once. The profile command is written out
--- in full: it is the body of 20270255030000 with the news choice added.
+-- in full: it is the body of 20270255030000 as 20270319010000 left it, with the
+-- news choice added.
 -- Signatures, owner, marks and grants do not change. The migration sends nothing.
 --
 -- The release before this one keeps working. Its settings page does not read
@@ -99,9 +100,8 @@ AS $$
     CROSS JOIN LATERAL (VALUES
       (1, d.email),
       (2, (
-        SELECT pg_catalog.max(p.email)
+        SELECT pg_catalog.max(private.login_current_email(a.user_id))
           FROM public.account_links AS a
-          LEFT JOIN public.profiles AS p ON p.id = a.user_id
          WHERE (a.tenant_id, a.party_id) = (d.tenant_id, d.party_id)
         HAVING pg_catalog.count(*) = 1
       ))
@@ -124,7 +124,7 @@ ALTER FUNCTION private.donor_mail_key(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.donor_mail_key(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 COMMENT ON FUNCTION private.donor_mail_key(UUID, UUID) IS
-  'The suppression key of the address a donor is mailed at: their own, else the profile address of the one linked login. AL-3648.';
+  'The suppression key of the address a donor is mailed at: their own, else the sign-in address of the one linked login. AL-3648.';
 
 CREATE OR REPLACE FUNCTION public.update_donor_portal_profile(
   p_tenant_id UUID,
@@ -184,11 +184,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  SELECT t.status
-    INTO v_tenant_status
-    FROM public.tenants AS t
-   WHERE t.id = p_tenant_id
-     FOR SHARE;
+  v_tenant_status := private.share_lock_tenant(p_tenant_id);
   IF v_tenant_status IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'update_donor_portal_profile: tenant is not active'
       USING ERRCODE = '42501';

@@ -138,10 +138,13 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, email, type, group],
       );
 
-    const profileAddress = (user: string, email: string | null) =>
+    const loginAddress = (user: string, email: string | null) =>
+      db.query("UPDATE auth.users SET email = $2 WHERE id = $1", [user, email]);
+
+    const staleProfileCopy = (user: string) =>
       db.query(
         "INSERT INTO public.profiles (id, user_id, email) VALUES ($1, $1, $2) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email",
-        [user, email],
+        [user, `before-${user}@example.test`],
       );
 
     const newsRow = (email: string) => ({
@@ -324,7 +327,8 @@ describe.skipIf(!ADMIN_URL)(
           s.donor,
           addressOf(s.email),
         ]);
-        await profileAddress(s.login.user, login);
+        await loginAddress(s.login.user, login);
+        await staleProfileCopy(s.login.user);
 
         await saved(s.login, OFF);
         await expect(rowsOf(s.tenant)).resolves.toEqual([newsRow(login)]);
@@ -339,19 +343,20 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it.each(["a login without a profile address", "two linked logins"])(
+    it.each(["a login without an address", "two linked logins"])(
       "refuses Off for a donor record without an address and with %s, and saves nothing",
       async (login) => {
         const s = await donorSide("NewsBlank");
         await db.query("UPDATE public.donors SET email = NULL WHERE id = $1", [
           s.donor,
         ]);
-        await profileAddress(s.login.user, null);
+        await staleProfileCopy(s.login.user);
 
         if (login === "two linked logins") {
           const other = await loginFor(s.tenant, s.donor);
-          await profileAddress(s.login.user, `${s.login.user}@example.test`);
-          await profileAddress(other.user, `${other.user}@example.test`);
+          await staleProfileCopy(other.user);
+        } else {
+          await loginAddress(s.login.user, null);
         }
 
         await expect(

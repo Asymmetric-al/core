@@ -329,12 +329,13 @@ fact holds, and the page says that receipts are not emailed only while
 `public.donor_own_news_opt_out` answers the donor with yes or no.
 
 Both take the address from `private.donor_mail_key`, which chooses as the receipt
-sender does: the address on the donor record, else the profile address of the one
+sender does: the address on the donor record, else the sign-in address of the one
 login linked to the Party. With neither, the choice is refused. The opt-out
 belongs to the address, so a login address and a donor record with the same
-mailbox share it. Nothing changes the address of an existing donor record today,
-and a change of sign-in e-mail changes neither address; code that comes to change
-one of them must carry the opt-out over.
+mailbox share it. A change of sign-in e-mail does not carry it over yet (#3648):
+for a donor whose record has no address, the old address keeps the opt-out, the new
+one starts without, and the switch shows that. No screen changes the address of an
+existing donor record today; code that comes to do so must carry the opt-out over.
 
 Until `20270319020000` the switch stored "off" as `do_not_email`, while its page
 said that receipts always arrive. That migration converted those choices: each

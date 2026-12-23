@@ -32,11 +32,11 @@ describe.skipIf(!ADMIN_URL)(
       const user = randomUUID();
       await db.query(
         "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
-        [user, `login-${user}@example.test`],
+        [user, address],
       );
       await db.query(
         "INSERT INTO public.profiles (id, user_id, email) VALUES ($1, $1, $2) ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email",
-        [user, address],
+        [user, `before-${user}@example.test`],
       );
       await db.query(
         `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
