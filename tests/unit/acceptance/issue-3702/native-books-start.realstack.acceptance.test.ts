@@ -55,6 +55,7 @@ import {
   booksSql,
   callBooks,
   callWithProof,
+  confirmNativePolicy,
   insertOutsideBooks,
   postGift,
   preparation,
@@ -174,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
           preparations: [
             {
               preparation: 1,
-              waiting_for: ["books_not_usable_yet"],
+              waiting_for: ["policy_not_confirmed", "books_not_usable_yet"],
               decision: null,
             },
           ],
@@ -712,6 +713,7 @@ describe.skipIf(!ADMIN_URL)(
           { p_preparation: 2 },
         ]);
         await prepare(db, org);
+        await confirmNativePolicy(db, org);
         await whileBooksCanStart(db, async () => {
           await repeat("approve_native_books", await approval(db, org), [
             { p_reason: "Another" },
@@ -913,6 +915,7 @@ describe.skipIf(!ADMIN_URL)(
         await seedTodaysRecords(db, await startedOrg(db));
         const before = await rowCounts(db);
         await prepare(db, org);
+        await confirmNativePolicy(db, org);
         await start(db, org);
         const after = await rowCounts(db);
 
@@ -921,7 +924,14 @@ describe.skipIf(!ADMIN_URL)(
             .filter((name) => after[name] !== before[name])
             .filter((name) => !name.includes("staff_session"))
             .toSorted(),
-        ).toEqual([...TABLES, "public.audit_logs"].toSorted());
+        ).toEqual(
+          [
+            ...TABLES,
+            "private.accounting_accounts",
+            "private.accounting_policy_versions",
+            "public.audit_logs",
+          ].toSorted(),
+        );
       });
     });
 
@@ -929,6 +939,7 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await preparedOrg(db);
         await start(db, org);
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
 
         for (const table of TABLES) {
           const before = await rowsOf(db, table, [org.tenant]);
@@ -1191,7 +1202,7 @@ describe.skipIf(!ADMIN_URL)(
         const { rows } = await db.query<{ name: string }>(
           `SELECT n.nspname || '.' || p.proname AS name
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-            WHERE p.prosrc ~ '(accounting_destinations|accounting_native_|accounting_books_state|accounting_books:)'
+            WHERE p.prosrc ~ '(accounting_destinations|accounting_native_(preparations|decisions)|accounting_books_state|accounting_books:)'
             ORDER BY 1`,
         );
 
@@ -1200,10 +1211,15 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_earlier_activity",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
+          "private.native_policy_asked",
+          "private.native_posting_admission",
           "tenant_guard.abandon_native_books",
           "tenant_guard.approve_native_books",
+          "tenant_guard.change_accounting_account",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
+          "tenant_guard.read_accounting_chart",
+          "tenant_guard.record_board_designation",
         ]);
       });
     });

@@ -11,7 +11,11 @@ import {
   callerOf,
   grantAllEntities,
 } from "../issue-1041/accounting-doorway-harness";
-import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import {
+  START,
+  confirm,
+  startedOrg,
+} from "../issue-1041/accounting-policy-harness";
 import type { Org as OneEntityOrg } from "../issue-1041/accounting-policy-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
 import {
@@ -167,6 +171,146 @@ export const OPENING = `${YEAR}-01-01`;
 
 export const NEXT_OPENING = `${YEAR + 1}-01-01`;
 
+export const CHART = [
+  { account_role: "bank", number: "1000", name: "Bank account" },
+  {
+    account_role: "undeposited_funds",
+    number: "1050",
+    name: "Undeposited funds",
+  },
+  {
+    account_role: "processor_clearing",
+    number: "1100",
+    name: "Money at the payment processor",
+  },
+  {
+    account_role: "payout_in_transit",
+    number: "1110",
+    name: "Payouts on their way",
+  },
+  {
+    account_role: "processor_dispute_receivable",
+    number: "1120",
+    name: "Disputed gifts held by the processor",
+  },
+  {
+    account_role: "promise_receivable",
+    number: "1200",
+    name: "Promises to give",
+  },
+  {
+    account_role: "due_from_other_funds",
+    number: "1300",
+    name: "Due from other Funds",
+  },
+  { account_role: "other_asset", number: "1400", name: "Other assets" },
+  {
+    account_role: "property_and_equipment",
+    number: "1500",
+    name: "Property and equipment",
+  },
+  {
+    account_role: "accumulated_depreciation",
+    number: "1590",
+    name: "Accumulated depreciation",
+  },
+  { account_role: "payable", number: "2000", name: "Accounts payable" },
+  { account_role: "accrued_expense", number: "2100", name: "Accrued expenses" },
+  {
+    account_role: "organization_card",
+    number: "2200",
+    name: "Organization cards",
+  },
+  {
+    account_role: "conditional_gift_liability",
+    number: "2300",
+    name: "Gifts with a condition not yet met",
+  },
+  {
+    account_role: "agent_gift_liability",
+    number: "2400",
+    name: "Money held for others",
+  },
+  {
+    account_role: "due_to_other_funds",
+    number: "2500",
+    name: "Due to other Funds",
+  },
+  {
+    account_role: "other_liability",
+    number: "2600",
+    name: "Other liabilities",
+  },
+  {
+    account_role: "net_assets_without_donor_restrictions",
+    number: "3000",
+    name: "Net assets without donor restrictions",
+  },
+  {
+    account_role: "net_assets_with_donor_restrictions",
+    number: "3100",
+    name: "Net assets with donor restrictions",
+  },
+  {
+    account_role: "contribution_income",
+    number: "4000",
+    name: "Contributions",
+  },
+  { account_role: "refund", number: "4050", name: "Refunds of contributions" },
+  {
+    account_role: "dispute",
+    number: "4060",
+    name: "Contributions lost to disputes",
+  },
+  {
+    account_role: "gift_in_kind_income",
+    number: "4100",
+    name: "Gifts in kind",
+  },
+  { account_role: "other_income", number: "4200", name: "Other income" },
+  {
+    account_role: "release_from_restriction",
+    number: "4900",
+    name: "Net assets released from restrictions",
+  },
+  { account_role: "expense", number: "5000", name: "Expenses" },
+  {
+    account_role: "processor_fee",
+    number: "6000",
+    name: "Payment processing fees",
+  },
+  { account_role: "dispute_fee", number: "6010", name: "Dispute fees" },
+];
+
+export const NATIVE = {
+  opening_restriction_evidence: "not_decided",
+  processor_fee_fund: "not_decided",
+  shared_cash: "by_fund_balance",
+  loans_between_funds: "each_authorized",
+  donor_preference: "accepted_terms_decide",
+  earlier_expense: "not_decided",
+  gifts_held_as_agent: "not_decided",
+  support_deficits_and_refunds: "not_decided",
+  promise_discount_rate: "not_decided",
+  wire_fee: "not_decided",
+  partial_return: "not_decided",
+  control_over_foreign_grants: "not_decided",
+  operations_in_usd: "not_decided",
+  field_and_partner_advances: "not_decided",
+  foreign_items: "held_until_known_in_usd",
+  foreign_activity_location: "not_decided",
+  cash_definition: "accepted",
+  liquidity_order: "not_decided",
+  part_year_statements: "not_decided",
+  year_end_exception: "none",
+  uncorrected_differences_referral: "not_decided",
+};
+
+export const NATIVE_POLICY = {
+  ...START,
+  native_books: { ...NATIVE, operations_in_usd: "confirmed" },
+};
+
 export const ANSWERS = {
   outside_books: "none",
   basis: "accrual",
@@ -175,6 +319,7 @@ export const ANSWERS = {
   field_offices: "none",
   fiscal_year_first_month: 1,
   opening_date: OPENING,
+  chart: CHART,
 };
 
 export const sha256 = (text: string) =>
@@ -324,12 +469,29 @@ export const start = async (
 ) =>
   await whileBooksCanStart(db, async () => await approve(db, org, extra, who));
 
+export async function confirmNativePolicy(
+  db: Client,
+  org: Org,
+  choices: JsonObject = {},
+) {
+  const { data } = await confirm(db, org, {
+    ...START,
+    native_books: { ...NATIVE_POLICY.native_books, ...choices },
+  });
+
+  if (readRow(data).outcome !== "applied") {
+    throw new Error("Expected the policy for Native books to be confirmed");
+  }
+}
+
 export async function preparedOrg(db: Client) {
   const org = await startedOrg(db);
 
   if (readRow((await prepare(db, org)).data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");
   }
+
+  await confirmNativePolicy(db, org);
 
   return org;
 }
@@ -502,6 +664,7 @@ export async function withGiftOnItsWay(
     });
 
     expect((await prepare(db, org)).data).toMatchObject({ outcome: "applied" });
+    await confirmNativePolicy(db, org);
     await role(db, null);
     await db.query("COMMIT");
     committed.tenants.push(A.tenant, B.tenant);
