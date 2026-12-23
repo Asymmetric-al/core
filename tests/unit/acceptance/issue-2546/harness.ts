@@ -640,36 +640,33 @@ const callsOnlyGuarded = (
 function staleHelpers(
   routines: readonly Routine[],
   reviewed: readonly ReviewedHelper[],
-): (readonly [string, string[]])[] {
+): ReadonlyMap<string, string[]> {
   const bySignature = new Map(
     routines.map((routine) => [routine.signature, routine]),
   );
 
-  return reviewed.flatMap(({ helper, callers }) => {
+  const stale = new Map<string, string[]>();
+
+  for (const { helper, callers } of reviewed) {
     const found = bySignature.get(helper);
 
     if (found === undefined) {
-      return [
-        [
-          helper,
-          ["is on the reviewed helper list and does not exist"],
-        ] as const,
-      ];
+      stale.set(helper, ["is on the reviewed helper list and does not exist"]);
+      continue;
     }
 
-    return callers.flatMap((signature) => {
+    for (const signature of callers) {
       const caller = bySignature.get(signature);
 
-      return caller !== undefined && guardCalls(caller).includes(found.name)
-        ? []
-        : [
-            [
-              `${helper} for ${signature}`,
-              ["is on the reviewed helper list and is not called by it"],
-            ] as const,
-          ];
-    });
-  });
+      if (caller === undefined || !guardCalls(caller).includes(found.name)) {
+        stale.set(`${helper} for ${signature}`, [
+          "is on the reviewed helper list and is not called by it",
+        ]);
+      }
+    }
+  }
+
+  return stale;
 }
 
 const wordsOf = (body: string) => new Set(body.match(/[\w$]+/g));

@@ -444,7 +444,7 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
   it("refuses a missing organization ID in the database itself", async () => {
     const world = await realWorld();
 
-    for (const [name, args] of [
+    const calls: readonly (readonly [string, Arguments])[] = [
       ["imports_switches", {}],
       [
         "change_imports_switch",
@@ -464,7 +464,9 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
           p_evidence_reference: "docs/o29.md",
         },
       ],
-    ] as const) {
+    ];
+
+    for (const [name, args] of calls) {
       await expect(
         world.backend("operator", name, { ...args, p_tenant_id: null }),
         name,
