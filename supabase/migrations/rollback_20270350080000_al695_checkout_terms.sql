@@ -1,6 +1,6 @@
 -- Rollback of 20270350080000_al695_checkout_terms.sql (AL-695).
 -- Roll back the donor build first: it reads
--- public.checkout_giving_config_with_terms(). Run this file before
+-- public.checkout_shown_terms(). Run this file before
 -- rollback_20270350040000_al695_monthly_signup_purpose.sql and before
 -- rollback_20270313060000_al695_gift_line_purpose.sql.
 -- The six replaced functions return to the definitions in force before, and the
@@ -1219,7 +1219,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 REVOKE INSERT (purpose_snapshot) ON TABLE public.donation_intake_lines FROM tenant_guard;
 
-DROP FUNCTION public.checkout_giving_config_with_terms(TEXT, JSONB, TEXT, UUID);
+DROP FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID);
 DROP FUNCTION private.shown_terms_of_posted_line();
 DROP FUNCTION private.donor_terms_at_posting(JSONB, JSONB);
 DROP FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT);

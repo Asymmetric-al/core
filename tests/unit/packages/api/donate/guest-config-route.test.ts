@@ -59,7 +59,7 @@ beforeEach(() => {
       if (
         call.method !== "POST" ||
         call.url !==
-          "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config_with_terms" ||
+          "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config" ||
         call.authorization !== "Bearer test-anon-key" ||
         calls.length > 2
       ) {
@@ -95,7 +95,7 @@ describe("AL-2681 part 2a fix round F4: the config read is anonymous", () => {
 
     const expected = {
       method: "POST",
-      url: "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config_with_terms",
+      url: "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config",
       authorization: "Bearer test-anon-key",
       body: JSON.stringify({
         p_host: "give.example.test",

@@ -661,8 +661,8 @@ const READERS = {
 const NOT_CALLED = {
   "public.checkout_giving_config(text,jsonb,text,uuid)":
     "needs an admitted Site with an active domain; names a worker only through private.worker_published_name, swept here",
-  "public.checkout_giving_config_with_terms(text,jsonb,text,uuid)":
-    "checkout_giving_config with the words of organization funds; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
+  "public.checkout_shown_terms(text,jsonb,uuid)":
+    "the words of organization funds for a request checkout_giving_config admits; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
     "reached only through checkout_giving_config; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":

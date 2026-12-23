@@ -87,13 +87,22 @@ function config(terms: unknown, signedIn = false) {
     connected_account_id: "acct_alpha1",
     way_back_host: null,
     recipient_name: "Clean water",
-    fund_terms: terms,
   };
 
-  const rpc = vi.fn(async (_fn: string, _args: JsonObject) => ({
-    data: signedIn ? row : [row],
-    error: null,
-  }));
+  const rpc = vi.fn(async (fn: string, _args: JsonObject) => {
+    if (fn === "checkout_shown_terms") {
+      if (terms instanceof Error) {
+        throw terms;
+      }
+
+      return { data: terms, error: null };
+    }
+
+    return {
+      data: signedIn ? { ...row, fund_terms: terms } : [row],
+      error: null,
+    };
+  });
 
   const handler = createGivingConfigHandler({
     enabled: () => true,
@@ -192,16 +201,17 @@ describe("AL-695: the words for each fund come with the checkout config", () => 
   ])("%s gets the saved words and their digest", async (_who, signedIn) => {
     const t = config([saved()], signedIn);
     await expect(t.ask()).resolves.toMatchObject({ fundTerms: [shown] });
-    expect(t.rpc.mock.calls[0]?.[0]).toBe(
+    expect(t.rpc.mock.calls.map(([fn]) => fn)).toEqual(
       signedIn
-        ? "signed_in_gift_for_fund"
-        : "checkout_giving_config_with_terms",
+        ? ["signed_in_gift_for_fund"]
+        : ["checkout_giving_config", "checkout_shown_terms"],
     );
   });
 
   it.each([
     ["none", []],
     ["a database from before them", undefined],
+    ["a read that fails", new Error("offline")],
     ["another shape", { fund: "words" }],
     ["no digest", [saved({ digest: "short" })]],
     ["a hidden direction mark", [saved({ text: "Clean\u202Ewater" })]],

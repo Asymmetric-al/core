@@ -18,11 +18,6 @@
       "reviewed_by": "Coordinator's WP8a part 2 rulings W8-R18 (2026-11-26), 2b inventory (2026-11-28), part C item 48 (2026-11-29), and WP8d PR 1 check correction 5 & Ruling 4 (2026-12-01)"
     },
     {
-      "function": "public.checkout_giving_config_with_terms(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
-      "reason": "AL-695: the anonymous config read of checkout with the words of each fund. It admits a request exactly as public.checkout_giving_config does, through the same private.giving_config_for, and answers nothing in the same cases, so the words are read only for targets that can take a gift on that name now. Beside the three outputs of that function it returns fund_terms: for each asked fund that is not a worker's and not the fee-cover fund, its public name, its public note, for an organization-level fund one fixed sentence about its restriction class (the sentence a receipt already prints), a reference that holds the fund's own ID, and a SHA-256 digest of text and reference. A worker and a worker's fund get no entry. It returns no tenant, Site id, entity, binding, status or care description. The anonymous role holds no grant on the tables beneath it.",
-      "reviewed_by": "Pending: the review of the pull request for AL-695 slice 4"
-    },
-    {
       "function": "public.list_public_organization_funds(p_host text)",
       "reason": "WP8d PR 1 (AL-2681, Ruling 4): the anonymous host-resolved public list of active listed organization-level funds for an active claimed website host of an active Site and active organization, whatever the Legal Entity's Stripe binding state. Returns only public-classified safe display fields (id, name, public_note) and excludes hidden, direct_link_only, inactive, non-organization, and reserved fee-cover funds; returns no tenant, Site, entity, care description, restriction_class, or shortcut metadata. Normalises HTTP spelling with resolve_verified_host's expression. The anonymous role holds no grant on the tables beneath it (site_domains, sites, tenants, funds).",
       "reviewed_by": "Coordinator's WP8d PR 1 Ruling 4 & check correction 5, 2026-12-01"

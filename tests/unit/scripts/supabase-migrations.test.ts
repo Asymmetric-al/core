@@ -342,18 +342,6 @@ function runVerifier(
         authenticated_execute: true,
       },
       {
-        function:
-          "public.checkout_giving_config_with_terms(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
-        schema: "public",
-        owner: "postgres",
-        owner_bypass: true,
-        search_path: '""',
-        volatility: "s",
-        public_execute: false,
-        anon_execute: true,
-        authenticated_execute: true,
-      },
-      {
         function: "public.list_public_organization_funds(p_host text)",
         schema: "public",
         owner: "postgres",

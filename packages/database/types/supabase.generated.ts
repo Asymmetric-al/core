@@ -18004,19 +18004,13 @@ export type Database = {
           way_back_host: string;
         }[];
       };
-      checkout_giving_config_with_terms: {
+      checkout_shown_terms: {
         Args: {
           p_host: string | null;
           p_source_site: string | null;
-          p_surface: string | null;
           p_targets: Json | null;
         };
-        Returns: {
-          connected_account_id: string;
-          fund_terms: Json;
-          recipient_name: string;
-          way_back_host: string;
-        }[];
+        Returns: Json;
       };
       claim_contribution_refund_attempt_locked: {
         Args: {

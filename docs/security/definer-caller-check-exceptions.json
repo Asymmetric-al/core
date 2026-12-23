@@ -27,11 +27,6 @@
       "reason": "Returns public website checkout configuration for an active claimed website host and admitted giving targets without requiring a signed-in caller."
     },
     {
-      "function": "public.checkout_giving_config_with_terms(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
-      "group": "public-giving-discovery",
-      "reason": "Returns the public website checkout configuration of public.checkout_giving_config, with the public words of each admitted fund, without requiring a signed-in caller."
-    },
-    {
       "function": "public.list_public_organization_funds(p_host text)",
       "group": "public-giving-discovery",
       "reason": "Lists public-classified active organization funds for an active claimed website host without requiring a signed-in caller."

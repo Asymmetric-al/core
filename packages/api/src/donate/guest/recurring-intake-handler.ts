@@ -24,6 +24,7 @@ import type {
 export type RecurringCommand =
   | GuestIntakeCommand
   | "begin_recurring_gift"
+  | "checkout_shown_terms"
   | "signed_in_recurring_gift_for_fund"
   | "signed_in_recurring_gift_for_worker";
 

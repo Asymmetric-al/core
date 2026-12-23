@@ -400,8 +400,7 @@ export const PUBLIC_ANSWERS = {
   admit_public_request: "finds the published site behind a web address",
   admit_public_request_v2: "finds the published site behind a web address",
   checkout_giving_config: "the public settings of a giving form",
-  checkout_giving_config_with_terms:
-    "the public settings of a giving form and the public words of its funds",
+  checkout_shown_terms: "the public words of the funds on a giving form",
   list_public_organization_funds: "funds an organization offers to the public",
   read_public_project_frame: "a published project page",
   read_public_site: "a published site's name and menu",

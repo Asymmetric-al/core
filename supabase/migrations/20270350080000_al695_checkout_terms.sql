@@ -15,8 +15,9 @@
 --    A worker, a worker's fund, a system fund and a fund without a name have
 --    no words. The digest covers the text and the reference, which names the
 --    fund, so the digest of another fund never fits.
--- 2. public.checkout_giving_config_with_terms() is checkout_giving_config()
---    with these words, for a guest. The config step of
+-- 2. public.checkout_shown_terms() answers these words for a guest, for a
+--    request that checkout_giving_config() admits. Only the server may call
+--    it, and checkout works without its answer. The config step of
 --    tenant_guard.signed_in_gift() answers them for a signed-in donor.
 -- 3. The browser sends back digests only, in p_contact.shown_terms: an object
 --    from fund ID to digest. That needs no new signature beside the running
@@ -267,23 +268,19 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.checkout_giving_config_with_terms(
+CREATE FUNCTION public.checkout_shown_terms(
   p_host TEXT,
   p_targets JSONB,
-  p_surface TEXT,
   p_source_site UUID
 )
-RETURNS TABLE(connected_account_id TEXT, way_back_host TEXT, recipient_name TEXT, fund_terms JSONB)
+RETURNS JSONB
 LANGUAGE sql
 STABLE
 PARALLEL UNSAFE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT c.connected_account_id,
-         c.way_back_host,
-         c.recipient_name,
-         private.checkout_terms_for(d.tenant_id, p_targets)
+  SELECT private.checkout_terms_for(d.tenant_id, p_targets)
     FROM public.site_domains AS d
     JOIN public.tenants AS t
       ON t.id = d.tenant_id
@@ -298,7 +295,6 @@ AS $$
            THEN pg_catalog.lower(pg_catalog.regexp_replace(p_host COLLATE "C", '\.?(:[0-9]+)?$', ''))
          END
      AND d.state = 'active'
-     AND p_surface = 'website'
      AND 'website' = ANY (d.surfaces);
 $$;
 
@@ -308,7 +304,7 @@ ALTER FUNCTION private.shown_terms_changed(UUID, JSONB, JSONB) OWNER TO postgres
 ALTER FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT) OWNER TO postgres;
 ALTER FUNCTION private.donor_terms_at_posting(JSONB, JSONB) OWNER TO postgres;
 ALTER FUNCTION private.shown_terms_of_posted_line() OWNER TO postgres;
-ALTER FUNCTION public.checkout_giving_config_with_terms(TEXT, JSONB, TEXT, UUID) OWNER TO postgres;
+ALTER FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.checkout_fund_terms(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.checkout_terms_for(UUID, JSONB)
@@ -321,7 +317,7 @@ REVOKE ALL ON FUNCTION private.donor_terms_at_posting(JSONB, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.shown_terms_of_posted_line()
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.checkout_giving_config_with_terms(TEXT, JSONB, TEXT, UUID)
+REVOKE ALL ON FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.checkout_fund_terms(UUID, UUID) TO postgres;
 GRANT EXECUTE ON FUNCTION private.checkout_terms_for(UUID, JSONB) TO tenant_guard;
@@ -329,8 +325,8 @@ GRANT EXECUTE ON FUNCTION private.shown_terms_changed(UUID, JSONB, JSONB) TO ten
 GRANT EXECUTE ON FUNCTION private.with_shown_terms(JSONB, UUID, UUID, TEXT) TO postgres;
 GRANT EXECUTE ON FUNCTION private.donor_terms_at_posting(JSONB, JSONB) TO postgres;
 GRANT EXECUTE ON FUNCTION private.shown_terms_of_posted_line() TO postgres;
-GRANT EXECUTE ON FUNCTION public.checkout_giving_config_with_terms(TEXT, JSONB, TEXT, UUID)
-  TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.checkout_shown_terms(TEXT, JSONB, UUID)
+  TO service_role;
 
 GRANT INSERT (purpose_snapshot) ON TABLE public.donation_intake_lines TO tenant_guard;
 

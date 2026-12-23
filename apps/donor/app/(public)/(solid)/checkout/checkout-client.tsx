@@ -2089,7 +2089,7 @@ function GiveForm(props: {
             variant={shown.notice.tone === "error" ? "destructive" : "default"}
             role="none"
           >
-            <AlertDescription>
+            <AlertDescription className="wrap-anywhere">
               <p>{noticeText}</p>
               {shown.terms ? <FundTermsList terms={shown.terms} /> : null}
             </AlertDescription>

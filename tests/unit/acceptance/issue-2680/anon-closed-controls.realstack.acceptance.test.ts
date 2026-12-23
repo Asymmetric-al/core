@@ -56,7 +56,6 @@ describe.skipIf(!ADMIN_URL)(
       "select * from public.resolve_verified_host('no-such-host.example')",
       "select * from public.resolve_home_host('no-such-host.example')",
       "select * from public.checkout_giving_config('no-such-host.example', '{}'::jsonb, null, null)",
-      "select * from public.checkout_giving_config_with_terms('no-such-host.example', '{}'::jsonb, null, null)",
     ])(
       "each anonymous function guest checkout calls still answers anon: %s",
       async (sql) => {

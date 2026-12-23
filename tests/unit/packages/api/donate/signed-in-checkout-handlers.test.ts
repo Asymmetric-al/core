@@ -617,7 +617,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       const guest = config(
         {
-          checkout_giving_config_with_terms: ok([
+          checkout_giving_config: ok([
             {
               connected_account_id: "acct_alpha1",
               way_back_host: null,
@@ -680,7 +680,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       const guest = config(
         {
-          checkout_giving_config_with_terms: ok([
+          checkout_giving_config: ok([
             {
               connected_account_id: "acct_alpha1",
               way_back_host: null,
@@ -738,7 +738,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       const guest = config(
         {
-          checkout_giving_config_with_terms: ok([
+          checkout_giving_config: ok([
             {
               connected_account_id: "acct_alpha1",
               way_back_host: null,
@@ -761,11 +761,20 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         p_surface: "website",
       });
 
+      const expectedTermsArgs: unknown = expect.objectContaining({
+        p_host: ORGANIZATION,
+      });
+
       expect(guest.calls).toEqual([
         {
-          fn: "checkout_giving_config_with_terms",
+          fn: "checkout_giving_config",
           step: undefined,
           args: expectedArgs,
+        },
+        {
+          fn: "checkout_shown_terms",
+          step: undefined,
+          args: expectedTermsArgs,
         },
       ]);
     });

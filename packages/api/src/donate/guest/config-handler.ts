@@ -9,7 +9,7 @@ import type { GuestActor } from "./intake-handler";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"
-  | "checkout_giving_config_with_terms"
+  | "checkout_shown_terms"
   | "signed_in_gift_for_fund"
   | "signed_in_gift_for_worker";
 
@@ -161,7 +161,6 @@ export async function askGivingConfig(
     surface: "website" | "donor_account";
     sourceSiteId: string | null;
     signal?: AbortSignal;
-    withTerms?: boolean;
   },
 ): Promise<GivingConfig | null> {
   const args = {
@@ -171,16 +170,12 @@ export async function askGivingConfig(
     p_source_site: question.sourceSiteId,
   };
 
-  const read = question.withTerms
-    ? "checkout_giving_config_with_terms"
-    : "checkout_giving_config";
-
   let answer: Awaited<ReturnType<GivingConfigRpc>>;
 
   try {
     answer = await (question.signal
-      ? open.call(read, args, question.signal)
-      : open.call(read, args));
+      ? open.call("checkout_giving_config", args, question.signal)
+      : open.call("checkout_giving_config", args));
   } catch {
     return null;
   }
@@ -196,6 +191,29 @@ export async function askGivingConfig(
   }
 
   return configOf(open.publishableKey, rows.data[0]);
+}
+
+async function askFundTerms(
+  open: OpenGiving,
+  question: {
+    host: string;
+    targets: readonly GivingTarget[];
+    sourceSite: string | null;
+  },
+): Promise<FundTerms[]> {
+  try {
+    const answer = await open.call("checkout_shown_terms", {
+      p_host: question.host,
+      p_targets: [...question.targets],
+      p_source_site: question.sourceSite,
+    });
+
+    const terms = z.json().safeParse(answer.data);
+
+    return answer.error || !terms.success ? [] : fundTermsOf(terms.data);
+  } catch {
+    return [];
+  }
 }
 
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
@@ -258,10 +276,17 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         targets,
         surface: "website",
         sourceSiteId: sourceSite,
-        withTerms: true,
       });
 
-      return config ? configured(config) : unavailable();
+      if (!config) {
+        return unavailable();
+      }
+
+      const fundTerms = await askFundTerms(open, { host, targets, sourceSite });
+
+      return configured(
+        fundTerms.length > 0 ? { ...config, fundTerms } : config,
+      );
     }
 
     if (parsed.data.surface !== "donor_account") {

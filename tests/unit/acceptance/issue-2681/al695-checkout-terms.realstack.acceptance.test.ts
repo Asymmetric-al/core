@@ -135,11 +135,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const savedOn = async (host: string, targets: Target[]) => {
-      await role(db, "anon");
+      await role(db, "service_role");
 
       const answer = await attempt(
         db,
-        "select fund_terms from public.checkout_giving_config_with_terms($1,$2::jsonb,'website',null)",
+        "select public.checkout_shown_terms($1,$2::jsonb,null) as fund_terms",
         [
           host,
           JSON.stringify(
@@ -360,14 +360,17 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const host of ["unknown.example.test", w.hostsB.site]) {
-          await role(db, "anon");
+          await role(db, "service_role");
           await expect(
             attempt(
               db,
-              "select * from public.checkout_giving_config_with_terms($1,$2::jsonb,'website',null)",
+              "select public.checkout_shown_terms($1,$2::jsonb,null) as fund_terms",
               [host, JSON.stringify([{ fund_id: fund }])],
             ),
-          ).resolves.toMatchObject({ ok: true, rows: [] });
+          ).resolves.toMatchObject({
+            ok: true,
+            rows: [{ fund_terms: null }],
+          });
         }
       }));
 
@@ -815,14 +818,13 @@ describe.skipIf(!ADMIN_URL)(
             `select p.proname as name, r.rolname as role
                from pg_proc p cross join pg_roles r
               where p.proname in ('checkout_fund_terms','checkout_terms_for','shown_terms_changed','with_shown_terms',
-                                  'donor_terms_at_posting','shown_terms_of_posted_line','checkout_giving_config_with_terms')
+                                  'donor_terms_at_posting','shown_terms_of_posted_line','checkout_shown_terms')
                 and r.rolname in ('anon','authenticated','service_role','tenant_guard','cms_runtime')
                 and has_function_privilege(r.oid,p.oid,'EXECUTE')
               order by p.proname collate "C", r.rolname collate "C"`,
           ),
         ).resolves.toEqual([
-          { name: "checkout_giving_config_with_terms", role: "anon" },
-          { name: "checkout_giving_config_with_terms", role: "authenticated" },
+          { name: "checkout_shown_terms", role: "service_role" },
           { name: "checkout_terms_for", role: "tenant_guard" },
           { name: "shown_terms_changed", role: "tenant_guard" },
         ]);
