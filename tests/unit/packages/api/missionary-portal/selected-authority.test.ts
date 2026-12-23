@@ -233,6 +233,7 @@ const tables = new Set([
   "donor_pledges",
   "posts",
   "donations",
+  "posted_gifts",
   "donor_activities",
   "donor_merge_candidates",
   "contribution_approval_policies",
