@@ -68,8 +68,14 @@ export function limitProblems(
 ): string[] {
   const limits = new Set(
     versions.flatMap(({ maxFileBytes, bounds }) => [
-      ...Object.values(maxFileBytes),
-      ...Object.values(bounds),
+      maxFileBytes.csv,
+      maxFileBytes.tsv,
+      maxFileBytes.txt,
+      maxFileBytes.xlsx,
+      bounds.maxRows,
+      bounds.maxSlots,
+      bounds.maxCellBytes,
+      bounds.maxColumns,
     ]),
   );
 
