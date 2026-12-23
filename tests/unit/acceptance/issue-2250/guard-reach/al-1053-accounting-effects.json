@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-1053: the step that admits one posted gift to the books sorts the gift through a postgres-owned definer, because the guard reads neither the purpose of a gift line nor a gift's corrections, and builds the effect through one postgres-owned builder. The definer answers for the entered organization only, returns identifiers, amounts, dates and closed words, and writes nothing. No command calls the step yet (#1062, #1063)."
+  ],
+  "entries": [
+    "private.accounting_gift_content(jsonb,jsonb) EXECUTE",
+    "private.accounting_gift_kind(uuid,uuid) EXECUTE",
+    "tenant_guard.admit_posted_gift_to_accounting(uuid,uuid,uuid,integer,uuid) EXECUTE"
+  ]
+}

@@ -1,0 +1,307 @@
+import { randomBytes, randomUUID } from "node:crypto";
+
+import type { JsonObject } from "@asym/database/types";
+import { Client } from "pg";
+
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
+import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
+import { ADMIN_URL, role, staff } from "../issue-2681/wp8a-rest2a-harness";
+import type { Line, Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import { callDoorway } from "./accounting-doorway-harness";
+import { confirm } from "./accounting-policy-harness";
+import { declare } from "./accounting-source-readiness-harness";
+
+export const INTENTS = "private.accounting_posting_intents";
+
+export const LINES = "private.accounting_effect_lines";
+
+export const UNITS = "private.accounting_coverage_units";
+
+export const TABLES = [INTENTS, LINES, UNITS] as const;
+
+const TERMS_OWNER = `
+CREATE OR REPLACE FUNCTION private.accounting_gift_line_terms(p_tenant_id UUID, p_posted_gift_id UUID)
+RETURNS TABLE (posted_gift_line_id UUID, donor_restriction TEXT, support_condition TEXT, held_as TEXT)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT l.id,
+         CASE WHEN l.is_fee_cover THEN 'not_applicable'
+              ELSE COALESCE(t.given ->> 'restriction', 'without_donor_restrictions') END,
+         CASE WHEN NOT l.is_fee_cover THEN COALESCE(t.given ->> 'condition', 'unconditional') END,
+         CASE WHEN NOT l.is_fee_cover THEN COALESCE(t.given ->> 'held_as', 'own') END
+    FROM public.posted_gift_lines AS l
+   CROSS JOIN LATERAL (
+     SELECT COALESCE(NULLIF(pg_catalog.current_setting('fixture.terms', true), ''), '{}')::JSONB
+              -> l.line_number::TEXT AS given
+   ) AS t
+   WHERE l.tenant_id = p_tenant_id AND l.posted_gift_id = p_posted_gift_id
+$$;`;
+
+const BOOKS_OWNER = `
+CREATE OR REPLACE FUNCTION private.accounting_books_position(
+  p_tenant_id UUID, p_legal_entity_id UUID, p_source_family TEXT, p_accounting_date DATE)
+RETURNS TABLE (books_state TEXT, accounting_period TEXT, posting_owner TEXT, owned_from DATE, owned_until DATE)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT COALESCE(b.given ->> 'state', 'open'), 'FY26-P03', COALESCE(b.given ->> 'owner', 'asym'),
+         COALESCE((b.given ->> 'from')::DATE, '2020-01-01'::DATE), (b.given ->> 'until')::DATE
+    FROM (SELECT COALESCE(NULLIF(pg_catalog.current_setting('fixture.books', true), ''), '{}')::JSONB AS given) AS b
+   WHERE b.given ->> 'state' IS DISTINCT FROM 'missing'
+$$;`;
+
+const databaseOn = (name: string) => {
+  const address = new URL(ADMIN_URL);
+  address.pathname = `/${name}`;
+
+  return address.toString();
+};
+
+async function onServer(sql: string) {
+  const db = new Client({ connectionString: databaseOn("template1") });
+  await db.connect();
+
+  try {
+    await db.query(sql);
+  } finally {
+    await db.end();
+  }
+}
+
+export async function copyWithSourceOwners() {
+  const name = `al1053_${randomBytes(6).toString("hex")}`;
+  await onServer(
+    `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
+  );
+  const url = databaseOn(name);
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  await db.query(TERMS_OWNER);
+  await db.query(BOOKS_OWNER);
+  await db.end();
+
+  return { url, drop: () => onServer(`DROP DATABASE ${name} WITH (FORCE)`) };
+}
+
+export interface Books extends Side {
+  finance: Staff;
+  admin: Staff;
+}
+
+export function effectsKit(db: Client) {
+  const kit = ledgerKit(db);
+
+  async function books({
+    ready = true,
+    confirmed = true,
+    answered = true,
+  } = {}): Promise<Books> {
+    const { A, admin } = await kit.world();
+    await kit.rows("delete from public.legal_entities where id=$1", [
+      A.otherEntity,
+    ]);
+    const finance = await staff(db, A, "finance");
+    const org = { ...A, finance, admin };
+
+    if (answered) {
+      await kit.rows(
+        "update public.legal_entities set deductibility_policy='fully_deductible' where id=$1",
+        [A.entity],
+      );
+    }
+
+    const { data } = await callDoorway(db, finance, "start_accounting_setup", {
+      p_tenant_id: A.tenant,
+      p_legal_entity_id: A.entity,
+      p_expected_revision: 0,
+      p_command_id: randomUUID(),
+      p_correlation_id: randomUUID(),
+    });
+
+    if (readRow(data).outcome !== "applied") {
+      throw new Error("Expected accounting setup to start");
+    }
+
+    if (ready) {
+      await declare(db, org, "posted_contributions");
+    }
+
+    if (confirmed) {
+      await confirm(db, org);
+    }
+
+    return org;
+  }
+
+  async function gift(org: Books, lines: Line[] = [{ amount: 5000 }]) {
+    const stage = await kit.stage(org, org.admin, { lines });
+    await kit.clearHolds(org.admin, stage.stageId);
+
+    return (await kit.approve(stage)).posted_gift_id;
+  }
+
+  const setting = (name: "terms" | "books", value: JsonObject) =>
+    kit.rows("select set_config($1, $2, true)", [
+      `fixture.${name}`,
+      JSON.stringify(value),
+    ]);
+
+  async function storedFor(tenant: string) {
+    const [row] = await kit.rows(
+      `select (select count(*)::int from ${INTENTS} where tenant_id=$1) intents,
+              (select count(*)::int from ${LINES} where tenant_id=$1) lines,
+              (select count(*)::int from ${UNITS} where tenant_id=$1) units`,
+      [tenant],
+    );
+
+    return row;
+  }
+
+  async function intentOf(posted: string) {
+    const [row] = await kit.rows(
+      `select *, policy_version::int policy, amount::text as total from ${INTENTS} where posted_gift_id=$1`,
+      [posted],
+    );
+
+    return readRow(row);
+  }
+
+  const linesOf = (posted: string) =>
+    kit.rows(
+      `select l.ordinal, l.line_key, l.account_role, l.debit_amount::text debit, l.credit_amount::text credit,
+              l.purpose, l.fund_id, l.donor_restriction
+         from ${LINES} l join ${INTENTS} i on (i.tenant_id,i.id)=(l.tenant_id,l.posting_intent_id)
+        where i.posted_gift_id=$1 order by l.ordinal`,
+      [posted],
+    );
+
+  const unitsOf = (posted: string) =>
+    kit.rows(
+      `select u.posted_gift_line_id line, u.amount::text amount, u.disposition, u.exclusion_reason reason, u.covered_by_ordinal ordinal
+         from ${UNITS} u join ${INTENTS} i on (i.tenant_id,i.id)=(u.tenant_id,u.posting_intent_id)
+        where i.posted_gift_id=$1 order by u.covered_by_ordinal nulls last`,
+      [posted],
+    );
+
+  const postedLines = async (posted: string) =>
+    (
+      await kit.rows(
+        "select id, amount::text amount, fund_id, is_fee_cover from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
+        [posted],
+      )
+    ).map((row) => ({
+      id: readRowId(row),
+      amount: readText(row.amount),
+      fund: row.fund_id,
+      fee: row.is_fee_cover,
+    }));
+
+  return {
+    ...kit,
+    books,
+    gift,
+    setting,
+    storedFor,
+    intentOf,
+    linesOf,
+    unitsOf,
+    postedLines,
+  };
+}
+
+export interface Admission {
+  tenant: string;
+  entity: string;
+  gift: string;
+  revision?: number;
+  command?: string;
+}
+
+export async function enter(db: Client, tenant: string) {
+  await role(db, null);
+  await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+    tenant,
+  ]);
+  await role(db, "tenant_guard");
+}
+
+export const ADMIT =
+  "SELECT tenant_guard.admit_posted_gift_to_accounting($1, $2, $3, $4, $5) AS r";
+
+export const admitArguments = (work: Admission) => [
+  work.tenant,
+  work.entity,
+  work.gift,
+  work.revision ?? 0,
+  work.command ?? randomUUID(),
+];
+
+export async function admit(db: Client, work: Admission) {
+  await enter(db, work.tenant);
+  const { rows } = await db.query(ADMIT, admitArguments(work));
+  await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+  await db.query("SET CONSTRAINTS ALL DEFERRED");
+  await role(db, null);
+  await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+
+  return readRow(readRow(rows[0]).r);
+}
+
+export const CONTENT =
+  "SELECT intent, effect, coverage FROM private.accounting_gift_content($1::jsonb, $2::jsonb)";
+
+export function contentFacts(amount: number, extra: JsonObject = {}) {
+  return {
+    tenant_id: "00000000-0000-4000-8000-000000000001",
+    legal_entity_id: "00000000-0000-4000-8000-000000000002",
+    posted_gift_id: "00000000-0000-4000-8000-000000000003",
+    source_family: "posted_contributions",
+    contract_version: 1,
+    occurrence_type: "posted_contribution",
+    event: "gift_posted",
+    source_revision: 0,
+    currency: "usd",
+    amount_scale: 2,
+    amount,
+    source_date_basis: "gift_date_as_giving_decides",
+    delivery_basis: "settlement",
+    economic_event_date: "2026-03-04",
+    accounting_date_basis: "source_date",
+    accounting_date: "2026-03-04",
+    accounting_period: "FY26-P03",
+    policy_version: 1,
+    policy_sha256: "a".repeat(64),
+    rules_version: 1,
+    debit_role: "processor_clearing",
+    credit_role: "contribution_income",
+    posting_owner: "asym",
+    owned_from: "2020-01-01",
+    owned_until: null,
+    ...extra,
+  } satisfies JsonObject;
+}
+
+export async function contentOf(
+  db: Client,
+  facts: JsonObject,
+  lines: JsonObject[],
+) {
+  const row = readRows(
+    (await db.query(CONTENT, [JSON.stringify(facts), JSON.stringify(lines)]))
+      .rows,
+  )[0];
+
+  return {
+    intent: readText(readRow(row).intent),
+    effect: readText(readRow(row).effect),
+    coverage: readText(readRow(row).coverage),
+  };
+}
+
+export const countOf = async (db: Client, sql: string, args: unknown[] = []) =>
+  readInteger(readRow((await db.query(sql, args)).rows[0]).n);
