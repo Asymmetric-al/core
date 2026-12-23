@@ -1,15 +1,18 @@
 # Tells a person when a run on develop fails. GitHub emails only whoever
 # started a run, and the merge queue's bot starts these (AL-3537, docs/ci.md).
 #
-# One issue holds every failure. Each hour this adds one comment with the failed
-# runs that the issue does not list yet, so a late or missed hour loses none of
-# the last day. A timer, because the runner guard (rule R3) lets no workflow_run
-# workflow write. It checks out nothing and runs no repository code.
+# One issue holds every failure. Each start adds one comment with the failed runs
+# that the issue does not list yet, so a late or missed start loses none of the
+# last day. GitHub starts timers here hours late or not at all, so each landing
+# starts it too. The runner guard (rule R3) lets no workflow_run workflow write.
+# It checks out nothing and runs no repository code.
 name: Develop alert
 
 on:
   schedule:
     - cron: "41 * * * *"
+  push:
+    branches: [develop]
   workflow_dispatch:
 
 permissions: {}

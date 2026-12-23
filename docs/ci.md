@@ -100,9 +100,12 @@ Two limits:
 
 A failure on `develop` reaches a person through one GitHub issue, "Checks
 failing on develop". GitHub emails only whoever started a run, and the merge
-queue's bot starts these. Every hour `.github/workflows/develop-alert.yml` looks
-for runs that a push, a schedule or a manual start put on `develop` and that
-failed or could not start. It opens or reopens the issue and adds one comment
+queue's bot starts these. `.github/workflows/develop-alert.yml` looks for runs
+that a push, a schedule or a manual start put on `develop` and that failed or
+could not start. It looks after each landing and has an hourly timer, which
+GitHub starts hours late or not at all in this repository. A push's own run is
+still going when the alert looks, so the next landing or the timer reports it.
+It opens or reopens the issue and adds one comment
 that mentions the owner and lists those the bot has not listed there yet. Close
 the issue when `develop` is green. It is silent about a cancelled run, and
 GitHub also reports a run whose job reached its time limit as cancelled.

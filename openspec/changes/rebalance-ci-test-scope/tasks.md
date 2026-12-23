@@ -192,6 +192,8 @@
 - [ ] 13.7 After the merge, start `develop-alert.yml` by hand while a run of the
       last day has failed. Confirm that the issue opens, that its owner gets an
       email, and that a second start adds nothing.
-- [ ] 13.8 After the merge, confirm on GitHub that the first push to `develop`
+- [x] 13.8 After the merge, confirm on GitHub that the first push to `develop`
       passes `queue-proof`, updates the Shadscan tracking issue and starts
       none of the three workflows.
+- [x] 13.9 Red first: start `develop-alert.yml` at each push to `develop` too,
+      because GitHub does not start the timer on time.
