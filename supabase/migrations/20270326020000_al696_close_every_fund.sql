@@ -37,7 +37,7 @@
 -- '%<> ''system''%' FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid =
 -- 'public.funds'::regclass AND t.tgname = 'require_settled_fund_commitments';
 --
--- Down: rollback_20270350010000_al696_close_every_fund.sql.
+-- Down: rollback_20270326020000_al696_close_every_fund.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

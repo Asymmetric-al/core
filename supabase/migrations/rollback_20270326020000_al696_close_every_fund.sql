@@ -1,4 +1,4 @@
--- Rollback of 20270350010000_al696_close_every_fund.sql (AL-696).
+-- Rollback of 20270326020000_al696_close_every_fund.sql (AL-696).
 -- Restores the earlier text of the five functions (20261203010100,
 -- 20270268160800, 20261203020000 and 20270311070000) and the earlier condition
 -- of the trigger (20270235020000). A fund that was closed stays closed. A closed
