@@ -41,6 +41,7 @@ const crmRelationshipRowSchema: z.ZodType<CrmRelationshipRow> = z.object({
   id: z.string(),
   recordKind: z.enum([
     "person",
+    "unknown",
     "missionary",
     "church",
     "organization",
@@ -70,6 +71,18 @@ const crmRelationshipRowSchema: z.ZodType<CrmRelationshipRow> = z.object({
   dedupeKey: z.string().nullable(),
 });
 
+const untypedRelationshipRowSchema = z.looseObject({
+  typeKnown: z.literal(false),
+});
+
+const storedRelationshipRowSchema = z.preprocess((stored) => {
+  const untyped = untypedRelationshipRowSchema.safeParse(stored);
+
+  return untyped.success
+    ? { ...untyped.data, domain: "unknown", recordKind: "unknown" }
+    : stored;
+}, crmRelationshipRowSchema);
+
 const crmRelationshipReportSchema: z.ZodType<
   Omit<CrmRelationshipReport, "sourceSystems">
 > = z.object({
@@ -77,6 +90,7 @@ const crmRelationshipReportSchema: z.ZodType<
   totalRows: z.number(),
   domainCounts: z.object({
     people: z.number(),
+    unknown: z.number().optional(),
     churches: z.number(),
     organizations: z.number(),
     households: z.number(),
@@ -100,7 +114,7 @@ const crmRelationshipReportSchema: z.ZodType<
 
 const relationshipsPageSchema: z.ZodType<RelationshipsPage> = z.object({
   totalCount: z.number(),
-  rows: z.array(crmRelationshipRowSchema),
+  rows: z.array(storedRelationshipRowSchema),
   report: crmRelationshipReportSchema,
 });
 
