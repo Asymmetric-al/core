@@ -7624,7 +7624,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1390,
+    "line": 1394,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
