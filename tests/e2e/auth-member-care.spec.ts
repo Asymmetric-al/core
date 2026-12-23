@@ -528,7 +528,6 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
   });
 
   test.describe("an open page after its person's role ends (AL-2671, FR-108)", () => {
-    const NOTES_PATH = "/api/admin/member-care/private-notes";
     const NOTE_SEEN = "fr-108-note-seen";
     const people: Person[] = [];
     let administrator: Page | null = null;
@@ -546,18 +545,26 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     async function createNoteAuthor(
       label: string,
       rows: readonly Row[],
+      createdAt?: string,
     ): Promise<{ worker: Person; note: string }> {
       const stack = requireEnv();
       const worker = await createPerson(stack, `mc-${label}-${runTag}`, rows);
       people.push(worker);
       const note = `Private note of ${label} ${runTag}`;
       await withOwner(stack, (db) =>
-        db.query(
-          `insert into public.member_care_private_notes
-             (tenant_id, missionary_id, author_user_id, content)
-           values ($1, $2, $3, $4)`,
-          [DEMO, subjectId, worker.userId, note],
-        ),
+        createdAt
+          ? db.query(
+              `insert into public.member_care_private_notes
+                 (tenant_id, missionary_id, author_user_id, content, created_at)
+               values ($1, $2, $3, $4, $5)`,
+              [DEMO, subjectId, worker.userId, note, createdAt],
+            )
+          : db.query(
+              `insert into public.member_care_private_notes
+                 (tenant_id, missionary_id, author_user_id, content)
+               values ($1, $2, $3, $4)`,
+              [DEMO, subjectId, worker.userId, note],
+            ),
       );
 
       return { worker, note };
@@ -694,7 +701,9 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
         /No access to Member Care/i,
       );
       await expect(
-        page.getByRole("link", { name: "Member Care", exact: true }),
+        page
+          .locator('[data-slot="sidebar"]')
+          .getByRole("link", { name: "Member Care", exact: true }),
       ).toHaveCount(0);
       await expect(page.getByRole("tab")).toHaveCount(0);
       await expect(page.getByText(subjectFullName)).toHaveCount(0);
@@ -705,7 +714,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       await warmUpRoutes(baseURL, [
         "/api/assignment",
         "/no-access",
-        NOTES_PATH,
+        `/api/admin/member-care/directory/${subjectId}`,
         "/api/admin/members/role",
         "/api/admin/members/revoke",
         `/${SECOND}/care`,
@@ -740,35 +749,61 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     test("never shows a private note that was read before the role ended and arrives after it", async ({
       page,
     }) => {
-      const { worker, note } = await createNoteAuthor("late", [
-        {
-          role: "staff",
-          tenantId: DEMO,
-          staffRole: "member_care",
-          admin: false,
-        },
-      ]);
+      const { worker, note } = await createNoteAuthor(
+        "late",
+        [
+          {
+            role: "staff",
+            tenantId: DEMO,
+            staffRole: "member_care",
+            admin: false,
+          },
+        ],
+        "2020-01-01",
+      );
+
+      await withOwner(requireEnv(), (db) =>
+        db.query(
+          `insert into public.member_care_private_notes
+             (tenant_id, missionary_id, author_user_id, content, created_at)
+           select $1, $2, $3, 'Page one note ' || n, '2025-01-01'
+             from generate_series(1, 50) n`,
+          [DEMO, subjectId, worker.userId],
+        ),
+      );
 
       const read = Promise.withResolvers<string>();
       const release = Promise.withResolvers<null>();
       await page.route(
-        (url) => url.pathname === NOTES_PATH,
+        (url) =>
+          url.pathname === `/api/admin/member-care/directory/${subjectId}` &&
+          url.searchParams.get("section") === "privateNotes",
         async (route) => {
           const response = await route.fetch();
-          read.resolve(await response.text());
+          const body = await response.text();
+          read.resolve(body);
           await release.promise;
-          await route.fulfill({ response });
+          await route.fulfill({ response, body }).catch(() => {});
         },
       );
       await rememberIfShown(page, note);
       await signIn(page, worker.email, worker.password);
       await page.goto(`/${DEMO}/care/directory/${subjectId}`);
       await page.getByRole("tab", { name: "Private notes" }).click();
+
+      const loadMore = page.getByRole("button", {
+        name: "Load more private notes",
+      });
+
+      await expect(loadMore).toBeVisible();
+      expect(await wasShown(page)).toBeNull();
+      await loadMore.click();
       expect(await read.promise).toContain(note);
       const heldSince = Date.now();
       await expect
         .poll(() => Date.now() - heldSince, { timeout: 10_000 })
-        .toBeGreaterThan(2000);
+        .toBeGreaterThan(2200);
+      await nextLiveAnswer(page);
 
       await moveToFinance(worker);
       release.resolve(null);
