@@ -24,7 +24,7 @@ function fakeDatabase(
     ["missionary_own_partners", "donors"],
     ["missionary_own_tasks", "missionary_tasks"],
     ["missionary_workspace_tasks", "missionary_tasks"],
-    ["missionary_posted_effective_lines", "posted_gift_effective_lines"],
+    ["missionary_posted_gift_history", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
   ]);

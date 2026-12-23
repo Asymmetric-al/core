@@ -52,6 +52,7 @@ export const ACCOUNTING = words(
 );
 
 export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
+export const FIELD_ACCOUNTS = ["field_accounts.view"];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
@@ -64,6 +65,7 @@ export const ALL = [
   ...NEW,
   ...ACCOUNTING,
   ...WORKSPACE_GUIDE,
+  ...FIELD_ACCOUNTS,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
 ];
@@ -86,7 +88,12 @@ export const BUNDLES = {
   finance_staff: CONTRIB.slice(0, 5),
   finance_approver: CONTRIB.slice(0, 8),
   contribution_admin: CONTRIB,
-  staff_finance: [...STAFF_CONTENT, ...CONTRIB.slice(0, 5), ...ACCOUNTING],
+  staff_finance: [
+    ...STAFF_CONTENT,
+    ...CONTRIB.slice(0, 5),
+    ...ACCOUNTING,
+    ...FIELD_ACCOUNTS,
+  ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_development: [
     ...STAFF_CONTENT,
@@ -99,6 +106,7 @@ export const BUNDLES = {
     ...TENANT_ADMINISTRATION,
     ...ACCOUNTING,
     ...WORKSPACE_GUIDE,
+    ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: [VIEW],
   permissions_proposer: [VIEW, PROPOSE],
