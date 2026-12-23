@@ -11,8 +11,30 @@ import { parseAdminCrmReportParams } from "./query";
 import { buildAdminCrmExportGroups } from "./service";
 import { requireCrmAccess } from "../../../crm/auth/access";
 import { loadFieldPolicies } from "../../../field-policies/reader";
-import { reportOperationFailure } from "../../../shared/http-errors";
+import {
+  ApiHttpError,
+  reportOperationFailure,
+  toErrorResponse,
+} from "../../../shared/http-errors";
 import { withOperation } from "../../../shared/with-operation";
+
+const CSV_CHUNK_BYTES = 64 * 1024;
+
+function csvStream(csv: string): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(csv);
+  let sent = 0;
+
+  return new ReadableStream({
+    pull(controller) {
+      controller.enqueue(bytes.subarray(sent, sent + CSV_CHUNK_BYTES));
+      sent += CSV_CHUNK_BYTES;
+
+      if (sent >= bytes.byteLength) {
+        controller.close();
+      }
+    },
+  });
+}
 
 export function createAdminCrmReportExportHandler(deps?: {
   serialize?: typeof serializeAdminCrmReportCsv;
@@ -55,7 +77,7 @@ export function createAdminCrmReportExportHandler(deps?: {
         );
       }
 
-      const params = parseAdminCrmReportParams(query);
+      const { filters, slice } = parseAdminCrmReportParams(query);
 
       try {
         const policies = await readPolicy({
@@ -65,7 +87,7 @@ export function createAdminCrmReportExportHandler(deps?: {
         });
 
         const report = await readGroups({
-          params,
+          params: { filters, slice },
           sessionClient,
           tenantId: actor.tenantId,
         });
@@ -75,21 +97,24 @@ export function createAdminCrmReportExportHandler(deps?: {
         await audit.logExport(
           "crm_export_created",
           "crm_report",
-          params.slice,
-          crmExportAuditDetails(params.filters, exported),
+          slice,
+          crmExportAuditDetails(filters, exported),
         );
-        const { csv } = exported;
 
-        return new NextResponse(csv, {
+        return new NextResponse(csvStream(exported.csv), {
           headers: {
             "Cache-Control": "private, no-store",
-            "Content-Disposition": `attachment; filename="crm-${params.slice}-${exportedAt.slice(0, 10)}.csv"`,
+            "Content-Disposition": `attachment; filename="crm-${slice}-${exportedAt.slice(0, 10)}.csv"`,
             "Content-Type": "text/csv; charset=utf-8",
             "X-Content-Type-Options": "nosniff",
             "X-Request-Id": requestId,
           },
         });
       } catch (error) {
+        if (error instanceof ApiHttpError && error.status === 422) {
+          return toErrorResponse(error, undefined, requestId);
+        }
+
         await reportOperationFailure(
           "crm.report.export",
           error,

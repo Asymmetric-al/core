@@ -211,6 +211,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
+        if (fn === "missionary_task_page") {
+          return { data: { tasks: [], next: null }, error: null };
+        }
+
         if (fn === "missionary_own_partners") {
           return {
             data: [
@@ -289,7 +293,14 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (table === "donors") {
+        if (table === "donor_feed_preferences") {
+          return { data: null, error: null };
+        }
+
+        return { data: [], error: null };
+      },
+      rpc(fn: string) {
+        if (fn === "donor_own_record") {
           return {
             data: [
               {
@@ -330,13 +341,6 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (table === "donor_feed_preferences") {
-          return { data: null, error: null };
-        }
-
-        return { data: [], error: null };
-      },
-      rpc(fn: string) {
         if (fn === "donor_own_profile") {
           return {
             data: {
@@ -504,7 +508,14 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               return { data: { party_id: "party-1" }, error: null };
             }
 
-            if (table === "donors") {
+            if (table === "field_policies") {
+              return policyQuery(MANIFEST_ROWS, filters);
+            }
+
+            return { data: null, error: null };
+          },
+          rpc(fn: string) {
+            if (fn === "donor_own_record") {
               return {
                 data: [
                   {
@@ -517,13 +528,6 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               };
             }
 
-            if (table === "field_policies") {
-              return policyQuery(MANIFEST_ROWS, filters);
-            }
-
-            return { data: null, error: null };
-          },
-          rpc(fn: string) {
             if (fn === "donor_own_lifetime") {
               return { data: [{ given_cents: 0, gift_count: 0 }], error: null };
             }

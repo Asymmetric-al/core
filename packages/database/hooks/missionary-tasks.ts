@@ -1,0 +1,351 @@
+"use client";
+
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+
+import { ownApiFetch } from "@asym/database/own-api";
+
+import { runDetached } from "../detached";
+import { parseJsonResponse } from "../http/parse-json-response";
+import {
+  appendTasks,
+  BOARD_STATUSES,
+  loadedTasks,
+  markLoadingMore,
+  viewOfFullList,
+} from "../missionary-task-views";
+import {
+  TaskBoardResponseSchema,
+  TaskCountsSchema,
+  TaskListResponseSchema,
+  TaskPageResponseSchema,
+} from "../missionary-tasks";
+import { isWorkerRecordNotSetUpError } from "../worker-record-state";
+
+import type {
+  LoadedLane,
+  LoadedTaskView,
+  TaskDay,
+  TaskLane,
+  TaskViewRequest,
+} from "../missionary-task-views";
+import type { Task } from "../missionary-tasks";
+import type { QueryClient } from "@tanstack/react-query";
+import type { z } from "zod";
+
+const TASKS_KEY = ["missionary", "tasks"] as const;
+const VIEWS_KEY = [...TASKS_KEY, "view"] as const;
+const COUNTS_KEY = [...TASKS_KEY, "counts"] as const;
+const LIST_PAGE = 50;
+const COLUMN_PAGE = 25;
+const LARGEST_PAGE = 100;
+
+const taskPageOrFullListSchema = TaskPageResponseSchema.or(
+  TaskListResponseSchema,
+);
+
+const taskBoardOrFullListSchema = TaskBoardResponseSchema.or(
+  TaskListResponseSchema,
+);
+
+let latestRead = 0;
+
+function viewKey(request: TaskViewRequest | null) {
+  return [...VIEWS_KEY, request] as const;
+}
+
+async function readTasks<T>(
+  schema: z.ZodType<T>,
+  request: TaskViewRequest,
+  page: { status?: string; cursor?: string; limit: number },
+  signal?: AbortSignal,
+): Promise<T> {
+  const params = new URLSearchParams({
+    view: page.status ? "all" : request.view,
+    limit: String(page.limit),
+  });
+
+  const optional = {
+    status: page.status,
+    type: request.type,
+    priority: request.priority,
+    donorId: request.donorId,
+    search: request.search,
+    dayStart: request.day?.start,
+    dayEnd: request.day?.end,
+    cursor: page.cursor,
+  };
+
+  for (const [name, value] of Object.entries(optional)) {
+    if (value) {
+      params.set(name, value);
+    }
+  }
+
+  const response = await ownApiFetch(`/api/missionary/tasks?${params}`, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    method: "GET",
+    signal,
+  });
+
+  return await parseJsonResponse(response, schema);
+}
+
+function readLanePage(
+  request: TaskViewRequest,
+  lane: TaskLane,
+  cursor: string,
+  limit: number,
+  signal?: AbortSignal,
+) {
+  return readTasks(
+    TaskPageResponseSchema,
+    request,
+    { status: lane === "list" ? undefined : lane, cursor, limit },
+    signal,
+  );
+}
+
+function laneOf(page: {
+  tasks: Task[];
+  next: string | null;
+  total?: number;
+}): LoadedLane {
+  return {
+    tasks: page.tasks,
+    next: page.next,
+    total: page.total ?? null,
+    more: "idle",
+  };
+}
+
+async function readFirstPages(
+  request: TaskViewRequest,
+  read: number,
+  shown: number,
+  signal: AbortSignal,
+): Promise<LoadedTaskView> {
+  if (request.view === "board") {
+    const board = await readTasks(
+      taskBoardOrFullListSchema,
+      request,
+      { limit: COLUMN_PAGE },
+      signal,
+    );
+
+    if ("tasks" in board) {
+      return viewOfFullList(request, read, board.tasks);
+    }
+
+    const lanes: LoadedTaskView["lanes"] = {};
+
+    for (const status of BOARD_STATUSES) {
+      lanes[status] = laneOf(board.columns[status]);
+    }
+
+    return { request, read, lanes, deferred: board.deferred };
+  }
+
+  const page = await readTasks(
+    taskPageOrFullListSchema,
+    request,
+    {
+      limit:
+        request.limit ?? Math.min(Math.max(shown, LIST_PAGE), LARGEST_PAGE),
+    },
+    signal,
+  );
+
+  return "next" in page
+    ? { request, read, lanes: { list: laneOf(page) }, deferred: 0 }
+    : viewOfFullList(request, read, page.tasks);
+}
+
+async function readTaskView(
+  client: QueryClient,
+  request: TaskViewRequest,
+  signal: AbortSignal,
+): Promise<LoadedTaskView> {
+  latestRead += 1;
+  const read = latestRead;
+
+  const shown = (lane: TaskLane) =>
+    client.getQueryData<LoadedTaskView>(viewKey(request))?.lanes[lane]?.tasks
+      .length ?? 0;
+
+  let view = await readFirstPages(request, read, shown("list"), signal);
+
+  if (request.limit !== undefined) {
+    return view;
+  }
+
+  await Promise.all(
+    [...BOARD_STATUSES, "list" as const].map(async (lane) => {
+      for (;;) {
+        const held = view.lanes[lane];
+        const missing = shown(lane) - (held?.tasks.length ?? 0);
+
+        if (!held?.next || missing <= 0) {
+          return;
+        }
+
+        const page = await readLanePage(
+          request,
+          lane,
+          held.next,
+          Math.min(Math.max(missing, COLUMN_PAGE), LARGEST_PAGE),
+          signal,
+        );
+
+        view = appendTasks(view, lane, held.next, page);
+      }
+    }),
+  );
+
+  return view;
+}
+
+function narrowsSameView(held: TaskViewRequest, request: TaskViewRequest) {
+  return held.view === request.view && held.donorId === request.donorId;
+}
+
+export function useMissionaryTaskView(request: TaskViewRequest | null) {
+  return useQuery({
+    queryKey: viewKey(request),
+    queryFn: request
+      ? ({ client, signal }) => readTaskView(client, request, signal)
+      : skipToken,
+    placeholderData: (held: LoadedTaskView | undefined) =>
+      held && request && narrowsSameView(held.request, request)
+        ? held
+        : undefined,
+    networkMode: "always",
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+export function useMissionaryTaskCounts({
+  day,
+  donorId,
+  enabled = true,
+}: {
+  day: TaskDay | null;
+  donorId?: string;
+  enabled?: boolean;
+}) {
+  return useQuery({
+    queryKey: [...COUNTS_KEY, { day, donorId }],
+    queryFn:
+      enabled && day
+        ? async ({ signal }) => {
+            const params = new URLSearchParams({
+              dayStart: day.start,
+              dayEnd: day.end,
+            });
+
+            if (donorId) {
+              params.set("donorId", donorId);
+            }
+
+            const response = await ownApiFetch(
+              `/api/missionary/tasks/counts?${params}`,
+              {
+                credentials: "same-origin",
+                headers: { Accept: "application/json" },
+                method: "GET",
+                signal,
+              },
+            );
+
+            return await parseJsonResponse(response, TaskCountsSchema);
+          }
+        : skipToken,
+    networkMode: "always",
+    retry: (failures, error) =>
+      failures < 1 && !isWorkerRecordNotSetUpError(error),
+    staleTime: 0,
+  });
+}
+
+function taskCache(client: QueryClient) {
+  const change = (
+    request: TaskViewRequest,
+    update: (view: LoadedTaskView) => LoadedTaskView,
+  ) =>
+    client.setQueryData<LoadedTaskView>(
+      viewKey(request),
+      (view) => view && update(view),
+    );
+
+  const cancelReads = () => client.cancelQueries({ queryKey: TASKS_KEY });
+
+  return {
+    cancelReads,
+    newestRead: () => latestRead,
+    async readAgain() {
+      await cancelReads();
+      const views = client.invalidateQueries({ queryKey: VIEWS_KEY });
+      runDetached(client.invalidateQueries({ queryKey: COUNTS_KEY }));
+      await views;
+    },
+    find: (taskId: string): Task | undefined =>
+      client
+        .getQueriesData<LoadedTaskView>({ queryKey: VIEWS_KEY })
+        .flatMap(([, view]) => loadedTasks(view))
+        .find(({ id }) => id === taskId),
+    view: (request: TaskViewRequest) =>
+      client.getQueryData<LoadedTaskView>(viewKey(request)),
+    change,
+    changeEvery: (update: (view: LoadedTaskView) => LoadedTaskView) =>
+      client.setQueriesData<LoadedTaskView>(
+        { queryKey: VIEWS_KEY },
+        (view) => view && update(view),
+      ),
+    async loadMore(request: TaskViewRequest, lane: TaskLane) {
+      const shown = client.getQueryData<LoadedTaskView>(viewKey(request));
+      const held = shown?.lanes[lane];
+
+      if (!shown || !held?.next || held.more === "loading") {
+        return;
+      }
+
+      const cursor = held.next;
+
+      const isStillShown = () =>
+        client.getQueryData<LoadedTaskView>(viewKey(request))?.read ===
+        shown.read;
+
+      change(request, (view) => markLoadingMore(view, lane, "loading"));
+
+      try {
+        const page = await readLanePage(
+          request,
+          lane,
+          cursor,
+          lane === "list" ? LIST_PAGE : COLUMN_PAGE,
+        );
+
+        if (isStillShown()) {
+          change(request, (view) => appendTasks(view, lane, cursor, page));
+        }
+      } catch (error) {
+        if (!isStillShown()) {
+          return;
+        }
+
+        change(request, (view) => markLoadingMore(view, lane, "failed"));
+        throw error;
+      }
+    },
+  };
+}
+
+export type MissionaryTaskCache = ReturnType<typeof taskCache>;
+
+export function useMissionaryTaskCache(): MissionaryTaskCache {
+  const client = useQueryClient();
+
+  return useMemo(() => taskCache(client), [client]);
+}

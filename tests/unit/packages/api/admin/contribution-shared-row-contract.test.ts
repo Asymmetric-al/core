@@ -95,6 +95,38 @@ describe("admin/contribution-shared/row-contract", () => {
     [{ intake_format: "line_based", is_recurring: true }, "agreement_linked"],
     [{ intake_format: "line_based", is_recurring: false }, "none"],
     [{ intake_format: "line_based", is_recurring: null }, "none"],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: true,
+        commitment_linked: true,
+      },
+      "agreement_linked",
+    ],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: true,
+        commitment_linked: false,
+      },
+      "provider_only",
+    ],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: true,
+        commitment_linked: null,
+      },
+      "agreement_linked",
+    ],
+    [
+      {
+        intake_format: "line_based",
+        is_recurring: false,
+        commitment_linked: true,
+      },
+      "none",
+    ],
     [{ intake_format: "legacy_header", is_recurring: true }, "provider_only"],
     [{ intake_format: null, is_recurring: true }, "provider_only"],
     [{ is_recurring: true }, "provider_only"],

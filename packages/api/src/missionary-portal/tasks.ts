@@ -4,29 +4,22 @@ import { z } from "zod";
 
 import type { mapMissionaryTask } from "./model";
 import { listMissionaryTasks, writeMissionaryTask } from "./service";
+import {
+  taskPlaceSchema,
+  taskPrioritySchema,
+  taskStatusSchema,
+  taskTypeSchema,
+} from "./task-fields";
+import {
+  readTaskBoard,
+  readTaskPage,
+  readTaskSortKey,
+  taskPageQuerySchema,
+} from "./task-pages";
 import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
 import { withOperation } from "../shared/with-operation";
-
-const taskStatusSchema = z.enum([
-  "not_started",
-  "in_progress",
-  "waiting",
-  "completed",
-  "deferred",
-]);
-
-const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
-
-const taskTypeSchema = z.enum([
-  "call",
-  "email",
-  "to_do",
-  "follow_up",
-  "thank_you",
-  "meeting",
-]);
 
 const createTaskSchema = z
   .object({
@@ -38,8 +31,13 @@ const createTaskSchema = z
     due_date: z.iso.datetime().nullable().optional(),
     donor_id: z.uuid().nullable().optional(),
     sort_key: z.number().optional(),
+    place: taskPlaceSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ place, sort_key }) => place === undefined || sort_key === undefined,
+    "Give a place or a sort key, not both",
+  );
 
 export function createMissionaryTasksGetHandler(deps?: {
   mapTask?: typeof mapMissionaryTask<string>;
@@ -48,7 +46,21 @@ export function createMissionaryTasksGetHandler(deps?: {
   return withOperation(
     async ({ sessionClient, auth, request }) => {
       const ctx = auth;
-      const donorId = new URL(request.url).searchParams.get("donorId");
+      const { searchParams } = new URL(request.url);
+
+      if (searchParams.has("view")) {
+        const query = taskPageQuerySchema.parse(
+          Object.fromEntries(searchParams),
+        );
+
+        return NextResponse.json(
+          query.view === "board"
+            ? await readTaskBoard(sessionClient, query)
+            : await readTaskPage(sessionClient, query),
+        );
+      }
+
+      const donorId = searchParams.get("donorId");
 
       const tasks = await listMissionaryTasks({
         sessionClient,
@@ -71,7 +83,10 @@ export function createTaskPost(readAuth = getAuthContext) {
     async ({ sessionClient, auth, request }) => {
       const ctx = auth;
       const scope = missionaryScope(ctx);
-      const input = createTaskSchema.parse(await ensureJsonBody(request));
+
+      const { place, sort_key, ...input } = createTaskSchema.parse(
+        await ensureJsonBody(request),
+      );
 
       const task = await writeMissionaryTask(
         { sessionClient, ...scope },
@@ -79,7 +94,14 @@ export function createTaskPost(readAuth = getAuthContext) {
         null,
         {
           ...input,
-          sort_key: input.sort_key ?? Math.floor(Date.now() / 1000),
+          sort_key:
+            sort_key ??
+            (await readTaskSortKey(
+              sessionClient,
+              input.status,
+              null,
+              place ?? { before_id: null, after_id: null },
+            )),
           completed_at:
             input.status === "completed" ? new Date().toISOString() : null,
         },

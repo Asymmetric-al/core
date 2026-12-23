@@ -2582,11 +2582,25 @@ describe.skipIf(!ADMIN_URL)(
             }
           }
 
-          for (const table of [
-            "donor_feed_preferences",
-            "follows",
-            "support_notification_preferences",
-          ]) {
+          const [caller] = await rows(
+            "select pg_get_functiondef('authz.caller_donor_ids()'::regprocedure) e",
+          );
+
+          expect(readText(caller?.e)).toContain(
+            "d.tenant_id = authz.current_tenant_id()",
+          );
+
+          const preferences = policies
+            .filter((p) => readText(p.n).startsWith("donor_feed_preferences: "))
+            .map((p) => readText(p.e));
+
+          expect(preferences).toHaveLength(3);
+
+          for (const e of preferences) {
+            expect(e).toContain("authz.caller_donor_ids()");
+          }
+
+          for (const table of ["support_notification_preferences"]) {
             expect(
               subselects.some((s) => s.n.startsWith(`${table}: `)),
               table,

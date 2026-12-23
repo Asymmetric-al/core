@@ -623,9 +623,7 @@ const access = {
   },
   detail: {
     tables: [
-      "donations",
       "donors",
-      "donor_pledges",
       "staged_gifts",
       "posted_gifts",
       "staged_gift_allocations",
@@ -636,13 +634,14 @@ const access = {
       "contribution_corrections",
       "contribution_correction_requests",
       "contribution_receipt_delivery_policies",
-      "audit_logs",
-      "email_send_logs",
     ],
     commands: [
       "staff_contribution_list",
       "staff_staged_gift_holds",
       "staff_receipt_delivery_states",
+      "staff_contribution_agreement",
+      "staff_gift_receipt_attempt",
+      "staff_gift_command_history",
     ],
   },
   settings: {
