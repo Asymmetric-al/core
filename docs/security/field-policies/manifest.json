@@ -9239,11 +9239,11 @@
         "type": "jsonb",
         "nullable": false,
         "category": "financial",
-        "mission_control": "v-x",
+        "mission_control": "v--",
         "donor": "v--",
         "missionary": "---",
         "public": "---",
-        "export": "v-x"
+        "export": "---"
       },
       "issued_at": {
         "type": "timestamp with time zone",

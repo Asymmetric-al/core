@@ -42,6 +42,20 @@ export type SharedContributionRefundState =
 
 export type SharedContributionCorrectionState = "none" | "pending" | "applied";
 
+export type SharedContributionPostingState =
+  | "needs_review"
+  | "ready_to_post"
+  | "posted"
+  | "closed";
+
+export type SharedContributionReceiptDue = "not_yet" | "not_due";
+
+export interface SharedContributionDispute {
+  state: "open" | "lost";
+  amountCents: number;
+  currencyCode: string;
+}
+
 /**
  * Recurring linkage (ADR-CD-007): the internal recurring agreement is the
  * primary business object; provider recurrence without one is a visible
@@ -97,6 +111,10 @@ export interface SharedContributionRowFields {
    */
   receiptSuppressed?: true;
   amountNetOfRefunds?: true;
+  postingState?: SharedContributionPostingState;
+  receiptDue?: SharedContributionReceiptDue;
+  giftDatePending?: true;
+  dispute?: SharedContributionDispute;
   /** Canonical staff-facing gift identity (`donation.id`). */
   donationId: string;
   amountCents: number;

@@ -18,11 +18,10 @@ import {
   formatSharedContributionAmount,
   receiptDeliveryAction,
   resolveSharedDesignationLabel,
-  SHARED_RECEIPT_STATUS_LABELS,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
 import { ownApiFetch } from "@asym/database/own-api";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -72,6 +71,7 @@ import {
   isContributionGiftParam,
   useContributionDetail,
 } from "./contribution-detail-query";
+import { useContributionDateText } from "./contribution-status";
 import {
   formatReceiptFieldList,
   receiptOutcomeStatusLabel,
@@ -1243,10 +1243,18 @@ function OperationEffectiveSummary({
       </dd>
       <dt className="text-muted-foreground">Receipt</dt>
       <dd className="text-right font-medium text-foreground">
-        {SHARED_RECEIPT_STATUS_LABELS[detail.shared.receiptStatus]}
+        {sharedReceiptDisplay(detail.shared, detail.receiptState ?? null).label}
       </dd>
     </dl>
   ) : null;
+}
+
+function OperationGiftDate({
+  shared,
+}: Pick<NonNullable<OperationDetail>, "shared">) {
+  const { date, started } = useContributionDateText(shared);
+
+  return started ? `${date} · ${started}` : date;
 }
 
 function resolveOperationAvailability({
@@ -2110,8 +2118,6 @@ function ContributionOperationDialog({
     unconfirmed,
   } = session;
 
-  const { formatDate } = useLocaleFormat();
-
   const [dialogElement, setDialogElementState] =
     useState<HTMLDivElement | null>(null);
 
@@ -2181,11 +2187,7 @@ function ContributionOperationDialog({
                 >
                   {detail.shared.donorName ?? "Unknown donor"}
                   {" · "}
-                  {formatDate(detail.shared.giftDate, {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+                  <OperationGiftDate shared={detail.shared} />
                 </p>
               ) : null}
               <DialogDescription>

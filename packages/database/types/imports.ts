@@ -118,6 +118,10 @@ export interface Status {
   discarded: boolean;
 }
 
+export interface ActiveImport {
+  batch_id: string | null;
+}
+
 export interface Upload {
   batch_id: string;
   object_key: string;
@@ -227,6 +231,7 @@ export interface PurgeImportChunkArgs {
 }
 
 export interface ImportApi {
+  read_active_import: () => Promise<ActiveImport>;
   issue_import_upload: (args: IssueImportUploadArgs) => Promise<SignedUpload>;
   start_import_dry_run: (args: StartImportDryRunArgs) => Promise<Status>;
   read_import_batch: (args: ReadImportBatchArgs) => Promise<Status>;
