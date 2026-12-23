@@ -788,6 +788,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_chart(uuid,uuid)":
+    "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",
