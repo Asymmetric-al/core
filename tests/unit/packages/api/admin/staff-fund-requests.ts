@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { staffReportAnswer } from "./staff-report-document";
 import { staffRequests } from "./staff-requests";
 import {
   administrator,
   givingTables,
+  ownRows,
   QueryBuilder,
   TENANT,
 } from "./organization-funds-fixture";
@@ -80,25 +82,28 @@ export function fundRequests() {
         staffRole: role === "staff" ? "finance" : null,
       });
       read = async ({ pathname, searchParams }, request) => {
-        let table: string;
-
         if (
-          pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+          pathname === "/rest/v1/rpc/staff_giving_report_snapshot" &&
           request.method === "POST"
         ) {
-          table = "posted_gift_effective_lines";
-          rpcCalls.push("posted_gift_effective_lines_for_staff");
-        } else if (
-          request.method === "GET" &&
-          pathname.startsWith("/rest/v1/") &&
-          searchParams.has("select")
+          rpcCalls.push("staff_giving_report_snapshot");
+
+          return staffReportAnswer(
+            ownRows(tables, tenantId),
+            await request.json(),
+          );
+        }
+
+        if (
+          request.method !== "GET" ||
+          !pathname.startsWith("/rest/v1/") ||
+          !searchParams.has("select")
         ) {
-          table = pathname.slice("/rest/v1/".length);
-          fromCalls.push(table);
-        } else {
           throw new Error(`Unexpected fund request ${pathname}`);
         }
 
+        const table = pathname.slice("/rest/v1/".length);
+        fromCalls.push(table);
         const rows = tables[table];
 
         if (!rows) {

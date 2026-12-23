@@ -185,14 +185,13 @@ describe("giving that has no single amount", () => {
     expect(view.container.textContent).not.toMatch(/\$0\.00|\$70\.00/);
   });
 
-  it("is left out of the chart, which shows the amounts it can", () => {
-    const rows = [
-      row("General Fund", [["USD", 4000]]),
-      { ...row("Unread Fund", [["USD", 1]]), amountCents: null },
-    ];
-
-    const charted = deriveGivingByFund(
-      report(rows, {
+  it("leaves the giving chart out, rather than set one currency's bar beside another's", () => {
+    const unread = report(
+      [
+        row("General Fund", [["USD", 4000]]),
+        { ...row("Unread Fund", [["USD", 1]]), amountCents: null },
+      ],
+      {
         totals: {
           amountCents: 4000,
           giftCount: 2,
@@ -201,10 +200,11 @@ describe("giving that has no single amount", () => {
           currency: "USD",
           currencies: ["USD"],
         },
-      }),
+      },
     );
 
-    expect(charted.map(({ label }) => label)).not.toContain("Unread Fund");
+    expect(deriveGivingByFund(mixed)).toEqual([]);
+    expect(deriveGivingByFund(unread)).toEqual([]);
   });
 
   it("sorts after every known amount, whichever way the list is sorted", () => {

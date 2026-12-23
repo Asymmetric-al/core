@@ -22,6 +22,7 @@ import {
   GET,
 } from "../../../../packages/api/src/admin/crm/reports/export";
 import type { buildAdminCrmExportGroups } from "../../../../packages/api/src/admin/crm/reports/service";
+import { staffReportAnswer } from "../../packages/api/admin/staff-report-document";
 import { reportGroupRevision } from "../../../../packages/api/src/admin/crm/reports/report-revision";
 
 const auditRpc = vi.fn();
@@ -81,9 +82,7 @@ if (!hasSessionMethods(prototype)) {
   throw new Error("Session methods unavailable");
 }
 
-type ObservedRpc =
-  | "check_staff_session"
-  | "posted_gift_effective_lines_for_staff";
+type ObservedRpc = "check_staff_session" | "staff_giving_report_snapshot";
 
 type ExportRpc = {
   [Name in ObservedRpc]: typeof session.rpc<
@@ -112,6 +111,9 @@ function verifiedSession() {
 const tenant = "11111111-1111-4111-8111-111111111111";
 const user = "22222222-2222-4222-8222-222222222222";
 const assignment = "33333333-3333-4333-8333-333333333333";
+
+const emptyReport = (body: unknown) => staffReportAnswer({}, body);
+let reportAnswer = emptyReport;
 
 const unexpected: unknown[] = [];
 let auditAvailable = false;
@@ -174,19 +176,10 @@ function installTransport(mounted = false) {
 
           if (
             mounted &&
-            request.method === "GET" &&
-            pathname === "/rest/v1/donations" &&
-            searchParams.get("tenant_id") === `eq.${tenant}`
-          ) {
-            return Response.json([]);
-          }
-
-          if (
-            mounted &&
             request.method === "POST" &&
-            pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff"
+            pathname === "/rest/v1/rpc/staff_giving_report_snapshot"
           ) {
-            return Response.json([]);
+            return reportAnswer(await request.json());
           }
 
           if (
@@ -432,6 +425,15 @@ describe("governed CRM report export", () => {
           id,
           label,
           amountCents: 500,
+          amounts: [
+            {
+              currency: "USD",
+              amountCents: 500,
+              giftCount: 1,
+              donorCount: 1,
+              lastGiftAt: "2026-05-01T00:00:00.000Z",
+            },
+          ],
           giftCount: 1,
           donorCount: 1,
           lastGiftAt: null,
@@ -506,6 +508,15 @@ describe("governed CRM report export", () => {
       id: "fund-1",
       label: "General Fund",
       amountCents: 500,
+      amounts: [
+        {
+          currency: "USD",
+          amountCents: 500,
+          giftCount: 1,
+          donorCount: 1,
+          lastGiftAt: "2026-05-01T00:00:00.000Z",
+        },
+      ],
       giftCount: 1,
       donorCount: 1,
       lastGiftAt: null,
@@ -560,7 +571,26 @@ describe("governed CRM report export", () => {
   });
 });
 
-async function mountedDownload(auditError: { message: string } | null) {
+function mountedRequest() {
+  return new NextRequest(
+    "http://localhost/api/admin/crm/reports/export?slice=donors",
+    {
+      headers: {
+        authorization: "Bearer crm-session",
+        "x-asym-role-class": "staff",
+        "x-asym-tenant": tenant,
+        "x-asym-assignment": assignment,
+        "sec-fetch-site": "same-origin",
+      },
+    },
+  );
+}
+
+async function mountedDownload(
+  auditError: { message: string } | null,
+  answer = emptyReport,
+) {
+  reportAnswer = answer;
   expect(mountedExport).toBe(GET);
   const sent = installTransport(true);
   auditAvailable = true;
@@ -569,36 +599,29 @@ async function mountedDownload(auditError: { message: string } | null) {
   );
   auditRpc.mockResolvedValueOnce({ error: auditError });
 
-  const response = await mountedExport(
-    new NextRequest(
-      "http://localhost/api/admin/crm/reports/export?slice=donors",
-      {
-        headers: {
-          authorization: "Bearer crm-session",
-          "x-asym-role-class": "staff",
-          "x-asym-tenant": tenant,
-          "x-asym-assignment": assignment,
-          "sec-fetch-site": "same-origin",
-        },
-      },
-    ),
-  );
+  const response = await mountedExport(mountedRequest());
 
   expect(sent).toContain("GET /auth/v1/user");
-  expect(sent).toContain("GET /rest/v1/donations");
+  expect(
+    sent.filter((request) =>
+      /donations|donors|funds|posted_gift/.test(request),
+    ),
+  ).toEqual([]);
   expect(freshProof).toHaveBeenCalledExactlyOnceWith(tenant);
   const caller = verifiedSession();
 
-  for (const table of ["field_policies", "donations"]) {
-    const index = from.mock.calls.findIndex(([name]) => name === table);
-    expect(from.mock.contexts[index], table).toBe(caller);
-  }
+  const policyRead = from.mock.calls
+    .map(([name]): string => name)
+    .indexOf("field_policies");
 
-  const lines = rpc.mock.calls.findIndex(
-    ([name]) => name === "posted_gift_effective_lines_for_staff",
+  expect(from.mock.contexts[policyRead]).toBe(caller);
+
+  const reports = rpc.mock.calls.flatMap(([name], index) =>
+    name === "staff_giving_report_snapshot" ? index : [],
   );
 
-  expect(rpc.mock.contexts[lines]).toBe(caller);
+  expect(reports).toHaveLength(1);
+  expect(rpc.mock.contexts[reports[0] ?? -1]).toBe(caller);
   expect(policy).toHaveBeenCalledOnce();
   expect(auditRpc).toHaveBeenCalledOnce();
   expect(auditRpc.mock.calls[0]?.[0]).toBe("record_export_audit");
@@ -606,13 +629,76 @@ async function mountedDownload(auditError: { message: string } | null) {
     p_actor_user_id: user,
     p_membership_id: assignment,
     p_action: "crm_export_created",
-    p_details: { rowCount: 0 },
+    p_details: { rowCount: answer === emptyReport ? 0 : 4000 },
   });
 
   return response;
 }
 
 describe("mounted CRM report export", () => {
+  it("says the period is too large when the report runs out of time, and audits nothing", async () => {
+    expect(mountedExport).toBe(GET);
+    vi.clearAllMocks();
+    installTransport(true);
+    reportAnswer = () =>
+      Response.json(
+        {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+          details: null,
+          hint: null,
+        },
+        { status: 400 },
+      );
+    policy.mockResolvedValue(
+      policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
+    );
+
+    const response = await mountedExport(mountedRequest());
+
+    expect(response.status).toBe(422);
+    expect(response.headers.get("content-type")).not.toContain("csv");
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        "This period holds too much giving to add up at once. Choose a shorter period.",
+    });
+    expect(auditRpc).not.toHaveBeenCalled();
+    expect(captureError).not.toHaveBeenCalled();
+  });
+
+  it("sends a long file whole", async () => {
+    const donors = Array.from({ length: 4000 }, (_, index) => ({
+      id: `donor-${index}`,
+      name: `Zo\u00EB Giver ${index} of a long list of givers`,
+    }));
+
+    const response = await mountedDownload(null, (body) =>
+      staffReportAnswer(
+        {
+          donors,
+          donations: donors.map(({ id }) => ({
+            id: `gift-${id}`,
+            donor_id: id,
+            amount: 100,
+            currency: "usd",
+            gift_date: "2026-05-01",
+            status: "completed",
+          })),
+        },
+        body,
+      ),
+    );
+
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const lines = new TextDecoder().decode(bytes).split("\r\n");
+
+    expect(bytes.byteLength).toBeGreaterThan(128 * 1024);
+    expect(lines).toHaveLength(4001);
+    expect(new Set(lines.slice(1))).toEqual(
+      new Set(donors.map(({ name }) => `"${name}"`)),
+    );
+  });
+
   it("reads policy and gifts with the verified caller and audits the CSV", async () => {
     const response = await mountedDownload(null);
     expect(response.status).toBe(200);

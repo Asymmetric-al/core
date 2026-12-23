@@ -1340,7 +1340,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(exportAudit).toMatchObject({
             tenant_id: tenantA,
             user_id: dualUser,
-            details: { anonymousGroups: 1, rowCount: 3 },
+            details: { rowCount: 3 },
           });
 
           const details = z
@@ -1348,7 +1348,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             .parse(readRequiredRow(exportAudit).details);
 
           expect(details.groupIds.sort()).toEqual(
-            [ids[0], ids[2]].map((id) => `donors:${id}`).sort(),
+            [ids[0], ids[2], ...(finance ? [] : ["unassigned"])]
+              .map((id) => `donors:${id}`)
+              .sort(),
           );
           const serializedDetails = JSON.stringify(details);
           expect(serializedDetails).not.toContain(ids[1]);
@@ -1356,7 +1358,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(details).toEqual({
             filters: ["dateFrom", "dateTo"],
             groupIds: details.groupIds,
-            anonymousGroups: 1,
+            anonymousGroups: finance ? 1 : undefined,
             rowCount: 3,
           });
 
@@ -1645,7 +1647,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const body = reportRows.parse(await res.json());
           expect(body.completeness.complete).toBe(false);
           expect(body.rows.map((row) => row.label)).toEqual([
-            slice === "funds" ? "Unnamed fund" : "Unassigned",
+            slice === "funds" ? "Unnamed fund" : "Unnamed missionary",
           ]);
           const before = await exportAuditCount();
 
@@ -1766,11 +1768,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const labels = new Map(body.rows.map((row) => [row.id, row.label]));
 
           ids.forEach((id, index) =>
-            expect(labels.get(id)).toBe(
-              slice === "missionaries" && index === 0
-                ? `${id}@crm-fixture.invalid`
-                : `${prefix} ${index + 1}`,
-            ),
+            expect(labels.get(id)).toBe(`${prefix} ${index + 1}`),
           );
         }
       } finally {

@@ -54,6 +54,15 @@ test.skipIf(!ADMIN_URL)(
           id,
           label,
           amountCents: 500,
+          amounts: [
+            {
+              currency: "USD",
+              amountCents: 500,
+              giftCount: 1,
+              donorCount: 1,
+              lastGiftAt: null,
+            },
+          ],
           giftCount: 1,
           donorCount: 1,
           lastGiftAt: null,
