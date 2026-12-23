@@ -18,27 +18,32 @@ import {
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, NotebookTabs, RefreshCw } from "lucide-react";
 import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import {
+  DOORWAY_QUERY_KEY,
   FIELD_ACCOUNTS_QUERY_KEY,
   isNoAccess,
   loadFieldAccounts,
 } from "./field-accounts-api";
+import { SupportAssignments } from "./support-assignments";
 
 import type {
   FieldAccountsBlock,
   FieldAccountsDoorway,
+  FieldAccountsDoorwayAnswer,
 } from "@asym/api/field-accounts/answer";
 
 const TIME_FORMAT: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
   timeStyle: "short",
 };
+
+const NOT_STARTED = "Field Accounts haven’t started yet";
 
 const BLOCKS: Record<
   FieldAccountsBlock,
@@ -133,10 +138,26 @@ function ReadProblem({ hasReading }: { hasReading: boolean }) {
   );
 }
 
+function About() {
+  const headingId = useId();
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-1">
+      <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+        What a field account is
+      </h2>
+      <p className="max-w-prose text-sm text-muted-foreground">
+        A field account is your organization’s own record of the support it sets
+        aside for one ministry. It isn’t a bank account, and it isn’t a worker’s
+        own money.
+      </p>
+    </section>
+  );
+}
+
 function NotStarted({ legalEntity, observedAt }: FieldAccountsDoorway) {
   const { formatDateTime } = useLocaleFormat();
   const statusId = useId();
-  const aboutId = useId();
 
   return (
     <div className="flex flex-col gap-8">
@@ -147,7 +168,7 @@ function NotStarted({ legalEntity, observedAt }: FieldAccountsDoorway) {
               <NotebookTabs aria-hidden="true" />
             </EmptyMedia>
             <EmptyTitle>
-              <h2 id={statusId}>Field Accounts haven’t started yet</h2>
+              <h2 id={statusId}>{NOT_STARTED}</h2>
             </EmptyTitle>
             <p className="text-sm text-muted-foreground wrap-anywhere">
               {legalEntity.name}
@@ -160,16 +181,7 @@ function NotStarted({ legalEntity, observedAt }: FieldAccountsDoorway) {
           </EmptyHeader>
         </Empty>
       </section>
-      <section aria-labelledby={aboutId} className="flex flex-col gap-1">
-        <h2 id={aboutId} className="text-lg font-semibold tracking-tight">
-          What a field account is
-        </h2>
-        <p className="max-w-prose text-sm text-muted-foreground">
-          A field account is your organization’s own record of the support it
-          sets aside for one ministry. It isn’t a bank account, and it isn’t a
-          worker’s own money.
-        </p>
-      </section>
+      <About />
       <p role="status" className="text-sm text-muted-foreground">
         Checked{" "}
         <time dateTime={observedAt}>
@@ -180,14 +192,65 @@ function NotStarted({ legalEntity, observedAt }: FieldAccountsDoorway) {
   );
 }
 
-function FieldAccountsContent() {
-  const { data, error, isError, isFetching, isPending, refetch } = useQuery({
-    queryKey: FIELD_ACCOUNTS_QUERY_KEY,
+function NotStartedNote() {
+  return (
+    <Alert role="note">
+      <NotebookTabs aria-hidden="true" />
+      <AlertTitle>
+        <h2>{NOT_STARTED}</h2>
+      </AlertTitle>
+      <AlertDescription>
+        <p>No activity is recorded here yet.</p>
+        <p>
+          Gifts go on as before. See them in{" "}
+          <Link href="/contributions">Contributions</Link>.
+        </p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function Doorway({
+  answer,
+  withAssignments,
+}: {
+  answer: FieldAccountsDoorwayAnswer;
+  withAssignments: boolean;
+}) {
+  const block = answer.state === "blocked" ? answer.reason : null;
+
+  if (withAssignments && block !== "legal_entity_missing") {
+    return <NotStartedNote />;
+  }
+
+  return answer.state === "blocked" ? (
+    <Blocked reason={answer.reason} />
+  ) : (
+    <NotStarted {...answer.doorway} />
+  );
+}
+
+function FieldAccountsContent({
+  canViewAssignments,
+  canManageAssignments,
+}: {
+  canViewAssignments: boolean;
+  canManageAssignments: boolean;
+}) {
+  const queryClient = useQueryClient();
+
+  const isFetching = useIsFetching({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }) > 0;
+
+  const { data, error, isError, isPending } = useQuery({
+    queryKey: DOORWAY_QUERY_KEY,
     queryFn: ({ signal }) => loadFieldAccounts(signal),
     retry: false,
   });
 
-  const refresh = () => runDetached(refetch());
+  const refresh = () =>
+    runDetached(
+      queryClient.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY }),
+    );
 
   if (isNoAccess(error)) {
     return <NoAccess />;
@@ -211,8 +274,15 @@ function FieldAccountsContent() {
       <div className="flex flex-col gap-6">
         {isError ? <ReadProblem hasReading={data !== undefined} /> : null}
         {isPending ? <Loading /> : null}
-        {data?.state === "blocked" ? <Blocked reason={data.reason} /> : null}
-        {data?.state === "found" ? <NotStarted {...data.doorway} /> : null}
+        {data ? (
+          <Doorway answer={data} withAssignments={canViewAssignments} />
+        ) : null}
+        {canViewAssignments ? (
+          <>
+            <SupportAssignments canCreate={canManageAssignments} />
+            <About />
+          </>
+        ) : null}
       </div>
     </Shell>
   );
@@ -222,7 +292,14 @@ export default function FieldAccountsPage() {
   const { capabilities } = useMC();
 
   return capabilities.includes("field_accounts.view") ? (
-    <FieldAccountsContent />
+    <FieldAccountsContent
+      canViewAssignments={capabilities.includes(
+        "field_accounts.view_assignments",
+      )}
+      canManageAssignments={capabilities.includes(
+        "field_accounts.manage_assignments",
+      )}
+    />
   ) : (
     <NoAccess />
   );
