@@ -1,6 +1,6 @@
 import { accessSubject } from "@asym/api/admin/imports-migration/data-tools-access";
 import { createDataToolsArea } from "@asym/api/admin/imports-migration/data-tools-area";
-import { signedInSwitchReader } from "@asym/api/admin/imports-migration/signed-in-switches";
+import { signedInKindCheck } from "@asym/api/admin/imports-migration/signed-in-switches";
 import type { AuthContext } from "@asym/auth/context";
 
 import { bindDataTools } from "@/features/data-tools/bindings";
@@ -27,7 +27,7 @@ export async function openDataTools(
     access: binding.access,
     findImport: binding.findImport,
     accessRequests: binding.accessRequests,
-    readSwitches: binding.readSwitches ?? signedInSwitchReader(auth),
+    checkAnyKind: binding.checkAnyKind ?? signedInKindCheck(auth),
   });
 
   const decision = await area.decide(subject);

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { memoryWorld } from "../../unit/acceptance/issue-2552/memory-world";
 import { change, switchOn } from "../../unit/acceptance/issue-2552/harness";
@@ -49,7 +50,7 @@ export async function switchesWith(
     throw new Error(`The switches could not be read: ${answer.code}`);
   }
 
-  return answer.data;
+  return z.json().parse(answer.data);
 }
 
 export async function setScenario(

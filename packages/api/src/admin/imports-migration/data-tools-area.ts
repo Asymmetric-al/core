@@ -5,9 +5,7 @@ import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { DATA_TOOLS_KEYS } from "./data-tools-levels";
 import type { DataToolsKey } from "./data-tools-levels";
 import { DATA_TOOLS_WORDS } from "./data-tools-words";
-import type { ActivationRegistry } from "./activation-registry";
-import { checkAnyDataToolsKind } from "./switch-state";
-import type { SwitchReader } from "./switch-state";
+import type { SwitchAnswer } from "./switch-state";
 import { identifier } from "./telemetry";
 import type { Identifier } from "./telemetry";
 
@@ -41,8 +39,7 @@ export interface AccessRequests {
 
 export interface DataToolsPorts {
   readonly access: AccessPorts;
-  readonly readSwitches: SwitchReader;
-  readonly registry?: ActivationRegistry;
+  readonly checkAnyKind: (tenantId: string) => Promise<SwitchAnswer>;
   readonly findImport: FindImport;
   readonly accessRequests: AccessRequests;
 }
@@ -115,11 +112,7 @@ export function createDataToolsArea(ports: DataToolsPorts) {
         return false;
       }
 
-      const { on } = await checkAnyDataToolsKind(
-        ports.readSwitches,
-        tenantId,
-        ports.registry,
-      );
+      const { on } = await ports.checkAnyKind(tenantId);
 
       return on;
     },

@@ -3,7 +3,10 @@ import {
   isE2EAuthBypassEnabled,
 } from "../../../packages/auth/e2e-auth";
 import type { AccessRequest } from "../../../packages/api/src/admin/imports-migration/data-tools-area";
-import { parseSwitchStates } from "../../../packages/api/src/admin/imports-migration/switch-state";
+import {
+  checkAnyDataToolsKind,
+  parseSwitchStates,
+} from "../../../packages/api/src/admin/imports-migration/switch-state";
 import { dataToolsModule } from "../../unit/acceptance/issue-2548/data-tools-module";
 import {
   decodeScenario,
@@ -54,9 +57,13 @@ function binding(scenario: Scenario): DataToolsBinding {
         return await permissions.ports.readAccess(subject);
       },
     },
-    readSwitches: async () =>
-      await Promise.resolve(
-        parseSwitchStates({ data: scenario.switches, error: null }),
+    checkAnyKind: async (tenantId) =>
+      await checkAnyDataToolsKind(
+        async () =>
+          await Promise.resolve(
+            parseSwitchStates({ data: scenario.switches, error: null }),
+          ),
+        tenantId,
       ),
     findImport: async (_subject, importId) =>
       await Promise.resolve(

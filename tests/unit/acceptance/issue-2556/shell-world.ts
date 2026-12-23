@@ -4,6 +4,7 @@ import type {
   DataToolsPorts,
 } from "../../../../packages/api/src/admin/imports-migration/data-tools-area";
 import { accessSubject } from "../../../../packages/api/src/admin/imports-migration/data-tools-access";
+import { checkAnyDataToolsKind } from "../../../../packages/api/src/admin/imports-migration/switch-state";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { REGISTRY, change, staff, switchOn } from "../issue-2552/harness";
 import { memoryWorld } from "../issue-2552/memory-world";
@@ -37,8 +38,12 @@ export function shellWorld() {
         return await permissions.ports.readAccess(subject);
       },
     },
-    readSwitches: async (tenantId) => await staff(switches, tenantId)(tenantId),
-    registry: REGISTRY,
+    checkAnyKind: async (tenantId) =>
+      await checkAnyDataToolsKind(
+        staff(switches, tenantId),
+        tenantId,
+        REGISTRY,
+      ),
     findImport: async (_subject, importId) =>
       await Promise.resolve(imports.get(importId)),
     accessRequests: {

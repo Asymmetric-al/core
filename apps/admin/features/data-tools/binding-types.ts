@@ -1,11 +1,11 @@
 import type { AccessPorts } from "@asym/api/admin/imports-migration/data-tools-access";
 import type {
   AccessRequests,
+  DataToolsPorts,
   FindImport,
   ValuesProjection,
 } from "@asym/api/admin/imports-migration/data-tools-area";
 import type { DataToolsKey } from "@asym/api/admin/imports-migration/data-tools-levels";
-import type { SwitchReader } from "@asym/api/admin/imports-migration/switch-state";
 import type { ReactNode } from "react";
 
 import type { DataToolsTab } from "./tabs";
@@ -25,7 +25,7 @@ export interface DataToolsBinding {
   readonly access: AccessPorts;
   readonly findImport: FindImport;
   readonly accessRequests: AccessRequests;
-  readonly readSwitches?: SwitchReader;
+  readonly checkAnyKind?: DataToolsPorts["checkAnyKind"];
   readonly beforeImportRead?: (importId: string) => Promise<void>;
   readonly addedTabs?: readonly AddedTab[];
 }
