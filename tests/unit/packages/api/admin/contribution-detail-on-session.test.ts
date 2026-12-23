@@ -194,7 +194,6 @@ function tablesFor(stagedStatus: string, posted: boolean) {
     audit_logs: [],
     contribution_corrections: [],
     contribution_correction_requests: [],
-    donation_crm_links: [],
     donor_pledges: [],
     posted_gifts: posted
       ? [{ id: "posted-1", tenant_id: TENANT, donation_id: GIFT }]

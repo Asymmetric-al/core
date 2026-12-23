@@ -162,6 +162,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/resolve-hold`                        | Node.js (no `runtime` segment export) | Caller-token staged gift hold resolution (`withOperation`)              |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
+| admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`) |
 | admin      | `/api/admin/recurring`                                         | Node.js (no `runtime` segment export) | Caller-token monthly gift list (`withOperation`)                        |
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                    |
@@ -210,9 +211,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/mission-control/automations`                       | Node.js (no `runtime` segment export) | Mission Control automations, admin client                               |
 | admin      | `/api/admin/mission-control/needs-attention`                   | Node.js (no `runtime` segment export) | Caller-token Mission Control task attention dashboard (`withOperation`) |
 | admin      | `/api/admin/missionaries`                                      | Node.js (no `runtime` segment export) | Caller-token non-care missionary directory (`withOperation`)            |
-| admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token organization funds list and create (`withOperation`)       |
+| admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token list of every fund, and create (`withOperation`)           |
 | admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
-| admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
+| admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token close of any kind of fund (`withOperation`)                |
 | admin      | `/api/admin/organization-funds/[fundId]/deductibility`         | Node.js (no `runtime` segment export) | Caller-token fund deductibility answer (`withOperation`)                |
 | admin      | `/api/admin/organization-funds/[fundId]/visibility`            | Node.js (no `runtime` segment export) | Caller-token organization fund visibility (`withOperation`)             |
 | admin      | `/api/admin/organization-funds/deductibility-defaults`         | Node.js (no `runtime` segment export) | Caller-token deductibility defaults (`withOperation`)                   |
@@ -376,6 +377,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Own monthly gift stop, session client                                   |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/confirm`        | Node.js (no `runtime` segment export) | Own monthly gift card change, Stripe SetupIntent, session client        |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/setup`          | Node.js (no `runtime` segment export) | Own monthly gift card setup, Stripe SetupIntent, session client         |
+| donor      | `/api/donor/recurring/[groupId]/skip`                          | Node.js (no `runtime` segment export) | Own monthly gift skip, session client                                   |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
 | donor      | `/api/donor/suspended/recurring`                               | Node.js (no `runtime` segment export) | Own live monthly gifts, organization suspended, session client          |
 | donor      | `/api/donor/suspended/recurring/[groupId]/cancel`              | Node.js (no `runtime` segment export) | Own monthly gift stop, organization suspended, session client           |

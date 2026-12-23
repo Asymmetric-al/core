@@ -203,14 +203,6 @@ function makeDetailPayload(donationId: string, donorName: string) {
         providerRecurrenceWithoutAgreement: false,
       },
       stagedGift: null,
-      crm: {
-        postStatus: null,
-        twentyRecordId: null,
-        parent: { status: null, twentyRecordId: null, lastError: null },
-        designationRecords: [],
-        failedScopes: [],
-        adapterLimitation: null,
-      },
       auditEvents: [],
       corrections: [],
       // Original donation truth — the refund shell derives its figures from
@@ -1053,18 +1045,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
-          crm: {
-            postStatus: "failed",
-            twentyRecordId: null,
-            parent: {
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the gift record.",
-            },
-            designationRecords: [],
-            failedScopes: [{ scope: "parent" }],
-            adapterLimitation: null,
-          },
           auditEvents: [],
           corrections: [],
           tasks: [],
@@ -1193,14 +1173,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
-          crm: {
-            postStatus: null,
-            twentyRecordId: null,
-            parent: { status: null, twentyRecordId: null, lastError: null },
-            designationRecords: [],
-            failedScopes: [],
-            adapterLimitation: null,
-          },
           auditEvents: [],
           corrections: [],
           tasks: [],
@@ -1428,7 +1400,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.queryByText("Anonymous donor")).toBeNull();
   });
 
-  it("keeps historical designation failures visible", async () => {
+  it("opens a gift with a recorded CRM post failure without a CRM post section", async () => {
     const donationId = "00000000-0000-4000-8000-000000000131";
     mockSearch = `gift=${donationId}`;
     const baseDetail = makeDetailPayload(donationId, "Scoped Retry Donor");
@@ -1446,25 +1418,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           twentyRecordId: null,
         },
         actionAvailability: [],
-        crm: {
-          postStatus: "failed",
-          twentyRecordId: null,
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-9",
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        },
       },
     };
 
@@ -1497,9 +1450,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const view = renderContributionsPage();
 
     await expect(
-      view.findByText("Historical CRM posting"),
+      view.findByRole("region", { name: "Details" }),
     ).resolves.toBeTruthy();
-    expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
+    expect(
+      view.queryByRole("region", { name: "Historical CRM posting" }),
+    ).toBeNull();
+    expect(view.queryByText("CRM post status")).toBeNull();
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
     ).toBe(false);

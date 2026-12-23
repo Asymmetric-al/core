@@ -10,6 +10,8 @@ import {
 } from "../../../../packages/api/tests/fixtures/worker-names";
 import type { JsonObject } from "../../../../packages/database/types/json";
 import { z } from "zod";
+
+import { parseAdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 import { assert, describe, expect, it, vi } from "vitest";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
 import { policies } from "./projection/fixtures";
@@ -269,6 +271,13 @@ function createSupabaseFixture(
 
     from(route);
 
+    if (route === "donation_crm_links") {
+      return Response.json(
+        { code: "42501", message: "permission denied" },
+        { status: 403 },
+      );
+    }
+
     if (route === "donors" && donorError) {
       return Response.json(donorError, { status: 400 });
     }
@@ -310,16 +319,6 @@ const baseTables = {
       incoming_donor_id: "donor-2",
       existing: { id: "donor-1", name: "Ada Donor" },
       incoming: { id: "donor-2", name: "Pat Partner" },
-    },
-  ],
-  donation_crm_links: [
-    {
-      donation_id: "donation-1",
-      id: "link-1",
-      link_status: "active",
-      staged_gift_id: "staged-gift-1",
-      tenant_id: "tenant-1",
-      twenty_record_id: "twenty-gift-1",
     },
   ],
   donations: [
@@ -1084,7 +1083,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
-        donation_crm_links: [],
         donations,
         staged_gifts: [],
       }).sessionClient,
@@ -1134,7 +1132,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const tables = {
       ...baseTables,
-      donation_crm_links: [],
       donations: [racedDonation],
       staged_gifts: [],
       posted_gifts: [postedGiftHeader],
@@ -1202,7 +1199,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const tables = {
       ...baseTables,
-      donation_crm_links: [],
       donations: [],
       staged_gifts: [],
       posted_gifts: postedGifts,
@@ -1264,7 +1260,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       isTenantAdministrator: false,
       sessionClient: createSupabaseFixture({
         ...baseTables,
-        donation_crm_links: [],
         donations: [...usdRecentGifts, cadOlderGift],
         staged_gifts: [],
         posted_gifts: [],
@@ -1520,7 +1515,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const splitTables = {
       ...baseTables,
-      donation_crm_links: [],
       staged_gifts: [],
       donations: [
         {
@@ -1645,34 +1639,13 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
   });
 
-  it("reports leftover CRM gift-link rows that still need reconciliation", async () => {
-    const report = await buildAdminCrmReport({
-      params: {
-        filters: {
-          dateFrom: null,
-          dateTo: null,
-          search: null,
-        },
-        slice: "sync-failures",
-      },
-      sessionClient: createSupabaseFixture({
-        donation_crm_links: [
-          {
-            id: "link-1",
-            link_status: "queued",
-            scope: "parent",
-            tenant_id: "tenant-1",
-            updated_at: "2026-05-10T00:00:00.000Z",
-          },
-        ],
-      }).sessionClient,
-      tenantId: "tenant-1",
-    });
+  it("answers the removed sync-failures slice as it answers any unknown slice", () => {
+    const parse = (slice: string) => () =>
+      parseAdminCrmReportParams(new URLSearchParams({ slice }));
 
-    expect(report.rows.map((row) => row.metadata.source)).toEqual([
-      "donation_crm_links",
-    ]);
-    expect(report.rows[0]?.label).toMatch(/leftover|reconciliation/i);
+    expect(parse("sync-failures")).toThrow(z.ZodError);
+    expect(parse("regions")).toThrow(z.ZodError);
+    expect(parse("funds")()).toMatchObject({ slice: "funds" });
   });
 
   it("A11: identity-restricted export treats a donor with named defaults whose posted gift in period was anonymous as anonymous and omits their group id from audit", async () => {

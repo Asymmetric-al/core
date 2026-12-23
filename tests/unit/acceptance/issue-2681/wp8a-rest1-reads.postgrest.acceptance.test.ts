@@ -4,7 +4,16 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   GUARD_TEST_REVOKES,
@@ -671,11 +680,17 @@ describe.skipIf(!ready)(
       expect(status).toBe(404);
     });
 
-    it("F1: through the Data API no signed-in person reads which login made a gift or with which address: the attributed donor, the receiving missionary and a staff member each read the row, asking for those columns is refused, and every browser reader's select=* still gets its rows without them", async () => {
-      for (const [who, rowId] of [
-        ["alice", ids.relinked],
-        ["missionary", ids.received],
-        ["staffer", ids.relinked],
+    it("F1: through the Data API no signed-in person reads which login made a gift or with which address: a staff member reads the row, the attributed donor and the receiving missionary read it through donor_own_donations and missionary_own_legacy_gifts and get no row from donations (AL-2671), asking for those columns is refused to each of them, and neither select=* nor either reader carries them", async () => {
+      const contactColumns = [
+        "actor_user_id",
+        "actor_email",
+        "actor_email_confirmed",
+      ];
+
+      for (const [who, rowId, direct] of [
+        ["alice", ids.relinked, []],
+        ["missionary", ids.received, []],
+        ["staffer", ids.relinked, [{ id: ids.relinked }]],
       ] as const) {
         const client = asUser(who);
 
@@ -687,7 +702,7 @@ describe.skipIf(!ready)(
         expect([who, readable.error, readable.data]).toEqual([
           who,
           null,
-          [{ id: rowId }],
+          direct,
         ]);
 
         const asked = await client
@@ -706,14 +721,16 @@ describe.skipIf(!ready)(
           .select("*")
           .eq("id", must(rowId));
 
-        expect([who, star.error, star.data?.length]).toEqual([who, null, 1]);
+        expect([who, star.error, star.data?.length]).toEqual([
+          who,
+          null,
+          direct.length,
+        ]);
 
-        for (const key of [
-          "actor_user_id",
-          "actor_email",
-          "actor_email_confirmed",
-        ]) {
-          expect(must(star.data)[0]).not.toHaveProperty(key);
+        for (const row of must(star.data)) {
+          for (const key of contactColumns) {
+            expect(row).not.toHaveProperty(key);
+          }
         }
 
         const contacts = await client
@@ -726,6 +743,23 @@ describe.skipIf(!ready)(
           null,
           "42501",
         ]);
+      }
+
+      for (const [who, reader, rowId] of [
+        ["alice", "donor_own_donations", ids.relinked],
+        ["missionary", "missionary_own_legacy_gifts", ids.received],
+      ] as const) {
+        const own = await asUser(who).rpc(reader);
+        expect([who, own.error]).toEqual([who, null]);
+        assert(Array.isArray(own.data));
+        const gifts = readRows(own.data);
+        expect(gifts.map(readRowId), reader).toContain(rowId);
+
+        for (const gift of gifts) {
+          for (const key of contactColumns) {
+            expect(gift, reader).not.toHaveProperty(key);
+          }
+        }
       }
     });
 

@@ -11,10 +11,6 @@ import {
   it,
   vi,
 } from "vitest";
-import {
-  GET as paymentMethodsGET,
-  POST as billingPortalPOST,
-} from "../../../../../packages/api/src/donor-portal/billing";
 
 const state = vi.hoisted(() => ({
   getAdminClient: vi.fn(),
@@ -82,8 +78,10 @@ function seed(
   key: string | null,
   owner = "00000000-0000-4000-8000-000000000501",
 ) {
+  vi.stubEnv("STRIPE_SECRET_KEY", key ?? undefined);
+
   const tables = {
-    tenants: [{ id: TENANT, stripe_secret_key: key }],
+    tenants: [{ id: TENANT }],
     account_links: [
       { tenant_id: TENANT, user_id: owner, party_id: "party" },
       {
@@ -92,27 +90,35 @@ function seed(
         party_id: "foreign",
       },
     ],
-    donors: [
-      {
-        id: "donor",
-        tenant_id: TENANT,
-        party_id: "party",
-        stripe_customer_id: "cus_existing",
-      },
-      { id: "other", tenant_id: "other", party_id: "foreign" },
-    ],
   };
 
   const client =
     strictTableClient<(typeof tables)[keyof typeof tables][number]>(tables);
 
-  state.session.mockReturnValue(client);
+  const rpc = vi.fn((name: string) => {
+    if (name !== "donor_own_record") {
+      throw new Error(`Unexpected billing reader ${name}`);
+    }
 
-  return client;
+    return {
+      maybeSingle: async () => ({
+        data:
+          owner === donor.userId
+            ? { id: "donor", stripe_customer_configured: true }
+            : null,
+        error: null,
+      }),
+    };
+  });
+
+  state.session.mockReturnValue({ ...client, rpc });
+
+  return { client, rpc };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.resetModules();
   authenticated = true;
 
   const session = callerFetch(donor, async (url) => {
@@ -165,10 +171,11 @@ afterEach(() => {
 });
 
 describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
-  function call() {
-    const handler = method === "GET" ? paymentMethodsGET : billingPortalPOST;
+  async function call() {
+    const billing =
+      await import("../../../../../packages/api/src/donor-portal/billing");
 
-    return handler(
+    return await billing[method](
       new NextRequest("https://donor.example.test/api/donor/billing", {
         method,
         headers: {
@@ -182,7 +189,7 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
   it.each([null, "sk_test_fixture"])(
     "serves the owning donor without using the configured key (%s)",
     async (key) => {
-      const client = seed(key);
+      const { client, rpc } = seed(key);
       const response = await call();
       expect(response.status).toBe(method === "GET" ? 200 : 503);
       await expect(response.json()).resolves.toMatchObject(
@@ -190,7 +197,8 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
           ? { status: "not_linked", methods: [] }
           : { code: "billing_unavailable" },
       );
-      expect(client.calls).toEqual(["from:account_links", "from:donors"]);
+      expect(client.calls).toEqual(["from:account_links"]);
+      expect(rpc.mock.calls).toEqual([["donor_own_record"]]);
       expect(state.session).toHaveBeenCalledWith(
         expect.any(String),
         expect.any(String),
@@ -210,8 +218,9 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
   );
 
   it("refuses another login's donor and a link in another tenant", async () => {
-    seed(null, "someone-else");
+    const { rpc } = seed(null, "someone-else");
     expect((await call()).status).toBe(404);
+    expect(rpc).not.toHaveBeenCalled();
     expect(state.provider).not.toHaveBeenCalled();
   });
 

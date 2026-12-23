@@ -297,6 +297,45 @@ export async function loadPostedEffectiveLinesForMissionary(
   }
 }
 
+export async function loadMissionaryPostedGiftHistory(
+  client: LineBasedGiftRpcClient,
+  dateFrom?: string,
+) {
+  const rows: Database["public"]["Functions"]["missionary_posted_gift_history"]["Returns"] =
+    [];
+
+  for (let from = 0; ;) {
+    const { data, error } = await client
+      .rpc(
+        "missionary_posted_gift_history",
+        dateFrom ? { p_date_from: dateFrom } : {},
+      )
+      .range(from, from + POSTED_LINES_PAGE - 1);
+
+    if (error) {
+      throw toApiHttpError(error, "Unable to load posted gift history");
+    }
+
+    const page = Array.isArray(data) ? data : [];
+
+    for (const row of page) {
+      rows.push({
+        ...row,
+        donor_id: textOrEmpty(row.donor_id),
+        is_anonymous: failClosedAnonymous(row.is_anonymous),
+        effective_amount_cents: parseCents(row.effective_amount_cents),
+        posted_at: textOrEmpty(row.posted_at),
+      });
+    }
+
+    if (page.length < POSTED_LINES_PAGE) {
+      return rows;
+    }
+
+    from += page.length;
+  }
+}
+
 export async function loadPostedEffectiveLinesForTenant(
   client: LineBasedGiftRpcClient,
   input: PostedEffectiveLinesFilter & { tenantId: string },

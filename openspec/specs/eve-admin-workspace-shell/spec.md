@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Define the operations-first Mission Control workspace that lets authorized
-administrators inspect Eve's real, app-owned governance state before using the
-separately mounted chat runtime.
+Define the operations-first workspace that lets Asym's platform operators
+inspect Eve's real, app-owned governance state before using the separately
+mounted chat runtime.
 
 ## Requirements
 
@@ -56,23 +56,27 @@ donor or payment data, raw records, table rows, or sensitive form values.
 
 ### Requirement: Workspace Access And Controls Are Server Role-Gated
 
-Workspace access MUST be checked server-side against verified current-session
-role context. Privileged mutations MUST be authorized again in their API
-boundaries. Model-policy changes MUST retain the dedicated
-`ai.settings.manage` permission. Client visibility MUST NOT be an authorization
-mechanism.
+The server MUST admit to the workspace only a verified Asym platform operator
+(ADR-0228) whose current session has a confirmed second factor. The same check
+MUST guard every Eve API again, for reading governance state, run summaries and
+model policy as well as for changing them, the emergency stop included
+(ADR-0241). Administering a tenant MUST NOT be enough for any of it. Client
+visibility MUST NOT be an authorization mechanism.
 
-#### Scenario: An unauthorized role requests the workspace
+#### Scenario: A person who is not a platform operator requests the workspace
 
-- **WHEN** a verified user without an authorized admin role requests `/admin/eve`
+- **WHEN** a verified user who is not a platform operator requests
+  `/settings/eve`, a tenant administrator included
 - **THEN** the server redirects the user to the no-access surface
 - **AND** the Client Component and controls are not rendered as an authority boundary
 
-#### Scenario: A general admin lacks AI settings permission
+#### Scenario: A tenant administrator calls an Eve API directly
 
-- **WHEN** the admin attempts a model-policy mutation
-- **THEN** the API denies it unless `ai.settings.manage` or super-admin authority is present
-- **AND** read access does not imply mutation access
+- **WHEN** a tenant administrator who is not a platform operator reads Eve's
+  governance state or model policy, changes the policy, or triggers the
+  emergency stop
+- **THEN** the API denies the request
+- **AND** nothing is read or changed
 
 ### Requirement: Failures, Eval Health, And Subagents Reflect Persisted Policy State
 

@@ -242,7 +242,6 @@ const NO_ROWS = new Set([
   "contribution_corrections",
   "contribution_operation_audit_events",
   "contribution_receipt_delivery_policies",
-  "donation_crm_links",
   "donor_activities",
   "donor_merge_candidates",
   "donor_pledges",
@@ -282,6 +281,8 @@ function loginLabels(args: unknown) {
   );
 }
 
+const linkTableReads: string[] = [];
+
 async function answer(url: URL, request: Request): Promise<Response> {
   const asked = z.string().parse(url.pathname.split("/").at(-1));
   const giftList = asked === "staff_contribution_list";
@@ -308,6 +309,15 @@ async function answer(url: URL, request: Request): Promise<Response> {
     }
 
     return Response.json([]);
+  }
+
+  if (name === "donation_crm_links") {
+    linkTableReads.push(url.href);
+
+    return Response.json(
+      { code: "42501", message: "permission denied" },
+      { status: 403 },
+    );
   }
 
   if (name === "missionaries") {
@@ -627,6 +637,12 @@ afterAll(() => {
 });
 
 describe.each(SURFACES)("worker names in %s", (_surface, read) => {
+  it("loads without asking for the old CRM link table", async () => {
+    linkTableReads.length = 0;
+    await expect(read()).resolves.toBeDefined();
+    expect(linkTableReads).toEqual([]);
+  });
+
   it("names every worker by their Party, and a hidden or unread one by the alias or as withheld", async () => {
     const { names } = await read();
 

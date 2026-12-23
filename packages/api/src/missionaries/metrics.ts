@@ -17,7 +17,7 @@ import {
 } from "../shared/effective-legacy-gifts";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import {
-  loadPostedEffectiveLinesForMissionary,
+  loadMissionaryPostedGiftHistory,
   loadPostedEffectiveLinesForStaff,
   loadPostedGiftAnonymityForStaff,
 } from "../shared/line-based-gifts";
@@ -529,7 +529,7 @@ export async function readMissionaryGiftHistory(
           missionaryId,
           dateFrom,
         })
-      : await loadPostedEffectiveLinesForMissionary(reader, { dateFrom });
+      : await loadMissionaryPostedGiftHistory(reader, dateFrom);
 
     const [postedAnonymity, postedAtByGift] =
       useStaffReader && postedLines.length > 0
