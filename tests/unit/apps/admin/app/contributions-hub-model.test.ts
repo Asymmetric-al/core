@@ -141,6 +141,8 @@ describe("donor labels", () => {
 
 describe("summarizeContributions", () => {
   it("totals integer cents from the shared amount by status and gift type", () => {
+    const shared = makeMobileContribution().shared;
+
     const rows = [
       makeMobileContribution({ id: "a", status: "completed" }),
       makeMobileContribution({
@@ -152,9 +154,21 @@ describe("summarizeContributions", () => {
           amountCents: 2550,
         },
       }),
-      makeMobileContribution({ id: "c", status: "pending" }),
-      makeMobileContribution({ id: "d", status: "processing" }),
-      makeMobileContribution({ id: "e", status: "failed" }),
+      makeMobileContribution({
+        id: "c",
+        status: "pending",
+        shared: { ...shared, paymentStatus: "pending" },
+      }),
+      makeMobileContribution({
+        id: "d",
+        status: "processing",
+        shared: { ...shared, paymentStatus: "pending" },
+      }),
+      makeMobileContribution({
+        id: "e",
+        status: "failed",
+        shared: { ...shared, paymentStatus: "failed" },
+      }),
     ];
 
     const summary = summarizeContributions(rows);
@@ -343,7 +357,10 @@ describe("effectiveContributionStatus", () => {
     ).toBe("completed");
     expect(
       effectiveContributionStatus(
-        makeMobileContribution({ status: "processing" }),
+        makeMobileContribution({
+          status: "processing",
+          shared: { ...shared, paymentStatus: "pending" },
+        }),
       ),
     ).toBe("processing");
   });
