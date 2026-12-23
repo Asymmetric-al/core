@@ -44,6 +44,7 @@ type MonthlyGift = {
   stop_failed?: boolean;
   amount_change?: string | null;
   card_change?: string | null;
+  skip?: { state: string } | null;
 };
 
 function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
@@ -65,7 +66,9 @@ function awaitingProvider(gift: MonthlyGift) {
 
   return (
     (gift.status === "active" || gift.status === "past_due") &&
-    (gift.amount_change === "pending" || gift.card_change === "pending")
+    (gift.amount_change === "pending" ||
+      gift.card_change === "pending" ||
+      gift.skip?.state === "requested")
   );
 }
 
@@ -142,6 +145,7 @@ interface ChangeIdentity {
 
 type MonthlyChange =
   | { action: "cancel"; body: ChangeIdentity }
+  | { action: "skip"; body: ChangeIdentity & { date: string } }
   | {
       action: "amount";
       body: ChangeIdentity & { lineId: string; cents: number; fee: number };
