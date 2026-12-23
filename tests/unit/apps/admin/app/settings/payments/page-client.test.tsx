@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -248,6 +249,57 @@ describe("Mission Control payment accounts screen", () => {
         }),
       }),
     );
+  });
+
+  it("FR-75 (a): says No access, with a way out, to a person the server refuses for want of the capability, never the raw refusal or a Refresh that cannot help", async () => {
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json(
+        { error: "Forbidden: requires payments.manage_account" },
+        { status: 403 },
+      ),
+    );
+
+    render(<PaymentAccountsPage />);
+
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toContain("No access to payment accounts");
+    expect(note.textContent).toContain("Ask an administrator");
+    expect(within(note).getByRole("link", { name: "Go to home" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Payment accounts" }),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("payments.manage_account");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  });
+
+  it("FR-75 (a): keeps the failure and Refresh for a load that broke, which trying again can mend", async () => {
+    requests.push(readAccounts);
+    mocks.fetch
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Failed to load payment accounts." },
+          { status: 500 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Forbidden: requires payments.manage_account" },
+          { status: 403 },
+        ),
+      );
+
+    render(<PaymentAccountsPage />);
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Failed to load payment accounts.",
+    );
+    expect(screen.queryByText("No access to payment accounts")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await expect(
+      screen.findByText("No access to payment accounts"),
+    ).resolves.toBeTruthy();
   });
 
   it("reads an onboarding answer for another legal entity as an answer it cannot read: it opens no link, says onboarding may have started, and reads again", async () => {
