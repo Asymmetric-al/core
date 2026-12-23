@@ -3,6 +3,8 @@ import { receiptStatusForAction } from "../../contribution-operations/catalog";
 import { buildInlineContributionActions } from "../../contribution-operations/inline-actions";
 import { buildContributionDesignationSet } from "../../contribution-shared/designation-set";
 import type { DesignationFundInput } from "../../contribution-shared/designation-set";
+import { sharedReceiptDisplay } from "../../contribution-shared/gift-state-labels";
+import { receiptDeliveryStateForViewer } from "../../contribution-shared/receipt-delivery-state";
 import {
   buildSharedContributionRowFields,
   projectCurrentReceiptFields,
@@ -20,6 +22,7 @@ import type { StaffReceiptDeliveryAnswer } from "../../contribution-shared/recei
 import type {
   ContributionDesignationSet,
   CrmGiftHistoryRow,
+  SharedContributionDispute,
 } from "@asym/database/types";
 
 export interface BuildCrmGiftHistoryRowInput {
@@ -30,7 +33,6 @@ export interface BuildCrmGiftHistoryRowInput {
   stagedGift:
     | (BuildSharedContributionRowFieldsInput["stagedGift"] & {
         twenty_record_id?: string | null;
-        gift_date?: string | null;
         paid_at?: string | null;
       })
     | null;
@@ -59,6 +61,7 @@ export interface BuildCrmGiftHistoryRowInput {
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
   pledgeLinked?: boolean;
+  dispute?: SharedContributionDispute;
 }
 
 /**
@@ -87,6 +90,7 @@ export function buildCrmGiftHistoryRow(
           status: stagedGift.status,
           receipt_status: stagedGift.receipt_status,
           crm_post_status: stagedGift.crm_post_status,
+          gift_date: stagedGift.gift_date,
         }
       : null,
     corrections: input.corrections,
@@ -94,6 +98,8 @@ export function buildCrmGiftHistoryRow(
     refundBasis: input.refundBasis,
     amountNetOfRefunds: input.isPostedLineBasedGift,
     pledgeLinked: input.pledgeLinked,
+    isPosted: input.isPostedLineBasedGift,
+    dispute: input.dispute,
   });
 
   const current = input.currentReceipt;
@@ -172,6 +178,10 @@ export function buildCrmGiftHistoryRow(
       ? (stagedGift?.twenty_record_id ?? null)
       : null,
     inlineActions,
+    receiptLabel: sharedReceiptDisplay(
+      shared,
+      receiptDeliveryStateForViewer(delivery, false),
+    ).label,
   };
 }
 

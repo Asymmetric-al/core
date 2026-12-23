@@ -476,6 +476,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "how many gifts a pledge has and the date of the last one",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",
+  web_studio_release_fund_unavailable:
+    "whether a page is about a fund that is closed or hidden",
 };
 
 export const PUBLIC_ANSWERS = {

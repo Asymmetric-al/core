@@ -1586,6 +1586,243 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("keeps pre-capture attachment retries unconfirmed even when the message now has attachments", () =>
+      inTx(db, async () => {
+        const tenant = await eveOrg(db, "Attachment history");
+        const staff = await caller(db, tenant, "staff");
+        const email = randomUUID();
+
+        await db.query(
+          `INSERT INTO public.email_inbound_messages
+             (id, tenant_id, resend_email_id, from_email, body_retrieval_status, support_message_id,
+              attachment_retrieval_status, attachment_retrieval_attempts, attachment_count, attachments_retrieved_at)
+           VALUES ($1, $2, $3, 'sender@example.test', 'available', 'routed', 'available', 2, 1, now())`,
+          [email, tenant, randomUUID()],
+        );
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, status,
+              idempotency_key, context, created_at, dispatched_at)
+           VALUES ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                   $2, 'dispatched', 'inbound-email-row/' || $2, '{}', '2020-01-01', '2020-01-01'),
+                  ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                   $2, 'dispatched', 'inbound-email-retry/' || $2 || '/attachments/attempt-1',
+                   '{"retryKind":"attachments"}', '2020-01-02', '2020-01-02')`,
+          [tenant, email],
+        );
+
+        const history = async () => {
+          const result = await asCaller(
+            db,
+            staff,
+            "SELECT state, last_error_code FROM public.admin_workflow_run_summaries() ORDER BY created_at",
+          );
+
+          return result.rows;
+        };
+
+        const initial = { state: "completed", last_error_code: null };
+        await expect(history()).resolves.toEqual([
+          initial,
+          {
+            state: "processing",
+            last_error_code: "attachment_retry_unconfirmed_available",
+          },
+        ]);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET attachment_retrieval_status='none', attachment_count=0 WHERE id=$1",
+          [email],
+        );
+        await expect(history()).resolves.toEqual([
+          initial,
+          {
+            state: "processing",
+            last_error_code: "attachment_retry_unconfirmed_none",
+          },
+        ]);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET attachments_retrieved_at=null WHERE id=$1",
+          [email],
+        );
+        await expect(history()).resolves.toEqual([
+          initial,
+          {
+            state: "processing",
+            last_error_code: "attachment_retry_unconfirmed",
+          },
+        ]);
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET last_error_code='workflow_execution_failed' WHERE tenant_id=$1 AND subject_id=$2 AND context->>'retryKind'='attachments'",
+          [tenant, email],
+        );
+        await expect(history()).resolves.toEqual([
+          initial,
+          { state: "processing", last_error_code: "workflow_execution_failed" },
+        ]);
+      }));
+
+    it("shows attachment retry progress independently of the already routed inbound email", () =>
+      inTx(db, async () => {
+        const tenant = await eveOrg(db, "Attachment retry");
+        const staff = await caller(db, tenant, "staff");
+        const email = randomUUID();
+        await db.query(
+          `INSERT INTO public.email_inbound_messages
+             (id, tenant_id, resend_email_id, from_email, body_retrieval_status,
+              support_message_id, attachment_retrieval_status, attachment_retrieval_attempts)
+           VALUES ($1, $2, $3, 'sender@example.test', 'available', 'routed', 'failed', 1)`,
+          [email, tenant, randomUUID()],
+        );
+
+        const routed = await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id, status, idempotency_key)
+           VALUES ($1, 'email', 'email/inbound-email.process.requested', 'email_inbound_message',
+                   $2, 'dispatched', 'inbound-email-row/' || $2) RETURNING id`,
+          [tenant, email],
+        );
+
+        const retry = async (rejected = false) => {
+          const queued = await asCaller(
+            db,
+            staff,
+            "SELECT public.support_request_inbound_retry($1, $2, 'attachments') AS result",
+            [tenant, email],
+          );
+
+          expect(queued.ok, queued.message).toBe(true);
+
+          const id = readText(
+            readColumn(queued.rows[0], "result", "request", "id"),
+          );
+
+          const claim = readText(
+            readColumn(queued.rows[0], "result", "claim_id"),
+          );
+
+          const released = await asCaller(
+            db,
+            staff,
+            "SELECT public.support_finish_inbound_dispatch($1, $4, $2, $3, 'attachments', null, null) AS result",
+            [tenant, claim, email, rejected ? id : null],
+          );
+
+          expect(released.rows).toMatchObject([
+            { result: { claim_released: true } },
+          ]);
+
+          if (rejected) {
+            return id;
+          }
+
+          const dispatched = await asService(
+            "SELECT public.record_workflow_dispatch_outcome($1, true, ARRAY['accepted'], null, null, null)",
+            [id],
+          );
+
+          expect(dispatched.ok, dispatched.message).toBe(true);
+
+          return id;
+        };
+
+        const record = async (status: string, attempts: number) => {
+          const recorded = await asService(
+            "SELECT public.inbound_email_record_attachments($1, $2, $3, $4, 0, null)",
+            [tenant, email, status, attempts],
+          );
+
+          expect(recorded.ok, recorded.message).toBe(true);
+        };
+
+        const summaries = async () => {
+          const answer = await asCaller(
+            db,
+            staff,
+            "SELECT dispatch_request_id, state FROM public.admin_workflow_run_summaries()",
+          );
+
+          return Object.fromEntries(
+            answer.rows.map((row) => [
+              readText(row.dispatch_request_id),
+              row.state,
+            ]),
+          );
+        };
+
+        const initial = readRowId(routed.rows[0]);
+        const first = await retry(true);
+        await expect(summaries()).resolves.toEqual({
+          [initial]: "completed",
+          [first]: "retrying",
+        });
+        await expect(retry()).resolves.toBe(first);
+        await expect(summaries()).resolves.toEqual({
+          [initial]: "completed",
+          [first]: "processing",
+        });
+        await record("failed", 2);
+        await expect(summaries()).resolves.toEqual({
+          [initial]: "completed",
+          [first]: "failed",
+        });
+        const second = await retry();
+        expect(second).not.toBe(first);
+        await expect(summaries()).resolves.toEqual({
+          [initial]: "completed",
+          [first]: "failed",
+          [second]: "processing",
+        });
+        await record("failed", 2);
+        await expect(summaries()).resolves.toMatchObject({
+          [second]: "processing",
+        });
+        await record("none", 3);
+        await record("failed", 2);
+        await expect(summaries()).resolves.toEqual({
+          [initial]: "completed",
+          [first]: "failed",
+          [second]: "completed",
+        });
+
+        const other = await caller(
+          db,
+          await eveOrg(db, "Other inbound tenant"),
+          "staff",
+        );
+
+        const elsewhere = await asCaller(
+          db,
+          other,
+          "SELECT * FROM public.admin_workflow_run_summaries()",
+        );
+
+        expect(elsewhere.rows).toEqual([]);
+        expectRefused(
+          await asCaller(
+            db,
+            staff,
+            "SELECT * FROM private.workflow_mail_outcomes",
+          ),
+          "42501",
+        );
+        expectRefused(
+          await asService("SELECT * FROM private.workflow_mail_outcomes"),
+          "42501",
+        );
+
+        await db.query(
+          "DELETE FROM public.workflow_dispatch_requests WHERE tenant_id=$1 AND id=$2",
+          [tenant, first],
+        );
+
+        const retained = await db.query(
+          "SELECT dispatch_id FROM private.workflow_mail_outcomes WHERE tenant_id=$1",
+          [tenant],
+        );
+
+        expect(retained.rows).toEqual([{ dispatch_id: second }]);
+      }));
+
     it("W4 (review N5): the workflow summary reader gates on the admin.dashboard.access capability", () =>
       inTx(db, async () => {
         const body = await db.query(

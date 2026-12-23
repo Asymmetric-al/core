@@ -15,6 +15,9 @@ import {
   receiptDeliveryMessage,
   resolveSharedDesignationLabel,
   SHARED_CRM_POST_STATUS_LABELS,
+  sharedGiftDateText,
+  sharedReceiptDisplay,
+  sharedReviewReasonLabel,
 } from "@asym/api/admin/contribution-shared";
 import type { ReceiptDeliveryActionCopy } from "@asym/api/admin/contribution-shared";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -73,6 +76,7 @@ import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  ContributionDisputeState,
   ContributionReceiptStatus,
   ContributionStatusBadge,
 } from "./contribution-status";
@@ -179,25 +183,6 @@ function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
   }
 
   return "bg-warning";
-}
-
-/**
- * Review reasons are stored as comma-separated codes (see
- * `determineInitialReview` in packages/api/src/giving/staged-gifts.ts) or as
- * a free-text staff note, which passes through unchanged.
- */
-const REVIEW_REASON_LABELS = new Map<string, string>([
-  ["donor_match_missing", "No matching donor record"],
-  ["allocation_missing", "No fund or missionary chosen"],
-]);
-
-function reviewReasonLabel(reason: string): string {
-  return reason
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => REVIEW_REASON_LABELS.get(part) ?? part)
-    .join(", ");
 }
 
 /* ------------------------------------------------------------------ */
@@ -857,9 +842,12 @@ function ContributionDonorSummary({
             {unconfirmed.status ? (
               <Badge variant="outline">{NOT_CONFIRMED}</Badge>
             ) : (
-              <ContributionStatusBadge
-                status={effectiveContributionStatus(contribution)}
-              />
+              <>
+                <ContributionStatusBadge
+                  status={effectiveContributionStatus(contribution)}
+                />
+                <ContributionDisputeState shared={contribution.shared} />
+              </>
             )}
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
@@ -896,7 +884,9 @@ const RECEIPT_ATTEMPT_LABELS = new Map<string, string>([
 function ReceiptStatusField({ contribution }: { contribution: Contribution }) {
   if (!contribution.receiptState) {
     return (
-      <ContributionReceiptStatus status={contribution.shared.receiptStatus} />
+      <ContributionReceiptStatus
+        {...sharedReceiptDisplay(contribution.shared, null)}
+      />
     );
   }
 
@@ -934,16 +924,25 @@ function ContributionDetailsGrid({
   correctedReceiptPending: boolean;
   unconfirmed: UnconfirmedFigures;
 }) {
+  const { date, started } = sharedGiftDateText(
+    contribution.shared,
+    (giftDate) =>
+      formatDate(giftDate, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+  );
+
   return (
     <SheetSection title="Details">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
         <DetailField label="Date">
-          {formatDate(contribution.date, {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          })}
+          <span className="block">{date}</span>
+          {started ? (
+            <span className="block text-muted-foreground">{started}</span>
+          ) : null}
         </DetailField>
 
         <DetailField label="Payment method">
@@ -1001,7 +1000,7 @@ function ContributionDetailsGrid({
         )}
 
         {contribution.stagedGiftStatus && (
-          <DetailField label="Import review">
+          <DetailField label="Posting">
             {unconfirmed.importReview ? (
               NOT_CONFIRMED
             ) : (
@@ -1237,7 +1236,7 @@ function ContributionNotesSection({
           <Alert>
             <Info aria-hidden="true" />
             <AlertDescription>
-              {reviewReasonLabel(contribution.stagedGiftReviewReason)}
+              {sharedReviewReasonLabel(contribution.stagedGiftReviewReason)}
             </AlertDescription>
           </Alert>
         </SheetSection>
