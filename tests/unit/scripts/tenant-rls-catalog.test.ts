@@ -3998,6 +3998,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "posted_gift_entries",
       "gift_receipt_facts",
       "posted_gift_successors",
+      "contribution_dating_facts",
     ]);
 
     const res = evaluateTenantRlsCatalog(

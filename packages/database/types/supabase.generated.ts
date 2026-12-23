@@ -1121,6 +1121,121 @@ export type Database = {
           },
         ];
       };
+      contribution_dating_facts: {
+        Row: {
+          corrected_by_assignment_id: string | null;
+          corrected_by_user_id: string | null;
+          correction_reason: string | null;
+          currency: string;
+          delivery_basis: string;
+          evidence_ref: string | null;
+          gift_date: string;
+          gift_method: string | null;
+          id: string;
+          idempotency_key: string;
+          legal_entity_id: string;
+          policy_digest: string | null;
+          policy_identity: string | null;
+          policy_version: number | null;
+          posted_gift_id: string;
+          resolved_at: string;
+          revision: number;
+          settlement_at: string | null;
+          source_digest: string;
+          supersedes_dating_fact_id: string | null;
+          tax_year: number;
+          tenant_id: string;
+          time_zone: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          corrected_by_assignment_id?: string | null;
+          corrected_by_user_id?: string | null;
+          correction_reason?: string | null;
+          currency: string;
+          delivery_basis: string;
+          evidence_ref?: string | null;
+          gift_date: string;
+          gift_method?: string | null;
+          id?: string;
+          idempotency_key: string;
+          legal_entity_id: string;
+          policy_digest?: string | null;
+          policy_identity?: string | null;
+          policy_version?: number | null;
+          posted_gift_id: string;
+          resolved_at?: string;
+          revision?: number;
+          settlement_at?: string | null;
+          source_digest: string;
+          supersedes_dating_fact_id?: string | null;
+          tax_year: number;
+          tenant_id: string;
+          time_zone?: string | null;
+        };
+        Update: {
+          corrected_by_assignment_id?: string | null;
+          corrected_by_user_id?: string | null;
+          correction_reason?: string | null;
+          currency?: string;
+          delivery_basis?: string;
+          evidence_ref?: string | null;
+          gift_date?: string;
+          gift_method?: string | null;
+          id?: string;
+          idempotency_key?: string;
+          legal_entity_id?: string;
+          policy_digest?: string | null;
+          policy_identity?: string | null;
+          policy_version?: number | null;
+          posted_gift_id?: string;
+          resolved_at?: string;
+          revision?: number;
+          settlement_at?: string | null;
+          source_digest?: string;
+          supersedes_dating_fact_id?: string | null;
+          tax_year?: number;
+          tenant_id?: string;
+          time_zone?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "contribution_dating_facts_gift_fk";
+            columns: [
+              "tenant_id",
+              "posted_gift_id",
+              "legal_entity_id",
+              "currency",
+            ];
+            isOneToOne: false;
+            referencedRelation: "posted_gifts";
+            referencedColumns: [
+              "tenant_id",
+              "id",
+              "legal_entity_id",
+              "currency",
+            ];
+          },
+          {
+            foreignKeyName: "contribution_dating_facts_supersedes_fk";
+            columns: [
+              "tenant_id",
+              "posted_gift_id",
+              "supersedes_dating_fact_id",
+            ];
+            isOneToOne: false;
+            referencedRelation: "contribution_dating_facts";
+            referencedColumns: ["tenant_id", "posted_gift_id", "id"];
+          },
+          {
+            foreignKeyName: "contribution_dating_facts_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       contribution_notification_events: {
         Row: {
           action_type: string;
@@ -18266,6 +18381,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      current_assignment_legal_entities: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
+      };
       current_tenant_shell: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -21511,6 +21630,17 @@ export type Database = {
       };
       set_account_brand: {
         Args: { p_display_name: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      set_assignment_legal_entity: {
+        Args: {
+          p_is_granted: boolean | null;
+          p_legal_entity_id: string | null;
+          p_membership_id: string | null;
+          p_reason: string | null;
+          p_scope: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       set_auto_posting_enabled: {

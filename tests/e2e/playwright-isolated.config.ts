@@ -17,6 +17,7 @@ export default defineConfig({
     "ui-sdk-pattern-conformance.spec.ts",
     "ui-sdk-shortcut-help.spec.ts",
     "ui-sdk-sortable-list.spec.ts",
+    "ui-sdk-step-file-status-tasks.spec.ts",
     "ui-sdk-web-studio-column-order.spec.ts",
   ],
   workers: 1,
