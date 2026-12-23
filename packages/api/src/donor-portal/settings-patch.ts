@@ -24,7 +24,7 @@ export const donorPortalPatchSchema = z
     defaultUpdateFrequency: z.string().trim().max(40).nullable().optional(),
     preferredLanguage: z.string().trim().max(20).optional(),
     doNotContact: z.boolean().optional(),
-    doNotEmail: z.boolean().optional(),
+    newsOptOut: z.boolean().optional(),
     givingPreferences: z
       .object({
         defaultAnonymousToRecipient: z.boolean().optional(),
@@ -153,8 +153,8 @@ export function buildDonorSettingsPatch(
     patch.doNotContact = parsed.doNotContact;
   }
 
-  if (parsed.doNotEmail !== undefined) {
-    patch.doNotEmail = parsed.doNotEmail;
+  if (parsed.newsOptOut !== undefined) {
+    patch.newsOptOut = parsed.newsOptOut;
   }
 
   if (parsed.givingPreferences !== undefined) {

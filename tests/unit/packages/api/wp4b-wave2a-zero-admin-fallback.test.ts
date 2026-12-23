@@ -444,6 +444,10 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         };
       }
 
+      if (fn === "donor_own_news_opt_out") {
+        return { data: false, error: null };
+      }
+
       if (fn === "donor_own_avatar_state") {
         return {
           data: [{ state: "none", asset_id: null }],
