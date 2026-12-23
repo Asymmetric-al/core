@@ -16,6 +16,10 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  standardWorker,
+  WORKER_NAMES_SELECT,
+} from "../../../../../packages/api/tests/fixtures/worker-names";
 import { strictReadFetch } from "./organization-funds-fixture";
 import type { JsonObject } from "@asym/database/types";
 
@@ -414,26 +418,15 @@ describe("admin/contribution-shared/row-inputs", () => {
     ]);
   });
 
-  it("keeps the Contributions Hub service-client queries and worker names, read through the worker's account link (AL-2678 WP5), tenant-scoped", async () => {
+  it("keeps the Contributions Hub service-client queries and worker names, read from the worker's Party, tenant-scoped", async () => {
     type ChainCall = [method: string, args: unknown[]];
 
     const chainsByTable = new Map<string, ChainCall[][]>();
 
     const resultsByTable = new Map<string, unknown[]>([
-      ["missionaries", [{ id: "missionary-9", party_id: "party-9" }]],
-      ["account_links", [{ party_id: "party-9", user_id: "login-9" }]],
       [
-        "profiles",
-        [
-          {
-            id: "login-9",
-            display_name: "Hub worker",
-            full_name: null,
-            first_name: null,
-            last_name: null,
-            email: null,
-          },
-        ],
+        "missionaries",
+        [standardWorker("missionary-9", "tenant-1", "Hub worker")],
       ],
       [
         "funds",
@@ -521,14 +514,15 @@ describe("admin/contribution-shared/row-inputs", () => {
     expectTenantScoped("staged_gift_allocations");
     expectTenantScoped("funds");
     expectTenantScoped("missionaries");
-    expectTenantScoped("account_links");
+    expect(chainsByTable.has("account_links")).toBe(false);
+    expect(chainsByTable.has("profiles")).toBe(false);
     expect(
       (chainsByTable.get("missionaries") ?? []).flatMap((calls) =>
         calls
           .filter(([method]) => method === "select")
           .map(([, args]) => args[0]),
       ),
-    ).toEqual(["id,party_id"]);
+    ).toEqual([WORKER_NAMES_SELECT]);
 
     // Missionaries owned by looked-up funds are labeled too: designation
     // lines fall back to fund.missionary_id, so the missionary query must

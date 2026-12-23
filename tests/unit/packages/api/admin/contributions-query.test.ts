@@ -17,6 +17,10 @@ import { afterEach, aroundEach, describe, expect, it, vi } from "vitest";
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
 import { buildStaffFilteredContributionsArgs } from "../../../../../packages/api/src/admin/contributions/service";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  standardWorker,
+  workerNamesResponse,
+} from "../../../../../packages/api/tests/fixtures/worker-names";
 import { z } from "zod";
 import {
   SUPPORTED_SORT_FIELDS,
@@ -741,6 +745,11 @@ const DIRECTORY = {
   ],
 };
 
+const SESSION_WORKERS = [
+  standardWorker(`${TENANT_A}-worker`, TENANT_A, "Worker of A"),
+  standardWorker(`${TENANT_B}-worker`, TENANT_B, "Worker of B"),
+];
+
 function sessionOf(
   tenantId: string,
   directory: Directory = DIRECTORY,
@@ -789,22 +798,6 @@ function sessionOf(
         };
       }
 
-      if (fn === "crm_missionary_labels") {
-        return {
-          data: z
-            .array(z.string())
-            .parse(args.p_ids)
-            .map((id) => ({
-              id,
-              profile_id: `${id}-login`,
-              member_profile_id: `${id}-login`,
-              display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
-              email: null,
-            })),
-          error: null,
-        };
-      }
-
       throw new Error(`Unexpected RPC ${fn}`);
     },
   );
@@ -837,6 +830,11 @@ function sessionOf(
 
     const table = listed ? "donations" : pathname.slice(9);
     read.push(listed ? "rpc/staff_contribution_list" : table);
+
+    if (table === "missionaries") {
+      return workerNamesResponse(new URL(request.url), SESSION_WORKERS);
+    }
+
     const donorSearch = table === "donors" && searchParams.has("or");
 
     const after =
@@ -951,15 +949,13 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
       donorAvatar: null,
     });
     expect(session.read).not.toContain("profiles");
-    expect(session.read).not.toContain("missionaries");
+    expect(
+      session.read.filter((table) => table === "missionaries"),
+    ).toHaveLength(1);
     const names = session.rpc.mock.calls.map(([fn]) => fn);
-    expect(names).toHaveLength(3);
+    expect(names).toHaveLength(2);
     expect(new Set(names)).toEqual(
-      new Set([
-        "crm_missionary_labels",
-        "staff_receipt_delivery_states",
-        "tenant_member_directory",
-      ]),
+      new Set(["staff_receipt_delivery_states", "tenant_member_directory"]),
     );
     expect(routeMocks.sessionRequest).toHaveBeenCalledWith(expect.anything(), {
       tenantId: TENANT_A,
@@ -1695,18 +1691,6 @@ function filteredSessionOf(tenantId: string) {
         );
       }
 
-      if (fn === "crm_missionary_labels") {
-        return Response.json(
-          ids.parse(args.p_ids).map((id) => ({
-            id,
-            profile_id: `${id}-login`,
-            member_profile_id: `${id}-login`,
-            display_name: id === FILTER_WORKER_A2 ? "Worker A2" : "Worker A1",
-            email: null,
-          })),
-        );
-      }
-
       return Response.json(
         { message: `unexpected rpc ${fn}` },
         { status: 400 },
@@ -1718,6 +1702,13 @@ function filteredSessionOf(tenantId: string) {
     }
 
     const table = pathname.slice("/rest/v1/".length);
+
+    if (table === "missionaries") {
+      return workerNamesResponse(new URL(request.url), [
+        standardWorker(FILTER_WORKER_A1, TENANT_A, "Worker A1"),
+        standardWorker(FILTER_WORKER_A2, TENANT_A, "Worker A2"),
+      ]);
+    }
 
     return await readFilteredRows(table, tables[table], searchParams);
   };
