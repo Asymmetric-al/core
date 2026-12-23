@@ -80,6 +80,7 @@ $$;
 ALTER FUNCTION private.carry_news_opt_outs(UUID, TEXT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.carry_news_opt_outs(UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.carry_news_opt_outs(UUID, TEXT, TEXT) TO postgres;
 COMMENT ON FUNCTION private.carry_news_opt_outs(UUID, TEXT, TEXT) IS
   'Copies the opt-outs from news of the donors a login is linked to from its old sign-in address to its new one, where they are mailed at that address. AL-3648.';
 
