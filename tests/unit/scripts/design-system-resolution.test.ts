@@ -37,14 +37,9 @@ const workspaces = [
   "apps/admin",
   "apps/donor",
   "apps/missionary",
-  "apps/factory-console",
   "packages/ui",
   "packages/missionary",
 ];
-
-// The operator Console keeps its App Router under src/app.
-const appRouterRoot = (workspace: string) =>
-  workspace === "apps/factory-console" ? "src/app" : "app";
 
 const linters = new Map<string, ESLint>();
 
@@ -71,7 +66,7 @@ function consumerPath(workspace: string) {
     root,
     workspace,
     workspace.startsWith("apps/")
-      ? `${appRouterRoot(workspace)}/design-system-resolution-probe.tsx`
+      ? "app/design-system-resolution-probe.tsx"
       : "components/consumer/design-system-resolution-probe.tsx",
   );
 }

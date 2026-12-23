@@ -33,7 +33,7 @@ const SILENCED_CAMPAIGN = [
 const NAMED_ORACLE_ELSEWHERE = [
   "tests/unit/acceptance/issue-2206/oracle.ts",
   "tests/unit/acceptance/issue-2206/oracle-self-check.acceptance.test.ts",
-  "tests/unit/scripts/archon-flow-oracle.test.ts",
+  "tests/unit/scripts/flow-oracle.test.ts",
   "packages/api/src/oracle-cache.ts",
 ];
 

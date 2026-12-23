@@ -1813,47 +1813,33 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(adminGuard.adminClientCalls).toBe(0);
     });
 
-    it("hides care activities and care-derived counts from non-care staff in GET /api/admin/crm/relationships while preserving member_care filtering (W4b-R3)", async () => {
+    it("keeps care activities and care counts out of GET /api/admin/crm/relationships for every caller, the care reader included (AL-2899 criterion 3)", async () => {
       adminGuard.allowAdminClient = false;
       adminGuard.adminClientCalls = 0;
 
-      const nonCareRes = await getCrmRelationships(
-        scopedRequest("/api/admin/crm/relationships", backfillAdmin, {
-          tenantId: tenantA,
-          assignmentId: backfillAdmin.assignments.A,
-        }),
-      );
+      for (const caller of [backfillAdmin, careA]) {
+        const response = await getCrmRelationships(
+          scopedRequest("/api/admin/crm/relationships", caller, {
+            tenantId: tenantA,
+            assignmentId: caller.assignments.A,
+          }),
+        );
 
-      expect(nonCareRes.status).toBe(200);
+        expect(response.status).toBe(200);
 
-      const nonCare = readRow(await nonCareRes.json());
-      const report = readRow(nonCare.report);
+        const page = readRow(await response.json());
 
-      expect(report.excludedCareActivityCount).toBe(0);
-      expect(report.recentActivityCount).toBe(0);
-      expect(readColumn(report, "domainCounts", "activity")).toBe(0);
-      expect(
-        readColumn(report, "domainCounts", "pledges"),
-      ).toBeGreaterThanOrEqual(1);
-      expect(
-        responseRows(nonCare.rows).some((row) => row.domain === "activity"),
-      ).toBe(false);
+        expect(
+          readColumn(page.report, "domainCounts", "pledges"),
+        ).toBeGreaterThanOrEqual(1);
+        expect(responseRows(page.rows).map((row) => row.domain)).not.toContain(
+          "activity",
+        );
+        expect(JSON.stringify(page)).not.toMatch(
+          /"activity"|excludedCareActivityCount|recentActivityCount|Asym member care|member_care/,
+        );
+      }
 
-      const careRes = await getCrmRelationships(
-        scopedRequest("/api/admin/crm/relationships", careA, {
-          tenantId: tenantA,
-          assignmentId: careA.assignments.A,
-        }),
-      );
-
-      expect(careRes.status).toBe(200);
-
-      const careReport = readRow(readColumn(await careRes.json(), "report"));
-
-      expect(careReport.excludedCareActivityCount).toBeGreaterThanOrEqual(1);
-      expect(
-        readColumn(careReport, "domainCounts", "activity"),
-      ).toBeGreaterThanOrEqual(1);
       expect(adminGuard.adminClientCalls).toBe(0);
     });
 

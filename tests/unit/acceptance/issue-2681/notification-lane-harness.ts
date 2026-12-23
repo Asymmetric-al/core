@@ -318,6 +318,8 @@ export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
     await db.query("SET LOCAL session_replication_role = replica");
 
     for (const table of [
+      "communication_event_relations",
+      "communication_events",
       "eve_notification_attempts",
       "eve_notification_records",
       "eve_notification_recipient_configs",

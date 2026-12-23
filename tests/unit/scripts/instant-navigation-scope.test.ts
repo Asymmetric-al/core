@@ -26,16 +26,16 @@ const PR = { event: "pull_request", baseRef: "develop" };
 
 describe("glob matching", () => {
   it.each([
-    ["scripts/archon-factory/pack/x.mjs", "scripts/archon-factory/**", true],
-    ["scripts/archon-factory", "scripts/archon-factory/**", false],
+    ["scripts/release/lib/x.mjs", "scripts/release/**", true],
+    ["scripts/release", "scripts/release/**", false],
     [
-      "tests/unit/scripts/archon-pack.test.ts",
-      "tests/unit/scripts/archon-*.test.ts",
+      "tests/unit/scripts/release-gate.test.ts",
+      "tests/unit/scripts/release-*.test.ts",
       true,
     ],
     [
-      "tests/unit/scripts/sub/archon-pack.test.ts",
-      "tests/unit/scripts/archon-*.test.ts",
+      "tests/unit/scripts/sub/release-gate.test.ts",
+      "tests/unit/scripts/release-*.test.ts",
       false,
     ],
     ["tsconfig.json", "tsconfig*.json", true],

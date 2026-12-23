@@ -12,8 +12,8 @@ prove the triggering event or the tested revision.
 Reduce time from ready to landed while preserving all required work. No
 autonomous queue writer, paid machines, release changes, reduction in
 post-merge checking or new review subscription. The existing changes
-`rebalance-ci-test-scope`, `size-local-checks-and-reviews-by-risk`,
-`make-core-ci-hosted` and `support-factory-merge-queue` retain their scope.
+`rebalance-ci-test-scope`, `size-local-checks-and-reviews-by-risk` and
+`make-core-ci-hosted` retain their scope.
 
 ## Decisions
 
