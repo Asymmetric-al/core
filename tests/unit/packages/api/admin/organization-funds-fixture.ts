@@ -965,6 +965,7 @@ export const POSTED_GIFTS: Row[] = [
 export function givingTables() {
   return {
     funds: FUNDS,
+    missionaries: [],
     donations: [
       LEGACY_SPLIT,
       LEGACY_MOVED,

@@ -6,6 +6,7 @@ import {
   staleDocumentAnswer,
   WEB_STUDIO_LOADED_AT_HEADER,
 } from "../../../cms/stale-document";
+import { WEB_STUDIO_REFUSAL_HEADER } from "../../../cms/auth/web-studio-refusal";
 import {
   advanceLoadedSave,
   afterPendingSave,
@@ -13,6 +14,17 @@ import {
   readLoadedSave,
   refuseLoadedSave,
 } from "./web-studio-loaded-save";
+import {
+  ENDED_SCOPE,
+  fieldRefusalSchema,
+  LOST_ANSWER,
+  readFinalRefusal,
+  readSaveResult,
+  refuseSave,
+  settleSave,
+  STALE_SAVE,
+  startSave,
+} from "./web-studio-save-status";
 
 import type { SaveCheckedCollection } from "../../../cms/stale-document";
 
@@ -78,16 +90,80 @@ export function documentSaveOf({
   return null;
 }
 
+const AUTOSAVE_TIME_LIMIT_MS = 30_000;
+
+export const CONNECTION_FAILED_MESSAGE =
+  "Couldn't save. Check your connection and try again.";
+
+export const SERVER_FAILED_MESSAGE =
+  "Couldn't save. The server didn't respond. Try again in a moment.";
+
+const saysWhySchema = z.union([
+  z.object({ message: z.string().min(1) }),
+  z.object({
+    errors: z.tuple([z.object({ message: z.string().min(1) })], z.unknown()),
+  }),
+]);
+
+type ReadAnswer = { answer: unknown; response: Response };
+
+async function readAnswer(
+  send: (signal?: AbortSignal) => Promise<Response>,
+  timeLimitMs: number | null,
+): Promise<ReadAnswer | null> {
+  const limit = new AbortController();
+
+  const timer =
+    timeLimitMs === null
+      ? undefined
+      : setTimeout(() => limit.abort(), timeLimitMs);
+
+  try {
+    const response = await send(
+      timeLimitMs === null ? undefined : limit.signal,
+    );
+
+    const answer: unknown = await response
+      .clone()
+      .json()
+      .catch(() => null);
+
+    return response.ok && answer === null ? null : { answer, response };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function failedAnswer(message: string | null): Response {
+  return Response.json(
+    { errors: message === null ? [] : [{ message }] },
+    { status: 503 },
+  );
+}
+
+export function refuseDocumentSave({ key }: DocumentSave): void {
+  refuseSave(key, ENDED_SCOPE);
+}
+
 export function sendDocumentSave(
   { autosave, key }: DocumentSave,
+  sentText: string | null,
   headers: Headers,
-  send: (headers: Headers) => Promise<Response>,
+  send: (headers: Headers, signal?: AbortSignal) => Promise<Response>,
   withoutMessage: (response: Response) => Response,
 ): Promise<Response> {
+  const attempt = startSave(key, sentText);
+
   return afterPendingSave(key, async () => {
     const loaded = readLoadedSave(key);
 
-    if (autosave && loaded?.conflict) {
+    const refusal = loaded?.conflict ? STALE_SAVE : readFinalRefusal(key);
+
+    if (autosave && refusal) {
+      settleSave(key, attempt, refusal);
+
       return Response.json({ errors: [] }, { status: 409 });
     }
 
@@ -95,16 +171,18 @@ export function sendDocumentSave(
       headers.set(WEB_STUDIO_LOADED_AT_HEADER, loaded.loadedAt);
     }
 
-    const response = await send(headers);
+    const read = await readAnswer(
+      (signal) => send(headers, signal),
+      autosave ? AUTOSAVE_TIME_LIMIT_MS : null,
+    );
 
-    if (!response.ok && response.status !== 409) {
-      return response;
+    if (!read) {
+      settleSave(key, attempt, LOST_ANSWER);
+
+      return failedAnswer(autosave ? null : CONNECTION_FAILED_MESSAGE);
     }
 
-    const answer: unknown = await response
-      .clone()
-      .json()
-      .catch(() => null);
+    const { answer, response } = read;
 
     if (response.ok) {
       const savedAt = saveAnswerSchema.parse(answer);
@@ -112,18 +190,32 @@ export function sendDocumentSave(
       if (savedAt) {
         advanceLoadedSave(key, loaded, savedAt);
       }
-
-      return response;
     }
 
-    const stale = staleDocumentAnswer.parse(answer);
+    const stale =
+      response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
 
-    if (!stale) {
-      return response;
+    if (stale) {
+      refuseLoadedSave(key, stale);
     }
 
-    refuseLoadedSave(key, stale);
+    const result = stale
+      ? STALE_SAVE
+      : readSaveResult(
+          response,
+          fieldRefusalSchema.safeParse(answer).success,
+          response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
+        );
 
-    return autosave ? withoutMessage(response) : response;
+    settleSave(key, attempt, result);
+
+    if (autosave && (stale || result.outcome.kind === "retrying")) {
+      return withoutMessage(response);
+    }
+
+    return result.outcome.kind === "retrying" &&
+      !saysWhySchema.safeParse(answer).success
+      ? failedAnswer(SERVER_FAILED_MESSAGE)
+      : response;
   });
 }

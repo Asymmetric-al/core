@@ -600,6 +600,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
       );
       await db.query("GRANT USAGE ON SCHEMA kept_reader_old TO authenticated");
+      await db.query(
+        "GRANT EXECUTE ON FUNCTION kept_reader_old.staff_contributions_summary() TO authenticated",
+      );
     }
 
     const oldSummary = (who: Who) =>

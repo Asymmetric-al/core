@@ -16779,9 +16779,6 @@ export type Database = {
           org_settings: Json | null;
           slug: string;
           status: string;
-          stripe_publishable_key: string | null;
-          stripe_secret_key: string | null;
-          stripe_webhook_secret: string | null;
           updated_at: string | null;
         };
         ComputedFields: never;
@@ -16796,9 +16793,6 @@ export type Database = {
           org_settings?: Json | null;
           slug: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Update: {
@@ -16812,9 +16806,6 @@ export type Database = {
           org_settings?: Json | null;
           slug?: string;
           status?: string;
-          stripe_publishable_key?: string | null;
-          stripe_secret_key?: string | null;
-          stripe_webhook_secret?: string | null;
           updated_at?: string | null;
         };
         Relationships: [];
@@ -19132,6 +19123,10 @@ export type Database = {
           gift_count: number;
           given_cents: number;
         }[];
+      };
+      donor_own_news_opt_out: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
       };
       donor_own_pledges: { Args: { p_limit?: number | null }; Returns: Json };
       donor_own_receipt_file_download: {

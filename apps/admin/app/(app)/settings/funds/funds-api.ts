@@ -35,11 +35,20 @@ const BASE = "/api/admin/organization-funds";
 const visibilitySchema = z.enum(["listed", "direct_link_only", "hidden"]);
 const restrictionClassSchema = z.enum(["unrestricted", "purpose_restricted"]);
 
+const fundKindSchema = z.enum([
+  "organization",
+  "missionary",
+  "project",
+  "campaign",
+  "other",
+]);
+
 const fundSchema = z.object({
   id: z.string(),
   name: z.string(),
+  fund_kind: fundKindSchema,
   public_visibility: visibilitySchema,
-  restriction_class: restrictionClassSchema,
+  restriction_class: restrictionClassSchema.nullable(),
   public_note: z.string().nullable(),
   is_active: z.boolean(),
   shortcut_rank: z.number().nullable(),
@@ -56,9 +65,17 @@ const listSchema = z.object({ funds: z.array(fundSchema) });
 
 export type OrganizationFund = z.infer<typeof fundSchema>;
 
+export type FundKind = z.infer<typeof fundKindSchema>;
+
 export type FundVisibility = z.infer<typeof visibilitySchema>;
 
 export type FundRestrictionClass = z.infer<typeof restrictionClassSchema>;
+
+export function fundLabel(fund: OrganizationFund): string {
+  return fund.fund_kind === "missionary"
+    ? `${fund.name} (${fund.fund_code})`
+    : fund.name;
+}
 
 export const UNAVAILABLE_TEXT =
   "Funds can\u2019t be loaded or changed right now. Try again.";

@@ -299,17 +299,49 @@ Call it (or a path that already does) before `sendEmail`.
 Enforcement is **message-type aware**, matching the CAN-SPAM "transactional or
 relationship" carve-out and this schema's own `EmailMessageType` +
 `bypassListManagement` design. A donation receipt or a contribution-correction
-notice is _transactional_; a campaign or appeal is _marketing_.
+notice is _transactional_; a campaign or appeal is _marketing_. A receipt is
+stricter than other transactional mail: the accepted contract ("Phase 3
+Cross-channel Consent Gates Recipient Delivery") also stops it for
+`do_not_email`.
 
-| Signal (per recipient)                      | Blocks marketing | Blocks transactional |
-| ------------------------------------------- | :--------------: | :------------------: |
-| donor `do_not_contact` (all channels)       |        ✔         |          ✔           |
-| suppression `bounce` (dead address)         |        ✔         |          ✔           |
-| suppression `spam` (complaint)              |        ✔         |          ✔           |
-| suppression `manual` (admin/provider block) |        ✔         |          ✔           |
-| donor `do_not_email` (email opt-out)        |        ✔         |          ✘           |
-| suppression `unsubscribe` with no list      |        ✔         |          ✘           |
-| suppression `unsubscribe` from one list     |  that list only  |          ✘           |
+| Signal (per recipient)                      | Blocks marketing | Blocks a receipt | Blocks other transactional |
+| ------------------------------------------- | :--------------: | :--------------: | :------------------------: |
+| donor `do_not_contact` (all channels)       |        ✔         |        ✔         |             ✔              |
+| suppression `bounce` (dead address)         |        ✔         |        ✔         |             ✔              |
+| suppression `spam` (complaint)              |        ✔         |        ✔         |             ✔              |
+| suppression `manual` (admin/provider block) |        ✔         |        ✔         |             ✔              |
+| donor `do_not_email` (email opt-out)        |        ✔         |        ✔         |             ✘              |
+| suppression `unsubscribe` with no list      |        ✔         |        ✘         |             ✘              |
+| suppression `unsubscribe` from one list     |  that list only  |        ✘         |             ✘              |
+
+When several apply, the recorded reason is the first of do-not-contact, a hard
+suppression, then do-not-email. The gateway tells the gate that a mail is a
+receipt from its purpose: `receipt` (the first receipt, a resend and a reissue)
+and `updated_receipt` (the retired corrected receipt).
+
+The donor's own "News and appeals" switch in the donor portal records an opt-out
+with no list, not `do_not_email`: turning it off writes one `unsubscribe` row
+(`source = 'user'`) for the donor's address, and the choice stops no receipt.
+Turning it on removes that row and also sets `do_not_email` to false; it leaves
+every other suppression and `do_not_contact`. The switch shows off while either
+fact holds, and the page says that receipts are not emailed only while
+`do_not_email` is set. `public.update_donor_portal_profile` writes the choice and
+`public.donor_own_news_opt_out` answers the donor with yes or no.
+
+Both take the address from `private.donor_mail_key`, which chooses as the receipt
+sender does: the address on the donor record, else the sign-in address of the one
+login linked to the Party. With neither, the choice is refused. The opt-out
+belongs to the address, so a login address and a donor record with the same
+mailbox share it. A change of sign-in e-mail does not carry it over yet (#3648):
+for a donor whose record has no address, the old address keeps the opt-out, the new
+one starts without, and the switch shows that. No screen changes the address of an
+existing donor record today; code that comes to do so must carry the opt-out over.
+
+Until `20270319020000` the switch stored "off" as `do_not_email`, while its page
+said that receipts always arrive. That migration converted those choices: each
+flagged donor with a linked login and a usable address got the opt-out with no
+list, and the flag was cleared. Other flagged donors kept the flag. Nothing in
+the application sets `do_not_email` any more.
 
 A list is an `email_suppression_groups` row, named by `email_suppressions.group_id`.
 A marketing message says which list it is sent to in `suppressionGroupId`. An
@@ -321,12 +353,22 @@ known. Deleting a list clears it from its opt-outs, which then stop all
 marketing; the delete is refused while an address on that list already holds an
 opt-out with no list. Two lists that one address left cannot both be deleted,
 because each delete would leave it an opt-out with no list. No application code
-writes a list opt-out yet, and no marketing sender exists.
+writes a list opt-out yet, and no marketing sender exists. The mail gateway judges
+every mail as transactional, so the first news sender must have its mail judged as
+marketing; otherwise no opt-out from news stops it. It must also send to the
+address that `private.donor_mail_key` gives, because a donor's opt-out is on that
+address.
 
-Rationale: a transactional receipt is not stopped by a _marketing_ opt-out
-(`do_not_email` / `unsubscribe`), but a global `do_not_contact`, a hard bounce,
-or a spam complaint always stops it — the last two also protect deliverability
-and honor Resend's terms. Because one address can carry both an `unsubscribe`
+Rationale: an `unsubscribe` row is an opt-out from news or from one list, a
+different fact from `do_not_email`, a bounce, a complaint or a manual block, so
+it stops no receipt. The accepted contract names `email_suppressions` and keeps
+unsubscribe, bounce and complaint as distinct `suppression_type` values "rather
+than interchangeable consent verdicts"
+([Suppression / Unsubscribe / Bounce / Complaint](../../../openspec/contracts/outbound-communications.md)),
+so the gate honours each row by its type. A global `do_not_contact`, a hard bounce, or a spam complaint stops
+all transactional mail — the last two also protect deliverability and honor
+Resend's terms. A donor can still download their own receipt whatever stops
+the email, because a download is not contact. Because one address can carry both an `unsubscribe`
 and a `bounce`, the gate reads **all** suppression rows for the address, not
 just one. An address with more than 150 rows stops every send, because the gate
 cannot tell what it did not read; `private.member_invitation_handoff_allowed`
@@ -421,7 +463,9 @@ set `staged_gifts.receipt_status = 'suppressed'`; correction notices log a
 
 ### Gated paths (today)
 
-- `sendStagedGiftReceipt` — donation receipts (transactional).
+- `sendStagedGiftReceipt` — donation receipts (transactional, and stopped by
+  `do_not_email` too). Staff can send a stopped receipt again once the donor's
+  block is gone.
 - `sendContributionCorrectionNotification` — correction notices (transactional);
   the Supabase adapter (`notifications/store.ts`) injects the gate.
 - `template-test-send` and the Resend connection test (`test-send.ts`) — both
@@ -474,9 +518,11 @@ These tables are server-only. RLS is enabled, `anon` and `authenticated` grants
 are revoked, and the service role is granted table access, except that it only
 reads `email_suppressions` and `email_events` (`20261218010100`). Application
 code must continue to access these tables only through server-side `@asym/api`
-handlers using the Supabase admin client. `email_events` and
-`email_suppressions` are written only by `mail_delivery_apply_event`, and an
-inbound message is stored only by `mail_inbound_store`; both run as their owner.
+handlers using the Supabase admin client. `email_events` is
+written only by `mail_delivery_apply_event`. `email_suppressions` is written by
+that function and, for a donor's own news choice, by
+`update_donor_portal_profile`. An inbound message is stored only by
+`mail_inbound_store`. All three run as their owner.
 
 ## Webhook Organization Resolution
 
@@ -778,9 +824,8 @@ consent again (ADR 0220: an earlier allow grants no later permission). A
 do-not-contact, or a bounce, complaint or manual suppression, written since the
 record was opened makes no call: the record and its gift read `suppressed`, as
 a refused first send leaves them, and a record whose earlier call may have
-reached Resend reads `unknown` instead. A receipt is transactional mail, so an
-email opt-out (`do_not_email`) or a list unsubscribe, which stop marketing mail
-only, does not stop it. Resend keeps an idempotency key for 24 hours
+reached Resend reads `unknown` instead. An email opt-out (`do_not_email`) does
+the same to a receipt; a list unsubscribe does not stop it. Resend keeps an idempotency key for 24 hours
 ([idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)),
 so a record is called again only within 23 hours of its request. After that it
 reads `unknown` and nothing calls for it again: its gift stays `pending`, and a
