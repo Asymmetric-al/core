@@ -28,7 +28,7 @@ import type { OrganizationFund } from "./funds-api";
 import {
   DEDUCTIBILITY_DEFAULT_CHOICES,
   DeductibilityDialog,
-  NOT_ON_RECEIPTS_YET,
+  ON_NEW_RECEIPTS,
   deductibilityText,
 } from "@/features/mission-control/deductibility-dialog";
 
@@ -114,7 +114,7 @@ export function DeductibilityDefaultsSection({
           organization&apos;s. With no default, a gift counts as fully
           deductible and is marked as not confirmed.
         </p>
-        <p className="text-sm text-muted-foreground">{NOT_ON_RECEIPTS_YET}</p>
+        <p className="text-sm text-muted-foreground">{ON_NEW_RECEIPTS}</p>
       </div>
       {query.isPending ? (
         <div role="status" aria-label="Loading defaults">
