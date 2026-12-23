@@ -1,6 +1,7 @@
 import { rpcArgs, toJsonArray, toJsonObject } from "@asym/database/types";
 
 import {
+  activeImportSchema,
   importClaimSchema,
   importPurgeReportSchema,
   importStatusSchema,
@@ -58,6 +59,9 @@ function unwrapRpc<T>(result: { data: T; error: RpcFailure | null }): T {
 }
 
 export const importArgs = {
+  read_active_import() {
+    return rpcArgs("read_active_import", {});
+  },
   issue_import_upload(args: IssueImportUploadArgs) {
     return rpcArgs("issue_import_upload", {
       p_source: args.p_source,
@@ -141,6 +145,16 @@ export const importArgs = {
 
 export function humanImports(session: RequestSessionClient): HumanImports {
   return {
+    async read_active_import() {
+      const data = unwrapRpc(
+        await session.rpc(
+          "read_active_import",
+          importArgs.read_active_import(),
+        ),
+      );
+
+      return activeImportSchema.parse(data);
+    },
     async issue_import_upload(args) {
       const data = unwrapRpc(
         await session.rpc(
