@@ -1,9 +1,9 @@
 -- Rollback of 20270318010000_al2671_login_current_email.sql (AL-2671 FR-37).
 -- Offline recovery only. Roll back the build that calls
 -- public.tenant_login_emails first: without it PostgREST answers those calls
--- PGRST202, and receipts to a donor whose record has no address, missionary
--- labels and Eve recipients fail. The ten readers return to the definitions in
--- force before 20270318010000, with their owners and grants, and read
+-- PGRST202, and receipts to a donor whose record has no address and the list
+-- of Eve recipients fail. The nine readers return to the definitions in force
+-- before 20270318010000, with their owners and grants, and read
 -- public.profiles.email again, which holds the address from sign-up. No row
 -- is written.
 BEGIN;
@@ -167,40 +167,8 @@ AS $function$
        AND m.is_tenant_admin
        AND m.is_active
        AND m.revoked_at IS NULL
+       AND private.is_platform_operator(p.user_id)
   );
-$function$;
-
-CREATE OR REPLACE FUNCTION public.validate_eve_notification_recipient()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-BEGIN
-  IF TG_OP = 'UPDATE'
-     AND NEW.tenant_id = OLD.tenant_id
-     AND NEW.profile_id = OLD.profile_id
-     AND NOT (NEW.enabled AND NOT OLD.enabled)
-     AND NOT (OLD.opted_out AND NOT NEW.opted_out) THEN
-    RETURN NEW;
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-      FROM public.profiles AS p
-      JOIN authz.memberships AS m ON m.user_id = p.user_id
-     WHERE p.id = NEW.profile_id
-       AND p.email ~ '[^[:space:]]'
-       AND m.tenant_id = NEW.tenant_id
-       AND m.role = 'staff'::authz.membership_role
-       AND m.is_tenant_admin
-       AND m.is_active
-       AND m.revoked_at IS NULL
-  ) THEN
-    RAISE EXCEPTION 'eve_notification_platform_owner_required';
-  END IF;
-  RETURN NEW;
-END;
 $function$;
 
 CREATE OR REPLACE FUNCTION private.receipt_has_mailbox(p_tenant uuid, p_donor uuid)

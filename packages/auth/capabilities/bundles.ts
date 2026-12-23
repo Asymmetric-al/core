@@ -66,6 +66,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "safety.restrict_publication",
     "imports.commit",
     ...ACCOUNTING,
+    "workspace_guide.manage",
   ],
   permissions_viewer: PERMISSIONS_VIEWER,
   permissions_proposer: PERMISSIONS_PROPOSER,

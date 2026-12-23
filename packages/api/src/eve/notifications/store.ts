@@ -161,6 +161,7 @@ const workerNotificationContextSchema = z.union([
     notification_id: z.uuid(),
     channel: z.enum(EVE_NOTIFICATION_CHANNELS),
     channel_config: channelRowSchema.nullable(),
+    recipient_eligible: z.boolean().nullable(),
   }),
 ]);
 
@@ -171,6 +172,7 @@ export async function loadEveNotificationWorkerContext(input: {
   tenantId: string;
   channel: EveNotificationChannelConfig["channel"];
   channelConfig: EveNotificationChannelConfig | null;
+  recipientEligible: boolean | null;
 } | null> {
   const { data, error } = await commandClient(input.supabaseAdmin).rpc(
     "read_eve_notification_worker_context",
@@ -193,6 +195,7 @@ export async function loadEveNotificationWorkerContext(input: {
     channelConfig: parsed.channel_config
       ? toChannel(parsed.channel_config)
       : null,
+    recipientEligible: parsed.recipient_eligible,
   };
 }
 
@@ -204,6 +207,28 @@ const directoryMemberSchema = z.object({
   is_tenant_admin: z.boolean(),
 });
 
+const operatorSchema = z.object({ id: z.uuid() });
+
+async function readOperatorIds(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+) {
+  const { data, error } = await sessionClient.rpc("tenant_operators", {
+    p_tenant_id: tenantId,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return new Set(
+    z
+      .array(operatorSchema)
+      .parse(data)
+      .map(({ id }) => id),
+  );
+}
+
 export async function listEveNotificationRecipients(input: {
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
@@ -212,7 +237,8 @@ export async function listEveNotificationRecipients(input: {
   const { sessionClient, supabaseAdmin } = input;
 
   if (sessionClient) {
-    const [directoryRows, preferences] = await Promise.all([
+    const [operatorIds, directoryRows, preferences] = await Promise.all([
+      readOperatorIds(sessionClient, input.tenantId),
       readAllPages((from, to) =>
         sessionClient
           .rpc("tenant_member_directory", { p_tenant_id: input.tenantId })
@@ -253,6 +279,7 @@ export async function listEveNotificationRecipients(input: {
         member.role !== "staff" ||
         !member.is_tenant_admin ||
         !member.email ||
+        !operatorIds.has(member.profile_id) ||
         seen.has(member.profile_id)
       ) {
         continue;
@@ -284,12 +311,6 @@ export async function listEveNotificationRecipients(input: {
     throw new Error("Eve notification store client is unavailable.");
   }
 
-  // AL-2675 (NR-68): the eligible recipients are the tenant's live
-  // administrators, by membership; the AL-2675 backfill made each
-  // super_admin profile one in its own tenant, so configured recipients keep
-  // receiving. Platform owners as such are WP2c's operator list. The read
-  // asks for the flagged staff rows and reads them to the end (council round
-  // 1 on WP2a, F7).
   const administrators = (
     await listTenantMembers(supabaseAdmin, input.tenantId, {
       role: "staff",
@@ -311,11 +332,6 @@ export async function listEveNotificationRecipients(input: {
           .in("id", adminIds)
       : Promise.resolve({ data: [], error: null }),
     loginEmails(supabaseAdmin, input.tenantId, loginByProfile.values()),
-    // Read to the end (AL-2675 WP2c): the recipient PATCH is open to platform
-    // operators, and its trigger admits every live administrator of the
-    // tenant, so the rows are no longer a handful (council round 2 on WP2a,
-    // R2, asked for this when WP2c opened them). After 10,000 non-empty pages
-    // the shared reader fails rather than returning a partial recipient list.
     readAllPages((from, to) =>
       supabaseAdmin
         .from("eve_notification_recipient_configs")
@@ -392,7 +408,7 @@ function settingRefusal(error: CommandRefusal | null): never {
   ) {
     throw new ApiHttpError(
       404,
-      "Notification recipient is not a tenant administrator of this tenant.",
+      "Notification recipient is not a platform operator who administers this tenant.",
     );
   }
 

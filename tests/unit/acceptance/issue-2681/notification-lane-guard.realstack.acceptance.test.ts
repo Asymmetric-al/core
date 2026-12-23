@@ -15,6 +15,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asRole,
+  laneAdmin,
   laneAttempts,
   laneOrg,
   laneRecord,
@@ -272,6 +273,68 @@ describe.skipIf(!ADMIN_URL)(
         expect((await report(reclaimed, currentLease)).error).toBeNull();
       },
     );
+
+    it("AL-2910: the worker's read says an email notice's recipient may get it only while they are a platform operator, administer the organization, have an email address and keep notices switched on; a Discord record has no recipient to judge", async () => {
+      const { profile, email } = await laneAdmin(db, a, "Reader");
+
+      const notice = await laneRecord(db, a.tenant, {
+        channel: "email",
+        recipientProfileId: profile,
+      });
+
+      const eligible = async (id: string) => {
+        const read = await service(
+          "SELECT public.read_eve_notification_worker_context($1) AS res",
+          [id],
+        );
+
+        expect(read.error).toBeNull();
+
+        return readRow(read.rows[0]?.res).recipient_eligible;
+      };
+
+      const changes = [
+        [
+          "DELETE FROM authz.platform_operators WHERE user_id = $1",
+          "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'acceptance', 'Notification lane fixture')",
+        ],
+        [
+          "UPDATE authz.memberships SET is_tenant_admin = false WHERE user_id = $1",
+          "UPDATE authz.memberships SET is_tenant_admin = true WHERE user_id = $1",
+        ],
+        [
+          "UPDATE auth.users SET email = '  ' WHERE id = (SELECT user_id FROM public.profiles WHERE id = $1)",
+          `UPDATE auth.users SET email = '${email}' WHERE id = (SELECT user_id FROM public.profiles WHERE id = $1)`,
+        ],
+        [
+          "UPDATE public.eve_notification_recipient_configs SET enabled = false WHERE profile_id = $1",
+          "UPDATE public.eve_notification_recipient_configs SET enabled = true WHERE profile_id = $1",
+        ],
+        [
+          "UPDATE public.eve_notification_recipient_configs SET opted_out = true WHERE profile_id = $1",
+          "UPDATE public.eve_notification_recipient_configs SET opted_out = false WHERE profile_id = $1",
+        ],
+      ] as const;
+
+      await expect(eligible(notice)).resolves.toBe(true);
+
+      for (const [end, restore] of changes) {
+        await db.query(end, [profile]);
+        await expect(eligible(notice), end).resolves.toBe(false);
+        await db.query(restore, [profile]);
+        await expect(eligible(notice), restore).resolves.toBe(true);
+      }
+
+      await db.query(
+        "DELETE FROM public.eve_notification_recipient_configs WHERE profile_id = $1",
+        [profile],
+      );
+      await expect(eligible(notice)).resolves.toBe(false);
+
+      await expect(
+        eligible(await laneRecord(db, a.tenant)),
+      ).resolves.toBeNull();
+    });
 
     it("a claim tests the due record on the database's clock and leases it for the seconds given from that clock", async () => {
       const record = await laneRecord(db, a.tenant, { nextIn: -1 });

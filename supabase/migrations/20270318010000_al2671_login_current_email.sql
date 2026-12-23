@@ -15,15 +15,16 @@
 --     same for the server's own reads, for logins that hold an account link or
 --     a live membership in the organization named, and no others.
 --   * public.tenant_member_directory (both), platform.tenant_operators,
---     private.eve_notification_recipient_eligible,
---     public.validate_eve_notification_recipient, private.receipt_has_mailbox,
+--     private.eve_notification_recipient_eligible (which
+--     public.validate_eve_notification_recipient asks),
+--     private.receipt_has_mailbox,
 --     public.staff_receipt_delivery_states(uuid[], boolean),
 --     public.donor_annual_activity, public.donor_own_donations and
 --     public.update_own_profile read it instead of public.profiles.email.
 --     tenant_member_directory(uuid) lists a whole organization, so it joins
 --     auth.users once with the same rule.
 --
--- Nothing else in the ten functions changes: signatures, callers' checks,
+-- Nothing else in the nine functions changes: signatures, callers' checks,
 -- owners, grants, security, volatility, search path and which address comes
 -- first (receipts: the donor record's, then the login's; the annual statement:
 -- the login's, then the donor record's) stay as the live catalog had them.
@@ -31,7 +32,7 @@
 -- public.profiles.email stays, and handle_new_user still writes it: the
 -- release that runs while this file is applied reads it. No row is written.
 --
--- Locks: none on a table. A build from before this file calls the same ten
+-- Locks: none on a table. A build from before this file calls the same nine
 -- functions and gets the login's address; it never calls the two new ones.
 --
 -- Recovery. This file cannot run twice: a run lost between its COMMIT and its
@@ -247,40 +248,8 @@ AS $function$
        AND m.is_tenant_admin
        AND m.is_active
        AND m.revoked_at IS NULL
+       AND private.is_platform_operator(p.user_id)
   );
-$function$;
-
-CREATE OR REPLACE FUNCTION public.validate_eve_notification_recipient()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-BEGIN
-  IF TG_OP = 'UPDATE'
-     AND NEW.tenant_id = OLD.tenant_id
-     AND NEW.profile_id = OLD.profile_id
-     AND NOT (NEW.enabled AND NOT OLD.enabled)
-     AND NOT (OLD.opted_out AND NOT NEW.opted_out) THEN
-    RETURN NEW;
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1
-      FROM public.profiles AS p
-      JOIN authz.memberships AS m ON m.user_id = p.user_id
-     WHERE p.id = NEW.profile_id
-       AND private.login_current_email(p.user_id) IS NOT NULL
-       AND m.tenant_id = NEW.tenant_id
-       AND m.role = 'staff'::authz.membership_role
-       AND m.is_tenant_admin
-       AND m.is_active
-       AND m.revoked_at IS NULL
-  ) THEN
-    RAISE EXCEPTION 'eve_notification_platform_owner_required';
-  END IF;
-  RETURN NEW;
-END;
 $function$;
 
 CREATE OR REPLACE FUNCTION private.receipt_has_mailbox(p_tenant uuid, p_donor uuid)

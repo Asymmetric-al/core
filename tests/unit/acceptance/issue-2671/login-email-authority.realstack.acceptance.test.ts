@@ -180,6 +180,11 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function eveRecipient(admin: Login) {
+      await db.query(
+        "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'acceptance', 'login address fixture')",
+        [admin.user],
+      );
+
       const { rows } = await db.query(
         "SELECT private.eve_notification_recipient_eligible($1, $2) AS eligible",
         [admin.tenant, admin.user],
@@ -194,7 +199,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ...readRow(rows[0]), saved: saved.ok ? "saved" : saved.message };
     }
 
-    it("takes an administrator as an Eve recipient by the login's address, whatever the copy holds", () =>
+    it("takes an administrator on the operator list as an Eve recipient by the login's address, whatever the copy holds", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const admin = await changedLogin(A, "admin");
