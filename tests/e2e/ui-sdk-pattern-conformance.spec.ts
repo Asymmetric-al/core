@@ -624,10 +624,13 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
   const radio = (name: string) =>
     group.getByRole("radio", { name, exact: true });
 
-  const checked = () =>
-    group.locator('[role="radio"][aria-checked="true"]').count();
+  const checked = () => group.getByRole("radio", { checked: true }).count();
 
-  await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+  const tabStops = group
+    .getByRole("radio", { includeHidden: true })
+    .and(page.locator('[tabindex="0"]'));
+
+  await expect(tabStops).toHaveCount(1);
   await radio("Email").focus();
 
   for (const [key, name] of [
@@ -641,7 +644,7 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
     await expect(radio(name)).toBeFocused();
     await expect(radio(name)).toHaveAttribute("aria-checked", "true");
     expect(await checked()).toBe(1);
-    await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
+    await expect(tabStops).toHaveCount(1);
   }
 
   // One Tab leaves the group: it never walks the other radios.

@@ -127,6 +127,7 @@ export interface DocumentScope {
   readonly addressPrefix: string;
   readonly generation?: number;
   readonly sessionSignal?: string | null;
+  readonly isTenantAdmin?: boolean;
 }
 
 /**
@@ -199,6 +200,8 @@ let pendingRetirement = false;
 let retiringSessionUser: string | null | undefined;
 let retiringUserId: string | null | undefined;
 let sessionBound = false;
+const retirement = new AbortController();
+export const scopeRetirementSignal = retirement.signal;
 const retiredListeners = new Set<() => void>();
 const fixedScopeListeners = new Set<() => void>();
 
@@ -237,6 +240,8 @@ function sessionChanged(): boolean {
 }
 
 function notifyScopeRetired(): void {
+  retirement.abort();
+
   const owner =
     retiringSessionUser === undefined
       ? (fixedSessionUser ?? null)
@@ -284,6 +289,10 @@ export function isDocumentSessionAuthorityWithheld(): boolean {
   }
 
   return sessionChanged();
+}
+
+export function isDocumentScopeRetired(): boolean {
+  return retired || pendingRetirement;
 }
 
 export function retireDocumentScope(): void {

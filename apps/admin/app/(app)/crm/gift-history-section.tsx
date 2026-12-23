@@ -135,7 +135,7 @@ export function GiftHistoryView({
         </p>
         <p className="text-sm text-muted-foreground">
           {hasGiving
-            ? "Imported gifts can count toward lifetime giving without appearing in this list."
+            ? "See the summary above for this donor’s giving activity."
             : "Gifts appear here once this donor gives."}
         </p>
       </div>

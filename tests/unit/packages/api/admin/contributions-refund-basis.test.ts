@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseAdminContributionsParams } from "../../../../../packages/api/src/admin/contributions/query";
 import { listAdminContributions } from "../../../../../packages/api/src/admin/contributions/service";
+import { contributionListRows } from "./organization-funds-fixture";
 
 function makeDatabase(amount: number, refunded: number) {
   const donation = {
@@ -64,6 +65,10 @@ function makeDatabase(amount: number, refunded: number) {
 
     if (pathname === "/rest/v1/rpc/staff_receipt_delivery_states") {
       return Response.json([]);
+    }
+
+    if (pathname === "/rest/v1/rpc/staff_contribution_list") {
+      return Response.json(contributionListRows(tables.donations));
     }
 
     const rows = Object.entries(tables).find(

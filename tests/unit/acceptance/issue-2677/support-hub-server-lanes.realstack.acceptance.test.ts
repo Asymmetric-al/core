@@ -334,6 +334,48 @@ describe.skipIf(!ADMIN_URL)(
         expect(forgedAssigner.code).toBe("42501");
       }));
 
+    it("saving a draft or recording a local reply leaves the customer waiting and preserves a snooze", () =>
+      inTx(async () => {
+        const snooze = new Date("2030-02-15T12:00:00Z");
+        await db.query(
+          `update public.support_conversations
+              set status = 'snoozed', snoozed_until = $3,
+                  last_customer_message_at = first_message_at, message_count = 1
+            where tenant_id = $1 and id = $2`,
+          [allIds.TA, CONV_A1, snooze],
+        );
+
+        for (const mode of ["draft", "send"]) {
+          const reply = await asKeep(
+            "authenticated",
+            { sub: "UDEV", headers: scope("TA", "mDev") },
+            `select public.support_send_reply('${allIds.TA}'::uuid, '${CONV_A1}', '${mode}', null, '<p>Local</p>', 'Local', '[]'::jsonb) as res`,
+          );
+
+          expect(reply.code, reply.message).toBeNull();
+          expect(readColumn(reply.rows[0], "res", "message")).toMatchObject({
+            delivery_state: mode === "draft" ? "draft" : "queued",
+            outbound_send_log_id: null,
+          });
+
+          const conversation = await db.query(
+            `select status, snoozed_until, first_responded_at, last_message_direction, message_count
+               from public.support_conversations where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A1],
+          );
+
+          expect(conversation.rows).toEqual([
+            {
+              status: "snoozed",
+              snoozed_until: snooze,
+              first_responded_at: null,
+              last_message_direction: "inbound",
+              message_count: mode === "draft" ? 1 : 2,
+            },
+          ]);
+        }
+      }));
+
     it("enforces P12 active support agent authorship on reply, private note, and macro; refuses non-active callers with 42501 and writes nothing", () =>
       inTx(async () => {
         const reply = await as(
@@ -627,6 +669,138 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("a saved-route listing cannot take the attempt claimed by staff after routing", () =>
+      inTx(async () => {
+        const { TA, inboundA2 } = allIds;
+        const staff = { sub: "UDEV", headers: scope("TA", "mDev") };
+
+        const worker = async (sql: string) => {
+          const reply = await asKeep(
+            "service_role",
+            {},
+            `select public.${sql} as res`,
+          );
+
+          expect(reply.code, reply.message).toBeNull();
+
+          return readRow(reply.rows[0]?.res);
+        };
+
+        const record = (status: string, attempts: number) =>
+          worker(
+            `inbound_email_record_attachments('${TA}', '${inboundA2}', '${status}', ${attempts}, null, 'inbound_attachments_provider_error')`,
+          );
+
+        await expect(record("failed", 1)).resolves.toMatchObject({
+          updated: true,
+        });
+
+        const saved = await asKeep(
+          "authenticated",
+          staff,
+          `select public.support_save_inbound_route_and_resume('${TA}', '${inboundA2}', '${INBOX_A1}', 'recipient', 'unknown-a@example.org', false) as res`,
+        );
+
+        expect(saved.code, saved.message).toBeNull();
+        expect(readColumn(saved.rows[0]?.res, "status")).toBe("saved");
+
+        const routed = await worker(
+          `inbound_email_route_to_support_hub('${TA}', '${inboundA2}', '${INBOX_A1}', 'donor-a2@example.org', null, array['unknown-a@example.org'], '{}', '{}', 'Test', null, null, '{}', 'Body', null, now())`,
+        );
+
+        expect(routed.outcome).toBe("routed");
+        await expect(
+          worker(
+            `inbound_email_link_support_message('${TA}', '${inboundA2}', '${readText(routed.conversation_id)}', '${readText(routed.message_id)}')`,
+          ),
+        ).resolves.toMatchObject({ linked: true });
+
+        const retry = await asKeep(
+          "authenticated",
+          staff,
+          `select public.support_request_inbound_retry('${TA}', '${inboundA2}', 'attachments') as res`,
+        );
+
+        expect(retry.code, retry.message).toBeNull();
+        expect(retry.rows[0]?.res).toMatchObject({
+          status: "retry_dispatched",
+          request: {
+            idempotency_key: `inbound-email-retry/${inboundA2}/attachments/attempt-1`,
+          },
+        });
+
+        for (const status of ["failed", "none", "available"]) {
+          await expect(
+            record(`unless_retrying:${status}`, 2),
+          ).resolves.toMatchObject({ updated: false });
+        }
+
+        await expect(record("failed", 2)).resolves.toMatchObject({
+          updated: true,
+        });
+      }));
+
+    it("only the next attachment attempt can record a result, even after a lost acknowledgement", () =>
+      inTx(async () => {
+        const { TA, TB, inboundA2 } = allIds;
+
+        const record = async (
+          status: "failed" | "none" | "available",
+          attempt: number | null,
+          count: number | null,
+        ) => {
+          const result = await asKeep(
+            "service_role",
+            {},
+            `select public.inbound_email_record_attachments('${TA}', '${inboundA2}', '${status}', ${attempt}, ${count}, null) as res`,
+          );
+
+          expect(result.code, result.message).toBeNull();
+
+          return result.rows[0]?.res;
+        };
+
+        const mismatched = await asKeep(
+          "service_role",
+          {},
+          `select public.inbound_email_record_attachments('${TB}', '${inboundA2}', 'none', 1, 0, null)`,
+        );
+
+        expect(mismatched.code).toBe("42501");
+
+        await expect(record("failed", 1, null)).resolves.toEqual({
+          status: "failed",
+          updated: true,
+        });
+        await expect(record("available", 2, 3)).resolves.toEqual({
+          status: "available",
+          updated: true,
+        });
+
+        for (const reply of [
+          await record("failed", 1, null),
+          await record("none", 2, 0),
+          await record("failed", null, null),
+          await record("none", 4, 0),
+        ]) {
+          expect(reply).toMatchObject({ updated: false });
+        }
+
+        const row = await db.query(
+          `select attachment_retrieval_status, attachment_retrieval_attempts, attachment_count
+             from public.email_inbound_messages where tenant_id = $1 and id = $2`,
+          [TA, inboundA2],
+        );
+
+        expect(row.rows).toEqual([
+          {
+            attachment_retrieval_status: "available",
+            attachment_retrieval_attempts: 2,
+            attachment_count: 3,
+          },
+        ]);
+      }));
+
     it("confirms domain defaults, redirects an active route on conflict, and keeps route audit history after delete", () =>
       inTx(async () => {
         const auditFor = (verb: string) =>
@@ -880,7 +1054,81 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze reset, and atomic support_audit_log entries", () =>
+    it.each(["pending", "snoozed"])(
+      "opens a %s thread once for a new inbound reply and preserves a later snooze on replay",
+      (status) =>
+        inTx(async () => {
+          await db.query(
+            `update public.support_conversations
+                set status = $3, snoozed_until = case when $3 = 'snoozed' then now() + interval '2 hours' end
+              where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A2, status],
+          );
+
+          const route = () =>
+            asKeep(
+              "service_role",
+              { sub: null },
+              `select public.inbound_email_route_to_support_hub(
+                '${allIds.TA}', '${allIds.inboundA2}', '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2',
+                array['care-a1@example.org'], '{}', '{}', 'Re: Resolved item', '<reply@example.org>',
+                null, '{}', 'Reply', null, now() - interval '1 day') as res`,
+            );
+
+          const state = async () => {
+            const result = await db.query(
+              `select status, snoozed_until, unread_count, message_count
+                 from public.support_conversations where tenant_id = $1 and id = $2`,
+              [allIds.TA, CONV_A2],
+            );
+
+            return readRow(result.rows[0]);
+          };
+
+          const first = await route();
+
+          expect(first.code, first.message).toBeNull();
+          expect(first.rows[0]?.res).toMatchObject({
+            conversation_id: CONV_A2,
+            created: false,
+          });
+          await expect(state()).resolves.toEqual({
+            status: "open",
+            snoozed_until: null,
+            unread_count: 1,
+            message_count: 1,
+          });
+
+          await db.query(
+            `update public.support_conversations
+                set status = 'snoozed', snoozed_until = now() + interval '1 day'
+              where tenant_id = $1 and id = $2`,
+            [allIds.TA, CONV_A2],
+          );
+          const rescheduled = await state();
+          const replay = await route();
+
+          expect(replay.code, replay.message).toBeNull();
+          await expect(state()).resolves.toEqual(rescheduled);
+        }),
+    );
+
+    it.each(["null", "'infinity'", "now() - interval '1 hour'"])(
+      "refuses a staff snooze with deadline %s",
+      (deadline) =>
+        inTx(async () => {
+          const write = await asKeep(
+            "authenticated",
+            { sub: "UDEV", headers: scope("TA", "mDev") },
+            `update public.support_conversations set status = 'snoozed', snoozed_until = ${deadline}
+              where tenant_id = '${allIds.TA}' and id = '${CONV_A1}'`,
+          );
+
+          expect(write.code, write.message).toBe("23514");
+        }),
+    );
+
+    it("enforces dispatch custody, dead-letter honesty, bulk-move bounds, route guards, macro snooze protection, and atomic support_audit_log entries", () =>
       inTx(async () => {
         const replyOk = await asKeep(
           "authenticated",
@@ -946,7 +1194,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(
           `insert into public.support_macros (tenant_id, id, owner_agent_id, name, actions)
-           values ($1, 'macro-snooze-status', null, 'Set snoozed status', '[{"kind":"set_status","status":"snoozed"}]'::jsonb)`,
+           values ($1, 'macro-snooze-status', null, 'Set snoozed status', '[{"kind":"set_status","status":"snoozed"},{"kind":"set_priority","priority":"high"}]'::jsonb)`,
           [allIds.TA],
         );
 
@@ -958,14 +1206,21 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(macroSnooze.code, macroSnooze.message).toBeNull();
 
+        expect(macroSnooze.rows[0]?.res).toMatchObject({
+          ok: false,
+          outcomes: [{ status: "failed" }, { status: "ok" }],
+        });
+
         const snoozeCheck = await db.query(
-          `select status, snoozed_until from public.support_conversations where tenant_id = $1 and id = $2`,
+          `select status, priority, snoozed_until = now() + interval '2 hours' as kept_deadline
+             from public.support_conversations where tenant_id = $1 and id = $2`,
           [allIds.TA, CONV_A1],
         );
 
         expect(snoozeCheck.rows[0]).toEqual({
           status: "snoozed",
-          snoozed_until: null,
+          priority: "high",
+          kept_deadline: true,
         });
 
         const retryOk = await asKeep(
@@ -1221,6 +1476,32 @@ describe.skipIf(!ADMIN_URL)(
         expect(readColumn(matchReviewStatus.rows[0], "status")).toBe(
           "resolved",
         );
+
+        const resumeRouteId = readText(
+          readColumn(routeResume.rows[0]?.res, "route_id"),
+        );
+
+        const resumedRequest = {
+          tenant_id: allIds.TA,
+          workflow_name: "email/inbound-email.process.requested",
+          subject_type: "email_inbound_message",
+          subject_id: matchingInbound,
+          context: { resumedByRouteId: resumeRouteId },
+        };
+
+        expect(
+          readColumn(routeResume.rows[0]?.res, "resumed_requests"),
+        ).toEqual([expect.objectContaining(resumedRequest)]);
+
+        const queuedResume = await db.query(
+          `select tenant_id, workflow_name, subject_type, subject_id, context from public.workflow_dispatch_requests where tenant_id = $1 and idempotency_key = $2`,
+          [
+            allIds.TA,
+            `inbound-email-route-resume/${matchingInbound}/route-${resumeRouteId}`,
+          ],
+        );
+
+        expect(queuedResume.rows).toEqual([resumedRequest]);
       }));
 
     const runMove = async (call: string) => {
@@ -1336,6 +1617,264 @@ describe.skipIf(!ADMIN_URL)(
           });
           await expect(inboxOf(moved)).resolves.toBe(INBOX_A1);
         }
+      }));
+
+    it("a move finds no inbox, conversation or batch of another organization", () =>
+      inTx(async () => {
+        const reason = "Valid move reason";
+
+        const moves: [string, object][] = [
+          [
+            `support_move_conversation('${allIds.TA}', '${CONV_A1}', '${INBOX_B1}', '${reason}', true)`,
+            { status: "failed", code: "destination_not_found" },
+          ],
+          [
+            `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}'], '${INBOX_B1}', '${reason}', true)`,
+            {
+              batchOperationId: null,
+              moved: 0,
+              failed: 1,
+              items: [{ status: "failed", code: "destination_not_found" }],
+            },
+          ],
+          [
+            `support_move_conversation('${allIds.TA}', '${CONV_B1}', '${INBOX_A2}', '${reason}', true)`,
+            { status: "failed", code: "conversation_not_found" },
+          ],
+          [
+            `support_bulk_move_conversations('${allIds.TA}', array['${CONV_B1}'], '${INBOX_A2}', '${reason}', true)`,
+            {
+              moved: 0,
+              failed: 1,
+              items: [{ status: "failed", code: "conversation_not_found" }],
+            },
+          ],
+          [
+            `support_retry_bulk_move('${allIds.TA}', '${allIds.batchB1}', true)`,
+            { status: "nothing_to_retry" },
+          ],
+        ];
+
+        for (const [call, answer] of moves) {
+          await expect(runMove(call), call).resolves.toMatchObject(answer);
+        }
+
+        const conversations = await db.query(
+          `select id, inbox_id from public.support_conversations where id = any($1) order by id`,
+          [[CONV_A1, CONV_B1]],
+        );
+
+        expect(conversations.rows).toEqual([
+          { id: CONV_A1, inbox_id: INBOX_A1 },
+          { id: CONV_B1, inbox_id: INBOX_B1 },
+        ]);
+      }));
+
+    const MOVE_REASON = "Valid move reason";
+
+    const moveBothOneByOne = async () => {
+      const answers = [];
+
+      for (const conversation of [CONV_A1, CONV_A2]) {
+        answers.push(
+          await runMove(
+            `support_move_conversation('${allIds.TA}', '${conversation}', '${INBOX_A2}', '  ${MOVE_REASON} ', true)`,
+          ),
+        );
+      }
+
+      return { answers, batchOperationId: null };
+    };
+
+    const moveBothInBulk = async () => {
+      const batch = await runMove(
+        `support_bulk_move_conversations('${allIds.TA}', array['${CONV_A1}', '${CONV_A2}'], '${INBOX_A2}', '  ${MOVE_REASON} ', true)`,
+      );
+
+      return {
+        answers: [batch],
+        batchOperationId: readText(batch.batchOperationId),
+      };
+    };
+
+    const retryBothTwice = async () => {
+      const batchOperationId = randomUUID();
+
+      await db.query(
+        `insert into public.support_bulk_move_operations (id, tenant_id, destination_inbox_id, reason, items, status)
+         values ($1, $2, $3, $4, $5, 'partial')`,
+        [
+          batchOperationId,
+          allIds.TA,
+          INBOX_A2,
+          MOVE_REASON,
+          JSON.stringify(
+            [CONV_A1, CONV_A2].map((conversationId) => ({
+              conversationId,
+              status: "failed",
+              code: "move_failed",
+            })),
+          ),
+        ],
+      );
+
+      const retry = `support_retry_bulk_move('${allIds.TA}', '${batchOperationId}', true)`;
+
+      return {
+        answers: [await runMove(retry), await runMove(retry)],
+        batchOperationId,
+      };
+    };
+
+    it.each([
+      {
+        kind: "single move",
+        move: moveBothOneByOne,
+        expected: [
+          { status: "moved", assigneeCleared: false },
+          { status: "moved", assigneeCleared: true },
+        ],
+        isRetry: false,
+      },
+      {
+        kind: "bulk move",
+        move: moveBothInBulk,
+        expected: [
+          {
+            status: "completed",
+            moved: 2,
+            failed: 0,
+          },
+        ],
+        isRetry: false,
+      },
+      {
+        kind: "bulk move retry",
+        move: retryBothTwice,
+        expected: [
+          { status: "retried", moved: 2, failed: 0 },
+          { status: "nothing_to_retry" },
+        ],
+        isRetry: true,
+      },
+    ])(
+      "a $kind keeps an active assignee, clears an inactive one and records both sides in the audit log",
+      ({ move, expected, isRetry }) =>
+        inTx(async () => {
+          const { answers, batchOperationId } = await move();
+
+          expect(answers).toMatchObject(expected);
+
+          const conversations = await db.query(
+            `select id, inbox_id, assignee_agent_id, status, priority
+               from public.support_conversations
+              where tenant_id = $1 and id = any($2) order by id`,
+            [allIds.TA, [CONV_A1, CONV_A2]],
+          );
+
+          expect(conversations.rows).toEqual([
+            {
+              id: CONV_A1,
+              inbox_id: INBOX_A2,
+              assignee_agent_id: AGENT_DEV,
+              status: "open",
+              priority: "normal",
+            },
+            {
+              id: CONV_A2,
+              inbox_id: INBOX_A2,
+              assignee_agent_id: null,
+              status: "resolved",
+              priority: "high",
+            },
+          ]);
+
+          const log = await db.query(
+            `select conversation_id, verb, metadata
+               from public.support_audit_log
+              where tenant_id = $1 and conversation_id = any($2)
+                and verb in ('conversation_moved', 'conversation_moved_out')
+              order by conversation_id, verb`,
+            [allIds.TA, [CONV_A1, CONV_A2]],
+          );
+
+          const shared = {
+            sourceInboxId: INBOX_A1,
+            destinationInboxId: INBOX_A2,
+            reason: MOVE_REASON,
+            batchOperationId,
+            isRetry,
+          };
+
+          const kept = {
+            ...shared,
+            assigneeCleared: false,
+            previousAssigneeId: null,
+            retained: { status: "open", priority: "normal" },
+          };
+
+          const cleared = {
+            ...shared,
+            assigneeCleared: true,
+            previousAssigneeId: AGENT_INACT,
+            retained: { status: "resolved", priority: "high" },
+          };
+
+          expect(log.rows).toMatchObject([
+            {
+              conversation_id: CONV_A1,
+              verb: "conversation_moved",
+              metadata: { ...kept, marker: "moved_from" },
+            },
+            {
+              conversation_id: CONV_A1,
+              verb: "conversation_moved_out",
+              metadata: { ...kept, marker: "moved_to" },
+            },
+            {
+              conversation_id: CONV_A2,
+              verb: "conversation_moved",
+              metadata: { ...cleared, marker: "moved_from" },
+            },
+            {
+              conversation_id: CONV_A2,
+              verb: "conversation_moved_out",
+              metadata: { ...cleared, marker: "moved_to" },
+            },
+          ]);
+        }),
+    );
+
+    it("a bulk move retry counts a conversation that is already in the inbox as moved and logs nothing more", () =>
+      inTx(async () => {
+        await expect(
+          runMove(
+            `support_move_conversation('${allIds.TA}', '${CONV_A1}', '${INBOX_A2}', 'Moved by staff', false)`,
+          ),
+        ).resolves.toMatchObject({ status: "moved" });
+
+        await expect(
+          runMove(
+            `support_retry_bulk_move('${allIds.TA}', '${allIds.batchA1}', false)`,
+          ),
+        ).resolves.toMatchObject({
+          status: "retried",
+          moved: 1,
+          failed: 0,
+          items: [{ conversationId: CONV_A1, status: "moved" }],
+        });
+
+        const log = await db.query(
+          `select metadata ->> 'reason' as reason from public.support_audit_log
+            where tenant_id = $1 and conversation_id = $2
+              and verb in ('conversation_moved', 'conversation_moved_out')`,
+          [allIds.TA, CONV_A1],
+        );
+
+        expect(log.rows).toEqual([
+          { reason: "Moved by staff" },
+          { reason: "Moved by staff" },
+        ]);
       }));
 
     describe("two concurrent committed sessions", () => {

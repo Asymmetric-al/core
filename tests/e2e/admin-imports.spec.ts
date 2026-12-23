@@ -64,6 +64,7 @@ async function serveImports(
   page: Page,
   reads: (Status | Refusal)[],
   commands: Partial<Record<string, Answer | Answer[]>> = {},
+  activeBatchId: string | null = null,
 ) {
   const seen: Seen[] = [];
   let last: Status | Refusal = reads[0] ?? status();
@@ -83,6 +84,12 @@ async function serveImports(
     });
 
     if (request.method() === "GET") {
+      if (url.searchParams.get("active") === "true") {
+        await route.fulfill({ json: { batch_id: activeBatchId } });
+
+        return;
+      }
+
       last = reads.shift() ?? last;
 
       if ("refused" in last) {
@@ -223,6 +230,29 @@ test("A batch in progress is shown as in progress until its counts match", async
   }
 });
 
+for (const batch of ["", "bad", "11111111-1111-1111-1111-111111111111"]) {
+  test(`An invalid batch link (?batch=${batch}) offers a fresh start without a lookup`, async ({
+    page,
+  }) => {
+    const seen = await serveImports(page, [{ refused: 400 }]);
+    const start = new URL("?from=crm", imports);
+
+    await page.goto(`${start}&batch=${batch}`);
+
+    await expect(page.getByText("This import was not found")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+      0,
+    );
+    expect(seen).toEqual([]);
+
+    await page
+      .getByRole("button", { name: "Start another import" })
+      .press("Enter");
+    await expect(page).toHaveURL(start.toString());
+    await expect(page.getByLabel("Source system")).toBeVisible();
+  });
+}
+
 for (const refused of [403, 404]) {
   test(`Another organization's batch shows nothing of it (${refused})`, async ({
     page,
@@ -295,8 +325,17 @@ test("The file goes straight to storage and its rejected rows block the import",
     ),
   ).toBeVisible();
 
+  const file = page.getByLabel("Import file");
+  await expect(file).toHaveAccessibleDescription(
+    /UTF-8.*\.ndjson.*\.jsonl.*one JSON record per line/i,
+  );
+  await expect(file).toHaveAccessibleDescription(
+    /16,384 bytes, excluding the line break/i,
+  );
+  await expect(page.getByText(/last record.*line break/i)).toBeVisible();
+
   await page.getByLabel("Source system").fill("old-crm");
-  await page.getByLabel("Import file").setInputFiles({
+  await file.setInputFiles({
     name: "history.ndjson",
     mimeType: "application/x-ndjson",
     buffer: Buffer.from(
@@ -423,6 +462,45 @@ for (const state of ["rejected", "paused"] as const) {
   });
 }
 
+for (const phase of ["apply", "reverse"] as const) {
+  test(`An administrator can reopen a paused ${phase} after starting another import or returning without the URL`, async ({
+    page,
+  }) => {
+    const seen = await serveImports(
+      page,
+      [status({ state: "paused", phase, problem: "authority_revoked" })],
+      {},
+      BATCH_ID,
+    );
+
+    await page.goto(batchPage.toString());
+    await expect(page.getByLabel("Reason for resuming")).toBeVisible();
+    await page.getByRole("button", { name: "Start another import" }).click();
+    await expect(page).toHaveURL(imports.toString());
+    const reopen = page.getByRole("link", { name: "Open current import" });
+    await expect(reopen).toBeVisible();
+    await expect(page.getByLabel("Source system")).toBeVisible();
+
+    await page.reload();
+    await expect(reopen).toBeVisible();
+    await reopen.focus();
+    await reopen.press("Enter");
+    await expect(page).toHaveURL(batchPage.toString());
+    await expect(page.getByLabel("Reason for resuming")).toBeVisible();
+    await expect(page.getByLabel("Reason for stopping")).toHaveCount(
+      phase === "apply" ? 1 : 0,
+    );
+    expect(
+      seen.filter(({ url }) => url.searchParams.has("active")).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      seen.every(
+        ({ method, tenant }) => method === "GET" && tenant === DEMO_TENANT_ID,
+      ),
+    ).toBe(true);
+  });
+}
+
 test("A paused batch resumes in its phase with a reason", async ({ page }) => {
   const seen = await serveImports(
     page,
@@ -512,9 +590,16 @@ test("An imported batch reverses with a reason inside its window", async ({
 });
 
 test("A refused import says so and reads the batch again", async ({ page }) => {
-  const seen = await serveImports(page, [status(), status()], {
-    commit_import: { refused: 409 },
-  });
+  const blocker = "deb843ff-a38c-4269-b50a-d159ac314a4d";
+
+  const seen = await serveImports(
+    page,
+    [status(), status()],
+    {
+      commit_import: { refused: 409 },
+    },
+    blocker,
+  );
 
   await page.goto(batchPage.toString());
 
@@ -524,13 +609,23 @@ test("A refused import says so and reads the batch again", async ({ page }) => {
   await page.getByRole("button", { name: "Import these records" }).click();
 
   await expect(page.getByText("Import request refused.")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open current import" }),
+  ).toHaveAttribute("href", `${imports.pathname}?batch=${blocker}`);
 
   await expect
     .poll(() => {
       const post = seen.findIndex((request) => request.method === "POST");
 
       return (
-        post !== -1 && seen.slice(post + 1).some((r) => r.method === "GET")
+        post !== -1 &&
+        seen
+          .slice(post + 1)
+          .some(
+            (r) =>
+              r.method === "GET" &&
+              r.url.searchParams.get("batch_id") === BATCH_ID,
+          )
       );
     })
     .toBe(true);

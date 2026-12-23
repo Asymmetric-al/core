@@ -9,6 +9,8 @@
  * reference one definition without a package cycle.
  */
 
+import type { OrganizationFundRestrictionClass } from "./organization-funds";
+
 export const SHARED_CONTRIBUTION_PAYMENT_STATUSES = [
   "completed",
   "pending",
@@ -40,6 +42,20 @@ export type SharedContributionRefundState =
 
 export type SharedContributionCorrectionState = "none" | "pending" | "applied";
 
+export type SharedContributionPostingState =
+  | "needs_review"
+  | "ready_to_post"
+  | "posted"
+  | "closed";
+
+export type SharedContributionReceiptDue = "not_yet" | "not_due";
+
+export interface SharedContributionDispute {
+  state: "open" | "lost";
+  amountCents: number;
+  currencyCode: string;
+}
+
 /**
  * Recurring linkage (ADR-CD-007): the internal recurring agreement is the
  * primary business object; provider recurrence without one is a visible
@@ -65,11 +81,6 @@ export type ContributionDesignationFundType =
   | "campaign"
   | "general";
 
-/**
- * One donor-intent allocation line (ADR-CD-008 / ADR-CD-010). Lines are equal
- * — there is intentionally no primary flag — and every line resolves to
- * exactly one fund (General Fund when donor intent is unspecified).
- */
 export interface ContributionDesignationLine {
   id: string;
   amountCents: number;
@@ -77,6 +88,7 @@ export interface ContributionDesignationLine {
   fundId: string | null;
   fundName: string;
   fundType: ContributionDesignationFundType;
+  restrictionClass?: OrganizationFundRestrictionClass;
   missionaryId: string | null;
   missionaryName: string | null;
   memo: string | null;
@@ -99,6 +111,10 @@ export interface SharedContributionRowFields {
    */
   receiptSuppressed?: true;
   amountNetOfRefunds?: true;
+  postingState?: SharedContributionPostingState;
+  receiptDue?: SharedContributionReceiptDue;
+  giftDatePending?: true;
+  dispute?: SharedContributionDispute;
   /** Canonical staff-facing gift identity (`donation.id`). */
   donationId: string;
   amountCents: number;

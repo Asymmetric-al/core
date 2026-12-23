@@ -57,8 +57,8 @@ test("shows the actual transaction identity, formatted amount/date and status in
   );
 
   expect(screen.getByText("Field Team 1")).toBeTruthy();
-  expect(screen.getByText("Nairobi Water Wells")).toBeTruthy();
-  expect(screen.getByText("General fund")).toBeTruthy();
+  expect(screen.getAllByText("Nairobi Water Wells")).toHaveLength(2);
+  expect(screen.getByText("No designation")).toBeTruthy();
   expect(screen.getByText("$125.00")).toBeTruthy();
   expect(screen.getByText("$250.00")).toBeTruthy();
   expect(screen.getByText("$100.00")).toBeTruthy();
@@ -69,7 +69,8 @@ test("shows the actual transaction identity, formatted amount/date and status in
   expect(screen.getByText("Processing")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Monthly gift" })).toBeTruthy();
   expect(screen.getAllByText("One-time gift")).toHaveLength(2);
-  expect(screen.getAllByText("General support")).toHaveLength(3);
+  expect(screen.getAllByText("No fund")).toHaveLength(2);
+  expect(screen.queryByText(/^General (support|fund)$/)).toBeNull();
   expect(screen.getAllByText("Payment")).toHaveLength(3);
   expect(screen.getByText("Page 1 of 1")).toBeTruthy();
 });
@@ -145,7 +146,7 @@ test("keeps the receipt link bound to its paid gift and offers none for a proces
 
   expect(
     screen.queryByRole("button", {
-      name: /^Download receipt for General fund, /,
+      name: /^Download receipt for No designation, /,
     }),
   ).toBeNull();
 

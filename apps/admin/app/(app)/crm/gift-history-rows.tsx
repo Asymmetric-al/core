@@ -3,8 +3,12 @@
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import {
   formatSharedContributionAmount,
-  SHARED_RECEIPT_STATUS_LABELS,
+  resolveSharedDesignationLabel,
   SHARED_REFUND_STATE_LABELS,
+  sharedGiftDatePhrase,
+  sharedGiftDateText,
+  sharedGiftStatus,
+  sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -15,7 +19,10 @@ import {
   GiftInlineActionControls,
   resolveGiftRowAction,
 } from "./gift-inline-action-controls";
-import { ContributionStatusBadge } from "../contributions/contribution-status";
+import {
+  ContributionDisputeState,
+  ContributionStatusBadge,
+} from "../contributions/contribution-status";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
 import type {
@@ -32,12 +39,18 @@ interface StatusSegment {
   tone: StatusTone;
 }
 
+const RECORDED_OUTSIDE_ASYM = "Recorded outside Asym";
+
 const RECEIPT_TONES = new Map<string, StatusTone>([
   ["sent", "ok"],
   ["pending", "warning"],
   ["not_sent", "warning"],
   ["failed", "destructive-subtle"],
 ]);
+
+function crmDateText(value: string): string {
+  return formatCrmDate(value) ?? value;
+}
 
 const TONE_RANK: Record<StatusTone, number> = {
   ok: 0,
@@ -50,10 +63,27 @@ const TONE_RANK: Record<StatusTone, number> = {
  * CRM), so a stale post state stays history in the gift sheet rather than a
  * status here that staff cannot act on.
  */
-function giftStatusSegments(
-  shared: CrmGiftHistoryRow["shared"],
-): StatusSegment[] {
-  const receipt = SHARED_RECEIPT_STATUS_LABELS[shared.receiptStatus];
+function giftStatusSegments(gift: CrmGiftHistoryRow): StatusSegment[] {
+  const { shared } = gift;
+
+  if (gift.recordedOutsideAsym) {
+    return [{ key: "receipt", text: "No receipt from Asym", tone: "ok" }];
+  }
+
+  if (shared.receiptDue) {
+    return [
+      {
+        key: "receipt",
+        text:
+          shared.receiptDue === "not_yet"
+            ? "Receipt not yet due"
+            : "Receipt not due",
+        tone: "ok",
+      },
+    ];
+  }
+
+  const receipt = gift.receiptLabel ?? sharedReceiptDisplay(shared, null).label;
 
   return [
     {
@@ -68,14 +98,8 @@ function giftStatusSegments(
  * "Receipt sent". A receipt that failed or is still pending carries a state
  * badge; a sent receipt stays plain text.
  */
-function GiftStatusLine({
-  id,
-  shared,
-}: {
-  id: string;
-  shared: CrmGiftHistoryRow["shared"];
-}) {
-  const segments = giftStatusSegments(shared);
+function GiftStatusLine({ id, gift }: { id: string; gift: CrmGiftHistoryRow }) {
+  const segments = giftStatusSegments(gift);
 
   let flagged: StatusSegment | null = null;
 
@@ -109,35 +133,49 @@ function GiftStatusLine({
   );
 }
 
-/**
- * The gift's money state, shown whatever the status-line setting: a gift that
- * failed, is pending or was refunded never reads as money received. A
- * completed gift carries no badge (one badge per row), and a partly refunded
- * one says so.
- */
+function hasPaymentState({ shared, recordedOutsideAsym }: CrmGiftHistoryRow) {
+  return (
+    sharedGiftStatus(shared) !== "completed" ||
+    shared.refundState === "partial_refund" ||
+    Boolean(shared.dispute) ||
+    recordedOutsideAsym === true
+  );
+}
+
 function GiftPaymentState({
   id,
-  shared,
+  gift,
 }: {
   id: string;
-  shared: CrmGiftHistoryRow["shared"];
+  gift: CrmGiftHistoryRow;
 }) {
-  const showPayment = shared.paymentStatus !== "completed";
+  const { shared } = gift;
+  const status = sharedGiftStatus(shared);
   const partlyRefunded = shared.refundState === "partial_refund";
 
-  if (!showPayment && !partlyRefunded) {
+  if (!hasPaymentState(gift)) {
     return null;
+  }
+
+  let payment = null;
+
+  if (gift.voided) {
+    payment = <Badge variant="outline">Voided</Badge>;
+  } else if (status !== "completed") {
+    payment = <ContributionStatusBadge status={status} />;
   }
 
   return (
     <span id={id} className="flex flex-wrap items-center gap-1">
-      {showPayment ? (
-        <ContributionStatusBadge status={shared.paymentStatus} />
-      ) : null}
+      {payment}
       {partlyRefunded ? (
         <Badge variant="outline">
           {SHARED_REFUND_STATE_LABELS.partial_refund}
         </Badge>
+      ) : null}
+      <ContributionDisputeState shared={shared} />
+      {gift.recordedOutsideAsym ? (
+        <Badge variant="secondary">{RECORDED_OUTSIDE_ASYM}</Badge>
       ) : null}
     </span>
   );
@@ -168,59 +206,76 @@ function GiftHistoryRow({
     shared.currencyCode,
   );
 
-  const giftDate = formatCrmDate(shared.giftDate);
+  const { date, started } = sharedGiftDateText(shared, crmDateText);
   const { designation, statusLine } = viewSettings.columns;
 
-  const hasPaymentState =
-    shared.paymentStatus !== "completed" ||
-    shared.refundState === "partial_refund";
-
   // Names the row's actions menu, so each gift's menu is told apart.
-  const giftLabel = `${formattedAmount} gift${giftDate ? ` on ${giftDate}` : ""} to ${shared.designationSummary.fundName}`;
+  const designationLabel = resolveSharedDesignationLabel(
+    shared.designationSummary,
+  );
+
+  const giftLabel = `${formattedAmount} gift ${sharedGiftDatePhrase(shared, crmDateText)} to ${designationLabel}`;
+
+  const details = (
+    <>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-semibold text-foreground tabular-nums underline-offset-4 group-hover:underline">
+          {formattedAmount}
+        </span>
+        <GiftPaymentState id={paymentId} gift={gift} />
+      </span>
+      <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
+        <span
+          id={dateId}
+          className="flex flex-wrap items-baseline gap-x-1 tabular-nums"
+        >
+          <span>{date}</span>
+          {started ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{started}</span>
+            </>
+          ) : null}
+        </span>
+        {designation ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="max-w-full truncate">{designationLabel}</span>
+          </>
+        ) : null}
+      </span>
+      {statusLine ? <GiftStatusLine id={statusId} gift={gift} /> : null}
+    </>
+  );
 
   return (
     // Phones stack the row action under the gift so the designation keeps
     // the full width; wider sheets keep it on the same line.
     <li className="flex flex-col gap-2 px-3 py-2.5 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-      <button
-        type="button"
-        onClick={() => onOpenGift(gift.donationId)}
-        className="group flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        aria-label={`Open gift detail for ${formattedAmount} to ${shared.designationSummary.fundName}`}
-        // The date tells same-amount gifts to the same fund apart.
-        aria-describedby={
-          [
-            hasPaymentState ? paymentId : null,
-            giftDate ? dateId : null,
-            statusLine ? statusId : null,
-          ]
-            .filter(Boolean)
-            .join(" ") || undefined
-        }
-      >
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-sm font-semibold text-foreground tabular-nums underline-offset-4 group-hover:underline">
-            {formattedAmount}
-          </span>
-          <GiftPaymentState id={paymentId} shared={shared} />
-        </span>
-        {giftDate || designation ? (
-          <span className="flex max-w-full min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
-            {giftDate ? (
-              <span id={dateId} className="shrink-0 tabular-nums">
-                {giftDate}
-              </span>
-            ) : null}
-            {giftDate && designation ? <span aria-hidden="true">·</span> : null}
-            {designation ? (
-              <span className="truncate">
-                {shared.designationSummary.fundName}
-              </span>
-            ) : null}
-          </span>
-        ) : null}
-        {statusLine ? <GiftStatusLine id={statusId} shared={shared} /> : null}
-      </button>
+      {gift.postedOnly ? (
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+          {details}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onOpenGift(gift.donationId)}
+          className="group flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          aria-label={`Open gift detail for ${formattedAmount} to ${designationLabel}`}
+          // The date tells same-amount gifts to the same fund apart.
+          aria-describedby={
+            [
+              hasPaymentState(gift) ? paymentId : null,
+              dateId,
+              statusLine ? statusId : null,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+        >
+          {details}
+        </button>
+      )}
       <GiftInlineActionControls
         giftLabel={giftLabel}
         inlineActions={gift.inlineActions}

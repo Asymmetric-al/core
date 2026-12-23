@@ -77,16 +77,20 @@ test("keeps compact USD while exposing the exact original amount", async () => {
   showMetrics(
     Response.json({
       currency: "USD",
-      donations: [gift("2026-01-05", 3_000_000), gift("2025-12-05", 3_000_000)],
+      donations: [gift("2026-01-05", 3_000_000), gift("2025-12-05", 2_050_050)],
     }),
   );
   const amounts = await screen.findAllByRole("heading", { name: "$30,000.00" });
-  expect(amounts).toHaveLength(3);
+  expect(amounts).toHaveLength(2);
 
   for (const amount of amounts) {
     expect(amount.textContent).toBe("$30k");
     expect(amount.getAttribute("title")).toBe("$30,000.00");
   }
+
+  const lastMonth = screen.getByRole("heading", { name: "$20,500.50" });
+  expect(lastMonth.textContent).toBe("$20.5k");
+  expect(lastMonth.getAttribute("title")).toBe("$20,500.50");
 });
 
 test.each([null, "XXX"])(

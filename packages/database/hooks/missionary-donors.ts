@@ -20,25 +20,6 @@ import { readRouteRefusal } from "../worker-record-state";
  * stripped server-side before data reaches the browser.
  */
 
-export type ActivityType =
-  | "gift"
-  | "note"
-  | "call"
-  | "email"
-  | "meeting"
-  | "pledge_started"
-  | "pledge_completed";
-
-export type GiftType =
-  | "Online"
-  | "Check"
-  | "Cash"
-  | "Bank Transfer"
-  | "Stock"
-  | "In-Kind";
-
-export type RecurringStatus = "active" | "completed" | "paused" | "cancelled";
-
 export interface MissionaryDonorActivity {
   id: string;
   type: string;
@@ -81,11 +62,12 @@ export interface MissionaryDonorRow {
   id: string;
   name: string;
   initials: string;
-  type: "Individual" | "Organization" | "Church";
+  type: "Individual" | "Organization" | "Church" | null;
   status: "Active" | "Lapsed" | "New" | "At Risk";
   total_given: number | null;
   last_gift_date: string | null;
   last_gift_amount: number | null;
+  has_gift_history?: boolean | null;
   frequency: string;
   email: string;
   phone: string;
@@ -161,11 +143,12 @@ const partnerSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   initials: z.string(),
-  type: z.enum(["Individual", "Organization", "Church"]),
+  type: z.enum(["Individual", "Organization", "Church"]).nullable(),
   status: z.enum(["Active", "Lapsed", "New", "At Risk"]),
   total_given: z.number().nullable(),
   last_gift_date: z.string().nullable(),
   last_gift_amount: z.number().nullable(),
+  has_gift_history: z.boolean().nullish(),
   frequency: z.string(),
   email: z.string(),
   phone: z.string(),

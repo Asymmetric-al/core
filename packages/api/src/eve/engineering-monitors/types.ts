@@ -1,5 +1,3 @@
-import type { EveGovernanceSnapshot } from "../governance/types";
-import type { EveSessionIdentity } from "../session-ownership/types";
 import type { JsonObject } from "@asym/database/types";
 
 export const EVE_ENGINEERING_MONITOR_TYPES = [
@@ -57,14 +55,6 @@ export interface EveEngineeringMonitorConfig {
   checkpoint?: string;
   nextRunAt: string;
   leaseToken?: string;
-}
-
-export interface EveEngineeringMonitorRunContext {
-  config: EveEngineeringMonitorConfig;
-  governance: EveGovernanceSnapshot;
-  identity: EveSessionIdentity;
-  runId: string;
-  sessionId: string;
 }
 
 type EveEngineeringEvidenceBase = {

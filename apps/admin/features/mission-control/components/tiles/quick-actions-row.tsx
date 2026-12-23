@@ -13,55 +13,55 @@ type QuickActionRef = { tileId: string; actionIndex: number };
 
 type HomeAction = QuickAction & { description?: string };
 
-const ROLE_QUICK_ACTIONS = new Map<string, QuickActionRef[]>(
-  Object.entries({
-    finance: [
-      { tileId: "contributions", actionIndex: 0 },
-      { tileId: "admin", actionIndex: 0 },
-      { tileId: "reports", actionIndex: 0 },
-      { tileId: "pdf", actionIndex: 0 },
-    ],
-    fundraising: [
-      { tileId: "crm", actionIndex: 0 },
-      { tileId: "email", actionIndex: 0 },
-      { tileId: "crm", actionIndex: 2 },
-      { tileId: "reports", actionIndex: 0 },
-    ],
-    mobilizers: [
-      { tileId: "mobilize", actionIndex: 0 },
-      { tileId: "crm", actionIndex: 0 },
-      { tileId: "automations", actionIndex: 0 },
-      { tileId: "tasks", actionIndex: 0 },
-    ],
-    member_care: [
-      { tileId: "care", actionIndex: 0 },
-      { tileId: "care", actionIndex: 1 },
-      { tileId: "support", actionIndex: 0 },
-      { tileId: "crm", actionIndex: 0 },
-    ],
-    // Events itself is not connected yet, so its staff start in giving.
-    events: [
-      { tileId: "contributions", actionIndex: 0 },
-      { tileId: "reports", actionIndex: 0 },
-      { tileId: "crm", actionIndex: 0 },
-      { tileId: "tasks", actionIndex: 0 },
-    ],
-    staff: [
-      { tileId: "crm", actionIndex: 0 },
-      { tileId: "crm", actionIndex: 1 },
-      { tileId: "crm", actionIndex: 2 },
-      { tileId: "web-studio", actionIndex: 0 },
-    ],
-    admin: [
-      { tileId: "crm", actionIndex: 0 },
-      { tileId: "contributions", actionIndex: 0 },
-      { tileId: "reports", actionIndex: 0 },
-      { tileId: "admin", actionIndex: 0 },
-    ],
-  }),
-);
+const ROLE_QUICK_ACTIONS: Record<Role, QuickActionRef[]> = {
+  staff: [
+    { tileId: "crm", actionIndex: 0 },
+    { tileId: "crm", actionIndex: 1 },
+    { tileId: "crm", actionIndex: 2 },
+    { tileId: "web-studio", actionIndex: 0 },
+  ],
+  admin: [
+    { tileId: "crm", actionIndex: 0 },
+    { tileId: "contributions", actionIndex: 0 },
+    { tileId: "reports", actionIndex: 0 },
+    { tileId: "admin", actionIndex: 0 },
+  ],
+};
 
-export function getHomeTasks(role: Role, visibleTiles: readonly Tile[]) {
+const STAFF_LEADING_ACTIONS: { capability: string; refs: QuickActionRef[] }[] =
+  [
+    {
+      capability: "care.access",
+      refs: [
+        { tileId: "care", actionIndex: 0 },
+        { tileId: "care", actionIndex: 1 },
+      ],
+    },
+    {
+      capability: "contributions.apply_corrections",
+      refs: [
+        { tileId: "contributions", actionIndex: 0 },
+        { tileId: "reports", actionIndex: 0 },
+      ],
+    },
+  ];
+
+function quickActionRefs(role: Role, capabilities: readonly string[]) {
+  const leading =
+    role === "staff"
+      ? STAFF_LEADING_ACTIONS.filter(({ capability }) =>
+          capabilities.includes(capability),
+        ).flatMap(({ refs }) => refs)
+      : [];
+
+  return [...leading, ...ROLE_QUICK_ACTIONS[role]];
+}
+
+export function getHomeTasks(
+  role: Role,
+  capabilities: readonly string[],
+  visibleTiles: readonly Tile[],
+) {
   const tiles = new Map(visibleTiles.map((tile) => [tile.id, tile]));
 
   const remainingTasks = new Map(
@@ -70,18 +70,9 @@ export function getHomeTasks(role: Role, visibleTiles: readonly Tile[]) {
     ),
   );
 
-  const actionRefs =
-    role === "staff" && tiles.has("care")
-      ? [
-          { tileId: "care", actionIndex: 0 },
-          { tileId: "care", actionIndex: 1 },
-          ...(ROLE_QUICK_ACTIONS.get("staff") ?? []),
-        ]
-      : (ROLE_QUICK_ACTIONS.get(role) ?? ROLE_QUICK_ACTIONS.get("staff") ?? []);
-
   const actions: HomeAction[] = [];
 
-  for (const { tileId, actionIndex } of actionRefs) {
+  for (const { tileId, actionIndex } of quickActionRefs(role, capabilities)) {
     const action = tiles.get(tileId)?.quickActions[actionIndex];
 
     if (!action || (action.roles && !action.roles.includes(role))) {

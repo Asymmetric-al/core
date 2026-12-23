@@ -1,12 +1,17 @@
 import {
   buildNeedsAttentionGroups,
+  mapGiftUnderReview,
   mapNeedsAttentionRow,
+  mergeGiftsUnderReview,
+  NEEDS_ATTENTION_LIMIT,
   RETIRED_NEEDS_ATTENTION_ISSUE_TYPES,
   withoutRetiredNeedsAttention,
 } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
+import { postgrestQuoted } from "../shared/postgrest-filter-values";
 
+import type { NeedsAttentionItem } from "./read-model";
 import type {
   MissionControlIssueType,
   MissionControlLinkedRecord,
@@ -141,33 +146,111 @@ export async function createMissionControlTaskInSupabase(input: {
   });
 }
 
+async function listGiftsUnderReview(input: {
+  sessionClient: Pick<RequestSessionClient, "from">;
+  tenantId: string;
+}): Promise<NeedsAttentionItem[]> {
+  const gifts = new Map<string, NeedsAttentionItem>();
+
+  let last: { id: string; updated_at: string } | undefined;
+
+  while (gifts.size < NEEDS_ATTENTION_LIMIT) {
+    let query = input.sessionClient
+      .from("staged_gifts")
+      .select("id, donation_id, review_reason, created_at, updated_at")
+      .eq("tenant_id", input.tenantId)
+      .eq("status", "needs_review")
+      .is("fund_id", null)
+      .is("missionary_id", null);
+
+    if (last) {
+      const updatedAt = postgrestQuoted(last.updated_at);
+
+      query = query.or(
+        `updated_at.lt.${updatedAt},and(updated_at.eq.${updatedAt},id.gt.${last.id})`,
+      );
+    }
+
+    const staged = await query
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: true })
+      .limit(NEEDS_ATTENTION_LIMIT);
+
+    if (staged.error) {
+      throw new Error(staged.error.message);
+    }
+
+    const page = staged.data ?? [];
+
+    if (page.length === 0) {
+      break;
+    }
+
+    const lineBased = await input.sessionClient
+      .from("donations")
+      .select("id")
+      .eq("tenant_id", input.tenantId)
+      .eq("intake_format", "line_based")
+      .in(
+        "id",
+        page.map((gift) => gift.donation_id),
+      );
+
+    if (lineBased.error) {
+      throw new Error(lineBased.error.message);
+    }
+
+    const lineBasedIds = new Set((lineBased.data ?? []).map((gift) => gift.id));
+
+    for (const gift of page) {
+      if (lineBasedIds.has(gift.donation_id)) {
+        gifts.set(gift.id, mapGiftUnderReview(gift));
+      }
+    }
+
+    if (page.length < NEEDS_ATTENTION_LIMIT) {
+      break;
+    }
+
+    last = page.at(-1);
+  }
+
+  return [...gifts.values()];
+}
+
 export async function listContributionNeedsAttention(input: {
   sessionClient: Pick<RequestSessionClient, "from">;
   tenantId: string;
 }) {
-  const { data, error } = await input.sessionClient
-    .from("mission_control_attention_items")
-    .select(
-      "id, task_id, issue_type, urgency, status, summary, dedupe_key, first_seen_at, last_seen_at, details",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("status", "open")
-    // Retired kinds are excluded in the query so they never use up the row
-    // limit; the rows stay in place as history.
-    .not(
-      "issue_type",
-      "in",
-      `(${RETIRED_NEEDS_ATTENTION_ISSUE_TYPES.join(",")})`,
-    )
-    .order("last_seen_at", { ascending: false })
-    .limit(100);
+  const [attention, underReview] = await Promise.all([
+    input.sessionClient
+      .from("mission_control_attention_items")
+      .select(
+        "id, task_id, issue_type, urgency, status, summary, dedupe_key, first_seen_at, last_seen_at, details",
+      )
+      .eq("tenant_id", input.tenantId)
+      .eq("status", "open")
+      // Retired kinds are excluded in the query so they never use up the row
+      // limit; the rows stay in place as history.
+      .not(
+        "issue_type",
+        "in",
+        `(${RETIRED_NEEDS_ATTENTION_ISSUE_TYPES.join(",")})`,
+      )
+      .order("last_seen_at", { ascending: false })
+      .limit(NEEDS_ATTENTION_LIMIT),
+    listGiftsUnderReview(input),
+  ]);
 
-  if (error) {
-    throw new Error(error.message);
+  if (attention.error) {
+    throw new Error(attention.error.message);
   }
 
-  const items = withoutRetiredNeedsAttention(
-    (data ?? []).map(mapNeedsAttentionRow),
+  const items = mergeGiftsUnderReview(
+    withoutRetiredNeedsAttention(
+      (attention.data ?? []).map(mapNeedsAttentionRow),
+    ),
+    underReview,
   );
 
   return {
