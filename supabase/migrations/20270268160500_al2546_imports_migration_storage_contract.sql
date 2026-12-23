@@ -69,9 +69,9 @@
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20270268150000.
+-- 20270268160500.
 --
--- Down: rollback_20270268150000_al2546_imports_migration_storage_contract.sql,
+-- Down: rollback_20270268160500_al2546_imports_migration_storage_contract.sql,
 -- only while the deletion log is empty and no later table uses the contract.
 -- After the first row, repair forward.
 

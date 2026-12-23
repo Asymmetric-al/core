@@ -30,7 +30,7 @@ import {
 import type { GlobalScopeTable, Phase30Contract } from "./harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const NAME = "20270268150000_al2546_imports_migration_storage_contract.sql";
+const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();

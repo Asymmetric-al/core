@@ -1,4 +1,4 @@
--- Rollback of 20270268150000_al2546_imports_migration_storage_contract.sql.
+-- Rollback of 20270268160500_al2546_imports_migration_storage_contract.sql.
 -- It refuses while the deletion log holds a row. A later table that uses the
 -- retention class or the state guard makes the drops fail, and nothing changes.
 

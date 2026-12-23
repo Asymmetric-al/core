@@ -28,7 +28,7 @@ import {
   withoutComments,
 } from "./source-rules";
 
-const NAME = "20270268150000_al2546_imports_migration_storage_contract.sql";
+const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
 const FORWARD = `supabase/migrations/${NAME}`;
 const ROLLBACK = `supabase/migrations/rollback_${NAME}`;
 
