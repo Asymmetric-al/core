@@ -285,7 +285,7 @@ test("an existing login's invitation asks that login to sign in first in the sam
 
     const joining = await fresh();
     const join = await joining.newPage();
-    expect(await press(join, link, path)).toBe(200);
+    expect(await press(join, link, path)).toBe(401);
     await expect(
       join.getByRole("heading", { name: "Sign in to accept your invitation" }),
     ).toBeVisible();
