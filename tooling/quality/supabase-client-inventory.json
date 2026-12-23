@@ -7462,7 +7462,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-gateway.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 61,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -12687,7 +12687,7 @@
   {
     "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 175,
     "column": 18,
     "kind": "call",
     "name": "deliverWith",
@@ -12696,7 +12696,16 @@
   {
     "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
     "scope": "test",
-    "line": 203,
+    "line": 237,
+    "column": 18,
+    "kind": "call",
+    "name": "deliverWith",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/email/gateway-verdict.test.ts",
+    "scope": "test",
+    "line": 267,
     "column": 20,
     "kind": "call",
     "name": "deliverWith",
