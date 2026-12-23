@@ -2168,7 +2168,6 @@
   "tests/unit/security/authz-definer-execute-grants.test.ts": 6,
   "tests/unit/supabase/auth-config.test.ts": 12,
   "tests/unit/supabase/canonical-tanstack-db-migration.test.ts": 2,
-  "tests/unit/supabase/donations-composite-donor-fk-migration.test.ts": 1,
   "tests/unit/vitest-per-importer-alias.test.ts": 2,
   "tests/unit/vitest-pin-workspace-packages-legacy.test.ts": 1,
   "tests/unit/vitest-pin-workspace-packages.test.ts": 2,
