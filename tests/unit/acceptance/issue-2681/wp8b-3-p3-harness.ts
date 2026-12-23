@@ -21,6 +21,7 @@ import type {
 } from "../../../../packages/api/src/email/gateway";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   readInteger,
   readRow,
@@ -569,19 +570,6 @@ const access = {
       "mail_prepare_test_request",
     ],
   },
-  eve: {
-    tables: [
-      ...consent.tables,
-      "profiles",
-      "eve_notification_recipient_configs",
-    ],
-    commands: [
-      ...consent.commands,
-      ...deliveryCommands,
-      "tenant_member_profiles",
-      "claim_eve_notification_record",
-    ],
-  },
   receipt: {
     tables: [
       "staged_gifts",
@@ -810,8 +798,6 @@ export async function mailRequest(
     query.select(select, counted ? { count: "exact" } : {});
   }
 
-  const offset = searchParams.get("offset");
-
   for (const [field, value] of searchParams) {
     if (field === "select" || (field === "on_conflict" && method === "POST")) {
       continue;
@@ -828,26 +814,8 @@ export async function mailRequest(
         });
       }
     } else if (field === "limit" && /^\d+$/.test(value)) {
-      const limit = Number.parseInt(value, 10);
-
-      if (offset === null) {
-        query.limit(limit);
-      } else if (scope === "eve" && /^\d+$/.test(offset)) {
-        const start = Number.parseInt(offset, 10);
-        query.range(start, start + limit - 1);
-      } else {
-        throw new Error("Unexpected page offset");
-      }
-    } else if (
-      field === "offset" &&
-      scope === "eve" &&
-      searchParams.has("limit")
-    ) {
-      continue;
-    } else if (
-      value === "not.is.null" &&
-      (scope === "eve" || scope === "recovery")
-    ) {
+      query.limit(Number.parseInt(value, 10));
+    } else if (value === "not.is.null" && scope === "recovery") {
       query.not(field, "is", null);
     } else if (
       value.startsWith("ilike.") &&
@@ -1278,50 +1246,10 @@ export async function releaseMailPart(db: Client) {
 }
 
 export async function removeMailSides(db: Client, sides: MailSide[]) {
-  const tenants = sides.map((side) => side.tenant);
-  await db.query("BEGIN");
-
-  try {
-    await db.query("SET LOCAL session_replication_role = replica");
-
-    for (const table of [
-      "communication_event_relations",
-      "communication_events",
-      "account_links",
-      "email_events",
-      "email_suppressions",
-      "email_suppression_groups",
-      "staged_gifts",
-      "email_send_logs",
-      "audit_logs",
-      "contribution_receipt_snapshots",
-      "contribution_adjustments",
-      "donations",
-      "donors",
-      "parties",
-    ]) {
-      await db.query(
-        `DELETE FROM public.${table} WHERE tenant_id = ANY($1::uuid[])`,
-        [tenants],
-      );
-    }
-
-    await db.query(
-      "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query(
-      "DELETE FROM private.crm_donor_giving WHERE tenant_id = ANY($1::uuid[])",
-      [tenants],
-    );
-    await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
-      tenants,
-    ]);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK");
-    throw error;
-  }
+  await removeTenantsAndLogins(db, {
+    tenants: sides.map((side) => side.tenant),
+    users: [],
+  });
 }
 
 export const SENDER: MailSender = {

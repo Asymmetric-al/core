@@ -357,6 +357,7 @@ export {
   getDonorRecurring,
   changeRecurringAmount,
   cancelRecurring,
+  skipRecurringGift,
   setupRecurringCard,
   confirmRecurringCard,
   getSuspendedDonorRecurring,

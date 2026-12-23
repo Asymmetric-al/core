@@ -129,6 +129,14 @@ BEGIN
      WHERE k.tenant_id = v_ctx.tenant_id
        AND k.resolved_at IS NULL
      GROUP BY i.group_id
+  ), "skips" AS (
+    SELECT c.group_id,
+           private.recurring_skip_facts(v_ctx.tenant_id, c.id,
+             CASE WHEN p.commitment_status IN ('active', 'past_due')
+                  THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
+      FROM "picked" AS p
+      JOIN "cohort" AS c ON c.group_id = p.id
+      JOIN "epoch" AS e ON e.cohort_id = c.id
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
            'group_id', p.id,
@@ -157,8 +165,9 @@ BEGIN
            'lines', ln.items,
            'giving_tz', e.giving_tz,
            'anchor_date', e.anchor_date,
-           'next_date', CASE WHEN p.commitment_status IN ('active', 'past_due')
-                          THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END,
+           'next_date', sk.facts -> 'next_date',
+           'skip', sk.facts -> 'skip',
+           'skipped_dates', sk.facts -> 'skipped_dates',
            'invoice_status', inv.invoice_status,
            'has_failed_invoice', COALESCE(inv.has_failed_invoice, false),
            'donor_id', p.donor_id,
@@ -171,6 +180,7 @@ BEGIN
     JOIN "cohort" AS c ON c.group_id = p.id
     JOIN "epoch" AS e ON e.cohort_id = c.id
     JOIN "lines" AS ln ON ln.group_id = p.id
+    JOIN "skips" AS sk ON sk.group_id = p.id
     LEFT JOIN public.donors AS d ON d.tenant_id = v_ctx.tenant_id AND d.id = p.donor_id
     LEFT JOIN public.parties AS dp ON dp.tenant_id = d.tenant_id AND dp.id = d.party_id
     LEFT JOIN "invoice" AS inv ON inv.group_id = p.id

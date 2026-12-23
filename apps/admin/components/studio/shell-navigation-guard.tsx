@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { answerBack, listenForBack } from "@/components/studio/back-listener";
 import { isNumber, isPlainObject } from "@/lib/value-guards";
 
 interface ShellNavigation {
@@ -297,7 +298,8 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
       history.go(-delta);
     };
 
-    window.addEventListener("popstate", onPopState, true);
+    listenForBack();
+    const stopAnswering = answerBack(onPopState);
 
     return () => {
       // Next may wrap these methods after this child effect has mounted.
@@ -311,7 +313,7 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         history.replaceState = originalReplace;
       }
 
-      window.removeEventListener("popstate", onPopState, true);
+      stopAnswering();
     };
   }, [requestAction]);
 
@@ -340,8 +342,7 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your studio changes have not been saved. Discard them to leave
-              this page.
+              Your changes have not been saved. Discard them to leave this page.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

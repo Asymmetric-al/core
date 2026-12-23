@@ -3146,6 +3146,49 @@ the checked operator path remains available for M-6.
   release again when Eve is quiet.
 - Its committed-check and its Down are in the file's header.
 
+### Eve notices: operators only, and no email yet (AL-2910: `20270312004000`)
+
+`20270312004000_al2910_eve_notice_recipients.sql` lets only a platform operator
+who administers the organization be a recipient of Eve's email notices. The
+`apps/admin` build that ships with it sends no Eve email: Core has no mail
+sender of its own yet, and that build never uses an organization's connection.
+The migration replaces three functions and changes no row.
+
+For a release that carries it:
+
+- **Before dispatch**, pause each organization's email channel that is
+  `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
+  build still mails notices through an organization's connection. A verified
+  operator holding that organization's administrator row selects **Pause** in
+  **Eve Operations**. Confirm with the channel query of
+  [the section on the verified operator](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
+  that no email channel is left unpaused, and let a notification sweep that is
+  already running finish. A pause does not advance Eve's governance state, so
+  Discord and the active launch go on.
+- **After promotion**, leave them paused until task 2.1a of
+  `add-eve-email-discord-notifications` gives Core a sender. If the release also
+  follows the `20270145010000` steps, leave email out of **Save the channels
+  again**.
+- An email notice raised or due while its channel is paused is suppressed. It is
+  not sent later.
+- **If a channel cannot be paused** because no operator administers its
+  organization, use the emergency off instead, with the record and the restore
+  steps of the section on the verified operator. Discord notices raised or due
+  during the stop are lost.
+- After promotion no email channel delivers, whatever `sender_ready`,
+  `recipients` and `db_eligible` say in the query of the section on the
+  verified operator above. Leave email out of the expected set. On a channel
+  that is on, an email notice that comes due ends `terminal_failed` with
+  `platform_sender_unavailable`, or `cancelled` with the class
+  `recipient_ineligible`, and is not sent later. The audit history gives the
+  reason.
+- A stored setting that names an administrator who is not on the operator list
+  sends nothing once this build serves: a notice may still be queued for it, and
+  the worker cancels it. Nobody has to change it.
+- To go back, promote the previous `apps/admin` build first, with email channels
+  paused, then run `rollback_20270312004000_al2910_eve_notice_recipients.sql`.
+  This build's worker cannot read a notice from a database without the new key.
+
 ### Member comments (AL-2671)
 
 **Expansion only in the first release.** Ship

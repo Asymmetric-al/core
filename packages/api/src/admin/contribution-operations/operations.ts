@@ -125,10 +125,7 @@ function normalizeDonation(row: Partial<Tables<"donations">>) {
     stripeRefundIds: asStringArray(row.stripe_refund_ids),
     providerAccountRef: asString(row.provider_account_ref),
     livemode: asNullableBoolean(row.livemode),
-    giftDate:
-      asString(row.gift_date) ??
-      asString(row.created_at) ??
-      new Date(0).toISOString(),
+    giftDate: asString(row.gift_date) ?? "",
     campaignId: asString(row.campaign_id),
     pledgeId: asString(row.pledge_id),
     processedAt: asString(row.processed_at),

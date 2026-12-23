@@ -595,6 +595,9 @@ describe.skipIf(!ADMIN_URL)(
           "visibility",
           "retention_class",
           "updated_at",
+          "complained_at",
+          "delivery_conflict",
+          "delivery_conflict_at",
         ]);
 
         const fixed = rows

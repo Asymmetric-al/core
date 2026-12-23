@@ -87,6 +87,31 @@ run locally. The merge queue SHALL still run every test.
   for a pull request into `production`
 - **THEN** the job is skipped and `ci-gate` requires the whole suites instead
 
+### Requirement: A change to the database passes a short database check before it joins the queue
+
+A pull request that defers the long tests and changes a database or Payload
+migration, the seed or a real-database suite SHALL build the database as the merge queue does and run
+the real-database suites it edits and the suites that read the whole schema.
+`ci-gate` SHALL fail unless they succeeded. A change that edits more suites
+than a short check takes SHALL leave those suites to the merge queue. The merge
+queue SHALL still run every suite.
+
+#### Scenario: A migration adds a function that a schema-wide suite does not list
+
+- **WHEN** a pull request into `develop` adds the function and does not update
+  the suite's list
+- **THEN** `ci-gate` fails on the pull request, which cannot join the queue
+
+#### Scenario: A change leaves the database alone
+
+- **WHEN** a pull request changes no migration, seed or real-database suite
+- **THEN** no database starts and `ci-gate` accepts the skipped job
+
+#### Scenario: The change cannot be read
+
+- **WHEN** CI cannot compare the pull request with its base
+- **THEN** the short database check runs the suites that read the whole schema
+
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 
 The deferral SHALL be a job condition, never a trigger filter, so every
@@ -227,7 +252,7 @@ pass only when every shard succeeded. No required status check SHALL be renamed.
 
 ### Requirement: The merge queue learns of a failure early
 
-The unit-test shards SHALL start only after the type check succeeds. In the
+The unit-test shards SHALL start only after lint and the type check succeed. In the
 merge queue a failing shard SHALL cancel the others, so the changes queued
 behind it restart sooner. On every other event it SHALL NOT.
 
@@ -245,9 +270,9 @@ behind it restart sooner. On every other event it SHALL NOT.
 - **THEN** the other shards are cancelled, and the CI gate fails when the other
   jobs it needs have finished
 
-#### Scenario: The type check fails
+#### Scenario: Lint or the type check fails
 
-- **WHEN** the type check fails for a queued commit
+- **WHEN** lint or the type check fails for a queued commit
 - **THEN** no shard starts and the CI gate fails without waiting for one
 
 ### Requirement: Required integration checks run in parallel where independent

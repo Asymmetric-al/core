@@ -196,6 +196,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
   "public.missionary_posted_effective_lines(p_date_from date)",
+  "public.missionary_posted_gift_history(p_date_from date)",
   "public.missionary_posted_lines_page(p_from date, p_after_date date, p_after_gift_id uuid, p_after_line integer, p_take integer)",
   "public.missionary_tenant_directory(p_limit integer, p_offset integer)",
   "public.organization_website_host()",
@@ -238,6 +239,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_missionary_subject(p_tenant_id uuid, p_missionary_id uuid)",
   "public.web_studio_publish_hold(p_tenant_id uuid, p_doc_kind text, p_doc_id uuid)",
   "public.web_studio_publish_hosts(p_tenant_id uuid)",
+  "public.web_studio_release_fund_unavailable(p_tenant_id uuid, p_release_id uuid)",
   "public.web_studio_site_live_host(p_tenant_id uuid, p_site_id uuid)",
   "public.worker_records(p_assignment_id uuid)",
 ]);

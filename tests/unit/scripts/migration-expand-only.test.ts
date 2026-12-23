@@ -459,7 +459,7 @@ describe("objects and privileges used by the running release", () => {
     tempDirs.push(root);
     const dir = path.join(root, "supabase", "migrations");
     mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, "20270301010000_new.sql");
+    const file = path.join(dir, "20270311170000_new.sql");
 
     if (earlier) {
       writeFileSync(path.join(dir, "20270201010000_old.sql"), earlier);

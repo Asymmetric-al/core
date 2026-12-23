@@ -815,6 +815,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
               currency: "usd",
               status: "past_due",
               next_date: nextDate,
+              skipped_next: null,
+              skipped_dates: [],
               invoice_status: "payment_failed",
             },
             expect.objectContaining({ donor_id: null, status: "active" }),
@@ -2028,6 +2030,38 @@ describe.skipIf(!ADMIN_URL)("the monthly commitment behind a gift", () => {
         stop_pending: false,
         cancelled: false,
         not_started: false,
+      });
+    }));
+
+  it("moves the next date past a skipped gift, as the monthly gift list does", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "finance");
+      const donor = await existingDonor(db, A, { name: "Named giver" });
+      const c = await commitment(db, A, { donor, invoice: null });
+      const gift = await collect(db, A, c, { donor });
+
+      const nextDate = async () =>
+        z
+          .object({ commitment: z.looseObject({ next_date: z.string() }) })
+          .parse(await commitmentOf(db, finance, gift.donation)).commitment
+          .next_date;
+
+      const before = await nextDate();
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.recurring_provider_ops
+          (tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
+         VALUES ($1,$2,$3,1,$4,$5,false,'skip_occurrence',$2::uuid::text,jsonb_build_object('change',jsonb_build_object('date',$6::text)),repeat('c',64),'linked',1,5,now(),false)`,
+        [A.tenant, c.group, c.cohort, A.binding, A.account, before],
+      );
+
+      const listed = rowsOf(await readStaff(db, finance))[0];
+      const after = await nextDate();
+      expect(Date.parse(after)).toBeGreaterThan(Date.parse(before));
+      expect(listed).toMatchObject({
+        next_date: after,
+        skip: { date: before, state: "confirmed" },
       });
     }));
 

@@ -13,9 +13,9 @@
 --     one id joins every gift of one giver;
 --   - linked true and the commitment, in the figures of
 --     tenant_guard.staff_recurring_commitments: status, amount, currency,
---     labels and next date, with the number of its gifts and the latest gift
---     date. An unposted gift still waiting for its date is counted and gives
---     no date.
+--     labels and next date (the one after a skipped gift), with the number
+--     of its gifts and the latest gift date. An unposted gift still waiting
+--     for its date is counted and gives no date.
 -- The commitment is withheld from
 --   - every reader when its donor, or the gift's donor, is restricted;
 --   - staff other than finance and the organization's administrator when the
@@ -27,7 +27,7 @@
 -- gift's own panel already names that donor. A restricted worker is named by
 -- the public alias. No provider id is returned.
 --
--- tenant_guard.staff_recurring_commitments keeps its body of 20270276090000,
+-- tenant_guard.staff_recurring_commitments keeps its body of 20270313070000,
 -- signature, marks, owner and grants, and adds one key, is_anonymous: null
 -- whenever the list withholds the donor, so it never says why. The running
 -- release drops a key it does not know.
@@ -45,7 +45,7 @@
 -- Expected: true.
 --
 -- Down: run rollback_20270349010000_al2671_staff_gift_commitment.sql as the
--- migrating postgres role. It restores the list of 20270276090000 and drops
+-- migrating postgres role. It restores the list of 20270313070000 and drops
 -- the reader. The application reads both, so it can stay.
 
 BEGIN;
@@ -57,9 +57,9 @@ BEGIN
   IF (SELECT pg_catalog.md5(p.prosrc)
         FROM pg_catalog.pg_proc AS p
        WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)'))
-     IS DISTINCT FROM '547b2dc7471997632818bf45363b811d' THEN
+     IS DISTINCT FROM '6fd47b43970184c6de7e57aff99918b7' THEN
     RAISE EXCEPTION 'Unexpected definition of tenant_guard.staff_recurring_commitments'
-      USING HINT = 'This migration replaces the body of 20270276090000. Rebase it on the current body.';
+      USING HINT = 'This migration replaces the body of 20270313070000. Rebase it on the current body.';
   END IF;
 END
 $check$;
@@ -115,7 +115,9 @@ BEGIN
      ORDER BY c.created_at DESC, c.id DESC
      LIMIT 1
   ), "epoch" AS (
-    SELECT e.giving_tz, e.anchor_day, e.final_date
+    SELECT private.recurring_skip_facts(v_tenant, c.id,
+             CASE WHEN g.commitment_status IN ('active', 'past_due')
+                  THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
       FROM public.recurring_schedule_epochs AS e
       JOIN "cohort" AS c ON c.id = e.cohort_id
      WHERE e.tenant_id = v_tenant
@@ -161,8 +163,7 @@ BEGIN
            'amount_cents', ln.total,
            'currency', g.currency,
            'labels', COALESCE(ln.labels, '[]'::jsonb),
-           'next_date', CASE WHEN g.commitment_status IN ('active', 'past_due')
-                          THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END,
+           'next_date', e.facts -> 'next_date',
            'gift_count', n.total,
            'last_gift_date', n.last_date)
     INTO v_commitment
@@ -304,6 +305,14 @@ BEGIN
      WHERE k.tenant_id = v_ctx.tenant_id
        AND k.resolved_at IS NULL
      GROUP BY i.group_id
+  ), "skips" AS (
+    SELECT c.group_id,
+           private.recurring_skip_facts(v_ctx.tenant_id, c.id,
+             CASE WHEN p.commitment_status IN ('active', 'past_due')
+                  THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
+      FROM "picked" AS p
+      JOIN "cohort" AS c ON c.group_id = p.id
+      JOIN "epoch" AS e ON e.cohort_id = c.id
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
            'group_id', p.id,
@@ -332,8 +341,9 @@ BEGIN
            'lines', ln.items,
            'giving_tz', e.giving_tz,
            'anchor_date', e.anchor_date,
-           'next_date', CASE WHEN p.commitment_status IN ('active', 'past_due')
-                          THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END,
+           'next_date', sk.facts -> 'next_date',
+           'skip', sk.facts -> 'skip',
+           'skipped_dates', sk.facts -> 'skipped_dates',
            'invoice_status', inv.invoice_status,
            'has_failed_invoice', COALESCE(inv.has_failed_invoice, false),
            'donor_id', p.donor_id,
@@ -347,6 +357,7 @@ BEGIN
     JOIN "cohort" AS c ON c.group_id = p.id
     JOIN "epoch" AS e ON e.cohort_id = c.id
     JOIN "lines" AS ln ON ln.group_id = p.id
+    JOIN "skips" AS sk ON sk.group_id = p.id
     LEFT JOIN public.donors AS d ON d.tenant_id = v_ctx.tenant_id AND d.id = p.donor_id
     LEFT JOIN public.parties AS dp ON dp.tenant_id = d.tenant_id AND dp.id = d.party_id
     LEFT JOIN "invoice" AS inv ON inv.group_id = p.id

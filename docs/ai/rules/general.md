@@ -72,7 +72,8 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
      database object you changed (grep `tests/` and `scripts/`);
   5. for a migration, the replay
      (`node scripts/verify/supabase-migrations.mjs`) and your own real-stack
-     suites;
+     suites. The required `affected-database` job runs both on the pull
+     request, with the suites that read the whole schema;
   6. the fast profile (`bun run ci:preflight -- --fast`), which `git push`
      runs itself: do not run it separately before a push.
 - Do not run `bun run test:unit`, `bun run test:acceptance`, `bun run check`
