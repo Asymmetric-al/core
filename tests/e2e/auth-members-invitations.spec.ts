@@ -526,8 +526,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             CORE_SERVE_UNDER_PATHS: "0",
           },
         );
-      } catch {
-        throw new Error("Local invitation consumer failed.");
+      } catch (error) {
+        throw new Error("Local invitation consumer failed.", { cause: error });
       }
     };
 
