@@ -481,6 +481,11 @@ AS $$
     SELECT sum(t.amount_cents) AS total,jsonb_agg(jsonb_build_object(
       'line_id',l.id,'amount_cents',t.amount_cents,'is_fee_cover',l.is_fee_cover,
       'label',CASE WHEN l.is_fee_cover THEN 'Processing fees'
+                   WHEN f.missionary_id IS NOT NULL THEN coalesce((
+                     SELECT nullif(private.worker_public_name_in_tenant(p_tenant,m.id),'')
+                     FROM public.missionaries m
+                     JOIN public.parties party ON (party.tenant_id,party.id)=(m.tenant_id,m.party_id)
+                     WHERE m.tenant_id=p_tenant AND m.id=f.missionary_id AND NOT party.do_not_publish),'Missionary support')
                    WHEN l.fund_id IS NOT NULL THEN coalesce(f.name,'Fund')
                    ELSE coalesce(private.worker_public_name_in_tenant(p_tenant,l.missionary_id),'Missionary support') END
     ) ORDER BY l.line_num) AS items
@@ -1902,7 +1907,7 @@ BEGIN
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
 
   WITH "visible" AS (
-    SELECT g.id, g.commitment_status, g.commitment_revision, g.currency, g.needs_proof, g.cover_fees, g.created_at,
+    SELECT g.id, g.commitment_status, g.commitment_revision, g.currency, g.needs_proof, g.cover_fees, g.created_at, g.is_anonymous,
            CASE WHEN g.donor_id IS NOT NULL AND NOT g.needs_proof
                  AND private.donor_is_restricted_by_id(g.tenant_id, g.donor_id) IS FALSE
                  AND (v_finance OR (NOT g.is_anonymous
@@ -2033,6 +2038,7 @@ BEGIN
            'donor_id', p.donor_id,
            'donor_label', NULLIF(pg_catalog.btrim(dp.display_name), ''),
            'needs_proof', p.needs_proof,
+           'is_anonymous', CASE WHEN p.donor_id IS NOT NULL THEN p.is_anonymous END,
            'cases', COALESCE(oc.items, '[]'::jsonb)
          ) ORDER BY p.created_at DESC, p.id), '[]'::jsonb)
     INTO v_rows
