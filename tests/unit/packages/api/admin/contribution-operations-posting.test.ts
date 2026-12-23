@@ -186,7 +186,6 @@ function makeAdminStub(options: {
     ["audit_logs", []],
     ["staged_gift_allocations", []],
     ["posted_gifts", []],
-    ["donation_crm_links", []],
   ]);
 
   const inserts = new Map([
