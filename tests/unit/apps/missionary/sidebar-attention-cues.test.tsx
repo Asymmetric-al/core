@@ -101,7 +101,7 @@ test.each([undefined, "/logo.png"])(
     );
     expect(
       screen
-        .getByRole("link", { name: "Chiang Mai Sending Society home" })
+        .getByRole("link", { name: "C Chiang Mai Sending Society home" })
         .getAttribute("href"),
     ).toBe("/");
   },
