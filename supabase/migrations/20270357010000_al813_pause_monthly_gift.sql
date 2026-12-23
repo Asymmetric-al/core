@@ -596,6 +596,20 @@ BEGIN
            AND i.invoice_status IN ('draft', 'open', 'payment_failed'))
       WHEN 'skip_occurrence' THEN NOT v_lost AND v_group IN ('active', 'past_due')
         AND COALESCE(private.recurring_skip_invoice(p_tenant, p_op), 'open') IN ('draft', 'open')
+      -- A pause that was not made asks for nothing once every date it named has
+      -- its invoice. One without an end, or one that may stand, keeps asking.
+      WHEN 'pause_collection' THEN NOT v_lost AND v_group IN ('active', 'past_due')
+        AND (op.unknown_out OR op.req_params #>> '{change,resumes_on}' IS NULL OR EXISTS (
+          SELECT FROM private.recurring_gift_dates(p_tenant, op.cohort_id, (op.req_params ->> 'first_date')::date,
+              (op.req_params #>> '{change,resumes_on}')::date - 1) AS d(gift)
+           WHERE NOT EXISTS (
+             SELECT FROM public.recurring_invoices AS i
+               JOIN LATERAL (SELECT s.giving_tz FROM public.recurring_schedule_epochs AS s
+                              WHERE s.tenant_id = p_tenant AND s.cohort_id = op.cohort_id
+                              ORDER BY s.epoch_num DESC LIMIT 1) AS e ON true
+              WHERE i.tenant_id = p_tenant AND i.group_id = op.group_id AND i.reason = 'subscription_cycle'
+                AND i.invoice_status NOT IN ('draft', 'open')
+                AND (i.period_start AT TIME ZONE e.giving_tz)::date = d.gift)))
       WHEN 'resume_collection' THEN false
       WHEN 'check_collection' THEN false
       ELSE NOT v_lost AND v_group IN ('active', 'past_due')
@@ -1103,6 +1117,121 @@ AS $$
       SELECT COALESCE(pg_catalog.jsonb_agg(m.scheduled_date ORDER BY m.scheduled_date DESC), '[]'::jsonb)
         FROM missed AS m WHERE m.status = 'suppressed' AND m.num <= 12));
 $$;
+
+-- A gift opened by staff shows the commitment behind it with the same dates as
+-- the monthly gift list, and says when the donor paused it.
+CREATE OR REPLACE FUNCTION public.staff_gift_commitment(p_donation_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE
+  v_tenant uuid := authz.current_tenant_id();
+  v_sees_anonymous boolean;
+  v_commitment jsonb;
+  g record;
+BEGIN
+  IF v_tenant IS NULL
+     OR authz.staff_read() IS NOT TRUE
+     OR authz.assignment_holds('admin.gifts.manage') IS NOT TRUE THEN
+    RAISE EXCEPTION 'Active staff assignment is required.' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT r.id, r.commitment_status, r.currency,
+         r.is_anonymous OR private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous) AS is_anonymous,
+         ARRAY(SELECT DISTINCT x.id
+                 FROM pg_catalog.unnest(ARRAY[r.donor_id, d.donor_id]) AS x(id)
+                WHERE x.id IS NOT NULL) AS donors
+    INTO g
+    FROM public.donations AS d
+    JOIN public.recurring_invoices AS i ON i.tenant_id = d.tenant_id AND i.donation_id = d.id
+    JOIN public.recurring_groups AS r ON r.tenant_id = i.tenant_id AND r.id = i.group_id
+   WHERE d.tenant_id = v_tenant
+     AND d.id = p_donation_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('linked', false, 'commitment', NULL);
+  END IF;
+
+  v_sees_anonymous :=
+    COALESCE(authz.assignment_is('staff'::authz.membership_role, ARRAY['finance']::authz.staff_role[]), false)
+    OR COALESCE(authz.assignment_is_tenant_admin(), false);
+
+  IF (g.is_anonymous AND NOT v_sees_anonymous)
+     OR EXISTS (
+       SELECT FROM pg_catalog.unnest(g.donors) AS x(id)
+        WHERE private.donor_is_restricted_by_id(v_tenant, x.id) IS NOT FALSE
+           OR (NOT v_sees_anonymous AND private.donor_chose_anonymity_by_id(v_tenant, x.id) IS NOT FALSE)) THEN
+    RETURN pg_catalog.jsonb_build_object('linked', true, 'commitment', NULL);
+  END IF;
+
+  WITH "cohort" AS (
+    SELECT c.id
+      FROM public.recurring_cohorts AS c
+     WHERE c.tenant_id = v_tenant AND c.group_id = g.id
+     ORDER BY c.created_at DESC, c.id DESC
+     LIMIT 1
+  ), "epoch" AS (
+    SELECT private.recurring_schedule_facts(v_tenant, c.id,
+             CASE WHEN g.commitment_status IN ('active', 'past_due')
+                  THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
+      FROM public.recurring_schedule_epochs AS e
+      JOIN "cohort" AS c ON c.id = e.cohort_id
+     WHERE e.tenant_id = v_tenant
+     ORDER BY e.epoch_num DESC
+     LIMIT 1
+  ), "terms" AS (
+    SELECT DISTINCT ON (t.line_id) t.line_id, COALESCE(b.active_cents, t.amount_cents) AS amount_cents
+      FROM public.recurring_line_terms AS t
+      CROSS JOIN "cohort" AS c
+      LEFT JOIN public.recurring_execution_legs AS x ON x.tenant_id = t.tenant_id AND x.cohort_id = c.id AND x.is_current
+      LEFT JOIN public.recurring_item_bindings AS b ON b.tenant_id = t.tenant_id AND b.leg_id = x.id AND b.line_id = t.line_id AND b.is_current
+     WHERE t.tenant_id = v_tenant AND t.group_id = g.id AND t.by_kind = 'intake'
+     ORDER BY t.line_id, t.version_num DESC
+  ), "lines" AS (
+    SELECT pg_catalog.sum(t.amount_cents)::bigint AS total,
+           pg_catalog.jsonb_agg(COALESCE(f.name,
+             CASE WHEN wp.security_level IN ('standard', 'sensitive') THEN wp.display_name
+                  ELSE wp.public_alias END, 'Monthly gift') ORDER BY l.line_num)
+             FILTER (WHERE NOT l.is_fee_cover) AS labels
+      FROM public.recurring_lines AS l
+      JOIN "terms" AS t ON t.line_id = l.id
+      LEFT JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
+      LEFT JOIN public.missionaries AS w ON w.tenant_id = l.tenant_id AND w.id = l.missionary_id
+      LEFT JOIN public.parties AS wp ON wp.tenant_id = w.tenant_id AND wp.id = w.party_id
+     WHERE l.tenant_id = v_tenant AND l.group_id = g.id AND l.status = 'active'
+  ), "gifts" AS (
+    SELECT pg_catalog.count(*) AS total,
+           pg_catalog.max(d.gift_date) FILTER (WHERE NOT EXISTS (
+             SELECT FROM public.staged_gifts AS s
+              WHERE s.tenant_id = d.tenant_id AND s.donation_id = d.id
+                AND s.gift_date IS NULL AND s.status <> 'posted'
+                AND NOT EXISTS (SELECT FROM public.posted_gifts AS p
+                                 WHERE p.tenant_id = d.tenant_id AND p.donation_id = d.id))) AS last_date
+      FROM public.recurring_invoices AS i
+      JOIN public.donations AS d ON d.tenant_id = i.tenant_id AND d.id = i.donation_id
+     WHERE i.tenant_id = v_tenant AND i.group_id = g.id
+       AND (v_sees_anonymous OR NOT private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous))
+  )
+  SELECT pg_catalog.jsonb_build_object(
+           'group_id', g.id,
+           'status', CASE WHEN g.commitment_status = 'active' AND e.facts #>> '{pause,state}' IN ('paused', 'resume_blocked')
+                          THEN 'paused' ELSE g.commitment_status END,
+           'cadence', 'monthly',
+           'amount_cents', ln.total,
+           'currency', g.currency,
+           'labels', COALESCE(ln.labels, '[]'::jsonb),
+           'next_date', e.facts -> 'next_date',
+           'gift_count', n.total,
+           'last_gift_date', n.last_date)
+    INTO v_commitment
+    FROM "lines" AS ln
+   CROSS JOIN "gifts" AS n
+    LEFT JOIN "epoch" AS e ON true
+   WHERE ln.total IS NOT NULL;
+
+  RETURN pg_catalog.jsonb_build_object('linked', true, 'commitment', v_commitment);
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION private.queue_recurring_change(p_tenant uuid, p_user_id uuid, p_donor uuid, p_group uuid, p_rev integer, p_key text, p_kind text, p_change jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
