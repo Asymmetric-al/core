@@ -749,6 +749,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   const inFlight = new Set<Request>();
   const documentOf = new Map<Request, number>();
   let openDocument = 0;
+  let copiesTaken = false;
   const reads: Promise<ReceivedBody>[] = [];
   const fetched: { key: string; url: string; status: number }[] = [];
   const bodies: ReceivedBody[] = [];
@@ -778,6 +779,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
 
     clearRequestSet(inFlight);
     openDocument += 1;
+    copiesTaken = false;
   };
 
   const onResponse = (response: PlaywrightResponse) => {
@@ -795,7 +797,10 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
 
-    if (isFetch(request) && documentOf.get(request) !== openDocument) {
+    if (
+      isFetch(request) &&
+      (copiesTaken || documentOf.get(request) !== openDocument)
+    ) {
       reads.push(
         readBody(response).then((body) =>
           "text" in body
@@ -855,6 +860,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
         { message: "calls of the open page still loading", intervals: [100] },
       )
       .toEqual([]);
+    copiesTaken = true;
     const copies = await takePageCopies(page);
 
     for (const response of fetched.splice(0)) {
@@ -885,7 +891,6 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   return {
     goto: async (url: string) => {
       await settle();
-      openDocument += 1;
       await page.goto(url);
     },
     stop: async () => {
