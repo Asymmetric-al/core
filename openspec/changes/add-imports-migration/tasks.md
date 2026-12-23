@@ -125,11 +125,11 @@ These confirm owner delivery; they are not Phase 30 work. Where the main documen
 
 ## 9. Observability and monitors
 
-- [ ] 9.1 Emit content-free operational telemetry (stage, dates, counts, job health) with import identifiers only in logs and traces.
+- [ ] 9.1 Emit content-free operational telemetry (stage, dates, counts, job health) with import identifiers only in logs and traces. #2545 built the identifier-only helper, the wrapper and the job-step wrapper that this telemetry must use; each job emits its own when its slice lands.
 - [ ] 9.2 Implement mapping measures per Switch (share matched by each route, time spent) for the Q11 revisit trigger.
 - [ ] 9.3 Implement tail measures (share moved by donors and amount, per currency, payment path and week) and the backfill-overdue reminder.
 - [ ] 9.4 Implement the 90-day unmatched old-path list per domain stage, path only.
-- [ ] 9.5 Wire the monitors recorded in each question's adversarial review (for example the Q3 template monitor and the M-Q19 and M-Q20 monitors) with owners and thresholds.
+- [ ] 9.5 Wire the monitors recorded in each question's adversarial review (for example the Q3 template monitor and the M-Q19 and M-Q20 monitors) with owners and thresholds. M-Q21-1 is wired by #2545 (`scripts/github/q21-hold-check.mts`, run by `/to-spec` and `/grill-with-docs`); the other monitors are still open.
 
 ## 10. Tests per confirmed seams
 
