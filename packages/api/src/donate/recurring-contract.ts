@@ -224,6 +224,7 @@ const commitment = z.object({
     })
     .nullish(),
   skipped_dates: z.array(z.iso.date()).optional(),
+  paused_dates: z.array(z.iso.date()).optional(),
   pause: pause.nullish(),
   invoice_status: invoiceStatus.nullable(),
 });
@@ -327,7 +328,12 @@ export const MissionarySupportLine = z.object({
   status,
   next_date: z.iso.date().nullable(),
   skipped_next: z.iso.date().nullish(),
-  pause: z.object({ resumes_on: z.iso.date().nullable() }).nullish(),
+  pause: z
+    .object({
+      resumes_on: z.iso.date().nullable(),
+      indefinite: z.boolean(),
+    })
+    .nullish(),
   skipped_dates: z.array(z.iso.date()).optional(),
   invoice_status: invoiceStatus.nullable(),
 });

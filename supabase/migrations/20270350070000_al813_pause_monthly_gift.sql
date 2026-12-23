@@ -360,7 +360,8 @@ END;
 $$;
 
 -- An answer read from the provider settles a pause or resume whose own answer
--- never came. Once the attempt is over, another value means it was not set.
+-- never came. Another value means it was not set, but only once Core has
+-- stopped trying: until then the next attempt still sets it.
 CREATE FUNCTION private.settle_recurring_hold(p_tenant uuid, p_cohort uuid, p_at timestamptz, p_behavior text, p_resumes_at timestamptz)
 RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -377,7 +378,7 @@ BEGIN
     RETURN;
   END IF;
   v_reached := private.recurring_hold_reached(op, p_behavior, p_resumes_at);
-  IF NOT v_reached AND p_at <= op.updated_at + INTERVAL '1 minute' THEN
+  IF NOT v_reached AND (op.status <> 'parked' OR p_at <= op.updated_at + INTERVAL '1 minute') THEN
     RETURN;
   END IF;
   UPDATE public.recurring_provider_ops AS o
@@ -434,13 +435,16 @@ END;
 $$;
 
 -- When a pause in force at the provider has no covered date ahead, queue its
--- end. Otherwise set the time of the next look. The caller holds the cohort.
+-- end. Otherwise set the time of the next look. While an end is under way the
+-- look comes back every day, so one that stops without an answer is seen. The
+-- caller holds the cohort.
 CREATE FUNCTION private.look_at_recurring_pause(p_tenant uuid, p_op uuid)
 RETURNS text LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   op public.recurring_provider_ops;
   r public.recurring_pause_events;
+  back public.recurring_provider_ops;
   v_now timestamptz := pg_catalog.clock_timestamp();
   v_tz text;
   v_today date;
@@ -469,15 +473,27 @@ BEGIN
      AND (r.id IS NULL OR r.resumes_on IS NOT NULL)
      AND EXISTS (SELECT FROM private.recurring_gift_dates(p_tenant, op.cohort_id,
        GREATEST(v_today, r.resumes_on), GREATEST(v_today, r.resumes_on) + 62) AS d(gift)
-       WHERE NOT private.recurring_date_paused(p_tenant, op.cohort_id, d.gift))
-     AND NOT EXISTS (
-       SELECT FROM public.recurring_provider_ops AS o
-        WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
-          AND o.cohort_seq > op.cohort_seq AND o.status IN ('queued', 'sending', 'retry_wait', 'parked')) THEN
+       WHERE NOT private.recurring_date_paused(p_tenant, op.cohort_id, d.gift)) THEN
+    SELECT * INTO back FROM public.recurring_provider_ops AS o
+     WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
+       AND o.cohort_seq > op.cohort_seq AND o.status IN ('queued', 'sending', 'retry_wait', 'parked')
+     ORDER BY o.cohort_seq DESC LIMIT 1;
     SELECT pg_catalog.max(d.gift) INTO v_last
       FROM private.recurring_gift_dates(p_tenant, op.cohort_id, v_today + 1, COALESCE(r.resumes_on, v_today)) AS d(gift)
      WHERE private.recurring_date_paused(p_tenant, op.cohort_id, d.gift);
-    IF v_last IS NOT NULL THEN
+    IF back.id IS NOT NULL THEN
+      v_next := v_now + INTERVAL '1 day';
+      IF back.status = 'parked' AND (v_disconnected OR NOT back.unknown_out) THEN
+        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, 'account_disconnected');
+        UPDATE public.recurring_provider_ops AS o
+           SET status = 'refused', last_error = 'account_disconnected', park_reason = NULL, parked_at = NULL,
+               updated_at = v_now
+         WHERE o.tenant_id = p_tenant AND o.id = back.id AND NOT o.unknown_out AND o.req_params ? 'pause_op';
+      ELSIF back.status = 'parked' THEN
+        PERFORM private.recurring_resume_task(p_tenant, op.group_id, op.id, 'outcome_unknown');
+        PERFORM private.queue_recurring_check(p_tenant, op.cohort_id, v_now);
+      END IF;
+    ELSIF v_last IS NOT NULL THEN
       v_next := v_last::timestamp AT TIME ZONE v_tz;
     ELSIF private.recurring_invoice_awaited(p_tenant, op.cohort_id, v_leg, v_now, true) THEN
       v_next := v_now + INTERVAL '1 hour';
@@ -487,6 +503,7 @@ BEGIN
     ELSE
       -- One operation is asked again each day, so a card that stays missing
       -- does not leave a row for every day.
+      v_next := v_now + INTERVAL '1 day';
       SELECT o.id INTO v_resume FROM public.recurring_provider_ops AS o
        WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
          AND o.cohort_seq > op.cohort_seq AND o.req_params ->> 'pause_op' = op.id::text
@@ -517,13 +534,17 @@ RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_p
 AS $$
   SELECT private.recurring_group_task(p_tenant, p_group, 'recurring_resume_blocked', p_pause::text,
     'A paused monthly gift could not start again',
-    pg_catalog.format('Monthly gift %s is still paused at the payment provider: %s Core looks again once a day and when the donor changes the card.',
-      p_group, CASE p_reason
-        WHEN 'account_disconnected' THEN 'the Stripe account is not connected. Connect it again.'
-        WHEN 'card_missing' THEN 'no card is saved for it. Ask the donor to add a card.'
-        WHEN 'card_expired' THEN 'its card has expired. Ask the donor to change the card.'
-        WHEN 'collection_changed' THEN 'its collection setting was changed in Stripe. Check the subscription there.'
-        ELSE 'the provider did not accept the change. Check the subscription in Stripe.' END),
+    CASE p_reason
+      WHEN 'account_disconnected' THEN pg_catalog.format(
+        'Monthly gift %s is still paused at the payment provider: the Stripe account is not connected. Core cannot start this gift again by itself. Check the subscription in Stripe.', p_group)
+      WHEN 'outcome_unknown' THEN pg_catalog.format(
+        'Monthly gift %s may still be paused at the payment provider: Core asked to start it again and got no answer. Check the subscription in Stripe. Core asks again once a day.', p_group)
+      ELSE pg_catalog.format('Monthly gift %s is still paused at the payment provider: %s Core looks again once a day and when the donor changes the card.',
+        p_group, CASE p_reason
+          WHEN 'card_missing' THEN 'no card is saved for it. Ask the donor to add a card.'
+          WHEN 'card_expired' THEN 'its card has expired. Ask the donor to change the card.'
+          WHEN 'collection_changed' THEN 'its collection setting was changed in Stripe. Check the subscription there.'
+          ELSE 'the provider did not accept the change. Check the subscription in Stripe.' END) END,
     false);
 $$;
 
@@ -559,7 +580,7 @@ BEGIN
     UPDATE public.recurring_provider_ops AS o
        SET next_at = CASE WHEN NEW.status IN ('refused', 'dead_letter') THEN v_now + INTERVAL '1 day' ELSE v_now END
      WHERE o.tenant_id = NEW.tenant_id AND o.id = v_held;
-    IF v_held IS NOT NULL AND NEW.status IN ('refused', 'dead_letter') THEN
+    IF v_held IS NOT NULL AND NEW.status IN ('refused', 'dead_letter') AND NEW.last_error IS DISTINCT FROM 'gift_ended' THEN
       PERFORM private.recurring_resume_task(NEW.tenant_id, NEW.group_id, v_held, NEW.last_error);
     END IF;
   END IF;
@@ -582,6 +603,8 @@ DECLARE
   v_today date;
   v_gift_today boolean;
   v_paused_today boolean;
+  v_held_today boolean;
+  v_not_taken boolean;
   v_from date;
   v_first date;
   v_dates jsonb;
@@ -595,9 +618,34 @@ BEGIN
   v_gift_today := EXISTS (SELECT FROM private.recurring_gift_dates(p_tenant, p_cohort, v_today, v_today));
   v_paused_today := private.recurring_date_paused(p_tenant, p_cohort, v_today);
   r := private.recurring_open_pause(p_tenant, p_cohort, v_today);
+  -- The provider still holds an earlier pause that reaches today, so today's
+  -- gift is not taken. A new pause starts today and says so.
+  v_held_today := p_action = 'pause' AND r.id IS NULL AND EXISTS (
+    SELECT FROM public.recurring_provider_ops AS o
+     WHERE o.tenant_id = p_tenant AND o.id = private.recurring_held_pause(p_tenant, p_cohort)
+       AND (o.req_params ->> 'first_date')::date <= v_today);
+  v_not_taken := EXISTS (
+    SELECT FROM public.recurring_provider_ops AS o
+     WHERE o.tenant_id = p_tenant AND o.cohort_id = p_cohort AND o.request_kind = 'skip_occurrence'
+       AND o.status = 'linked' AND (o.req_params #>> '{change,date}')::date = v_today)
+    OR EXISTS (
+    SELECT FROM public.recurring_execution_legs AS l
+      JOIN public.recurring_schedule_epochs AS e ON e.tenant_id = l.tenant_id AND e.cohort_id = l.cohort_id
+      JOIN public.recurring_invoices AS i ON i.tenant_id = l.tenant_id AND i.leg_id = l.id
+     WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND i.reason = 'subscription_cycle'
+       AND i.invoice_status = 'void' AND (i.period_start AT TIME ZONE e.giving_tz)::date = v_today);
+
+  -- Today is paused, but the provider was not told yet. Ending the pause now
+  -- would drop that request, and today's gift would be charged.
+  IF p_action = 'resume' AND v_gift_today AND v_paused_today AND EXISTS (
+    SELECT FROM public.recurring_provider_ops AS o
+     WHERE o.tenant_id = p_tenant AND o.cohort_id = p_cohort AND o.request_kind = 'pause_collection'
+       AND o.status IN ('queued', 'sending', 'retry_wait')) THEN
+    RAISE EXCEPTION 'recurring_change_unsendable' USING ERRCODE = '55000';
+  END IF;
 
   IF p_action = 'pause' THEN
-    v_from := CASE WHEN r.id IS NOT NULL THEN r.starts_on WHEN v_gift_today THEN v_today + 1 ELSE v_today END;
+    v_from := CASE WHEN r.id IS NOT NULL THEN r.starts_on WHEN v_gift_today AND NOT v_held_today THEN v_today + 1 ELSE v_today END;
     IF p_resumes_on <= GREATEST(v_from, v_today) OR p_resumes_on > v_today + 36600 THEN
       RAISE EXCEPTION 'recurring_pause_date_invalid' USING ERRCODE = '22023';
     END IF;
@@ -636,8 +684,8 @@ BEGIN
     'starts_on', CASE WHEN p_action = 'pause' THEN COALESCE(r.starts_on, v_from) END,
     'resumes_on', CASE WHEN p_action = 'pause' THEN p_resumes_on END,
     'ends_on', CASE WHEN p_action = 'resume' THEN v_from END,
-    'today_goes_through', v_gift_today AND NOT v_paused_today,
-    'today_stays_paused', v_gift_today AND v_paused_today,
+    'today_goes_through', v_gift_today AND NOT (v_paused_today OR v_held_today OR v_not_taken),
+    'today_stays_paused', v_gift_today AND (v_paused_today OR v_held_today),
     'first_paused', v_first,
     'paused_count', v_count,
     'paused_dates', COALESCE(v_dates, '[]'::jsonb),
@@ -783,6 +831,7 @@ DECLARE
   v_next date := p_next;
   v_blocked constant text[] := ARRAY['account_disconnected', 'card_missing', 'card_expired', 'collection_changed', 'subscription_inactive'];
   v_auto boolean;
+  v_cut_off boolean;
 BEGIN
   IF p_next IS NOT NULL THEN
     SELECT (pg_catalog.now() AT TIME ZONE e.giving_tz)::date, e.giving_tz INTO STRICT v_today, v_tz
@@ -794,6 +843,11 @@ BEGIN
      ORDER BY x.cohort_seq DESC LIMIT 1;
     r := private.recurring_open_pause(p_tenant, p_cohort, v_today);
     v_auto := o.req_params ? 'pause_op';
+    -- The pause is over, but Core lost the account before it could end it.
+    v_cut_off := o.request_kind = 'pause_collection' AND o.status = 'linked' AND r.id IS NULL AND EXISTS (
+      SELECT FROM public.recurring_cohorts AS c
+        JOIN public.payment_account_bindings AS b ON b.tenant_id = c.tenant_id AND b.id = c.binding_id
+       WHERE c.tenant_id = p_tenant AND c.id = p_cohort AND (b.status = 'disconnected' OR c.ctrl_state <> 'managed'));
     -- A parked change that was never sent did not happen. The first gift date
     -- after it says what happened instead.
     IF o.status = 'parked' AND NOT o.unknown_out THEN
@@ -816,11 +870,12 @@ BEGIN
       WHEN o.request_kind = 'pause_collection' THEN CASE
         WHEN o.status IN ('queued', 'sending', 'retry_wait') THEN 'requested'
         WHEN r.id IS NOT NULL THEN 'paused'
+        WHEN v_cut_off THEN 'resume_blocked'
         WHEN o.status = 'linked' THEN 'resume_requested'
         WHEN o.updated_at > pg_catalog.now() - INTERVAL '14 days' THEN 'failed' END
       WHEN o.status = 'linked' OR o.id IS NULL OR r.created_at > o.updated_at THEN CASE WHEN r.id IS NOT NULL THEN 'paused' END
       WHEN o.status IN ('refused', 'dead_letter') OR (v_auto AND o.last_error = ANY (v_blocked)) THEN 'resume_blocked'
-      WHEN v_auto AND r.id IS NOT NULL THEN 'paused'
+      WHEN r.id IS NOT NULL THEN 'paused'
       ELSE 'resume_requested' END;
     IF v_state = 'changed' OR (v_state IN ('paused', 'resume_blocked') AND r.resumes_on IS NULL) THEN
       v_next := NULL;
@@ -839,7 +894,8 @@ BEGIN
       'resumes_on', r.resumes_on,
       'first_date', CASE WHEN v_state IN ('requested', 'uncertain', 'failed') THEN o.req_params -> 'first_date' END,
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
-        CASE WHEN v_invoice IS NULL THEN o.last_error
+        CASE WHEN v_cut_off THEN 'account_disconnected'
+             WHEN v_invoice IS NULL THEN o.last_error
              WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END) END,
     'can_change', p_next IS NOT NULL AND v_state IS DISTINCT FROM 'changed'
       AND NOT private.recurring_pause_busy(p_tenant, p_cohort));
@@ -884,6 +940,14 @@ AS $$
            END AS state
       FROM named AS n
      CROSS JOIN epoch AS e
+  ), missed AS (
+    SELECT r.status, r.scheduled_date, pg_catalog.row_number() OVER (PARTITION BY r.status ORDER BY r.scheduled_date DESC) AS num
+      FROM public.recurring_execution_legs AS l
+      JOIN public.recurring_occurrences AS r ON r.tenant_id = l.tenant_id AND r.leg_id = l.id
+     WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND r.status IN ('skipped', 'suppressed')
+       AND EXISTS (
+         SELECT FROM public.recurring_invoices AS i
+          WHERE i.tenant_id = p_tenant AND i.occurrence_id = r.id AND i.invoice_status = 'void')
   )
   SELECT pg_catalog.jsonb_build_object(
     'next_date', CASE WHEN EXISTS (SELECT FROM skip AS s WHERE s.state = 'confirmed' AND s.gift = p_next)
@@ -891,18 +955,11 @@ AS $$
     'following_date', (SELECT f.gift FROM following AS f),
     'skip', (SELECT pg_catalog.jsonb_build_object('date', s.gift, 'state', s.state) FROM skip AS s WHERE s.state IS NOT NULL),
     'skipped_dates', (
-      SELECT COALESCE(pg_catalog.jsonb_agg(d.scheduled_date ORDER BY d.scheduled_date DESC), '[]'::jsonb)
-        FROM (
-          SELECT r.scheduled_date
-            FROM public.recurring_execution_legs AS l
-            JOIN public.recurring_occurrences AS r ON r.tenant_id = l.tenant_id AND r.leg_id = l.id
-           WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND r.status = 'skipped'
-             AND EXISTS (
-               SELECT FROM public.recurring_invoices AS i
-                WHERE i.tenant_id = p_tenant AND i.occurrence_id = r.id AND i.invoice_status = 'void')
-           ORDER BY r.scheduled_date DESC
-           LIMIT 12
-        ) AS d));
+      SELECT COALESCE(pg_catalog.jsonb_agg(m.scheduled_date ORDER BY m.scheduled_date DESC), '[]'::jsonb)
+        FROM missed AS m WHERE m.status = 'skipped' AND m.num <= 12),
+    'paused_dates', (
+      SELECT COALESCE(pg_catalog.jsonb_agg(m.scheduled_date ORDER BY m.scheduled_date DESC), '[]'::jsonb)
+        FROM missed AS m WHERE m.status = 'suppressed' AND m.num <= 12));
 $$;
 
 CREATE OR REPLACE FUNCTION private.queue_recurring_change(p_tenant uuid, p_user_id uuid, p_donor uuid, p_group uuid, p_rev integer, p_key text, p_kind text, p_change jsonb)
@@ -1296,7 +1353,7 @@ AS $$
     'currency',g.currency,'cover_fees',g.cover_fees,'amount_cents',lines.total,'lines',lines.items,
     'giving_tz',e.giving_tz,'anchor_date',e.anchor_date,
     'next_date',skips.facts->'next_date','following_date',skips.facts->'following_date',
-    'skip',skips.facts->'skip','skipped_dates',skips.facts->'skipped_dates',
+    'skip',skips.facts->'skip','skipped_dates',skips.facts->'skipped_dates','paused_dates',skips.facts->'paused_dates',
     'pause',skips.facts->'pause',
     'can_pause',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due')
       AND (skips.facts->'can_change')::boolean AND private.share_lock_tenant(p_tenant)='active',
@@ -1336,14 +1393,14 @@ AS $$
        AND o.request_kind='set_payment_method'
      ORDER BY o.cohort_seq DESC LIMIT 1
   ) card ON true
-  CROSS JOIN LATERAL (
-    SELECT private.recurring_schedule_facts(p_tenant,c.id,
-      CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END) AS facts
-  ) skips
   JOIN LATERAL (
-    SELECT giving_tz,anchor_date FROM public.recurring_schedule_epochs
+    SELECT giving_tz,anchor_date,anchor_day,final_date FROM public.recurring_schedule_epochs
     WHERE tenant_id=p_tenant AND cohort_id=c.id ORDER BY epoch_num DESC LIMIT 1
   ) e ON true
+  CROSS JOIN LATERAL (
+    SELECT private.recurring_schedule_facts(p_tenant,c.id,
+      CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(e.giving_tz,e.anchor_day,e.final_date) END) AS facts
+  ) skips
   JOIN LATERAL (
     SELECT sum(t.amount_cents) AS total,jsonb_agg(jsonb_build_object(
       'line_id',l.id,'amount_cents',t.amount_cents,'is_fee_cover',l.is_fee_cover,
@@ -1612,10 +1669,14 @@ BEGIN
       RETURN jsonb_build_object('outcome','refused','op_id',p_op,'status','refused');
     END IF;
   END IF;
+  -- A pause that missed its first date still protects the later ones. Only one
+  -- with no paused date left is given up.
   IF op.request_kind='pause_collection' THEN
-    SELECT (ts AT TIME ZONE e.giving_tz)::date>(op.req_params->>'first_date')::date INTO STRICT skip_passed
-      FROM public.recurring_schedule_epochs e
-     WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id ORDER BY e.epoch_num DESC LIMIT 1;
+    SELECT NOT EXISTS (SELECT FROM private.recurring_gift_dates(p_tenant_id,op.cohort_id,s.today,s.today+62) AS d(gift)
+             WHERE private.recurring_date_paused(p_tenant_id,op.cohort_id,d.gift)) INTO STRICT skip_passed
+      FROM (SELECT (ts AT TIME ZONE e.giving_tz)::date AS today
+              FROM public.recurring_schedule_epochs e
+             WHERE e.tenant_id=p_tenant_id AND e.cohort_id=op.cohort_id ORDER BY e.epoch_num DESC LIMIT 1) s;
     IF skip_passed AND NOT unknown_result THEN
       UPDATE public.recurring_provider_ops
          SET status='refused',last_error='pause_date_passed',lease_at=NULL,updated_at=ts
@@ -2463,16 +2524,23 @@ BEGIN
     END IF;
   ELSIF v_effect = 'voided' THEN
     -- Core came too late to end the pause before this date. The gift was not
-    -- taken and is not collected afterwards.
+    -- taken and is not collected afterwards. What counts is the pause in force
+    -- when the invoice was voided: the resume may be confirmed by now.
     IF v_skip IS NULL AND NOT v_paused AND v_reason = 'subscription_cycle'
        AND g.commitment_status IN ('active', 'past_due') THEN
       SELECT o.scheduled_date
         INTO v_missed
         FROM public.recurring_occurrences AS o
-        JOIN public.recurring_provider_ops AS p ON p.tenant_id = o.tenant_id
-         AND p.id = private.recurring_held_pause(p_tenant_id, c.id)
+       CROSS JOIN LATERAL (
+         SELECT x.request_kind, x.req_params
+           FROM public.recurring_provider_ops AS x
+          WHERE x.tenant_id = p_tenant_id AND x.cohort_id = c.id AND x.status = 'linked'
+            AND x.request_kind IN ('pause_collection', 'resume_collection')
+            AND CASE x.request_kind WHEN 'pause_collection' THEN x.sent_at ELSE x.updated_at END <= v_at
+          ORDER BY x.cohort_seq DESC LIMIT 1) AS p
        WHERE o.tenant_id = p_tenant_id
          AND o.id = inv.occurrence_id
+         AND p.request_kind = 'pause_collection'
          AND o.scheduled_date >= (p.req_params ->> 'first_date')::date;
       IF v_missed IS NOT NULL THEN
         PERFORM private.recurring_group_task(p_tenant_id, g.id, 'recurring_pause_overran', v_missed::text,
@@ -3192,6 +3260,7 @@ BEGIN
            'next_date', sk.facts -> 'next_date',
            'skip', sk.facts -> 'skip',
            'skipped_dates', sk.facts -> 'skipped_dates',
+           'paused_dates', sk.facts -> 'paused_dates',
            'pause', sk.facts -> 'pause',
            'invoice_status', inv.invoice_status,
            'has_failed_invoice', COALESCE(inv.has_failed_invoice, false),
@@ -3286,7 +3355,8 @@ BEGIN
            -- A donor's request is shown once it holds, never while it is open.
            'skipped_next', CASE WHEN sk.facts #>> '{skip,state}' = 'confirmed' THEN sk.facts #> '{skip,date}' END,
            'pause', CASE WHEN sk.facts #>> '{pause,state}' IN ('paused', 'resume_blocked')
-                         THEN pg_catalog.jsonb_build_object('resumes_on', sk.facts #> '{pause,resumes_on}') END,
+                         THEN pg_catalog.jsonb_build_object('resumes_on', sk.facts #> '{pause,resumes_on}',
+                           'indefinite', sk.facts #>> '{pause,starts_on}' IS NOT NULL AND sk.facts #>> '{pause,resumes_on}' IS NULL) END,
            'skipped_dates', COALESCE(sk.facts -> 'skipped_dates', '[]'::jsonb),
            'invoice_status', (
              SELECT i.invoice_status

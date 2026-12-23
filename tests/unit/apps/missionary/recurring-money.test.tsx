@@ -226,8 +226,12 @@ describe("recurring gift currency", () => {
   );
 
   it.each([
-    [{ resumes_on: "2027-09-01" }, "Paused — Resumes on Sep 1, 2027"],
-    [{ resumes_on: null }, "Paused indefinitely"],
+    [
+      { resumes_on: "2027-09-01", indefinite: false },
+      "Paused — Resumes on Sep 1, 2027",
+    ],
+    [{ resumes_on: null, indefinite: true }, "Paused indefinitely"],
+    [{ resumes_on: null, indefinite: false }, "Paused"],
   ])(
     "says that a partner's gift is paused %j, without a warning, a reason or an action",
     async (pause, words) => {

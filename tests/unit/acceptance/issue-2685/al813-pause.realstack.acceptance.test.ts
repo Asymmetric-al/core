@@ -214,6 +214,24 @@ const nextLook = async (db: Client, op: string) => {
   return readRow(row).at;
 };
 
+const taskTexts = async (db: Client, gift: Gift) => {
+  const rows = await rowsOf(
+    db,
+    `SELECT description FROM public.mission_control_tasks
+      WHERE tenant_id=$1 AND issue_type='recurring_resume_blocked'`,
+    [gift.side.tenant],
+  );
+
+  return rows.map((row) => readText(readRow(row).description));
+};
+
+const lastAttempt = async (db: Client, op: string) =>
+  await rowsOf(
+    db,
+    "UPDATE public.recurring_provider_ops SET attempts=7 WHERE id=$1",
+    [op],
+  );
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migration database",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -366,6 +384,61 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(pauseEvents(db, gift)).resolves.toEqual([]);
       }));
 
+    it("keeps a skipped gift skipped when the pause is asked for on its date", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 2);
+        const hold = skipHold(gift.next);
+        await answerSkip(db, gift, await skipOp(db, gift), shown(gift, hold));
+        await daysPass(db, gift, 2);
+
+        await expect(plan(db, gift, "pause")).resolves.toMatchObject({
+          starts_on: dayFrom(1),
+          today_goes_through: false,
+          today_stays_paused: false,
+        });
+      }));
+
+    it("keeps today paused when the donor resumed yesterday and pauses again before Stripe was told", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db, { dueIn: 2 });
+        await daysPass(db, gift, 1);
+        const back = await resumeOp(db, gift);
+        await daysPass(db, gift, 1);
+        const today = dayFrom(0);
+        await reschedule(db, gift, { anchorDay: Number(today.slice(8)) });
+
+        await expect(plan(db, gift, "pause")).resolves.toMatchObject({
+          starts_on: today,
+          today_goes_through: false,
+          today_stays_paused: true,
+          first_paused: today,
+        });
+        outcomeOf(await pause(db, gift));
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "abandoned",
+        });
+        await voided(db, gift, today);
+        await expect(dates(db, gift)).resolves.toMatchObject([
+          { date: today, status: "suppressed" },
+        ]);
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it("still lets today's gift go through when the pause at the provider was set for later dates", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 0);
+        const op = await pauseOp(db, gift);
+        await invoiceEvent(db, gift, "finalized", invoiceFor(gift, dayFrom(0)));
+        await makeDue(db, op);
+        await answerHold(db, gift, op, HELD);
+        await resumeOp(db, gift);
+
+        await expect(plan(db, gift, "pause")).resolves.toMatchObject({
+          starts_on: dayFrom(1),
+          today_goes_through: true,
+        });
+      }));
+
     it("says that no gift follows when the pause reaches the final date", () =>
       inTx(db, async () => {
         const gift = await giftDueIn(db, 10);
@@ -459,10 +532,10 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }));
 
-    it("ends refused, and says that the gift may be charged, once its first date has passed", () =>
+    it("ends refused, and says that the gift may be charged, once no paused date is left", () =>
       inTx(db, async () => {
         const gift = await giftDueIn(db, 2);
-        const op = await pauseOp(db, gift);
+        const op = await pauseOp(db, gift, { resumesOn: dayFrom(4) });
         await daysPass(db, gift, 3);
         await makeDue(db, op);
 
@@ -484,6 +557,55 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(
           invoiceEvent(db, gift, "paid", invoiceFor(gift, dayFrom(-1))),
         ).resolves.not.toHaveProperty("case_id");
+      }));
+
+    it("is still set for the later dates when it missed the first one", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 2);
+        const [, second, , fourth] = months(gift, gift.next, 4);
+        const op = await pauseOp(db, gift, { resumesOn: fourth });
+        await daysPass(db, gift, 3);
+        await makeDue(db, op);
+
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "requested", first_date: dayFrom(-1) },
+        });
+        const claimed = await claim(db, op);
+        expect(claimed).toMatchObject({
+          outcome: "claimed",
+          request: { confirm_only: false },
+        });
+        await report(db, op, 1, shown(gift, HELD));
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused" },
+        });
+        expect(second).not.toBe(fourth);
+        await expect(pauseEvents(db, gift)).resolves.not.toContainEqual(
+          expect.objectContaining({ kind: "ended" }),
+        );
+        await invoiceEvent(db, gift, "paid", invoiceFor(gift, dayFrom(-1)));
+        await expect(tasksOf(db, gift)).resolves.toEqual([
+          "recurring_pause_paid",
+        ]);
+      }));
+
+    it("may still be set on the first paused date itself after a lost answer", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 1);
+        const op = await pauseOp(db, gift);
+        await answerHold(db, gift, op, LOST);
+        await daysPass(db, gift, 1);
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_provider_ops SET send_deadline=now()+interval '5 hours' WHERE id=$1",
+          [op],
+        );
+        await makeDue(db, op);
+
+        await expect(claim(db, op)).resolves.toMatchObject({
+          outcome: "claimed",
+          request: { confirm_only: false, paused_dates: [dayFrom(0)] },
+        });
       }));
 
     it("answers the same key the same way and refuses it for another request", () =>
@@ -606,7 +728,11 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(operation(db, op)).resolves.toMatchObject({
           request_kind: "resume_collection",
         });
-        await answerHold(db, gift, op, null);
+        const claimed = await claim(db, op);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused", resumes_on: gift.next },
+        });
+        await report(db, op, readInteger(claimed.attempt), shown(gift, null));
         await expect(donorView(db, gift)).resolves.toMatchObject({
           pause: { state: "paused", resumes_on: gift.next },
           next_date: gift.next,
@@ -693,6 +819,46 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }));
 
+    it("on a paused gift date before the pause reached the provider: refused, and the pause is still sent", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 1);
+        const op = await pauseOp(db, gift);
+        await daysPass(db, gift, 1);
+
+        await expect(preview(db, gift, "resume")).resolves.toMatchObject(BUSY);
+        await expect(
+          resume(db, gift, { endsOn: dayFrom(1) }),
+        ).resolves.toMatchObject(BUSY);
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "queued",
+        });
+      }));
+
+    it("still works on the last paused date after the pause ended at the provider", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 2);
+        const [, second] = months(gift, gift.next, 2);
+        const op = await pauseOp(db, gift, { resumesOn: second });
+        await answerHold(db, gift, op, HELD);
+        const today = await daysPass(db, gift, 2);
+        await voided(db, gift, today);
+        await look(db, op);
+        await answerHold(
+          db,
+          gift,
+          await lastOp(db, gift, "resume_collection"),
+          null,
+        );
+
+        await expect(plan(db, gift, "resume")).resolves.toMatchObject({
+          ends_on: dayFrom(1),
+          today_stays_paused: true,
+        });
+        expect(outcomeOf(await resume(db, gift))).toMatchObject({
+          outcome: "recorded",
+        });
+      }));
+
     it("keeps the facts true when the provider refuses, and tries again by itself", () =>
       inTx(db, async () => {
         const { gift, op } = await pausedGift(db);
@@ -721,6 +887,22 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
       const second = requiredFixture(months(gift, gift.next, 2)[1]);
       const op = await pauseOp(db, gift, { resumesOn: second });
       await answerHold(db, gift, op, HELD);
+
+      return { gift, op };
+    }
+
+    async function blockedPause() {
+      const gift = await giftDueIn(db, 2);
+      const op = await pauseOp(db, gift, { resumesOn: dayFrom(5) });
+      await answerHold(db, gift, op, HELD);
+      await daysPass(db, gift, 7);
+      await look(db, op);
+      await answerHold(
+        db,
+        gift,
+        await lastOp(db, gift, "resume_collection"),
+        REFUSED,
+      );
 
       return { gift, op };
     }
@@ -770,6 +952,8 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         const view = await donorView(db, gift);
         expect(view).toMatchObject({ pause: { state: "paused" } });
         expect(view.next_date).toBe(view.pause?.resumes_on);
+        await expect(nextLook(db, op)).resolves.toBe(dayFrom(1));
+        await look(db, op);
         await expect(nextLook(db, op)).resolves.toBe("never");
         await expect(tasksOf(db, gift)).resolves.toEqual([]);
       }));
@@ -867,6 +1051,193 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }));
 
+    it("shows a pause that is over as blocked for its card, never as one without an end", () =>
+      inTx(db, async () => {
+        const { gift, op } = await blockedPause();
+
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: {
+            state: "resume_blocked",
+            starts_on: null,
+            resumes_on: null,
+            reason: "card_missing",
+          },
+          can_pause: true,
+          can_resume: true,
+        });
+        await expect(missionaryView(db, gift)).resolves.toMatchObject({
+          pause: { resumes_on: null, indefinite: false },
+        });
+
+        outcomeOf(await pause(db, gift));
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "linked",
+        });
+        await expect(missionaryView(db, gift)).resolves.toMatchObject({
+          pause: { resumes_on: null, indefinite: true },
+        });
+      }));
+
+    it.each([null, dayFrom(40)])(
+      "keeps today paused when a blocked gift is paused again on its date until %s",
+      (resumesOn) =>
+        inTx(db, async () => {
+          const { gift } = await blockedPause();
+          const today = dayFrom(0);
+          await reschedule(db, gift, { anchorDay: Number(today.slice(8)) });
+
+          await expect(
+            plan(db, gift, "pause", resumesOn),
+          ).resolves.toMatchObject({
+            starts_on: today,
+            today_goes_through: false,
+            today_stays_paused: true,
+          });
+          outcomeOf(await pause(db, gift, { resumesOn }));
+          await voided(db, gift, today);
+          await expect(dates(db, gift)).resolves.toMatchObject([
+            { date: today, status: "suppressed" },
+          ]);
+          await expect(tasksOf(db, gift)).resolves.toEqual([
+            "recurring_resume_blocked",
+          ]);
+        }),
+    );
+
+    it("says that today's gift goes through only until its invoice is voided", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 2);
+        const resumesOn = requiredFixture(months(gift, gift.next, 2)[1]);
+        const op = await pauseOp(db, gift, { resumesOn });
+        await answerHold(db, gift, op, HELD);
+        const due = await daysPass(db, gift, 2);
+        await voided(db, gift, due);
+        await look(db, op);
+        await answerHold(
+          db,
+          gift,
+          await lastOp(db, gift, "resume_collection"),
+          REFUSED,
+        );
+        const today = dayFrom(0);
+
+        const length =
+          (Date.parse(resumesOn) - Date.parse(gift.next)) / 86_400_000;
+
+        await daysPass(db, gift, length);
+        await reschedule(db, gift, { anchorDay: Number(today.slice(8)) });
+
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "resume_blocked", resumes_on: null },
+          can_resume: true,
+        });
+        await expect(plan(db, gift, "resume")).resolves.toMatchObject({
+          ends_on: today,
+          today_goes_through: true,
+        });
+        await voided(db, gift, today);
+        await expect(plan(db, gift, "resume")).resolves.toMatchObject({
+          ends_on: today,
+          today_goes_through: false,
+        });
+      }));
+
+    it.each(["by itself", "by hand"])(
+      "tells staff once when the account disconnects after the return was queued %s",
+      (way) =>
+        inTx(db, async () => {
+          const { gift, op } = await endedPause();
+          await daysPass(db, gift, 7);
+
+          await (way === "by itself" ? look(db, op) : resumeOp(db, gift));
+
+          const back = await lastOp(db, gift, "resume_collection");
+          await disconnect(gift);
+          await rowsOf(
+            db,
+            `UPDATE public.recurring_provider_ops
+                SET status='parked', park_reason='binding_disconnected', parked_at=now(), updated_at=now()
+              WHERE id=$1`,
+            [back],
+          );
+          await expect(tasksOf(db, gift)).resolves.toEqual([]);
+
+          await look(db, op);
+          await look(db, op);
+          await expect(tasksOf(db, gift)).resolves.toEqual([
+            "recurring_resume_blocked",
+          ]);
+          await expect(nextLook(db, op)).resolves.toBe(dayFrom(1));
+          await expect(operation(db, back)).resolves.toMatchObject({
+            status: way === "by itself" ? "refused" : "parked",
+          });
+
+          const [text] = await taskTexts(db, gift);
+          expect(text).toContain("not connected");
+          expect(text).not.toMatch(/Connect it again|looks again/);
+        }),
+    );
+
+    it("keeps asking and tells staff once when the return and its check got no answer", () =>
+      inTx(db, async () => {
+        const { gift, op } = await endedPause();
+        await daysPass(db, gift, 7);
+        await look(db, op);
+        const back = await lastOp(db, gift, "resume_collection");
+        await lastAttempt(db, back);
+        await answerHold(db, gift, back, LOST);
+        const check = await lastOp(db, gift, "check_collection");
+        await lastAttempt(db, check);
+        await makeDue(db, check);
+        await answerHold(db, gift, check, LOST);
+        await expect(operation(db, check)).resolves.toMatchObject({
+          status: "refused",
+        });
+        await expect(nextLook(db, op)).resolves.toBe(dayFrom(1));
+
+        await look(db, op);
+        const again = await lastOp(db, gift, "check_collection");
+        expect(again).not.toBe(check);
+        await expect(tasksOf(db, gift)).resolves.toEqual([
+          "recurring_resume_blocked",
+        ]);
+        await expect(taskTexts(db, gift)).resolves.toEqual([
+          expect.stringContaining("no answer"),
+        ]);
+
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_provider_ops SET updated_at=now()-interval '5 minutes' WHERE id=$1",
+          [back],
+        );
+        await makeDue(db, again);
+        await answerHold(db, gift, again, HELD);
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "refused",
+        });
+        await look(db, op);
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "queued",
+        });
+        await expect(tasksOf(db, gift)).resolves.toHaveLength(1);
+      }));
+
+    it("tells staff nothing when the donor stops the gift while its return waits", () =>
+      inTx(db, async () => {
+        const { gift, op } = await endedPause();
+        await daysPass(db, gift, 7);
+        await look(db, op);
+        const back = await lastOp(db, gift, "resume_collection");
+        outcomeOf(await cancel(gift, await revisionOf(db, gift))(db));
+
+        await expect(claim(db, back)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+        await look(db, op);
+        await expect(nextLook(db, op)).resolves.toBe("never");
+      }));
+
     it("does not ask the provider while the account is disconnected", () =>
       inTx(db, async () => {
         const { gift, op } = await endedPause();
@@ -879,6 +1250,20 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           "recurring_resume_blocked",
         ]);
         await expect(nextLook(db, op)).resolves.toBe(dayFrom(1));
+
+        await daysPass(db, gift, 40);
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "account_disconnected" },
+          next_date: null,
+        };
+
+        await expect(donorView(db, gift)).resolves.toMatchObject(blocked);
+        await expect(staffView(db, gift)).resolves.toMatchObject(blocked);
+        await expect(missionaryView(db, gift)).resolves.toMatchObject({
+          pause: { resumes_on: null, indefinite: false },
+          next_date: null,
+        });
       }));
 
     it.each(["stopped", "past its final date"])(
@@ -894,6 +1279,12 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
             await reschedule(db, gift, { finalDate: dayFrom(-1) });
           }
 
+          await expect(donorView(db, gift)).resolves.toMatchObject({
+            pause: null,
+            next_date: null,
+            can_skip: false,
+            can_resume: false,
+          });
           await look(db, op);
           await expect(nextLook(db, op)).resolves.toBe("never");
           await expect(
@@ -914,6 +1305,7 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
       inTx(db, async () => {
         const gift = await giftDueIn(db, 10);
         const op = await pauseOp(db, gift);
+        await lastAttempt(db, op);
         await answerHold(db, gift, op, LOST);
 
         await expect(donorView(db, gift)).resolves.toMatchObject({
@@ -937,6 +1329,52 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         });
       }),
     );
+
+    it("is tried again when an event shows nothing after a pause got no answer", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 1);
+        const op = await pauseOp(db, gift);
+        await answerHold(db, gift, op, LOST);
+        await subscriptionEvent(db, gift, null, {
+          at: Math.floor(Date.now() / 1000) + 300,
+        });
+
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "retry_wait",
+        });
+        await look(db, op);
+        await report(db, op, 2, shown(gift, HELD));
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused" },
+        });
+      }));
+
+    it("is tried again when an event shows the old pause after a resume got no answer", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db);
+        const op = await resumeOp(db, gift);
+        await answerHold(db, gift, op, LOST);
+        await subscriptionEvent(db, gift, seen(HELD), {
+          at: Math.floor(Date.now() / 1000) + 300,
+        });
+
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "retry_wait",
+        });
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it("is settled by an event that shows it was set while it waits to try again", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 10);
+        const op = await pauseOp(db, gift);
+        await answerHold(db, gift, op, LOST);
+        await subscriptionEvent(db, gift, seen(HELD));
+
+        await expect(operation(db, op)).resolves.toMatchObject({
+          status: "linked",
+        });
+      }));
 
     it("is not parked while the provider's answer is already here", () =>
       inTx(db, async () => {
@@ -1091,6 +1529,54 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           { date: yesterday, status: "suppressed" },
         ]);
         await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it("reports a gift the pause still took when the void arrives after the resume is confirmed", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 3);
+        const op = await pauseOp(db, gift, { resumesOn: dayFrom(5) });
+        await answerHold(db, gift, op, HELD);
+        await daysPass(db, gift, 10);
+        await reschedule(db, gift, { anchorDay: Number(dayFrom(-2).slice(8)) });
+        await look(db, op);
+        await answerHold(
+          db,
+          gift,
+          await lastOp(db, gift, "resume_collection"),
+          null,
+        );
+        await voided(db, gift, dayFrom(-2));
+
+        await expect(dates(db, gift)).resolves.toMatchObject([
+          { date: dayFrom(-2), status: "suppressed" },
+        ]);
+        await expect(tasksOf(db, gift)).resolves.toEqual([
+          "recurring_pause_overran",
+        ]);
+      }));
+
+    it("does not blame the pause for an invoice voided after the resume", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db, { dueIn: 10 });
+        await answerHold(db, gift, await resumeOp(db, gift), null);
+        const due = await daysPass(db, gift, 11);
+        await voided(db, gift, due);
+
+        await expect(dates(db, gift)).resolves.toMatchObject([
+          { date: due, status: "cancelled" },
+        ]);
+        await expect(tasksOf(db, gift)).resolves.toEqual([]);
+      }));
+
+    it("shows the donor and staff which gifts were not taken while paused", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db, { dueIn: 1 });
+        const due = await daysPass(db, gift, 2);
+        await voided(db, gift, due);
+
+        const listed = { paused_dates: [due], skipped_dates: [] };
+        await expect(donorView(db, gift)).resolves.toMatchObject(listed);
+        await expect(staffView(db, gift)).resolves.toMatchObject(listed);
       }));
 
     it("records money that came for a paused date and asks staff to follow up", () =>

@@ -87,9 +87,11 @@ function supportSchedule(line: MissionarySupportRow) {
   }
 
   if (line.pause) {
-    return line.pause.resumes_on
-      ? `Paused — Resumes on ${formatGiftDay(line.pause.resumes_on)}`
-      : "Paused indefinitely";
+    if (line.pause.resumes_on) {
+      return `Paused — Resumes on ${formatGiftDay(line.pause.resumes_on)}`;
+    }
+
+    return line.pause.indefinite ? "Paused indefinitely" : "Paused";
   }
 
   return line.next_date
