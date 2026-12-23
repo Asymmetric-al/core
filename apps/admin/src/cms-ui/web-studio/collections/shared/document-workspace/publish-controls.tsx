@@ -489,6 +489,13 @@ export function DocumentPublishControls({
                   Publish navigation together (optional)
                 </Label>
                 <Select
+                  items={[
+                    { value: "none", label: "Don't publish navigation" },
+                    ...headState.siteNavigations.map((nav) => ({
+                      value: nav.id,
+                      label: nav.label,
+                    })),
+                  ]}
                   value={pairedNavId}
                   onValueChange={(value) => setPairedNavId(value ?? "none")}
                   disabled={busy}
@@ -497,7 +504,9 @@ export function DocumentPublishControls({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">Publish page only</SelectItem>
+                    <SelectItem value="none">
+                      Don&apos;t publish navigation
+                    </SelectItem>
                     {headState.siteNavigations.map((nav) => (
                       <SelectItem key={nav.id} value={nav.id}>
                         {nav.label}

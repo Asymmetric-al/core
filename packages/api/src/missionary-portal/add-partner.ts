@@ -37,8 +37,6 @@ const addPartnerResultSchema = z.object({
   duplicate: z.boolean(),
 });
 
-export type AddPartnerResult = z.infer<typeof addPartnerResultSchema>;
-
 function readSubmissionKey(request: Request): string {
   const sent = request.headers.get("idempotency-key")?.trim();
 

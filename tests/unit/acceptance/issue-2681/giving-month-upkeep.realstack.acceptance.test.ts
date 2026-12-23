@@ -20,6 +20,7 @@ import {
 import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
+import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
 import {
   readBoolean,
   readBlockingPids,
@@ -29,6 +30,7 @@ import {
   readRowId,
   readText,
 } from "./postgres-result";
+import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -136,6 +138,7 @@ type Bucket = {
   d: string;
   f: string;
   n: string;
+  nd: string | null;
   ready: boolean;
   at: string;
 };
@@ -163,10 +166,12 @@ const LAW = `
            COALESCE(sum(d) FILTER (WHERE d + f > 0), 0)::bigint AS d,
            COALESCE(sum(f) FILTER (WHERE d + f > 0), 0)::bigint AS f,
            count(*) FILTER (WHERE d + f > 0)::bigint AS n,
+           count(*) FILTER (WHERE d > 0 AND d + f > 0)::bigint AS nd,
            true AS ready
       FROM parts GROUP BY 1, 2, 3, 4
   ), stored AS (
-    SELECT tenant_id, currency, month_start::text, shard::int, designated_cents, fee_cover_cents, gift_count, ready
+    SELECT tenant_id, currency, month_start::text, shard::int, designated_cents, fee_cover_cents, gift_count,
+           designated_gift_count, ready
       FROM private.giving_month WHERE tenant_id = ANY($1::uuid[])
   )
   SELECT 'missing' AS side, x.* FROM (TABLE expected EXCEPT ALL TABLE stored) x
@@ -175,7 +180,7 @@ const LAW = `
   ORDER BY 2, 3, 4, 5, 1`;
 
 const BUCKETS = `SELECT currency, month_start::text AS month, shard::int AS shard, designated_cents::text AS d,
-    fee_cover_cents::text AS f, gift_count::text AS n, ready, updated_at::text AS at
+    fee_cover_cents::text AS f, gift_count::text AS n, designated_gift_count::text AS nd, ready, updated_at::text AS at
   FROM private.giving_month WHERE tenant_id = $1 ORDER BY currency, month_start, shard`;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -482,6 +487,11 @@ describe.skipIf(!ADMIN_URL)(
       }[],
     ) {
       await role(db, null);
+
+      if (list.some((item) => item.line === null)) {
+        await allowOlderEntriesWithoutLine(db);
+      }
+
       await db.query(
         `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
            currency,entry_kind,amount_delta_cents,source_key,created_at,effective_at)
@@ -1224,7 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("calibrates the bucket law: a cent off, a wrong count, a bucket not ready, a deleted bucket, an orphan bucket and a deleted or altered emptied month each fail it with both organizations read before the repair, and the rebuild repairs each", () =>
+    it("calibrates the bucket law: a cent off, a wrong count, a designated gift count off by one or not known, a bucket not ready, a deleted bucket, an orphan bucket and a deleted or altered emptied month each fail it with both organizations read before the repair, and the rebuild repairs each", () =>
       inTx(db, async () => {
         const w = await world();
         const books = await usd(w.A);
@@ -1262,6 +1272,16 @@ describe.skipIf(!ADMIN_URL)(
             "a wrong count",
             `UPDATE private.giving_month SET gift_count = gift_count + 1 ${where("2026-04-01", 3)}`,
             { mismatched: 1 },
+          ],
+          [
+            "a designated gift count off by one",
+            `UPDATE private.giving_month SET designated_gift_count = designated_gift_count - 1 ${where("2026-04-01", 3)}`,
+            { mismatched: 1 },
+          ],
+          [
+            "a designated gift count not known",
+            `UPDATE private.giving_month SET designated_gift_count = NULL ${where("2026-04-01", 3)}`,
+            { unready: 1 },
           ],
           [
             "a bucket not ready",
@@ -1314,6 +1334,89 @@ describe.skipIf(!ADMIN_URL)(
           await rebuild(w.A.tenant);
           await holds([w.A.tenant, w.B.tenant]);
           await db.query("ROLLBACK TO SAVEPOINT tamper");
+        }
+      }));
+
+    it("keeps the designated gift count apart from the gift count on every write: a refund of a gift's every designated line that keeps its covered fee takes it out of the first only, a gift of two designated lines counts once until neither has a cent, a lost dispute takes it out and a won one puts it back, and a refund of the kept fee takes the first gift out of the second", () =>
+      inTx(db, async () => {
+        const w = await world();
+        const books = await usd(w.A);
+        const d = await donor(w.A, 7);
+
+        const counts = async () => {
+          const b = must(await bucket(w.A.tenant, "2026-03-01", 7));
+
+          return { d: b.d, f: b.f, n: b.n, nd: b.nd, ready: b.ready };
+        };
+
+        const kept = await post(w.A, books, d, "2026-03-02", [
+          { amount: 10_000 },
+          { amount: 300, fee: true },
+        ]);
+
+        const split = await post(w.A, books, d, "2026-03-03", [
+          { amount: 2000 },
+          { amount: 3000 },
+        ]);
+
+        await holds([w.A.tenant, w.B.tenant]);
+        await expect(counts()).resolves.toEqual({
+          d: "15000",
+          f: "300",
+          n: "2",
+          nd: "2",
+          ready: true,
+        });
+
+        const steps = [
+          [
+            "every designated line refunded, the covered fee kept",
+            [{ gift: kept.id, line: kept.lines[0], cents: -10_000 }],
+            { d: "5000", f: "300", n: "2", nd: "1" },
+          ],
+          [
+            "one of two designated lines refunded",
+            [{ gift: split.id, line: split.lines[0], cents: -2000 }],
+            { d: "3000", f: "300", n: "2", nd: "1" },
+          ],
+          [
+            "the other designated line lost to a dispute",
+            [
+              {
+                gift: split.id,
+                line: split.lines[1],
+                cents: -3000,
+                kind: "dispute_reversal",
+              },
+            ],
+            { d: "0", f: "300", n: "1", nd: "0" },
+          ],
+          [
+            "the dispute won",
+            [
+              {
+                gift: split.id,
+                line: split.lines[1],
+                cents: 3000,
+                kind: "dispute_reinstatement",
+              },
+            ],
+            { d: "3000", f: "300", n: "2", nd: "1" },
+          ],
+          [
+            "the covered fee refunded too",
+            [{ gift: kept.id, line: kept.lines[1], cents: -300 }],
+            { d: "3000", f: "0", n: "1", nd: "1" },
+          ],
+        ] as const;
+
+        for (const [label, list, figures] of steps) {
+          await entries(w.A, books, [...list]);
+          await expect(counts(), label).resolves.toEqual({
+            ...figures,
+            ready: true,
+          });
+          await holds([w.A.tenant, w.B.tenant]);
         }
       }));
 
@@ -1511,6 +1614,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const ours = "giving_month";
         const maintainer = "proc private.maintain_donor_giving(";
+        const layered = must(await catalog());
+        await unwindMonthLayers(db);
         const live = must(await catalog());
         expect(
           live.filter((x) => x.includes(ours)).length,
@@ -1552,6 +1657,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upOf(MONTHS));
         await expect(catalog()).resolves.toEqual(live);
+        await restoreMonthLayers(db);
+        await expect(catalog()).resolves.toEqual(layered);
       }));
 
     it("leaves the table empty after a Down, a write in the break and a second Up, so the bucket law is not complete; a refund before the rebuild fills its bucket on first touch and the rebuild makes the law complete", () =>
@@ -1564,6 +1671,7 @@ describe.skipIf(!ADMIN_URL)(
         await holds([w.A.tenant, w.B.tenant]);
 
         await role(db, null);
+        await unwindMonthLayers(db);
         await db.query(downOf(MONTHS));
 
         const missed = await post(w.A, books, d, "2026-07-04", [
@@ -1571,6 +1679,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await db.query(upOf(MONTHS));
+        await restoreMonthLayers(db);
 
         await expect(bucketsOf(w.A.tenant)).resolves.toEqual([]);
         await expect(coverage(w.A.tenant)).resolves.toMatchObject({

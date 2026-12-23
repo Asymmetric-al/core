@@ -14,7 +14,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ImportBatchPanel } from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
+import {
+  ActiveImportNotice,
+  ImportBatchPanel,
+} from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
 import {
   importNotFound,
   pendingImportStart,
@@ -49,6 +52,9 @@ function status(overrides: Partial<Status> = {}): Status {
     errors: [],
     problem: null,
     reverse_until: null,
+    discard_at: null,
+    discarded: false,
+    purge_problem: null,
     ...overrides,
   };
 }
@@ -349,6 +355,66 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
   });
 
+  it("tells staff the date from which a draft and its file can be discarded, without promising when", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({ discard_at: "2027-01-05T10:00:00.000Z" })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/will be discarded/)).toBeNull();
+  });
+
+  it("shows a check paused while it waits as a draft with its discard date", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "paused",
+            phase: "validate",
+            problem: "authority_revoked",
+            discard_at: "2027-01-05T10:00:00.000Z",
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("The import stopped and is waiting")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "If nothing changes, this draft and its file can be discarded from January 5, 2027.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says Discarded once a draft is discarded, and offers nothing to do with it", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            problem: "expired",
+            discarded: true,
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(screen.getByText("Discarded")).toBeTruthy();
+    expect(screen.queryByText("File rejected")).toBeNull();
+    expect(screen.queryByText(/can be discarded/)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Import these records" }),
+    ).toBeNull();
+  });
+
   it("counts an unchanged gift as processed without claiming it was written again", () => {
     const repeated = { ...SUMMARY, created: 6, unchanged: 1 };
 
@@ -482,6 +548,27 @@ describe("AL-2686 the import screen", () => {
     expect(screen.getByLabelText("Reason for stopping")).toBeTruthy();
   });
 
+  it("names the row and the field when a donor's type is refused (AL-3544)", () => {
+    render(
+      <QueryProvider>
+        <ImportBatchPanel
+          status={status({
+            state: "rejected",
+            rejected: 1,
+            errors: [{ row_no: 7, code: "invalid_donor_type" }],
+          })}
+        />
+      </QueryProvider>,
+    );
+
+    expect(
+      within(screen.getByRole("table", { name: "Rejected rows" })).getByRole(
+        "row",
+        { name: /^7 invalid_donor_type.*invalid donor type$/ },
+      ),
+    ).toBeTruthy();
+  });
+
   it("shows all rejected rows in order as staff ask for later pages", async () => {
     const entries = Array.from({ length: 51 }, (_, i) => ({
       row_no: i + 1,
@@ -549,6 +636,38 @@ describe("AL-2686 the import screen", () => {
       message.closest('[hidden], [aria-hidden="true"], .sr-only'),
     ).toBeNull();
     expect(window.getComputedStyle(message).display).not.toBe("none");
+  });
+
+  it("withdraws the recovery link when a refresh is refused and retries without a stale ID", async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ batch_id: BATCH_ID }))
+      .mockResolvedValueOnce(answer({ error: "Refused." }, 403))
+      .mockResolvedValueOnce(answer({ batch_id: null }));
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ActiveImportNotice />
+      </QueryProvider>,
+    );
+    const name = "Open current import";
+    expect(
+      (await screen.findByRole("link", { name })).getAttribute("href"),
+    ).toBe(`/crm/imports?batch=${BATCH_ID}`);
+    expect(screen.getByRole("status").textContent).toContain(
+      "An import is still open",
+    );
+    await act(async () => {
+      await getQueryClient().invalidateQueries();
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(retry.getAttribute("type")).toBe("button");
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("link", { name })).toBeNull();
   });
 
   it("shows a refused import and reads the batch again", async () => {

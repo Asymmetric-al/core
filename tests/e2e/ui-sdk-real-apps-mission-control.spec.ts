@@ -303,6 +303,12 @@ async function openMissionControl(
 const bodyHasFocus = (page: Page) =>
   page.evaluate(() => document.activeElement === document.body);
 
+const openDialogsOf = (page: Page) =>
+  page
+    .getByRole("dialog", { includeHidden: true })
+    .or(page.getByRole("alertdialog", { includeHidden: true }))
+    .and(page.locator("[data-open]"));
+
 async function focusBody(page: Page) {
   await page.evaluate(() => {
     const blurElement = (element: HTMLElement) => element.blur();
@@ -1758,9 +1764,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         name: "Save email template",
       });
 
-      const openDialogs = page.locator(
-        '[role="dialog"][data-open], [role="alertdialog"][data-open]',
-      );
+      const openDialogs = openDialogsOf(page);
 
       // Once, from the page: the Save dialog opens and the key is taken.
       await focusBody(page);
@@ -1851,9 +1855,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await openMissionControl(page, "/pdf", viewport, more);
       await snap(page, testInfo, `pdf-${viewport.label}`);
 
-      const openDialogs = page.locator(
-        '[role="dialog"][data-open], [role="alertdialog"][data-open]',
-      );
+      const openDialogs = openDialogsOf(page);
 
       await focusBody(page);
       const before = (await pressedKeys(page)).length;
@@ -1920,9 +1922,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         name: "Save PDF Template",
       });
 
-      const openDialogs = page.locator(
-        '[role="dialog"][data-open], [role="alertdialog"][data-open]',
-      );
+      const openDialogs = openDialogsOf(page);
 
       // That server has the flag on: its menu offers a native document.
       await more.click();

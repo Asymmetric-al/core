@@ -27,13 +27,6 @@ export type CrmResourceType =
   | "relationship"
   | "report";
 
-export type CrmCommandStatus =
-  | "queued"
-  | "attempted"
-  | "succeeded"
-  | "failed"
-  | "skipped";
-
 export interface ActorContext {
   userId: string;
   profileId: string | null;

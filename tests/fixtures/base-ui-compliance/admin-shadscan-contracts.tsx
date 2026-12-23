@@ -39,6 +39,7 @@ export function AdminShadscanContracts() {
       </h2>
       <MissionControlNavigationSearch
         role="staff"
+        capabilities={["web_studio.edit"]}
         onNavigate={setDestination}
       />
       <output aria-label="Last navigation">

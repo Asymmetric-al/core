@@ -336,34 +336,25 @@ export function buildConnectOnboardingUrls(
 export function buildAccountLinkParams(input: {
   accountId: string;
   origin: string;
-  useCase: "account_onboarding" | "account_update";
 }): AccountLinkCreateParams {
   const { returnUrl, refreshUrl } = buildConnectOnboardingUrls(input.origin);
 
-  const link = {
-    configurations: ["merchant" as const],
-    return_url: returnUrl,
-    refresh_url: refreshUrl,
+  return {
+    account: assertConnectedAccountId(input.accountId),
+    use_case: {
+      type: "account_onboarding",
+      account_onboarding: {
+        configurations: ["merchant"],
+        return_url: returnUrl,
+        refresh_url: refreshUrl,
+      },
+    },
   };
-
-  return input.useCase === "account_onboarding"
-    ? {
-        account: assertConnectedAccountId(input.accountId),
-        use_case: { type: "account_onboarding", account_onboarding: link },
-      }
-    : {
-        account: assertConnectedAccountId(input.accountId),
-        use_case: { type: "account_update", account_update: link },
-      };
 }
 
 export async function issueConnectedAccountLink(
   stripe: StripeConnectClient,
-  input: {
-    accountId: string;
-    origin: string;
-    useCase: "account_onboarding" | "account_update";
-  },
+  input: { accountId: string; origin: string },
 ): Promise<{ url: string; expiresAt: string }> {
   const link = await stripe.v2.core.accountLinks.create(
     buildAccountLinkParams(input),

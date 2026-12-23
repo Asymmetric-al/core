@@ -26,6 +26,7 @@ import {
   readWorkspaces,
   ROOT_VITEST_INCLUDE,
   searchFor,
+  SOURCE_GUARDS,
   vitestCommand,
 } from "../../../scripts/verify/tests-naming-changes.mjs";
 
@@ -160,6 +161,51 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
 
     for (const guard of MANIFEST_GUARDS) {
       expect(existsSync(guard), guard).toBe(true);
+    }
+  });
+
+  it("adds the tests that scan all app and package source when a source file changes, and only then", () => {
+    const tests = {
+      ...Object.fromEntries(SOURCE_GUARDS.map((guard) => [guard, "scan();"])),
+      "tests/unit/other.test.ts": "nothing",
+    };
+
+    const search = (changed: string[], testFiles = Object.keys(tests)) =>
+      findTests({
+        changed,
+        tracked: [...TRACKED, ...Object.keys(tests)],
+        testFiles,
+        read: (file: string) => new Map(Object.entries(tests)).get(file),
+      });
+
+    for (const file of [
+      "apps/admin/app/new-screen.tsx",
+      "packages/ui/src/index.ts",
+      "apps/admin/app/api/sign-in/route.ts",
+    ]) {
+      expect(search([file]).files, file).toEqual([...SOURCE_GUARDS].sort());
+    }
+
+    for (const file of [
+      "docs/ci.md",
+      "apps/admin/AGENTS.md",
+      "scripts/release/release-blockers.mjs",
+      "apps/admin/tests/a-screen.test.tsx",
+    ]) {
+      expect(search([file]).files, file).toEqual([]);
+    }
+
+    expect(
+      search(["packages/ui/src/index.ts"], ["tests/unit/other.test.ts"]).files,
+    ).toEqual([]);
+  });
+
+  it("names source guards that exist and that the root Vitest configuration runs", () => {
+    expect(SOURCE_GUARDS.length).toBeGreaterThan(0);
+
+    for (const guard of SOURCE_GUARDS) {
+      expect(existsSync(guard), guard).toBe(true);
+      expect(inRootVitest(guard), guard).toBe(true);
     }
   });
 
@@ -587,10 +633,6 @@ const BARRELS = [
   "packages/ui/index.ts",
   "packages/ui/components/shadcn/button.tsx",
   "packages/ui/package.json",
-  "apps/factory-console/src/lib/runs.ts",
-  "apps/factory-console/src/panels/lib/runs.ts",
-  "apps/factory-console/package.json",
-  "apps/factory-console/tsconfig.json",
 ];
 
 const WORKSPACES = [
@@ -617,11 +659,6 @@ const WORKSPACES = [
         default: "./components/shadcn/*.tsx",
       },
     },
-  },
-  {
-    dir: "apps/factory-console",
-    name: "@asym/factory-console",
-    paths: { "@/*": ["./src/*"] },
   },
 ];
 
@@ -766,23 +803,13 @@ describe("the search finds a workspace file by its package's alias (AL-2671, fix
     expect(names("packages/ui/index.ts", 'from "@asym/ui-kit"')).toBe(false);
   });
 
-  it("reads a workspace's own TypeScript paths for the tests inside that workspace", () => {
-    const file = "apps/factory-console/src/lib/runs.ts";
-    const inside = "apps/factory-console/tests/unit/runs.test.ts";
-    expect(names(file, 'from "@/lib/runs"', inside)).toBe(true);
-    expect(names(file, 'from "@/lib/runs"')).toBe(false);
-    expect(names(file, 'from "@/panels/lib/runs"', inside)).toBe(false);
-  });
-
-  it("reads the workspaces from the manifests and tsconfig files it is given, and skips what it cannot parse", () => {
+  it("reads the workspaces from the manifests it is given, and skips what it cannot parse", () => {
     const files = new Map(
       Object.entries({
         "package.json": '{"name":"core"}',
         "packages/lib/package.json":
           '{"name":"@asym/lib","exports":{"./utils":"./utils.ts"}}',
-        "apps/factory-console/package.json": '{"name":"@asym/factory-console"}',
-        "apps/factory-console/tsconfig.json":
-          '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+        "apps/donor/package.json": '{"name":"@asym/donor"}',
         "packages/broken/package.json": "{ not json",
         "packages/nameless/package.json": "{}",
       }),
@@ -792,16 +819,14 @@ describe("the search finds a workspace file by its package's alias (AL-2671, fix
       readWorkspaces([...files.keys()], (file: string) => files.get(file)),
     ).toEqual([
       {
-        dir: "apps/factory-console",
-        name: "@asym/factory-console",
+        dir: "apps/donor",
+        name: "@asym/donor",
         exports: undefined,
-        paths: { "@/*": ["./src/*"] },
       },
       {
         dir: "packages/lib",
         name: "@asym/lib",
         exports: { "./utils": "./utils.ts" },
-        paths: undefined,
       },
     ]);
   });

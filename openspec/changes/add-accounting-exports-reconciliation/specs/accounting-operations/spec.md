@@ -5,7 +5,9 @@
 Define the contract for the accounting handoff: one Accounting Operations
 boundary and Ready for Accounting workspace that turn gift, settlement, bank,
 and expense facts into immutable balanced accounting releases for QuickBooks
-Online or Xero, without becoming a second general ledger.
+Online or Xero, without becoming a second general ledger beside those books. A
+Legal Entity with Native books uses the same releases and posts them to Core's own
+ledger (`fund-accounting-ledger`).
 
 ## ADDED Requirements
 
@@ -13,7 +15,7 @@ Online or Xero, without becoming a second general ledger.
 
 The product MUST expose one tenant-, actor-, environment-, and Legal-Entity- scoped Accounting Operations boundary and one derived **Ready for Accounting** workspace for settlement evidence, Bank Match, Accounting Releases, QBO/Xero delivery, packages, and accounting exceptions.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-cf15666ac17a7aff5a87` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-c329ecc658a2e8b2c597` MUST apply without exception.
 
 #### Scenario: Staff inspect one ordinary accounting handoff
 
@@ -186,9 +188,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-cf15666ac1
 
 ### Requirement: D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
 
-Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, one Accounting Destination Connection, one Provider Delivery Plan, and one exclusive delivery lane.
+Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, and one Accounting Destination. A release for QuickBooks Online or Xero MUST also freeze one Accounting Destination Connection, one Provider Delivery Plan, and one exclusive delivery lane.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-fd4cc1aa483445234021` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-1856109b2a8a07f41037` MUST apply without exception.
 
 #### Scenario: Direct delivery succeeds with exact readback
 
@@ -197,6 +199,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-fd4cc1aa48
 - THEN the product records operation-granular provider identities and matching
   readback evidence
 - AND the immutable release and Accounting Evidence Artifact do not change
+
+#### Scenario: The destination is Core's own ledger
+
+- GIVEN a Legal Entity's current Accounting Destination is Core's own ledger
+- WHEN a release for it passes the release fence
+- THEN the release is posted there as `fund-accounting-ledger` says
+- AND it has no connection, Provider Delivery Plan, delivery lane or provider
+  operation
 
 #### Scenario: A direct operation times out after possible acceptance
 
@@ -313,7 +323,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-acf32ebb65
 
 Every Accounting Release MUST combine one typed **Accounting Posting Intent** with one exact provider-neutral **Canonical Accounting Effect**.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-d1d7d5cfc4ec137441db` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-67e81dda11559087397d` MUST apply without exception.
 
 #### Scenario: A complete balanced intent is released
 
@@ -364,6 +374,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-d1d7d5cfc4
 - AND the provider preview remains labelled unsent until delivery evidence
   exists
 
+#### Scenario: Staff review a release for Core's own ledger
+
+- GIVEN the Legal Entity's current Accounting Destination is Core's own ledger
+- WHEN authorized staff open an eligible release review
+- THEN the product presents What happened and How it will be recorded in that
+  order
+- AND there is no provider preview
+
 #### Scenario: Accounting policy changes after a release
 
 - GIVEN a release pins an active semantic policy version
@@ -373,9 +391,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-d1d7d5cfc4
 
 ### Requirement: D5 Posting Profiles Are Bounded Goal-led Provider-native And Prospective
 
-Each configured Legal Entity and Accounting Destination MUST have exactly one active, prospective, versioned **Posting Profile bundle** before source-purpose work can be admitted.
+Each configured Legal Entity and QuickBooks Online or Xero destination MUST have exactly one active, prospective, versioned **Posting Profile bundle** before source-purpose work can be admitted. A release for Core's own ledger has no Posting Profile.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-60d2a74b38849ea795b1` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-87b1f995c01fb5642eee` MUST apply without exception.
 
 #### Scenario: Staff choose a goal-led posting grain
 
@@ -623,11 +641,11 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a921458317
   is blocked or uses only the truthful bounded mode
 - AND an actionable ingestion exception is visible
 
-### Requirement: D10 Bank Match Is Bounded And Source-labelled While QBO Or Xero Retains Final Reconciliation
+### Requirement: D10 Bank Match Is Bounded And Source-labelled And Never Final Reconciliation
 
 Phase 20 MUST derive immutable **Expected Bank Arrivals** from supported processor transfers and posted offline Deposit Groups without promoting them to bank truth.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-e9a9f7d0712ff3e20eac` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-6c46d02714515f92a71f` MUST apply without exception.
 
 #### Scenario: Statement import produces one exact match
 
@@ -635,7 +653,8 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-e9a9f7d071
   under the active policy with no competing candidate
 - WHEN matching runs
 - THEN the product may create an automatic Bank Match with exact provenance
-- AND it still labels final QBO/Xero reconciliation as externally owned
+- AND it still labels final reconciliation as owned by the Legal Entity's books of
+  record
 
 #### Scenario: Several expectations compose one bank deposit
 
@@ -665,7 +684,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-e9a9f7d071
 
 An Accounting Release that has crossed its release fence MUST never reopen or mutate.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-216f9243a36d5f7f6546` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-6df1f9a96855810aca1d` MUST apply without exception.
 
 #### Scenario: A current-period correction is permitted
 
@@ -722,6 +741,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-216f9243a3
 - THEN Phase 20 shows the exact original and proposed effects and escalates to
   the tenant's accountant
 - AND it makes no GAAP, materiality, or restatement decision
+
+#### Scenario: The books are Core's own ledger
+
+- GIVEN the Legal Entity's books are Native
+- WHEN an error in an earlier year is found
+- THEN it follows the `fund-accounting-ledger` capability, where the organization's
+  accountant or finance authority judges whether it is material
+- AND Asym makes no materiality decision
 
 ### Requirement: D12 Tenants Control Release Cadence Through One Atomic Readiness Fence
 

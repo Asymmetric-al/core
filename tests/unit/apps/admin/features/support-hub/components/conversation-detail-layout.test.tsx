@@ -14,7 +14,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 
-import { supportQueries } from "../support-fixture";
+import { pendingSupportResponse, supportQueries } from "../support-fixture";
+import { focusManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 import type {
   SupportConversation,
@@ -54,7 +55,7 @@ const conversation: SupportConversation = {
 };
 
 function mountDetail(layout: "sheet" | "inline") {
-  const { client, staffWrapper: Staff } = supportQueries();
+  const { client, staffWrapper: Staff, fetchSupport } = supportQueries();
   client.setQueryData(keys.agents, [
     {
       id: "fixture-agent",
@@ -65,6 +66,7 @@ function mountDetail(layout: "sheet" | "inline") {
     },
   ]);
   client.setQueryData(keys.conversation(conversation.id), conversation);
+  client.setQueryData(keys.conversations, [conversation]);
 
   const message: SupportMessage = {
     id: "message-1",
@@ -97,31 +99,234 @@ function mountDetail(layout: "sheet" | "inline") {
   client.setQueryData(keys.labels, []);
   client.setQueryData(keys.teams, []);
   client.setQueryData(keys.inboxSettings, []);
-  render(
-    <ConversationDetail
-      conversationId={conversation.id}
-      onClose={vi.fn<() => void>()}
-      layout={layout}
-    />,
-    {
-      wrapper: ({ children }) => (
-        <Staff>
-          <SupportFailureRecoveryProvider>
-            {children}
-          </SupportFailureRecoveryProvider>
-        </Staff>
-      ),
-    },
-  );
+
+  const open = () =>
+    render(
+      <ConversationDetail
+        conversationId={conversation.id}
+        onClose={vi.fn<() => void>()}
+        layout={layout}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <Staff>
+            <SupportFailureRecoveryProvider>
+              {children}
+            </SupportFailureRecoveryProvider>
+          </Staff>
+        ),
+      },
+    );
+
+  const { unmount } = open();
+
+  return { fetchSupport, message, client, unmount, open };
 }
 
 function composer() {
   return screen.getByRole("group", { name: "Conversation composer" });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  focusManager.setFocused(undefined);
+  vi.useRealTimers();
+});
 
 describe("ConversationDetail layouts", () => {
+  it("catches up a reopened timeline when its cached header already includes the new message", async () => {
+    const { client, fetchSupport, message, unmount, open } =
+      mountDetail("inline");
+
+    unmount();
+    client.setQueryData(keys.conversation(conversation.id), {
+      ...conversation,
+      messageCount: 2,
+    });
+
+    const added = {
+      ...message,
+      id: "later",
+      body: { ...message.body, text: "Later activity" },
+    };
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ messages: [message, added] }),
+    );
+    open();
+    await screen.findByText("Later activity");
+    expect(fetchSupport).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])(
+    "follows a changed message count with one more read only if the pending timeline missed it (missed=%s)",
+    async (missed) => {
+      const { fetchSupport, message } = mountDetail("inline");
+      const pending = pendingSupportResponse();
+
+      const added = {
+        ...message,
+        id: "later",
+        body: { ...message.body, text: "Later activity" },
+      };
+
+      const draft = {
+        ...message,
+        id: "draft",
+        type: "email",
+        direction: "outbound",
+        deliveryState: "draft",
+      };
+
+      const current = [message, draft, added];
+      let reads = 0;
+      fetchSupport.mockImplementation(async (path) => {
+        if (path.endsWith("/messages")) {
+          reads += 1;
+
+          return reads === 1
+            ? await pending.promise
+            : Response.json({ messages: current });
+        }
+
+        return Response.json({
+          conversation: { ...conversation, status: "pending", messageCount: 2 },
+        });
+      });
+      focusManager.setFocused(false);
+      await act(async () => focusManager.setFocused(true));
+      await screen.findByRole("button", { name: "Pending" });
+      expect(reads).toBe(1);
+      await act(async () =>
+        pending.resolve(
+          Response.json({ messages: missed ? [message, draft] : current }),
+        ),
+      );
+      await screen.findByText("Later activity");
+      expect(reads).toBe(missed ? 2 : 1);
+    },
+  );
+
+  it("keeps the selected thread and identifies stale details until a successful retry", async () => {
+    const { fetchSupport, client } = mountDetail("inline");
+
+    const detail = {
+      queryKey: keys.conversation(conversation.id),
+      exact: true,
+    };
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Busy" }, { status: 503 }),
+    );
+    await act(() => client.refetchQueries(detail));
+    await screen.findByText("Couldn’t refresh conversation");
+    expect(screen.getByText("Thread messages")).toBeTruthy();
+    fetchSupport.mockResolvedValueOnce(Response.json({ conversation }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn’t refresh conversation")).toBeNull(),
+    );
+    expect(screen.getByText("Thread messages")).toBeTruthy();
+  });
+
+  it("withdraws cached conversation content on a refusal even if a later retry is offline", async () => {
+    const { fetchSupport, client } = mountDetail("inline");
+
+    const detail = {
+      queryKey: keys.conversation(conversation.id),
+      exact: true,
+    };
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Denied" }, { status: 403 }),
+    );
+    await act(() => client.refetchQueries(detail));
+    await screen.findByText("Couldn’t load conversation");
+    expect(screen.queryByText("Thread messages")).toBeNull();
+    fetchSupport.mockRejectedValueOnce(new Error("Offline"));
+    await act(() => client.refetchQueries(detail));
+    await screen.findByText("Couldn’t load conversation");
+    expect(screen.queryByText("Thread messages")).toBeNull();
+    expect(screen.queryByText(conversation.subject)).toBeNull();
+  });
+
+  it("identifies a stale thread on a failed refresh and withdraws the messages on refusal", async () => {
+    const { fetchSupport, client } = mountDetail("inline");
+    const messages = { queryKey: keys.messages(conversation.id), exact: true };
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Busy" }, { status: 503 }),
+    );
+    await act(() => client.refetchQueries(messages));
+    await screen.findByText("Couldn’t refresh messages");
+    expect(screen.getByText("Thread messages")).toBeTruthy();
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Denied" }, { status: 403 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Couldn’t load messages");
+    expect(screen.queryByText("Thread messages")).toBeNull();
+  });
+
+  it("picks up inbound mail while composing without losing the editor or polling unchanged bodies", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { fetchSupport, message } = mountDetail("inline");
+    const detail = "/api/admin/support/conversations/c-1";
+
+    const inbound: SupportMessage = {
+      ...message,
+      id: "incoming",
+      type: "email",
+      isPrivate: false,
+      deliveryState: "delivered",
+      author: { ...message.author, role: "donor" },
+      body: { json: null, html: "", text: "I found the receipt." },
+    };
+
+    fetchSupport.mockImplementation(async (path) => {
+      if (path === detail) {
+        return Response.json({
+          conversation: { ...conversation, messageCount: 2, status: "pending" },
+        });
+      }
+
+      if (path === `${detail}/messages`) {
+        return Response.json({ messages: [message, inbound] });
+      }
+
+      throw new Error(path);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+
+    const editor = await screen.findByRole("textbox", {
+      name: "Reply message",
+    });
+
+    act(() => editor.focus());
+    expect(document.activeElement).toBe(editor);
+    fetchSupport.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetchSupport).toHaveBeenCalledWith(detail, expect.anything());
+    await screen.findByText("I found the receipt.");
+    expect(screen.getByRole("button", { name: "Pending" })).toBeTruthy();
+    expect(document.activeElement).toBe(editor);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetchSupport.mock.calls.map(([path]) => path)).toEqual([
+      detail,
+      `${detail}/messages`,
+      detail,
+    ]);
+    focusManager.setFocused(false);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(fetchSupport).toHaveBeenCalledTimes(3);
+    await act(async () => focusManager.setFocused(true));
+    expect(
+      fetchSupport.mock.calls
+        .slice(3)
+        .map(([path]) => path)
+        .sort(),
+    ).toEqual([detail, `${detail}/messages`]);
+  });
+
   it("shows the thread first on phones, with Reply and Internal note opening the composer", () => {
     mountDetail("sheet");
 

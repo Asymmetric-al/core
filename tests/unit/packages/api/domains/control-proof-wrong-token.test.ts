@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 import { z } from "zod";
@@ -225,7 +226,7 @@ function serve(rpc: Rpc) {
   vi.stubGlobal("fetch", transport);
 }
 
-function adminRpc() {
+function adminRpc(attempt = pendingAttempt) {
   return vi.fn(async (fn: string) => {
     if (fn === "read_tenant_domain_onboarding") {
       return {
@@ -233,14 +234,14 @@ function adminRpc() {
           onboarding_enabled: true,
           home_primary_domain: "hope-missions.org",
           domains: [claimedDomain],
-          attempts: [pendingAttempt],
+          attempts: [attempt],
         },
         error: null,
       };
     }
 
     if (fn === "touch_domain_verification_check") {
-      return { data: { id: ATTEMPT_A }, error: null };
+      return { data: { id: attempt.id }, error: null };
     }
 
     if (fn === "activate_domain") {
@@ -499,6 +500,63 @@ describe.each(claimSurfaces)(
   },
 );
 
+test("Check again verifies the selected new challenge even when the same host already has a ready binding", async () => {
+  const attempt = {
+    ...pendingAttempt,
+    id: "00000000-0000-4000-8000-00000000d0d2",
+    host: claimedDomain.host,
+    challenge_record_name: claimedDomain.claim_challenge_record_name,
+    challenge_token: ANOTHER_ATTEMPTS_TOKEN,
+  };
+
+  const rpc = adminRpc(attempt);
+  serve(rpc);
+  const { checkPOST } = createAdminDomainRouteHandlers({ ports });
+
+  const check = () =>
+    checkPOST(
+      adminPost("/api/admin/domains/check", {
+        attemptId: attempt.id,
+        host: attempt.host,
+      }),
+    );
+
+  resolveTxt.mockResolvedValue([OWN_TOKEN]);
+  await expect((await check()).json()).resolves.toMatchObject({
+    ok: false,
+    code: "CONTROL_PROOF_MISSING",
+  });
+  expect(h.workerClaim).not.toHaveBeenCalled();
+
+  resolveTxt.mockResolvedValue([ANOTHER_ATTEMPTS_TOKEN]);
+  await expect((await check()).json()).resolves.toMatchObject({
+    ok: true,
+    phase: "claimed",
+  });
+  expect(rpc).toHaveBeenCalledWith("touch_domain_verification_check", {
+    p_tenant_id: TENANT_A,
+    p_attempt_id: attempt.id,
+  });
+  expect(h.workerClaim).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ p_attempt_id: attempt.id }),
+  );
+  expect(h.workerRecordCheck).not.toHaveBeenCalled();
+
+  const proofs = await checkPOST(
+    adminPost("/api/admin/domains/check", {
+      host: claimedDomain.host,
+      generation: claimedDomain.generation,
+    }),
+  );
+
+  await expect(proofs.json()).resolves.toMatchObject({
+    ok: true,
+    phase: "ready",
+  });
+  expect(h.workerRecordCheck).toHaveBeenCalledOnce();
+  expect(h.workerClaim).toHaveBeenCalledOnce();
+});
+
 describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
   const activate = () =>
     createAdminDomainRouteHandlers({ ports }).activatePOST(
@@ -528,7 +586,11 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
           {
             proof_step: "control",
             passed: false,
-            evidence: { code: "CONTROL_PROOF_MISSING", matched: false },
+            evidence: {
+              code: "CONTROL_PROOF_MISSING",
+              matched: false,
+              claimAttemptId: ATTEMPT_A,
+            },
           },
         ],
       });
@@ -548,6 +610,13 @@ describe("AL-2671 A-G2: activation re-checks the claim's own TXT token", () => {
     const response = await activate();
 
     expect(response.status).toBe(200);
+    expect(
+      h.workerRecordCheck.mock.calls[0]?.[0].p_observations[0],
+    ).toMatchObject({
+      proof_step: "control",
+      passed: true,
+      evidence: { claimAttemptId: ATTEMPT_A },
+    });
     expect(rpc).toHaveBeenCalledWith("activate_domain", {
       p_tenant_id: TENANT_A,
       p_host: "hope-missions.org",

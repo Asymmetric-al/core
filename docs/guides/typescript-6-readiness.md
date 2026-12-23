@@ -99,17 +99,16 @@ generated `next-env.d.ts` out of version control.
 
 Each workspace typecheck depends on the root `typecheck:programs` task.
 That task uses the same TSRS launcher for the root configuration, scripts,
-tooling and central tests. The [program tests](../../tests/unit/scripts/typescript-root-programs.test.ts)
-also compile each of those programs in the unit matrix on same-repository
-pull requests, even when Turbo selects no workspace.
+tooling and central tests. The required `typecheck` job requests it by name on
+every pull request, even when Turbo selects no workspace. The
+[program test](../../tests/unit/scripts/typescript-root-programs.test.ts)
+holds the list of programs that task compiles.
 
 The Node programs `tsconfig.root.json`, `scripts/tsconfig.json` and
 `tooling/tsconfig.json` use Node types, ES2023 and ES2023.Intl without DOM,
 `noEmit` and `allowImportingTsExtensions`. Their includes cover `.ts` and
 `.mts` files. Add a literal include pattern before introducing another
-extension. TypeScript does not expand braces in include patterns. The
-retired factory pack under `scripts/archon-factory/pack/` stays outside
-the scripts program.
+extension. TypeScript does not expand braces in include patterns.
 
 Typed lint checks the root configuration files against `tsconfig.root.json`
 too. The root `tsconfig.json` is a solution file: it lists no files, sets no
@@ -138,8 +137,9 @@ program that matches its imports and execution environment.
   Base UI browser program includes all its TypeScript fixtures and specs.
   Its specific Missionary aliases take precedence over the UI wildcard.
 - `tests/tsconfig.json` supplies the shared strict settings, editor context
-  and typed lint for tests without a nearer config. The retired factory
-  tests stay in that context only. The capability-registry negative fixtures
+  and typed lint for tests without a nearer config. The native
+  Codex setup tests (`tests/unit/scripts/factory-*.test.ts`) stay in that
+  context only. The capability-registry negative fixtures
   have their own expected-diagnostic tests.
 
 The [ownership test](../../tests/unit/scripts/typescript-programs.test.ts)
@@ -149,8 +149,6 @@ check strict settings and alias resolution. The
 actual file membership from the native compiler. Git paths are read with
 NUL delimiters so Unicode, tabs, quotes and newlines survive discovery.
 A product file outside every checked program needs a named exception.
-The factory pack remains outside typed lint even when retired tests import
-its scripts.
 
 `bun run verify:typescript-programs` runs in the required `integrity` job
 and both preflight profiles. Every tracked configuration must be a known

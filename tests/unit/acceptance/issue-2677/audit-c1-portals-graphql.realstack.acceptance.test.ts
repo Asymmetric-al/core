@@ -165,9 +165,11 @@ describe.skipIf(!ADMIN_URL)(
       donLegacy2021: randomUUID(),
       donLegacy2022Refunded: randomUUID(),
       donLegacy2020Failed: randomUUID(),
+      donLegacy2017OtherDonor: randomUUID(),
       posted2023: randomUUID(),
       posted2019Voided: randomUUID(),
       postedTenantB2018: randomUUID(),
+      posted2016OtherDonor: randomUUID(),
       adjAppliedA: randomUUID(),
       adjReversedA: randomUUID(),
       adjOtherWorkerA: randomUUID(),
@@ -492,7 +494,8 @@ describe.skipIf(!ADMIN_URL)(
            ($3, $8, $10, $13, $16, 9000, 'usd', 'completed', 'legacy_header', '2025-03-13T12:00:00Z', NULL),
            ($4, $7, $9, $11, $14, 4500, 'usd', 'completed', 'legacy_header', '2021-05-10T12:00:00Z', NULL),
            ($5, $7, $9, $11, $14, 3500, 'usd', 'refunded', 'legacy_header', '2022-07-01T12:00:00Z', NULL),
-           ($6, $7, $9, $11, $14, 2500, 'usd', 'failed', 'legacy_header', '2020-03-01T12:00:00Z', NULL)`,
+           ($6, $7, $9, $11, $14, 2500, 'usd', 'failed', 'legacy_header', '2020-03-01T12:00:00Z', NULL),
+           ($17, $7, $18, $11, $14, 1550, 'usd', 'completed', 'legacy_header', '2017-04-10T12:00:00Z', NULL)`,
         [
           ids.donLegacyA,
           ids.donOtherWorkerA,
@@ -510,6 +513,8 @@ describe.skipIf(!ADMIN_URL)(
           ids.fundA,
           ids.fundOtherA,
           ids.fundB,
+          ids.donLegacy2017OtherDonor,
+          ids.donorA2,
         ],
       );
       await db.query(
@@ -565,7 +570,8 @@ describe.skipIf(!ADMIN_URL)(
          VALUES
            ($1::uuid, $4, $1::uuid::text, 'manual', $6, $8, 5000, 0, 'usd', '2023-11-15', 'eligible', 'human'),
            ($2::uuid, $4, $2::uuid::text, 'manual', $6, $8, 4000, 0, 'usd', '2019-08-20', 'eligible', 'human'),
-           ($3::uuid, $5, $3::uuid::text, 'manual', $7, $9, 6000, 0, 'usd', '2018-01-05', 'eligible', 'human')`,
+           ($3::uuid, $5, $3::uuid::text, 'manual', $7, $9, 6000, 0, 'usd', '2018-01-05', 'eligible', 'human'),
+           ($10::uuid, $4, $10::uuid::text, 'manual', $11, $8, 3050, 0, 'usd', '2016-09-12', 'eligible', 'human')`,
         [
           ids.posted2023,
           ids.posted2019Voided,
@@ -576,6 +582,8 @@ describe.skipIf(!ADMIN_URL)(
           ids.donorB,
           ids.entityA,
           ids.entityB,
+          ids.posted2016OtherDonor,
+          ids.donorA2,
         ],
       );
       await db.query(
@@ -585,7 +593,8 @@ describe.skipIf(!ADMIN_URL)(
          VALUES
            ($1, $3, $6, 'usd', 1, $8, 5000),
            ($1, $4, $6, 'usd', 1, $8, 4000),
-           ($2, $5, $7, 'usd', 1, $9, 6000)`,
+           ($2, $5, $7, 'usd', 1, $9, 6000),
+           ($1, $10, $6, 'usd', 1, $8, 3050)`,
         [
           ids.tenantA,
           ids.tenantB,
@@ -596,6 +605,7 @@ describe.skipIf(!ADMIN_URL)(
           ids.entityB,
           ids.fundA,
           ids.fundB,
+          ids.posted2016OtherDonor,
         ],
       );
       await db.query(

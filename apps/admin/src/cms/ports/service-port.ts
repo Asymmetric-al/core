@@ -31,12 +31,6 @@ import type {
 
 const SERVICE_PORT = Symbol("asym.cms.service-port");
 
-export const SERVICE_PORT_ID_COLLECTIONS: readonly string[] = Object.freeze([
-  "site-presentations",
-  "media",
-  PRINCIPAL_LINKS_SLUG,
-]);
-
 type PayloadStore = Pick<
   BasePayload,
   "create" | "delete" | "find" | "findByID" | "update"

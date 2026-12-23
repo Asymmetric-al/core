@@ -190,6 +190,14 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(requests[0]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_ID}`);
     expect(requests[0]?.searchParams.get("fund_kind")).toBe("eq.organization");
     expect(requests[0]?.searchParams.get("system_purpose")).toBe("is.null");
+    expect(requests[0]?.searchParams.get("select")?.split(",")).toEqual(
+      expect.arrayContaining([
+        "deductibility_policy",
+        "goods_services_fmv",
+        "quid_pro_quo",
+        "in_kind_description",
+      ]),
+    );
   });
 
   it("POST creates an organization-level fund via create_organization_fund RPC and rejects blank/control/bidi names", async () => {

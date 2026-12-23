@@ -9,6 +9,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import { isInlineContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { buildSharedContributionRowFields } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
+import { shownGiver } from "./contribution-giver-fixture";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 
 const donation = {
@@ -153,7 +154,7 @@ describe("admin/crm/detail/gift-history", () => {
     expect(row.twentyRecordId).toBe("twenty-1");
   });
 
-  it("uses gift_date and General Fund fallback like the Hub does", () => {
+  it("leaves a missing gift date empty and falls back to No fund like the Hub does", () => {
     const row = buildCrmGiftHistoryRow({
       donation: { ...donation, fund_id: null, gift_date: null },
       donor,
@@ -163,8 +164,8 @@ describe("admin/crm/detail/gift-history", () => {
       corrections: [],
     });
 
-    expect(row.giftDate).toBe(donation.created_at);
-    expect(row.fundName).toBe("General Fund");
+    expect(row.giftDate).toBe("");
+    expect(row.fundName).toBe("No fund");
     expect(row.stagedGiftId).toBeNull();
   });
 
@@ -213,6 +214,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",
@@ -274,6 +276,7 @@ describe("admin/crm/detail/gift-history", () => {
     });
 
     const hubRow = buildContributionGridRow({
+      giver: shownGiver(),
       donation: {
         ...donation,
         donation_type: "one_time",

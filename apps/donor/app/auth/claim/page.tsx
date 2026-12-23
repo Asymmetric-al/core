@@ -1,5 +1,6 @@
 import { readClaimPageState } from "@asym/api/auth/account-claim";
 import { donorPortalLinkRedirect } from "@asym/api/auth/donor-portal-admission";
+import { readEntryGiving } from "@asym/api/auth/website-hand-off";
 import { getAuthContext } from "@asym/auth/context";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
@@ -41,7 +42,8 @@ function ClaimStateSkeleton() {
 
 async function ClaimState() {
   await connection();
-  const state = await readClaimPageState(await headers());
+  const requestHeaders = await headers();
+  const state = await readClaimPageState(requestHeaders);
 
   if (state === "signed_out") {
     return (
@@ -99,9 +101,26 @@ async function ClaimState() {
     );
   }
 
+  const giving = await readEntryGiving(
+    new Request("http://localhost/auth/claim", { headers: requestHeaders }),
+  );
+
   return (
     <div className="flex flex-col gap-4">
       <ClaimRequest />
+      {giving ? (
+        <div className="flex flex-col items-start gap-3 border-t border-border pt-4">
+          <p className="text-sm text-muted-foreground">
+            You can give without adding your history or using an account.
+          </p>
+          <a
+            href={giving.href}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            {`Give on ${giving.host}`}
+          </a>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
         <p className="text-sm text-muted-foreground">
           Not the account you give with?

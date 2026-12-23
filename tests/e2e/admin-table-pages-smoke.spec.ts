@@ -131,7 +131,7 @@ async function verifyBypassCrmRefusal(
   }
 
   await expect(
-    page.getByText("A Supabase session is required.").first(),
+    page.getByRole("alert").filter({ hasText: "Access required" }),
   ).toBeVisible({ timeout: 120_000 });
 }
 
@@ -224,7 +224,7 @@ async function expectMissionControlChrome(page: Page) {
   const brand = page.getByRole("link", { name: /Mission Control/i });
 
   const mobileSearch = page.getByRole("banner").getByRole("button", {
-    name: "Open Mission Control search",
+    name: "Search pages in Mission Control",
     exact: true,
   });
 

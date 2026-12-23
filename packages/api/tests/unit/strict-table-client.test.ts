@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { strictTableClient } from "../fixtures/strict-table-client";
+import {
+  StrictTableQuery,
+  strictTableClient,
+} from "../fixtures/strict-table-client";
 
 const idRowsSchema = z.array(z.object({ id: z.string() }));
 
@@ -298,5 +301,24 @@ describe("strict table fake", () => {
         .from("gifts")
         .select("id"),
     ).resolves.toEqual({ data: null, error: { message: "down" } });
+  });
+
+  it("refuses to sort a function's rows by a column neither selected nor filtered, and sorts a table's", async () => {
+    const call = () =>
+      new StrictTableQuery("own_gifts", gifts, { functionCall: true });
+
+    await expect(call().select("amount").order("id")).resolves.toEqual({
+      data: null,
+      error: { code: "42703", message: "column own_gifts.id does not exist" },
+    });
+
+    for (const query of [
+      call().order("id"),
+      call().select("id, amount").order("id"),
+      call().select("amount").in("id", ["g1", "g2"]).order("id"),
+      strictTableClient({ gifts }).from("gifts").select("amount").order("id"),
+    ]) {
+      await expect(query).resolves.toMatchObject({ error: null });
+    }
   });
 });

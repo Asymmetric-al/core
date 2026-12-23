@@ -1013,8 +1013,6 @@ export const ownApiWorkspaces = {
     "packages/ui",
   ],
   excluded: {
-    "apps/factory-console":
-      "The operator Console of the software factory, not a product app: it has no tenant, and its pages call only the Console's own API on the factory VM.",
     "packages/api":
       "The server side of the own API: route handlers and the reads behind them. Its /api strings are addresses it hands to pages (a receipt, a batch's next step), never calls; its only client file is a test fixture.",
     "packages/config":
@@ -1026,19 +1024,3 @@ export const ownApiWorkspaces = {
       "The product Eve runtime, on the server; its requests go to GitHub and model providers, never to the app's own API.",
   },
 };
-
-/**
- * The rule as a flat-config block. Each linted workspace (the three apps and
- * the packages their pages import) composes it into its own config, because
- * `bun run lint` lints every workspace with that workspace's config.
- */
-/** @satisfies {import("eslint").Linter.Config[]} */
-export const ownApiConfig = [
-  {
-    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-    plugins: { "own-api": ownApiPlugin },
-    rules: { "own-api/no-direct-call": "error" },
-  },
-];
-
-export default ownApiConfig;
