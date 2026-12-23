@@ -6,15 +6,16 @@
 --
 --   1. private.mail_consent_snapshot builds version 1: the gate's fields under
 --      the gate's names, snapshot_version, and the donor's preferred language
---      as typed. Other recipients have no language.
+--      if it reads as a language tag. Other recipients have no language.
 --   2. private.record_mail_communication, from AL-554, writes it with the row.
 --   3. A new trigger carries a later answer over while the mail record was
 --      still pending. A mail stopped at a later attempt then reads suppressed
 --      in the history too. An attempt that may have reached the provider keeps
 --      its first snapshot, and a mail record without a history row gets none.
---   4. public.mail_delivery_claim keeps the answer that let a later first call
---      go, as it already kept a refusal. The answer from the open stays under
---      at_open, and one at_open never holds another.
+--   4. public.mail_delivery_claim keeps the answer that let a later attempt go,
+--      as it already kept a refusal. The answer from the open stays under
+--      at_open, and one at_open never holds another. A mail record accepts no
+--      address, so an answer that holds an at sign is not kept.
 --
 -- A snapshot must never stop a mail. Only named fields are copied. Text the
 -- history does not accept becomes null, or 'other' for a suppression type.
@@ -84,7 +85,8 @@ AS $$
            SELECT d.preferred_language
              FROM public.donors AS d
             WHERE p_record.recipient_kind = 'donor'
-              AND d.tenant_id = p_record.tenant_id AND d.id = p_record.recipient_id)),
+              AND d.tenant_id = p_record.tenant_id AND d.id = p_record.recipient_id
+              AND d.preferred_language ~ '^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,3}$')),
          '{preferred_language}')
   END;
 $$;
@@ -112,7 +114,7 @@ BEGIN
          '         claimed_at = v_now,',
          '         claimed_at = v_now,
          consent = CASE
-           WHEN NOT v_repeat AND p_consent <> l.consent - ''at_open''
+           WHEN p_consent <> l.consent - ''at_open'' AND pg_catalog.strpos(p_consent::text, ''@'') = 0
              THEN p_consent || pg_catalog.jsonb_build_object(''at_open'', COALESCE(l.consent->''at_open'', l.consent))
            ELSE l.consent
          END,')

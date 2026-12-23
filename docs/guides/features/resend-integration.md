@@ -678,15 +678,19 @@ holds no address. These mails leave no row:
 
 The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
 delivery record's `consent`, the consent gate's own answer, with
-`snapshot_version` and the donor's `preferred_language` as typed. The gate reads
+`snapshot_version` and the donor's `preferred_language`, which is `null` unless
+it reads as a language tag such as `es` or `es-MX`. The gate reads
 hard suppressions only for account mail and staff alerts, so there
 `donor_found: false` and the two false flags mean "not read". Text that is not
 code-like becomes `null`, or `other` for a suppression type, so that a snapshot
-never stops a mail. When a later attempt gets another answer before any call,
-the delivery record and the snapshot both take it and keep the first one under
-`at_open`; a refusal also turns the history row `suppressed`. After a call that
-may have reached Resend the snapshot stays as it was. Every other status change
-waits for #556. A later change to a donor or a suppression changes no snapshot.
+never stops a mail. When a later attempt gets another answer while the record is
+still `pending`, the delivery record and the snapshot both take it and keep the
+first one under `at_open`; a refusal also turns the history row `suppressed`.
+When a record already claimed is taken up again, only the delivery record takes
+the new answer, because the first call may have reached Resend. When the claim
+ends a mail for another reason first (withheld, or a changed request), the later
+answer is not stored. Every other status change waits for #556. A later change
+to a donor or a suppression changes no snapshot.
 
 A new mail purpose must be added to `private.record_mail_communication`; until
 then, opening its record fails. Business code cannot import the provider's send

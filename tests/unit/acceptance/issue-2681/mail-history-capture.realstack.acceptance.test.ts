@@ -568,7 +568,10 @@ describe.skipIf(!ADMIN_URL)(
         const before = await history(a);
         await claim(a, opened.id, later);
 
-        await expect(mailRecord(opened.id)).resolves.toMatchObject({ status });
+        await expect(mailRecord(opened.id)).resolves.toEqual({
+          status,
+          consent: { ...later, at_open: ALLOWED },
+        });
         await expect(history(a)).resolves.toEqual(before);
       },
     );
@@ -611,7 +614,10 @@ describe.skipIf(!ADMIN_URL)(
       ["Español (MX)", null],
       ["", null],
       ["en\n", null],
+      ["Spanish", null],
+      ["555-123-4567", null],
       ["es-MX", "es-MX"],
+      ["en_US", "en_US"],
     ])(
       "opens and claims a mail to a donor whose language is %j",
       async (typed, kept) => {
@@ -662,6 +668,25 @@ describe.skipIf(!ADMIN_URL)(
           },
         }),
       ]);
+    });
+
+    it("claims a mail whose later answer names a suppression with an address", async () => {
+      const opened = await openNow(a, "correction_notice");
+      const before = await history(a);
+
+      const later = {
+        ...OPTED_OUT,
+        suppressions: [{ id: null, type: "asked by jo@parish" }],
+      };
+
+      await expect(claim(a, opened.id, later)).resolves.toMatchObject({
+        claimed: true,
+      });
+      await expect(mailRecord(opened.id)).resolves.toEqual({
+        status: "submitting",
+        consent: ALLOWED,
+      });
+      await expect(history(a)).resolves.toEqual(before);
     });
 
     it.each<[string, Json, Json]>([
