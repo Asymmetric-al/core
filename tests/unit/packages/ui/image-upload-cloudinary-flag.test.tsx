@@ -12,6 +12,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import {
   afterAll,
   afterEach,
@@ -111,6 +112,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  toast.dismiss();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -174,10 +176,12 @@ describe("ImageUpload with NEXT_PUBLIC_CLOUDINARY_ENABLED on", () => {
     { answer: "a 200 that is not JSON", status: 200, body: "<html></html>" },
   ])("says the upload failed when the route sends $answer", async (sent) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(sent.body, { status: sent.status })),
+
+    const fetchMock = vi.fn(
+      async () => new Response(sent.body, { status: sent.status }),
     );
+
+    vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("matchMedia", (media: string) =>
       Object.assign(new EventTarget(), {
         media,
@@ -204,6 +208,7 @@ describe("ImageUpload with NEXT_PUBLIC_CLOUDINARY_ENABLED on", () => {
       { timeout: 10_000 },
     );
     expect(shownMessages()).toEqual(["Upload failed"]);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(onChange).not.toHaveBeenCalled();
   });
 });
