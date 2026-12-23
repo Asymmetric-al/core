@@ -1,6 +1,9 @@
 import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
 
 import type { RecurringInvoice } from "../donate/recurring-contract";
+import { cardDetails } from "../donate/recurring-operations/contract";
 
 export const DEFERRED_EVENT_TYPES: ReadonlySet<string> = new Set([
   "charge.refunded",
@@ -28,6 +31,37 @@ export const SUBSCRIPTION_EVENT_TYPES: ReadonlySet<string> = new Set([
   "customer.subscription.deleted",
 ]);
 
+export const PAYMENT_METHOD_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "payment_method.updated",
+  "payment_method.automatically_updated",
+]);
+
+const storedPaymentMethodEvent = z.object({
+  id: z.string(),
+  object: z.string().optional(),
+  api_version: z.string().nullish(),
+  account: z.string().nullish(),
+  created: z.number(),
+  livemode: z.boolean(),
+  type: z.string(),
+  data: z
+    .object({
+      object: z.object({
+        id: z.string(),
+        object: z.string(),
+        type: z.string(),
+        card: cardDetails.optional().catch(undefined),
+      }),
+    })
+    .or(z.unknown().transform(() => ({ object: {} }))),
+});
+
+export function storedEventPayload(type: string, payload: Json): Json {
+  return PAYMENT_METHOD_EVENT_TYPES.has(type)
+    ? toJson(storedPaymentMethodEvent.parse(payload))
+    : payload;
+}
+
 export function isDeferredEventType(type: string): boolean {
   return (
     type.startsWith("charge.refund") ||
@@ -47,7 +81,10 @@ export function paymentEventRoute(type: string): PaymentEventRoute {
     return "invoice";
   }
 
-  if (SUBSCRIPTION_EVENT_TYPES.has(type)) {
+  if (
+    SUBSCRIPTION_EVENT_TYPES.has(type) ||
+    PAYMENT_METHOD_EVENT_TYPES.has(type)
+  ) {
     return "subscription";
   }
 

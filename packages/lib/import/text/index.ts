@@ -1,6 +1,11 @@
 export { assertPlanCurrent, buildPlan } from "./plan";
 
-export { proposeSeparator, readText } from "./reader";
+export {
+  proposeSeparator,
+  proposeSeparatorInParts,
+  readText,
+  readTextInParts,
+} from "./reader";
 
 export type {
   ImportColumnDecision,
@@ -21,10 +26,13 @@ export type {
   ImportTextErrorCode,
   ImportTextFailure,
   ImportTextFileType,
+  ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,
   ImportTextSeparator,
   ImportTextSource,
+  ImportTextSummary,
   PlanRevisions,
 } from "./types";

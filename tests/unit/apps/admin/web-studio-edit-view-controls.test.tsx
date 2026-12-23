@@ -20,6 +20,7 @@ import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useState } from "react";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
@@ -53,7 +54,6 @@ const fixture = {
   info: documentInfo(),
   user: { id: ME },
   previewURL: "/web-studio/preview/pages/42",
-  setPreviewURL: vi.fn<(url: string) => void>(),
 };
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload supplies lock ownership, publish permissions and form controls from its live document store. These cases hold those inputs fixed for the Studio refusal checks.
@@ -97,11 +97,11 @@ vi.mock(
     useFormModified: () => false,
     useFormProcessing: () => false,
     useFormSubmitted: () => false,
-    useLivePreviewContext: () => ({
-      isLivePreviewEnabled: false,
-      previewURL: fixture.previewURL,
-      setPreviewURL: fixture.setPreviewURL,
-    }),
+    useLivePreviewContext: () => {
+      const [previewURL, setPreviewURL] = useState(fixture.previewURL);
+
+      return { isLivePreviewEnabled: false, previewURL, setPreviewURL };
+    },
     usePreferences: () => ({
       getPreference: vi.fn(async () => undefined),
       setPreference: vi.fn(async () => undefined),
@@ -199,9 +199,13 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
   it("points the preview at the open document when it still holds another document's address", () => {
     fixture.previewURL = "/web-studio/preview/pages/41";
     editor();
-    expect(fixture.setPreviewURL).toHaveBeenCalledExactlyOnceWith(
-      "/web-studio/preview/pages/42",
-    );
+    expect(
+      new Set(
+        screen
+          .getAllByRole("link", { name: /preview/i })
+          .map((link) => link.getAttribute("href")),
+      ),
+    ).toEqual(new Set(["/web-studio/preview/pages/42"]));
   });
 
   it("never says another editor is active on the person's own lock", () => {

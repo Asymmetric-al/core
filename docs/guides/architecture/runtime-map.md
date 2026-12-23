@@ -148,12 +148,14 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | App        | Route family                                                   | Runtime policy                        | Reason                                                                  |
 | ---------- | -------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
 | admin      | `/api/admin/accounting`                                        | Node.js (no `runtime` segment export) | Caller-session Accounting doorway and setup (`withOperation`)           |
+| admin      | `/api/admin/accounting/policy`                                 | Node.js (no `runtime` segment export) | Caller-session accounting rules, read and confirm (`withOperation`)     |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |
 | admin      | `/api/admin/contributions`                                     | Node.js (no `runtime` segment export) | Caller-session contribution list (`withOperation`)                      |
 | admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
 | admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
+| admin      | `/api/admin/contributions/deductibility`                       | Node.js (no `runtime` segment export) | Caller-token answer for one gift line (`withOperation`)                 |
 | admin      | `/api/admin/contributions/large-gift-threshold`                | Node.js (no `runtime` segment export) | Caller-token large-gift threshold setting (`withOperation`)             |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
 | admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
@@ -202,6 +204,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/member-care/thread`                                | Node.js (no `runtime` segment export) | Caller token (`withOperation`, `care.access`)                           |
 | admin      | `/api/admin/members/invitations`                               | Node.js (no `runtime` segment export) | Request-scoped member invitation commands                               |
 | admin      | `/api/admin/members/invitations/[invitationId]/revoke`         | Node.js (no `runtime` segment export) | Request-scoped invitation revocation                                    |
+| admin      | `/api/admin/members/member-care`                               | Node.js (no `runtime` segment export) | Request-scoped change of the caller's own Member Care access            |
 | admin      | `/api/admin/members/revoke`                                    | Node.js (no `runtime` segment export) | Request-scoped membership revocation                                    |
 | admin      | `/api/admin/members/role`                                      | Node.js (no `runtime` segment export) | Request-scoped membership role change                                   |
 | admin      | `/api/admin/mission-control/automations`                       | Node.js (no `runtime` segment export) | Mission Control automations, admin client                               |
@@ -210,7 +213,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/organization-funds`                                | Node.js (no `runtime` segment export) | Caller-token organization funds list and create (`withOperation`)       |
 | admin      | `/api/admin/organization-funds/[fundId]`                       | Node.js (no `runtime` segment export) | Caller-token organization fund edit (`withOperation`)                   |
 | admin      | `/api/admin/organization-funds/[fundId]/close`                 | Node.js (no `runtime` segment export) | Caller-token organization fund close (`withOperation`)                  |
+| admin      | `/api/admin/organization-funds/[fundId]/deductibility`         | Node.js (no `runtime` segment export) | Caller-token fund deductibility answer (`withOperation`)                |
 | admin      | `/api/admin/organization-funds/[fundId]/visibility`            | Node.js (no `runtime` segment export) | Caller-token organization fund visibility (`withOperation`)             |
+| admin      | `/api/admin/organization-funds/deductibility-defaults`         | Node.js (no `runtime` segment export) | Caller-token deductibility defaults (`withOperation`)                   |
 | admin      | `/api/admin/organization-funds/gifts`                          | Node.js (no `runtime` segment export) | Caller-token organization fund gift set (`withOperation`)               |
 | admin      | `/api/admin/organization-funds/shortcuts`                      | Node.js (no `runtime` segment export) | Caller-token organization fund shortcuts (`withOperation`)              |
 | admin      | `/api/admin/organization-funds/summary`                        | Node.js (no `runtime` segment export) | Caller-token organization fund figures (`withOperation`)                |
@@ -436,32 +441,9 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
 | admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                                                   |
 | admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |
+| admin | `/api/admin/contributions/[contributionId]/deductibility`    | Node.js (no `runtime` segment export) | Caller-token read of what the donor received, by gift line                                        |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file`     | Node.js (no `runtime` segment export) | Staff receipt file state                                                                          |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf` | Node.js (no `runtime` segment export) | Staff receipt file PDF download                                                                   |
-
-## Private operator service: factory Console (VM 100)
-
-`apps/factory-console` (`@asym/factory-console`) is the owner-only operator
-Console for the Core software factory. It is not a product app and is never
-deployed to Vercel: it has no Vercel project, `vercel.json`, Sentry release,
-health contract or production promotion. It runs only on VM 100 `core-dev` as
-the standalone Next.js `server.js` of `core-factory-console.service`, bound to
-guest loopback `127.0.0.1:39342` and reached through the owner's SSH tunnel;
-`bun run dev` / `start` in the app bind `127.0.0.1:3092` for local work. All
-configuration is server-only (`CONSOLE_*`, `ARCHON_*`, `FACTORY_*`; no
-`NEXT_PUBLIC_*`, Supabase or CRM secret), and its backends are the Archon
-engine on `127.0.0.1:39190`, the Archon CLI and the installed pack's
-`control.mjs` (see `apps/factory-console/README.md`). Its App Router lives in
-`src/app`; the same no-segment-export rule applies.
-
-CI compiles it as an operator target on develop pull requests that touch the
-app or a workspace package it depends on, never in product release or
-merge-queue compilation (`OPERATOR_BUILD_APPS` in
-`scripts/verify/ci-build-policy.mjs`).
-
-| App             | Route family             | Runtime policy                        | Reason                                                     |
-| --------------- | ------------------------ | ------------------------------------- | ---------------------------------------------------------- |
-| factory-console | `/api/console/[...path]` | Node.js (no `runtime` segment export) | Basic-auth loopback BFF; spawns Archon CLI / `control.mjs` |
 
 ## Phase 22 D17 public-subject runtime split
 

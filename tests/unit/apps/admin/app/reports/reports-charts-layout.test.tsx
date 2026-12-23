@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -328,6 +329,52 @@ describe("FR-75 (c): a long fund name stays inside its own band of the chart", (
       }
     },
   );
+
+  it("titles each label with its full name, whether it is 60 characters long or too long to show", async () => {
+    const name = "Rural Community Health and Clean Water in the North Highland";
+    expect(name).toHaveLength(60);
+    window.innerWidth = 390;
+    render(
+      <ReportsCharts
+        giving={[
+          { label: name, amount: 1000 },
+          { label: LONG_NAME, amount: 500 },
+        ]}
+        donors={[
+          { label: name, donors: 12 },
+          { label: LONG_NAME, donors: 5 },
+        ]}
+        coverage="All 2 funds."
+        isEmpty={false}
+        period="All time"
+      />,
+    );
+
+    const expectFullNames = async (chartTitle: string) => {
+      const chart = await screen.findByRole(
+        "application",
+        { name: chartTitle },
+        { timeout: 10_000 },
+      );
+
+      const shownBeside = (fullName: string) => {
+        const image = within(chart).getByText(fullName, {
+          selector: "title",
+        }).parentElement;
+
+        expect(image?.getAttribute("role")).toBe("img");
+
+        return image?.querySelector("text")?.textContent;
+      };
+
+      expect(shownBeside(name)).toMatch(/^Rural Community/);
+      expect(shownBeside(LONG_NAME)).toMatch(/^The Very Long.*…$/);
+    };
+
+    await expectFullNames("Giving by fund");
+    fireEvent.click(screen.getByRole("button", { name: "Donors" }));
+    await expectFullNames("Donors by fund");
+  });
 
   it("keeps a name that fits whole", async () => {
     await renderAt(390);
