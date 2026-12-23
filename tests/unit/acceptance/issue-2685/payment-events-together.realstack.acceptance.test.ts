@@ -547,59 +547,203 @@ describe.skipIf(!ADMIN_URL)(
       await expect(books([fx.A])).resolves.toEqual({ rows: [], gifts: 0 });
     }, 60_000);
 
-    it("keeps the newer details of a card that Stripe updated while the invoice was read", async () => {
-      const { fx, renewal } = await oneRenewal();
-      const method = stripeId("pm");
+    const cardOf = (id: string, exp_year: number) => ({
+      id,
+      object: "payment_method",
+      type: "card",
+      card: { brand: "visa", last4: "4242", exp_month: 4, exp_year },
+    });
 
-      const card = (exp_year: number) => ({
-        id: method,
-        object: "payment_method",
-        type: "card",
-        card: { brand: "visa", last4: "4242", exp_month: 4, exp_year },
-      });
-
-      await rowsOf(
+    const storeCard = ({ gift }: Renewal, method: string) =>
+      rowsOf(
         db,
         "UPDATE public.recurring_cohorts SET default_pm_id = $2, pm_brand = 'visa', pm_last4 = '4242', pm_exp_month = 4, pm_exp_year = 2028 WHERE id = $1",
-        [renewal.gift.cohort, method],
+        [gift.cohort, method],
       );
 
-      const updates = deliverer(client, async () => {
+    const cardsShown = (made: Renewal[]) =>
+      Promise.all(
+        made.map(async ({ gift }) => {
+          const [cohort] = await rowsOf(
+            db,
+            "SELECT default_pm_id, pm_brand, pm_last4, pm_exp_month, pm_exp_year FROM public.recurring_cohorts WHERE id = $1",
+            [gift.cohort],
+          );
+
+          return cohort;
+        }),
+      );
+
+    const shown = (default_pm_id: string, pm_exp_year: number) => ({
+      default_pm_id,
+      pm_brand: "visa",
+      pm_last4: "4242",
+      pm_exp_month: 4,
+      pm_exp_year,
+    });
+
+    async function payWhileCardsChange(
+      { paid, paidAt, pi }: Renewal,
+      method: string,
+      changes: ProviderEvent[],
+    ) {
+      const report = deliverer(client, async () => {
         throw new Error("A card event reads no invoice");
       });
 
       const send = deliverer(client, async ({ invoiceId }) => {
-        const old = {
-          ...paidWith(invoiceId, renewal.pi),
-          payment_method: card(2027),
+        for (const change of changes) {
+          await expect(report(change)).resolves.toMatchObject({ status: 200 });
+        }
+
+        return {
+          ...paidWith(invoiceId, pi),
+          payment_method: cardOf(method, 2027),
         };
-
-        await expect(
-          updates(
-            providerEvent(
-              fx.A,
-              "payment_method.automatically_updated",
-              card(2033),
-              renewal.paidAt + 600,
-            ),
-          ),
-        ).resolves.toMatchObject({ status: 200 });
-
-        return old;
       });
 
-      await expect(send(renewal.paid)).resolves.toEqual({
+      await expect(send({ ...paid, created: paidAt })).resolves.toEqual({
         status: 200,
         outcome: "applied",
       });
+    }
 
-      const [cohort] = await rowsOf(
-        db,
-        "SELECT default_pm_id, pm_exp_year FROM public.recurring_cohorts WHERE id = $1",
-        [renewal.gift.cohort],
-      );
+    it.each([
+      {
+        name: "newer than the payment, for the stored card",
+        stored: "this card",
+        changes: [{ seconds: 600, year: 2033 }],
+        year: 2033,
+      },
+      {
+        name: "of the payment's own second, for the stored card",
+        stored: "this card",
+        changes: [{ seconds: 0, year: 2033 }],
+        year: 2033,
+      },
+      {
+        name: "newer than the payment, for a gift without a stored card",
+        stored: "no card",
+        changes: [{ seconds: 600, year: 2033 }],
+        year: 2033,
+      },
+      {
+        name: "of the payment's own second, for a gift without a stored card",
+        stored: "no card",
+        changes: [{ seconds: 0, year: 2033 }],
+        type: "payment_method.updated",
+        year: 2033,
+      },
+      {
+        name: "newer than the payment, for a gift that showed another card",
+        stored: "another card",
+        changes: [{ seconds: 600, year: 2033 }],
+        year: 2033,
+      },
+      {
+        name: "newer than the payment, the newest delivered first",
+        stored: "no card",
+        changes: [
+          { seconds: 600, year: 2033 },
+          { seconds: 300, year: 2031 },
+        ],
+        year: 2033,
+      },
+      {
+        name: "newer than the payment, two of one second, for a gift without a stored card",
+        stored: "no card",
+        changes: [
+          { seconds: 600, year: 2031 },
+          { seconds: 600, year: 2033 },
+        ],
+        year: 2033,
+      },
+      {
+        name: "newer than the payment, two of one second, for the stored card",
+        stored: "this card",
+        changes: [
+          { seconds: 600, year: 2031 },
+          { seconds: 600, year: 2033 },
+        ],
+        year: 2033,
+      },
+      {
+        name: "older than the payment, for the stored card",
+        stored: "this card",
+        changes: [{ seconds: -600, year: 2026 }],
+        year: 2027,
+      },
+      {
+        name: "older than the payment, for a gift without a stored card",
+        stored: "no card",
+        changes: [{ seconds: -600, year: 2026 }],
+        year: 2027,
+      },
+    ])(
+      "shows the newest card details when a card changes while the invoice is read: $name",
+      async ({
+        stored: before,
+        changes,
+        type = "payment_method.automatically_updated",
+        year,
+      }) => {
+        const { fx, renewal } = await oneRenewal();
+        const method = stripeId("pm");
 
-      expect(cohort).toEqual({ default_pm_id: method, pm_exp_year: 2033 });
+        if (before !== "no card") {
+          await storeCard(
+            renewal,
+            before === "this card" ? method : stripeId("pm"),
+          );
+        }
+
+        await payWhileCardsChange(
+          renewal,
+          method,
+          changes.map((change) =>
+            providerEvent(
+              fx.A,
+              type,
+              cardOf(method, change.year),
+              renewal.paidAt + change.seconds,
+            ),
+          ),
+        );
+
+        await expect(cardsShown([renewal])).resolves.toEqual([
+          shown(method, year),
+        ]);
+      },
+      60_000,
+    );
+
+    it("takes no card details from another gift's card, nor from another organization's account", async () => {
+      const { fx, renewal } = await oneRenewal();
+      const [other] = await renewals(fx, 1, 7000);
+      const neighbour = requiredFixture(other);
+      const method = stripeId("pm");
+      const theirs = stripeId("pm");
+      await storeCard(neighbour, theirs);
+
+      await payWhileCardsChange(renewal, method, [
+        providerEvent(
+          fx.A,
+          "payment_method.updated",
+          cardOf(theirs, 2033),
+          renewal.paidAt + 600,
+        ),
+        providerEvent(
+          fx.B,
+          "payment_method.updated",
+          cardOf(method, 2034),
+          renewal.paidAt + 600,
+        ),
+      ]);
+
+      await expect(cardsShown([renewal, neighbour])).resolves.toEqual([
+        shown(method, 2027),
+        shown(theirs, 2033),
+      ]);
     }, 60_000);
   },
 );

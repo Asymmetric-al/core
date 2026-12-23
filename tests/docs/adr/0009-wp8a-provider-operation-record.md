@@ -810,14 +810,15 @@ writes a line-based intake, a provider request or a connected payment event.
 
     For the payment, an invoice read earlier is as good as one read under
     the lease: a paid invoice keeps its payment and lines. The card it names
-    can change. If a card event is processed between the read and the claim,
-    the database keeps the event's details when the event is later than the
-    payment and the commitment already uses that card. Two cases remain in
-    which the older details are stored: the event has the same second as the
-    payment, or the commitment had no stored card or another one. The donor
-    then sees old card details until the next payment or card event, and can
-    get the notice that the card has expired. No charge uses these details.
-    Closing this needs a change to `private.record_recurring_card`.
+    can change. A card event processed between the read and the claim is the
+    newer report, so the donor must see its details.
+    `private.record_recurring_card` decides this (`20270356010000`). It looks
+    up the newest processed event of that card from the payment's second on.
+    A commitment that already shows the card keeps it. One that takes the
+    card from the payment takes the event's details. The lookup runs under
+    the lease, so card events have their own index (`20270356005000`): with
+    100,000 stored events on the account it takes under a millisecond, and
+    about 70 without the index.
 
     **Thirty seconds are enough** because the lease covers database calls
     only. Every function that applies, defers or fails an event locks the
