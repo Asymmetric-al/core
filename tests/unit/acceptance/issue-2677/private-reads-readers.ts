@@ -385,6 +385,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
+  read_field_accounts_doorway:
+    "a legal entity's name and that its Field Accounts have not started",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_publish_hosts: "the organization's public web addresses",

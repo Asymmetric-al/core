@@ -5351,6 +5351,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1133/field-accounts-harness.ts",
+    "scope": "test",
+    "line": 69,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2147/starting-guide-service.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 20,

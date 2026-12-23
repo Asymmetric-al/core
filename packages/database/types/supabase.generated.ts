@@ -21052,6 +21052,10 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_field_accounts_doorway: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;

@@ -93,6 +93,7 @@ const NEW_CAPABILITIES = {
     s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.confirm_policy": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
+  "field_accounts.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
 } satisfies Record<
   string,
   (assignment: (typeof ASSIGNMENTS)[number]) => boolean
