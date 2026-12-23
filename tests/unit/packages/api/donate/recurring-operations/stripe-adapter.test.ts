@@ -1170,7 +1170,13 @@ test("passes a parameters object before connected retrieval options and keeps co
   await adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" });
   expect(stripe.invoices.retrieve).toHaveBeenCalledWith(
     "in_1",
-    { expand: ["payments"] },
+    {
+      expand: [
+        "payments",
+        "payments.data.payment.payment_intent",
+        "parent.subscription_details.subscription.default_payment_method",
+      ],
+    },
     options,
   );
   stripe.invoices.retrieve.mockResolvedValue({
@@ -1186,6 +1192,156 @@ test("passes a parameters object before connected retrieval options and keeps co
     { expand: ["confirmation_secret"] },
     options,
   );
+});
+
+const savedCard = {
+  id: "pm_1",
+  object: "payment_method",
+  type: "card",
+  customer: "cus_1",
+  billing_details: { name: "Private Name" },
+  card: {
+    brand: "visa",
+    last4: "4242",
+    exp_month: 1,
+    exp_year: 2027,
+    fingerprint: "PrivatePrint",
+    country: "US",
+  },
+};
+
+const cardOnly = {
+  id: "pm_1",
+  type: "card",
+  card: { brand: "visa", last4: "4242", exp_month: 1, exp_year: 2027 },
+};
+
+const paidInvoice = (paidWith: unknown, saved: unknown) => ({
+  id: "in_1",
+  livemode: false,
+  parent: {
+    subscription_details: {
+      subscription: { id: "sub_1", default_payment_method: saved },
+    },
+  },
+  payments: {
+    data: [
+      {
+        status: "paid",
+        payment: {
+          type: "payment_intent",
+          payment_intent: {
+            id: "pi_1",
+            client_secret: "opaque",
+            payment_method: paidWith,
+          },
+        },
+      },
+    ],
+  },
+});
+
+const readPayments = {
+  data: [
+    {
+      status: "paid",
+      payment: { type: "payment_intent", payment_intent: "pi_1" },
+    },
+  ],
+};
+
+test.each([
+  ["the saved card", "pm_1", savedCard, { payment_method: cardOnly }],
+  [
+    "a bank account",
+    "pm_1",
+    { id: "pm_1", type: "us_bank_account" },
+    { payment_method: { id: "pm_1", type: "us_bank_account" } },
+  ],
+  [
+    "a card with a malformed expiry",
+    "pm_1",
+    { ...savedCard, card: { ...savedCard.card, exp_month: 13 } },
+    { payment_method: { id: "pm_1", type: "card" } },
+  ],
+  [
+    "another method than the saved one",
+    "pm_2",
+    savedCard,
+    { payment_method: { id: "pm_2" } },
+  ],
+  ["no saved method", "pm_1", null, { payment_method: { id: "pm_1" } }],
+  ["no payment method", null, savedCard, {}],
+])(
+  "an invoice paid with %s names only what a gift keeps",
+  async (_, paidWith, saved, expected) => {
+    stripe.invoices.retrieve.mockResolvedValue(paidInvoice(paidWith, saved));
+
+    const invoice = await adapter.retrieveInvoiceWithPayments({
+      ...input,
+      invoiceId: "in_1",
+    });
+
+    expect(invoice).toEqual({
+      id: "in_1",
+      livemode: false,
+      payments: readPayments,
+      ...expected,
+    });
+  },
+);
+
+test("reads the payments alone when the provider refuses the card expansion", async () => {
+  stripe.invoices.retrieve
+    .mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        message: "This property cannot be expanded.",
+        statusCode: 400,
+      }),
+    )
+    .mockResolvedValueOnce({
+      id: "in_1",
+      livemode: false,
+      payments: readPayments,
+    });
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).resolves.toEqual({ id: "in_1", livemode: false, payments: readPayments });
+  expect(stripe.invoices.retrieve).toHaveBeenLastCalledWith(
+    "in_1",
+    { expand: ["payments"] },
+    options,
+  );
+});
+
+test("an unavailable provider is not asked a second time", async () => {
+  stripe.invoices.retrieve.mockRejectedValue(new Error("offline"));
+  await expect(
+    adapter.retrieveInvoiceWithPayments({ ...input, invoiceId: "in_1" }),
+  ).rejects.toThrow("offline");
+  expect(stripe.invoices.retrieve).toHaveBeenCalledOnce();
+});
+
+test("a confirmed card change answers with the new card, or without details when there are none", async () => {
+  stripe.subscriptions.update.mockResolvedValue({
+    id: "sub_1",
+    livemode: false,
+    default_payment_method: "pm_1",
+  });
+  stripe.setupIntents.retrieve
+    .mockResolvedValueOnce({ ...verifiedSetup, payment_method: savedCard })
+    .mockResolvedValueOnce(verifiedSetup);
+  await expect(
+    adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).resolves.toEqual({
+    result: "succeeded",
+    providerObjectId: "sub_1",
+    paymentMethod: cardOnly,
+  });
+  await expect(
+    adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).resolves.toEqual({ result: "succeeded", providerObjectId: "sub_1" });
 });
 
 test("stops between calls when time runs out and never leaks a provider exception", async () => {
