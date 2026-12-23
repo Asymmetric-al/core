@@ -301,6 +301,27 @@ describe("AL-2147: reading the guide", () => {
     expect(view.getByText("Nothing here right now")).toBeTruthy();
   });
 
+  it("does not bring the menu entry back with a read that began before the page learned of the Disable", async () => {
+    const early = Promise.withResolvers<Response>();
+    answers.entry = () => early.promise;
+    answers.guide = NONE;
+
+    const view = show(
+      <AppShell role="missionary">
+        <GettingStartedPage />
+      </AppShell>,
+      "/resources/getting-started",
+    );
+
+    await view.findByText("Nothing here right now");
+    early.resolve(OFFERED.entry());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(resourcesInMenu(view)).toHaveLength(0);
+    expect(view.getByText("Nothing here right now")).toBeTruthy();
+  });
+
   it("takes the guide and the menu entry away once staff disable it", async () => {
     const view = show(
       <AppShell role="missionary">
