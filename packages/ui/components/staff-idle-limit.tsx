@@ -27,9 +27,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
 
-import { Alert, AlertDescription, AlertTitle } from "./shadcn/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -179,7 +177,6 @@ function focusedElement(): HTMLElement | null {
 }
 
 const CONCEALED = "data-staff-session-concealed";
-const ENDED = "data-staff-session-ended";
 
 type Sent = { wall: number; elapsed: number };
 
@@ -374,7 +371,6 @@ export function StaffIdleLimit({
   const focusBeforeWarning = useRef<HTMLElement | null>(null);
   const [verifiedReturns, setVerifiedReturns] = useState(0);
   const [unverified, setUnverified] = useState(false);
-  const [shownAfterEnd, setShownAfterEnd] = useState(false);
   const signInAgain = useRef<HTMLButtonElement>(null);
   const [holding, setHolding] = useState<"covered" | "unverified" | null>(null);
   const checkAgain = useRef<(() => void) | null>(null);
@@ -399,7 +395,6 @@ export function StaffIdleLimit({
 
     const marker = concealment.current;
     marker?.toggleAttribute(CONCEALED, concealed);
-    marker?.toggleAttribute(ENDED, next === "ended");
 
     if (marker && concealed) {
       marker.textContent = "";
@@ -456,29 +451,6 @@ export function StaffIdleLimit({
         : undefined,
     [holdTypedWork, transition],
   );
-
-  const showPageAfterEnd = useCallback(() => {
-    if (session.current !== "ended") {
-      return;
-    }
-
-    concealment.current?.removeAttribute(CONCEALED);
-    setShownAfterEnd(true);
-  }, []);
-
-  useEffect(() => {
-    if (!shownAfterEnd) {
-      return;
-    }
-
-    const target = returnFocus.current;
-    returnFocus.current = null;
-
-    if (target?.isConnected) {
-      target.focus({ preventScroll: true });
-    }
-  }, [shownAfterEnd]);
-  const ended = status === "ended";
 
   const shown = shownWarning(status, warning, signOutNotice?.warning);
 
@@ -921,7 +893,7 @@ export function StaffIdleLimit({
     );
   }
 
-  if (status === "ended" && !shownAfterEnd) {
+  if (status === "ended") {
     return (
       <>
         {marker}
@@ -938,14 +910,10 @@ export function StaffIdleLimit({
               <AlertDialogTitle>Your session has ended</AlertDialogTitle>
               <AlertDialogDescription>
                 Sign in again to continue. Nothing on this page can be saved
-                now. If you have unsaved work here, show the page and copy it
-                first.
+                now.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <Button variant="outline" onClick={showPageAfterEnd}>
-                Show page to copy work
-              </Button>
               <Button ref={signInAgain} onClick={() => reloadDocument()}>
                 Sign in again
               </Button>
@@ -1004,28 +972,6 @@ export function StaffIdleLimit({
   return (
     <>
       {marker}
-      {ended
-        ? createPortal(
-            <div
-              data-staff-session-status=""
-              className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md"
-            >
-              <Alert variant="destructive">
-                <AlertTitle>Your session has ended</AlertTitle>
-                <AlertDescription>
-                  <p>
-                    Copy anything you want to keep, then sign in again. Nothing
-                    on this page can be saved.
-                  </p>
-                  <Button size="sm" onClick={() => reloadDocument()}>
-                    Sign in again
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            </div>,
-            document.body,
-          )
-        : null}
       <AlertDialog
         open={shown !== null}
         onOpenChange={(open) => {
