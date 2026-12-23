@@ -54,7 +54,7 @@
 --                   WHERE tgrelid = 'public.posted_gifts'::regclass
 --                     AND tgname = 'posted_gifts_record_dating_fact') AS committed;
 --
--- Down: rollback_20270268170000_al573_gift_dating_facts.sql
+-- Down: rollback_20270271020000_al573_gift_dating_facts.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

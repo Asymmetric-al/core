@@ -1,4 +1,4 @@
--- Rollback of 20270268170000_al573_gift_dating_facts.sql (AL-573).
+-- Rollback of 20270271020000_al573_gift_dating_facts.sql (AL-573).
 -- New gifts are no longer given a dating fact. Posting itself goes on as
 -- before. public.contribution_dating_facts, its rows, its guards, its grants
 -- and its field_policies rows stay: the rows are permanent records of gifts
