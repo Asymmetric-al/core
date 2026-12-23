@@ -14,11 +14,14 @@ async function expectRegistrationPolicyUI(
   if (registrationEnabled) {
     await expect(page.getByLabel("First Name")).toHaveCount(0);
     await expect(page.getByLabel("Last Name")).toHaveCount(0);
-    await expect(page.getByLabel("Email")).toBeVisible();
+    await expect(
+      page.getByText(/start from your organization’s website/),
+    ).toBeVisible();
+    await expect(page.getByLabel("Email")).toHaveCount(0);
     await expect(page.getByLabel("Password")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Create Account" }),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     // Public registration must not expose privileged role selection.
     await expect(page.getByText("I am a...")).toHaveCount(0);

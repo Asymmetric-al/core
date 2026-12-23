@@ -322,7 +322,7 @@ test("CRM notes and the location list show full titles on a phone", async ({
   ).toBeVisible();
 });
 
-test("the relationship list can load its second page by touch", async ({
+test("the relationship list shows the first card and loads its second page by touch", async ({
   page,
 }) => {
   const { datasets, endpoints } = buildPopulatedBodies();
@@ -360,12 +360,30 @@ test("the relationship list can load its second page by touch", async ({
     exact: true,
   });
 
-  await expect(list.getByRole("listitem")).toHaveCount(initial.rows.length);
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(initial.rows.length);
+  await page.evaluate(() => document.fonts.ready);
+  await expect(cards.first()).toBeInViewport({ ratio: 1 });
+
+  const toggle = page.getByRole("button", { name: "Relationship summary" });
+  const summary = page.getByRole("region", { name: "Relationship summary" });
+  await expect(summary).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.tap();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(summary).toBeVisible();
+  await expect(summary.getByText("Monthly commitments")).toBeVisible();
+  await toggle.tap();
+  await expect(summary).toBeHidden();
+  await expect(cards.first()).toBeInViewport({ ratio: 1 });
   await more.tap();
   await expect(list.getByRole("listitem")).toHaveCount(
     datasets.crmRelationships.length,
   );
   await expect(more).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(summary).toBeVisible();
+  await expect(toggle).toBeHidden();
 });
 
 test("Support search keeps the query visible and shows full assignee options", async ({

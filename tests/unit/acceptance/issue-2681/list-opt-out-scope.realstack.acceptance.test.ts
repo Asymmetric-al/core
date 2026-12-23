@@ -25,7 +25,7 @@ import {
 } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 
-const MIGRATION = "20270268054000_al2350_list_opt_out_scope.sql";
+const MIGRATION = "20270268125000_al2350_list_opt_out_scope.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const list = async (db: Client, tenant: string, name: string = randomUUID()) =>

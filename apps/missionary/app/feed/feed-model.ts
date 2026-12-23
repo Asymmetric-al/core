@@ -102,7 +102,6 @@ export const postRow = z.looseObject({
   comment_count: z.number().nullish(),
   user_liked: z.boolean().nullish(),
   user_prayed: z.boolean().nullish(),
-  user_fired: z.boolean().nullish(),
   comments: z.array(z.unknown()).nullish(),
 });
 

@@ -151,7 +151,7 @@ async function register(
   await expect(asking.locator('input[type="password"]')).toHaveCount(0);
   await asking.getByRole("button", { name: "Create account" }).click();
   await expect(
-    asking.getByText(`If ${email} can register here, we’ve sent it a link`),
+    asking.getByText("If that address can register, we’ve sent it a link"),
   ).toBeVisible();
 
   const sent = await mailed(email);

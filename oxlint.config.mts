@@ -866,7 +866,6 @@ const scoped: Reasoned[] = [
         "apps/factory-console/tests/**/*.test.ts",
         "tests/integration/api-contract/**/*.test.ts",
         "packages/{api,auth}/tests/oracles/**/*.oracle.ts",
-        "tests/unit/acceptance/issue-2206/probe/*.probe.ts",
       ],
       excludeFiles: e2e,
       rules: vitestRules,

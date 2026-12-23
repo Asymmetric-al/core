@@ -992,7 +992,7 @@
     },
     {
       "path": "tests/unit/acceptance/issue-2068/**",
-      "files": 9,
+      "files": 5,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1033,28 +1033,7 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/acceptance/issue-2183/**",
-      "files": 4,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
       "path": "tests/unit/acceptance/issue-2201/**",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/acceptance/issue-2206/**",
-      "files": 7,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/acceptance/issue-2215/**",
       "files": 1,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
@@ -1070,13 +1049,6 @@
     {
       "path": "tests/unit/acceptance/issue-2223/**",
       "files": 4,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
-      "path": "tests/unit/acceptance/issue-2224/**",
-      "files": 11,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
