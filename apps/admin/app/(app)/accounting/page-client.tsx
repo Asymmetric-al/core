@@ -363,6 +363,10 @@ function Doorway({
   const { legalEntity, setup, freshness, authorities, sources } = doorway;
   const started = setup.status === "started";
 
+  const someReady = sources.some(
+    ({ status }) => status === "ready" || status === "partly_ready",
+  );
+
   const start = useMutation({
     mutationFn: () =>
       startAccountingSetup({
@@ -370,7 +374,21 @@ function Doorway({
         expectedRevision: setup.revision,
         commandId,
       }),
-    onSuccess: async () => {
+    onSuccess: async ({ legalEntityId, revision, startedAt }) => {
+      queryClient.setQueryData<AccountingDoorwayAnswer>(
+        ACCOUNTING_QUERY_KEY,
+        (answer) =>
+          answer?.state === "found" &&
+          answer.doorway.legalEntity.id === legalEntityId
+            ? {
+                ...answer,
+                doorway: {
+                  ...answer.doorway,
+                  setup: { status: "started", revision, startedAt },
+                },
+              }
+            : answer,
+      );
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
       heading.current?.focus();
     },
@@ -420,7 +438,11 @@ function Doorway({
             <EmptyMedia variant="icon">
               <Inbox aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>Nothing is ready for accounting yet</EmptyTitle>
+            <EmptyTitle>
+              {someReady
+                ? "Your books aren’t set up yet"
+                : "Nothing is ready for accounting yet"}
+            </EmptyTitle>
             <EmptyDescription>
               {setup.startedAt ? (
                 <>

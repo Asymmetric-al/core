@@ -211,6 +211,18 @@ describe("AL-1041: the Accounting page", () => {
     );
   });
 
+  it("shows a confirmed start even when the page cannot be read again", async () => {
+    const view = show();
+    const button = await view.findByRole("button", { name: "Start setup" });
+    answers.read = refused(503, "x");
+    fireEvent.click(button);
+    await expect(view.findByText("Couldn’t refresh")).resolves.toBeTruthy();
+    expect(
+      view.getByText(/The next step is setting up your books/),
+    ).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Start setup" })).toBeNull();
+  });
+
   it("repeats the same command after an answer it could not read", async () => {
     answers.write = refused(503, "Accounting setup couldn’t be confirmed.");
     const view = show();
@@ -432,6 +444,23 @@ describe("AL-1042: what accounting can use", () => {
     expect(item.textContent).not.toMatch(/ready/iu);
     expect(view.getByText(/nothing for your team to turn on/u)).toBeTruthy();
   });
+
+  it.each(["ready", "partly_ready"])(
+    "does not say that nothing is ready when gifts are %s",
+    async (status) => {
+      answers.read = () =>
+        Promise.resolve(
+          Response.json(found(true, { posted_contributions: status })),
+        );
+      const view = show();
+      await expect(
+        view.findByText("Your books aren’t set up yet"),
+      ).resolves.toBeTruthy();
+      expect(
+        view.queryByText("Nothing is ready for accounting yet"),
+      ).toBeNull();
+    },
+  );
 
   it("has nothing left to explain when all four are ready", async () => {
     answers.read = () =>
