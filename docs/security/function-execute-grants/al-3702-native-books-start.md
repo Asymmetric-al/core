@@ -3,7 +3,7 @@
 | Function                                                                                  | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.accounting_books_state(uuid, uuid)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.accounting_earlier_activity(uuid, uuid)`                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_earlier_activity(uuid, uuid, date)`                                   | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.native_books_can_start(uuid, uuid)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.native_books_attestation()`                                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.native_books_opening(uuid, jsonb)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |

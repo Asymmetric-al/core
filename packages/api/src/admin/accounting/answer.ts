@@ -248,6 +248,7 @@ export const booksRefusalSchema = z.enum([
   "foreign_items",
   "field_office_not_confirmed",
   "opening_date_not_fiscal_year_start",
+  "opening_date_not_offered",
   "attestation_missing",
   "preparation_open",
   "native_books_started",
@@ -279,6 +280,8 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
     "First confirm that every field office keeps its money in U.S. dollars only.",
   opening_date_not_fiscal_year_start:
     "Books must open on the first day of a fiscal year.",
+  opening_date_not_offered:
+    "Books can open only on the first day of this fiscal year or the next one.",
   attestation_missing: "Tick the box to confirm this.",
   preparation_open:
     "These books are already being prepared. Finish or abandon that first.",
@@ -302,12 +305,16 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
 export const BOOKS_CHANGED =
   "These books changed since you opened this page. Check them again before you continue.";
 
+export const BOOKS_OVERTAKEN =
+  "Somebody else changed these books first, so your request wasn’t used. Check what they say now.";
+
 export const booksActivitySchema = z.enum(["gifts", "books"]);
 
 const booksPreparationSchema = z.object({
   preparation: z.number().int().positive(),
   answers: booksAnswersSchema,
   attestation: z.string().min(1),
+  acceptance: z.string().min(1),
   contentSha256: z.string().length(64),
   attestedAt: z.string(),
   attestedByName: z.string().nullable(),
