@@ -1,4 +1,4 @@
--- Rollback of 20270319010000_al2671_tenant_status_priority.sql: the six
+-- Rollback of 20270319010000_al2671_tenant_status_priority.sql: the seven
 -- functions lock the public.tenants row as they did before, without the
 -- tenant_status queue, so a suspension again waits until overlapping commands
 -- stop. Signatures, owners and grants do not change and no row is touched.
@@ -6,6 +6,27 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $patch$
+DECLARE
+  target regprocedure := 'private.set_tenant_deductibility_default(uuid,text)'::regprocedure;
+  body text := pg_catalog.pg_get_functiondef(target);
+  old_text constant text := $old$
+BEGIN
+  PERFORM private.lock_tenant(p_tenant_id);
+  SELECT t.org_settings ->> 'deductibility_policy'
+$old$;
+  new_text constant text := $new$
+BEGIN
+  SELECT t.org_settings ->> 'deductibility_policy'
+$new$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(body, old_text)) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of %', target;
+  END IF;
+  EXECUTE pg_catalog.replace(body, old_text, new_text);
+END
+$patch$;
 
 DO $patch$
 DECLARE

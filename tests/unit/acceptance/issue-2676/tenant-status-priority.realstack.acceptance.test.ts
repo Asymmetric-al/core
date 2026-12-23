@@ -24,6 +24,7 @@ import {
   removeRest2aTenants,
   rest2aWorld,
   said,
+  staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readCommand } from "../issue-2681/postgres-result";
 import { createProviderSession } from "../shared/provider-session";
@@ -521,6 +522,68 @@ describe.skipIf(!ADMIN_URL)(
       expect(save, `${save.code} ${save.message}`).toMatchObject({ ok: true });
       await expect(suspended).resolves.toBe("committed");
     });
+
+    it.each(["the default answer first", "the suspension first"])(
+      "finishes a new default deductibility answer, a suspension and a checkout that all meet, %s",
+      async (order) => {
+        const world = await organization();
+        const administrator = await staff(admin, world, "admin");
+        users.push(administrator.user);
+
+        const [checkout, settings, operatorClient] = await Promise.all([
+          tracked(),
+          tracked(),
+          tracked(),
+        ]);
+
+        const held = await openGift(checkout, world);
+        expect(said(held)).toBe("committed");
+
+        const setDefault = async () => {
+          await settings.query("begin");
+
+          const answer = await asCaller(
+            settings,
+            administrator,
+            "select public.set_deductibility_default($1, null, 'non_deductible', 'Reviewed with the office') as r",
+            [world.tenant],
+          );
+
+          await settings.query(answer.ok ? "commit" : "rollback");
+
+          return answer.ok ? "committed" : answer.code;
+        };
+
+        const suspend = () =>
+          setStatus(operatorClient, world.tenant, "suspended");
+
+        const [first, second] =
+          order === "the default answer first"
+            ? [
+                { client: settings, run: setDefault },
+                { client: operatorClient, run: suspend },
+              ]
+            : [
+                { client: operatorClient, run: suspend },
+                { client: settings, run: setDefault },
+              ];
+
+        const earlier = first.run();
+        await expect(waits(first.client, earlier)).resolves.toBe(true);
+        const later = second.run();
+        await expect(waits(second.client, later)).resolves.toBe(true);
+        await checkout.query("commit");
+
+        const answers = await Promise.all([earlier, later]);
+
+        expect(answers).toEqual(
+          order === "the default answer first"
+            ? ["committed", "committed"]
+            : ["committed", "42501"],
+        );
+        await expect(statusOf(world.tenant)).resolves.toBe("suspended");
+      },
+    );
 
     it("still makes a closure wait for work in flight, then refuses it over the gift that work stored", async () => {
       const world = await organization();

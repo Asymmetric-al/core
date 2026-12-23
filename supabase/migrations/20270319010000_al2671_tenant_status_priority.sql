@@ -35,6 +35,9 @@
 --    public.set_donor_avatar locked the row directly and then wait for a donor
 --    or profile row that a money worker can hold. They now read the status
 --    through private.share_lock_tenant, for the reason given in 2.
+-- 5. private.set_tenant_deductibility_default(uuid, text) locked the row, and
+--    its command joins the queue only afterwards. It now takes
+--    private.lock_tenant first, for the reason given in 2.
 --
 -- What stays: every status check, refusal, message, signature, return shape,
 -- mark, owner and grant. No tenant_guard function gains a privilege on
@@ -45,7 +48,7 @@
 -- During the deploy, a transaction that began under the old functions holds
 -- only the row lock. The row locks still order it against a status change.
 --
--- Locks: metadata only, on the six replaced functions. No row is read or
+-- Locks: metadata only, on the seven replaced functions. No row is read or
 -- written. lock_timeout = '5s' stops rather than queue behind traffic.
 --
 -- Recovery. Nothing here is written to run twice: a run lost between its
@@ -59,7 +62,7 @@
 -- and this file's version, 20270319010000, in place of the section's own.
 --
 -- Down: rollback_20270319010000_al2671_tenant_status_priority.sql restores all
--- six functions. No application change depends on this file.
+-- seven functions. No application change depends on this file.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -168,6 +171,27 @@ BEGIN
     END IF;
     EXECUTE pg_catalog.replace(body, old_text, new_text);
   END LOOP;
+END
+$patch$;
+
+DO $patch$
+DECLARE
+  target regprocedure := 'private.set_tenant_deductibility_default(uuid,text)'::regprocedure;
+  body text := pg_catalog.pg_get_functiondef(target);
+  old_text constant text := $old$
+BEGIN
+  SELECT t.org_settings ->> 'deductibility_policy'
+$old$;
+  new_text constant text := $new$
+BEGIN
+  PERFORM private.lock_tenant(p_tenant_id);
+  SELECT t.org_settings ->> 'deductibility_policy'
+$new$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(body, old_text)) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of %', target;
+  END IF;
+  EXECUTE pg_catalog.replace(body, old_text, new_text);
 END
 $patch$;
 
