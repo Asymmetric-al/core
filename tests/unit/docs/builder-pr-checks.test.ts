@@ -271,7 +271,7 @@ describe("local checks before a pull request", () => {
     expect(ship).toContain("bun run ci:preflight -- --fast");
   });
 
-  it("routes both factory builder roles and the browser example to their owning checks", () => {
+  it("routes the builder role and the browser example to their owning checks", () => {
     expect(readFileSync(".codex/agents/bezalel.toml", "utf-8")).toContain(
       "docs/ci.md",
     );

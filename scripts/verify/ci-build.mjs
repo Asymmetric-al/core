@@ -147,7 +147,7 @@ export function getSharedPackageBuildSteps({
   platform = process.platform,
   strict = false,
   turboBin = TURBO_BIN,
-  apps = getRequestedApps(),
+  apps = NEXT_APPS,
 } = {}) {
   if (platform === "win32") {
     return SHARED_PACKAGES.map((workspace) =>

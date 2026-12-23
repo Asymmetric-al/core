@@ -2074,7 +2074,7 @@
   "tests/unit/scripts/typescript-lint-programs.test.ts": 14,
   "tests/unit/scripts/typescript-programs.test.ts": 1,
   "tests/unit/scripts/unit-test-shards.test.ts": 3,
-  "tests/unit/scripts/unit-tests-runner.test.ts": 8,
+  "tests/unit/scripts/unit-tests-runner.test.ts": 5,
   "tests/unit/scripts/vercel-build-controls.test.ts": 4,
   "tests/unit/scripts/verify-e2e.test.ts": 6,
   "tests/unit/scripts/verify-money-units.test.ts": 1,

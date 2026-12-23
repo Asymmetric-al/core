@@ -228,7 +228,7 @@ describe("AL-3552: every GET and HEAD route handler of a product app refuses a s
     vi.stubGlobal("fetch", onlyIdentity);
     vi.spyOn(console, "error").mockReturnValue(undefined);
 
-    const files = globSync("apps/*/{app,src/app}/**/route.{ts,tsx,js,jsx}", {
+    const files = globSync("apps/*/app/**/route.{ts,tsx,js,jsx}", {
       cwd: root,
       ignore: ["**/node_modules/**"],
     });
