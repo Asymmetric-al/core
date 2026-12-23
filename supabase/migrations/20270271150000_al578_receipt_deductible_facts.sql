@@ -670,53 +670,60 @@ BEGIN
 
   RETURN v_result || pg_catalog.jsonb_build_object('receipt', (
     SELECT pg_catalog.jsonb_build_object(
-             'receipt_number', f.receipt_number,
-             'version', f.facts_version,
-             'issued_at', f.issued_at,
-             'total_amount', f.total_amount_cents,
-             'deductible_amount', f.tax_deductible_amount_cents,
-             'uses_answers', s.uses_answers,
-             'is_before_current_answer', s.uses_answers AND s.differs
+             'receipt_number', r.receipt_number,
+             'version', r.facts_version,
+             'issued_at', r.issued_at,
+             'total_amount', r.total_amount_cents,
+             'deductible_amount', r.tax_deductible_amount_cents,
+             'uses_answers', r.uses_answers,
+             'is_before_current_answer', r.uses_answers AND r.differs
            )
-      FROM public.posted_gifts AS g
-      JOIN public.gift_receipt_facts AS f
-        ON f.tenant_id = g.tenant_id
-       AND f.posted_gift_id = g.id
-     CROSS JOIN LATERAL (
-       SELECT COALESCE(pg_catalog.bool_and(COALESCE(x.line -> 'deductibility' ? 'source', false))
-                AND pg_catalog.sum((x.line ->> 'amount_cents')::BIGINT) = f.total_amount_cents, false) AS uses_answers,
-              pg_catalog.bool_or(
-                current_answer.value -> 'answer' IS DISTINCT FROM x.line -> 'deductibility' -> 'answer'
-                OR (x.line -> 'deductibility' ->> 'source' = 'built_in'
-                    AND current_answer.value ->> 'source' <> 'built_in')
-              ) AS differs
-         FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) AS x(line)
-         LEFT JOIN public.posted_gift_lines AS pl
-           ON pl.tenant_id = g.tenant_id
-          AND pl.posted_gift_id = g.id
-          AND pl.line_number = (x.line ->> 'line_number')::INTEGER
-         LEFT JOIN public.donation_intake_lines AS i
-           ON i.tenant_id = g.tenant_id
-          AND i.donation_id = g.donation_id
-          AND i.line_number = pl.line_number
-          AND i.fund_id IS NOT DISTINCT FROM pl.fund_id
-          AND i.missionary_id IS NOT DISTINCT FROM pl.missionary_id
-        CROSS JOIN LATERAL (
-          SELECT CASE
-                   WHEN i.deductibility_policy IS NOT NULL THEN pg_catalog.jsonb_build_object(
-                     'source', 'line',
-                     'answer', private.deductibility_answer(
-                       i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description))
-                   WHEN pl.is_fee_cover THEN '{"source": "fee_cover", "answer": null}'::JSONB
-                   ELSE private.deductibility_in_force(
-                     g.tenant_id, g.legal_entity_id, (x.line ->> 'fund_id')::UUID)
-                 END AS value
-        ) AS current_answer
-     ) AS s
-     WHERE g.tenant_id = v_ctx.tenant_id
-       AND g.donation_id = p_donation_id
-     ORDER BY f.facts_version DESC
-     LIMIT 1
+      FROM (
+        SELECT f.receipt_number, f.facts_version, f.issued_at,
+               f.total_amount_cents, f.tax_deductible_amount_cents,
+               (
+                 SELECT COALESCE(
+                          pg_catalog.bool_and(COALESCE(x.line -> 'deductibility' ? 'source', false))
+                          AND pg_catalog.sum((x.line ->> 'amount_cents')::BIGINT) = f.total_amount_cents, false)
+                   FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) AS x(line)
+               ) AS uses_answers,
+               (
+                 SELECT pg_catalog.bool_or(
+                          c.current_answer -> 'answer' IS DISTINCT FROM c.frozen -> 'answer'
+                          OR (c.frozen ->> 'source' = 'built_in' AND c.current_answer ->> 'source' <> 'built_in'))
+                   FROM (
+                     SELECT x.line -> 'deductibility' AS frozen,
+                            CASE
+                              WHEN i.deductibility_policy IS NOT NULL THEN pg_catalog.jsonb_build_object(
+                                'source', 'line',
+                                'answer', private.deductibility_answer(
+                                  i.deductibility_policy, i.goods_services_fmv, i.quid_pro_quo, i.in_kind_description))
+                              WHEN pl.is_fee_cover THEN '{"source": "fee_cover", "answer": null}'::JSONB
+                              ELSE private.deductibility_in_force(
+                                g.tenant_id, g.legal_entity_id, (x.line ->> 'fund_id')::UUID)
+                            END AS current_answer
+                       FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) AS x(line)
+                       LEFT JOIN public.posted_gift_lines AS pl
+                         ON pl.tenant_id = g.tenant_id
+                        AND pl.posted_gift_id = g.id
+                        AND pl.line_number = (x.line ->> 'line_number')::INTEGER
+                       LEFT JOIN public.donation_intake_lines AS i
+                         ON i.tenant_id = g.tenant_id
+                        AND i.donation_id = g.donation_id
+                        AND i.line_number = pl.line_number
+                        AND i.fund_id IS NOT DISTINCT FROM pl.fund_id
+                        AND i.missionary_id IS NOT DISTINCT FROM pl.missionary_id
+                   ) AS c
+               ) AS differs
+          FROM public.posted_gifts AS g
+          JOIN public.gift_receipt_facts AS f
+            ON f.tenant_id = g.tenant_id
+           AND f.posted_gift_id = g.id
+         WHERE g.tenant_id = v_ctx.tenant_id
+           AND g.donation_id = p_donation_id
+         ORDER BY f.facts_version DESC
+         LIMIT 1
+      ) AS r
   ));
 END;
 $$;
