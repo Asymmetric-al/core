@@ -243,9 +243,6 @@ async function placeGiftsUnderTerms() {
   return await withOwner(env, async (db) => {
     const ids: PlacedGifts = { funds: [], gifts: [] };
     await db.query("begin");
-    await db.query("set local session_replication_role = replica");
-    await db.query("alter table public.posted_gift_lines disable trigger user");
-    await db.query("alter table public.posted_gifts disable trigger user");
 
     for (const [name, words, allocation, amounts] of [
       [TERMS_FUND, TERMS_WORDS, "as_intake", [120_050, 2550]],
@@ -259,6 +256,8 @@ async function placeGiftsUnderTerms() {
          select $1, $2, legal_entity_id, $3, 'hidden' from public.accounting_roots where tenant_id = $2`,
         [fund, DEMO, name],
       );
+      await db.query("set constraints all immediate");
+      await db.query("set local session_replication_role = replica");
 
       for (const amount of amounts) {
         const gift = randomUUID();
@@ -268,7 +267,7 @@ async function placeGiftsUnderTerms() {
              (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id, amount,
               fee_cover_amount_cents, currency, gift_date, recorded_outside_asym, receipt_eligibility,
               posted_by_mode, staged_gift_id, donation_id, payment_account_binding_id)
-           select $1, $2, $1::text, 'online_intake', gen_random_uuid(), legal_entity_id, $3,
+           select $1::uuid, $2, $1::uuid::text, 'online_intake', gen_random_uuid(), legal_entity_id, $3,
                   0, 'usd', '2026-12-01', false, 'eligible', 'human',
                   gen_random_uuid(), gen_random_uuid(), gen_random_uuid()
              from public.accounting_roots where tenant_id = $2`,
@@ -291,10 +290,10 @@ async function placeGiftsUnderTerms() {
           [DEMO, gift, fund, amount, words, allocation],
         );
       }
+
+      await db.query("set local session_replication_role = origin");
     }
 
-    await db.query("alter table public.posted_gift_lines enable trigger user");
-    await db.query("alter table public.posted_gifts enable trigger user");
     await db.query("commit");
 
     return ids;
@@ -316,14 +315,19 @@ async function removeGiftsUnderTerms() {
       ["posted_gift_lines", "posted_gift_id"],
       ["posted_gifts", "id"],
     ]) {
-      await db.query(`alter table public.${table} disable trigger user`);
+      await db.query(
+        `alter table public.${table} disable trigger ${table}_no_mutate`,
+      );
       await db.query(
         `delete from public.${table} where ${column} = any($1::uuid[])`,
         [ids.gifts],
       );
-      await db.query(`alter table public.${table} enable trigger user`);
+      await db.query(
+        `alter table public.${table} enable always trigger ${table}_no_mutate`,
+      );
     }
 
+    await db.query("set local session_replication_role = origin");
     await db.query("delete from public.funds where id = any($1::uuid[])", [
       ids.funds,
     ]);
