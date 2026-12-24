@@ -468,7 +468,7 @@
       "source": "heydamir/unslop",
       "sourceType": "github",
       "skillPath": "skills/unslop/SKILL.md",
-      "computedHash": "8bd4303a6318c6fa3955ec30dea317e620cbfe49b52263c9d201be3ae587c386"
+      "computedHash": "a049f4f167ff2d8108ce50c4cb067b002855755ef0f3e2c76ae5424c0bd0b317"
     },
     "how": {
       "source": "uzairansaruzi/p3-stack",
@@ -492,7 +492,7 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "fcb4000d8e3f96133b70a06000004588c96b0b5fe53249da49fb0f8b0d5ae07d"
+      "computedHash": "903ebc632bb33cc27010f1f678c9b90bb1fb3555e3e006b6417c1fe820975815"
     },
     "implement": {
       "source": "mattpocock/skills",

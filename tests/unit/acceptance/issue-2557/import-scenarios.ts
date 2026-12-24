@@ -517,6 +517,32 @@ export function describeImports(
       await expect(world.recorded()).resolves.toEqual(before);
     });
 
+    it.each([
+      ["less", FILE.slice(0, 40)],
+      ["more", `${FILE}\nDi,Marsh,,40,`],
+    ])(
+      "records no file that arrived with %s than it holds",
+      async (_, sent) => {
+        const s = stage(world);
+        const draft = await start(s);
+        const before = await world.recorded();
+
+        await expect(
+          s.commands.recordUpload(
+            s.caller(),
+            {
+              ...target(draft),
+              fileName: "a.csv",
+              fileType: "csv",
+              sizeBytes: Buffer.byteLength(FILE),
+            },
+            bodyOf(sent),
+          ),
+        ).resolves.toEqual({ outcome: "refused", code: "file_incomplete" });
+        await expect(world.recorded()).resolves.toEqual(before);
+      },
+    );
+
     it("records no file that is larger than it was said to be", async () => {
       const s = stage(world);
       const mapped = await toColumns(s);
@@ -645,14 +671,15 @@ export function describeImports(
         planRevision: 1,
       };
 
-      const running = saved(await s.commands.confirm(s.caller(), press));
+      const confirmed = await s.commands.confirm(s.caller(), press);
+      const running = saved(confirmed);
 
       s.changePolicy();
 
       for (const again of [press, { ...press, operationId: randomUUID() }]) {
         await expect(s.commands.confirm(s.caller(), again)).resolves.toEqual({
+          ...confirmed,
           outcome: "existing",
-          import: running,
         });
       }
 

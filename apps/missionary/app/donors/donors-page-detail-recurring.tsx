@@ -35,11 +35,7 @@ import { z } from "zod";
 import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
 import { useState } from "react";
 
-import {
-  formatCurrency,
-  getPaymentMethodIcon,
-  getRecurringStatusBadge,
-} from "./donors-model";
+import { formatCurrency, getRecurringStatusBadge } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
 import {
   fadeInUp,
@@ -82,16 +78,20 @@ function formatGiftDay(value: string) {
 }
 
 function supportSchedule(line: MissionarySupportRow) {
-  if (line.status === "stop_pending") {
-    return "Payments may continue until the stop is confirmed.";
-  }
-
   if (line.pause) {
     if (line.pause.resumes_on) {
       return `Paused — Resumes on ${formatGiftDay(line.pause.resumes_on)}`;
     }
 
     return line.pause.indefinite ? "Paused indefinitely" : "Paused";
+  }
+
+  if (line.uncollected) {
+    return "Not being collected";
+  }
+
+  if (line.status === "stop_pending") {
+    return "Payments may continue until the stop is confirmed.";
   }
 
   return line.next_date
@@ -158,12 +158,16 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
                 : null}
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant={line.status === "past_due" ? "destructive" : "outline"}
-              >
-                {SUPPORT_STATUS[line.status]}
-              </Badge>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {line.uncollected && line.status === "active" ? null : (
+                <Badge
+                  variant={
+                    line.status === "past_due" ? "destructive" : "outline"
+                  }
+                >
+                  {SUPPORT_STATUS[line.status]}
+                </Badge>
+              )}
               {line.invoice_status === "payment_failed" ? (
                 <Badge variant="destructive">Last payment failed</Badge>
               ) : null}
@@ -260,9 +264,6 @@ export function DonorsPageDetailRecurring() {
           className="flex flex-col gap-4"
         >
           {selectedDonor.recurring_donations.map((recurring, i) => {
-            const paymentMethod = recurring.payment_method?.trim();
-            const paymentIcon = getPaymentMethodIcon(paymentMethod);
-
             const progress = moneyProgress(
               recurring.total_paid,
               recurring.currency,
@@ -292,9 +293,7 @@ export function DonorsPageDetailRecurring() {
                           : "bg-muted",
                       )}
                     >
-                      {paymentIcon ?? (
-                        <Repeat className="size-4 text-muted-foreground" />
-                      )}
+                      <Repeat className="size-4 text-muted-foreground" />
                     </div>
                     <div className="min-w-0">
                       <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -357,13 +356,8 @@ export function DonorsPageDetailRecurring() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 p-3 bg-card/60 rounded-xl border border-border @min-[18rem]/gift:grid-cols-2 @md/gift:grid-cols-3 @2xl/gift:grid-cols-5">
+                <div className="grid grid-cols-1 gap-4 p-3 bg-card/60 rounded-xl border border-border @min-[18rem]/gift:grid-cols-2 @2xl/gift:grid-cols-4">
                   {[
-                    {
-                      label: "Payment Method",
-                      value: paymentMethod || "Unavailable",
-                      icon: paymentIcon,
-                    },
                     {
                       label: "Total Paid",
                       value: formatCurrency(
@@ -395,17 +389,14 @@ export function DonorsPageDetailRecurring() {
                       <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
                         {item.label}
                       </p>
-                      <div className="flex items-center gap-1.5">
-                        {item.icon}
-                        <p
-                          className={cn(
-                            "text-sm font-semibold",
-                            item.color || "text-foreground",
-                          )}
-                        >
-                          {item.value}
-                        </p>
-                      </div>
+                      <p
+                        className={cn(
+                          "text-sm font-semibold",
+                          item.color || "text-foreground",
+                        )}
+                      >
+                        {item.value}
+                      </p>
                     </div>
                   ))}
                 </div>

@@ -115,6 +115,13 @@ const ROLE_READS = new Set([
   "staff_role",
 ]);
 
+const isAriaRole = (node: ts.Node) =>
+  ts.isJsxAttribute(node.parent) &&
+  node.parent.name === node &&
+  node.parent.initializer !== undefined &&
+  ts.isStringLiteral(node.parent.initializer) &&
+  /^[a-z]/.test(node.parent.parent.parent.tagName.getText());
+
 function roleProblems(file: string, text: string): string[] {
   const problems: string[] = [];
 
@@ -127,7 +134,11 @@ function roleProblems(file: string, text: string): string[] {
       problems.push(`${file} names the role ${node.text}`);
     }
 
-    if (ts.isIdentifier(node) && ROLE_READS.has(node.text)) {
+    if (
+      ts.isIdentifier(node) &&
+      ROLE_READS.has(node.text) &&
+      !isAriaRole(node)
+    ) {
       problems.push(`${file} reads ${node.text}`);
     }
 
@@ -315,6 +326,21 @@ describe("#2548 names never decide", () => {
     const file = `${DOMAIN}preview.ts`;
 
     expect(phase30RoleProblems(new Map([[file, text]]))).not.toEqual([]);
+  });
+
+  it("takes the ARIA role of an element for what it is, and nothing else", () => {
+    const file = "apps/admin/features/data-tools/import-page/page.tsx";
+
+    const problems = (element: string) =>
+      roleProblems(file, `export const page = ${element};`);
+
+    expect(problems('<div role="status" />')).toEqual([]);
+    expect(problems('<div role="status">text</div>')).toEqual([]);
+    expect(problems('<Page role="status" />')).toEqual([`${file} reads role`]);
+    expect(problems('<div role="admin" />')).toEqual([
+      `${file} names the role admin`,
+    ]);
+    expect(problems("<div role={person} />")).toEqual([`${file} reads role`]);
   });
 
   it("would find a role in a route that reaches Phase 30 through another file", () => {

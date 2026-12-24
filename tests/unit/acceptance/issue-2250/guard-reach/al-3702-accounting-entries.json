@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-3702: the four commands for the entries of Native books check, post and show an entry through postgres-owned private invokers. Each answers for the entered organization. Only private.post_native_entry writes: one entry with its lines and one audit row, or nothing."
+  ],
+  "entries": [
+    "private.native_entry_check(uuid,uuid,text,tenant_guard.command_context,jsonb) EXECUTE",
+    "private.native_entry_content(private.accounting_entries,jsonb) EXECUTE",
+    "private.native_entry_request(jsonb) EXECUTE",
+    "private.native_entry_reversed_lines(uuid,uuid) EXECUTE",
+    "private.native_entry_role_problem(text,text) EXECUTE",
+    "private.native_entry_shown(private.accounting_entries,jsonb) EXECUTE",
+    "private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid) EXECUTE"
+  ]
+}
