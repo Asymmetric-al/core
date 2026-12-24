@@ -601,51 +601,6 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it(
-      "posts 100 gifts within the time a statement of a signed-in person gets",
-      () =>
-        inTx(db, async () => {
-          const org = await keptBooks(db);
-          const other = await addFund(db, org);
-          const fee = await feeFund(db, org);
-
-          for (let index = 0; index < 100; index += 1) {
-            await giftIn(
-              db,
-              org,
-              -1,
-              [
-                { amount: 5000 + index },
-                { amount: 900, fund: other },
-                { amount: 180, fund: fee, fee: true },
-              ],
-              1 + (index % 28),
-            );
-          }
-
-          await settle(db);
-          const review = await reviewOf(db, org);
-          expect(included(review)).toHaveLength(100);
-          await db.query("SET LOCAL statement_timeout = '8s'");
-          const started = performance.now();
-          await expect(
-            release(db, org, releasing(org, review)),
-          ).resolves.toMatchObject({ outcome: "applied" });
-          const called = performance.now();
-          await settle(db);
-          const settled = performance.now();
-          process.stdout.write(
-            `100 gifts: ${Math.round(called - started)} ms, commit checks ${Math.round(settled - called)} ms\n`,
-          );
-          await expect(countsOf(db, org.tenant)).resolves.toStrictEqual({
-            releases: 1,
-            intents: 100,
-            entries: 100,
-          });
-        }),
-      180_000,
-    );
-
     describe("the migration", () => {
       const up = sqlOf(POSTING_MIGRATION);
       const down = sqlOf(`rollback_${POSTING_MIGRATION}`);

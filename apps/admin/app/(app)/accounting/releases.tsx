@@ -22,6 +22,7 @@ import { Day, useMonthName } from "./moment";
 import { ReadingFailed } from "./reading-failed";
 import { ReleaseItems } from "./release-list";
 import { ReleaseReviewSteps } from "./release-review";
+import { partWords } from "./release-words";
 import { useRelease, useReleaseList, useReleaseReview } from "./use-releases";
 
 import type { ReviewMonth } from "@asym/api/admin/accounting/releases-answer";
@@ -159,9 +160,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
           </ReleaseReviewSteps>
           {review.nextAfter || place.after ? (
             <div className="flex flex-col gap-2 text-sm">
-              <p className="text-muted-foreground">
-                This looks at {review.limit} gifts at a time.
-              </p>
+              <p className="text-muted-foreground">{partWords(review)}</p>
               <div className="flex flex-wrap gap-2">
                 {place.after ? (
                   <Button

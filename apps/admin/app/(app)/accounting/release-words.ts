@@ -264,6 +264,20 @@ export function differences(
     : { dropped, added };
 }
 
+export function partWords({
+  stoppedBy,
+  limit,
+  lineLimit,
+}: Pick<ReleaseReview, "stoppedBy" | "limit" | "lineLimit">) {
+  if (stoppedBy === null) {
+    return "This is the last part of the month.";
+  }
+
+  return stoppedBy === "gifts"
+    ? `One release takes up to ${limit} gifts, so this part stops there.`
+    : `One release takes up to ${lineLimit} lines. The next gift doesn’t fit anymore, so this part stops before it.`;
+}
+
 export function statesOf(review: ReleaseReview) {
   const covered =
     review.source.status === "ready" ||
