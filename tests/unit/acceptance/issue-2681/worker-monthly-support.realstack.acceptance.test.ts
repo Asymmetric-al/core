@@ -17,6 +17,7 @@ import {
   pauseOp,
   resumeOp,
 } from "../issue-2685/al813-pause-harness";
+import { dayFrom } from "../issue-2685/al813-skip-harness";
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import { readRowId } from "../../../fixtures/pg-results";
 import {
@@ -35,6 +36,7 @@ import type { PostgrestCaller } from "../issue-2671/postgrest-over-pg";
 import type { Gift } from "../issue-2685/al813-skip-harness";
 import type { Monthly } from "../issue-2685/monthly-commitment-fixture";
 import type { Side } from "./wp8a-rest1-harness";
+import { MissionarySupportLine } from "../../../../packages/api/src/donate/recurring-contract";
 import { GET as homeGET } from "../../../../packages/api/src/missionary-portal";
 import { GET as donorsGET } from "../../../../packages/api/src/missionary-portal/donors";
 
@@ -64,10 +66,6 @@ const supportSchema = z.strictObject({
   uncollected: besideSchema,
   named_donor_ids: z.array(z.string()),
 });
-
-const panelSchema = z.array(
-  z.looseObject({ pause: z.looseObject({}).nullable() }),
-);
 
 const shownBeside = z
   .object({ partnerCount: z.number(), monthly: amountsSchema.nullable() })
@@ -241,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function addLine(
       owner: Worker,
-      to: Monthly,
+      to: { group: string },
       line: {
         fund?: string;
         worker?: string;
@@ -393,28 +391,46 @@ describe.skipIf(!ADMIN_URL)(
       return { ...current, named_donor_ids };
     }
 
-    async function pausedOnPanel(who: PostgrestCaller) {
+    async function panel(
+      who: PostgrestCaller,
+      donorIds: string[] | null = null,
+    ) {
       const answer = await asCaller(
         db,
         who,
-        "SELECT public.missionary_recurring_support($1, NULL, 500) AS lines",
-        [who.tenant],
+        "SELECT public.missionary_recurring_support($1, $2, 500) AS lines",
+        [who.tenant, donorIds],
       );
 
       expect(answer.ok, answer.message).toBe(true);
 
-      return panelSchema
+      return MissionarySupportLine.array()
         .parse(answer.rows[0]?.lines)
-        .filter((line) => line.pause !== null).length;
+        .map(({ donor_id, amount_cents, currency, status, pause }) => ({
+          donor_id,
+          amount_cents,
+          currency,
+          status,
+          pause,
+        }))
+        .toSorted((a, b) => a.amount_cents - b.amount_cents);
     }
 
-    async function hold(owner: Worker, of: Monthly) {
+    async function pausedOnPanel(who: PostgrestCaller) {
+      return (await panel(who)).filter((line) => line.pause).length;
+    }
+
+    async function hold(
+      owner: Worker,
+      of: Monthly,
+      resumesOn: string | null = null,
+    ) {
       await role(db, null);
       await db.query(
         `INSERT INTO public.recurring_pause_events
-           (tenant_id, group_id, cohort_id, event_num, kind, starts_on, by_kind)
-         VALUES ($1, $2, $3, 1, 'opened', current_date - 1, 'system')`,
-        [owner.tenant, of.group, of.cohort],
+           (tenant_id, group_id, cohort_id, event_num, kind, starts_on, resumes_on, by_kind)
+         VALUES ($1, $2, $3, 1, 'opened', current_date - 1, $4, 'system')`,
+        [owner.tenant, of.group, of.cohort, resumesOn],
       );
     }
 
@@ -734,6 +750,211 @@ describe.skipIf(!ADMIN_URL)(
         await answerHold(db, gift, ending, null);
         await expect(standings(owner)).resolves.toEqual(counted);
         await expect(pausedOnPanel(owner)).resolves.toBe(0);
+      }));
+
+    it("lists on the partner panel each line Home and Partners count, to the worker or to the worker's own fund, and no other", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const colleague = await missionaryIn(A);
+        const stranger = await missionaryIn(B);
+        const fund = await workerFund(owner);
+        const colleagueFund = await workerFund(colleague);
+        const strangerFund = await workerFund(stranger);
+        const ada = await partnerOf(owner, "Ada Named");
+        const quiet = await partnerOf(owner, "Quiet Partner", true);
+        const noor = await partnerOf(stranger, "Noor Elsewhere");
+        const resumesOn = dayFrom(45);
+
+        const split = await monthly(owner, { donor: ada, fund, amount: 1100 });
+        await providerAmount(owner, split, 1150);
+
+        for (const line of [
+          { worker: owner.worker, cents: 700 },
+          { worker: colleague.worker, cents: 5000 },
+          { fund: colleagueFund, cents: 5100 },
+          { fund: A.fund, cents: 6000 },
+          { fund, cents: 44, status: "ended" },
+          { worker: owner.worker, cents: 88, fee: true },
+        ]) {
+          await addLine(owner, split, line);
+        }
+
+        const ofAda = { donor: ada, fund };
+        await monthly(owner, { ...ofAda, amount: 2345, currency: "kwd" });
+        await monthly(owner, { ...ofAda, amount: 410, status: "stop_pending" });
+        await monthly(owner, { ...ofAda, amount: 90, anonymous: true });
+        await monthly(owner, { ...ofAda, amount: 777, needsProof: true });
+        await monthly(owner, { donor: quiet, fund, amount: 17 });
+        await hold(
+          owner,
+          await monthly(owner, { ...ofAda, amount: 3100, currency: "kwd" }),
+          resumesOn,
+        );
+        await monthly(stranger, {
+          donor: noor,
+          fund: strangerFund,
+          amount: 9000,
+        });
+
+        const line = {
+          donor_id: ada,
+          currency: "usd",
+          status: "active",
+          pause: null,
+        };
+
+        const named = [
+          { ...line, amount_cents: 410, status: "stop_pending" },
+          { ...line, amount_cents: 700 },
+          { ...line, amount_cents: 1150 },
+          { ...line, amount_cents: 2345, currency: "kwd" },
+          {
+            ...line,
+            amount_cents: 3100,
+            currency: "kwd",
+            pause: { resumes_on: resumesOn, indefinite: false },
+          },
+        ];
+
+        await expect(panel(owner, [ada])).resolves.toEqual(named);
+        await expect(panel(owner)).resolves.toEqual([
+          { ...line, donor_id: null, amount_cents: 17 },
+          { ...line, donor_id: null, amount_cents: 90 },
+          ...named,
+        ]);
+        await expect(panel(owner, [quiet, noor])).resolves.toEqual([]);
+        await expect(standings(owner)).resolves.toEqual({
+          current: {
+            giver_count: 3,
+            monthly: [
+              { currency: "kwd", cents: 2345 },
+              { currency: "usd", cents: 17 + 90 + 410 + 700 + 1150 },
+            ],
+          },
+          paused: {
+            giver_count: 1,
+            monthly: [{ currency: "kwd", cents: 3100 }],
+          },
+          uncollected: NONE,
+          named_donor_ids: [ada],
+        });
+        expect(
+          (await pages(owner)).partners.map((row) => [
+            row.id,
+            row.has_active_pledge,
+          ]),
+        ).toEqual(
+          expect.arrayContaining([
+            [ada, true],
+            [quiet, false],
+          ]),
+        );
+
+        await expect(panel(colleague)).resolves.toEqual([
+          { ...line, donor_id: null, amount_cents: 5000 },
+          { ...line, donor_id: null, amount_cents: 5100 },
+        ]);
+        expect((await standings(colleague)).current).toEqual({
+          giver_count: 1,
+          monthly: [{ currency: "usd", cents: 10_100 }],
+        });
+
+        await expect(panel(stranger)).resolves.toEqual([
+          { ...line, donor_id: noor, amount_cents: 9000 },
+        ]);
+        expect((await standings(stranger)).current).toEqual({
+          giver_count: 1,
+          monthly: [{ currency: "usd", cents: 9000 }],
+        });
+      }));
+
+    it("shows the same pause and resume date on the panel as Home counts, while a gift split with the worker's fund is paused, stopping or cannot resume", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 10);
+        const owner = await workerOf(gift);
+        await addLine(owner, gift, {
+          fund: await workerFund(owner),
+          cents: 725,
+        });
+
+        const resumesOn = dayFrom(50);
+        const giving = [{ currency: "usd", cents: 4225 }];
+
+        const both = (
+          status: string,
+          pause: { resumes_on: string | null; indefinite: boolean } | null,
+        ) =>
+          [725, 3500].map((amount_cents) => ({
+            donor_id: gift.donorId,
+            amount_cents,
+            currency: "usd",
+            status,
+            pause,
+          }));
+
+        const running = async () => {
+          await expect(panel(owner, [gift.donorId])).resolves.toEqual(
+            both("active", null),
+          );
+          await expect(standings(owner)).resolves.toMatchObject({
+            current: { giver_count: 1, monthly: giving },
+            paused: NONE,
+          });
+        };
+
+        const paused = async (
+          status: string,
+          resumes_on: string | null = resumesOn,
+        ) => {
+          await expect(panel(owner, [gift.donorId])).resolves.toEqual(
+            both(status, { resumes_on, indefinite: false }),
+          );
+          await expect(standings(owner)).resolves.toMatchObject({
+            current: NONE,
+            paused: { giver_count: 1, monthly: giving },
+          });
+        };
+
+        await running();
+        const asked = await pauseOp(db, gift, { resumesOn });
+        await running();
+        await answerHold(db, gift, asked, HELD);
+        await paused("active");
+
+        await db.query("SAVEPOINT before_stop");
+        await role(db, null);
+        await db.query(
+          "UPDATE public.recurring_groups SET commitment_status = 'stop_pending' WHERE id = $1",
+          [gift.group],
+        );
+        await paused("stop_pending");
+
+        const stopping = await asCaller(
+          db,
+          owner,
+          "SELECT public.missionary_recurring_support($1, NULL, 500) AS lines",
+          [owner.tenant],
+        );
+
+        expect(
+          MissionarySupportLine.array()
+            .parse(stopping.rows[0]?.lines)
+            .map(({ next_date, skipped_next }) => [next_date, skipped_next]),
+        ).toEqual([
+          [null, null],
+          [null, null],
+        ]);
+        await db.query("ROLLBACK TO SAVEPOINT before_stop");
+
+        const ending = await resumeOp(db, gift);
+        await running();
+        await role(db, null);
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET status = 'dead_letter', last_error = 'card_missing' WHERE id = $1",
+          [ending],
+        );
+        await paused("active", null);
       }));
 
     it("gives the paused amount per currency, and hides all of it once it holds an unnamed gift", () =>

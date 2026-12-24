@@ -79,6 +79,8 @@ function monthlySupport(path: string, init: RequestInit) {
       });
 }
 
+const olderAnswer = { payment_method: "Visa ending in 4242" };
+
 async function renderRecurring() {
   const client = servePartners(
     "missionary-1",
@@ -117,6 +119,7 @@ async function renderRecurring() {
                 total_expected: fixture.expected,
                 payments_completed: 1,
                 payments_remaining: 1,
+                ...olderAnswer,
               },
             ],
       },
@@ -190,6 +193,31 @@ describe("recurring gift currency", () => {
     ).resolves.toBeTruthy();
     expect(screen.getByText(/payments may continue/i)).toBeTruthy();
     expect(screen.queryByText("No upcoming gift")).toBeNull();
+  });
+
+  it("shows no payment method, also when the answer still carries one", async () => {
+    const { container } = await renderRecurring();
+
+    expect(screen.getByText("Total Paid")).toBeTruthy();
+    expect(screen.queryByText(/payment method|visa|4242/i)).toBeNull();
+    expect(container.querySelector("svg.lucide-credit-card")).toBeNull();
+  });
+
+  it("shows the pause and the resume date of a gift that also waits for its stop", async () => {
+    onTestFinished(() => {
+      fixture.support = {};
+    });
+    fixture.support = {
+      status: "stop_pending",
+      pause: { resumes_on: "2027-09-01", indefinite: false },
+    };
+    await renderRecurring();
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+    await expect(
+      screen.findByText("Paused — Resumes on Sep 1, 2027"),
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("Stop pending")).toBeTruthy();
   });
 
   it.each([
