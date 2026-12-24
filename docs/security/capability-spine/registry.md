@@ -129,9 +129,11 @@ administrators hold both. Neither gives a right over a gift, a payout, a bank
 fact, a release or an external provider. Since AL-3702
 (`20270357110000_al3702_accounting_destinations.sql`)
 `accounting.manage_setup` also lets them prepare, abandon or approve the books
-of a Legal Entity in Asym. Since AL-1055
-(`20270357311000_al1055_designation_mapping.sql`) it also lets them choose which
-Fund those books use for each missionary.
+of a Legal Entity in Asym, and since
+`20270357312000_al3702_chart_of_accounts.sql` change the accounts of those books
+and record what the board set aside. `accounting.view` reads both.
+Since AL-1055 (`20270357311000_al1055_designation_mapping.sql`) it also lets
+them choose which Fund those books use for each missionary.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with

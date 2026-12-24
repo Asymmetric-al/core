@@ -1,6 +1,14 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-22
+Last updated: 2026-12-24
+
+## Chart integrity import — 2026-12-24
+
+Added [`chart-integrity`](skills/chart-integrity/references/upstream.md) from
+`macintog/skills` at `70303b2758` (AL-3741, MIT). The upstream text is
+unchanged; a marked Core overlay leaves library mechanics to `rechart`.
+Counts moved from 203 to 204 canonical skills, 282 to 283 runtime skills per
+client, and 231 to 232 lock entries.
 
 ## Ultracite 8.4.1 and shadcn lint 0.2.5 — 2026-12-22
 

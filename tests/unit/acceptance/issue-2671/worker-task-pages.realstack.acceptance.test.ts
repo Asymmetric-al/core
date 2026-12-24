@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+
+import type { JsonObject } from "@asym/database/types";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -66,6 +68,7 @@ const cardSchema = z.object({
   completed_at: z.string().nullable(),
   created_at: z.string().nullable(),
   updated_at: z.string().nullable(),
+  row_version: z.number(),
   donor_named: z.boolean(),
   donor_name: z.string().nullable(),
   donor_email: z.string().nullable(),
@@ -383,6 +386,7 @@ describe.skipIf(!ADMIN_URL)(
         headers: {
           authorization: "Bearer caller-token",
           "content-type": "application/json",
+          "idempotency-key": randomUUID(),
           "x-asym-role-class": "missionary",
           "x-asym-tenant": owner.tenant,
           "x-asym-assignment": owner.assignment,
@@ -578,7 +582,7 @@ describe.skipIf(!ADMIN_URL)(
         const response = await PATCH(
           routeRequest(one, `tasks/${id}`, {
             method: "PATCH",
-            body: { title: "After", priority: "high" },
+            body: { title: "After", priority: "high", expectedVersion: 1 },
           }),
           { params: Promise.resolve({ taskId: id }) },
         );
@@ -1161,7 +1165,9 @@ describe.skipIf(!ADMIN_URL)(
               [name, signature],
             );
 
-            expect(rows).toEqual([{ allowed: false }]);
+            expect(rows, `${name} ${signature}`).toEqual([
+              { allowed: name === "tenant_guard" && signature === SORT_KEY },
+            ]);
           }
         }
       }));
@@ -1354,9 +1360,16 @@ describe.skipIf(!ADMIN_URL)(
 
         serve(one);
 
-        const change = async (id: string, body: unknown) => {
+        const change = async (
+          id: string,
+          body: JsonObject,
+          expectedVersion = 1,
+        ) => {
           const response = await PATCH(
-            routeRequest(one, `tasks/${id}`, { method: "PATCH", body }),
+            routeRequest(one, `tasks/${id}`, {
+              method: "PATCH",
+              body: { ...body, expectedVersion },
+            }),
             { params: Promise.resolve({ taskId: id }) },
           );
 
@@ -1388,11 +1401,20 @@ describe.skipIf(!ADMIN_URL)(
           body: { task: { sort_key: 42 } },
         });
         await expect(
-          change(last, {
-            status: "not_started",
-            place: { before_id: randomUUID(), after_id: null },
-          }),
-        ).resolves.toMatchObject({ status: 409 });
+          change(
+            last,
+            {
+              status: "not_started",
+              place: { before_id: randomUUID(), after_id: null },
+            },
+            2,
+          ),
+        ).resolves.toMatchObject({
+          status: 409,
+          body: {
+            error: "Your task list has changed. Refresh it and try again.",
+          },
+        });
 
         const created = await POST(
           routeRequest(one, "tasks", {
@@ -1442,8 +1464,21 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         expect(rows).toHaveLength(7);
-        expect(rows.slice(0, 3)).toMatchObject([reader, reader, reader]);
-        expect(rows.slice(3)).toMatchObject([helper, helper, helper, helper]);
+
+        const forCommand = (acl: string) =>
+          acl.replace("}", ",tenant_guard=X/postgres}");
+
+        expect(rows.slice(0, 3)).toMatchObject([
+          reader,
+          reader,
+          { ...reader, acl: forCommand(reader.acl) },
+        ]);
+        expect(rows.slice(3)).toMatchObject([
+          helper,
+          helper,
+          { ...helper, acl: forCommand(helper.acl) },
+          helper,
+        ]);
 
         const check = /-- Check begins\n(?<sql>[\s\S]+?)-- Check ends/
           .exec(readFileSync(MIGRATION, "utf-8"))

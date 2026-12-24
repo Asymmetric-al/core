@@ -104,6 +104,8 @@ const profilePatchSchema = z.looseObject({
   phone: z.string().optional(),
 });
 
+const taskCreateSchema = z.looseObject({ title: z.string() });
+
 const taskPatchSchema = z.looseObject({
   status: z.string().optional(),
 });
@@ -1733,6 +1735,69 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
     return patches;
   }
+
+  test("a new task whose answer was lost is saved once when the person tries again", async ({
+    page,
+  }) => {
+    await signIn(page, MISSIONARY_APP, VIEWPORTS[0]);
+    await stubTaskCounts(page);
+    const sent: { key: string; title: string }[] = [];
+    const stored = new Map<string, MissionaryPortalTask>();
+    await page.route(
+      (url) => url.pathname === "/api/missionary/tasks",
+      (route) => {
+        const request = route.request();
+
+        if (request.method() !== "POST") {
+          return json(route, { tasks: [...stored.values()] });
+        }
+
+        const key = request.headers()["idempotency-key"] ?? "";
+        const { title } = taskCreateSchema.parse(requestBody(route));
+        sent.push({ key, title });
+
+        const saved =
+          stored.get(key) ??
+          task({
+            id: `task-${stored.size + 1}`,
+            title,
+            task_type: "to_do",
+            status: "not_started",
+            priority: "none",
+            sort_key: 1,
+            donor_id: null,
+          });
+
+        stored.set(key, saved);
+
+        return sent.length === 1
+          ? route.abort("connectionreset")
+          : json(route, { task: saved });
+      },
+    );
+    await open(page, MISSIONARY_APP, "/tasks");
+    const addTask = page.getByRole("button", { name: "Add task", exact: true });
+    await hydrated(page, addTask);
+    await addTask.click();
+    const dialog = page.getByRole("dialog", { name: "Create Task" });
+    const title = dialog.getByRole("textbox", { name: /Title/ });
+    await title.fill("Call Avery on Friday");
+    const create = dialog.getByRole("button", { name: "Create Task" });
+    await create.click();
+    await expect(
+      page.getByText(
+        "We couldn’t tell whether this was saved. Try again: it won’t be saved twice.",
+      ),
+    ).toBeVisible();
+    await expect(title).toHaveValue("Call Avery on Friday");
+    await create.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Call Avery on Friday")).toHaveCount(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[0]?.key).not.toBe("");
+    expect(stored.size).toBe(1);
+  });
 
   test("Tasks restores keyboard focus to the heading after the session recovers", async ({
     page,

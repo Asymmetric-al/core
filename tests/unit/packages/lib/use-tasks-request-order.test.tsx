@@ -72,7 +72,9 @@ test("keeps every field of a task on read, and an unreadable acknowledgement doe
   await waitFor(() => expect(result.current.tasks).toStrictEqual([task]));
   server.write = () => new Response("unfinished", { status: 200 });
   await act(async () => {
-    await expect(result.current.deleteTask(task.id)).resolves.toBe(false);
+    await expect(result.current.deleteTask(task)).resolves.toMatchObject({
+      reason: "failed",
+    });
   });
   await pause();
   expect(result.current.tasks).toStrictEqual([task]);
@@ -83,7 +85,7 @@ test("keeps every field of a task on read, and an unreadable acknowledgement doe
   };
 
   await act(async () => {
-    await expect(result.current.deleteTask(task.id)).resolves.toBe(true);
+    await expect(result.current.deleteTask(task)).resolves.toBe(true);
   });
   await waitFor(() => expect(result.current.tasks).toStrictEqual([]));
 });

@@ -44,6 +44,7 @@ import { LoadMoreTasks } from "./load-more-tasks";
 
 import type { TaskPaging } from "./load-more-tasks";
 import type { Task, TaskStatus } from "../types";
+import type { TaskRefusal } from "@asym/lib/hooks/use-tasks";
 import type { Plugins } from "@dnd-kit/abstract";
 import type { SortableTransition } from "@dnd-kit/dom/sortable";
 import type {
@@ -621,7 +622,7 @@ interface TaskKanbanBoardProps {
     taskId: string,
     newStatus: TaskStatus,
     newIndex: number,
-  ) => Promise<boolean>;
+  ) => Promise<boolean | TaskRefusal>;
   onEditTask: (task: Task) => void;
   onCompleteTask: ((task: Task) => void) | ((task: Task) => Promise<boolean>);
   onDeleteTask: (task: Task) => void;
@@ -849,13 +850,20 @@ export function TaskKanbanBoard({
     showDraft(moveOnce(draft, event));
   }
 
-  function reportMoveError() {
-    moveErrorToastId.current = toast.error(
-      "Task move failed. Please try again.",
-      {
-        id: moveErrorToastId.current,
-      },
-    );
+  function reportMoveError(message = "Task move failed. Please try again.") {
+    moveErrorToastId.current = toast.error(message, {
+      id: moveErrorToastId.current,
+    });
+  }
+
+  function reportMoveRefusal({ reason, message }: TaskRefusal) {
+    if (reason !== "not_set_up") {
+      reportMoveError(
+        reason === "changed"
+          ? "This task was changed in the meantime. It was not moved."
+          : message,
+      );
+    }
   }
 
   async function handleDragEnd(event: DragEndEvent) {
@@ -896,8 +904,12 @@ export function TaskKanbanBoard({
     const pending = event.suspend();
 
     try {
-      if (!(await onMoveTask(activeId, status, index))) {
+      const moved = await onMoveTask(activeId, status, index);
+
+      if (moved === false) {
         reportMoveError();
+      } else if (moved !== true) {
+        reportMoveRefusal(moved);
       } else if (
         keyboardSourceId.current === activeId &&
         drag.read().tasks.find((task) => task.id === activeId)?.status !==

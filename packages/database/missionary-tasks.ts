@@ -35,6 +35,7 @@ export const TaskSchema = z.looseObject({
   reminder_date: z.string().nullish(),
   completed_at: z.string().nullish(),
   sort_key: z.number(),
+  row_version: z.number().optional(),
   is_auto_generated: z.boolean(),
   created_at: z.string().nullable(),
   updated_at: z.string().nullable(),

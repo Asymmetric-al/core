@@ -1117,100 +1117,85 @@ describe("release database steps", () => {
     },
   );
 
-  it("clears disposable user objects in autocommit steps before supabase db reset without dropping platform", async () => {
-    const fake = fakeDatabase({});
-    const steps: string[] = [];
+  it.each([
+    ["disposable", "preview", "disposable", undefined],
+    [
+      "first",
+      "production",
+      null,
+      "https://github.com/Asymmetric-al/core/issues/1",
+    ],
+  ] as const)(
+    "%s rebuild clears user objects in autocommit steps before supabase db reset without dropping platform",
+    async (mode, environment, marker, signoff) => {
+      const fake = fakeDatabase({ environment: marker });
+      const steps: string[] = [];
 
-    const run = vi.fn(
-      (call: {
-        databaseUrl?: string;
-        variables?: Record<string, string>;
-        sql?: string;
-        label?: string;
-      }) => {
-        if (call.sql?.includes(DEFAULTS_SQL)) {
-          steps.push("defaults");
-        } else if (
-          call.label === "clear disposable database objects before reset"
-        ) {
-          steps.push("clear");
-        }
-
-        return fake.run(call);
-      },
-    );
-
-    const runCommand = withPinnedCli((_command: string, args: string[]) => {
-      if (args.includes("reset")) {
-        steps.push("reset");
-      }
-
-      return { status: 0 };
-    });
-
-    await rebuild({
-      ...timing,
-      signoff: undefined,
-      settings: settings("preview"),
-      mode: "disposable",
-      confirmation: `rebuild ${ref}`,
-      env: passwords,
-      query: fake.query,
-      run,
-      runCommand: spawnFixture(runCommand),
-      requireDisposable: disposable(),
-      log: silent,
-    });
-
-    expect(steps).toEqual(["defaults", "clear", "reset"]);
-
-    const clearCall = run.mock.calls.find(
-      ([call]) =>
-        call.label === "clear disposable database objects before reset",
-    );
-
-    assert.isDefined(clearCall);
-    const clearSql = clearCall[0].sql ?? "";
-    expect(clearSql).toContain("DROP TABLE IF EXISTS public.%I CASCADE;");
-    expect(clearSql).toContain("DROP ROUTINE IF EXISTS public.%I(%s) CASCADE;");
-    expect(clearSql).toContain("DROP SCHEMA IF EXISTS cms CASCADE;");
-    expect(clearSql).toContain("DROP SCHEMA IF EXISTS private CASCADE;");
-    expect(clearSql).toContain("DROP SCHEMA IF EXISTS authz CASCADE;");
-    expect(clearSql).toContain("DROP SCHEMA IF EXISTS tenant_guard CASCADE;");
-    expect(clearSql).toContain("deptype = 'e'");
-    expect(clearSql).not.toMatch(/\bBEGIN\b/i);
-    expect(clearSql).not.toMatch(/DROP SCHEMA[^;]*\bplatform\b/i);
-    expect(clearSql).not.toMatch(/DROP SCHEMA[^;]*\bpublic\b/i);
-
-    const firstFake = fakeDatabase({ environment: null });
-    await rebuild({
-      ...timing,
-      settings: settings("production"),
-      mode: "first",
-      signoff: "https://github.com/Asymmetric-al/core/issues/1",
-      confirmation: `rebuild ${ref}`,
-      env: passwords,
-      query: firstFake.query,
-      run: firstFake.run,
-      runCommand: spawnFixture(
-        withPinnedCli((_command: string, args: string[]) => {
-          if (args.includes("reset")) {
-            firstFake.db.environment = "disposable";
+      const run = vi.fn(
+        (call: {
+          databaseUrl?: string;
+          variables?: Record<string, string>;
+          sql?: string;
+          label?: string;
+        }) => {
+          if (call.sql?.includes(DEFAULTS_SQL)) {
+            steps.push("defaults");
+          } else if (
+            call.label === "clear disposable database objects before reset"
+          ) {
+            steps.push("clear");
           }
 
-          return { status: 0 };
-        }),
-      ),
-      requireDisposable: disposable(),
-      log: silent,
-    });
-    expect(
-      firstFake.run.mock.calls.some(
+          return fake.run(call);
+        },
+      );
+
+      const runCommand = withPinnedCli((_command: string, args: string[]) => {
+        if (args.includes("reset")) {
+          steps.push("reset");
+          fake.db.environment = "disposable";
+        }
+
+        return { status: 0 };
+      });
+
+      await rebuild({
+        ...timing,
+        signoff,
+        settings: settings(environment),
+        mode,
+        confirmation: `rebuild ${ref}`,
+        env: passwords,
+        query: fake.query,
+        run,
+        runCommand: spawnFixture(runCommand),
+        requireDisposable: disposable(),
+        log: silent,
+      });
+
+      expect(steps).toEqual(["defaults", "clear", "reset"]);
+
+      const clearCall = run.mock.calls.find(
         ([call]) =>
           call.label === "clear disposable database objects before reset",
-      ),
-    ).toBe(false);
-  });
+      );
+
+      assert.isDefined(clearCall);
+      const clearSql = clearCall[0].sql ?? "";
+      expect(clearSql).toContain("DROP TABLE IF EXISTS public.%I CASCADE;");
+      expect(clearSql).toContain(
+        "DROP ROUTINE IF EXISTS public.%I(%s) CASCADE;",
+      );
+      expect(clearSql).toContain("DROP SCHEMA IF EXISTS cms CASCADE;");
+      expect(clearSql).toContain("DROP SCHEMA IF EXISTS private CASCADE;");
+      expect(clearSql).toContain("DROP SCHEMA IF EXISTS authz CASCADE;");
+      expect(clearSql).toContain("DROP SCHEMA IF EXISTS tenant_guard CASCADE;");
+      expect(clearSql).toContain("deptype = 'e'");
+      expect(clearSql).not.toMatch(/\bBEGIN\b/i);
+      expect(clearSql).not.toMatch(/DROP SCHEMA[^;]*\bplatform\b/i);
+      expect(clearSql).not.toMatch(/DROP SCHEMA[^;]*\bpublic\b/i);
+    },
+  );
 
   it("replaces every seeded login's published password right after the reset, sending only a verifier", async () => {
     const fake = fakeDatabase({});
@@ -1595,11 +1580,7 @@ describe("release database steps", () => {
         fake.run.mock.calls.map(([call]) =>
           call.sql?.includes(DEFAULTS_SQL) ? "defaults" : call.label,
         ),
-      ).toEqual(
-        mode === "disposable"
-          ? ["defaults", "clear disposable database objects before reset"]
-          : ["defaults"],
-      );
+      ).toEqual(["defaults", "clear disposable database objects before reset"]);
     },
   );
 
@@ -1881,11 +1862,7 @@ describe("release database steps", () => {
         fake.run.mock.calls.map(([call]) =>
           call.sql?.includes(DEFAULTS_SQL) ? "defaults" : call.label,
         ),
-      ).toEqual(
-        mode === "disposable"
-          ? ["defaults", "clear disposable database objects before reset"]
-          : ["defaults"],
-      );
+      ).toEqual(["defaults", "clear disposable database objects before reset"]);
     }
   });
 

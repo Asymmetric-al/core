@@ -147,13 +147,132 @@ Rules:
 - Keep proof output limited to container names, object and row counts, migration
   names, role names, the marker range, and whether production was touched.
 
+## The Second Copy Of Stored Files
+
+A database backup holds the rows about files and not the files.
+`scripts/ops/stored-file-copy.mts` copies the files to a second store, checks
+that copy, and puts it back. It runs outside the applications. It reads the
+primary and keeps the second store over S3, and it restores through the Storage
+API, because an S3 upload changes the spelling of a file's custom metadata.
+
+**It is not switched on.** Nothing schedules it, no second store exists, and it
+refuses every address that is not on this machine. A hosted copy needs a store
+with another provider or in another project, because a second bucket in the same
+project is lost with it. The tests use such a bucket only to prove the script.
+
+| Bucket                 | What happens | Why                                                                                                               |
+| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `cms-media`            | Copied       | Images of pages, updates, profiles and care notes. Unfinished uploads under `tmp/` are left out                   |
+| `gift-files`           | Copied       | Issued receipts                                                                                                   |
+| `email-assets`         | Copied       | Images in templates and sent mail. No row holds their digest, so this kind rests on the bucket's listing          |
+| `core-imports`         | Left out     | People's data with a promised removal. A second copy would outlive that promise, and the file can be loaded again |
+| `eve-replay-artifacts` | Left out     | Operators' own files, kept for a limited time                                                                     |
+| `profiles`             | Left out     | Closed; its pictures moved to `cms-media`                                                                         |
+| `document-uploads`     | Left out     | Closed; its images moved to `cms-media`                                                                           |
+
+The list is `scripts/ops/stored-file-copy/kinds.mts`. A database with a bucket
+the list does not name stops `copy` and `check`, and fails a test, until
+somebody adds an entry with a reason.
+
+### Running it
+
+Every option that ends in `-env` names a variable that holds the value, so no
+key is on the command line. For the local stack, `bun run supabase -- status`
+shows the S3 address, region and keys.
+
+```bash
+bun run stored-files:copy copy --database-url-env DATABASE_URL \
+  --source-endpoint http://127.0.0.1:54321/storage/v1/s3 --source-region local \
+  --source-key-id-env SOURCE_KEY_ID --source-key-env SOURCE_KEY \
+  --copy-endpoint http://127.0.0.1:54321/storage/v1/s3 --copy-region local \
+  --copy-key-id-env COPY_KEY_ID --copy-key-env COPY_KEY \
+  --copy-bucket second-copy --apply
+```
+
+- **`copy`** brings over what the second store lacks and writes a manifest. A
+  file the last manifest proves, and that the second store still holds at that
+  size, is not read again. Only one copy from a database runs at a time. The lock
+  belongs to the database session, so use a direct connection, not a transaction
+  pooler.
+- **`check`** takes the same `--database-url-env` and `--copy-*` options and
+  changes nothing. It compares the manifest with the database and with what the
+  second store holds. `--bytes` also reads every file and compares its digest.
+- **`restore`** takes no `--source-*`. The project that lost the files is
+  `--target-url` (for the local stack `http://127.0.0.1:54321`), with its
+  service key in the variable that `--target-service-key-env` names.
+  `--database-url-env` names that same project's database, which `restore` only
+  reads: a file whose purge it records is left out and counted. A database
+  restored to a point before the purge does not know of it, so there the file
+  comes back, and the purge job removes it again. The command puts back each file the Storage lacks, also where the database still has the file's
+  row, and reads it again. A file whose bytes are there and whose custom metadata
+  is gone gets its metadata back. A file whose bytes or metadata differ is named,
+  left alone, and fails the run. The buckets must exist first. **Nothing else may
+  write to the Storage or purge files while `restore --apply` runs.** It never
+  overwrites a file created meanwhile where there was none, but where a row
+  exists it has to replace what is under that key.
+
+Without `--apply`, `copy` and `restore` write nothing and say what they would
+do. Each command ends with a failure when something is wrong and names the
+organization ID, the bucket and the key, never what is in a file. `copy` also
+ends with a failure, although it wrote its manifest, when the primary has lost a
+file that the second store still holds: put it back with `restore`.
+
+Ctrl+C stops a run after the files it is working on. A second one ends it at
+once. A copy that loses its database session stops too. What it left in the
+second store is in no manifest; the next copy uses, replaces or keeps it.
+
+A file's bytes never change under its key. When a row or a listing gives another
+size or digest than the last manifest, or two rows disagree about one key,
+`copy` fails, names the key and keeps the earlier file.
+
+A file that the last manifest names stays in every later manifest until a purge
+is recorded, also when both stores have lost it. Each `copy` and `check` then
+ends with a failure that names it, and so does `restore --apply`. When a row
+still needs the file, `copy` writes no manifest at all.
+
+A file's custom metadata is held to the same rule as its bytes. Core reads it: a
+receipt without its `receiptProjection` is withheld from the donor. `copy` and
+`check` fail when the primary's metadata is not what the last manifest holds;
+`restore --apply` puts it back when it is missing.
+
+The script follows no redirect and refuses a proxy on another machine.
+`restore` keeps a file's content type and not its cache lifetime.
+
+### What the manifest means
+
+A manifest lists every copied file with its size, digest, content type and
+custom metadata, and the time it is **complete to**. That time is the database's
+own clock, taken before the first file is copied. Every file that a row
+committed by then needs is in the second store and was proved there. Each
+manifest is a new object under `manifests/`; `manifests/latest.json` names the
+newest one and its digest, and is replaced once every file is proved. Old
+manifests are not removed.
+
+`manifests/latest.json` decides which manifest counts, not the exit status. A
+run that fails or is stopped before it replaces that file leaves the previous
+manifest the newest. Purged files are removed after that, so a run can also fail
+with its new manifest in place. That manifest is complete for what it names, and
+the next copy removes the rest.
+
+A deleted image stays in the copy until `public.media_storage_generations` says
+it is purged; the next copy then removes it. A file that is missing from a
+listing is never a reason to remove anything. A deleted image whose file is
+already gone from the primary is reported as a note.
+
+Choose a restore point **no later than the manifest's time**, and every file the
+restored rows need is in the copy, except those purged between that point and the
+manifest: the copy drops them on purpose, and `check` against the restored
+database names them. With a later restore point, the files of the
+rows after that time are missing: `check` against the restored database names
+each one.
+
 ## Restoring A Hosted Database
 
 This is the procedure for a real loss. **It has not been rehearsed on a hosted
 project.** The hosted rehearsal of
 [plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
-(WP10, #2683) needs point-in-time recovery and a disposable project, which cost
-money, and the second copy of stored files, which is not built. Decisions D-15
+(WP10, #2683) needs point-in-time recovery, a disposable project and a second
+store for files, which cost money. Decisions D-15
 (O-7), D-37 and D-44 in the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md)
 hold it back until the owner approves the cost. The containers above prove none
@@ -246,8 +365,11 @@ source of another copy.
   settings, Edge Functions, and Storage buckets with their objects. Set Auth and
   the buckets again from source.
 - **Stored files.** A restore brings back the rows about files and not the
-  files. Until the second copy exists, copy them from the old project. If the
-  old project is lost, they are lost.
+  files. No hosted second copy runs yet, so copy them from the old project. If
+  the old project is lost, they are lost. Once one runs, load them from it with
+  `restore` after the buckets are set again
+  ([The second copy of stored files](#the-second-copy-of-stored-files)). The
+  script must first be allowed to reach a hosted address.
 - **Passwords.** Daily backups do not keep the passwords of custom roles. Point
   the release environment at the new project
   ([Secrets and variables](./release-job.md#secrets-and-variables)), then
@@ -294,7 +416,15 @@ until somebody responsible has decided.
   a public image among them, as
   [plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
   requires. The files were copied by hand, so a part can be missing. Do not open
-  while one is. Core has no tool for this check yet.
+  while one is. With a second copy, `check` shows that its manifest covers every
+  row, and `restore` without `--apply` then reads each of those files in the new
+  Storage. It names a file that differs, but only counts the missing ones, and
+  missing files alone do not make it fail. This step passes only when it ends
+  without a failure **and** says both `Would restore: 0` and
+  `Would repair the metadata of: 0`. `restore --apply` puts files and metadata
+  back and names every file it could not. Both commands print the manifest they
+  used: it must be the same one, and no copy may run in between. Without a second copy,
+  Core has no tool for this check.
 - End every session, so a session that was revoked after the restore point does
   not come back.
 - Have a second person read the list from step 4 and confirm each line.

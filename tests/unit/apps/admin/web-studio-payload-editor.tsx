@@ -33,9 +33,11 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
-import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
+import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
+import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 
+import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ComponentProps, ReactNode } from "react";
 
 export const DOC = "11111111-1111-4111-8111-111111111111";
@@ -298,6 +300,7 @@ export async function closeStudio() {
 
   openGates.clear();
   formStatePace.ms = 0;
+  formStateServer.answer = null;
   refusedFields.clear();
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
@@ -357,6 +360,12 @@ export const serverFunctions: { args: unknown; name: string }[] = [];
 
 export const formStatePace = { ms: 0 };
 
+type FormStateServer = {
+  answer: ((args: unknown) => Promise<{ state: FormState }>) | null;
+};
+
+export const formStateServer: FormStateServer = { answer: null };
+
 const serverFunction: ComponentProps<
   typeof RootProviders
 >["serverFunction"] = async ({ args, name }) => {
@@ -370,6 +379,10 @@ const serverFunction: ComponentProps<
 
   if (name !== "form-state") {
     return { items: [], page: 1, totalDocs: 0 };
+  }
+
+  if (formStateServer.answer) {
+    return await formStateServer.answer(args);
   }
 
   const request = formStateRequestSchema.parse(args);
@@ -471,6 +484,7 @@ export const LEAVE_LINK = "/web-studio/collections/media";
 type EditorOptions = {
   autosaved?: boolean;
   collection?: StudioCollection;
+  fields?: FormState;
   isNew?: boolean;
   payloadOnly?: boolean;
 };
@@ -478,12 +492,16 @@ type EditorOptions = {
 function Editor({
   autosaved = false,
   collection = "pages",
+  fields,
   isNew = false,
   payloadOnly = false,
 }: EditorOptions) {
   const values = Object.fromEntries(
     FIELDS[collection].map((name) => [name, isNew ? "" : `The ${name}`]),
   );
+
+  const StudioEditView =
+    collection === "pages" ? PagesNativeEditView : NavigationNativeEditView;
 
   const document = {
     ...values,
@@ -509,17 +527,20 @@ function Editor({
           hasPublishPermission
           hasSavePermission
           initialData={isNew ? {} : document}
-          initialState={Object.fromEntries(
-            Object.entries(values).map(([name, value]) => [
-              name,
-              {
-                initialValue: value,
-                passesCondition: true,
-                valid: true,
-                value,
-              },
-            ]),
-          )}
+          initialState={
+            fields ??
+            Object.fromEntries(
+              Object.entries(values).map(([name, value]) => [
+                name,
+                {
+                  initialValue: value,
+                  passesCondition: true,
+                  valid: true,
+                  value,
+                },
+              ]),
+            )
+          }
           isEditing={!isNew}
           isLocked={false}
           lastUpdateTime={0}
@@ -541,11 +562,10 @@ function Editor({
                 viewType="document"
               />
             ) : (
-              <NativeCollectionEditView
+              <StudioEditView
                 BeforeDocumentMeta={<FormReader />}
                 documentSubViewType="default"
                 formState={{}}
-                studioCollection={collection}
                 viewType="document"
               />
             )}

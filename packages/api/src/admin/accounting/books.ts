@@ -2,15 +2,8 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { BOOKS_CHANGED, BOOKS_REFUSED } from "./answer";
-import {
-  BLOCKED,
-  NO_STORE,
-  failed,
-  notFound,
-  refuse,
-  scopeOf,
-} from "./responses";
+import { BLOCKED, BOOKS_CHANGED, BOOKS_REFUSED } from "./answer";
+import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { AccountingBooksAnswer, PolicyBlock } from "./answer";
@@ -24,53 +17,12 @@ const BOOKS_BLOCKED: Record<PolicyBlock, string> = {
 const answer = (body: AccountingBooksAnswer) =>
   NextResponse.json(body, { headers: NO_STORE });
 
-function changed(operation: string, result: ChangeBooksResult) {
-  switch (result.outcome) {
-    case "not_permitted_or_not_found": {
-      return notFound();
-    }
-
-    case "invalid": {
-      return result.reason
-        ? refuse(422, result.reason, BOOKS_REFUSED[result.reason])
-        : refuse(400, "invalid", "Check the request and try again.");
-    }
-
-    case "stale": {
-      return refuse(409, "stale", BOOKS_CHANGED);
-    }
-
-    case "semantic_conflict": {
-      return refuse(
-        409,
-        "semantic_conflict",
-        "This request was already used for something else. Reload the page and try again.",
-      );
-    }
-
-    case "blocked": {
-      return refuse(409, result.reason, BOOKS_BLOCKED[result.reason]);
-    }
-
-    case "unavailable":
-    case "unconfirmed": {
-      return failed(
-        operation,
-        result.cause,
-        "We couldn’t tell whether this was saved. Check the page before you try again.",
-      );
-    }
-
-    case "applied":
-    case "exact_replay": {
-      return NextResponse.json(result, { headers: NO_STORE });
-    }
-
-    default: {
-      return result satisfies never;
-    }
-  }
-}
+const changed = (operation: string, result: ChangeBooksResult) =>
+  answerChange(operation, result, {
+    refused: BOOKS_REFUSED,
+    stale: BOOKS_CHANGED,
+    blocked: BOOKS_BLOCKED,
+  });
 
 export const GET = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {

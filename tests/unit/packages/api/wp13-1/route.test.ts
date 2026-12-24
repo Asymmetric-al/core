@@ -273,6 +273,21 @@ test.each(["stop", "reverse"])(
   },
 );
 
+test("says that a People import is running, and that it can be tried again", async () => {
+  rpc.mockResolvedValueOnce({
+    data: null,
+    error: { code: "55000", message: "people_import_running" },
+  });
+
+  const result = await POST(requestAction("reverse"));
+
+  expect(result.status).toBe(409);
+  await expect(result.json()).resolves.toEqual({
+    error: "A People import is running. Try again when it's done.",
+    requestId,
+  });
+});
+
 test.each([undefined, "undo"])(
   "refuses an absent or unknown import action (%s) before the RPC",
   async (p_action) => {

@@ -2,15 +2,9 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { BLOCKED } from "./answer";
 import { MAPPING_CHANGED, MAPPING_REFUSED } from "./mapping-answer";
-import {
-  BLOCKED,
-  NO_STORE,
-  failed,
-  notFound,
-  refuse,
-  scopeOf,
-} from "./responses";
+import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { PolicyBlock } from "./answer";
@@ -75,55 +69,15 @@ export const POST = withOperation(
       sessionClient,
     );
 
-    const result = await service.activateFundMapping(
-      await ensureJsonBody(request),
+    return answerChange(
+      "admin.accounting.activate_mapping",
+      await service.activateFundMapping(await ensureJsonBody(request)),
+      {
+        refused: MAPPING_REFUSED,
+        stale: MAPPING_CHANGED,
+        blocked: MAPPING_BLOCKED,
+      },
     );
-
-    switch (result.outcome) {
-      case "not_permitted_or_not_found": {
-        return notFound();
-      }
-
-      case "invalid": {
-        return result.reason
-          ? refuse(422, result.reason, MAPPING_REFUSED[result.reason])
-          : refuse(400, "invalid", "Check the request and try again.");
-      }
-
-      case "stale": {
-        return refuse(409, "stale", MAPPING_CHANGED);
-      }
-
-      case "semantic_conflict": {
-        return refuse(
-          409,
-          "semantic_conflict",
-          "This request was already used for something else. Reload the page and try again.",
-        );
-      }
-
-      case "blocked": {
-        return refuse(409, result.reason, MAPPING_BLOCKED[result.reason]);
-      }
-
-      case "unavailable":
-      case "unconfirmed": {
-        return failed(
-          "admin.accounting.activate_mapping",
-          result.cause,
-          "We couldn’t tell whether this was saved. Check the page before you try again.",
-        );
-      }
-
-      case "applied":
-      case "exact_replay": {
-        return NextResponse.json(result, { headers: NO_STORE });
-      }
-
-      default: {
-        return result satisfies never;
-      }
-    }
   },
   { capability: "accounting.manage_setup", roleClasses: ["staff"] },
 );

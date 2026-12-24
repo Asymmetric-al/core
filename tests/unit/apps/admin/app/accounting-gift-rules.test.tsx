@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   waitFor,
   within,
 } from "@testing-library/react";
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -20,6 +22,7 @@ import {
   policyChoicesSchema,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { PolicyChoices } from "../../../../../packages/api/src/admin/accounting/answer";
+import type { NativeChoices } from "../../../../../packages/api/src/admin/accounting/native-choices";
 
 const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
 
@@ -31,11 +34,12 @@ const START: PolicyChoices = { refunds: WITHIN, lostDisputes: WITHIN };
 
 const ACCEPTANCE = "We confirm these rules for our gifts.";
 
-const digestOf = ({ refunds, lostDisputes }: PolicyChoices) =>
-  `${refunds === WITHIN ? "a" : "b"}${lostDisputes === WITHIN ? "a" : "b"}`.padEnd(
-    64,
-    "0",
-  );
+const OTHER_QUESTIONS = "The questions have changed.";
+
+const digestOf = (choices: PolicyChoices) =>
+  createHash("sha256")
+    .update(JSON.stringify([choices, server.words]))
+    .digest("hex");
 
 const rules = (choices: PolicyChoices) => ({
   choices,
@@ -44,7 +48,7 @@ const rules = (choices: PolicyChoices) => ({
     entry: { debit: "processor_clearing", credit: "contribution_income" },
   })),
   notCovered: POLICY_NOT_COVERED,
-  acceptance: ACCEPTANCE,
+  acceptance: server.words,
   contentSha256: digestOf(choices),
 });
 
@@ -54,12 +58,22 @@ interface Stored {
 }
 
 interface Server {
+  start: PolicyChoices;
+  words: string;
   versions: Stored[];
   readable: boolean;
+  blocked: boolean;
   write: () => Response | null;
 }
 
-const server: Server = { versions: [], readable: true, write: () => null };
+const server: Server = {
+  start: START,
+  words: ACCEPTANCE,
+  versions: [],
+  readable: true,
+  blocked: false,
+  write: () => null,
+};
 
 const commandSchema = z.strictObject({
   legalEntityId: z.string(),
@@ -74,7 +88,30 @@ const commandSchema = z.strictObject({
 const sent: z.infer<typeof commandSchema>[] = [];
 
 function answer(search: URLSearchParams) {
-  const asked = policyChoicesSchema.safeParse(Object.fromEntries(search));
+  const nativeBooks: unknown = JSON.parse(search.get("nativeBooks") ?? "null");
+  const given = Object.fromEntries(search);
+
+  if (server.blocked && search.size > 0) {
+    return Response.json({
+      state: "blocked",
+      reason: "multi_entity_not_ready",
+    });
+  }
+
+  const asked = policyChoicesSchema.safeParse(
+    nativeBooks === null ? given : { ...given, nativeBooks },
+  );
+
+  if (
+    search.size > 0 &&
+    (nativeBooks === null) !== (server.start.nativeBooks === undefined)
+  ) {
+    return Response.json(
+      { code: "choice_missing", error: OTHER_QUESTIONS },
+      { status: 422 },
+    );
+  }
+
   const current = server.versions.at(-1);
 
   return Response.json({
@@ -82,7 +119,9 @@ function answer(search: URLSearchParams) {
     setup: {
       legalEntityId: ENTITY,
       version: server.versions.length,
-      proposed: rules(asked.success ? asked.data : (current?.choices ?? START)),
+      proposed: rules(
+        asked.success ? asked.data : { ...server.start, ...current?.choices },
+      ),
       versions: server.versions
         .map(({ choices, reason }, index) => ({
           ...rules(choices),
@@ -110,8 +149,11 @@ function store(body: z.infer<typeof commandSchema>) {
 let client: QueryClient;
 
 beforeEach(() => {
+  server.start = START;
+  server.words = ACCEPTANCE;
   server.versions = [];
   server.readable = true;
+  server.blocked = false;
   server.write = () => null;
   sent.length = 0;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -324,6 +366,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
 
     fireEvent.click(await confirmButton(view));
     await view.findByText("The rules changed.");
+    fireEvent.click(view.getByRole("button", { name: "Keep current rules" }));
     await view.findByText(/A refund goes on a line of its own/u);
     expect(view.getByRole("button", { name: "Change rules" })).toBeTruthy();
   });
@@ -439,5 +482,281 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     server.readable = true;
     fireEvent.click(again);
     await confirmButton(view);
+  });
+
+  const NATIVE: NativeChoices = {
+    opening_restriction_evidence: "not_decided",
+    processor_fee_fund: "not_decided",
+    shared_cash: "by_fund_balance",
+    loans_between_funds: "each_authorized",
+    donor_preference: "accepted_terms_decide",
+    earlier_expense: "not_decided",
+    gifts_held_as_agent: "not_decided",
+    support_deficits_and_refunds: "not_decided",
+    promise_discount_rate: "not_decided",
+    wire_fee: "not_decided",
+    partial_return: "not_decided",
+    control_over_foreign_grants: "not_decided",
+    operations_in_usd: "not_decided",
+    field_and_partner_advances: "not_decided",
+    foreign_items: "held_until_known_in_usd",
+    foreign_activity_location: "not_decided",
+    cash_definition: "accepted",
+    liquidity_order: "not_decided",
+    part_year_statements: "not_decided",
+    year_end_exception: "none",
+    uncorrected_differences_referral: "not_decided",
+  };
+
+  const withNative = { ...START, nativeBooks: NATIVE };
+
+  const accept = async (view: View) =>
+    fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
+
+  it("asks nothing about books kept in Asym when the entity has none", async () => {
+    const view = show();
+    await confirmButton(view);
+    expect(view.getAllByRole("radiogroup")).toHaveLength(2);
+    expect(view.queryByText("For books kept in Asym")).toBeNull();
+  });
+
+  it("asks about books kept in Asym once they are prepared, and stops when they are abandoned", async () => {
+    const view = show();
+    await confirmButton(view);
+
+    const asksAfter = async (start: PolicyChoices, questions: number) => {
+      server.start = start;
+      await act(() =>
+        client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+      );
+      await waitFor(() => {
+        expect(view.getAllByRole("radiogroup")).toHaveLength(questions);
+      });
+    };
+
+    await asksAfter(withNative, 2 + Object.keys(NATIVE).length);
+    await asksAfter(START, 2);
+  });
+
+  it.each([
+    ["prepared", START, withNative, 2 + Object.keys(NATIVE).length],
+    ["abandoned", withNative, START, 2],
+  ])(
+    "comes back with the right questions when somebody else %s the books",
+    async (_, from, to, count) => {
+      server.start = from;
+      const view = show();
+      await confirmButton(view);
+      server.start = to;
+      choose(view, /show refunds/u, "On a line of their own");
+      await view.findByText(OTHER_QUESTIONS);
+      fireEvent.click(view.getByRole("button", { name: "Try again" }));
+      await waitFor(() => {
+        expect(view.getAllByRole("radiogroup")).toHaveLength(count);
+      });
+      expect(view.queryByText(OTHER_QUESTIONS)).toBeNull();
+    },
+  );
+
+  it("says why the rules for other answers can't be shown, and offers to try again", async () => {
+    const view = show();
+    await confirmButton(view);
+    server.blocked = true;
+    choose(view, /show refunds/u, "On a line of their own");
+    await view.findByText(/Accounting works with one legal entity for now/u);
+    expect(view.queryByText("Loading the rules…")).toBeNull();
+    server.blocked = false;
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await view.findByText("The rules you’re confirming");
+    expect(
+      view.queryByText(/Accounting works with one legal entity/u),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["the first rules", 0],
+    ["a change of the rules", 1],
+  ])(
+    "keeps %s as typed while somebody else confirms other rules, and never saves over them",
+    async (_, version) => {
+      server.start = withNative;
+      server.versions = version ? [{ choices: withNative, reason: null }] : [];
+      const view = show();
+
+      if (version) {
+        fireEvent.click(
+          await view.findByRole("button", { name: "Change rules" }),
+        );
+        fireEvent.change(view.getByLabelText(/Why are the rules changing/u), {
+          target: { value: "Mine" },
+        });
+      }
+
+      await confirmButton(view);
+      choose(view, /work in U\.S\. dollars only/u, "Yes, every one of them");
+      await view.findByText("The rules you’re confirming");
+
+      const theirs = {
+        refunds: SEPARATE,
+        lostDisputes: SEPARATE,
+        nativeBooks: NATIVE,
+      } as const;
+
+      server.start = theirs;
+      server.versions.push({ choices: theirs, reason: "Theirs" });
+      await act(() =>
+        client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+      );
+      await view.findByText("Why it changed: Theirs");
+
+      expect(
+        within(
+          view.getByRole("radiogroup", {
+            name: /work in U\.S\. dollars only/u,
+          }),
+        )
+          .getByRole("radio", { name: "Yes, every one of them" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      expect(view.queryAllByDisplayValue("Mine")).toHaveLength(version);
+
+      server.write = () =>
+        Response.json(
+          { code: "stale", error: "The rules changed.", currentVersion: 2 },
+          { status: 409 },
+        );
+      await accept(view);
+      fireEvent.click(await confirmButton(view));
+      await view.findByText("The rules changed.");
+      expect(sent).toMatchObject([
+        {
+          expectedVersion: version,
+          choices: {
+            ...START,
+            nativeBooks: { ...NATIVE, operations_in_usd: "confirmed" },
+          },
+          reason: version ? "Mine" : null,
+        },
+      ]);
+      expect(
+        view.getByRole("radiogroup", { name: /work in U\.S\. dollars only/u }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("asks every choice for books kept in Asym, and sends the answers with the digest of what was shown", async () => {
+    server.start = withNative;
+    const view = show();
+    await confirmButton(view);
+    expect(view.getAllByRole("radiogroup")).toHaveLength(
+      2 + Object.keys(NATIVE).length,
+    );
+    expect(
+      view.getByText(/every posting waits until you confirm it again/u),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("radiogroup", {
+        name: /statement of financial position order assets and liabilities/u,
+      }),
+    ).toBeTruthy();
+    choose(view, /work in U\.S\. dollars only/u, "Yes, every one of them");
+    choose(view, /unexplained difference/u, "Yes, up to an amount");
+    fireEvent.change(
+      view.getByLabelText("Largest difference in U.S. dollars"),
+      {
+        target: { value: "1,250.5" },
+      },
+    );
+    await view.findByText("Yes, up to $1,250.50");
+    await accept(view);
+    fireEvent.click(await confirmButton(view));
+    await view.findByText("Confirmed");
+
+    const choices = {
+      ...START,
+      nativeBooks: {
+        ...NATIVE,
+        operations_in_usd: "confirmed",
+        year_end_exception: 125_050,
+      },
+    } as const;
+
+    expect(sent).toMatchObject([{ choices, contentSha256: digestOf(choices) }]);
+  });
+
+  it("takes the person to an amount that is missing, and sends nothing", async () => {
+    server.start = withNative;
+    const view = show();
+    await confirmButton(view);
+    choose(view, /yearly rate discounts/u, "A yearly rate");
+    expect(view.getByText(/Fill in the missing amounts/u)).toBeTruthy();
+    fireEvent.click(await confirmButton(view));
+    fireEvent.click(
+      view.getByRole("link", { name: /Discount rate for promises: Enter/u }),
+    );
+    expect(document.activeElement).toBe(view.getByLabelText("Percent a year"));
+    expect(sent).toEqual([]);
+  });
+
+  it("clears the acceptance when an answer about books kept in Asym changes", async () => {
+    server.start = withNative;
+    const view = show();
+    await accept(view);
+    choose(view, /borrow from another/u, "No");
+    await view.findByRole("button", { name: "Confirm rules" });
+    expect(
+      view
+        .getByRole("checkbox", { name: ACCEPTANCE })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("asks for the acceptance again when the rules themselves changed after the tick", async () => {
+    const view = show();
+    await accept(view);
+    server.words = "We confirm other words.";
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+    );
+
+    const box = await view.findByRole("checkbox", { name: server.words });
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(await confirmButton(view));
+    expect(sent).toEqual([]);
+    fireEvent.click(box);
+    fireEvent.click(await confirmButton(view));
+    await view.findByText("Confirmed");
+    expect(sent).toMatchObject([{ contentSha256: digestOf(START) }]);
+  });
+
+  it("says that rules for gifts only need more answers, and then says they were added", async () => {
+    server.start = withNative;
+    server.versions = [{ choices: START, reason: null }];
+    const view = show();
+    await view.findByText("More answers are needed");
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    expect(
+      view.getByText(/now also hold your answers for books kept in Asym/u),
+    ).toBeTruthy();
+  });
+
+  it("shows what each earlier version answered for books kept in Asym", async () => {
+    const later = {
+      ...START,
+      nativeBooks: { ...NATIVE, loans_between_funds: "none_allowed" as const },
+    };
+
+    server.start = withNative;
+    server.versions = [
+      { choices: withNative, reason: null },
+      { choices: later, reason: "The board said so" },
+    ];
+    const view = show();
+    const earlier = await view.findByRole("list", { name: "Earlier versions" });
+    expect(earlier.textContent).toContain(
+      "Yes, when somebody authorizes each loan",
+    );
+    expect(view.getByText(/haven’t decided yet waits/u)).toBeTruthy();
   });
 });
