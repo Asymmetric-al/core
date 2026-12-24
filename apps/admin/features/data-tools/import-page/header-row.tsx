@@ -157,18 +157,19 @@ export function HeaderRow({
             ) : null}
             <RadioGroup
               aria-labelledby={`${id}-separator`}
-              className="flex flex-wrap gap-x-6 gap-y-3"
               value={separator}
               onValueChange={(value: string) => {
                 setChosen(separatorSchema.parse(value));
                 setHeaderRow(undefined);
               }}
             >
-              {SEPARATORS.map(([value, label]) => (
-                <Choice key={label} id={`${id}-${label}`} value={value}>
-                  {label}
-                </Choice>
-              ))}
+              <div className="flex flex-wrap gap-x-6 gap-y-3">
+                {SEPARATORS.map(([value, label]) => (
+                  <Choice key={label} id={`${id}-${label}`} value={value}>
+                    {label}
+                  </Choice>
+                ))}
+              </div>
             </RadioGroup>
           </FieldSet>
           {found?.length === 0 && separator !== null ? (

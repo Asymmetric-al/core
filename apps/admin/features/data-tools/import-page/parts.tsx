@@ -1,9 +1,5 @@
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { RadioGroupItem } from "@asym/ui/components/shadcn/radio-group";
@@ -25,8 +21,8 @@ export function Notice({
 }) {
   return (
     <Alert variant="warning">
-      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
       <AlertDescription>
+        <p className="font-medium text-foreground">{title}</p>
         {nextStep === undefined ? null : <p>{nextStep}</p>}
         {children}
       </AlertDescription>
@@ -98,8 +94,8 @@ export function Choice({
         aria-describedby={hint === undefined ? undefined : `${id}-hint`}
       />
       <div className="flex min-w-0 flex-col gap-1">
-        <FieldLabel htmlFor={id} className="wrap-anywhere">
-          {children}
+        <FieldLabel htmlFor={id}>
+          <span className="wrap-anywhere">{children}</span>
         </FieldLabel>
         {hint === undefined ? null : (
           <p
