@@ -27,7 +27,7 @@ import { useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import type { SealedCareRole } from "@asym/database/sealed-care";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { z, ZodType } from "zod";
 
 const CARE_API = "/api/admin/member-care";
@@ -88,7 +88,7 @@ const ALWAYS_ASK_AGAIN = {
 
 const caseKey = (caseId: string) => sealedKey("case", caseId);
 
-function useSealedCareRead(key: string[]) {
+function useSealedCareRead(key: QueryKey) {
   return { ...ALWAYS_ASK_AGAIN, ...useListLoadOptions(key, 2) };
 }
 
