@@ -1,9 +1,18 @@
 "use client";
 
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
-import type { MissionControlNeedsAttentionItem } from "@asym/database/hooks";
+import type {
+  MissionControlFollowUpAnswer,
+  MissionControlNeedsAttentionItem,
+} from "@asym/database/hooks";
 import { ownApiFetch } from "@asym/database/own-api";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import type { DataGridPanelError } from "@asym/ui/components/data-grid-panel";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Dialog,
@@ -32,9 +41,10 @@ import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { reloadThenFocus } from "./reload-then-focus";
+import type { ReloadFollowUps } from "./reload-then-focus";
+import { runDetached } from "../_lib/route-guards";
 import { useSingleFlight } from "../contributions/single-flight";
-import { monthlyFollowUpOutcomes } from "@/features/mission-control/needs-attention/attention-vocabulary";
-import type { MonthlyFollowUpOutcome } from "@/features/mission-control/needs-attention/attention-vocabulary";
 import { writeRoute } from "@/features/mission-control/route-answer";
 
 const CHOICES = {
@@ -50,7 +60,10 @@ const CHOICES = {
     label: "Nobody needs to act on this",
     hint: "The follow-up is dismissed without an answer about the request.",
   },
-} satisfies Record<MonthlyFollowUpOutcome, { label: string; hint: string }>;
+} satisfies Record<
+  MissionControlFollowUpAnswer,
+  { label: string; hint: string }
+>;
 
 const closeAnswer = z.object({
   result: z.object({
@@ -74,11 +87,11 @@ function OutcomeField({
   onChange,
 }: {
   id: string;
-  outcomes: readonly MonthlyFollowUpOutcome[];
-  value: MonthlyFollowUpOutcome | "";
+  outcomes: readonly MissionControlFollowUpAnswer[];
+  value: MissionControlFollowUpAnswer | "";
   missing: boolean;
   disabled: boolean;
-  onChange: (outcome: MonthlyFollowUpOutcome) => void;
+  onChange: (outcome: MissionControlFollowUpAnswer) => void;
 }) {
   return (
     <FieldSet className="gap-3">
@@ -118,25 +131,34 @@ function OutcomeField({
   );
 }
 
+const onlyAnswer = ({ answers = [] }: MissionControlNeedsAttentionItem) =>
+  answers.length === 1 ? (answers[0] ?? "") : "";
+
 export function CloseFollowUpDialog({
   item,
+  reload,
+  refreshError,
   focusAfter,
   onClose,
 }: {
   item: MissionControlNeedsAttentionItem;
+  reload: ReloadFollowUps;
+  refreshError: DataGridPanelError | null;
   focusAfter: (closed: boolean) => HTMLElement | null;
   onClose: () => void;
 }) {
   const id = useId();
+  const { formatDateTime } = useLocaleFormat();
+  const popup = useRef<HTMLDivElement>(null);
   const closed = useRef(false);
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
-  const outcomes = monthlyFollowUpOutcomes(item);
-  const onlyDismiss = outcomes.length === 1;
+  const [read, setRead] = useState(item);
+  const [updatedAfter, setUpdatedAfter] = useState<Error | null>(null);
+  const outcomes = read.answers ?? [];
+  const onlyDismiss = onlyAnswer(read) === "dismissed";
 
-  const [outcome, setOutcome] = useState<MonthlyFollowUpOutcome | "">(
-    onlyDismiss ? "dismissed" : "",
-  );
+  const [outcome, setOutcome] = useState(() => onlyAnswer(item));
 
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
@@ -144,7 +166,11 @@ export function CloseFollowUpDialog({
   const reasonMissing = checked && reason.trim().length < 3;
 
   const closing = useMutation({
-    mutationFn: (input: { outcome: MonthlyFollowUpOutcome; reason: string }) =>
+    mutationFn: (input: {
+      lastSeenAt: string;
+      outcome: MissionControlFollowUpAnswer;
+      reason: string;
+    }) =>
       writeRoute(
         () =>
           ownApiFetch(
@@ -159,6 +185,13 @@ export function CloseFollowUpDialog({
         { refused: "Could not close the follow-up." },
       ),
     retry: false,
+    onError() {
+      const focused = document.activeElement;
+
+      if (focused === document.body || focused?.matches(":disabled")) {
+        popup.current?.focus();
+      }
+    },
     onSettled() {
       flight.settle();
 
@@ -173,6 +206,17 @@ export function CloseFollowUpDialog({
     },
   });
 
+  if (
+    closing.error &&
+    closing.error !== updatedAfter &&
+    item.lastSeenAt !== read.lastSeenAt
+  ) {
+    setUpdatedAfter(closing.error);
+    setRead(item);
+    setOutcome(onlyAnswer(item));
+    setChecked(false);
+  }
+
   const submit = () => {
     const given = reason.trim();
     setChecked(true);
@@ -181,7 +225,9 @@ export function CloseFollowUpDialog({
       return;
     }
 
-    flight.start(() => closing.mutate({ outcome, reason: given }));
+    flight.start(() =>
+      closing.mutate({ lastSeenAt: read.lastSeenAt, outcome, reason: given }),
+    );
   };
 
   return (
@@ -193,13 +239,17 @@ export function CloseFollowUpDialog({
         }
       }}
     >
-      <DialogContent scrollable finalFocus={() => focusAfter(closed.current)}>
+      <DialogContent
+        ref={popup}
+        scrollable
+        finalFocus={() => focusAfter(closed.current)}
+      >
         <DialogHeader>
           <DialogTitle className="mr-6">
             {onlyDismiss ? "Dismiss this follow-up" : "Close this follow-up"}
           </DialogTitle>
           <DialogDescription>
-            <span className="wrap-anywhere">{item.summary}</span>
+            <span className="wrap-anywhere">{read.summary}</span>
           </DialogDescription>
         </DialogHeader>
         <form
@@ -247,8 +297,38 @@ export function CloseFollowUpDialog({
             ) : null}
           </Field>
           {closing.isError ? (
-            <Alert variant="destructive" role="alert">
-              <AlertDescription>{closing.error.message}</AlertDescription>
+            <Alert variant="destructive">
+              <AlertDescription>
+                <p>{closing.error.message}</p>
+                {closing.error === updatedAfter ? (
+                  <p>
+                    This is the follow-up as of{" "}
+                    {formatDateTime(read.lastSeenAt, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                    . Your reason is kept.
+                  </p>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {refreshError ? (
+            <Alert variant="destructive">
+              <AlertTitle>{refreshError.title}</AlertTitle>
+              <AlertDescription>
+                <p>This follow-up may be out of date. Your reason is kept.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    runDetached(reloadThenFocus(reload, () => popup.current))
+                  }
+                >
+                  Retry
+                </Button>
+              </AlertDescription>
             </Alert>
           ) : null}
           <DialogFooter>

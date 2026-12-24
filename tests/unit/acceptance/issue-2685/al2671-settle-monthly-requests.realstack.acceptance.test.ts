@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { FOLLOW_UP_ANSWERS } from "../../../../packages/api/src/admin/mission-control-tasks/read-model";
 import { migrationBody } from "../issue-2674/harness";
 import { readInteger, readRow, readText } from "../issue-2681/postgres-result";
 import {
@@ -66,13 +67,18 @@ import {
 const MIGRATION =
   "supabase/migrations/20270357363200_al2671_settle_monthly_requests.sql";
 
-const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4) AS r";
+const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 
 const WHY = "Checked the subscription with the payment provider";
 
 const NOT_CURRENT = { ok: false, code: "40001" };
 
-type Outcome = "in_place" | "not_in_place" | "dismissed";
+type Outcome = (typeof FOLLOW_UP_ANSWERS)[number];
+
+interface Seen {
+  id: string;
+  lastSeenAt: string;
+}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migration database",
@@ -98,10 +104,17 @@ describe.skipIf(!ADMIN_URL)(
     const close = (
       client: Client,
       who: Parameters<typeof asCaller>[1],
-      item: string,
+      item: Seen,
       outcome: string | null,
       reason: string | null = WHY,
-    ) => asCaller(client, who, CLOSE_SQL, [who.tenant, item, outcome, reason]);
+    ) =>
+      asCaller(client, who, CLOSE_SQL, [
+        who.tenant,
+        item.id,
+        item.lastSeenAt,
+        outcome,
+        reason,
+      ]);
 
     const finance = (gift: Gift) => staff(db, gift.side, "finance");
 
@@ -225,92 +238,94 @@ describe.skipIf(!ADMIN_URL)(
       return gift;
     }
 
-    describe("the monthly tasks no screen showed", () => {
-      it.each<[string, () => Promise<Gift>, string, string]>([
-        [
-          "recurring_reconciliation",
-          heldPayment,
-          "Monthly payment review",
-          "A payment for a monthly gift does not match that gift, so no gift was recorded for it. Review the payment in Contributions.",
-        ],
-        [
-          "recurring_skip_paid",
-          async () => {
-            const gift = await skippableGift(db);
-            await answerSkip(db, gift, await skipOp(db, gift));
-            await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
+    const OTHER_KINDS: [string, () => Promise<Gift>, string, string][] = [
+      [
+        "recurring_reconciliation",
+        heldPayment,
+        "Monthly payment review",
+        "A payment for a monthly gift does not match that gift, so no gift was recorded for it. Review the payment in Contributions.",
+      ],
+      [
+        "recurring_skip_paid",
+        async () => {
+          const gift = await skippableGift(db);
+          await answerSkip(db, gift, await skipOp(db, gift));
+          await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
 
-            return gift;
-          },
-          "Paid on a skipped date",
-          "A monthly gift was charged on a date the donor asked to skip. One gift was recorded. Ask the donor whether to keep or refund it.",
-        ],
-        [
-          "recurring_pause_paid",
-          async () => {
-            const gift = await giftDueIn(db, 2);
-            await answerHold(db, gift, await pauseOp(db, gift), HELD);
-            await daysPass(db, gift, 3);
-            await invoiceEvent(db, gift, "paid", invoiceFor(gift, dayFrom(-1)));
+          return gift;
+        },
+        "Paid on a skipped date",
+        "A monthly gift was charged on a date the donor asked to skip. One gift was recorded. Ask the donor whether to keep or refund it.",
+      ],
+      [
+        "recurring_pause_paid",
+        async () => {
+          const gift = await giftDueIn(db, 2);
+          await answerHold(db, gift, await pauseOp(db, gift), HELD);
+          await daysPass(db, gift, 3);
+          await invoiceEvent(db, gift, "paid", invoiceFor(gift, dayFrom(-1)));
 
-            return gift;
-          },
-          "Paid while paused",
-          "A monthly gift was charged on a date the donor had paused. One gift was recorded. Ask the donor whether to keep or refund it.",
-        ],
-        [
-          "recurring_retry_fired",
-          async () => {
-            const gift = await skippableGift(db);
-            await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
-            await rowsOf(
-              db,
-              `SELECT private.recurring_case(i.tenant_id, i.id, e.id, 'retry_fired_anyway', 100, 100, 'usd')
+          return gift;
+        },
+        "Paid while paused",
+        "A monthly gift was charged on a date the donor had paused. One gift was recorded. Ask the donor whether to keep or refund it.",
+      ],
+      [
+        "recurring_retry_fired",
+        async () => {
+          const gift = await skippableGift(db);
+          await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
+          await rowsOf(
+            db,
+            `SELECT private.recurring_case(i.tenant_id, i.id, e.id, 'retry_fired_anyway', 100, 100, 'usd')
                  FROM public.recurring_invoices AS i
                  JOIN public.stripe_connect_events AS e ON e.tenant_id=i.tenant_id
                 WHERE i.group_id=$1 LIMIT 1`,
-              [gift.group],
-            );
+            [gift.group],
+          );
 
-            return gift;
-          },
-          "Unexpected monthly payment",
-          "The payment provider collected a failed monthly payment again after Core had turned that off. One gift was recorded. Check the retry settings with the payment provider.",
-        ],
-        [
-          "recurring_subscription_conflict",
-          conflictingReports,
-          "Monthly gift status",
-          "The payment provider sent two different reports about a monthly gift at the same moment, so Core kept the first one. Check the status of the subscription with the payment provider.",
-        ],
-        [
-          "recurring_resume_blocked",
-          async () => (await blockedResume()).gift,
-          "Monthly gift still paused",
-          "A paused monthly gift could not start again. Check the card and the subscription with the payment provider.",
-        ],
-        [
-          "recurring_collection_changed",
-          changedCollection,
-          "Monthly gift changed outside Core",
-          "The payment provider reported a change to the collection of a monthly gift that Core did not ask for. Ask who changed it, then check the subscription with the payment provider.",
-        ],
-        [
-          "recurring_pause_overran",
-          async () => {
-            const gift = await skippableGift(db);
-            await rowsOf(
-              db,
-              "SELECT private.recurring_group_task($1,$2,'recurring_pause_overran',$3,'Title','Text',false)",
-              [gift.side.tenant, gift.group, gift.next],
-            );
+          return gift;
+        },
+        "Unexpected monthly payment",
+        "The payment provider collected a failed monthly payment again after Core had turned that off. One gift was recorded. Check the retry settings with the payment provider.",
+      ],
+      [
+        "recurring_subscription_conflict",
+        conflictingReports,
+        "Monthly gift status",
+        "The payment provider sent two different reports about a monthly gift at the same moment, so Core kept the first one. Check the status of the subscription with the payment provider.",
+      ],
+      [
+        "recurring_resume_blocked",
+        async () => (await blockedResume()).gift,
+        "Monthly gift still paused",
+        "A paused monthly gift could not start again. Check the card and the subscription with the payment provider.",
+      ],
+      [
+        "recurring_collection_changed",
+        changedCollection,
+        "Monthly gift changed outside Core",
+        "The payment provider reported a change to the collection of a monthly gift that Core did not ask for. Ask who changed it, then check the subscription with the payment provider.",
+      ],
+      [
+        "recurring_pause_overran",
+        async () => {
+          const gift = await skippableGift(db);
+          await rowsOf(
+            db,
+            "SELECT private.recurring_group_task($1,$2,'recurring_pause_overran',$3,'Title','Text',false)",
+            [gift.side.tenant, gift.group, gift.next],
+          );
 
-            return gift;
-          },
-          "Monthly gift not taken",
-          "A monthly gift was not taken after its pause had ended, and it will not be collected later. Tell the donor if they expected it.",
-        ],
-      ])(
+          return gift;
+        },
+        "Monthly gift not taken",
+        "A monthly gift was not taken after its pause had ended, and it will not be collected later. Tell the donor if they expected it.",
+      ],
+    ];
+
+    describe("the monthly tasks no screen showed", () => {
+      it.each(OTHER_KINDS)(
         "shows %s to the staff who may correct gifts, and to no one else",
         (issue, open, label, sentence) =>
           inTx(db, async () => {
@@ -489,7 +504,7 @@ describe.skipIf(!ADMIN_URL)(
             const before = await money(gift);
 
             expect(
-              outcomeOf(await close(db, who, item.id, outcome, `  ${WHY}  `)),
+              outcomeOf(await close(db, who, item, outcome, `  ${WHY}  `)),
             ).toEqual({
               outcome: "settled",
               item_id: item.id,
@@ -546,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
             const item = await openItem(who);
 
             await expect(
-              close(db, who, item.id, "not_in_place"),
+              close(db, who, item, "not_in_place"),
             ).resolves.toMatchObject({ ok: false, code: "55000" });
             await openItem(who);
             await expect(audits(gift)).resolves.toEqual([]);
@@ -557,7 +572,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { gift, who, op } = await parkedStop();
           const item = await openItem(who);
-          outcomeOf(await close(db, who, item.id, "in_place"));
+          outcomeOf(await close(db, who, item, "in_place"));
 
           await staffStops(db, who, gift, 2);
           await expect(readAttention(db, who)).resolves.toEqual([]);
@@ -576,9 +591,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           const before = await money(gift);
 
-          await expect(
-            close(db, who, item.id, "in_place"),
-          ).resolves.toMatchObject(NOT_CURRENT);
+          await expect(close(db, who, item, "in_place")).resolves.toMatchObject(
+            NOT_CURRENT,
+          );
           await expect(money(gift)).resolves.toEqual(before);
           await expect(audits(gift)).resolves.toEqual([]);
         }));
@@ -601,7 +616,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const item = await openItem(who);
-          outcomeOf(await close(db, who, item.id, "not_in_place"));
+          outcomeOf(await close(db, who, item, "not_in_place"));
           const before = await money(gift);
 
           await expect(
@@ -619,6 +634,173 @@ describe.skipIf(!ADMIN_URL)(
         }));
     });
 
+    describe("the answers a follow-up offers", () => {
+      async function taken(who: Staff, item: Seen) {
+        const answers: Outcome[] = [];
+
+        for (const answer of FOLLOW_UP_ANSWERS) {
+          await db.query("SAVEPOINT answer");
+
+          const { ok } = await close(db, who, item, answer);
+
+          await db.query("ROLLBACK TO SAVEPOINT answer");
+
+          if (ok) {
+            answers.push(answer);
+          }
+        }
+
+        return answers;
+      }
+
+      it.each<[string, (gift: Gift) => Promise<string>, Outcome[], "pending"?]>(
+        [
+          ["a stop", (gift) => donorStops(db, gift), ["in_place", "dismissed"]],
+          [
+            "a payment that may be collected again",
+            async (gift) => (await failedPayment(db, gift)).op,
+            ["in_place", "dismissed"],
+          ],
+          [
+            "an amount change",
+            (gift) => changeAmount(db, gift, 0),
+            [...FOLLOW_UP_ANSWERS],
+          ],
+          [
+            "a card change",
+            (gift) => changeCard(db, gift),
+            [...FOLLOW_UP_ANSWERS],
+          ],
+          ["a skip", (gift) => skipOp(db, gift), [...FOLLOW_UP_ANSWERS]],
+          ["a pause", (gift) => pauseOp(db, gift), [...FOLLOW_UP_ANSWERS]],
+          [
+            "a start",
+            (gift) => startRequest(db, gift),
+            [...FOLLOW_UP_ANSWERS],
+            "pending",
+          ],
+        ],
+      )(
+        "are the ones the command takes for %s",
+        (_name, ask, answers, status) =>
+          inTx(db, async () => {
+            const gift = await skippableGift(db, status ? { status } : {});
+            const who = await finance(gift);
+            await endAttempts(db, await ask(gift), UNKNOWN);
+            const item = await openItem(who);
+
+            expect(item.answers).toEqual(answers);
+            await expect(taken(who, item)).resolves.toEqual(answers);
+          }),
+      );
+
+      it.each(OTHER_KINDS)("are only to dismiss %s", (_issue, open) =>
+        inTx(db, async () => {
+          const who = await finance(await open());
+          const item = await openItem(who);
+
+          expect(item.answers).toEqual(["dismissed"]);
+          await expect(taken(who, item)).resolves.toEqual(["dismissed"]);
+        }),
+      );
+    });
+
+    describe("a follow-up that opened again after somebody read it", () => {
+      it.each(["in_place", "dismissed"] as const)(
+        "does not take %s for a stop that was sent again and ended unconfirmed again",
+        (outcome) =>
+          inTx(db, async () => {
+            const { gift, who, op } = await parkedStop();
+            const read = await openItem(who);
+
+            await staffStops(db, await finance(gift), gift, 2);
+            await endAttempts(db, op, UNKNOWN);
+
+            await expect(close(db, who, read, outcome)).resolves.toMatchObject(
+              NOT_CURRENT,
+            );
+            await expect(audits(gift)).resolves.toEqual([]);
+
+            const current = await openItem(who);
+            expect(current.id).toBe(read.id);
+            outcomeOf(await close(db, who, current, outcome));
+            await expect(readAttention(db, who)).resolves.toEqual([]);
+          }),
+      );
+
+      it.each(OTHER_KINDS)("does not dismiss %s", (_issue, open) =>
+        inTx(db, async () => {
+          const gift = await open();
+          const who = await finance(gift);
+          const read = await openItem(who);
+
+          for (const status of ["completed", "open"]) {
+            await rowsOf(
+              db,
+              "UPDATE public.mission_control_tasks SET status=$2 WHERE id=$1",
+              [read.taskId, status],
+            );
+          }
+
+          await expect(
+            close(db, who, read, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+          await expect(audits(gift)).resolves.toEqual([]);
+
+          const current = await openItem(who);
+          expect(current.id).toBe(read.id);
+          outcomeOf(await close(db, who, current, "dismissed"));
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }),
+      );
+
+      it("still takes an answer about a stop after a report that opens nothing again", () =>
+        inTx(db, async () => {
+          const { gift, who } = await parkedStop();
+          const read = await openItem(who);
+
+          await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
+          await expect(openItem(who)).resolves.toEqual(read);
+          expect(
+            outcomeOf(await close(db, who, read, "in_place")),
+          ).toMatchObject({ outcome: "settled" });
+        }));
+
+      it("still takes an answer about a held payment after the provider reports it again", () =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          const who = await finance(gift);
+          const asked = invoiceFor(gift, gift.next);
+          const invoice = { ...asked, amount_due: asked.amount_due + 100 };
+          await invoiceEvent(db, gift, "paid", invoice);
+          const read = await openItem(who);
+
+          await invoiceEvent(db, gift, "paid", invoice);
+          await expect(openItem(who)).resolves.toEqual(read);
+          expect(
+            outcomeOf(await close(db, who, read, "dismissed")),
+          ).toMatchObject({ outcome: "dismissed" });
+        }));
+
+      it.each(OTHER_KINDS)(
+        "still dismisses %s after it was looked at again and nothing had changed",
+        (_issue, open) =>
+          inTx(db, async () => {
+            const who = await finance(await open());
+            const read = await openItem(who);
+
+            await rowsOf(db, "SELECT private.refresh_task_attention($1,$2)", [
+              who.tenant,
+              read.taskId,
+            ]);
+            await expect(openItem(who)).resolves.toEqual(read);
+            expect(
+              outcomeOf(await close(db, who, read, "dismissed")),
+            ).toMatchObject({ outcome: "dismissed" });
+          }),
+      );
+    });
+
     describe("dismissing", () => {
       it("keeps the reason and the request, and stays dismissed when the same stop fails again", () =>
         inTx(db, async () => {
@@ -627,7 +809,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await money(gift);
 
           expect(
-            outcomeOf(await close(db, who, item.id, "dismissed")),
+            outcomeOf(await close(db, who, item, "dismissed")),
           ).toMatchObject({ outcome: "dismissed" });
           await expect(money(gift)).resolves.toEqual(before);
           await expect(stored(gift)).resolves.toEqual({
@@ -657,12 +839,12 @@ describe.skipIf(!ADMIN_URL)(
           const who = await finance(gift);
           const item = await openItem(who);
 
-          await expect(
-            close(db, who, item.id, "in_place"),
-          ).resolves.toMatchObject({ ok: false, code: "22023" });
+          await expect(close(db, who, item, "in_place")).resolves.toMatchObject(
+            { ok: false, code: "22023" },
+          );
 
           const before = await money(gift);
-          outcomeOf(await close(db, who, item.id, "dismissed"));
+          outcomeOf(await close(db, who, item, "dismissed"));
           await expect(money(gift)).resolves.toEqual(before);
           await expect(readAttention(db, who)).resolves.toEqual([]);
           await expect(stored(gift)).resolves.toMatchObject({
@@ -690,7 +872,17 @@ describe.skipIf(!ADMIN_URL)(
       it("asks for an answer it knows and a reason of 3 to 500 characters", () =>
         inTx(db, async () => {
           const { gift, who } = await parkedStop();
-          const { id } = await openItem(who);
+          const item = await openItem(who);
+
+          await expect(
+            asCaller(db, who, CLOSE_SQL, [
+              who.tenant,
+              item.id,
+              null,
+              "dismissed",
+              WHY,
+            ]),
+          ).resolves.toMatchObject({ ok: false, code: "22023" });
 
           for (const [outcome, reason] of [
             ["cancelled", WHY],
@@ -700,7 +892,7 @@ describe.skipIf(!ADMIN_URL)(
             ["dismissed", "x".repeat(501)],
           ] as const) {
             await expect(
-              close(db, who, id, outcome, reason),
+              close(db, who, item, outcome, reason),
             ).resolves.toMatchObject({ ok: false, code: "22023" });
           }
 
@@ -711,21 +903,26 @@ describe.skipIf(!ADMIN_URL)(
       it("refuses staff who may not correct gifts, donors, and staff of another organization", () =>
         inTx(db, async () => {
           const { gift, who } = await parkedStop();
-          const { id } = await openItem(who);
+          const item = await openItem(who);
 
           await expect(
             close(
               db,
               await staff(db, gift.side, "member_care"),
-              id,
+              item,
               "dismissed",
             ),
           ).resolves.toMatchObject({ ok: false, code: "42501" });
           await expect(
-            close(db, gift.donor, id, "dismissed"),
+            close(db, gift.donor, item, "dismissed"),
           ).resolves.toMatchObject({ ok: false, code: "42501" });
           await expect(
-            close(db, await staff(db, gift.other, "finance"), id, "dismissed"),
+            close(
+              db,
+              await staff(db, gift.other, "finance"),
+              item,
+              "dismissed",
+            ),
           ).resolves.toMatchObject({ ok: false, code: "P0002" });
           await openItem(who);
         }));
@@ -743,7 +940,12 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const id of [readText(readRow(receipt).id), randomUUID()]) {
             await expect(
-              close(db, who, id, "dismissed"),
+              close(
+                db,
+                who,
+                { id, lastSeenAt: new Date().toISOString() },
+                "dismissed",
+              ),
             ).resolves.toMatchObject({ ok: false, code: "P0002" });
           }
         }));
@@ -793,7 +995,7 @@ describe.skipIf(!ADMIN_URL)(
           const { gift, who, op } = await parkedStop();
           const second = await finance(gift);
 
-          return { gift, who, second, op, item: (await openItem(who)).id };
+          return { gift, who, second, op, item: await openItem(who) };
         });
 
       it("takes the first of two answers and tells the second person", async () => {
@@ -830,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)(
             gift: held,
             who: first,
             second: await finance(held),
-            item: (await openItem(first)).id,
+            item: await openItem(first),
           };
         });
 
@@ -871,6 +1073,42 @@ describe.skipIf(!ADMIN_URL)(
               [op],
             ),
           ).resolves.toEqual([{ status: "queued" }]);
+        });
+      });
+
+      it("records nothing for an answer that waited while the stop ended unconfirmed again", async () => {
+        const { gift, who, second, op, item } = await prepared();
+        await committed(() => staffStops(db, who, gift, 2));
+
+        const result = await race(
+          (client) => endAttempts(client, op, UNKNOWN),
+          (client) => close(client, second, item, "dismissed"),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(result.followed).toMatchObject(NOT_CURRENT);
+        await inTx(db, async () => {
+          await expect(audits(gift)).resolves.toEqual([]);
+          await expect(openItem(who)).resolves.toMatchObject({ id: item.id });
+        });
+      });
+
+      it("waits for whoever is working on the request", async () => {
+        const { who, op, item } = await prepared();
+
+        const result = await race(
+          (client) =>
+            rowsOf(
+              client,
+              "SELECT 1 FROM public.recurring_provider_ops WHERE id=$1 FOR UPDATE",
+              [op],
+            ),
+          (client) => close(client, who, item, "in_place"),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(outcomeOf(result.followed)).toMatchObject({
+          outcome: "settled",
         });
       });
 
@@ -943,7 +1181,7 @@ describe.skipIf(!ADMIN_URL)(
               return {
                 gift: skipped,
                 who: closer,
-                item: (await openItem(closer)).id,
+                item: await openItem(closer),
                 reported: await prepareInvoiceEvent(
                   db,
                   skipped,
@@ -1002,7 +1240,7 @@ describe.skipIf(!ADMIN_URL)(
               rowsOf(
                 db,
                 "SELECT status FROM public.mission_control_attention_items WHERE id=$1",
-                [item],
+                [item.id],
               ),
             ).resolves.toEqual([{ status: "resolved" }]);
           });
@@ -1015,6 +1253,7 @@ describe.skipIf(!ADMIN_URL)(
         const gift = await heldPayment();
         const who = await finance(gift);
         const { gift: stopping, who: stopper } = await parkedStop();
+        const stop = await openItem(stopper);
         const { summary } = await openItem(who);
 
         const [opened] = await rowsOf(
@@ -1037,9 +1276,13 @@ describe.skipIf(!ADMIN_URL)(
             [gift.side.tenant],
           ),
         ).resolves.toEqual([{ status: "open" }]);
-        await openItem(stopper);
+        await expect(openItem(stopper)).resolves.toEqual({
+          ...stop,
+          answers: [],
+        });
 
         await db.query(migrationBody(MIGRATION));
+        await expect(openItem(stopper)).resolves.toEqual(stop);
         await expect(openItem(who)).resolves.toMatchObject({
           summary,
           firstSeenAt: since,

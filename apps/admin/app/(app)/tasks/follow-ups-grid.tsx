@@ -37,12 +37,12 @@ import type { RefObject } from "react";
 import type { MissionControlNeedsAttentionItem } from "@asym/database/hooks";
 
 import { CloseFollowUpDialog } from "./close-follow-up-dialog";
+import type { ReloadFollowUps } from "./reload-then-focus";
 
 import {
   attentionUrgency,
   followUpLink,
   FOLLOW_UP_NOT_LINKED,
-  monthlyFollowUpOutcomes,
 } from "@/features/mission-control/needs-attention/attention-vocabulary";
 
 const URGENCY_ORDER = { critical: 0, high: 1, normal: 2 };
@@ -134,7 +134,7 @@ function FollowUpAction({
       className="flex flex-wrap items-center gap-x-4 gap-y-2"
     >
       <FollowUpLink item={item} />
-      {monthlyFollowUpOutcomes(item).length > 0 ? (
+      {(item.answers ?? []).length > 0 ? (
         <Button
           type="button"
           variant="outline"
@@ -203,10 +203,12 @@ const columnsFor = (
 export function FollowUpsGrid({
   items,
   heading,
+  reload,
   refreshError,
 }: {
   items: MissionControlNeedsAttentionItem[];
   heading: RefObject<HTMLElement | null>;
+  reload: ReloadFollowUps;
   refreshError: DataGridPanelError | null;
 }) {
   const [search, setSearch] = useState("");
@@ -243,10 +245,13 @@ export function FollowUpsGrid({
     const ids = table.getRowModel().rows.map((row) => row.id);
     const candidates = closed ? ids.slice(ids.indexOf(id) + 1) : [id];
 
-    return (
+    const target =
       candidates.map(controlOf).find((control) => control !== null) ??
-      heading.current
-    );
+      heading.current;
+
+    target?.scrollIntoView({ block: "nearest" });
+
+    return target;
   };
 
   return (
@@ -315,7 +320,9 @@ export function FollowUpsGrid({
       />
       {closing ? (
         <CloseFollowUpDialog
-          item={closing}
+          item={items.find((item) => item.id === closing.id) ?? closing}
+          reload={reload}
+          refreshError={refreshError}
           focusAfter={(closed) => focusAfter(closing.id, closed)}
           onClose={() => setClosing(null)}
         />

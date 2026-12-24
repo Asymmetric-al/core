@@ -11,9 +11,9 @@
 --   recurring_resume_blocked, recurring_collection_changed and
 --     recurring_pause_overran (private.recurring_group_task).
 --
---   * tenant_guard.close_monthly_follow_up(uuid, uuid, text, text) and its
---     public wrapper, new: one staff command for one item, for staff who hold
---     contributions.apply_corrections, as the staff stop. The answer is
+--   * tenant_guard.close_monthly_follow_up(uuid, uuid, timestamptz, text, text)
+--     and its public wrapper, new: one staff command for one item, for staff who
+--     hold contributions.apply_corrections, as the staff stop. The answer is
 --     in_place or not_in_place (what staff found or did at the provider, only
 --     for an unconfirmed request) or dismissed (every kind), with a reason of 3
 --     to 500 characters. It closes the item and its task and writes one row in
@@ -23,6 +23,10 @@
 --       - A stop, or a payment that may be collected again, cannot be settled as
 --         not in place, because the donor can still be charged (55000).
 --       - A request that is no longer unconfirmed is refused (40001).
+--       - The caller sends the last_seen_at of the item as they read it. It
+--         changes each time the item opens again, and when its text or urgency
+--         changes, so an answer to an earlier opening is refused (40001). A
+--         report that changes nothing leaves it as it is.
 --       - The second of two people is told that the item was already closed, and
 --         nothing is recorded for them.
 --     A settled stop that is sent again and ends the same way opens its item
@@ -37,17 +41,23 @@
 --     a held payment is adopted, when a blocked gift starts again, and, for the
 --     three kinds about the state of a gift, when that gift ends. Its other
 --     kinds are unchanged.
+--   * private.monthly_request_answers(text), new: the answers that a request of
+--     one kind can take. The command checks them.
+--   * private.refresh_recurring_request_task(uuid, uuid, boolean), replaced: it
+--     also stores those answers in the details of the item, so the Tasks page
+--     offers them and no other. The items of the eight kinds store "dismissed".
 --   * private.monthly_task_attention_changed(), new, with five triggers.
 --   * The staff policy on public.mission_control_attention_items shows the eight
 --     kinds only to holders of contributions.apply_corrections.
---   * The guard may read six columns of public.mission_control_attention_items
+--   * The guard may read seven columns of public.mission_control_attention_items
 --     and close an item in its own organization, and may store why a task was
 --     dismissed.
 --
--- The last block adds the item of each such task that is still open. The item
--- keeps the date of its task, so newer follow-ups stay ahead of it in the list
--- of the 100 most recently seen. The running release lists the new items under
--- their stored kind until the new release names them.
+-- The last blocks store the answers in the open items of unconfirmed requests,
+-- and add an item for each open task of the eight kinds. That item keeps the
+-- date of its task, so newer follow-ups stay ahead of it in the list of the 100
+-- most recently seen. The running release lists the new items under their stored
+-- kind until the new release names them.
 --
 -- Locks: public.recurring_groups, recurring_provider_ops,
 -- recurring_invoice_cases, mission_control_tasks, mission_control_task_links and
@@ -72,7 +82,7 @@
 -- only once this file has committed. Then follow docs/ops/release-job.md, "If the
 -- migration committed but its ledger row is missing".
 -- Check begins
--- SELECT pg_catalog.to_regprocedure('public.close_monthly_follow_up(uuid,uuid,text,text)') IS NOT NULL AS committed;
+-- SELECT pg_catalog.to_regprocedure('public.close_monthly_follow_up(uuid,uuid,timestamp with time zone,text,text)') IS NOT NULL AS committed;
 -- Check ends
 -- Version: 20270357363200.
 --
@@ -92,8 +102,176 @@ BEGIN
      IS DISTINCT FROM 'f169ffa5e96f58da5f84174b71e156db' THEN
     RAISE EXCEPTION 'Unexpected definition of private.refresh_task_attention(uuid,uuid)';
   END IF;
+
+  IF (SELECT pg_catalog.md5(p.prosrc)
+        FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = pg_catalog.to_regprocedure('private.refresh_recurring_request_task(uuid,uuid,boolean)'))
+     IS DISTINCT FROM '8e3bc1fcbbcc35fe856d3d55da778eb8' THEN
+    RAISE EXCEPTION 'Unexpected definition of private.refresh_recurring_request_task(uuid,uuid,boolean)';
+  END IF;
 END
 $check$;
+
+CREATE FUNCTION private.monthly_request_answers(p_kind text)
+RETURNS text[] LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_kind IN ('cancel_subscription', 'disable_invoice_auto_advance') THEN ARRAY['in_place', 'dismissed']
+    ELSE ARRAY['in_place', 'not_in_place', 'dismissed'] END;
+$$;
+
+REVOKE ALL ON FUNCTION private.monthly_request_answers(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.monthly_request_answers(text) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.refresh_recurring_request_task(p_tenant uuid, p_op uuid, p_ended boolean)
+RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  op public.recurring_provider_ops%ROWTYPE;
+  item public.mission_control_attention_items%ROWTYPE;
+  v_group text;
+  v_lost boolean;
+  v_waiting boolean;
+  v_date text;
+  v_title text;
+  v_text text;
+  v_link jsonb;
+  v_task uuid;
+  v_now timestamptz := pg_catalog.clock_timestamp();
+BEGIN
+  SELECT o.* INTO STRICT op
+    FROM public.recurring_provider_ops AS o
+   WHERE o.tenant_id = p_tenant AND o.id = p_op;
+  SELECT g.commitment_status, b.status = 'disconnected'
+    INTO STRICT v_group, v_lost
+    FROM public.recurring_groups AS g
+    JOIN public.payment_account_bindings AS b ON b.tenant_id = g.tenant_id AND b.id = op.binding_id
+   WHERE g.tenant_id = p_tenant AND g.id = op.group_id;
+
+  v_waiting := (op.status IN ('parked', 'dead_letter')
+                OR (op.status = 'refused' AND op.request_kind = 'cancel_subscription'))
+    AND NOT EXISTS (
+      SELECT FROM public.recurring_provider_ops AS n
+       WHERE n.tenant_id = p_tenant AND n.cohort_id = op.cohort_id
+         AND n.request_kind = op.request_kind AND n.cohort_seq > op.cohort_seq
+         AND (n.req_params #>> '{change,line_id}', n.req_params #>> '{change,date}', n.req_params ->> 'invoice_id')
+             IS NOT DISTINCT FROM
+             (op.req_params #>> '{change,line_id}', op.req_params #>> '{change,date}', op.req_params ->> 'invoice_id'))
+    AND CASE op.request_kind
+      WHEN 'cancel_subscription' THEN v_group = 'stop_pending'
+      WHEN 'create_subscription' THEN NOT v_lost AND v_group = 'pending'
+      WHEN 'disable_invoice_auto_advance' THEN NOT v_lost AND EXISTS (
+        SELECT FROM public.recurring_invoices AS i
+         WHERE i.tenant_id = p_tenant AND i.group_id = op.group_id
+           AND i.provider_account_id = op.provider_account_id AND i.livemode = op.livemode
+           AND i.invoice_id = op.req_params ->> 'invoice_id'
+           AND i.invoice_status IN ('draft', 'open', 'payment_failed'))
+      WHEN 'skip_occurrence' THEN NOT v_lost AND v_group IN ('active', 'past_due')
+        AND COALESCE(private.recurring_skip_invoice(p_tenant, p_op), 'open') IN ('draft', 'open')
+      -- A pause that was not made asks for nothing once every date it named has
+      -- its invoice. One without an end, or one that may stand, keeps asking.
+      WHEN 'pause_collection' THEN NOT v_lost AND v_group IN ('active', 'past_due')
+        AND (op.unknown_out OR op.req_params #>> '{change,resumes_on}' IS NULL OR EXISTS (
+          SELECT FROM private.recurring_gift_dates(p_tenant, op.cohort_id, (op.req_params ->> 'first_date')::date,
+              (op.req_params #>> '{change,resumes_on}')::date - 1) AS d(gift)
+           WHERE NOT EXISTS (
+             SELECT FROM public.recurring_invoices AS i
+               JOIN LATERAL (SELECT s.giving_tz FROM public.recurring_schedule_epochs AS s
+                              WHERE s.tenant_id = p_tenant AND s.cohort_id = op.cohort_id
+                              ORDER BY s.epoch_num DESC LIMIT 1) AS e ON true
+              WHERE i.tenant_id = p_tenant AND i.group_id = op.group_id AND i.reason = 'subscription_cycle'
+                AND i.invoice_status NOT IN ('draft', 'open')
+                AND (i.period_start AT TIME ZONE e.giving_tz)::date = d.gift)))
+      WHEN 'resume_collection' THEN false
+      WHEN 'check_collection' THEN false
+      ELSE NOT v_lost AND v_group IN ('active', 'past_due')
+    END;
+
+  SELECT a.* INTO item
+    FROM public.mission_control_attention_items AS a
+   WHERE a.tenant_id = p_tenant AND a.dedupe_key = 'recurring-request:' || p_op::text
+     FOR NO KEY UPDATE;
+
+  IF NOT v_waiting THEN
+    IF item.id IS NULL THEN
+      RETURN;
+    END IF;
+    UPDATE public.mission_control_tasks AS t
+       SET status = 'completed', completed_at = v_now, updated_at = v_now
+     WHERE t.tenant_id = p_tenant AND t.id = item.task_id AND t.status IN ('open', 'in_progress');
+    UPDATE public.mission_control_attention_items AS a
+       SET status = 'resolved', resolved_at = v_now, updated_at = v_now
+     WHERE a.tenant_id = p_tenant AND a.id = item.id AND a.status = 'open';
+    RETURN;
+  END IF;
+
+  IF item.id IS NOT NULL AND NOT (p_ended AND item.status = 'resolved') THEN
+    RETURN;
+  END IF;
+
+  v_date := pg_catalog.to_char((op.req_params #>> '{change,date}')::date, 'FMMonth FMDD, YYYY');
+  v_title := CASE op.request_kind
+    WHEN 'cancel_subscription' THEN 'Stop a monthly gift that may still be charged'
+    ELSE 'Check a monthly gift request that was not confirmed' END;
+  v_link := pg_catalog.jsonb_build_object('destination', CASE op.request_kind
+    WHEN 'cancel_subscription' THEN 'stopping_monthly_gifts' ELSE 'monthly_gifts' END,
+    'answers', private.monthly_request_answers(op.request_kind));
+  v_text := CASE op.request_kind
+    WHEN 'cancel_subscription' THEN
+      'A donor or staff member asked to stop a monthly gift, but the payment provider has not confirmed the stop. The donor may still be charged. Retry the stop in Contributions. If it cannot be retried there, cancel the subscription with the payment provider.'
+    WHEN 'create_subscription' THEN CASE WHEN op.unknown_out THEN
+      'The payment provider has not confirmed the start of a monthly gift. The donor may be charged for a gift that Core still shows as starting. Check the subscription with the payment provider.'
+      ELSE
+      'A monthly gift did not start, because the request to the payment provider was not made. Contact the donor, who can start the gift again.'
+      END
+    WHEN 'update_item_amount' THEN CASE WHEN op.unknown_out THEN
+      'The payment provider has not confirmed an amount change for a monthly gift. The donor may be charged the old or the new amount. Check the subscription with the payment provider.'
+      ELSE
+      'An amount change for a monthly gift was not made. The donor will be charged the last confirmed amount. Contact the donor, who can make the change again.'
+      END
+    WHEN 'set_payment_method' THEN CASE WHEN op.unknown_out THEN
+      'The payment provider has not confirmed a card change for a monthly gift. The next payment may use the previous card. Check the subscription with the payment provider.'
+      ELSE
+      'A card change for a monthly gift was not made. The previous card is still in use. Contact the donor, who can make the change again.'
+      END
+    WHEN 'skip_occurrence' THEN CASE WHEN op.unknown_out THEN
+      'The payment provider has not confirmed that a monthly gift will be skipped on ' || v_date || '. The donor may still be charged for that date. Check the subscription with the payment provider.'
+      ELSE
+      'A donor asked to skip a monthly gift on ' || v_date || ', but the skip was not made. The donor may still be charged for that date. Contact the donor, who can ask again before then.'
+      END
+    WHEN 'pause_collection' THEN CASE WHEN op.unknown_out THEN
+      'The payment provider has not confirmed that a monthly gift is paused. The donor may still be charged. Check the subscription with the payment provider.'
+      ELSE
+      'A donor asked to pause a monthly gift, but the pause was not made. The donor may still be charged. Contact the donor, who can ask again.'
+      END
+    ELSE
+      'A monthly payment failed, and the payment provider has not confirmed that it will not collect it again by itself. The donor may be charged later without notice. Check the invoice with the payment provider.'
+    END || ' Commitment ' || op.group_id::text || '.';
+
+  IF item.id IS NOT NULL THEN
+    UPDATE public.mission_control_tasks AS t
+       SET status = 'open', completed_at = NULL, title = v_title, description = v_text, updated_at = v_now
+     WHERE t.tenant_id = p_tenant AND t.id = item.task_id AND t.status = 'completed';
+    UPDATE public.mission_control_attention_items AS a
+       SET status = 'open', resolved_at = NULL, summary = v_text, details = v_link,
+           last_seen_at = v_now, updated_at = v_now
+     WHERE a.tenant_id = p_tenant AND a.id = item.id;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.mission_control_tasks
+    (tenant_id, title, description, status, urgency, source_module, issue_type, created_by_kind)
+  VALUES (p_tenant, v_title, v_text, 'open', 'high', 'payments', 'recurring_request_unconfirmed', 'system')
+  RETURNING id INTO v_task;
+  INSERT INTO public.mission_control_task_links
+    (tenant_id, task_id, record_type, record_id, relationship, metadata)
+  VALUES (p_tenant, v_task, 'recurring_provider_op', p_op::text, 'recurring_request_unconfirmed',
+          pg_catalog.jsonb_build_object('group_id', op.group_id, 'request_kind', op.request_kind));
+  INSERT INTO public.mission_control_attention_items
+    (tenant_id, task_id, dedupe_key, issue_type, urgency, summary, details, first_seen_at, last_seen_at)
+  VALUES (p_tenant, v_task, 'recurring-request:' || p_op::text, 'recurring_request_unconfirmed', 'high',
+          v_text, v_link, COALESCE(op.parked_at, op.updated_at), v_now);
+END $$;
 
 CREATE OR REPLACE FUNCTION private.refresh_task_attention(p_tenant uuid, p_task uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
@@ -184,7 +362,7 @@ BEGIN
       ELSE
         'A monthly gift was not taken after its pause had ended, and it will not be collected later. Tell the donor if they expected it.'
     END || ' Commitment ' || commitment::text || '.';
-    link := '{"destination":"monthly_gifts"}'::jsonb;
+    link := '{"destination":"monthly_gifts","answers":["dismissed"]}'::jsonb;
   ELSE
     applies := EXISTS (
       SELECT 1 FROM public.mission_control_task_links AS l
@@ -327,7 +505,7 @@ ALTER POLICY "mission control attention items staff select" ON public.mission_co
     AND (issue_type NOT IN ('payment_account_disconnected','payment_account_restricted')
          OR (SELECT authz.assignment_holds('payments.manage_account'))));
 
-GRANT SELECT (id, tenant_id, task_id, dedupe_key, issue_type, status),
+GRANT SELECT (id, tenant_id, task_id, dedupe_key, issue_type, status, last_seen_at),
       UPDATE (status, resolved_at, dismissed_at, updated_at)
    ON public.mission_control_attention_items TO tenant_guard;
 CREATE POLICY tenant_guard_isolation ON public.mission_control_attention_items
@@ -339,7 +517,9 @@ GRANT UPDATE (dismissed_at, dismissed_reason, updated_at) ON public.mission_cont
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE FUNCTION tenant_guard.close_monthly_follow_up(p_tenant uuid, p_item uuid, p_outcome text, p_reason text)
+CREATE FUNCTION tenant_guard.close_monthly_follow_up(
+  p_tenant uuid, p_item uuid, p_last_seen_at timestamptz, p_outcome text, p_reason text
+)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
@@ -347,6 +527,7 @@ DECLARE
   v_reason text;
   v_item record;
   v_op record;
+  v_seen timestamptz;
   v_now timestamptz;
   v_dismissed boolean;
 BEGIN
@@ -355,7 +536,7 @@ BEGIN
   v_reason := pg_catalog.btrim(p_reason);
   v_dismissed := p_outcome = 'dismissed';
 
-  IF p_item IS NULL OR (p_outcome IN ('in_place', 'not_in_place', 'dismissed')) IS NOT TRUE THEN
+  IF p_item IS NULL OR p_last_seen_at IS NULL OR (p_outcome IN ('in_place', 'not_in_place', 'dismissed')) IS NOT TRUE THEN
     RAISE EXCEPTION 'monthly_follow_up_input_invalid' USING ERRCODE = '22023';
   END IF;
 
@@ -402,15 +583,21 @@ BEGIN
         FOR NO KEY UPDATE;
   END IF;
 
-  PERFORM FROM public.mission_control_attention_items AS a
-    WHERE a.tenant_id = v_ctx.tenant_id
-      AND a.id = p_item
-      AND a.status = 'open'
-      FOR NO KEY UPDATE;
+  SELECT a.last_seen_at
+    INTO v_seen
+    FROM public.mission_control_attention_items AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.id = p_item
+     AND a.status = 'open'
+     FOR NO KEY UPDATE;
 
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'already_closed', 'item_id', v_item.id, 'task_id', v_item.task_id);
+  END IF;
+
+  IF v_seen <> p_last_seen_at THEN
+    RAISE EXCEPTION 'monthly_follow_up_changed' USING ERRCODE = '40001';
   END IF;
 
   IF NOT v_dismissed THEN
@@ -419,8 +606,7 @@ BEGIN
       RAISE EXCEPTION 'monthly_request_moved' USING ERRCODE = '40001';
     END IF;
 
-    IF p_outcome = 'not_in_place'
-       AND v_op.request_kind IN ('cancel_subscription', 'disable_invoice_auto_advance') THEN
+    IF NOT p_outcome = ANY (private.monthly_request_answers(v_op.request_kind)) THEN
       RAISE EXCEPTION 'monthly_request_still_collects' USING ERRCODE = '55000';
     END IF;
   END IF;
@@ -466,24 +652,35 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.close_monthly_follow_up(uuid, uuid, text, text)
+REVOKE ALL ON FUNCTION tenant_guard.close_monthly_follow_up(uuid, uuid, timestamptz, text, text)
   FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.close_monthly_follow_up(uuid, uuid, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.close_monthly_follow_up(uuid, uuid, timestamptz, text, text) TO authenticated;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE FUNCTION public.close_monthly_follow_up(p_tenant uuid, p_item uuid, p_outcome text, p_reason text)
+CREATE FUNCTION public.close_monthly_follow_up(
+  p_tenant uuid, p_item uuid, p_last_seen_at timestamptz, p_outcome text, p_reason text
+)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
 BEGIN
-  RETURN tenant_guard.close_monthly_follow_up(p_tenant, p_item, p_outcome, p_reason);
+  RETURN tenant_guard.close_monthly_follow_up(p_tenant, p_item, p_last_seen_at, p_outcome, p_reason);
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.close_monthly_follow_up(uuid, uuid, text, text)
+REVOKE ALL ON FUNCTION public.close_monthly_follow_up(uuid, uuid, timestamptz, text, text)
   FROM PUBLIC, anon, service_role;
-GRANT EXECUTE ON FUNCTION public.close_monthly_follow_up(uuid, uuid, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.close_monthly_follow_up(uuid, uuid, timestamptz, text, text) TO authenticated;
+
+UPDATE public.mission_control_attention_items AS a
+   SET details = a.details || pg_catalog.jsonb_build_object(
+         'answers', private.monthly_request_answers(o.request_kind))
+  FROM public.recurring_provider_ops AS o
+ WHERE a.tenant_id = o.tenant_id
+   AND a.dedupe_key = 'recurring-request:' || o.id::text
+   AND a.issue_type = 'recurring_request_unconfirmed'
+   AND a.status = 'open';
 
 DO $backfill$
 DECLARE

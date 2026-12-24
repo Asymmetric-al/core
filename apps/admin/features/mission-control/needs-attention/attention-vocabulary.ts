@@ -88,32 +88,3 @@ export function followUpLink(item: {
 
   return item.destination ? DESTINATION_LINKS[item.destination] : null;
 }
-
-const MONTHLY_REQUEST = "recurring_request_unconfirmed";
-
-const MONTHLY_FOLLOW_UPS: ReadonlySet<string> = new Set([
-  MONTHLY_REQUEST,
-  "recurring_reconciliation",
-  "recurring_retry_fired",
-  "recurring_skip_paid",
-  "recurring_pause_paid",
-  "recurring_subscription_conflict",
-  "recurring_resume_blocked",
-  "recurring_collection_changed",
-  "recurring_pause_overran",
-]);
-
-export type MonthlyFollowUpOutcome = "in_place" | "not_in_place" | "dismissed";
-
-export function monthlyFollowUpOutcomes(item: {
-  issueType: string;
-  destination?: MissionControlAttentionDestination | null;
-}): readonly MonthlyFollowUpOutcome[] {
-  if (item.issueType !== MONTHLY_REQUEST) {
-    return MONTHLY_FOLLOW_UPS.has(item.issueType) ? ["dismissed"] : [];
-  }
-
-  return item.destination === "stopping_monthly_gifts"
-    ? ["in_place", "dismissed"]
-    : ["in_place", "not_in_place", "dismissed"];
-}

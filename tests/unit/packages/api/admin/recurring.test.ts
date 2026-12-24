@@ -599,6 +599,7 @@ describe("adopting an invoice case", () => {
 });
 
 describe("closing a monthly gift follow-up", () => {
+  const lastSeenAt = "2026-11-01T00:00:00.123456+00:00";
   const path = `/api/admin/recurring/follow-ups/${ITEM}/close`;
   const itemParams = { params: Promise.resolve({ itemId: ITEM }) };
 
@@ -615,7 +616,11 @@ describe("closing a monthly gift follow-up", () => {
       rpc.mockResolvedValue({ data: answer, error: null });
 
       const response = await recurringFollowUpClosePOST(
-        post(path, { outcome, reason: "  Checked in the dashboard  " }, null),
+        post(
+          path,
+          { lastSeenAt, outcome, reason: "  Checked in the dashboard  " },
+          null,
+        ),
         itemParams,
       );
 
@@ -624,6 +629,7 @@ describe("closing a monthly gift follow-up", () => {
       expect(rpc).toHaveBeenCalledExactlyOnceWith("close_monthly_follow_up", {
         p_tenant: TENANT,
         p_item: ITEM,
+        p_last_seen_at: lastSeenAt,
         p_outcome: outcome,
         p_reason: "Checked in the dashboard",
       });
@@ -631,11 +637,19 @@ describe("closing a monthly gift follow-up", () => {
   );
 
   it.each([
-    [{ outcome: "in_place", reason: "no" }],
-    [{ outcome: "in_place", reason: "x".repeat(501) }],
-    [{ outcome: "in_place" }],
-    [{ outcome: "received", reason: "Checked in the dashboard" }],
-    [{ reason: "Checked in the dashboard" }],
+    [{ lastSeenAt, outcome: "in_place", reason: "no" }],
+    [{ lastSeenAt, outcome: "in_place", reason: "x".repeat(501) }],
+    [{ lastSeenAt, outcome: "in_place" }],
+    [{ lastSeenAt, outcome: "received", reason: "Checked in the dashboard" }],
+    [{ lastSeenAt, reason: "Checked in the dashboard" }],
+    [{ outcome: "in_place", reason: "Checked in the dashboard" }],
+    [
+      {
+        lastSeenAt: "yesterday",
+        outcome: "in_place",
+        reason: "Checked in the dashboard",
+      },
+    ],
   ])("refuses %j before it reaches the database", async (body) => {
     const { post, rpc } = staff("finance");
 
@@ -652,7 +666,7 @@ describe("closing a monthly gift follow-up", () => {
     const { post, rpc } = staff("finance");
 
     const response = await recurringFollowUpClosePOST(
-      post(path, { outcome: "dismissed", reason: "Checked" }),
+      post(path, { lastSeenAt, outcome: "dismissed", reason: "Checked" }),
       { params: Promise.resolve({ itemId: "staged:1" }) },
     );
 
@@ -664,7 +678,7 @@ describe("closing a monthly gift follow-up", () => {
     const { post, rpc } = staff("mobilizer");
 
     const response = await recurringFollowUpClosePOST(
-      post(path, { outcome: "dismissed", reason: "Checked" }),
+      post(path, { lastSeenAt, outcome: "dismissed", reason: "Checked" }),
       itemParams,
     );
 
@@ -681,7 +695,7 @@ describe("closing a monthly gift follow-up", () => {
     [
       "40001",
       409,
-      "This follow-up changed. Reload the follow-ups and try again.",
+      "This follow-up changed after you opened it, so nothing was recorded. Check it again before you answer.",
     ],
     ["P0002", 404, "Follow-up not found."],
     [
@@ -697,7 +711,7 @@ describe("closing a monthly gift follow-up", () => {
     });
 
     const response = await recurringFollowUpClosePOST(
-      post(path, { outcome: "not_in_place", reason: "Checked" }),
+      post(path, { lastSeenAt, outcome: "not_in_place", reason: "Checked" }),
       itemParams,
     );
 
@@ -714,7 +728,7 @@ describe("closing a monthly gift follow-up", () => {
     rpc.mockResolvedValue({ data, error: null });
 
     const response = await recurringFollowUpClosePOST(
-      post(path, { outcome: "in_place", reason: "Checked" }),
+      post(path, { lastSeenAt, outcome: "in_place", reason: "Checked" }),
       itemParams,
     );
 

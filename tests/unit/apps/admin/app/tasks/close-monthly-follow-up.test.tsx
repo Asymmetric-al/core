@@ -31,8 +31,15 @@ const DISMISS = "Nobody needs to act on this";
 
 const LIST = "/api/admin/mission-control/needs-attention";
 
+const READ = "2026-11-01T00:00:00.123456+00:00";
+const OPENED_AGAIN = "2026-11-02T09:30:00.654321+00:00";
+
+const CHANGED =
+  "This follow-up changed after you opened it, so nothing was recorded. Check it again before you answer.";
+
 const CARD_CHANGE = "The payment provider has not confirmed a card change.";
 
+const scrolled = vi.fn<(this: Element, options: unknown) => void>();
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 const reload = vi.fn<() => Promise<Response>>();
 let client: QueryClient;
@@ -51,8 +58,9 @@ function followUp(
     contributionId: null,
     donorId: null,
     destination: "monthly_gifts",
+    answers: ["in_place", "not_in_place", "dismissed"],
     firstSeenAt: "2026-11-01T00:00:00Z",
-    lastSeenAt: "2026-11-01T00:00:00Z",
+    lastSeenAt: READ,
     ...change,
   };
 }
@@ -61,10 +69,8 @@ function listed(items: MissionControlNeedsAttentionItem[]) {
   return { items, groups: [] };
 }
 
-function show(items: MissionControlNeedsAttentionItem[]) {
-  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, listed(items));
-  reload.mockImplementation(async () => Response.json(listed(items)));
-  render(
+function Page() {
+  return (
     <QueryClientProvider client={client}>
       <LocaleFormatProvider
         value={createLocaleFormatters(
@@ -74,8 +80,14 @@ function show(items: MissionControlNeedsAttentionItem[]) {
       >
         <TasksPageContent />
       </LocaleFormatProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function show(items: MissionControlNeedsAttentionItem[]) {
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, listed(items));
+  reload.mockImplementation(async () => Response.json(listed(items)));
+  render(<Page />);
 }
 
 function reloadsWith(items: MissionControlNeedsAttentionItem[]) {
@@ -106,8 +118,20 @@ function answer(outcome: string) {
   });
 }
 
-async function sent() {
-  const [url, init] = request.mock.calls[0] ?? [];
+function refuse(error: string) {
+  request.mockResolvedValueOnce(Response.json({ error }, { status: 409 }));
+}
+
+function unavailable() {
+  reload.mockImplementation(async () =>
+    Response.json({ error: "Service unavailable" }, { status: 503 }),
+  );
+}
+
+const heading = () => screen.getByRole("heading", { name: "Needs attention" });
+
+async function sent(call = 0) {
+  const [url, init] = request.mock.calls[call] ?? [];
 
   const body: unknown = await new Response(init?.body).json();
 
@@ -131,6 +155,8 @@ beforeEach(() => {
     },
   );
   client = new QueryClient();
+  scrolled.mockReset();
+  Element.prototype.scrollIntoView = scrolled;
   request.mockReset();
   reload.mockReset();
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
@@ -154,17 +180,20 @@ describe("closing a monthly gift follow-up", () => {
         id: "payment",
         issueType: "recurring_skip_paid",
         issueLabel: "Paid on a skipped date",
+        answers: ["dismissed"],
         summary: "A monthly gift was charged on a skipped date.",
       }),
       followUp({
         id: "receipt",
         issueType: "receipt_failed",
         issueLabel: "Receipt",
+        answers: [],
       }),
       followUp({
         id: "older",
         issueType: "recurring_gift_issue",
         issueLabel: "Recurring gift",
+        answers: undefined,
       }),
     ]);
 
@@ -231,7 +260,11 @@ describe("closing a monthly gift follow-up", () => {
       await expect(sent()).resolves.toEqual({
         url: `/api/admin/recurring/follow-ups/${ITEM}/close`,
         method: "POST",
-        body: { outcome, reason: "Checked in the dashboard" },
+        body: {
+          lastSeenAt: READ,
+          outcome,
+          reason: "Checked in the dashboard",
+        },
       });
       expect(toast.success).toHaveBeenCalledExactlyOnceWith(said);
       expect(invalidate).toHaveBeenCalledWith({
@@ -240,13 +273,11 @@ describe("closing a monthly gift follow-up", () => {
     },
   );
 
-  it("does not offer 'not in place' for a stop, because the donor can still be charged", () => {
-    show([followUp({ destination: "stopping_monthly_gifts" })]);
+  it("offers only the answers the server names", () => {
+    show([followUp({ answers: ["in_place", "dismissed"] })]);
     const dialog = openDialog();
 
-    expect(
-      dialog.getAllByRole("radio").map((radio) => radio.getAttribute("value")),
-    ).toHaveLength(2);
+    expect(dialog.getAllByRole("radio")).toHaveLength(2);
     expect(dialog.queryByRole("radio", { name: NOT_IN_PLACE })).toBeNull();
     expect(dialog.getByRole("radio", { name: IN_PLACE })).toBeTruthy();
     expect(dialog.getByRole("radio", { name: DISMISS })).toBeTruthy();
@@ -270,6 +301,7 @@ describe("closing a monthly gift follow-up", () => {
       followUp({
         issueType: "recurring_reconciliation",
         issueLabel: "Monthly payment review",
+        answers: ["dismissed"],
       }),
     ]);
     const dialog = openDialog();
@@ -364,45 +396,120 @@ describe("closing a monthly gift follow-up", () => {
     ]);
   });
 
-  it("keeps the dialog, the reason and the list when the list cannot be loaded again", async () => {
-    request.mockResolvedValue(
-      Response.json({ error: "Try again." }, { status: 409 }),
-    );
-    show([followUp()]);
-    reload.mockImplementation(async () =>
-      Response.json({ error: "Service unavailable" }, { status: 503 }),
-    );
-    const dialog = openDialog();
-    fireEvent.click(dialog.getByRole("radio", { name: IN_PLACE }));
-    giveReason(dialog, "Checked in the dashboard");
-    fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+  describe("when the follow-up opened again after it was read", () => {
+    const again = followUp({
+      summary: "The payment provider has not confirmed a second card change.",
+      lastSeenAt: OPENED_AGAIN,
+    });
 
-    await dialog.findByRole("alert");
-    await screen.findByText("Couldn’t refresh follow-ups");
-    expect(
-      within(screen.getByRole("dialog")).getByRole<HTMLTextAreaElement>(
-        "textbox",
-        { name: "Reason" },
-      ).value,
-    ).toBe("Checked in the dashboard");
-    expect(screen.getByText("1 listed")).toBeTruthy();
+    const reasonIn = (dialog: ReturnType<typeof openDialog>) =>
+      dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Reason" })
+        .value;
 
-    reloadsWith([followUp()]);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Retry", hidden: true }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByText("Couldn’t refresh follow-ups")).toBeNull(),
-    );
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    it("shows it as it is now, keeps the reason and asks for the answer again", async () => {
+      show([followUp()]);
+      const dialog = openDialog();
+      refuse(CHANGED);
+      reloadsWith([again]);
+      fireEvent.click(dialog.getByRole("radio", { name: IN_PLACE }));
+      giveReason(dialog, "Checked in the dashboard");
+      fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+
+      await dialog.findByText(CHANGED);
+      expect(dialog.getByText(again.summary)).toBeTruthy();
+      expect(
+        dialog.getByText(
+          "This is the follow-up as of Nov 2, 2026, 9:30 AM. Your reason is kept.",
+        ),
+      ).toBeTruthy();
+      expect(reasonIn(dialog)).toBe("Checked in the dashboard");
+      expect(
+        dialog
+          .getAllByRole("radio")
+          .filter((radio) => radio.getAttribute("aria-checked") === "true"),
+      ).toEqual([]);
+      expect(dialog.queryByText("Choose an answer.")).toBeNull();
+
+      request.mockResolvedValueOnce(answer("settled"));
+      reloadsWith([]);
+      fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+      expect(dialog.getByText("Choose an answer.")).toBeTruthy();
+      expect(request).toHaveBeenCalledOnce();
+      fireEvent.click(dialog.getByRole("radio", { name: IN_PLACE }));
+      fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await expect(sent(0)).resolves.toMatchObject({
+        body: { lastSeenAt: READ },
+      });
+      await expect(sent(1)).resolves.toMatchObject({
+        body: {
+          lastSeenAt: OPENED_AGAIN,
+          outcome: "in_place",
+          reason: "Checked in the dashboard",
+        },
+      });
+    });
+
+    it("sends what was read, also when the list was loaded again meanwhile", async () => {
+      show([followUp({ answers: ["dismissed"] })]);
+      const dialog = openDialog();
+      client.setQueryData(
+        MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+        listed([{ ...again, answers: ["dismissed"] }]),
+      );
+      await screen.findByText(again.summary);
+      expect(dialog.getByText(CARD_CHANGE)).toBeTruthy();
+
+      refuse(CHANGED);
+      reloadsWith([{ ...again, answers: ["dismissed"] }]);
+      giveReason(dialog, "Checked");
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Dismiss follow-up" }),
+      );
+
+      await dialog.findByText(again.summary);
+      await expect(sent()).resolves.toMatchObject({
+        body: { lastSeenAt: READ },
+      });
+    });
+
+    it("offers Retry in the dialog when the list cannot be loaded again, and keeps the reason", async () => {
+      show([followUp()]);
+      const dialog = openDialog();
+      refuse(CHANGED);
+      unavailable();
+      fireEvent.click(dialog.getByRole("radio", { name: IN_PLACE }));
+      giveReason(dialog, "Checked in the dashboard");
+      fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+
+      const retry = await dialog.findByRole("button", { name: "Retry" });
+      expect(dialog.getByText(CHANGED)).toBeTruthy();
+      expect(dialog.getByText("Couldn’t refresh follow-ups")).toBeTruthy();
+      expect(dialog.getByText(CARD_CHANGE)).toBeTruthy();
+      expect(reasonIn(dialog)).toBe("Checked in the dashboard");
+      expect(screen.getByText("1 listed")).toBeTruthy();
+
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+      expect(document.activeElement).toBe(retry);
+
+      reloadsWith([again]);
+      fireEvent.click(retry);
+
+      await dialog.findByText(again.summary);
+      await waitFor(() =>
+        expect(dialog.queryByRole("button", { name: "Retry" })).toBeNull(),
+      );
+      expect(reasonIn(dialog)).toBe("Checked in the dashboard");
+      expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    });
   });
 
   describe("where the focus goes", () => {
     const first = followUp({ id: "first", summary: "First." });
     const second = followUp({ id: "second", summary: "Second." });
-
-    const heading = () =>
-      screen.getByRole("heading", { name: "Needs attention" });
 
     async function closes(summary: string, left: (typeof first)[]) {
       request.mockResolvedValue(answer("dismissed"));
@@ -420,6 +527,8 @@ describe("closing a monthly gift follow-up", () => {
       await closes("First.", [second]);
 
       expect(document.activeElement).toBe(closeButton("Second."));
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scrolled.mock.contexts.at(-1)).toBe(closeButton("Second."));
     });
 
     it("goes to the heading of the list after the last one", async () => {
@@ -427,6 +536,73 @@ describe("closing a monthly gift follow-up", () => {
       await closes("Second.", [first]);
 
       expect(document.activeElement).toBe(heading());
+      expect(scrolled.mock.contexts.at(-1)).toBe(heading());
+    });
+
+    it("goes to the dialog when the pressed button comes back with a refusal", async () => {
+      show([first]);
+      const dialog = openDialog("First.");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(dialog.getAllByRole("radio")[0]),
+      );
+      refuse(CHANGED);
+      fireEvent.click(dialog.getByRole("radio", { name: DISMISS }));
+      giveReason(dialog, "Checked");
+      const submit = dialog.getByRole("button", { name: "Close follow-up" });
+      submit.focus();
+      fireEvent.click(submit);
+
+      await dialog.findByText(CHANGED);
+      expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    });
+
+    it("goes to the heading once the list could be loaded again", async () => {
+      show([first]);
+      unavailable();
+      await client.invalidateQueries({
+        queryKey: MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+      });
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      reloadsWith([first]);
+      retry.focus();
+      fireEvent.click(retry);
+
+      await waitFor(() => expect(document.activeElement).toBe(heading()));
+      expect(screen.queryByText("Couldn’t refresh follow-ups")).toBeNull();
+    });
+
+    it("goes to the heading when the first load is tried again and fails again", async () => {
+      unavailable();
+      render(<Page />);
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      const loading = Promise.withResolvers<Response>();
+      reload.mockReturnValueOnce(loading.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByRole("status", { name: "Loading follow-ups" });
+      loading.resolve(Response.json({ error: "Down" }, { status: 503 }));
+
+      await screen.findByRole("button", { name: "Retry" });
+      await waitFor(() => expect(document.activeElement).toBe(heading()));
+    });
+
+    it("stays where the person went while the list was loading", async () => {
+      show([first]);
+      unavailable();
+      await client.invalidateQueries({
+        queryKey: MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
+      });
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      reloadsWith([first]);
+      retry.focus();
+      fireEvent.click(retry);
+      const search = screen.getByRole("searchbox");
+      search.focus();
+
+      await waitFor(() =>
+        expect(screen.queryByText("Couldn’t refresh follow-ups")).toBeNull(),
+      );
+      expect(document.activeElement).toBe(search);
     });
 
     it("goes back to the button when nothing was closed", async () => {

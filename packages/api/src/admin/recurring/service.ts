@@ -14,6 +14,7 @@ import type {
 import { staffRefusalError } from "../../identity/staff-refusal";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { logApiError, toApiHttpError } from "../../shared/http-errors";
+import type { FollowUpAnswer } from "../mission-control-tasks/read-model";
 
 export const STAFF_COMMITMENT_LIMIT = 50;
 
@@ -224,12 +225,6 @@ export async function adoptInvoiceCase(
   return parsed.data;
 }
 
-export const FOLLOW_UP_OUTCOMES = [
-  "in_place",
-  "not_in_place",
-  "dismissed",
-] as const;
-
 const FOLLOW_UP_REFUSALS = new Map([
   [
     "55000",
@@ -243,7 +238,8 @@ const FOLLOW_UP_REFUSALS = new Map([
     "40001",
     {
       status: 409,
-      message: "This follow-up changed. Reload the follow-ups and try again.",
+      message:
+        "This follow-up changed after you opened it, so nothing was recorded. Check it again before you answer.",
     },
   ],
   ["P0002", { status: 404, message: "Follow-up not found." }],
@@ -256,23 +252,24 @@ const FOLLOW_UP_REFUSALS = new Map([
   ],
 ]);
 
-const followUpAnswer = z.object({
+const closedFollowUp = z.object({
   outcome: z.enum(["settled", "dismissed", "already_closed"]),
   item_id: z.uuid(),
   task_id: z.uuid().nullable(),
 });
 
-export type FollowUpAnswer = z.infer<typeof followUpAnswer>;
+export type ClosedFollowUp = z.infer<typeof closedFollowUp>;
 
 export async function closeMonthlyFollowUp(
   session: RecurringSession,
   tenantId: string,
   itemId: string,
-  input: { outcome: (typeof FOLLOW_UP_OUTCOMES)[number]; reason: string },
-): Promise<FollowUpAnswer> {
+  input: { lastSeenAt: string; outcome: FollowUpAnswer; reason: string },
+): Promise<ClosedFollowUp> {
   const { data, error } = await session.rpc("close_monthly_follow_up", {
     p_tenant: tenantId,
     p_item: itemId,
+    p_last_seen_at: input.lastSeenAt,
     p_outcome: input.outcome,
     p_reason: input.reason,
   });
@@ -285,7 +282,7 @@ export async function closeMonthlyFollowUp(
       : recurringRefusal(error, "Failed to close the follow-up.");
   }
 
-  const parsed = followUpAnswer.safeParse(data);
+  const parsed = closedFollowUp.safeParse(data);
 
   if (!parsed.success || parsed.data.item_id !== itemId.toLowerCase()) {
     throw new ApiHttpError(500, "Failed to close the follow-up.");

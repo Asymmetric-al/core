@@ -35,6 +35,7 @@ describe("mission control needs attention read model", () => {
       contributionId: "donation_1",
       donorId: "donor_1",
       destination: null,
+      answers: [],
       firstSeenAt: "2026-05-26T00:00:00.000Z",
       lastSeenAt: "2026-05-26T01:00:00.000Z",
     });
@@ -116,6 +117,36 @@ describe("mission control needs attention read model", () => {
     ).toMatchObject({ issueLabel: label, destination: "monthly_gifts" });
   });
 
+  it.each([
+    [
+      ["in_place", "dismissed"],
+      ["in_place", "dismissed"],
+    ],
+    [["dismissed"], ["dismissed"]],
+    [["in_place", "refunded"], []],
+    ["dismissed", []],
+    [undefined, []],
+  ])("hands out the answers %j as %j", (answers, handedOut) => {
+    expect(
+      mapNeedsAttentionRow({
+        id: "item",
+        task_id: "task",
+        issue_type: "recurring_request_unconfirmed",
+        urgency: "high",
+        status: "open",
+        summary: "Check the subscription.",
+        dedupe_key: "recurring-request:op",
+        first_seen_at: "2026-05-26T00:00:00Z",
+        last_seen_at: "2026-05-26T01:00:00.123456+00:00",
+        details: { destination: "monthly_gifts", answers },
+      }),
+    ).toMatchObject({
+      destination: "monthly_gifts",
+      answers: handedOut,
+      lastSeenAt: "2026-05-26T01:00:00.123456+00:00",
+    });
+  });
+
   it("drops an unknown destination but keeps the gift link", () => {
     expect(
       mapNeedsAttentionRow({
@@ -166,6 +197,7 @@ describe("mission control needs attention read model", () => {
         contributionId: "donation_2",
         donorId: null,
         destination: null,
+        answers: [],
         firstSeenAt: "2026-05-26T00:00:00.000Z",
         lastSeenAt: "2026-05-26T01:00:00.000Z",
       },
@@ -180,6 +212,7 @@ describe("mission control needs attention read model", () => {
         contributionId: "donation_1",
         donorId: "donor_1",
         destination: null,
+        answers: [],
         firstSeenAt: "2026-05-26T00:00:00.000Z",
         lastSeenAt: "2026-05-26T01:00:00.000Z",
       },

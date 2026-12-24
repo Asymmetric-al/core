@@ -13,10 +13,19 @@ export const ATTENTION_DESTINATIONS = [
 
 export type AttentionDestination = (typeof ATTENTION_DESTINATIONS)[number];
 
+export const FOLLOW_UP_ANSWERS = [
+  "in_place",
+  "not_in_place",
+  "dismissed",
+] as const;
+
+export type FollowUpAnswer = (typeof FOLLOW_UP_ANSWERS)[number];
+
 const attentionDetailsSchema = z.object({
   contributionId: z.string().optional(),
   donorId: z.string().optional(),
   destination: z.enum(ATTENTION_DESTINATIONS).optional().catch(undefined),
+  answers: z.array(z.enum(FOLLOW_UP_ANSWERS)).optional().catch(undefined),
 });
 
 export interface NeedsAttentionRow {
@@ -43,6 +52,7 @@ export interface NeedsAttentionItem {
   contributionId: string | null;
   donorId: string | null;
   destination: AttentionDestination | null;
+  answers: FollowUpAnswer[];
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -165,6 +175,7 @@ export function mapNeedsAttentionRow(
     contributionId: nonEmptyString(details.contributionId),
     donorId: nonEmptyString(details.donorId),
     destination: details.destination ?? null,
+    answers: details.answers ?? [],
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };
@@ -196,6 +207,7 @@ export function mapGiftUnderReview(
     contributionId: row.donation_id,
     donorId: null,
     destination: null,
+    answers: [],
     firstSeenAt: row.created_at,
     lastSeenAt: row.updated_at,
   };

@@ -16,6 +16,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useRef } from "react";
 
 import { FollowUpsGrid } from "./follow-ups-grid";
+import { reloadThenFocus } from "./reload-then-focus";
 import { runDetached } from "../_lib/route-guards";
 
 export function TasksPageContent() {
@@ -25,7 +26,8 @@ export function TasksPageContent() {
 
   let content: React.ReactNode;
 
-  const reload = () => runDetached(query.refetch());
+  const retry = () =>
+    runDetached(reloadThenFocus(query.refetch, () => heading.current));
 
   if (query.isLoadingError) {
     content = (
@@ -33,7 +35,7 @@ export function TasksPageContent() {
         <AlertTitle>Couldn’t load follow-ups</AlertTitle>
         <AlertDescription>
           <p>{query.error.message}</p>
-          <Button variant="outline" size="sm" onClick={reload}>
+          <Button variant="outline" size="sm" onClick={retry}>
             Retry
           </Button>
         </AlertDescription>
@@ -68,13 +70,14 @@ export function TasksPageContent() {
         <FollowUpsGrid
           items={items}
           heading={heading}
+          reload={query.refetch}
           refreshError={
             query.isRefetchError
               ? {
                   title: "Couldn’t refresh follow-ups",
                   message:
                     "This is the last loaded list. It may be out of date.",
-                  onRetry: reload,
+                  onRetry: retry,
                 }
               : null
           }

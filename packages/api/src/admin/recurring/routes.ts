@@ -9,13 +9,13 @@ import {
   cancelCommitmentAsStaff,
   closeMonthlyFollowUp,
   COMMITMENT_STATUSES,
-  FOLLOW_UP_OUTCOMES,
   listStaffCommitments,
   STAFF_COMMITMENT_LIMIT,
 } from "./service";
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { FOLLOW_UP_ANSWERS } from "../mission-control-tasks/read-model";
 
 import type { OperationRouteContext } from "../../shared/with-operation";
 
@@ -42,7 +42,11 @@ const adoptBody = z.object({
 });
 
 const followUpBody = z.object({
-  outcome: z.enum(FOLLOW_UP_OUTCOMES, "Choose an answer."),
+  lastSeenAt: z.iso.datetime({
+    offset: true,
+    error: "Reload the follow-ups and try again.",
+  }),
+  outcome: z.enum(FOLLOW_UP_ANSWERS, "Choose an answer."),
   reason,
 });
 
