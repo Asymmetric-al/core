@@ -105,7 +105,7 @@ describe("monthly support on Home", () => {
 
     expect(
       Object.fromEntries(
-        donorRelationships?.map((row) => [row.id, row.hasActivePledge]),
+        defined(donorRelationships).map((row) => [row.id, row.hasActivePledge]),
       ),
     ).toEqual({
       taylor: true,
