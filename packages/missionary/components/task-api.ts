@@ -73,6 +73,12 @@ const SavedTaskSchema = TaskSchema.extend({
 
 const TaskSaveResponseSchema = z.object({ task: SavedTaskSchema.nullable() });
 
+const SavedReceiptSchema = TaskSaveResponseSchema.extend({
+  rowVersion: z.number().int().nullish(),
+}).transform(({ task, rowVersion }) => ({
+  task: task && { ...task, row_version: rowVersion ?? task.row_version },
+}));
+
 const newestTask = z
   .object({ task: SavedTaskSchema })
   .transform(({ task }) => task)
@@ -172,7 +178,7 @@ export async function readSavedTask(
       { headers: { Accept: "application/json" } },
     );
 
-    const receipt = TaskSaveResponseSchema.safeParse(
+    const receipt = SavedReceiptSchema.safeParse(
       response.ok ? await response.json() : null,
     );
 

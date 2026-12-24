@@ -27,6 +27,9 @@ const EARLIER_SAVED_MESSAGE =
 const EARLIER_SAVED_UNREAD_MESSAGE =
   "Your first version of this task was saved, but not what you changed after it. Open the task from the list to change it.";
 
+const EARLIER_SAVED_UNLOADED_MESSAGE =
+  "Your first version of this task was saved, but it can’t be loaded right now. What you typed is still here. Save again to try once more.";
+
 const DELETED_SINCE_MESSAGE =
   "This task was saved, and has been deleted since.";
 
@@ -81,9 +84,16 @@ export function useMissionaryTaskForm(options: {
       return;
     }
 
+    if (!saved) {
+      toast.warning(EARLIER_SAVED_UNLOADED_MESSAGE, { duration: 15_000 });
+      onOutOfDate?.();
+
+      return;
+    }
+
     attemptRef.current = null;
 
-    if (saved?.task) {
+    if (saved.task) {
       onFoundSaved(saved.task);
       toast.warning(EARLIER_SAVED_MESSAGE);
       onOutOfDate?.();
@@ -91,12 +101,7 @@ export function useMissionaryTaskForm(options: {
       return;
     }
 
-    if (saved) {
-      toast.error(DELETED_SINCE_MESSAGE);
-    } else {
-      toast.warning(EARLIER_SAVED_UNREAD_MESSAGE, { duration: 15_000 });
-    }
-
+    toast.error(DELETED_SINCE_MESSAGE);
     resetForm();
     close();
     onOutOfDate?.();

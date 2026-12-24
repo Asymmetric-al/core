@@ -777,6 +777,19 @@ function TasksContent({
   );
 }
 
+function deleteSeveralQuestion({
+  count,
+  again,
+}: ReturnType<typeof useSeveralTasks>["asked"]): string {
+  if (!again) {
+    return "Are you sure you want to delete the selected tasks? This action cannot be undone.";
+  }
+
+  return count === 1
+    ? "Are you sure you want to delete this task? It was changed after you chose to delete it. This action cannot be undone."
+    : "Are you sure you want to delete these tasks? Some were changed after you chose to delete them. This action cannot be undone.";
+}
+
 type DeleteTaskDialogProps = {
   deleteDialogOpen: boolean;
   title: string;
@@ -1641,11 +1654,11 @@ export function TasksPageView({
                 <DeleteTaskDialog
                   deleteDialogOpen={several.asking && !hidesPage}
                   title={
-                    several.asked === 1
+                    several.asked.count === 1
                       ? "Delete 1 task"
-                      : `Delete ${several.asked} tasks`
+                      : `Delete ${several.asked.count} tasks`
                   }
-                  question="Are you sure you want to delete the selected tasks? This action cannot be undone."
+                  question={deleteSeveralQuestion(several.asked)}
                   deletingText="Deleting the selected tasks…"
                   deleteError={null}
                   deletePending={several.running}
@@ -1664,7 +1677,7 @@ export function TasksPageView({
                       several.cancelDelete();
                     }
                   }}
-                  handleDeleteConfirm={() => several.deleteChosen()}
+                  handleDeleteConfirm={() => several.confirmDelete()}
                 />
               </div>
             </div>

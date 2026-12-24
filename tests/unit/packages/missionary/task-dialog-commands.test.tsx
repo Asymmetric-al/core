@@ -392,21 +392,70 @@ test("a corrected create that meets its stored first version becomes a change of
   expect(sent[2]?.key).not.toBe(sent[0]?.key);
 });
 
-test("the form closes when the stored first version can not be read", async () => {
-  const { onOpenChange, onOutOfDate } = await open();
-  receipt = () => Response.json({ error: "Not now" }, { status: 503 });
-  answers = [lost, conflict];
+test("a corrected create does not undo what was changed in its stored first version since", async () => {
+  const { onSuccess } = await open();
+  receipt = () =>
+    Response.json({
+      status: "succeeded",
+      taskId: task.id,
+      rowVersion: 2,
+      task: { ...task, status: "completed", row_version: 5 },
+    });
+  answers = [
+    lost,
+    conflict,
+    () =>
+      Response.json(
+        { error: CHANGED, code: "task_changed", task: newest },
+        { status: 409 },
+      ),
+  ];
   type("Call Ana");
   await save("Create Task");
-  onOutOfDate.mockClear();
   type("Call Ana on Friday");
   fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
-  await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(false));
-  expect(toast.warning).toHaveBeenLastCalledWith(
-    "Your first version of this task was saved, but not what you changed after it. Open the task from the list to change it.",
-    { duration: 15_000 },
+  await screen.findByRole("button", { name: "Update Task" });
+  await save("Update Task");
+
+  expect(sent[2]).toMatchObject({
+    method: "PATCH",
+    body: { title: "Call Ana on Friday", expectedVersion: 2 },
+  });
+  expect(onSuccess).not.toHaveBeenCalled();
+  expect(title()).toHaveProperty("value", "Call Ana on Friday");
+  expect(
+    screen.getByRole("button", { name: "Show the newest version" }),
+  ).toBeTruthy();
+});
+
+test("a correction stays in the form while the stored first version can not be read", async () => {
+  const { onOpenChange, onSuccess } = await open();
+  const read = receipt;
+  receipt = () => Response.json({ error: "Not now" }, { status: 503 });
+  answers = [lost, conflict, conflict];
+  type("Call Ana");
+  await save("Create Task");
+  type("Call Ana on Friday");
+  await save("Create Task");
+  await waitFor(() =>
+    expect(toast.warning).toHaveBeenLastCalledWith(
+      "Your first version of this task was saved, but it can’t be loaded right now. What you typed is still here. Save again to try once more.",
+      { duration: 15_000 },
+    ),
   );
-  expect(onOutOfDate).toHaveBeenCalledOnce();
+  expect(title()).toHaveProperty("value", "Call Ana on Friday");
+  expect(onOpenChange).not.toHaveBeenCalled();
+
+  receipt = read;
+  fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
+  await screen.findByRole("button", { name: "Update Task" });
+  expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Update Task" }));
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+  expect(sent[3]).toMatchObject({
+    method: "PATCH",
+    body: { title: "Call Ana on Friday", expectedVersion: 2 },
+  });
 });
 
 async function closeWhileSaving() {

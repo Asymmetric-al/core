@@ -42,7 +42,7 @@ export function useSeveralTasks({
   const [running, setRunning] = useState<number | null>(null);
   const [result, setResult] = useState<BulkResult | null>(null);
   const [asking, setAsking] = useState(false);
-  const [asked, setAsked] = useState(0);
+  const [asked, setAsked] = useState({ count: 0, again: false });
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const retryRef = useRef<HTMLButtonElement | null>(null);
   const finished = useRef<{ fromBar: boolean } | null>(null);
@@ -187,6 +187,20 @@ export function useSeveralTasks({
     return task ? [{ entry, task }] : [];
   });
 
+  const runLeft = async () => {
+    if (!result) {
+      return;
+    }
+
+    const again = new Set(retries.map(({ entry }) => entry));
+
+    await run(
+      retries.map(({ task }) => task),
+      result.change,
+      result.unchanged.filter((entry) => !again.has(entry)),
+    );
+  };
+
   return {
     selecting,
     selected,
@@ -219,7 +233,7 @@ export function useSeveralTasks({
     clear: () => choose(NOTHING),
     askDelete: () => {
       if (running === null) {
-        setAsked(selected.length);
+        setAsked({ count: selected.length, again: false });
         setAsking(true);
       }
     },
@@ -229,28 +243,31 @@ export function useSeveralTasks({
       }
     },
     change: (change: SeveralTasksChange) => run(selected, change),
-    async deleteChosen() {
-      if (running === null && selected.length === 0) {
+    async confirmDelete() {
+      const several = asked.again ? retries : selected;
+
+      if (running === null && several.length === 0) {
         setAsking(false);
         toast.info("The tasks you chose are no longer in this list.");
 
         return;
       }
 
-      await run(selected, "delete");
+      await (asked.again ? runLeft() : run(selected, "delete"));
     },
     async retry() {
-      if (!result) {
+      if (
+        running === null &&
+        result?.change === "delete" &&
+        retries.some(({ entry }) => entry.reason === "changed")
+      ) {
+        setAsked({ count: retries.length, again: true });
+        setAsking(true);
+
         return;
       }
 
-      const again = new Set(retries.map(({ entry }) => entry));
-
-      await run(
-        retries.map(({ task }) => task),
-        result.change,
-        result.unchanged.filter((entry) => !again.has(entry)),
-      );
+      await runLeft();
     },
     dismiss: () => {
       setResult(null);

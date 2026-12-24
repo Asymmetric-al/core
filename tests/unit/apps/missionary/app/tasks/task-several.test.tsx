@@ -232,7 +232,7 @@ test("asks before deleting several, and Cancel sends nothing and keeps the choic
   );
 });
 
-test("says which task was not deleted and why, and tries it again with its newest version", async () => {
+test("says which task was not deleted and why, and asks again before it deletes the newest version", async () => {
   await openAndChoose("Call Anna", "Email Ben");
   stored = stored.map((task) =>
     task.id === "ben" ? { ...task, row_version: 4 } : task,
@@ -252,6 +252,23 @@ test("says which task was not deleted and why, and tries it again with its newes
   const again = screen.getByRole("button", { name: "Try these again" });
   await waitFor(() => expect(document.activeElement).toBe(again));
   fireEvent.click(again);
+
+  const question = await screen.findByRole("alertdialog", {
+    name: "Delete 1 task",
+  });
+
+  expect(question.textContent).toContain(
+    "It was changed after you chose to delete it.",
+  );
+  press("Cancel");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(sent).toHaveLength(2);
+  expect(screen.getByText("1 of 2 tasks deleted")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(again));
+
+  fireEvent.click(again);
+  await screen.findByRole("alertdialog", { name: "Delete 1 task" });
+  pressFocused("Delete 1 task");
 
   await waitFor(() =>
     expect(screen.queryByText("1 of 2 tasks deleted")).toBeNull(),
