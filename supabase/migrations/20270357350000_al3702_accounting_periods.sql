@@ -504,7 +504,8 @@ BEGIN
                                 'changed_at', c.changed_at,
                                 'changed_by_name', NULLIF(
                                   private.profile_display_name(c.changed_by),
-                                  c.changed_by::TEXT)
+                                  c.changed_by::TEXT),
+                                'command_id', c.command_id
                               ) ORDER BY c.sequence DESC), '[]'::JSONB)
                        FROM private.accounting_period_changes AS c
                       WHERE c.tenant_id = v_ctx.tenant_id

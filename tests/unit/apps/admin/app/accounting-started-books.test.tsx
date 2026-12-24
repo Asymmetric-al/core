@@ -34,6 +34,8 @@ import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
 const URL = "/api/admin/accounting/chart";
 
+const EARLIER = "Your earlier version was saved. Check what it says now.";
+
 const SECOND_BANK: Account = {
   accountId: "cccccccc-0000-4000-8000-000000000000",
   accountRole: "bank",
@@ -420,11 +422,8 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     ).toBeTruthy();
   });
 
-  it("repeats a lost request exactly, and uses a new one after a refusal", async () => {
+  it("uses a new request after a refusal", async () => {
     const view = await changing();
-    answers.write = lost;
-    click(view, "Save account");
-    await view.findByText("Your change isn’t confirmed");
     answers.write = json(
       { code: "account_number_taken", error: "Taken." },
       { status: 409 },
@@ -433,11 +432,140 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     await view.findByText("Your change wasn’t saved");
     click(view, "Save account");
     await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(2);
+    });
+    expect(new Set(commandIds()).size).toBe(2);
+  });
+
+  it("keeps one request for an open form whose first answer was lost, also after a refusal", async () => {
+    const view = await changing();
+    answers.write = lost;
+    click(view, "Save account");
+    await view.findByText("Your change isn’t confirmed");
+    answers.write = json({ error: "Sign in again." }, { status: 401 });
+    type(view, "Name", "Kenya bank account");
+    click(view, "Save account");
+    await view.findByText("Your change wasn’t saved");
+    click(view, "Save account");
+    await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(3);
     });
+    expect(new Set(commandIds()).size).toBe(1);
+  });
+
+  it("starts a new request in a form that is opened again, but repeats the same words as the same one", async () => {
+    const view = await changing();
+    answers.write = lost;
+    click(view, "Save account");
+    await view.findByText("Your change isn’t confirmed");
+
+    const again = async (name: string) => {
+      click(view, "Cancel");
+      click(view, "Change Field bank");
+      type(view, "Name", name);
+      type(view, "Why does it change?", "It was renamed.");
+      click(view, "Save account");
+      await view.findByText("Your change isn’t confirmed");
+    };
+
+    await again("Kenya bank");
+    await again("Uganda bank");
     const [first, second, third] = commandIds();
     expect(second).toBe(first);
     expect(third).not.toBe(first);
+  });
+
+  it("says that the version sent first was saved when a new account shows it", async () => {
+    const view = await show();
+    click(view, "Add account");
+    fireEvent.click(view.getByLabelText("What is it for?"));
+    fireEvent.click(await view.findByRole("option", { name: "Bank account" }));
+    type(view, "Number", "1020");
+    type(view, "Name", "Uganda bank");
+    type(view, "Why do you need this account?", "A second field.");
+    answers.write = lost;
+    click(view, "Add account");
+    await view.findByText("Your account isn’t confirmed");
+    type(view, "Name", "Uganda field bank");
+    answers.chart = () =>
+      found({
+        accounts: [
+          ...ACCOUNTS,
+          SECOND_BANK,
+          {
+            ...SECOND_BANK,
+            accountId: commandIds()[0] ?? "",
+            number: "1020",
+            name: "Uganda bank",
+            revision: 1,
+          },
+        ],
+      })();
+    click(view, "Add account");
+    await view.findByText(EARLIER);
+    expect(view.queryByRole("form")).toBeNull();
+    expect(new Set(commandIds()).size).toBe(1);
+  });
+
+  it("closes the form when a repeat was refused and a later read shows that the first one was stored", async () => {
+    const view = await changing();
+    answers.write = lost;
+    answers.chart = lost;
+    click(view, "Save account");
+    await view.findByText("Your change isn’t confirmed");
+    answers.write = json({ error: "Sign in again." }, { status: 401 });
+    click(view, "Save account");
+    await view.findByText("Your change wasn’t saved");
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        { ...SECOND_BANK, name: "Kenya bank", revision: 4 },
+      ],
+    });
+    await reread();
+    await view.findByText("The account was changed");
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("stays settled when somebody else changes the account after a lost change was found stored", async () => {
+    const view = await changing();
+    answers.write = lost;
+    answers.chart = lost;
+    click(view, "Save account");
+    await view.findByText("Your change isn’t confirmed");
+    const mine = { ...SECOND_BANK, name: "Kenya bank", revision: 4 };
+    answers.chart = found({ accounts: [...ACCOUNTS, mine] });
+    await reread();
+    await focused("Chart of accounts");
+    answers.chart = found({
+      accounts: [...ACCOUNTS, { ...mine, name: "Theirs", revision: 5 }],
+    });
+    await reread();
+    await view.findByText("Theirs");
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves the focus in another part of the page while a change is saved", async () => {
+    const view = await changing();
+    const answer = Promise.withResolvers<Response>();
+    answers.write = () => answer.promise;
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    const elsewhere = view.getByRole("button", { name: "Record designation" });
+    elsewhere.focus();
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        { ...SECOND_BANK, name: "Kenya bank", revision: 4 },
+      ],
+    });
+    answer.resolve(await applied());
+    await view.findByText("The account was changed");
+    expect(view.queryByRole("form")).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("closes the form and says so when a later read shows that a lost change was stored", async () => {
@@ -612,6 +740,85 @@ describe("AL-3702: what the board set aside", () => {
         commandId: commandIds()[0],
       },
     ]);
+  });
+
+  const WHY = "What did the board decide, and where is it written?";
+
+  const lostDesignation = async () => {
+    answers.chart = found({ designations: [], designatedCents: "0" });
+    const view = await show();
+    click(view, "Record designation");
+    type(view, "What is it for?", RESERVE.name);
+    type(view, "Amount in U.S. dollars", "5000");
+    type(view, "Who decided?", RESERVE.decidedBy);
+    type(view, "When did they decide?", RESERVE.decidedOn);
+    type(view, WHY, RESERVE.reason);
+    answers.write = lost;
+    answers.chart = lost;
+    click(view, "Record designation");
+    await view.findByText("Your decision isn’t confirmed");
+    type(view, WHY, "Minutes of March 1, page 2.");
+
+    return view;
+  };
+
+  const storedAs = (reason: string) => () =>
+    found({
+      designations: [
+        { ...RESERVE, designationId: commandIds()[0] ?? "", reason },
+      ],
+    })();
+
+  it("sends an edited designation as the same request, and says that the earlier version was saved", async () => {
+    const view = await lostDesignation();
+    answers.write = json(
+      { code: "semantic_conflict", error: "Already used." },
+      { status: 409 },
+    );
+    answers.chart = storedAs(RESERVE.reason);
+    click(view, "Record designation");
+    await view.findByText(EARLIER);
+    expect(view.queryByText("Already used.")).toBeNull();
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.getByText(`Why: ${RESERVE.reason}`)).toBeTruthy();
+    expect(commandIds()).toHaveLength(2);
+    expect(new Set(commandIds()).size).toBe(1);
+    await focused("What the board set aside");
+  });
+
+  it("sends an edited designation as the same request, and saves the edited one when the first never arrived", async () => {
+    const view = await lostDesignation();
+    answers.write = applied;
+    answers.chart = storedAs("Minutes of March 1, page 2.");
+    click(view, "Record designation");
+    await view.findByText("The designation was saved");
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(new Set(commandIds()).size).toBe(1);
+  });
+
+  it("says that the earlier version was saved when a later read shows it, and keeps the request", async () => {
+    const view = await lostDesignation();
+    answers.chart = storedAs(RESERVE.reason);
+    await reread();
+    const notice = await view.findByText("The designation was saved");
+    expect(notice.closest('[role="status"]')?.textContent).toContain(
+      "close this form",
+    );
+    expect(view.getAllByText("The designation was saved")).toHaveLength(1);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.getByLabelText(WHY)).toHaveProperty(
+      "value",
+      "Minutes of March 1, page 2.",
+    );
+    answers.write = json(
+      { code: "semantic_conflict", error: "Already used." },
+      { status: 409 },
+    );
+    click(view, "Record designation");
+    await view.findByText(EARLIER);
+    expect(view.queryByRole("form")).toBeNull();
+    expect(new Set(commandIds()).size).toBe(1);
   });
 
   it("says that somebody else changed the designation first", async () => {

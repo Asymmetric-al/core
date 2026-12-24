@@ -37,6 +37,7 @@ const closed: PeriodChange = {
   reason: "The bank agrees.",
   changedAt: "2026-02-03T10:00:00Z",
   changedByName: "Ada Finance",
+  commandId: "aaaaaaaa-0000-4000-8000-000000000000",
 };
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -99,23 +100,29 @@ const applied: Answer = json({
   revision: 2,
 });
 
-const FEBRUARY_CLOSED = found({
-  revision: 2,
-  periods: PERIODS.map((period) =>
-    period.numberInYear === 2
-      ? month(2026, 2, {
-          ...softClosed,
-          changes: [{ ...closed, sequence: 2, reason: "All checked." }],
-        })
-      : period,
-  ),
-});
-
 const answers = { read: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
 
 const sent = vi.fn<(route: string, body: z.infer<typeof sentSchema>) => void>();
+
+const februaryClosed = (change: Partial<PeriodChange>) =>
+  found({
+    revision: 2,
+    periods: PERIODS.map((period) =>
+      period.numberInYear === 2
+        ? month(2026, 2, {
+            ...softClosed,
+            changes: [
+              { ...closed, sequence: 2, reason: "All checked.", ...change },
+            ],
+          })
+        : period,
+    ),
+  });
+
+const FEBRUARY_CLOSED: Answer = () =>
+  februaryClosed({ commandId: sent.mock.calls[0]?.[1].commandId ?? "" })();
 
 let client: QueryClient;
 
@@ -455,13 +462,34 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     type(view, REASON, "Checked once more.");
     answers.read = FEBRUARY_CLOSED;
     click(view, "Try again");
-    await waitFor(() => {
-      expect(said(view)).toEqual(["The month was soft closed"]);
-    });
+    await view.findByText("The month was soft closed");
+    expect(said(view).join(" ")).toContain("close this form");
     expect(view.getByLabelText(REASON)).toHaveProperty(
       "value",
       "Checked once more.",
     );
+    answers.write = json(
+      { code: "semantic_conflict", error: "Already used." },
+      { status: 409 },
+    );
+    click(view, "Soft close");
+    await view.findByText(
+      "Your earlier version was saved. Check what it says now.",
+    );
+    expect(view.queryByRole("form")).toBeNull();
+    const [first, second] = sent.mock.calls.map(([, body]) => body.commandId);
+    expect(second).toBe(first);
+  });
+
+  it("does not take somebody else’s same close for its own", async () => {
+    const view = await closing();
+    answers.write = lost;
+    answers.read = februaryClosed({});
+    click(view, "Soft close");
+    await view.findByText("The month wasn’t closed");
+    expect(view.getByText(PERIODS_CHANGED)).toBeTruthy();
+    expect(view.queryByText("The month was soft closed")).toBeNull();
+    expect(view.queryByRole("form")).toBeNull();
   });
 
   it.each([

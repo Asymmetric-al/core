@@ -14,6 +14,7 @@ const periodChangeRow = z
     reason: z.string(),
     changed_at: z.string(),
     changed_by_name: z.string().nullable(),
+    command_id: z.string(),
   })
   .transform((row) => ({
     sequence: row.sequence,
@@ -22,6 +23,7 @@ const periodChangeRow = z
     reason: row.reason,
     changedAt: row.changed_at,
     changedByName: row.changed_by_name,
+    commandId: row.command_id,
   }));
 
 const periodRow = z

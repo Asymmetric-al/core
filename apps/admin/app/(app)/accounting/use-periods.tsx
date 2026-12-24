@@ -73,7 +73,7 @@ const RULES: ChangeRules<PeriodAsked, AccountingPeriods> = {
 
     return latest?.state === "found" ? latest.periods : null;
   },
-  fateOf: ({ change }, { periods }) => {
+  fateOf: ({ change, commandId }, { periods }) => {
     const next = periods
       .flatMap(({ periodStart, changes }) =>
         changes.map((one) => ({ ...one, periodStart })),
@@ -84,12 +84,16 @@ const RULES: ChangeRules<PeriodAsked, AccountingPeriods> = {
       return "unknown";
     }
 
+    if (next.commandId !== commandId) {
+      return "overtaken";
+    }
+
     return next.periodStart === change.periodStart &&
       next.reason === change.reason &&
       next.toState ===
         (change.action === "reopen_to_open" ? "open" : "soft_closed")
       ? "stored"
-      : "overtaken";
+      : "earlier";
   },
   titlesOf: ({ action }) =>
     action === "soft_close"

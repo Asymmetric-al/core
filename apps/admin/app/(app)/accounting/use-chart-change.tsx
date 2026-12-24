@@ -7,9 +7,11 @@ import { useChange } from "./use-change";
 
 import { CHART_CHANGED } from "@asym/api/admin/accounting/chart-answer";
 import type {
+  Account,
   AccountingChart,
   AccountingChartAnswer,
 } from "@asym/api/admin/accounting/chart-answer";
+import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
 import type { ChartChange } from "./accounting-api";
 import type { ChangeRules, ChangeTitles, Fate, Sent } from "./use-change";
 
@@ -51,14 +53,21 @@ function designationFate(
     return "unknown";
   }
 
+  const other = body.designationId === null ? "earlier" : "overtaken";
+
   return next.name === body.name &&
     next.amountCents === body.amountCents &&
     next.decidedBy === body.decidedBy &&
     next.decidedOn === body.decidedOn &&
     next.reason === body.reason
     ? "stored"
-    : "overtaken";
+    : other;
 }
+
+const isWritten = (account: Account, asked: ChartEntry) =>
+  account.number === asked.number &&
+  account.name === asked.name &&
+  account.accountRole === asked.accountRole;
 
 function fateOf(
   { change, commandId }: Sent<ChartChange>,
@@ -71,9 +80,15 @@ function fateOf(
   const { kind, body } = change;
 
   if (kind === "add") {
-    return chart.accounts.some(({ accountId }) => accountId === commandId)
-      ? "stored"
-      : "unknown";
+    const added = chart.accounts.find(
+      ({ accountId }) => accountId === commandId,
+    );
+
+    if (!added) {
+      return "unknown";
+    }
+
+    return isWritten(added, body) ? "stored" : "earlier";
   }
 
   const account = chart.accounts.find(
@@ -86,11 +101,7 @@ function fateOf(
 
   const asAsked =
     account.revision === body.expectedRevision + 1 &&
-    (kind === "retire"
-      ? account.retiredAt !== null
-      : account.number === body.number &&
-        account.name === body.name &&
-        account.accountRole === body.accountRole);
+    (kind === "retire" ? account.retiredAt !== null : isWritten(account, body));
 
   return asAsked ? "stored" : "overtaken";
 }

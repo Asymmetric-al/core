@@ -31,6 +31,7 @@ const periodChangeSchema = z.object({
   reason: z.string(),
   changedAt: z.string(),
   changedByName: z.string().nullable(),
+  commandId: z.string(),
 });
 
 export type PeriodChange = z.infer<typeof periodChangeSchema>;

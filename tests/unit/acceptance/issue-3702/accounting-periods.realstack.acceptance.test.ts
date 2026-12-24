@@ -321,6 +321,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the periods of Native books", () => {
               to_state: "soft_closed",
               reason: "Bank and card are reconciled.",
               changed_at: AN_INSTANT,
+              command_id: command.p_command_id,
             },
           ],
         });
