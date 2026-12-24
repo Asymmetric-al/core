@@ -124,7 +124,10 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
     return {
       endpoint: settings.endpoint,
       open: async (bucket: string) =>
-        createS3Store(openS3Client({ ...settings, bucket })),
+        createS3Store(
+          openS3Client({ ...settings, bucket }),
+          `${settings.endpoint.replace(/\/+$/, "")}/${bucket}`,
+        ),
     };
   };
 

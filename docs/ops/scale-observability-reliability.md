@@ -206,7 +206,17 @@ organization ID, the bucket and the key, never what is in a file. `copy` also
 ends with a failure, although it wrote its manifest, when the primary has lost a
 file that the second store still holds: put it back with `restore`.
 
-`restore` does not carry a file's cache lifetime.
+A file's bytes never change under its key. When a row or a listing gives another
+size or digest than the last manifest, or two rows disagree about one key,
+`copy` fails, names the key and keeps the earlier file.
+
+A file that the last manifest names stays in every later manifest until a purge
+is recorded, also when both stores have lost it. Each `copy` and `check` then
+ends with a failure that names it, and so does `restore --apply`. When a row
+still needs the file, `copy` writes no manifest at all.
+
+The script follows no redirect and refuses a proxy on another machine.
+`restore` keeps a file's content type and not its cache lifetime.
 
 ### What the manifest means
 
@@ -380,8 +390,11 @@ until somebody responsible has decided.
   requires. The files were copied by hand, so a part can be missing. Do not open
   while one is. With a second copy, `check` shows that its manifest covers every
   row, and `restore` without `--apply` then reads each of those files in the new
-  Storage and names one that is missing or differs. Without one, Core has no
-  tool for this check.
+  Storage. It names a file that differs, but only counts the missing ones, and
+  missing files alone do not make it fail. This step passes only when it ends
+  without a failure **and** says `Would restore: 0`. `restore --apply` puts the
+  missing files back and names every file it could not. Without a second copy,
+  Core has no tool for this check.
 - End every session, so a session that was revoked after the restore point does
   not come back.
 - Have a second person read the list from step 4 and confirm each line.

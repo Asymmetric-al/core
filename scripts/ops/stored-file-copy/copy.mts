@@ -74,6 +74,9 @@ async function copyFile(
     : { problem: "the second store did not keep it as written" };
 }
 
+const problemOf = (file: WantedFile, problem: string) =>
+  `${nameOf(file)}: ${problem}${file.earlier && file.whenMissing === "alarm" ? ", and the second store lost it; the manifest names it until it is back or its purge is recorded" : ""}`;
+
 const byId = (a: ManifestFile, b: ManifestFile) => (idOf(a) < idOf(b) ? -1 : 1);
 
 export async function runCopy({
@@ -160,12 +163,14 @@ export async function runCopy({
 
     for (const file of missing) {
       report[file.whenMissing].push(
-        `${nameOf(file)}: it is missing in the primary`,
+        problemOf(file, "it is missing in the primary"),
       );
     }
 
     return { ...outcome, copied: plan.fetch.length - missing.length };
   }
+
+  let copied = 0;
 
   await eachFile(plan.fetch, signal, async (file) => {
     const result = await copyFile(
@@ -177,12 +182,17 @@ export async function runCopy({
 
     if ("entry" in result) {
       files.push(result.entry);
-    } else {
-      report[file.whenMissing].push(`${nameOf(file)}: ${result.problem}`);
+      copied += 1;
+
+      return;
+    }
+
+    report[file.whenMissing].push(problemOf(file, result.problem));
+
+    if (file.earlier) {
+      files.push(file.earlier);
     }
   });
-
-  const copied = files.length - plan.keep.length;
 
   if (failures.length > 0) {
     return { ...outcome, copied, removed: 0 };

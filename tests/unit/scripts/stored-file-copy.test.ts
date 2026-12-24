@@ -418,6 +418,112 @@ describe("copy", () => {
     expect(w.copy.text(`files/email-assets/${key}`)).toBe("logo");
   });
 
+  it("does not replace a proven file when its row changes", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    const old = w.file("gift-files", key, "receipt");
+    await runCopy(w.input);
+    const before = w.copy.text(LATEST_KEY);
+    w.rows["gift-files"] = [];
+    const renewed = w.file("gift-files", key, "another receipt");
+    const outcome = await runCopy(w.input);
+    expect(outcome.failures).toEqual([
+      expect.stringContaining(
+        `${key}: it changed since the last manifest; the second store keeps the earlier file`,
+      ),
+    ]);
+    expect(w.copy.text(`files/gift-files/${key}`)).toBe("receipt");
+    expect(w.copy.text(LATEST_KEY)).toBe(before);
+    Object.assign(renewed, { ...old, sha256: sha("another") });
+    expect((await runCopy(w.input)).failures).toHaveLength(1);
+    expect(w.copy.text(`files/gift-files/${key}`)).toBe("receipt");
+  });
+
+  it("holds a file whose row has no digest to the digest of the last manifest", async () => {
+    const w = world();
+    const key = media(TENANT, "photo");
+    w.file("cms-media", key, "photo").sha256 = null;
+    await runCopy(w.input);
+    w.copy.held.delete(`files/cms-media/${key}`);
+    w.bucket("cms-media").held.set(key, {
+      bytes: bytesOf("photO"),
+      contentType: "image/png",
+    });
+    const outcome = await runCopy(w.input);
+    expect(outcome.failures[0]).toContain("do not match");
+    expect(w.copy.held.has(`files/cms-media/${key}`)).toBe(false);
+  });
+
+  it.each(["needed", "leaving"] as const)(
+    "copies nothing of a key when a %s row disagrees with another row",
+    async (state) => {
+      const w = world();
+      const key = media(TENANT, "photo");
+      w.file("cms-media", key, "photo");
+      w.row("cms-media", key, "other", state);
+      const outcome = await runCopy(w.input);
+      expect(outcome.failures).toEqual([expect.stringContaining("disagree")]);
+      expect(w.copy.held.size).toBe(0);
+    },
+  );
+
+  it.each(["no row", "a deleted row"])(
+    "keeps naming a file with %s that both stores lost, until it is back or purged",
+    async (basis) => {
+      const w = world();
+      const key = media(TENANT, "photo");
+      const stored = `files/cms-media/${key}`;
+      const lost = w.file("cms-media", key, "photo");
+      w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+      await runCopy(w.input);
+      const good = w.copy.held.get(stored);
+      assert.isDefined(good);
+      w.bucket("cms-media").held.clear();
+      w.copy.held.delete(stored);
+
+      if (basis === "no row") {
+        w.rows["cms-media"] = [];
+      } else {
+        lost.state = "leaving";
+      }
+
+      const planned = await runCopy({ ...w.input, apply: false });
+      expect(planned.alarms).toEqual([expect.stringContaining(key)]);
+
+      for (let turn = 0; turn < 2; turn += 1) {
+        const outcome = await runCopy(w.input);
+        expect(outcome).toMatchObject({ copied: 0, failures: [] });
+        expect(outcome.manifestKey).not.toBeNull();
+        expect(outcome.alarms).toEqual([expect.stringContaining(key)]);
+      }
+
+      const checked = await runCheck({ ...w.input, bytes: true });
+      expect(checked.failures).toEqual([expect.stringContaining(key)]);
+      const target = { ...w.input, target: w.input.primary };
+      const restored = await runRestore(target);
+      expect(restored.failures).toEqual([expect.stringContaining(key)]);
+      w.copy.held.set(stored, good);
+      await runCopy(w.input);
+      await expect(runCopy(w.input)).resolves.toMatchObject({
+        alarms: [],
+        failures: [],
+        unchanged: 2,
+      });
+      await expect(runRestore(target)).resolves.toMatchObject({
+        restored: 1,
+        failures: [],
+      });
+      w.bucket("cms-media").held.clear();
+      w.copy.held.delete(stored);
+      w.rows["cms-media"] = [{ ...lost, state: "purged" }];
+      await expect(runCopy(w.input)).resolves.toMatchObject({ alarms: [] });
+      const latest = await readLatestManifest(w.copy.store);
+      expect(latest?.manifest.files.map((f) => f.key)).toEqual([
+        `${TENANT}/r.pdf`,
+      ]);
+    },
+  );
+
   it("refuses a listing that lacks a file the database recorded", async () => {
     const w = world();
     w.bucket("email-assets").held.set(`email-assets/${TENANT}/draft/a.png`, {
@@ -509,6 +615,21 @@ describe("check", () => {
     expect(
       (await runCheck({ ...w.input, bytes: false })).failures[0],
     ).toContain(key);
+  });
+
+  it("names a file that disappears between the listing and the read", async () => {
+    const { w, key, stored } = await copied();
+    const { list } = w.copy.store;
+
+    w.copy.store.list = async (prefix) => {
+      const listing = await list(prefix);
+      w.copy.held.delete(stored);
+
+      return listing;
+    };
+
+    const { failures } = await runCheck({ ...w.input, bytes: true });
+    expect(failures).toEqual([expect.stringContaining(key)]);
   });
 
   it("names the files that later rows need", async () => {
@@ -604,25 +725,84 @@ describe("restore", () => {
 });
 
 describe("the S3 store", () => {
+  const PNG = { "content-type": "image/png" };
+
   const client = (list: S3ClientLike["list"]): S3ClientLike => ({
     list,
-    stat: () => Promise.reject(new Error("unused")),
-    file: () => ({ bytes: () => Promise.reject(new Error("unused")) }),
-    write: () => Promise.reject(new Error("unused")),
-    delete: () => Promise.reject(new Error("unused")),
+    presign: (key, { method }) => `http://127.0.0.1:1/${key}?signed=${method}`,
+  });
+
+  const quiet: typeof fetch = async () => new Response(null, { status: 403 });
+
+  const storeOf = (list: S3ClientLike["list"]) =>
+    createS3Store(client(list), "http://127.0.0.1:1/bucket", quiet);
+
+  it("reads a file with its type, and tells a missing file from a refusal", async () => {
+    const answers = [
+      new Response("photo", { headers: PNG }),
+      new Response("<Code>NoSuchKey</Code>", { status: 404 }),
+      new Response("<Code>NoSuchBucket</Code>", { status: 404 }),
+      new Response("<Code>AccessDenied</Code>", { status: 403 }),
+    ];
+
+    const store = createS3Store(
+      client(async () => ({})),
+      "http://127.0.0.1:1/bucket",
+      async () => answers.shift() ?? Response.error(),
+    );
+
+    await expect(store.read("a")).resolves.toEqual({
+      bytes: bytesOf("photo"),
+      contentType: "image/png",
+    });
+    await expect(store.read("a")).resolves.toBeNull();
+    await expect(store.read("a")).rejects.toThrow("NoSuchBucket");
+    await expect(store.read("a")).rejects.toThrow("AccessDenied");
+  });
+
+  it("follows no redirect", async () => {
+    const modes: (string | undefined)[] = [];
+    let listings = 0;
+
+    const store = createS3Store(
+      client(async () => {
+        listings += 1;
+
+        return {};
+      }),
+      "http://127.0.0.1:1/bucket",
+      async (_address, options) => {
+        modes.push(options?.redirect);
+
+        return new Response(null, {
+          status: 307,
+          headers: { location: "https://elsewhere.example.test/" },
+        });
+      },
+    );
+
+    for (const attempt of [
+      () => store.read("a"),
+      () => store.write("a", bytesOf("photo"), "image/png"),
+      () => store.remove("a"),
+      () => store.list("a/"),
+    ]) {
+      await expect(attempt()).rejects.toThrow("another address");
+    }
+
+    expect(modes).toEqual(["manual", "manual", "manual", "manual"]);
+    expect(listings).toBe(0);
   });
 
   it("reads every page of a listing", async () => {
-    const store = createS3Store(
-      client(async ({ continuationToken }) =>
-        continuationToken === "next"
-          ? { isTruncated: false, contents: [{ key: "a/2", size: 2 }] }
-          : {
-              isTruncated: true,
-              nextContinuationToken: "next",
-              contents: [{ key: "a/1", size: 1 }],
-            },
-      ),
+    const store = storeOf(async ({ continuationToken }) =>
+      continuationToken === "next"
+        ? { isTruncated: false, contents: [{ key: "a/2", size: 2 }] }
+        : {
+            isTruncated: true,
+            nextContinuationToken: "next",
+            contents: [{ key: "a/1", size: 1 }],
+          },
     );
 
     expect([...(await store.list("a/"))]).toEqual([
@@ -632,21 +812,17 @@ describe("the S3 store", () => {
   });
 
   it("fails on a page that says there is more and does not say where", async () => {
-    const store = createS3Store(
-      client(async () => ({ isTruncated: true, contents: [] })),
-    );
+    const store = storeOf(async () => ({ isTruncated: true, contents: [] }));
 
     await expect(store.list("a/")).rejects.toThrow("broke off");
   });
 
   it("fails on a listing that repeats its place", async () => {
-    const store = createS3Store(
-      client(async () => ({
-        isTruncated: true,
-        nextContinuationToken: "same",
-        contents: [],
-      })),
-    );
+    const store = storeOf(async () => ({
+      isTruncated: true,
+      nextContinuationToken: "same",
+      contents: [],
+    }));
 
     await expect(store.list("a/")).rejects.toThrow("broke off");
   });
@@ -663,17 +839,21 @@ describe("the S3 store", () => {
     );
   });
 
-  it.each(["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"])(
-    "refuses to send files through a proxy elsewhere named by %s",
-    (name) => {
-      expect(() =>
-        assertNoOutsideProxy({ [name]: "http://proxy.example.test:3128" }),
-      ).toThrow(name);
-      expect(() =>
-        assertNoOutsideProxy({ [name]: "http://127.0.0.1:3128" }),
-      ).not.toThrow();
-    },
-  );
+  it.each([
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+  ])("refuses to send files through a proxy elsewhere named by %s", (name) => {
+    expect(() =>
+      assertNoOutsideProxy({ [name]: "http://proxy.example.test:3128" }),
+    ).toThrow(name);
+    expect(() =>
+      assertNoOutsideProxy({ [name]: "http://127.0.0.1:3128" }),
+    ).not.toThrow();
+  });
 
   it("takes an address on this machine", () => {
     const address = "http://127.0.0.1:54321/storage/v1/s3";

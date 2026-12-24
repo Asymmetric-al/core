@@ -12,12 +12,14 @@ export interface WantedFile {
   sha256: string | null;
   proof: ManifestFile["proof"];
   whenMissing: "fail" | "alarm" | "note";
+  earlier?: ManifestFile;
 }
 
 const RANK = { purged: 0, leaving: 1, needed: 2 };
 
 function mergeRows(kind: CopiedKind, rows: FileRow[], failures: string[]) {
   const merged = new Map<string, FileRow>();
+  const disputed = new Set<string>();
 
   for (const row of rows) {
     const seen = merged.get(row.key);
@@ -30,15 +32,20 @@ function mergeRows(kind: CopiedKind, rows: FileRow[], failures: string[]) {
     const [strong, weak] =
       RANK[row.state] > RANK[seen.state] ? [row, seen] : [seen, row];
 
+    if (weak.state === "purged") {
+      merged.set(row.key, strong);
+      continue;
+    }
+
     if (
-      weak.state === strong.state &&
-      ((weak.bytes !== null &&
+      (weak.bytes !== null &&
         strong.bytes !== null &&
         weak.bytes !== strong.bytes) ||
-        (weak.sha256 !== null &&
-          strong.sha256 !== null &&
-          weak.sha256 !== strong.sha256))
+      (weak.sha256 !== null &&
+        strong.sha256 !== null &&
+        weak.sha256 !== strong.sha256)
     ) {
+      disputed.add(row.key);
       failures.push(
         `${nameOf({ ...row, bucket: kind.bucket })}: two rows disagree about its size or digest`,
       );
@@ -51,13 +58,14 @@ function mergeRows(kind: CopiedKind, rows: FileRow[], failures: string[]) {
     });
   }
 
-  return merged;
+  return { merged, disputed };
 }
 
 export function wantedFiles(snapshot: Snapshot) {
   const failures: string[] = [];
   const wanted = new Map<string, WantedFile>();
   const purged = new Set<string>();
+  const refused = new Set<string>();
 
   for (const kind of copiedKinds()) {
     if (kind.basis === "listing") {
@@ -66,8 +74,15 @@ export function wantedFiles(snapshot: Snapshot) {
 
     const rows = snapshot.rows.get(kind.bucket) ?? [];
 
-    for (const row of mergeRows(kind, rows, failures).values()) {
+    const { merged, disputed } = mergeRows(kind, rows, failures);
+
+    for (const row of merged.values()) {
       const file = { bucket: kind.bucket, key: row.key };
+
+      if (disputed.has(row.key)) {
+        refused.add(idOf(file));
+        continue;
+      }
 
       if (row.state === "purged") {
         purged.add(idOf(file));
@@ -85,7 +100,7 @@ export function wantedFiles(snapshot: Snapshot) {
     }
   }
 
-  return { wanted, purged, failures };
+  return { wanted, purged, refused, failures };
 }
 
 const matches = (wanted: WantedFile, file: ManifestFile) =>
@@ -103,7 +118,7 @@ export function planCopy({
   previous: Manifest | null;
   held: Map<string, number>;
 }) {
-  const { wanted, purged, failures } = wantedFiles(snapshot);
+  const { wanted, purged, refused, failures } = wantedFiles(snapshot);
   const alarms: string[] = [];
   const keep: ManifestFile[] = [];
   const fetch: WantedFile[] = [];
@@ -137,18 +152,10 @@ export function planCopy({
         tenantId: kind.organizationOf(key),
       };
 
-      const earlier = before.get(idOf(file));
-
-      if (earlier && earlier.bytes !== bytes) {
-        failures.push(
-          `${nameOf(file)}: it changed since the last manifest; the second store keeps the earlier file`,
-        );
-      }
-
       wanted.set(idOf(file), {
         ...file,
         bytes,
-        sha256: earlier?.sha256 ?? null,
+        sha256: null,
         proof: "listing",
         whenMissing: "fail",
       });
@@ -161,8 +168,26 @@ export function planCopy({
   for (const [id, file] of wanted) {
     const earlier = before.get(id);
 
-    if (!earlier || !matches(file, earlier) || !holds(earlier)) {
+    if (!earlier) {
       fetch.push(file);
+      continue;
+    }
+
+    if (!matches(file, earlier)) {
+      failures.push(
+        `${nameOf(file)}: it changed since the last manifest; the second store keeps the earlier file`,
+      );
+      continue;
+    }
+
+    if (!holds(earlier)) {
+      fetch.push({
+        ...file,
+        bytes: earlier.bytes,
+        sha256: earlier.sha256,
+        whenMissing: file.whenMissing === "fail" ? "fail" : "alarm",
+        earlier,
+      });
       continue;
     }
 
@@ -176,7 +201,7 @@ export function planCopy({
   }
 
   for (const [id, file] of before) {
-    if (wanted.has(id) || purged.has(id)) {
+    if (wanted.has(id) || purged.has(id) || refused.has(id)) {
       continue;
     }
 
@@ -189,7 +214,7 @@ export function planCopy({
         );
       }
     } else {
-      fetch.push({ ...file, whenMissing: "alarm" });
+      fetch.push({ ...file, whenMissing: "alarm", earlier: file });
     }
   }
 

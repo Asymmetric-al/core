@@ -22,14 +22,10 @@ export interface S3ClientLike {
     prefix: string;
     continuationToken?: string;
   }) => Promise<S3Page>;
-  stat: (key: string) => Promise<{ type: string }>;
-  file: (key: string) => { bytes: () => Promise<Uint8Array> };
-  write: (
+  presign: (
     key: string,
-    bytes: Uint8Array,
-    options: { type: string },
-  ) => Promise<number>;
-  delete: (key: string) => Promise<void>;
+    options: { method: "GET" | "PUT" | "DELETE"; expiresIn: number },
+  ) => string;
 }
 
 interface S3Settings {
@@ -58,34 +54,94 @@ export function openS3Client(settings: S3Settings) {
   return new runtime.data.Bun.S3Client(settings);
 }
 
-const isMissing = (error: unknown) =>
-  error instanceof Error && "code" in error && error.code === "NoSuchKey";
+const SIGNED_FOR_SECONDS = 900;
 
-export function createS3Store(client: S3ClientLike): FileStore {
+function refuseRedirect(status: number) {
+  if (status >= 300 && status < 400) {
+    throw new Error(
+      "The store sent a request on to another address, which this script never follows.",
+    );
+  }
+}
+
+export function createS3Store(
+  client: S3ClientLike,
+  bucketAddress: string,
+  send: typeof fetch = fetch,
+): FileStore {
+  const ask = async (
+    method: "GET" | "PUT" | "DELETE",
+    key: string,
+    content?: Pick<RequestInit, "body" | "headers">,
+  ) => {
+    const address = client.presign(key, {
+      method,
+      expiresIn: SIGNED_FOR_SECONDS,
+    });
+
+    const answer = await send(address, {
+      method,
+      redirect: "manual",
+      ...content,
+    });
+
+    refuseRedirect(answer.status);
+
+    if (answer.ok) {
+      return answer;
+    }
+
+    const [, code = "no reason"] =
+      /<Code>(\w+)<\/Code>/.exec(await answer.text()) ?? [];
+
+    if (answer.status === 404 && code === "NoSuchKey") {
+      return null;
+    }
+
+    throw new Error(
+      `The store refused a ${method} with ${answer.status}, ${code}.`,
+    );
+  };
+
+  const listPage = async (options: Parameters<S3ClientLike["list"]>[0]) => {
+    const unsigned = await send(`${bucketAddress}/?list-type=2`, {
+      redirect: "manual",
+    });
+
+    await unsigned.body?.cancel();
+    refuseRedirect(unsigned.status);
+
+    return await client.list(options);
+  };
+
   return {
     async read(key) {
-      try {
-        const bytes = await client.file(key).bytes();
-        const { type } = await client.stat(key);
+      const answer = await ask("GET", key);
 
-        return { bytes, contentType: type };
-      } catch (error) {
-        if (isMissing(error)) {
-          return null;
+      return (
+        answer && {
+          bytes: new Uint8Array(await answer.arrayBuffer()),
+          contentType:
+            answer.headers.get("content-type") ?? "application/octet-stream",
         }
-
-        throw error;
-      }
+      );
     },
     async write(key, bytes, contentType) {
-      await client.write(key, bytes, { type: contentType });
+      const answer = await ask("PUT", key, {
+        body: new Uint8Array(bytes),
+        headers: { "content-type": contentType },
+      });
+
+      if (answer === null) {
+        throw new Error("The store has no place for the file.");
+      }
     },
     async remove(key) {
-      await client.delete(key);
+      await ask("DELETE", key);
     },
     async list(prefix) {
       const found = new Map<string, number>();
-      let page = await client.list({ prefix });
+      let page = await listPage({ prefix });
       let token: string | undefined;
 
       for (;;) {
@@ -108,7 +164,7 @@ export function createS3Store(client: S3ClientLike): FileStore {
         }
 
         token = next;
-        page = await client.list({ prefix, continuationToken: next });
+        page = await listPage({ prefix, continuationToken: next });
       }
     },
   };
@@ -143,6 +199,8 @@ const PROXY_VARIABLES = [
   "http_proxy",
   "HTTPS_PROXY",
   "https_proxy",
+  "ALL_PROXY",
+  "all_proxy",
 ];
 
 export function assertNoOutsideProxy(env: Record<string, string | undefined>) {

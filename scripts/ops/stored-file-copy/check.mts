@@ -7,6 +7,7 @@ import {
   requireLatestManifest,
   sha256Of,
 } from "./manifest.mts";
+import type { ManifestFile } from "./manifest.mts";
 import { wantedFiles } from "./plan.mts";
 import type { SnapshotSource } from "./snapshot.mts";
 import type { FileStore } from "./store.mts";
@@ -33,8 +34,12 @@ export async function runCheck({
   const notes: string[] = [];
   const files = new Map(manifest.files.map((file) => [idOf(file), file]));
 
+  const listed: ManifestFile[] = [];
+
   for (const [id, file] of files) {
-    if (held.get(copyKeyOf(file)) !== file.bytes) {
+    if (held.get(copyKeyOf(file)) === file.bytes) {
+      listed.push(file);
+    } else {
       failures.push(
         `${nameOf(file)}: the second store lacks it or holds another size`,
       );
@@ -85,10 +90,14 @@ export async function runCheck({
   }
 
   if (bytes) {
-    await eachFile(manifest.files, signal, async (file) => {
+    await eachFile(listed, signal, async (file) => {
       const stored = await copy.read(copyKeyOf(file));
 
-      if (stored && sha256Of(stored.bytes) !== file.sha256) {
+      if (stored === null) {
+        failures.push(
+          `${nameOf(file)}: it disappeared from the second store during this check`,
+        );
+      } else if (sha256Of(stored.bytes) !== file.sha256) {
         failures.push(
           `${nameOf(file)}: its bytes in the second store do not match the manifest`,
         );

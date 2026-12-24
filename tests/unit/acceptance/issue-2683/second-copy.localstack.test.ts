@@ -85,15 +85,24 @@ test.runIf(process.env.GITHUB_JOB === "local-supabase" && !READY)(
 );
 
 function storageFront(
-  answer: (incoming: IncomingMessage) => Promise<"pass" | "refuse">,
+  answer: (
+    incoming: IncomingMessage,
+  ) => Promise<"pass" | "refuse" | { sendTo: string }>,
 ) {
   const forward = async (
     incoming: IncomingMessage,
     outgoing: ServerResponse,
   ) => {
-    if ((await answer(incoming)) === "refuse") {
+    const verdict = await answer(incoming);
+
+    if (verdict !== "pass") {
       incoming.resume();
-      outgoing.writeHead(503).end();
+
+      if (verdict === "refuse") {
+        outgoing.writeHead(503).end();
+      } else {
+        outgoing.writeHead(307, { location: verdict.sendTo }).end();
+      }
 
       return;
     }
@@ -266,6 +275,17 @@ describe.skipIf(!READY)(
       );
 
       return rows.map(({ name }) => name);
+    }
+
+    async function contentTypes() {
+      const { rows } = await db.query<{ file: string; type: string }>(
+        `SELECT bucket_id || '/' || name AS file, metadata->>'mimetype' AS type
+         FROM storage.objects
+         WHERE bucket_id = ANY($1) AND NOT starts_with(name, 'tmp/')`,
+        [[...BUCKETS]],
+      );
+
+      return new Map(rows.map(({ file, type }) => [file, type]));
     }
 
     async function contents() {
@@ -461,6 +481,40 @@ describe.skipIf(!READY)(
       await expect(latest()).resolves.toBeNull();
     });
 
+    it("follows no redirect, whichever request the store sends on", async () => {
+      for (const [name, isSentOn] of [
+        ["GET", (url: string) => url.includes("/manifests/")],
+        ["GET", (url: string) => url.includes("list-type")],
+        ["PUT", () => true],
+      ] as const) {
+        const elsewhere: string[] = [];
+
+        const front = storageFront(async ({ method, url = "" }) => {
+          if (url.includes("/elsewhere")) {
+            elsewhere.push(url);
+
+            return "refuse";
+          }
+
+          return method === name && isSentOn(url)
+            ? { sendTo: new URL("/elsewhere", url).href }
+            : "pass";
+        });
+
+        const { status, output } = await run(
+          [...copyArguments(), "--apply"],
+          await front.listen(),
+        );
+
+        front.close();
+        expect(status, output).toBe(1);
+        expect(output).toContain("another address");
+        expect(elsewhere).toEqual([]);
+      }
+
+      await expect(latest()).resolves.toBeNull();
+    });
+
     it("leaves no manifest when it is stopped, and refuses a second run meanwhile", async () => {
       const reached = Promise.withResolvers<true>();
       const release = Promise.withResolvers<true>();
@@ -493,6 +547,10 @@ describe.skipIf(!READY)(
 
     it("copies every file of both organizations, checks it, and brings a wiped primary back byte for byte", async () => {
       const original = await contents();
+      const originalTypes = await contentTypes();
+      expect(new Set(originalTypes.values())).toEqual(
+        new Set(["image/jpeg", "image/png", "application/pdf"]),
+      );
       const copied = await run([...copyArguments(), "--apply"]);
       expect(copied.status, copied.output).toBe(0);
       const manifest = await latest();
@@ -533,13 +591,7 @@ describe.skipIf(!READY)(
       const restored = await run([...restoreArguments, "--apply"]);
       expect(restored.status, restored.output).toBe(0);
       await expect(contents()).resolves.toEqual(original);
-
-      const types = await db.query<{ type: string }>(
-        `SELECT DISTINCT metadata->>'mimetype' AS type FROM storage.objects
-         WHERE bucket_id = 'gift-files'`,
-      );
-
-      expect(types.rows).toEqual([{ type: "application/pdf" }]);
+      await expect(contentTypes()).resolves.toEqual(originalTypes);
     });
 
     it("names a missing file and changed bytes, and keeps the newest manifest", async () => {
@@ -587,7 +639,9 @@ describe.skipIf(!READY)(
       const refused = await run([...restoreArguments, "--apply"]);
       expect(refused.status).toBe(1);
       expect(refused.output).toContain(`key ${key}: the Storage holds other`);
-      expect(sha((await read("cms-media", key)) ?? damaged)).toBe(sha(damaged));
+      const untouched = await read("cms-media", key);
+      assert.isNotNull(untouched);
+      expect(sha(untouched)).toBe(sha(damaged));
       await storage()
         .from("cms-media")
         .update(key, good, { contentType: "image/jpeg" });
