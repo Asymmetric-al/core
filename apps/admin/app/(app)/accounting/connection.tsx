@@ -3,8 +3,7 @@
 import { CONNECTION_REFUSED } from "@asym/api/admin/accounting/connection-answer";
 import type {
   AccountingConnection,
-  ConnectResult,
-  ConnectedCompany,
+  ConnectionProvider,
 } from "@asym/api/admin/accounting/connection-answer";
 import {
   Alert,
@@ -24,12 +23,15 @@ import { isNotAllowed } from "./accounting-api";
 import { NOT_ALLOWED } from "./books-words";
 import type { BooksInAsym } from "./books-words";
 import { CONNECTION_QUERY_KEY, loadConnection } from "./connection-api";
-import type { ConfirmConnection } from "./connection-api";
+import type { ConfirmConnection, ConnectReturn } from "./connection-api";
 import { Problem, ReturnNotice } from "./connection-problem";
+import { CompanyDetails, CompanyReview, reviewOf } from "./connection-review";
 import {
-  ENVIRONMENTS,
+  EITHER_HOW,
+  EITHER_PROVIDER,
   NOT_LOADED,
   PROVIDERS,
+  PROVIDER_WORDS,
   resultWords,
 } from "./connection-words";
 import { Moment } from "./moment";
@@ -37,42 +39,17 @@ import { useBeginConnection, useConfirmConnection } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
-function CompanyDetails({
-  company,
-  legalEntityName,
-}: {
-  company: ConnectedCompany;
-  legalEntityName: string;
-}) {
-  const details = [
-    ["Accounting software", PROVIDERS[company.provider]],
-    ["Company", company.companyName],
-    ["Company ID", `Ends in ${company.companyIdEnding}`],
-    ["Type", ENVIRONMENTS[company.environment]],
-    ["Country", company.country ?? "Not given"],
-    ["Home currency", company.currency ?? "Not given"],
-    ["Legal entity in Asym", legalEntityName],
-  ];
-
-  return (
-    <dl className="grid gap-3 text-sm sm:grid-cols-2">
-      {details.map(([term, value]) => (
-        <div key={term} className="flex min-w-0 flex-col gap-0.5">
-          <dt className="text-muted-foreground">{term}</dt>
-          <dd className="font-medium wrap-anywhere">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function beginWords(error: Error, canRetry: boolean) {
+function beginWords(
+  error: Error,
+  provider: ConnectionProvider,
+  canRetry: boolean,
+) {
   if (isNotAllowed(error)) {
     return NOT_ALLOWED;
   }
 
   return isUnknownOutcome(error) && !canRetry
-    ? "QuickBooks didn’t open. Nothing was connected."
+    ? `${PROVIDER_WORDS[provider].place} didn’t open. Nothing was connected.`
     : error.message;
 }
 
@@ -82,20 +59,22 @@ function confirmWords(
   { connection, canConnect }: AccountingConnection,
   blockedBy: BooksInAsym | null,
 ) {
-  if (!error) {
+  if (!error || !asked) {
     return null;
   }
 
+  const title = `The ${PROVIDER_WORDS[asked.provider].company} wasn’t connected`;
+
   if (!isUnknownOutcome(error)) {
     return {
-      title: "The company wasn’t connected",
+      title,
       description: isNotAllowed(error) ? NOT_ALLOWED : error.message,
     };
   }
 
   if (!connection && (blockedBy || !canConnect)) {
     return {
-      title: "The company wasn’t connected",
+      title,
       description: blockedBy
         ? CONNECTION_REFUSED[blockedBy]
         : "The answer was lost, but this page checked again.",
@@ -106,12 +85,14 @@ function confirmWords(
     return { title: "Connection not confirmed", description: error.message };
   }
 
-  return connection.attemptId === asked?.attemptId
+  const { company } = PROVIDER_WORDS[connection.provider];
+
+  return connection.attemptId === asked.attemptId &&
+    connection.companyIdEnding === asked.company.companyIdEnding
     ? null
     : {
-        title: "Another company is connected",
-        description:
-          "The company below was connected in the meantime. The one you checked wasn’t connected.",
+        title: `Another ${company} is connected`,
+        description: `The ${company} below was connected in the meantime. The one you checked wasn’t connected.`,
       };
 }
 
@@ -122,13 +103,15 @@ const isAnswered = (
   variables?.attemptId === attemptId &&
   (status === "success" || (status === "error" && !isUnknownOutcome(error)));
 
-function ConnectedUnseen() {
+function ConnectedUnseen({ provider }: { provider: ConnectionProvider }) {
+  const { company } = PROVIDER_WORDS[provider];
+
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle>The company was connected</AlertTitle>
+      <AlertTitle>The {company} was connected</AlertTitle>
       <AlertDescription>
-        This page couldn’t refresh, so it doesn’t show the company yet.
+        This page couldn’t refresh, so it doesn’t show the {company} yet.
       </AlertDescription>
     </Alert>
   );
@@ -141,18 +124,20 @@ function ConnectionContent({
   canManage,
   blockedBy,
   heading,
+  choiceHeading,
   onStep,
 }: {
   answer: AccountingConnection;
   confirm: ReturnType<typeof useConfirmConnection>;
-  result: ConnectResult | null;
+  result: ConnectReturn | null;
   canManage: boolean;
   blockedBy: BooksInAsym | null;
   heading: RefObject<HTMLHeadingElement | null>;
+  choiceHeading: RefObject<HTMLHeadingElement | null>;
   onStep: () => void;
 }) {
   const begin = useBeginConnection(heading);
-  const { candidate, connection, legalEntityId, legalEntityName } = answer;
+  const { connection, legalEntityId, legalEntityName } = answer;
   const returned = result ? resultWords(result, answer, blockedBy) : null;
   const leaving = begin.isPending || begin.isSuccess;
   const problemsId = useId();
@@ -167,10 +152,10 @@ function ConnectionContent({
   const hasProblem = [returned, begin.error, unconfirmed].some(Boolean);
   const describedBy = hasProblem ? problemsId : undefined;
 
-  const start = () => {
+  const start = (provider: ConnectionProvider) => {
     onStep();
     confirm.reset();
-    begin.mutate(legalEntityId);
+    begin.mutate({ legalEntityId, provider });
   };
 
   const problems = hasProblem ? (
@@ -178,9 +163,13 @@ function ConnectionContent({
       {returned ? (
         <Problem title={returned.title}>{returned.description}</Problem>
       ) : null}
-      {begin.error ? (
+      {begin.isError ? (
         <Problem title="The sign-in didn’t start">
-          {beginWords(begin.error, answer.canConnect && !blockedBy)}
+          {beginWords(
+            begin.error,
+            begin.variables.provider,
+            answer.canConnect && !blockedBy,
+          )}
         </Problem>
       ) : null}
       {unconfirmed ? (
@@ -206,8 +195,9 @@ function ConnectionContent({
           </p>
           <p>
             This isn’t ready for accounting yet. The next step is matching the
-            accounts of this company to your gifts, and Asym can’t do that yet.
-            Until then, keep your books the way you do today.
+            accounts of this {PROVIDER_WORDS[connection.provider].company} to
+            your gifts, and Asym can’t do that yet. Until then, keep your books
+            the way you do today.
           </p>
         </div>
       </>
@@ -215,7 +205,7 @@ function ConnectionContent({
   }
 
   if (confirm.isSuccess) {
-    return <ConnectedUnseen />;
+    return <ConnectedUnseen provider={confirm.variables.provider} />;
   }
 
   if (blockedBy) {
@@ -247,78 +237,75 @@ function ConnectionContent({
     );
   }
 
-  if (candidate) {
+  const review = reviewOf(answer);
+
+  const startButton = (provider: ConnectionProvider, words: string) => (
+    <Button
+      key={provider}
+      variant={review || answer.providers.length > 1 ? "outline" : "default"}
+      onClick={() => start(provider)}
+      aria-describedby={describedBy}
+      disabled={confirm.isPending || leaving}
+      focusableWhenDisabled
+    >
+      {leaving && begin.variables?.provider === provider
+        ? `Opening ${PROVIDER_WORDS[provider].place}…`
+        : words}
+    </Button>
+  );
+
+  if (review) {
+    const others = answer.providers.filter((name) => name !== review.provider);
+
     return (
       <>
         {problems}
-        <div className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Is this the right company?</h3>
-          <p className="text-sm text-muted-foreground">
-            Check the name and the company ID. Two companies can have the same
-            name.
-          </p>
-        </div>
-        <CompanyDetails company={candidate} legalEntityName={legalEntityName} />
-        <div className="flex flex-col gap-2 text-sm">
-          <p>
-            Asym will keep access to this company’s accounting data, so it can
-            send the entries your team approves once that’s available.
-            Connecting sends nothing and changes no gift.
-          </p>
-          <p>You can’t disconnect or change the company in Asym yet.</p>
-          <p className="text-muted-foreground">
-            This sign-in ends <Moment at={candidate.expiresAt} />.
-          </p>
-        </div>
-        {canManage ? (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              onClick={() => {
-                onStep();
-                begin.reset();
-                confirm.mutate({
-                  legalEntityId,
-                  attemptId: candidate.attemptId,
-                });
-              }}
-              aria-describedby={describedBy}
-              disabled={confirm.isPending || leaving}
-              focusableWhenDisabled
-            >
-              {confirm.isPending ? "Connecting…" : "Connect this company"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={start}
-              aria-describedby={describedBy}
-              disabled={confirm.isPending || leaving}
-              focusableWhenDisabled
-            >
-              {leaving ? "Opening QuickBooks…" : "Choose another company"}
-            </Button>
-          </div>
-        ) : null}
+        <CompanyReview
+          key={review.attemptId}
+          review={review}
+          legalEntityName={legalEntityName}
+          canManage={canManage}
+          connecting={confirm.isPending}
+          leaving={leaving}
+          describedBy={describedBy}
+          heading={choiceHeading}
+          onConnect={(company) => {
+            onStep();
+            begin.reset();
+            confirm.mutate({
+              legalEntityId,
+              provider: review.provider,
+              attemptId: review.attemptId,
+              company,
+            });
+          }}
+        >
+          {startButton(
+            review.provider,
+            PROVIDER_WORDS[review.provider].startAgain,
+          )}
+          {others.map((name) =>
+            startButton(name, `Use ${PROVIDER_WORDS[name].place} instead`),
+          )}
+        </CompanyReview>
       </>
     );
   }
+
+  const [only, ...more] = answer.providers;
 
   return (
     <>
       {problems}
       <p className="text-sm">
-        You sign in at QuickBooks and choose one company. Then you check it here
-        before anything is connected.
+        {only && more.length === 0 ? PROVIDER_WORDS[only].how : EITHER_HOW}
       </p>
       {canManage ? (
-        <Button
-          className="self-start"
-          onClick={start}
-          aria-describedby={describedBy}
-          disabled={leaving}
-          focusableWhenDisabled
-        >
-          {leaving ? "Opening QuickBooks…" : "Sign in to QuickBooks"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {answer.providers.map((name) =>
+            startButton(name, `Sign in to ${PROVIDER_WORDS[name].place}`),
+          )}
+        </div>
       ) : (
         <p className="text-sm text-muted-foreground">
           Finance staff and administrators of this organization can connect it.
@@ -329,7 +316,7 @@ function ConnectionContent({
 }
 
 function badgeWords(
-  { connection, candidate, canConnect }: AccountingConnection,
+  { connection, candidate, choice, canConnect }: AccountingConnection,
   blockedBy: BooksInAsym | null,
   confirmed: boolean,
 ) {
@@ -345,7 +332,19 @@ function badgeWords(
     return "Not available yet";
   }
 
-  return candidate ? "Waiting for your check" : "Not connected";
+  return candidate || choice ? "Waiting for your check" : "Not connected";
+}
+
+function titleOf({
+  connection,
+  candidate,
+  choice,
+  providers,
+}: Pick<AccountingConnection, "providers"> & Partial<AccountingConnection>) {
+  const known = connection ?? candidate ?? choice;
+  const [only, ...more] = known ? [known.provider] : providers;
+
+  return only && more.length === 0 ? PROVIDERS[only] : EITHER_PROVIDER;
 }
 
 export function ConnectionSection({
@@ -356,12 +355,13 @@ export function ConnectionSection({
 }: {
   canManage: boolean;
   blockedBy: BooksInAsym | null;
-  result: ConnectResult | null;
+  result: ConnectReturn | null;
   onStep: () => void;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const returned = useRef(result !== null);
+  const choiceHeading = useRef<HTMLHeadingElement>(null);
+  const returned = useRef(result);
 
   const answer = useQuery({
     queryKey: CONNECTION_QUERY_KEY,
@@ -374,8 +374,11 @@ export function ConnectionSection({
 
   useEffect(() => {
     if (returned.current && !isPending) {
-      returned.current = false;
-      heading.current?.focus();
+      const choice =
+        returned.current.result === "review" ? choiceHeading.current : null;
+
+      returned.current = null;
+      (choice ?? heading.current)?.focus();
     }
   }, [isPending]);
 
@@ -391,11 +394,11 @@ export function ConnectionSection({
   const read = data?.connection;
 
   const shown =
-    read && isAnswered(confirm, read.candidate?.attemptId)
-      ? { ...read, candidate: null }
+    read && isAnswered(confirm, (read.candidate ?? read.choice)?.attemptId)
+      ? { ...read, candidate: null, choice: null }
       : read;
 
-  const provider = shown?.connection?.provider ?? "quickbooks_online";
+  const name = titleOf(shown ?? { providers: result ? [result.provider] : [] });
 
   return (
     <section
@@ -411,7 +414,7 @@ export function ConnectionSection({
             tabIndex={-1}
             className="text-lg font-semibold tracking-tight outline-none"
           >
-            {PROVIDERS[provider]}
+            {name}
           </h2>
           {shown ? (
             <Badge variant="outline">
@@ -425,7 +428,7 @@ export function ConnectionSection({
           ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
-          For a legal entity that keeps its books in QuickBooks Online.
+          For a legal entity that keeps its books in {name}.
         </p>
       </div>
       {unloaded ? (
@@ -457,6 +460,7 @@ export function ConnectionSection({
             canManage={canManage}
             blockedBy={blockedBy}
             heading={heading}
+            choiceHeading={choiceHeading}
             onStep={onStep}
           />
         </div>
