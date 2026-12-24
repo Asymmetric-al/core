@@ -1,0 +1,198 @@
+import { z } from "zod";
+
+import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
+
+import type { RequestSessionClient } from "../../../shared/request-session-client";
+
+const INVALID_UUID = "22P02";
+
+const text = z.string().nullable();
+
+const linkedGiftSchema = z.object({
+  donation_id: z.string(),
+  is_posted: z.boolean(),
+});
+
+const postedGiftSchema = z.object({
+  donation_id: z.null(),
+  id: z.string(),
+  gift_date: z.string(),
+  posted_at: z.string(),
+  currency: z.string(),
+  posted_cents: z.int(),
+  current_cents: z.int(),
+  recorded_outside_asym: z.boolean(),
+  lines: z.array(
+    z.object({ fund_id: text, missionary_id: text, cents: z.int() }),
+  ),
+});
+
+const donationSchema = z.object({
+  id: z.string(),
+  donor_id: text,
+  missionary_id: text,
+  fund_id: text,
+  amount: z.int().nullable(),
+  currency: text,
+  status: text,
+  intake_format: text,
+  is_recurring: z.boolean().nullable(),
+  recurring_interval: text,
+  pledge_id: text,
+  gift_date: text,
+  refund_amount: z.int().nullable(),
+  refunded_at: text,
+  created_at: text,
+  updated_at: text,
+  has_provider_charge: z.boolean(),
+});
+
+const correctionSchema = z.object({
+  donation_id: z.string(),
+  status: z.string(),
+});
+
+const personRecordSchema = z.object({
+  donor: z.object({
+    id: z.string(),
+    profile_id: text,
+    ministry_assignment_id: text,
+    name: text,
+    email: text,
+    phone: text,
+    avatar_url: text,
+    location: text,
+    organization: text,
+    title: text,
+    type: text,
+    status: text,
+    tags: z.array(z.string()).nullable(),
+    notes: text,
+    created_at: text,
+    updated_at: text,
+  }),
+  gifts: z.array(z.union([linkedGiftSchema, postedGiftSchema])),
+  gifts_truncated: z.boolean(),
+  last_gift_on: z.iso.date().nullable(),
+  by_currency: z.array(
+    z.object({
+      currency: text,
+      lifetime_cents: z.int(),
+      unlisted_cents: z.int(),
+    }),
+  ),
+  by_fund: z.array(z.object({ fund_id: text, cents: z.int() })),
+  by_worker: z.array(z.object({ missionary_id: text, cents: z.int() })),
+  donations: z.array(donationSchema),
+  staged_gifts: z.array(
+    z.object({
+      id: z.string(),
+      donation_id: z.string(),
+      fund_id: text,
+      missionary_id: text,
+      status: z.string(),
+      receipt_status: z.string(),
+      crm_post_status: z.string(),
+      twenty_record_id: text,
+      gift_date: text,
+      paid_at: text,
+    }),
+  ),
+  allocations: z.array(
+    z.object({
+      id: z.string(),
+      staged_gift_id: z.string(),
+      amount: z.int(),
+      fund_id: text,
+      missionary_id: text,
+      memo: text,
+      is_fee_cover: z.boolean().nullable(),
+    }),
+  ),
+  corrections: z.array(correctionSchema),
+  correction_requests: z.array(correctionSchema),
+  adjustments: z.array(
+    z.object({
+      id: z.string(),
+      donation_id: z.string(),
+      status: z.string(),
+      effective_values: z.json(),
+      created_at: z.string(),
+    }),
+  ),
+  posted_rows: z.array(z.json()),
+  disputes: z.array(
+    z.object({
+      donation_id: z.string(),
+      status: z.string(),
+      amount_cents: z.int(),
+      reserved_cents: z.int(),
+      currency: z.string(),
+    }),
+  ),
+  commitments: z.object({
+    active: z.int(),
+    at_risk: z.int(),
+    lapsed: z.int(),
+  }),
+  funds: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      missionary_id: text,
+      goal_amount: z.int().nullable(),
+      start_date: text,
+      end_date: text,
+      system_purpose: text,
+      fund_kind: text,
+      restriction_class: text,
+    }),
+  ),
+  workers: z.array(z.object({ id: z.string(), name: z.string() })),
+  approval_policy: z
+    .object({
+      ownership_mode: z.string(),
+      suppressed_gates: z.array(z.string()),
+      stronger_approval_categories: z.array(z.string()),
+    })
+    .nullable(),
+});
+
+export type CrmPersonRecord = z.infer<typeof personRecordSchema>;
+
+export type CrmPersonDonation = CrmPersonRecord["donations"][number];
+
+export type CrmPersonPostedGift = z.infer<typeof postedGiftSchema>;
+
+export async function loadCrmPersonRecord(
+  client: Pick<RequestSessionClient, "rpc">,
+  donorId: string,
+  giftLimit: number,
+): Promise<CrmPersonRecord | null> {
+  const { data, error } = await client.rpc("staff_crm_person_record", {
+    p_donor_id: donorId,
+    p_limit: giftLimit,
+  });
+
+  if (error?.code === INVALID_UUID) {
+    return null;
+  }
+
+  if (error) {
+    throw toApiHttpError(error, "Failed to load the CRM donor record.");
+  }
+
+  const record = personRecordSchema.nullable().safeParse(data);
+
+  if (!record.success) {
+    throw new ApiHttpError(
+      500,
+      "The CRM donor record has an unexpected shape.",
+      undefined,
+      undefined,
+      { cause: record.error },
+    );
+  }
+
+  return record.data;
+}

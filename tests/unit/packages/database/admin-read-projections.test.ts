@@ -20,12 +20,11 @@ const reads: [
   expected: string,
   matchesColumns?: (keys: ReadonlySet<string>) => boolean,
 ][] = [
-  [detail, "staged_gifts", "receipt_status", "string"],
-  [detail, "donor_pledges", "fund_id", "string | null"],
   [detail, "staff_donor_activities", "title", "string"],
   [contributions, "donors", "id", "string", (keys) => keys.size === 1],
   [contributions, "donors", "party_id", "string"],
   [contributions, "staged_gifts", "donation_id", "string"],
+  [contributions, "staged_gifts", "receipt_status", "string"],
   ["contributions/linked-login-search", "donors", "id", "string"],
   [shared, "staged_gift_allocations", "is_fee_cover", "boolean | null"],
   [shared, "funds", "goal_amount", "number"],

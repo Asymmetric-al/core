@@ -130,6 +130,15 @@ const donor = z.looseObject({
 const support = z.looseObject({
   lifetimeGivingCents: z.number(),
   unlistedGivingCents: z.number().optional(),
+  givingByCurrency: z
+    .array(
+      z.looseObject({
+        currencyCode: z.string().nullable(),
+        lifetimeCents: z.number(),
+        unlistedCents: z.number(),
+      }),
+    )
+    .optional(),
   lastGiftAt: z.string().nullable(),
   activeRecurringCommitments: z.number(),
   lapsedCommitments: z.number(),
