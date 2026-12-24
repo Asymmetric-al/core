@@ -216,7 +216,7 @@ export function MCProvider({
             markLoadingComplete();
           }
         },
-        { includeProfile: false },
+        { includeProfile: false, keepStateWhenUnread: true },
       ),
     [applySignedOutState, markLoadingComplete],
   );

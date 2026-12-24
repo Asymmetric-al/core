@@ -97,11 +97,15 @@ beforeEach(() => {
   postReply = () => ({ status: 200, body: { worker: current } });
   state.mc = { capabilities: ["safety.restrict_publication"] };
   state.search = "";
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-    url === "/api/auth/session"
-      ? Promise.resolve(Response.json({ user: null }))
-      : fetchMock(url, init),
-  );
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/session") {
+      return Promise.resolve(Response.json({ user: null }));
+    }
+
+    return url.endsWith("/restrict/preview") || url.endsWith("/withdrawn-pages")
+      ? Promise.resolve(Response.json({ count: 0, pages: [] }))
+      : fetchMock(url, init);
+  });
   fetchMock
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {

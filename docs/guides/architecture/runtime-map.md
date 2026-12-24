@@ -156,6 +156,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/chart`                                  | Node.js (no `runtime` segment export) | Caller-session chart of accounts, read (`withOperation`)                |
 | admin      | `/api/admin/accounting/chart/accounts`                         | Node.js (no `runtime` segment export) | Caller-session change of one account (`withOperation`)                  |
 | admin      | `/api/admin/accounting/chart/designations`                     | Node.js (no `runtime` segment export) | Caller-session record of a board designation (`withOperation`)          |
+| admin      | `/api/admin/accounting/periods`                                | Node.js (no `runtime` segment export) | Caller-session months of the books, read and change (`withOperation`)   |
+| admin      | `/api/admin/accounting/connection`                             | Node.js (no `runtime` segment export) | Caller-session outside company, read (`withOperation`)                  |
+| admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)            |
+| admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)              |
+| admin      | `/api/admin/accounting/connection/quickbooks/callback`         | Node.js (no `runtime` segment export) | Caller-session return from QuickBooks (`withOperation`)                 |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |
@@ -297,7 +302,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workers/[assignmentId]/invite`                     | Node.js (no `runtime` segment export) | Request-scoped worker invitation (sign-in link)                         |
 | admin      | `/api/admin/workers/[assignmentId]/lift`                       | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                    |
 | admin      | `/api/admin/workers/[assignmentId]/restrict`                   | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                    |
+| admin      | `/api/admin/workers/[assignmentId]/restrict/preview`           | Node.js (no `runtime` segment export) | Request-scoped list of live pages a restriction would take down         |
 | admin      | `/api/admin/workers/[assignmentId]/reveal`                     | Node.js (no `runtime` segment export) | Request-scoped audited legal-identity reveal                            |
+| admin      | `/api/admin/workers/[assignmentId]/withdrawn-pages`            | Node.js (no `runtime` segment export) | Request-scoped list of pages a restriction took down                    |
 | admin      | `/api/admin/workers/alias-warnings`                            | Node.js (no `runtime` segment export) | Request-scoped alias warnings (Restrict publication)                    |
 | admin      | `/api/admin/workers/legal-entities`                            | Node.js (no `runtime` segment export) | Request-scoped legal entities for Add worker                            |
 | admin      | `/api/admin/workers/unreviewed-count`                          | Node.js (no `runtime` segment export) | Request-scoped unreviewed worker count (staff)                          |

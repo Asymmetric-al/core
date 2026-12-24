@@ -524,6 +524,34 @@ test("navigation between the list and a detail page stays soft, with every addre
   expect(await documentMarked(page)).toBe(true);
 });
 
+test("AL-2671: Back shows the page again whose content was skipped to, and Forward goes on from there", async ({
+  page,
+}) => {
+  await signInAs(page, "admin", "demoAdmin", baseURL());
+
+  const contributions = page.getByRole("heading", {
+    name: "Contributions",
+    level: 1,
+  });
+
+  const crm = page.getByRole("heading", { name: "CRM", level: 1 });
+
+  await page.goto(tenantPath(DEMO, "/contributions"));
+  await expect(contributions).toBeVisible();
+  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
+  await expect(page).toHaveURL(/\/contributions#mission-control-content$/);
+
+  await softNavigate(page, tenantPath(DEMO, "/crm"));
+  await expect(crm).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/contributions#mission-control-content$/);
+  await expect(contributions).toBeVisible();
+
+  await page.goForward();
+  await expect(crm).toBeVisible();
+});
+
 test("a server redirect keeps the tenant prefix", async ({ page }) => {
   await signInAs(page, "admin", "demoAdmin", baseURL());
 

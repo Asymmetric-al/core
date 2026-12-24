@@ -1,5 +1,6 @@
 import {
   readLivePageVisibility,
+  readSafetyWithdrawals,
   readWithdrawnPageIds,
 } from "@asym/api/cms/publish/page-publication";
 import { z } from "zod";
@@ -57,6 +58,19 @@ export type WebStudioPagesToCheck = {
   unchecked: "all" | "some" | "none";
 };
 
+export type WebStudioTakenDown = {
+  items: {
+    id: string;
+    title: string;
+    href: string;
+    collectionSlug: WebStudioCollectionSlug;
+    takenDownAt: string;
+    safetyHoldLifted: boolean;
+  }[];
+  more: number;
+  failed: boolean;
+};
+
 export type WebStudioDashboardData = {
   groups: {
     id: string;
@@ -64,12 +78,14 @@ export type WebStudioDashboardData = {
     collections: WebStudioDashboardCollection[];
   }[];
   pagesToCheck: WebStudioPagesToCheck;
+  takenDown: WebStudioTakenDown;
   recent: WebStudioDashboardRecent[];
   recentFailedCollections: number;
 };
 
 const RECENT_LIMIT = 6;
 const PAGES_TO_CHECK_LIMIT = 6;
+const TAKEN_DOWN_LIMIT = 6;
 
 type LoadArgs = {
   payload: Pick<Payload, "collections" | "count" | "find" | "logger">;
@@ -82,6 +98,8 @@ type PagePublications = {
   live: Map<string, PageVisibility> | null;
   withdrawn: readonly string[] | null;
 };
+
+type Session = ReturnType<typeof openCoreSession>;
 
 function hasDrafts(
   payload: LoadArgs["payload"],
@@ -127,13 +145,12 @@ function documentTitle(doc: DashboardDoc, field: string): string {
   return `Untitled (${String(doc.id)})`;
 }
 
-async function readPagePublications({
-  payload,
-  req,
-  open = openCoreSession,
-}: LoadArgs): Promise<PagePublications> {
+async function readPagePublications(
+  payload: LoadArgs["payload"],
+  opened: Session,
+): Promise<PagePublications> {
   try {
-    const session = await open(req);
+    const session = await opened;
 
     if (!session) {
       throw new Error("There is no Core session.");
@@ -262,6 +279,101 @@ async function loadPagesToCheck(
   }
 }
 
+async function loadTakenDown(
+  { payload, req }: LoadArgs,
+  opened: Session,
+  publications: Promise<PagePublications>,
+): Promise<WebStudioTakenDown> {
+  try {
+    const session = await opened;
+
+    const withdrawn =
+      session &&
+      (await readSafetyWithdrawals(session.client, { locale: "en" }));
+
+    if (!withdrawn) {
+      throw new Error("Core did not answer which pages were taken down.");
+    }
+
+    const { count, documents } = withdrawn;
+
+    const titles = await Promise.all(
+      (["pages", "navigation"] as const).map(async (slug) => {
+        const ids = documents
+          .filter(
+            ({ doc_kind }) => (doc_kind === "page") === (slug === "pages"),
+          )
+          .map(({ doc_id }) => doc_id);
+
+        if (ids.length === 0) {
+          return [];
+        }
+
+        const titleField =
+          payload.collections[slug]?.config?.admin?.useAsTitle ?? "id";
+
+        const result = await payload.find({
+          collection: slug,
+          depth: 0,
+          draft: hasDrafts(payload, slug),
+          overrideAccess: false,
+          pagination: false,
+          req,
+          select: { [titleField]: true },
+          where: { id: { in: ids } },
+        });
+
+        return result.docs.map((value) => {
+          const doc = dashboardDocSchema.parse(value);
+          const id = String(doc.id);
+
+          return [
+            id.toLowerCase(),
+            {
+              id,
+              title: documentTitle(doc, titleField),
+              href: `${WEB_STUDIO_COLLECTION_CONFIGS[slug].listPath}/${encodeURIComponent(id)}`,
+              collectionSlug: slug,
+            },
+          ] as const;
+        });
+      }),
+    );
+
+    const known = new Map(titles.flat());
+
+    const items = documents
+      .flatMap((row) => {
+        const document = known.get(row.doc_id.toLowerCase());
+
+        return document
+          ? [
+              {
+                ...document,
+                takenDownAt: row.withdrawn_at,
+                safetyHoldLifted: row.safety_hold_lifted,
+              },
+            ]
+          : [];
+      })
+      .sort((a, b) => Number(b.safetyHoldLifted) - Number(a.safetyHoldLifted));
+
+    const listed = items.slice(0, TAKEN_DOWN_LIMIT);
+
+    return {
+      items: listed,
+      more: items.length - listed.length + count - documents.length,
+      failed: false,
+    };
+  } catch (error) {
+    if ((await publications).live) {
+      reportFailure(payload, "read of pages taken down", error);
+    }
+
+    return { items: [], more: 0, failed: true };
+  }
+}
+
 async function loadRecent({
   payload,
   req,
@@ -331,10 +443,11 @@ async function loadRecent({
 export async function loadWebStudioDashboardData(
   args: LoadArgs,
 ): Promise<WebStudioDashboardData> {
-  const { payload, req } = args;
-  const publications = readPagePublications(args);
+  const { payload, req, open = openCoreSession } = args;
+  const session = open(req);
+  const publications = readPagePublications(payload, session);
 
-  const [groups, recent, pagesToCheck] = await Promise.all([
+  const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
       getGroupedWebStudioCollections().map(async (group) => ({
         id: group.id,
@@ -370,11 +483,13 @@ export async function loadWebStudioDashboardData(
     ),
     loadRecent({ payload, req }),
     loadPagesToCheck(args, publications),
+    loadTakenDown(args, session, publications),
   ]);
 
   return {
     groups,
     pagesToCheck,
+    takenDown,
     recent: recent.items,
     recentFailedCollections: recent.failedCollections,
   };

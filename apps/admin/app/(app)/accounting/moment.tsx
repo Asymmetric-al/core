@@ -23,3 +23,15 @@ export function Day({ on }: { on: string }) {
 
   return <time dateTime={on}>{formatDate(`${on}T00:00:00Z`, DAY_FORMAT)}</time>;
 }
+
+const MONTH_FORMAT: Intl.DateTimeFormatOptions = {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+};
+
+export function useMonthName() {
+  const { formatDate } = useLocaleFormat();
+
+  return (start: string) => formatDate(`${start}T00:00:00Z`, MONTH_FORMAT);
+}

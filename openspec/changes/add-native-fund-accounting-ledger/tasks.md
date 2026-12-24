@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 2.2 and 2.3 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 2.2, 2.3, 3.1 and 3.5 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -72,7 +72,10 @@ The commands come first. The full close is finished last, because it counts what
 groups 5 to 8 book.
 
 - [ ] 3.1 Add the fiscal calendar, soft close and hard close. Hold a release dated in
-      a soft-closed period until a person with that permission lets it post.
+      a soft-closed period until a person with that permission lets it post. The
+      calendar, the soft close and the one answer every posting will ask about its
+      date are built and tested; the hard close is not, and the held release comes
+      with the entries of group 4.
 - [ ] 3.2 Refuse a hard close for each reason in the requirements that applies to the
       activity the books hold, with one test for each reason. Until group 11 ships,
       take the attestation of what is owed on cards instead of the card tests.
@@ -86,7 +89,9 @@ groups 5 to 8 book.
       seventh Correction Cause and no second policy. Correct a material error in an
       earlier year in that year's own period, and book an immaterial one in the
       current period. Adjust the opening net assets of the book for a material error
-      from before it, and reopen the years that have closed since.
+      from before it, and reopen the years that have closed since. Reopening a
+      period with a reason, and what goes out of date with it, is built and tested;
+      the corrections come with the entries of group 4.
 
 ## 4. Entries
 

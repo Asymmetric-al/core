@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
@@ -314,6 +314,38 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_by: `${marker} board`,
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
+    }),
+    "private.accounting_period_changes": ({ marker, year }) => ({
+      sequence: 1,
+      period_start: `${year}-01-01`,
+      from_state: "open",
+      to_state: "soft_closed",
+      reason: `${marker} checked the month`,
+    }),
+    "private.accounting_connection_attempts": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+      setup_revision: 1,
+      state_sha256: hexDigest(),
+      status: "started",
+      expires_at: minutesFromNow(10),
+    }),
+    "private.accounting_destination_connections": ({ marker }) => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      external_id: String(randomInt(1, 10 ** 14)),
+      external_name: `${marker} company`,
+    }),
+    "private.accounting_grant_credentials": ({ marker }) => ({
+      generation: 1,
+      sealed_credentials: `${marker} sealed`,
+      key_id: "sweep",
+    }),
+    "private.accounting_provider_grants": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
     }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",

@@ -514,16 +514,22 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
+  read_accounting_connection:
+    "which outside company keeps a legal entity's books and who connected it, never a credential",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
+  read_accounting_periods:
+    "the months of a legal entity's books, which are closed, and who closed or reopened each and why, never a balance or a gift",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_contribution_approval_policy:
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  site_pages_withdrawn_for_safety:
+    "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_organization_giving_fund:
@@ -569,15 +575,21 @@ export const CHANGES_SOMETHING = {
   approve_native_books: "starts a legal entity's books in Asym",
   attach_recurring_setup: RECURRING,
   authorize_receipt_resend: "allows a receipt to be sent again",
+  begin_accounting_connection:
+    "starts a sign-in at the software that keeps a legal entity's books",
   begin_payment_account_onboarding: "opens a payment account",
   cancel_recurring: RECURRING,
   cancel_recurring_staff: RECURRING,
   change_accounting_account:
     "adds, changes or retires an account of a legal entity's books in Asym",
+  change_accounting_period:
+    "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,
+  confirm_accounting_connection:
+    "makes an outside company the books of a legal entity",
   confirm_accounting_policy:
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",

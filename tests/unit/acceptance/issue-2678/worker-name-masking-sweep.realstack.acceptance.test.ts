@@ -767,6 +767,10 @@ const NOT_CALLED = {
     "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
     "reached only through checkout_giving_config",
+  "public.preview_worker_restriction(uuid,text,text,boolean)":
+    "needs a live page the restriction would take down; staff who may restrict publication only, with the legal name withheld; issue-2680/restriction-preview.realstack covers two workers and two organizations",
+  "public.worker_withdrawn_pages(uuid)":
+    "needs a page a restriction took down; staff who may restrict publication only, with the legal name withheld; issue-2680/restriction-preview.realstack covers two workers and two organizations",
   "public.read_public_worker_frame(text,text,uuid)":
     "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
   "public.read_public_project_frame(text,text,uuid)":
@@ -809,6 +813,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.site_pages_withdrawn_for_safety()":
+    "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
@@ -858,8 +864,12 @@ const SERVES_NO_WORKER_NAME = {
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_periods(uuid,uuid)":
+    "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
+  "tenant_guard.read_accounting_connection(uuid,uuid)":
+    "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",
