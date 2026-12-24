@@ -663,7 +663,7 @@ function TasksContent({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             ref={several.toggleRef}
-            variant="outline"
+            variant={several.selecting ? "secondary" : "outline"}
             size="sm"
             aria-pressed={several.selecting}
             onClick={() => several.setSelecting(!several.selecting)}
@@ -677,15 +677,17 @@ function TasksContent({
             </Button>
           ) : null}
         </div>
-        <TaskBulkActionsBar
-          selectedCount={several.selectedCount}
-          running={several.running}
-          onClear={several.clear}
-          onUpdateStatus={(status) => {
-            several.change({ status }).catch(() => undefined);
-          }}
-          onDelete={several.askDelete}
-        />
+        <div className="contents *:mx-0">
+          <TaskBulkActionsBar
+            selectedCount={several.selectedCount}
+            running={several.running}
+            onClear={several.clear}
+            onUpdateStatus={(status) => {
+              several.change({ status }).catch(() => undefined);
+            }}
+            onDelete={several.askDelete}
+          />
+        </div>
         <div
           ref={listRef}
           onClickCapture={rememberTaskAction}
@@ -694,7 +696,7 @@ function TasksContent({
           // widening every card past a phone screen.
           className={cn(
             "grid grid-cols-1 gap-3",
-            several.selecting && "**:scroll-mt-48",
+            several.selecting && "**:scroll-mt-60",
           )}
         >
           {displayedTasks.map((task, index) => (

@@ -244,6 +244,22 @@ test("says which task was not deleted and why, and tries it again with its newes
   ).toBeNull();
 });
 
+test("after a mouse choice, focus goes to another try rather than back to the last row", async () => {
+  await openList();
+  press("Select tasks");
+  row("Email Ben").focus();
+  fireEvent.click(row("Email Ben"));
+  await screen.findByText("1 task selected");
+  stored = stored.map((task) => ({ ...task, row_version: 4 }));
+  pressFocused("Mark done");
+  await screen.findByText("0 of 1 task marked done");
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Try these again" }),
+    ),
+  );
+});
+
 test("focus goes to Add task when the last tasks leave the list", async () => {
   await openList();
   press("Select tasks");

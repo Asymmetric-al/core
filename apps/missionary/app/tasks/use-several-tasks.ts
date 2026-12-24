@@ -14,6 +14,10 @@ import type { RefObject } from "react";
 
 const NOTHING: ReadonlySet<string> = new Set();
 
+function isInBar(element: Element | null): boolean {
+  return Boolean(element?.closest('[data-slot="data-grid-selection-bar"]'));
+}
+
 export function useSeveralTasks({
   tasks,
   list,
@@ -38,7 +42,7 @@ export function useSeveralTasks({
   const [asked, setAsked] = useState(0);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const retryRef = useRef<HTMLButtonElement | null>(null);
-  const finished = useRef(false);
+  const finished = useRef<{ fromBar: boolean } | null>(null);
   const landedOnToggle = useRef(false);
   const empty = tasks.length === 0;
 
@@ -65,14 +69,16 @@ export function useSeveralTasks({
       return;
     }
 
-    finished.current = false;
+    const { fromBar } = finished.current;
+    finished.current = null;
     const active = document.activeElement;
 
     if (
       !active ||
       active === document.body ||
       !active.isConnected ||
-      active.closest('[data-slot="data-grid-selection-bar"]')
+      isInBar(active) ||
+      (fromBar && result)
     ) {
       landing()?.focus();
     }
@@ -136,7 +142,7 @@ export function useSeveralTasks({
         setResult({ change, done, unchanged: left });
       }
     } finally {
-      finished.current = true;
+      finished.current = { fromBar: isInBar(document.activeElement) };
       setRunning(null);
       setAsking(false);
     }

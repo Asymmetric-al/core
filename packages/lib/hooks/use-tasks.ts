@@ -201,6 +201,18 @@ async function sendTaskWrite(
   return result;
 }
 
+function loggable(error: FetchFailure) {
+  if (error.kind !== "http") {
+    return { kind: error.kind };
+  }
+
+  return {
+    kind: error.kind,
+    status: error.status,
+    code: answeredCode(error.payload),
+  };
+}
+
 function failureOf(
   error: FetchFailure,
   method: TaskWrite["method"],
@@ -292,7 +304,7 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
         const answer = await sendTaskWrite(taskId, request, version);
 
         if (!answer.ok) {
-          console.error("Task request error:", answer.error);
+          console.error("Task request error:", loggable(answer.error));
 
           return { failure: failureOf(answer.error, request.method) };
         }

@@ -632,3 +632,26 @@ test("a task that is already deleted counts as deleted, and as unchanged for ano
     ]);
   });
 });
+
+test("logs a refused change without the title or the description of the task", async () => {
+  const task = makeTask({ id: "private", row_version: 3 });
+  const { server, result } = await shown([task]);
+  server.write = () =>
+    changed({
+      ...task,
+      title: "Thank Ada Quill",
+      description: "Lost her mother",
+      row_version: 4,
+    });
+
+  await act(async () => {
+    await expect(result.current.completeTask("private")).resolves.toBe(false);
+  });
+
+  const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+
+  expect(logged).toContain("task_changed");
+  expect(logged).toContain("409");
+  expect(logged).not.toContain("Ada Quill");
+  expect(logged).not.toContain("her mother");
+});

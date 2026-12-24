@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
-import { CheckCircle2, ChevronDown, Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 
 import { PausableDropdownMenu } from "../paused-overlays";
 
@@ -41,8 +41,13 @@ export function TaskBulkActionsBar({
         <DropdownMenuTrigger
           disabled={running}
           render={
-            <Button variant="outline" size="sm" focusableWhenDisabled>
-              Change status
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Change status"
+              focusableWhenDisabled
+            >
+              Status
               <ChevronDown aria-hidden data-icon="inline-end" />
             </Button>
           }
@@ -61,7 +66,6 @@ export function TaskBulkActionsBar({
         focusableWhenDisabled
         onClick={() => onUpdateStatus("completed")}
       >
-        <CheckCircle2 aria-hidden data-icon="inline-start" />
         {running ? "Changing…" : "Mark done"}
       </Button>
       <Button
