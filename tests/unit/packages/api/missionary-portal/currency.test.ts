@@ -71,7 +71,7 @@ describe("missionary currency projections", () => {
       },
     });
 
-    expect(snapshot.recentGifts[0]).toMatchObject({
+    expect(snapshot.recentGifts?.[0]).toMatchObject({
       amountCents: 1000,
       currency: "JPY",
     });
@@ -130,7 +130,7 @@ describe("missionary currency projections", () => {
       ],
     });
 
-    expect(snapshot.recentGifts[0]?.currency).toBeNull();
+    expect(snapshot.recentGifts?.[0]?.currency).toBeNull();
   });
 
   it("does not label donor lifetime, last-gift or activity scalars as money", () => {

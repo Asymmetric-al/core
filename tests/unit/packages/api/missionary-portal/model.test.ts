@@ -184,7 +184,7 @@ describe("missionary portal model", () => {
       activeDonorCount: 1,
       giftCount: 1,
     });
-    expect(snapshot.donorRelationships[0]).toEqual({
+    expect(snapshot.donorRelationships?.[0]).toEqual({
       id: "donor-1",
       displayName: "Support Partner",
       email: "partner@example.com",
@@ -201,21 +201,21 @@ describe("missionary portal model", () => {
       tags: ["church"],
       hasActivePledge: true,
     });
-    expect(snapshot.donorRelationships[1]).toMatchObject({
+    expect(snapshot.donorRelationships?.[1]).toMatchObject({
       id: "donor-2",
       hasActivePledge: false,
     });
-    expect(Object.keys(snapshot.donorRelationships[0] ?? {})).not.toEqual(
+    expect(Object.keys(snapshot.donorRelationships?.[0] ?? {})).not.toEqual(
       expect.arrayContaining(["notes", "address", "score"]),
     );
-    expect(snapshot.tasks[0]).toMatchObject({
+    expect(snapshot.tasks?.[0]).toMatchObject({
       id: "task-1",
       donor: {
         id: "donor-1",
         name: "Support Partner",
       },
     });
-    expect(snapshot.ministryUpdates[0]).toMatchObject({
+    expect(snapshot.ministryUpdates?.[0]).toMatchObject({
       id: "post-1",
       title: "Ministry update",
       engagementCount: 6,

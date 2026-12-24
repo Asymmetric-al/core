@@ -218,6 +218,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_own_pledge_rows(p_donor_ids uuid[], p_active_only boolean, p_after_id uuid, p_limit integer)",
   "public.missionary_own_tasks()",
   "public.missionary_own_workspace_record()",
+  "public.missionary_partners_with_gifts(p_donor_ids uuid[])",
   "public.missionary_posted_effective_lines(p_date_from date)",
   "public.missionary_posted_gift_history(p_date_from date)",
   "public.missionary_posted_lines_page(p_from date, p_after_date date, p_after_gift_id uuid, p_after_line integer, p_take integer)",

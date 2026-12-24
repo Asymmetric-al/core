@@ -150,6 +150,18 @@ export function buildNeedsYou({
     });
   }
 
+  if (snapshot.recentGifts === null) {
+    items.push({
+      id: "thank",
+      kind: "thank",
+      tone: "info",
+      title: "Couldn’t check for gifts to thank",
+      detail: "Open Partners to see who gave.",
+      href: "/donors",
+      action: "Open Partners",
+    });
+  }
+
   // One thank-you per partner for their newest recent gift worth thanking:
   // a one-time gift, or the first gift of a new monthly commitment (not
   // every routine monthly charge). Anonymous gifts can't be thanked by name.
@@ -233,9 +245,10 @@ export function postTypeLabel(postType: string) {
 export function monthlyPartnerCount(
   snapshot: MissionaryPortalSnapshot | undefined | null,
 ) {
-  return (
-    snapshot?.support?.monthlyPartnerCount ??
-    snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
-      .length
-  );
+  const counted = snapshot?.support?.monthlyPartnerCount;
+
+  return counted === undefined
+    ? snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
+        .length
+    : (counted ?? undefined);
 }

@@ -2205,6 +2205,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               nextOffset: null,
             }),
         );
+        await page.route(
+          (url) => url.pathname === "/api/missionary/portal",
+          (route) =>
+            json(route, {
+              portal: {
+                support: {
+                  recurringMonthlyCents: 5000,
+                  recurringCurrency: "USD",
+                  monthlyPartnerCount: 1,
+                },
+              },
+            }),
+        );
         await open(page, MISSIONARY_APP, "/donors");
 
         const partnerButton = page.getByRole("button", {

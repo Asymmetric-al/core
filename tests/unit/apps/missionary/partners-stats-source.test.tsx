@@ -16,7 +16,7 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 type SupportSnapshot = {
   recurringMonthlyCents: number | null;
   recurringCurrency: string | null;
-  monthlyPartnerCount: number;
+  monthlyPartnerCount: number | null;
   unnamedMonthlyPartnerCount?: number;
   pausedSupport?: {
     partnerCount: number;
@@ -180,6 +180,19 @@ describe("Partners summary", () => {
     currencyState.support.unnamedMonthlyPartnerCount = 0;
     await renderStats();
     expect(document.body.textContent).not.toMatch(/anonymous/iu);
+  });
+
+  it("blames the load, not the currencies, when only the monthly support could not be read", async () => {
+    currencyState.support.recurringMonthlyCents = null;
+    currencyState.support.recurringCurrency = null;
+    currencyState.support.monthlyPartnerCount = null;
+    await renderStats();
+
+    expect(
+      screen.getByRole("button", { name: /Monthly partners/ }).textContent,
+    ).toBe(
+      "Monthly partnersUnavailableWe couldn’t load your monthly partners. Refresh the page to try again.",
+    );
   });
 
   it("shows that the monthly figures did not load, never zero or the list's own count", async () => {

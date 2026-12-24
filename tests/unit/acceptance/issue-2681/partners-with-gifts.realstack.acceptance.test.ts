@@ -1,0 +1,578 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+
+import { NextRequest } from "next/server";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  missionaryOverPg,
+  postgrestOverPg,
+} from "../issue-2671/postgrest-over-pg";
+import { readRowId } from "../../../fixtures/pg-results";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
+import { GET as donorsGET } from "../../../../packages/api/src/missionary-portal/donors";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  inTx,
+  person,
+  role,
+  seedTwoTenants,
+  staff,
+} from "./wp8a-rest1-harness";
+import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readPostedLines,
+  readRow,
+  readRows,
+  readText,
+} from "./postgres-result";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const FILE = defined(
+  readdirSync("supabase/migrations").find((name) =>
+    /^\d+_al2671_partners_with_gifts\.sql$/.test(name),
+  ),
+);
+
+const READER = "public.missionary_partners_with_gifts(uuid[])";
+const ASK = "SELECT donor_id FROM public.missionary_partners_with_gifts($1)";
+const FIRST = 400;
+const LAST = 10;
+
+const partnersSchema = z.object({
+  donors: z.array(
+    z.looseObject({
+      name: z.string(),
+      last_gift_date: z.string().nullable(),
+      joined_date: z.string(),
+      has_gift_history: z.boolean().nullable(),
+      is_anonymous: z.boolean(),
+    }),
+  ),
+});
+
+type Worker = Omit<Staff, "user"> & {
+  user: string;
+  worker: string;
+  side: Side;
+};
+
+type Line = { fund?: string; worker?: string; amount: number };
+
+type Change = {
+  action: "imported_void" | "anonymity_correction" | "fund_correction";
+  anonymous?: boolean;
+  line?: string;
+  from?: string;
+  fund?: string;
+};
+
+const committedCheck = () =>
+  (
+    /-- Check begins\n([\s\S]+?)-- Check ends/.exec(
+      readFileSync(`supabase/migrations/${FILE}`, "utf-8"),
+    )?.[1] ?? ""
+  ).replaceAll(/^-- ?/gm, "");
+
+describe.skipIf(!ADMIN_URL)(
+  "which partners have given to a missionary (real stack)",
+  { timeout: 180_000 },
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      await db.end();
+    });
+
+    async function missionaryIn(side: Side): Promise<Worker> {
+      const someone = await person(db, side, { link: true, worker: true });
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.profiles (id, user_id, tenant_id, email, first_name, last_name)
+         VALUES ($1, $1, $2, $3, 'Field', 'Worker') ON CONFLICT DO NOTHING`,
+        [someone.user, side.tenant, someone.email],
+      );
+
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+             VALUES ($1, $2, 'missionary', true) RETURNING id`,
+            [someone.user, side.tenant],
+          )
+        ).rows[0],
+      );
+
+      return {
+        user: readText(someone.user),
+        tenant: side.tenant,
+        assignment,
+        worker: readText(someone.worker),
+        side,
+      };
+    }
+
+    async function partnerOf(owner: Worker, name: string, named = true) {
+      await role(db, null);
+
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donors
+               (tenant_id, party_id, name, email, ministry_assignment_id, giving_preferences)
+             VALUES ($1, public.donor_party_for_insert($1, NULL, $2, NULL), $2, $3, $4, $5)
+             RETURNING id`,
+            [
+              owner.tenant,
+              name,
+              `${randomUUID()}@partners-with-gifts.test`,
+              owner.worker,
+              JSON.stringify({ defaultAnonymousToRecipient: !named }),
+            ],
+          )
+        ).rows[0],
+      );
+    }
+
+    async function fundOf(owner: Worker) {
+      await role(db, null);
+
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+             VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
+            [
+              owner.tenant,
+              owner.side.entity,
+              `Fund ${randomUUID()}`,
+              owner.worker,
+            ],
+          )
+        ).rows[0],
+      );
+    }
+
+    async function post(
+      side: Side,
+      donor: string,
+      lines: Line[],
+      { day = LAST, anonymous = false } = {},
+    ) {
+      const id = randomUUID();
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
+           amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,
+           posted_by_mode,is_anonymous)
+         VALUES($1,$2,$1::uuid::text,'manual',$3,$4,$5,'usd',current_date-$6::int,
+           'issuer_tax_id_missing','issuer_tax_id_missing','human',$7)`,
+        [
+          id,
+          side.tenant,
+          donor,
+          side.entity,
+          lines.reduce((sum, line) => sum + line.amount, 0),
+          day,
+          anonymous,
+        ],
+      );
+
+      const { rows } = await db.query(
+        `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,
+           fund_id,missionary_id,amount)
+         SELECT $1,$2,$3,'usd',a.n,a.fund,a.worker,a.amount
+           FROM jsonb_to_recordset($4::jsonb) AS a(n integer,fund uuid,worker uuid,amount bigint)
+         RETURNING id,line_number`,
+        [
+          side.tenant,
+          id,
+          side.entity,
+          JSON.stringify(
+            lines.map((line, index) => ({
+              n: index + 1,
+              fund: line.worker ? null : (line.fund ?? side.fund),
+              worker: line.worker ?? null,
+              amount: line.amount,
+            })),
+          ),
+        ],
+      );
+
+      return {
+        id,
+        lines: readPostedLines(rows)
+          .sort((a, b) => a.line_number - b.line_number)
+          .map((row) => row.id),
+      };
+    }
+
+    async function refund(
+      side: Side,
+      gift: { id: string; lines: string[] },
+      cents: number,
+    ) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
+           currency,entry_kind,amount_delta_cents,source_key)
+         VALUES($1,$2,$3,$4,'usd','refund_reversal',$5,gen_random_uuid()::text)`,
+        [side.tenant, gift.id, gift.lines[0], side.entity, -cents],
+      );
+    }
+
+    async function correct(actor: Staff, gift: string, change: Change) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.posted_gift_successors(tenant_id,posted_gift_id,revision,previous_id,command_id,
+           command_digest,action,posted_gift_line_id,previous_fund_id,fund_id,is_anonymous,reason,
+           actor_user_id,actor_assignment_id)
+         SELECT $1::uuid,$2::uuid,COALESCE(max(s.revision),0)+1,(array_agg(s.id ORDER BY s.revision DESC))[1],
+           gen_random_uuid(),decode(repeat('04',32),'hex'),$3::text,$4::uuid,$5::uuid,$6::uuid,$7::boolean,
+           'Partners with gifts test fixture',$8::uuid,$9::uuid
+           FROM public.posted_gift_successors AS s WHERE s.tenant_id=$1 AND s.posted_gift_id=$2`,
+        [
+          actor.tenant,
+          gift,
+          change.action,
+          change.line ?? null,
+          change.from ?? null,
+          change.fund ?? null,
+          change.anonymous ?? null,
+          actor.user,
+          actor.assignment,
+        ],
+      );
+    }
+
+    async function ask(who: Worker, ids: string[]) {
+      const answer = await asCaller(db, who, ASK, [ids]);
+      expect(answer.ok, answer.message).toBe(true);
+
+      return answer.rows.map((row) => readText(row.donor_id)).sort();
+    }
+
+    async function partnersPage(owner: Worker) {
+      const seen: URL[] = [];
+      const bearer = `partners-with-gifts-${randomUUID()}`;
+      missionaryOverPg(
+        owner,
+        postgrestOverPg({ db, caller: owner, maxRows: 1000, seen }),
+        bearer,
+      );
+
+      const response = await donorsGET(
+        new NextRequest(
+          "http://missionary.test/api/missionary/donors?limit=100",
+          {
+            headers: {
+              authorization: `Bearer ${bearer}`,
+              "x-asym-role-class": "missionary",
+              "x-asym-tenant": owner.tenant,
+              "x-asym-assignment": owner.assignment,
+            },
+          },
+        ),
+      );
+
+      const text = await response.text();
+      expect(response.status, text).toBe(200);
+
+      return {
+        donors: partnersSchema.parse(JSON.parse(text)).donors,
+        reads: seen.map(({ pathname }) => pathname.split("/").at(-1)),
+      };
+    }
+
+    async function dateOf(ago: number) {
+      const { rows } = await db.query(
+        "SELECT (current_date - $1::int)::text AS day",
+        [ago],
+      );
+
+      return readText(readRow(rows[0]).day);
+    }
+
+    async function ledger() {
+      const { A, B } = await seedTwoTenants(db);
+      const owner = await missionaryIn(A);
+      const other = await missionaryIn(A);
+      const finance = await staff(db, A, "finance");
+      const ownFund = await fundOf(owner);
+      const otherFund = await fundOf(other);
+      const toOwner = [{ worker: owner.worker, amount: 5000 }];
+
+      const gave = await partnerOf(owner, "Gave twice");
+      await post(A, gave, toOwner, { day: FIRST });
+      await post(A, gave, [{ fund: ownFund, amount: 700 }]);
+
+      const refunded = await partnerOf(owner, "Refunded");
+      await refund(A, await post(A, refunded, toOwner), 5000);
+
+      const voided = await partnerOf(owner, "Voided");
+      await correct(finance, (await post(A, voided, toOwner)).id, {
+        action: "imported_void",
+      });
+
+      const unnamed = await partnerOf(owner, "Gave without a name");
+      await post(A, unnamed, toOwner, { anonymous: true });
+
+      const nowNamed = await partnerOf(owner, "Named by a correction");
+      const revealed = await post(A, nowNamed, toOwner, { anonymous: true });
+
+      await correct(finance, revealed.id, {
+        action: "anonymity_correction",
+        anonymous: false,
+      });
+      await refund(A, revealed, 5000);
+
+      const nowUnnamed = await partnerOf(owner, "Unnamed by a correction");
+      await correct(finance, (await post(A, nowUnnamed, toOwner)).id, {
+        action: "anonymity_correction",
+        anonymous: true,
+      });
+
+      const movedAway = await partnerOf(owner, "Moved away");
+      const left = await post(A, movedAway, [{ fund: ownFund, amount: 900 }]);
+
+      await correct(finance, left.id, {
+        action: "fund_correction",
+        line: left.lines[0],
+        from: ownFund,
+        fund: otherFund,
+      });
+
+      const movedIn = await partnerOf(owner, "Moved in");
+
+      const arrived = await post(A, movedIn, [
+        { fund: otherFund, amount: 800 },
+      ]);
+
+      await correct(finance, arrived.id, {
+        action: "fund_correction",
+        line: arrived.lines[0],
+        from: otherFund,
+        fund: ownFund,
+      });
+      await refund(A, arrived, 800);
+
+      const elsewhere = await partnerOf(owner, "Gave to someone else");
+      await post(A, elsewhere, [{ worker: other.worker, amount: 1200 }]);
+      await post(A, elsewhere, [{ amount: 1300 }]);
+
+      const quiet = await partnerOf(owner, "No gift");
+
+      const restricted = await partnerOf(owner, "Restricted");
+      await refund(A, await post(A, restricted, toOwner), 5000);
+      await db.query(
+        `UPDATE public.parties
+            SET security_level = 'restricted',
+                security_level_source = 'manual',
+                public_alias = 'A partner in the field'
+          WHERE id = (SELECT party_id FROM public.donors WHERE id = $1)`,
+        [restricted],
+      );
+
+      const asksToBeUnnamed = await partnerOf(
+        owner,
+        "Asks not to be named",
+        false,
+      );
+
+      await refund(A, await post(A, asksToBeUnnamed, toOwner), 5000);
+
+      const abroad = await missionaryIn(B);
+      const foreign = await partnerOf(abroad, "Other organization");
+      await post(B, foreign, [{ worker: abroad.worker, amount: 5000 }]);
+
+      return {
+        owner,
+        other,
+        finance,
+        abroad,
+        foreign,
+        partners: {
+          gave,
+          refunded,
+          voided,
+          unnamed,
+          nowNamed,
+          nowUnnamed,
+          movedAway,
+          movedIn,
+          elsewhere,
+          quiet,
+          restricted,
+          asksToBeUnnamed,
+        },
+      };
+    }
+
+    it("answers the partners the gift ledger names to the same missionary, refunded and voided gifts included", () =>
+      inTx(db, async () => {
+        const { owner, other, abroad, foreign, partners } = await ledger();
+        const everyone = [...Object.values(partners), foreign, randomUUID()];
+        const answer = await ask(owner, everyone);
+
+        expect(answer).toEqual(
+          [
+            partners.gave,
+            partners.refunded,
+            partners.voided,
+            partners.nowNamed,
+            partners.movedIn,
+            partners.asksToBeUnnamed,
+          ].sort(),
+        );
+
+        for (const [who, theirs] of [
+          [owner, answer],
+          [other, [partners.movedAway, partners.elsewhere]],
+          [abroad, [foreign]],
+        ] as const) {
+          await expect(ask(who, everyone)).resolves.toEqual([...theirs].sort());
+
+          const listed = await asCaller(
+            db,
+            who,
+            `SELECT DISTINCT donor_id FROM public.missionary_posted_effective_lines()
+              WHERE donor_id IS NOT NULL`,
+          );
+
+          expect(
+            listed.rows.map((row) => readText(row.donor_id)).sort(),
+          ).toEqual([...theirs].sort());
+        }
+
+        await expect(
+          ask(owner, [partners.quiet, partners.refunded]),
+        ).resolves.toEqual([partners.refunded]);
+        await expect(ask(owner, [])).resolves.toEqual([]);
+      }));
+
+    it("the Partners page shows the same gift dates and never reads the gift ledger", () =>
+      inTx(db, async () => {
+        const { owner } = await ledger();
+        const { donors, reads } = await partnersPage(owner);
+
+        expect(reads).not.toContain("missionary_posted_effective_lines");
+        expect(reads).not.toContain("missionary_posted_gift_history");
+        expect(
+          reads.filter((read) => read === "missionary_partners_with_gifts"),
+        ).toHaveLength(1);
+
+        const first = await dateOf(FIRST);
+        const last = await dateOf(LAST);
+
+        const shown = donors
+          .filter((donor) => !donor.is_anonymous)
+          .map((donor) => [
+            donor.name,
+            donor.has_gift_history,
+            donor.last_gift_date &&
+              new Date(donor.last_gift_date).toISOString().slice(0, 10),
+            donor.joined_date,
+          ]);
+
+        expect(shown).toEqual([
+          ["Gave to someone else", false, null, ""],
+          ["Gave twice", true, last, first],
+          ["Gave without a name", false, null, ""],
+          ["Moved away", false, null, ""],
+          ["Moved in", true, null, ""],
+          ["Named by a correction", true, null, ""],
+          ["No gift", false, null, ""],
+          ["Refunded", true, null, ""],
+          ["Unnamed by a correction", false, null, ""],
+          ["Voided", true, null, ""],
+        ]);
+        expect(
+          donors
+            .filter((donor) => donor.is_anonymous)
+            .map((donor) => [donor.has_gift_history, donor.last_gift_date]),
+        ).toEqual([
+          [null, null],
+          [null, null],
+        ]);
+      }));
+
+    it("refuses anyone but a missionary, and more than 250 partners", () =>
+      inTx(db, async () => {
+        const { owner, finance, partners } = await ledger();
+
+        await expect(
+          asCaller(db, finance, ASK, [[partners.refunded]]),
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
+        await expect(
+          asCaller(db, owner, ASK, [
+            Array.from({ length: 251 }, () => partners.refunded),
+          ]),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+        await expect(
+          ask(
+            owner,
+            Array.from({ length: 250 }, () => partners.refunded),
+          ),
+        ).resolves.toEqual([partners.refunded]);
+      }));
+
+    it("is a postgres-owned reader for signed-in callers only, and its down file removes it", () =>
+      inTx(db, async () => {
+        await role(db, null);
+
+        async function catalog() {
+          const { rows } = await db.query(
+            `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner,
+                    p.prosecdef AS definer,
+                    p.provolatile AS volatility,
+                    p.proconfig AS config,
+                    p.proacl::text AS acl
+               FROM pg_catalog.pg_proc AS p
+              WHERE p.oid = pg_catalog.to_regprocedure($1)`,
+            [READER],
+          );
+
+          return readRows(rows);
+        }
+
+        await expect(catalog()).resolves.toEqual([
+          {
+            owner: "postgres",
+            definer: true,
+            volatility: "s",
+            config: ['search_path=""'],
+            acl: "{postgres=X/postgres,authenticated=X/postgres}",
+          },
+        ]);
+        expect((await db.query(committedCheck())).rows).toEqual([
+          { committed: true },
+        ]);
+
+        const down = readFileSync(
+          `supabase/migrations/rollback_${FILE}`,
+          "utf-8",
+        );
+
+        await db.query(
+          down.replace("\nBEGIN;\n", "\n").replace("\nCOMMIT;\n", "\n"),
+        );
+        await expect(catalog()).resolves.toEqual([]);
+        expect((await db.query(committedCheck())).rows).toEqual([
+          { committed: false },
+        ]);
+      }));
+  },
+);

@@ -7,7 +7,7 @@ const PHOTO = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 
 type Input = Parameters<typeof buildMissionaryPortalSnapshot>[0];
 
-type PostRow = Input["posts"][number];
+type PostRow = NonNullable<Input["posts"]>[number];
 
 const base = {
   profile: {
@@ -82,7 +82,7 @@ describe("WP7 2a: Home's picture of an update", () => {
     });
 
     expect(
-      snapshot.ministryUpdates.map((update) => [update.id, update.imageUrl]),
+      snapshot.ministryUpdates?.map((update) => [update.id, update.imageUrl]),
     ).toEqual([
       ["a", `/api/media/${PHOTO}`],
       ["b", null],
