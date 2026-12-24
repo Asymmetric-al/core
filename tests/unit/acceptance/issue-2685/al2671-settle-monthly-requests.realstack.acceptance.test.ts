@@ -22,6 +22,7 @@ import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
 import {
   answerHold,
   daysPass,
+  donorView,
   dueOps,
   giftDueIn,
   HELD,
@@ -42,6 +43,7 @@ import {
   invoiceFor,
   lastAttempt,
   makeDue,
+  prepareInvoiceEvent,
   report,
   rowsOf,
   skipOp,
@@ -381,6 +383,23 @@ describe.skipIf(!ADMIN_URL)(
 
           await answerHold(db, gift, await resumeOp(db, gift), null);
           await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("leaves the old task of a blocked restart alone when the same gift is paused again", () =>
+        inTx(db, async () => {
+          const { gift } = await blockedResume();
+          const who = await finance(gift);
+          await answerHold(db, gift, await resumeOp(db, gift), null);
+          await answerHold(db, gift, await pauseOp(db, gift), HELD);
+
+          await expect(
+            donorView(db, gift).then((view) => view.pause === null),
+          ).resolves.toBe(false);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+          await expect(stored(gift)).resolves.toMatchObject({
+            item: "resolved",
+            task: "open",
+          });
         }));
 
       it.each<[string, () => Promise<Gift>]>([
@@ -896,6 +915,99 @@ describe.skipIf(!ADMIN_URL)(
           await expect(audits(gift)).resolves.toEqual([]);
         });
       });
+
+      async function ending<T>(client: Client, work: Promise<T>) {
+        try {
+          return await work;
+        } finally {
+          await client.query("COMMIT");
+        }
+      }
+
+      it.each(["paid", "voided", "payment_failed"] as const)(
+        "waits for the provider's report that the payment of a skipped date is %s",
+        async (type) => {
+          const { gift, who, item, reported, date } = await committed(
+            async () => {
+              const skipped = await skippableGift(db);
+              const op = await skipOp(db, skipped);
+              await endAttempts(db, op, UNKNOWN);
+              const closer = await finance(skipped);
+
+              const [asked] = await rowsOf(
+                db,
+                "SELECT req_params->>'occurrence_id' AS date FROM public.recurring_provider_ops WHERE id=$1",
+                [op],
+              );
+
+              return {
+                gift: skipped,
+                who: closer,
+                item: (await openItem(closer)).id,
+                reported: await prepareInvoiceEvent(
+                  db,
+                  skipped,
+                  type,
+                  invoiceFor(skipped, skipped.next),
+                ),
+                date: readText(readRow(asked).date),
+              };
+            },
+          );
+
+          const provider = new Client({ connectionString: ADMIN_URL });
+          await provider.connect();
+
+          try {
+            const reporter = await pidOf(provider);
+            const closer = await pidOf(other);
+
+            await db.query("BEGIN");
+            await rowsOf(
+              db,
+              "SELECT 1 FROM public.recurring_occurrences WHERE id=$1 FOR UPDATE",
+              [date],
+            );
+            await provider.query("BEGIN");
+            await other.query("BEGIN");
+
+            const reporting = ending(provider, reported(provider));
+
+            await expect(blockedBy(db, reporter)).resolves.toBe(true);
+
+            const closing = ending(other, close(other, who, item, "in_place"));
+
+            await expect(blockedBy(db, closer)).resolves.toBe(true);
+            await db.query("COMMIT");
+
+            const [told, closed] = await Promise.allSettled([
+              reporting,
+              closing,
+            ]);
+
+            expect(told).toMatchObject({ status: "fulfilled" });
+            expect(closed).toMatchObject({
+              status: "fulfilled",
+              value: { ok: true },
+            });
+          } finally {
+            await db.query("ROLLBACK");
+            await other.query("ROLLBACK");
+            await provider.end();
+          }
+
+          await inTx(db, async () => {
+            await expect(audits(gift)).resolves.toEqual([]);
+            await expect(
+              rowsOf(
+                db,
+                "SELECT status FROM public.mission_control_attention_items WHERE id=$1",
+                [item],
+              ),
+            ).resolves.toEqual([{ status: "resolved" }]);
+          });
+        },
+      );
     });
 
     it("finds tasks that were open before the migration, and its rollback removes only what it added", () =>
@@ -904,6 +1016,15 @@ describe.skipIf(!ADMIN_URL)(
         const who = await finance(gift);
         const { gift: stopping, who: stopper } = await parkedStop();
         const { summary } = await openItem(who);
+
+        const [opened] = await rowsOf(
+          db,
+          `UPDATE public.mission_control_tasks SET created_at=created_at-interval '40 days'
+            WHERE tenant_id=$1 RETURNING created_at::text`,
+          [gift.side.tenant],
+        );
+
+        const since = readText(readRow(opened).created_at);
 
         await db.query(
           migrationBody(MIGRATION.replace("/2027", "/rollback_2027")),
@@ -919,7 +1040,11 @@ describe.skipIf(!ADMIN_URL)(
         await openItem(stopper);
 
         await db.query(migrationBody(MIGRATION));
-        await expect(openItem(who)).resolves.toMatchObject({ summary });
+        await expect(openItem(who)).resolves.toMatchObject({
+          summary,
+          firstSeenAt: since,
+          lastSeenAt: since,
+        });
         await expect(stored(stopping)).resolves.toMatchObject({
           item: "open",
           task: "open",

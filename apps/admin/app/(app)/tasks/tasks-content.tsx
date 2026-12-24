@@ -13,27 +13,27 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useRef } from "react";
 
 import { FollowUpsGrid } from "./follow-ups-grid";
 import { runDetached } from "../_lib/route-guards";
 
 export function TasksPageContent() {
   const query = useMissionControlNeedsAttention();
+  const heading = useRef<HTMLHeadingElement>(null);
   const items = query.data?.items ?? [];
 
   let content: React.ReactNode;
 
-  if (query.isError) {
+  const reload = () => runDetached(query.refetch());
+
+  if (query.isLoadingError) {
     content = (
       <Alert variant="destructive">
         <AlertTitle>Couldn’t load follow-ups</AlertTitle>
         <AlertDescription>
           <p>{query.error.message}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => runDetached(query.refetch())}
-          >
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </AlertDescription>
@@ -65,7 +65,20 @@ export function TasksPageContent() {
             detail="Handle soon"
           />
         </MetricGrid>
-        <FollowUpsGrid items={items} />
+        <FollowUpsGrid
+          items={items}
+          heading={heading}
+          refreshError={
+            query.isRefetchError
+              ? {
+                  title: "Couldn’t refresh follow-ups",
+                  message:
+                    "This is the last loaded list. It may be out of date.",
+                  onRetry: reload,
+                }
+              : null
+          }
+        />
       </>
     );
   }
@@ -80,7 +93,12 @@ export function TasksPageContent() {
         aria-labelledby="needs-attention-heading"
         className="flex flex-col gap-4"
       >
-        <h2 id="needs-attention-heading" className="text-lg font-semibold">
+        <h2
+          id="needs-attention-heading"
+          ref={heading}
+          tabIndex={-1}
+          className="text-lg font-semibold outline-none"
+        >
           Needs attention
         </h2>
         {content}

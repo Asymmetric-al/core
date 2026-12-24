@@ -27,6 +27,10 @@
 --         nothing is recorded for them.
 --     A settled stop that is sent again and ends the same way opens its item
 --     again. A dismissed one stays dismissed, as before.
+--     For a request it locks the gift, then the request, then the item. The
+--     provider's report (tenant_guard.apply_invoice) and the staff stop also
+--     lock the gift first, and the worker never waits for a gift while it holds
+--     a request. For every other kind it locks the task, then the item.
 --   * private.refresh_task_attention(uuid, uuid), replaced: it also keeps an item
 --     for the eight kinds. The text is fixed here and names the commitment, no
 --     person, amount or provider object. The item ends when its task closes, when
@@ -40,14 +44,25 @@
 --     and close an item in its own organization, and may store why a task was
 --     dismissed.
 --
--- The last block adds the item of each such task that is still open. The running
--- release lists the new items under their stored kind until the new release
--- names them.
+-- The last block adds the item of each such task that is still open. The item
+-- keeps the date of its task, so newer follow-ups stay ahead of it in the list
+-- of the 100 most recently seen. The running release lists the new items under
+-- their stored kind until the new release names them.
 --
--- Locks: a short lock on public.recurring_groups, recurring_provider_ops,
+-- Locks: public.recurring_groups, recurring_provider_ops,
 -- recurring_invoice_cases, mission_control_tasks, mission_control_task_links and
--- mission_control_attention_items, none of them a listed large table. No existing
--- row is rewritten.
+-- mission_control_attention_items, in that order. Only recurring_groups is a
+-- listed large table: it gets a trigger and is not read or rewritten. The locks
+-- are held until this file commits: nobody can write to the first five or read
+-- the last one meanwhile. That time grows with the number of open tasks: about 2
+-- seconds for 10,000 on a test machine, and well under a second for a few
+-- hundred. Count them before the release:
+--   SELECT count(*) FROM public.mission_control_tasks
+--    WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
+--      AND source_module = 'payments' AND issue_type LIKE 'recurring%'
+--      AND issue_type <> 'recurring_request_unconfirmed';
+-- If a lock is not free within 5 seconds, or this file and another transaction
+-- wait for each other, it stops, changes nothing and can be run again.
 --
 -- Recovery. This file runs in one transaction. A second run fails at its first
 -- check ("Unexpected definition of ...") and changes nothing. The check is true
@@ -258,12 +273,6 @@ $$;
 REVOKE ALL ON FUNCTION private.monthly_task_attention_changed()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
-CREATE INDEX mission_control_monthly_links_by_record
-  ON public.mission_control_task_links (tenant_id, record_type, record_id, task_id)
-  WHERE relationship IN ('recurring_invoice_case_opened', 'recurring_subscription_conflict',
-                         'recurring_resume_blocked', 'recurring_collection_changed',
-                         'recurring_pause_overran');
-
 CREATE TRIGGER monthly_task_attention_group
 AFTER UPDATE OF commitment_status ON public.recurring_groups
 FOR EACH ROW WHEN (OLD.commitment_status IS DISTINCT FROM NEW.commitment_status
@@ -295,6 +304,12 @@ FOR EACH ROW WHEN (NEW.relationship IN ('recurring_invoice_case_opened', 'recurr
                                          'recurring_resume_blocked', 'recurring_collection_changed',
                                          'recurring_pause_overran'))
 EXECUTE FUNCTION private.monthly_task_attention_changed();
+
+CREATE INDEX mission_control_monthly_links_by_record
+  ON public.mission_control_task_links (tenant_id, record_type, record_id, task_id)
+  WHERE relationship IN ('recurring_invoice_case_opened', 'recurring_subscription_conflict',
+                         'recurring_resume_blocked', 'recurring_collection_changed',
+                         'recurring_pause_overran');
 
 ALTER POLICY "mission control attention items staff select" ON public.mission_control_attention_items
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read())
@@ -360,9 +375,14 @@ BEGIN
     RAISE EXCEPTION 'monthly_follow_up_not_found' USING ERRCODE = 'P0002';
   END IF;
 
-  -- The worker, a donor and a retried stop all lock the request before its
-  -- follow-up. Every other kind locks its task first.
   IF v_item.issue_type = 'recurring_request_unconfirmed' THEN
+    PERFORM FROM public.recurring_groups AS g
+      WHERE g.tenant_id = v_ctx.tenant_id
+        AND g.id = (SELECT x.group_id FROM public.recurring_provider_ops AS x
+                     WHERE x.tenant_id = v_ctx.tenant_id
+                       AND x.id = pg_catalog.split_part(v_item.dedupe_key, ':', 2)::uuid)
+        FOR NO KEY UPDATE;
+
     SELECT o.id, o.group_id, o.request_kind, o.status
       INTO STRICT v_op
       FROM public.recurring_provider_ops AS o
@@ -473,11 +493,19 @@ BEGIN
                             'recurring_skip_paid', 'recurring_pause_paid',
                             'recurring_subscription_conflict', 'recurring_resume_blocked',
                             'recurring_collection_changed', 'recurring_pause_overran')
-     ORDER BY t.tenant_id, t.id
+     ORDER BY t.issue_type = 'recurring_resume_blocked' DESC, t.tenant_id, t.id
   LOOP
     PERFORM private.refresh_task_attention(work.tenant_id, work.id);
   END LOOP;
 END $backfill$;
+
+UPDATE public.mission_control_attention_items AS a
+   SET last_seen_at = a.first_seen_at
+ WHERE a.dedupe_key LIKE 'task-attention:%'
+   AND a.issue_type IN ('recurring_reconciliation', 'recurring_retry_fired',
+                        'recurring_skip_paid', 'recurring_pause_paid',
+                        'recurring_subscription_conflict', 'recurring_resume_blocked',
+                        'recurring_collection_changed', 'recurring_pause_overran');
 
 NOTIFY pgrst, 'reload schema';
 

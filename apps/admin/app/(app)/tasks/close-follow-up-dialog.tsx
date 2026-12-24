@@ -28,7 +28,7 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -120,12 +120,15 @@ function OutcomeField({
 
 export function CloseFollowUpDialog({
   item,
+  focusAfter,
   onClose,
 }: {
   item: MissionControlNeedsAttentionItem;
+  focusAfter: (closed: boolean) => HTMLElement | null;
   onClose: () => void;
 }) {
   const id = useId();
+  const closed = useRef(false);
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
   const outcomes = monthlyFollowUpOutcomes(item);
@@ -164,6 +167,7 @@ export function CloseFollowUpDialog({
       });
     },
     onSuccess({ result }) {
+      closed.current = true;
       toast.success(CLOSED_TOASTS[result.outcome]);
       onClose();
     },
@@ -189,7 +193,7 @@ export function CloseFollowUpDialog({
         }
       }}
     >
-      <DialogContent scrollable>
+      <DialogContent scrollable finalFocus={() => focusAfter(closed.current)}>
         <DialogHeader>
           <DialogTitle className="mr-6">
             {onlyDismiss ? "Dismiss this follow-up" : "Close this follow-up"}

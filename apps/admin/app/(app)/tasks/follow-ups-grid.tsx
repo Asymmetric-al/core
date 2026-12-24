@@ -13,6 +13,7 @@ import {
 } from "@asym/ui/components/data-grid-panel";
 import type {
   DataGridColumnDef,
+  DataGridPanelError,
   SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
@@ -31,6 +32,7 @@ import {
   ItemDescription,
 } from "@asym/ui/components/shadcn/item";
 import { useMemo, useState } from "react";
+import type { RefObject } from "react";
 
 import type { MissionControlNeedsAttentionItem } from "@asym/database/hooks";
 
@@ -74,7 +76,33 @@ function FirstFlagged({ item }: { item: MissionControlNeedsAttentionItem }) {
   );
 }
 
+type ListedFollowUp = MissionControlNeedsAttentionItem & { closeName: string };
+
 type CloseFollowUp = (item: MissionControlNeedsAttentionItem) => void;
+
+function withCloseNames(
+  items: MissionControlNeedsAttentionItem[],
+): ListedFollowUp[] {
+  const seen = new Map<string, number>();
+
+  return items.map((item) => {
+    const count = (seen.get(item.summary) ?? 0) + 1;
+    seen.set(item.summary, count);
+    const name = `Close follow-up: ${item.summary}`;
+
+    return { ...item, closeName: count === 1 ? name : `${name} (${count})` };
+  });
+}
+
+function controlOf(id: string) {
+  const action = document.querySelector(`[data-follow-up="${id}"]`);
+
+  return (
+    action?.querySelector<HTMLElement>("button") ??
+    action?.querySelector<HTMLElement>("a") ??
+    null
+  );
+}
 
 function FollowUpLink({ item }: { item: MissionControlNeedsAttentionItem }) {
   const link = followUpLink(item);
@@ -97,18 +125,21 @@ function FollowUpAction({
   item,
   onClose,
 }: {
-  item: MissionControlNeedsAttentionItem;
+  item: ListedFollowUp;
   onClose: CloseFollowUp;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div
+      data-follow-up={item.id}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2"
+    >
       <FollowUpLink item={item} />
       {monthlyFollowUpOutcomes(item).length > 0 ? (
         <Button
           type="button"
           variant="outline"
           size="sm"
-          aria-label={`Close follow-up: ${item.issueLabel}`}
+          aria-label={item.closeName}
           onClick={() => onClose(item)}
         >
           Close follow-up
@@ -120,7 +151,7 @@ function FollowUpAction({
 
 const columnsFor = (
   onClose: CloseFollowUp,
-): DataGridColumnDef<MissionControlNeedsAttentionItem>[] => [
+): DataGridColumnDef<ListedFollowUp>[] => [
   {
     id: "summary",
     accessorKey: "summary",
@@ -171,8 +202,12 @@ const columnsFor = (
 
 export function FollowUpsGrid({
   items,
+  heading,
+  refreshError,
 }: {
   items: MissionControlNeedsAttentionItem[];
+  heading: RefObject<HTMLElement | null>;
+  refreshError: DataGridPanelError | null;
 }) {
   const [search, setSearch] = useState("");
 
@@ -186,9 +221,11 @@ export function FollowUpsGrid({
     { id: "firstSeenAt", desc: false },
   ]);
 
+  const listed = useMemo(() => withCloseNames(items), [items]);
+
   const term = search.trim().toLocaleLowerCase();
 
-  const filtered = items.filter((item) =>
+  const filtered = listed.filter((item) =>
     `${item.summary} ${item.issueLabel}`.toLocaleLowerCase().includes(term),
   );
 
@@ -202,10 +239,21 @@ export function FollowUpsGrid({
     onSortingChange: setSorting,
   });
 
+  const focusAfter = (id: string, closed: boolean) => {
+    const ids = table.getRowModel().rows.map((row) => row.id);
+    const candidates = closed ? ids.slice(ids.indexOf(id) + 1) : [id];
+
+    return (
+      candidates.map(controlOf).find((control) => control !== null) ??
+      heading.current
+    );
+  };
+
   return (
     <>
       <DataGridPanel
         table={table}
+        refreshError={refreshError}
         recordCount={filtered.length}
         label="Listed follow-ups"
         tableLayout={{ width: "auto" }}
@@ -266,7 +314,11 @@ export function FollowUpsGrid({
         }
       />
       {closing ? (
-        <CloseFollowUpDialog item={closing} onClose={() => setClosing(null)} />
+        <CloseFollowUpDialog
+          item={closing}
+          focusAfter={(closed) => focusAfter(closing.id, closed)}
+          onClose={() => setClosing(null)}
+        />
       ) : null}
     </>
   );

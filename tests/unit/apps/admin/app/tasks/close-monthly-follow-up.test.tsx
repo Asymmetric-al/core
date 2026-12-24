@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FollowUpsGrid } from "../../../../../../apps/admin/app/(app)/tasks/follow-ups-grid";
+import { TasksPageContent } from "../../../../../../apps/admin/app/(app)/tasks/tasks-content";
 
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import type { MissionControlNeedsAttentionItem } from "@asym/database/hooks";
@@ -29,7 +29,12 @@ const IN_PLACE = "What was asked for is in place";
 const NOT_IN_PLACE = "What was asked for is not in place";
 const DISMISS = "Nobody needs to act on this";
 
+const LIST = "/api/admin/mission-control/needs-attention";
+
+const CARD_CHANGE = "The payment provider has not confirmed a card change.";
+
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+const reload = vi.fn<() => Promise<Response>>();
 let client: QueryClient;
 
 function followUp(
@@ -42,7 +47,7 @@ function followUp(
     issueLabel: "Monthly gift request",
     urgency: "high",
     status: "open",
-    summary: "The payment provider has not confirmed a card change.",
+    summary: CARD_CHANGE,
     contributionId: null,
     donorId: null,
     destination: "monthly_gifts",
@@ -52,8 +57,14 @@ function followUp(
   };
 }
 
+function listed(items: MissionControlNeedsAttentionItem[]) {
+  return { items, groups: [] };
+}
+
 function show(items: MissionControlNeedsAttentionItem[]) {
-  const page = (listed: MissionControlNeedsAttentionItem[]) => (
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, listed(items));
+  reload.mockImplementation(async () => Response.json(listed(items)));
+  render(
     <QueryClientProvider client={client}>
       <LocaleFormatProvider
         value={createLocaleFormatters(
@@ -61,25 +72,31 @@ function show(items: MissionControlNeedsAttentionItem[]) {
           true,
         )}
       >
-        <FollowUpsGrid items={listed} />
+        <TasksPageContent />
       </LocaleFormatProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
   );
-
-  const view = render(page(items));
-
-  return {
-    list: (listed: MissionControlNeedsAttentionItem[]) =>
-      view.rerender(page(listed)),
-  };
 }
 
-function openDialog(label = "Monthly gift request") {
-  fireEvent.click(
-    screen.getByRole("button", { name: `Close follow-up: ${label}` }),
-  );
+function reloadsWith(items: MissionControlNeedsAttentionItem[]) {
+  reload.mockImplementation(async () => Response.json(listed(items)));
+}
+
+const closeButton = (summary: string) =>
+  screen.getByRole("button", { name: `Close follow-up: ${summary}` });
+
+function openDialog(summary = CARD_CHANGE) {
+  const button = closeButton(summary);
+  button.focus();
+  fireEvent.click(button);
 
   return within(screen.getByRole("dialog"));
+}
+
+function giveReason(dialog: ReturnType<typeof openDialog>, reason: string) {
+  fireEvent.change(dialog.getByRole("textbox", { name: "Reason" }), {
+    target: { value: reason },
+  });
 }
 
 function answer(outcome: string) {
@@ -115,7 +132,10 @@ beforeEach(() => {
   );
   client = new QueryClient();
   request.mockReset();
-  vi.stubGlobal("fetch", request);
+  reload.mockReset();
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === LIST ? reload() : request(url, init),
+  );
   vi.spyOn(toast, "success").mockReturnValue("toast");
 });
 
@@ -134,6 +154,7 @@ describe("closing a monthly gift follow-up", () => {
         id: "payment",
         issueType: "recurring_skip_paid",
         issueLabel: "Paid on a skipped date",
+        summary: "A monthly gift was charged on a skipped date.",
       }),
       followUp({
         id: "receipt",
@@ -152,8 +173,8 @@ describe("closing a monthly gift follow-up", () => {
         .getAllByRole("button", { name: /^Close follow-up/ })
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual([
-      "Close follow-up: Monthly gift request",
-      "Close follow-up: Paid on a skipped date",
+      `Close follow-up: ${CARD_CHANGE}`,
+      "Close follow-up: A monthly gift was charged on a skipped date.",
     ]);
     expect(
       screen.getAllByRole("link", { name: "Open monthly gifts" }),
@@ -251,7 +272,7 @@ describe("closing a monthly gift follow-up", () => {
         issueLabel: "Monthly payment review",
       }),
     ]);
-    const dialog = openDialog("Monthly payment review");
+    const dialog = openDialog();
 
     expect(dialog.queryByRole("radio")).toBeNull();
     expect(
@@ -304,7 +325,8 @@ describe("closing a monthly gift follow-up", () => {
 
   it("does not claim success or failure when no answer came back, even after the row is gone", async () => {
     request.mockRejectedValue(new TypeError("network"));
-    const view = show([followUp()]);
+    show([followUp()]);
+    reloadsWith([]);
     const dialog = openDialog();
     fireEvent.click(dialog.getByRole("radio", { name: DISMISS }));
     fireEvent.change(dialog.getByRole("textbox", { name: "Reason" }), {
@@ -313,11 +335,123 @@ describe("closing a monthly gift follow-up", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
 
     await dialog.findByRole("alert");
-    view.list([]);
+    await screen.findByText("Nothing needs follow-up");
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toContain(
       "The change may have been made",
     );
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("gives every button its own name, also for two follow-ups that read the same", () => {
+    show([
+      followUp({ id: "first" }),
+      followUp({ id: "second" }),
+      followUp({ id: "third", summary: "Another gift." }),
+      followUp({ id: "fourth" }),
+    ]);
+
+    const buttons = screen.getAllByRole("button", { name: /^Close follow-up/ });
+
+    expect(buttons.map((button) => button.textContent)).toEqual(
+      buttons.map(() => "Close follow-up"),
+    );
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      `Close follow-up: ${CARD_CHANGE}`,
+      `Close follow-up: ${CARD_CHANGE} (2)`,
+      "Close follow-up: Another gift.",
+      `Close follow-up: ${CARD_CHANGE} (3)`,
+    ]);
+  });
+
+  it("keeps the dialog, the reason and the list when the list cannot be loaded again", async () => {
+    request.mockResolvedValue(
+      Response.json({ error: "Try again." }, { status: 409 }),
+    );
+    show([followUp()]);
+    reload.mockImplementation(async () =>
+      Response.json({ error: "Service unavailable" }, { status: 503 }),
+    );
+    const dialog = openDialog();
+    fireEvent.click(dialog.getByRole("radio", { name: IN_PLACE }));
+    giveReason(dialog, "Checked in the dashboard");
+    fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+
+    await dialog.findByRole("alert");
+    await screen.findByText("Couldn’t refresh follow-ups");
+    expect(
+      within(screen.getByRole("dialog")).getByRole<HTMLTextAreaElement>(
+        "textbox",
+        { name: "Reason" },
+      ).value,
+    ).toBe("Checked in the dashboard");
+    expect(screen.getByText("1 listed")).toBeTruthy();
+
+    reloadsWith([followUp()]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry", hidden: true }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn’t refresh follow-ups")).toBeNull(),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  describe("where the focus goes", () => {
+    const first = followUp({ id: "first", summary: "First." });
+    const second = followUp({ id: "second", summary: "Second." });
+
+    const heading = () =>
+      screen.getByRole("heading", { name: "Needs attention" });
+
+    async function closes(summary: string, left: (typeof first)[]) {
+      request.mockResolvedValue(answer("dismissed"));
+      const dialog = openDialog(summary);
+      reloadsWith(left);
+      fireEvent.click(dialog.getByRole("radio", { name: DISMISS }));
+      giveReason(dialog, "Checked");
+      fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+      await screen.findByText(`${left.length} listed`);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+
+    it("goes to the next follow-up once one is closed", async () => {
+      show([first, second]);
+      await closes("First.", [second]);
+
+      expect(document.activeElement).toBe(closeButton("Second."));
+    });
+
+    it("goes to the heading of the list after the last one", async () => {
+      show([first, second]);
+      await closes("Second.", [first]);
+
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it("goes back to the button when nothing was closed", async () => {
+      show([first, second]);
+      const dialog = openDialog("First.");
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() =>
+        expect(document.activeElement).toBe(closeButton("First.")),
+      );
+    });
+
+    it("goes to the heading when the follow-up is gone by then", async () => {
+      request.mockRejectedValue(new TypeError("network"));
+      show([first]);
+      const dialog = openDialog("First.");
+      reloadsWith([]);
+      fireEvent.click(dialog.getByRole("radio", { name: DISMISS }));
+      giveReason(dialog, "Checked");
+      fireEvent.click(dialog.getByRole("button", { name: "Close follow-up" }));
+      await dialog.findByRole("alert");
+      await screen.findByText("Nothing needs follow-up");
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() => expect(document.activeElement).toBe(heading()));
+    });
   });
 });
