@@ -542,7 +542,6 @@ const CALLER_REFUSAL_STATUSES = new Set([401, 403, 409]);
 export function isCallerRefusal(error: ApiHttpError): boolean {
   return (
     CALLER_REFUSAL_STATUSES.has(error.status) ||
-    error.code === SESSION_UNAVAILABLE ||
     /^PGRST30\d$/.test(safeErrorCode(errorCauses(error)) ?? "")
   );
 }
