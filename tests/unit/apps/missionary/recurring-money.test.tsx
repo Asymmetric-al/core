@@ -33,7 +33,7 @@ const fixture = vi.hoisted<{
   expected: number;
   support: Record<
     string,
-    string | string[] | Record<string, string | boolean | null> | null
+    string | boolean | string[] | Record<string, string | boolean | null> | null
   >;
 }>(() => ({
   currency: "USD",
@@ -219,6 +219,54 @@ describe("recurring gift currency", () => {
     ).resolves.toBeTruthy();
     expect(screen.getByText("Stop pending")).toBeTruthy();
   });
+
+  it.each([
+    ["active", [], /active|next scheduled date|no upcoming gift/i],
+    ["past_due", ["Past due"], /next scheduled date|no upcoming gift/i],
+    ["stop_pending", ["Stop pending"], /payments may continue/i],
+  ])(
+    "says that a %s gift is not being collected, and promises nothing",
+    async (status, badges, untrue) => {
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fixture.support = { status, next_date: null, uncollected: true };
+      await renderRecurring();
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+      const words = await screen.findByText("Not being collected");
+      const card = words.closest('[data-slot="card"]');
+
+      for (const badge of badges) {
+        expect(card?.textContent).toContain(badge);
+      }
+
+      expect(card?.textContent).toContain("$50.00 a month");
+      expect(card?.textContent).not.toMatch(untrue);
+    },
+  );
+
+  it.each<Record<string, boolean>>([{ uncollected: false }, {}])(
+    "shows a gift as active with its next date when the answer says %j about collection",
+    async (collection) => {
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fixture.support = {
+        ...collection,
+        status: "active",
+        next_date: "2027-03-10",
+      };
+      await renderRecurring();
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+      await expect(
+        screen.findByText("Next scheduled date Mar 10, 2027"),
+      ).resolves.toBeTruthy();
+      expect(screen.getByText("Active")).toBeTruthy();
+      expect(screen.queryByText(/not being collected/i)).toBeNull();
+    },
+  );
 
   it.each([
     [

@@ -17,7 +17,12 @@ import {
   pauseOp,
   resumeOp,
 } from "../issue-2685/al813-pause-harness";
-import { dayFrom } from "../issue-2685/al813-skip-harness";
+import {
+  answerSkip,
+  dayFrom,
+  skipOp,
+  skippableGift,
+} from "../issue-2685/al813-skip-harness";
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import { readRowId } from "../../../fixtures/pg-results";
 import {
@@ -47,6 +52,14 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const MIGRATION =
   "supabase/migrations/20270357295000_al2671_missionary_monthly_support.sql";
+
+const BEFORE_PANEL =
+  /CREATE OR REPLACE FUNCTION tenant_guard\.missionary_recurring_support[\s\S]+?\$function\$;/.exec(
+    readFileSync(
+      "supabase/migrations/rollback_20270357345000_al2671_partner_panel_gifts.sql",
+      "utf-8",
+    ),
+  )?.[0] ?? "";
 
 const READER = "public.missionary_monthly_support(uuid[])";
 const LINES = "private.worker_monthly_lines(uuid,uuid)";
@@ -86,6 +99,10 @@ const homeSchema = z.object({
     ),
   }),
 });
+
+const panelSchema = z.array(
+  z.looseObject({ donor_id: z.string().nullable(), amount_cents: z.number() }),
+);
 
 const partnersSchema = z.object({
   donors: z.array(
@@ -279,7 +296,11 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function providerAmount(owner: Worker, of: Monthly, cents: number) {
+    async function providerAmount(
+      owner: Worker,
+      of: { leg: string; line: string },
+      cents: number,
+    ) {
       await role(db, null);
       await db.query(
         `INSERT INTO public.recurring_item_bindings (tenant_id, leg_id, line_id, item_id, active_cents, is_current)
@@ -391,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
       return { ...current, named_donor_ids };
     }
 
-    async function panel(
+    async function panelAnswer(
       who: PostgrestCaller,
       donorIds: string[] | null = null,
     ) {
@@ -404,16 +425,24 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.ok, answer.message).toBe(true);
 
-      return MissionarySupportLine.array()
+      return panelSchema
         .parse(answer.rows[0]?.lines)
+        .toSorted((a, b) => a.amount_cents - b.amount_cents);
+    }
+
+    async function panel(
+      who: PostgrestCaller,
+      donorIds: string[] | null = null,
+    ) {
+      return MissionarySupportLine.array()
+        .parse(await panelAnswer(who, donorIds))
         .map(({ donor_id, amount_cents, currency, status, pause }) => ({
           donor_id,
           amount_cents,
           currency,
           status,
           pause,
-        }))
-        .toSorted((a, b) => a.amount_cents - b.amount_cents);
+        }));
     }
 
     async function pausedOnPanel(who: PostgrestCaller) {
@@ -432,6 +461,74 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, $2, $3, 1, 'opened', current_date - 1, $4, 'system')`,
         [owner.tenant, of.group, of.cohort, resumesOn],
       );
+    }
+
+    async function atProvider(leg: string, status: string) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.recurring_execution_legs SET p_status = $2 WHERE id = $1",
+        [leg, status],
+      );
+    }
+
+    async function addLeg(
+      owner: Worker,
+      of: Monthly,
+      leg: { cohort: string; index: number; status: string; cents: number },
+    ) {
+      await role(db, null);
+
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.recurring_execution_legs
+               (tenant_id, cohort_id, leg_index, binding_epoch, provider_account_id, livemode, sub_id, is_current, p_status)
+             VALUES ($1, $2, $3, 1, $4, false, $5, true, $6) RETURNING id`,
+            [
+              owner.tenant,
+              leg.cohort,
+              leg.index,
+              owner.side.account,
+              `sub_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
+              leg.status,
+            ],
+          )
+        ).rows[0],
+      );
+
+      await providerAmount(owner, { ...of, leg: id }, leg.cents);
+    }
+
+    async function addCohort(
+      owner: Worker,
+      of: Monthly,
+      cohort: { daysLater: number; status: string; cents: number },
+    ) {
+      await role(db, null);
+
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.recurring_cohorts
+               (tenant_id, group_id, binding_id, provider_account_id, livemode, ctrl_state, cohort_rev, created_at)
+             SELECT c.tenant_id, c.group_id, c.binding_id, c.provider_account_id, c.livemode, c.ctrl_state, 2,
+                    c.created_at + make_interval(days => $2)
+               FROM public.recurring_cohorts AS c WHERE c.id = $1 RETURNING id`,
+            [of.cohort, cohort.daysLater],
+          )
+        ).rows[0],
+      );
+
+      await db.query(
+        `INSERT INTO public.recurring_schedule_epochs
+           (tenant_id, cohort_id, epoch_num, cadence, giving_tz, anchor_date, anchor_day, effective_date)
+         SELECT e.tenant_id, $2, e.epoch_num, e.cadence, e.giving_tz, e.anchor_date, e.anchor_day, e.effective_date
+           FROM public.recurring_schedule_epochs AS e WHERE e.cohort_id = $1`,
+        [of.cohort, id],
+      );
+      await addLeg(owner, of, { ...cohort, cohort: id, index: 1 });
+
+      return id;
     }
 
     async function workerOf(gift: Gift): Promise<Worker> {
@@ -752,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(pausedOnPanel(owner)).resolves.toBe(0);
       }));
 
-    it("lists on the partner panel each line Home and Partners count, to the worker or to the worker's own fund, and no other", () =>
+    it("lists on the partner panel each line Home and Partners count for a named partner, to the worker or to the worker's own fund, and no other", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const owner = await missionaryIn(A);
@@ -786,6 +883,7 @@ describe.skipIf(!ADMIN_URL)(
         await monthly(owner, { ...ofAda, amount: 90, anonymous: true });
         await monthly(owner, { ...ofAda, amount: 777, needsProof: true });
         await monthly(owner, { donor: quiet, fund, amount: 17 });
+        await monthly(owner, { donor: quiet, amount: 19 });
         await hold(
           owner,
           await monthly(owner, { ...ofAda, amount: 3100, currency: "kwd" }),
@@ -819,8 +917,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(panel(owner, [ada])).resolves.toEqual(named);
         await expect(panel(owner)).resolves.toEqual([
-          { ...line, donor_id: null, amount_cents: 17 },
-          { ...line, donor_id: null, amount_cents: 90 },
+          { ...line, donor_id: null, amount_cents: 19 },
           ...named,
         ]);
         await expect(panel(owner, [quiet, noor])).resolves.toEqual([]);
@@ -829,7 +926,7 @@ describe.skipIf(!ADMIN_URL)(
             giver_count: 3,
             monthly: [
               { currency: "kwd", cents: 2345 },
-              { currency: "usd", cents: 17 + 90 + 410 + 700 + 1150 },
+              { currency: "usd", cents: 17 + 19 + 90 + 410 + 700 + 1150 },
             ],
           },
           paused: {
@@ -853,7 +950,6 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(panel(colleague)).resolves.toEqual([
           { ...line, donor_id: null, amount_cents: 5000 },
-          { ...line, donor_id: null, amount_cents: 5100 },
         ]);
         expect((await standings(colleague)).current).toEqual({
           giver_count: 1,
@@ -955,6 +1051,225 @@ describe.skipIf(!ADMIN_URL)(
           [ending],
         );
         await paused("active", null);
+      }));
+
+    it.each([
+      { status: "active", provider: "active", uncollected: false },
+      { status: "active", provider: "trialing", uncollected: false },
+      { status: "active", provider: "paused", uncollected: true },
+      { status: "active", provider: "unpaid", uncollected: true },
+      { status: "past_due", provider: "past_due", uncollected: false },
+      { status: "past_due", provider: "paused", uncollected: true },
+      { status: "stop_pending", provider: "active", uncollected: false },
+      { status: "stop_pending", provider: "unpaid", uncollected: true },
+      { status: "cancelled", provider: "unpaid", uncollected: false },
+      { status: "not_started", provider: "paused", uncollected: false },
+    ])(
+      "says on the panel whether a gift that is $status and $provider at the provider is collected, as Home counts it",
+      ({ status, provider, uncollected }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const owner = await missionaryIn(A);
+          const donor = await partnerOf(owner, "Some Partner");
+          const gift = await monthly(owner, { donor, status, amount: 900 });
+          await atProvider(gift.leg, provider);
+
+          const answer = await panelAnswer(owner, [donor]);
+
+          expect(
+            answer.map((line) => ({
+              ...line,
+              next_date: Boolean(line.next_date),
+            })),
+          ).toEqual([
+            {
+              donor_id: donor,
+              amount_cents: 900,
+              currency: "usd",
+              status,
+              next_date:
+                !uncollected && ["active", "past_due"].includes(status),
+              skipped_next: null,
+              skipped_dates: [],
+              pause: null,
+              invoice_status: null,
+              uncollected,
+            },
+          ]);
+          expect((await standings(owner)).uncollected.giver_count).toBe(
+            uncollected ? 1 : 0,
+          );
+        }),
+    );
+
+    it("says that a gift is paused, not that it is uncollected, when the partner paused it and the provider holds it too, as Home counts it", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const donor = await partnerOf(owner, "Some Partner");
+        const gift = await monthly(owner, { donor, amount: 900 });
+        const resumesOn = dayFrom(40);
+        await hold(owner, gift, resumesOn);
+        await atProvider(gift.leg, "paused");
+
+        await expect(panelAnswer(owner, [donor])).resolves.toMatchObject([
+          {
+            next_date: null,
+            pause: { resumes_on: resumesOn, indefinite: false },
+            uncollected: false,
+          },
+        ]);
+        await expect(standings(owner)).resolves.toMatchObject({
+          current: NONE,
+          paused: { giver_count: 1 },
+          uncollected: NONE,
+        });
+      }));
+
+    it("gives no coming date, not even a skipped one, for a gift the provider does not collect", () =>
+      inTx(db, async () => {
+        const gift = await skippableGift(db);
+        const owner = await workerOf(gift);
+        await answerSkip(db, gift, await skipOp(db, gift));
+
+        await expect(panelAnswer(owner, [gift.donorId])).resolves.toMatchObject(
+          [
+            {
+              next_date: gift.following,
+              skipped_next: gift.next,
+              uncollected: false,
+            },
+          ],
+        );
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.recurring_execution_legs SET p_status = 'paused' WHERE cohort_id = $1",
+          [gift.cohort],
+        );
+
+        await expect(panelAnswer(owner, [gift.donorId])).resolves.toMatchObject(
+          [{ next_date: null, skipped_next: null, uncollected: true }],
+        );
+      }));
+
+    it("takes the amount and the provider's status from the newest subscription's first part, as Home does", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const donor = await partnerOf(owner, "Moved Partner");
+
+        const gift = async (currency: string, status: string) => {
+          const made = await monthly(owner, { donor, amount: 50, currency });
+          await providerAmount(owner, made, 1111);
+          await atProvider(made.leg, status);
+
+          return made;
+        };
+
+        const renewed = await gift("usd", "paused");
+
+        const newest = await addCohort(owner, renewed, {
+          daysLater: 1,
+          status: "active",
+          cents: 2222,
+        });
+
+        await addLeg(owner, renewed, {
+          cohort: newest,
+          index: 2,
+          status: "unpaid",
+          cents: 3333,
+        });
+
+        await addCohort(owner, await gift("jpy", "active"), {
+          daysLater: -1,
+          status: "unpaid",
+          cents: 4444,
+        });
+        await addCohort(owner, await gift("kwd", "active"), {
+          daysLater: 1,
+          status: "unpaid",
+          cents: 5555,
+        });
+
+        await expect(panelAnswer(owner, [donor])).resolves.toMatchObject([
+          { amount_cents: 1111, currency: "jpy", uncollected: false },
+          { amount_cents: 2222, currency: "usd", uncollected: false },
+          { amount_cents: 5555, currency: "kwd", uncollected: true },
+        ]);
+        await expect(standings(owner)).resolves.toMatchObject({
+          current: {
+            monthly: [
+              { currency: "jpy", cents: 1111 },
+              { currency: "usd", cents: 2222 },
+            ],
+          },
+          uncollected: { monthly: [{ currency: "kwd", cents: 5555 }] },
+        });
+      }));
+
+    it("answers for a giver who may not be named exactly what the reader before this migration answered, and more only for a named partner", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const fund = await workerFund(owner);
+        const named = await partnerOf(owner, "Named Partner");
+        const hidden = await partnerOf(owner, "Hidden Partner", true);
+        const kept = await partnerOf(owner, "Restricted Partner");
+        await restrict(kept);
+        let cents = 100;
+
+        for (const giver of [
+          { donor: named },
+          { donor: named, anonymous: true },
+          { donor: hidden },
+          { donor: kept },
+          {},
+        ]) {
+          for (const to of [{}, { fund }]) {
+            for (const status of ["active", "past_due", "stop_pending"]) {
+              for (const state of ["running", "paused", "uncollected"]) {
+                cents += 1;
+
+                const gift = await monthly(owner, {
+                  ...giver,
+                  ...to,
+                  status,
+                  amount: cents,
+                });
+
+                if (state === "paused") {
+                  await hold(owner, gift, dayFrom(40));
+                } else if (state === "uncollected") {
+                  await atProvider(gift.leg, "paused");
+                }
+              }
+            }
+          }
+        }
+
+        const after = await panelAnswer(owner);
+
+        await expect(
+          panelAnswer(owner, [named, hidden, kept]),
+        ).resolves.toEqual(after.filter((line) => line.donor_id === named));
+
+        await role(db, null);
+        await db.query(BEFORE_PANEL);
+        const before = await panelAnswer(owner);
+
+        const unnamed = (lines: typeof after) =>
+          lines.filter((line) => line.donor_id === null);
+
+        const mine = (lines: typeof after) =>
+          lines.filter((line) => line.donor_id === named);
+
+        expect(before).toHaveLength(9 * 5);
+        expect(unnamed(before)).toHaveLength(9 * 4);
+        expect(unnamed(after)).toEqual(unnamed(before));
+        expect(mine(before)).toHaveLength(9);
+        expect(mine(after)).toHaveLength(9 * 2);
       }));
 
     it("gives the paused amount per currency, and hides all of it once it holds an unnamed gift", () =>

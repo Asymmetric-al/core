@@ -86,6 +86,10 @@ function supportSchedule(line: MissionarySupportRow) {
     return line.pause.indefinite ? "Paused indefinitely" : "Paused";
   }
 
+  if (line.uncollected) {
+    return "Not being collected";
+  }
+
   if (line.status === "stop_pending") {
     return "Payments may continue until the stop is confirmed.";
   }
@@ -154,12 +158,16 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
                 : null}
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant={line.status === "past_due" ? "destructive" : "outline"}
-              >
-                {SUPPORT_STATUS[line.status]}
-              </Badge>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              {line.uncollected && line.status === "active" ? null : (
+                <Badge
+                  variant={
+                    line.status === "past_due" ? "destructive" : "outline"
+                  }
+                >
+                  {SUPPORT_STATUS[line.status]}
+                </Badge>
+              )}
               {line.invoice_status === "payment_failed" ? (
                 <Badge variant="destructive">Last payment failed</Badge>
               ) : null}

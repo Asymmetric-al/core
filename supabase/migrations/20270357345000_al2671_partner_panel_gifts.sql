@@ -4,16 +4,26 @@
 --   * private.worker_recurring_lines(uuid, uuid), new: the lines of monthly
 --     gifts that count for a worker. They go to the worker or to a fund of the
 --     worker, are active and are not the fee line. The text is the first part of
---     private.worker_monthly_lines.
+--     private.worker_monthly_lines. It also says which of the two a line is.
 --   * private.worker_monthly_lines(uuid, uuid), replaced: takes its lines from
 --     that function. Its answer is the same.
 --   * tenant_guard.missionary_recurring_support(uuid, uuid[], integer),
 --     replaced: takes its lines from that function too, where it read only the
---     lines addressed to the worker. A gift that waits for its stop now carries
---     its pause and resume date, as Home counts it; it still has no next date
---     and no skipped date. Who is named does not change. It joins the worker's
---     lines to their gifts first (MATERIALIZED), so the naming rule runs for the
---     worker's gifts only and never for every gift of the organization.
+--     lines addressed to the worker. For a line whose partner is named:
+--       - a gift that waits for its stop now carries its pause and resume date,
+--         as Home counts it; it still has no next date and no skipped date;
+--       - a new key, uncollected, is true for a gift Home counts as uncollected:
+--         the provider has its subscription as unpaid or paused, and the partner
+--         did not pause it. While the provider collects nothing there is no next
+--         date and no skipped date. The running release ignores the new key.
+--     A line whose partner may not be named keeps the answer it had: only gifts
+--     addressed to the worker, no pause for a gift that waits for its stop, and
+--     no new key. Who is named does not change.
+--     The amount and the provider's status come from the newest cohort and its
+--     lowest current leg, as in private.worker_monthly_lines.
+--     The worker's lines are joined to their gifts first (MATERIALIZED), so the
+--     naming rule runs for the worker's gifts only and never for every gift of
+--     the organization.
 --   * public.missionary_own_pledge_rows(uuid[], boolean, uuid, integer),
 --     replaced: payment_method is null on every row. The column stays, because
 --     the running release reads this shape; a later contract migration drops it.
@@ -70,21 +80,21 @@ END
 $check$;
 
 CREATE FUNCTION private.worker_recurring_lines(p_tenant_id uuid, p_worker_id uuid)
-RETURNS TABLE (id uuid, group_id uuid)
+RETURNS TABLE (id uuid, group_id uuid, to_worker boolean)
 LANGUAGE sql
 STABLE
 SECURITY INVOKER
 ROWS 100
 SET search_path = ''
 AS $function$
-  SELECT line.id, line.group_id
+  SELECT line.id, line.group_id, TRUE
     FROM public.recurring_lines AS line
    WHERE line.tenant_id = p_tenant_id
      AND line.missionary_id = p_worker_id
      AND line.status = 'active'
      AND NOT line.is_fee_cover
   UNION ALL
-  SELECT line.id, line.group_id
+  SELECT line.id, line.group_id, FALSE
     FROM public.funds AS fund
     JOIN public.recurring_lines AS line
       ON line.tenant_id = fund.tenant_id
@@ -314,7 +324,8 @@ BEGIN
            g.created_at,
            g.commitment_status,
            g.currency,
-           own.id AS line_id
+           own.id AS line_id,
+           own.to_worker
       FROM private.worker_recurring_lines(v_ctx.tenant_id, v_worker) AS own
       JOIN public.recurring_groups AS g ON g.tenant_id = v_ctx.tenant_id AND g.id = own.group_id
      WHERE g.needs_proof IS FALSE
@@ -324,31 +335,38 @@ BEGIN
            l.commitment_status,
            l.currency,
            l.line_id,
+           l.to_worker,
            CASE
              WHEN l.is_anonymous IS FALSE
               AND private.donor_named_to_worker_by_id(l.tenant_id, l.donor_id, v_worker)
              THEN l.donor_id
            END AS donor_id,
-           (SELECT COALESCE(b.active_cents, t.amount_cents)
-              FROM public.recurring_line_terms AS t
-              JOIN public.recurring_cohorts AS c ON c.tenant_id = t.tenant_id AND c.group_id = t.group_id
-              LEFT JOIN public.recurring_execution_legs AS x ON x.tenant_id = t.tenant_id AND x.cohort_id = c.id AND x.is_current
-              LEFT JOIN public.recurring_item_bindings AS b ON b.tenant_id = t.tenant_id AND b.leg_id = x.id AND b.line_id = t.line_id AND b.is_current
-             WHERE t.tenant_id = l.tenant_id AND t.group_id = l.group_id AND t.line_id = l.line_id AND t.by_kind = 'intake'
-             ORDER BY t.version_num DESC
-             LIMIT 1) AS amount_cents
-      FROM "lines" AS l
+           charge.amount_cents,
+           charge.stopped
+      FROM "lines" AS l, LATERAL (
+       SELECT COALESCE(b.active_cents, t.amount_cents) AS amount_cents,
+              COALESCE(x.p_status IN ('unpaid', 'paused'), FALSE) AS stopped
+         FROM public.recurring_line_terms AS t
+         JOIN public.recurring_cohorts AS c ON c.tenant_id = t.tenant_id AND c.group_id = t.group_id
+         LEFT JOIN public.recurring_execution_legs AS x ON x.tenant_id = t.tenant_id AND x.cohort_id = c.id AND x.is_current
+         LEFT JOIN public.recurring_item_bindings AS b ON b.tenant_id = t.tenant_id AND b.leg_id = x.id AND b.line_id = t.line_id AND b.is_current
+        WHERE t.tenant_id = l.tenant_id AND t.group_id = l.group_id AND t.line_id = l.line_id AND t.by_kind = 'intake'
+        ORDER BY t.version_num DESC, c.created_at DESC, c.id DESC, x.leg_index
+        LIMIT 1
+     ) AS charge
   ), "shown" AS (
     SELECT s.*
       FROM "support" AS s
-     WHERE s.amount_cents IS NOT NULL
-       AND (p_donor_ids IS NULL OR s.donor_id = ANY (p_donor_ids))
+     WHERE CASE WHEN p_donor_ids IS NULL THEN s.to_worker OR s.donor_id IS NOT NULL
+                ELSE s.donor_id = ANY (p_donor_ids) END
      ORDER BY s.created_at DESC, s.line_id
      LIMIT v_limit
   ), "skips" AS (
     SELECT DISTINCT ON (s.group_id) s.group_id,
+           s.commitment_status <> 'stop_pending' AND (s.donor_id IS NULL OR NOT s.stopped) AS coming,
            private.recurring_schedule_facts(v_ctx.tenant_id, c.id,
-             CASE WHEN s.commitment_status IN ('active', 'past_due', 'stop_pending')
+             CASE WHEN s.commitment_status IN ('active', 'past_due')
+                    OR (s.commitment_status = 'stop_pending' AND s.donor_id IS NOT NULL)
                   THEN private.recurring_next_date(e.giving_tz, e.anchor_day, e.final_date) END) AS facts
       FROM "shown" AS s
       JOIN public.recurring_cohorts AS c ON c.tenant_id = v_ctx.tenant_id AND c.group_id = s.group_id
@@ -360,9 +378,9 @@ BEGIN
            'amount_cents', s.amount_cents,
            'currency', s.currency,
            'status', s.commitment_status,
-           'next_date', CASE WHEN s.commitment_status <> 'stop_pending' THEN sk.facts -> 'next_date' END,
+           'next_date', CASE WHEN sk.coming THEN sk.facts -> 'next_date' END,
            -- A donor's request is shown once it holds, never while it is open.
-           'skipped_next', CASE WHEN s.commitment_status <> 'stop_pending' AND sk.facts #>> '{skip,state}' = 'confirmed' THEN sk.facts #> '{skip,date}' END,
+           'skipped_next', CASE WHEN sk.coming AND sk.facts #>> '{skip,state}' = 'confirmed' THEN sk.facts #> '{skip,date}' END,
            'pause', CASE WHEN sk.facts #>> '{pause,state}' IN ('paused', 'resume_blocked')
                          THEN pg_catalog.jsonb_build_object('resumes_on', sk.facts #> '{pause,resumes_on}',
                            'indefinite', sk.facts #>> '{pause,starts_on}' IS NOT NULL AND sk.facts #>> '{pause,resumes_on}' IS NULL) END,
@@ -375,7 +393,11 @@ BEGIN
               ORDER BY i.period_start DESC NULLS LAST, i.period_end DESC NULLS LAST,
                        i.created_at DESC, i.id DESC
               LIMIT 1)
-         ) ORDER BY s.created_at DESC, s.line_id), '[]'::jsonb)
+         ) || CASE WHEN s.donor_id IS NULL THEN '{}'::jsonb ELSE pg_catalog.jsonb_build_object(
+           'uncollected', s.stopped
+             AND s.commitment_status IN ('active', 'past_due', 'stop_pending')
+             AND (sk.facts #>> '{pause,state}' IN ('paused', 'resume_blocked')) IS NOT TRUE)
+         END ORDER BY s.created_at DESC, s.line_id), '[]'::jsonb)
     INTO v_rows
     FROM "shown" AS s
     LEFT JOIN "skips" AS sk ON sk.group_id = s.group_id;
