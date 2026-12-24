@@ -20,7 +20,7 @@
 | `public.read_accounting_release(uuid, uuid, uuid)`                                             | INVOKER  | `postgres` (owner), `authenticated`     |
 | `authz.assignment_capabilities(uuid)`                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357316000_al1063_accounting_release.sql` adds four guarded human commands with their `public` wrappers. The three reads need `accounting.view` and write nothing. `create_accounting_release` needs `accounting.release`. It writes one release with its gifts, their posting intents and one evidence record, and one audit row, or nothing. It posts no journal entry and calls nothing outside the database.
+Migration `20270357339900_al1063_accounting_release.sql` adds four guarded human commands with their `public` wrappers. The three reads need `accounting.view` and write nothing. `create_accounting_release` needs `accounting.release`. It writes one release with its gifts, their posting intents and one evidence record, and one audit row, or nothing. It posts no journal entry and calls nothing outside the database.
 
 No request role reads the three new tables, the service role included. The trigger functions are definers and nobody may call them. They refuse, for every role that writes, a release that is not whole, a row added to a release that was made before, and a posting intent without a release.
 
