@@ -1,6 +1,6 @@
 "use client";
 
-import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { withAppBasePath } from "@asym/database/document-reload";
 import { leaveInsteadOfReloading } from "@asym/database/document-reload-claim";
 import {
   continuesDocumentSession,
@@ -535,12 +535,6 @@ function defaultNotify(message: string) {
   }
 }
 
-function defaultRedirect(href: string) {
-  if (typeof window !== "undefined") {
-    loadDocument(withAppBasePath(href));
-  }
-}
-
 export async function signOutClientSession(
   options: SignOutClientSessionOptions = {},
 ): Promise<SignOutClientSessionResult> {
@@ -551,10 +545,11 @@ export async function signOutClientSession(
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
 
-  const leaving =
-    options.redirectTo === undefined || options.redirect
-      ? null
-      : leaveInsteadOfReloading(withAppBasePath(options.redirectTo));
+  const destination = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
+
+  const leaving = options.redirect
+    ? null
+    : leaveInsteadOfReloading(withAppBasePath(destination));
 
   function serverSignOutFailed(cause: unknown): ServerSignOutResult {
     logger.warn("[auth] server signout request failed", cause);
@@ -633,13 +628,8 @@ export async function signOutClientSession(
   queryCacheSignal = null;
   clearClientQueryCache(logger);
 
-  if (leaving) {
-    leaving.go();
-  } else {
-    (options.redirect ?? defaultRedirect)(
-      options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT,
-    );
-  }
+  leaving?.go();
+  options.redirect?.(destination);
 
   return { ok: true, redirected: true };
 }

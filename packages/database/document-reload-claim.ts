@@ -201,28 +201,7 @@ export function pruneRefusedDocumentReloadClaims(
 /** Whether this document has begun its reload: one per document. */
 let reloadBegun = false;
 
-let leavingFor: string | null = null;
-
-export interface DocumentLeave {
-  readonly go: () => void;
-  readonly stay: () => void;
-}
-
-export function leaveInsteadOfReloading(href: string): DocumentLeave {
-  leavingFor = href;
-
-  return {
-    go() {
-      if (!reloadBegun) {
-        reloadBegun = true;
-        loadDocument(href);
-      }
-    },
-    stay() {
-      leavingFor = null;
-    },
-  };
-}
+let leaving: { owedReload: DocumentReloadCause | null } | null = null;
 
 /**
  * Reloads the document if this tab may (`claimDocumentReload`); `false`
@@ -240,17 +219,55 @@ export function requestDocumentReload(
     return true;
   }
 
+  if (leaving && readBrowserSessionSignal() === null) {
+    leaving.owedReload = cause;
+
+    return true;
+  }
+
   if (!claimDocumentReload(cause)) {
     return false;
   }
 
   reloadBegun = true;
-
-  if (leavingFor !== null && readBrowserSessionSignal() === null) {
-    loadDocument(leavingFor);
-  } else {
-    reloadDocument();
-  }
+  reloadDocument();
 
   return true;
+}
+
+export interface DocumentLeave {
+  readonly go: () => void;
+  readonly stay: () => void;
+}
+
+function forgetNavigation() {
+  reloadBegun = false;
+  leaving = null;
+}
+
+export function leaveInsteadOfReloading(href: string): DocumentLeave {
+  const leave: NonNullable<typeof leaving> = { owedReload: null };
+  leaving = leave;
+  reloadBegun = false;
+
+  return {
+    go() {
+      if (reloadBegun) {
+        return;
+      }
+
+      reloadBegun = true;
+      window.addEventListener("pagehide", forgetNavigation, { once: true });
+      loadDocument(href);
+    },
+    stay() {
+      if (leaving === leave) {
+        leaving = null;
+      }
+
+      if (leave.owedReload) {
+        requestDocumentReload(leave.owedReload);
+      }
+    },
+  };
 }

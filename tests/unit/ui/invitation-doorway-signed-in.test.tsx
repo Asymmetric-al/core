@@ -274,12 +274,12 @@ test("opens the sign-in page also when the page's own watch notices the end of t
 
   const answered = signedOut();
   expect(requestDocumentReload("refused")).toBe(true);
+  expect(loadDocument).not.toHaveBeenCalled();
+
+  await act(async () => answer.resolve(answered));
   expect(loadDocument).toHaveBeenCalledExactlyOnceWith(AFTER_SIGN_OUT, {
     replace: false,
   });
-
-  await act(async () => answer.resolve(answered));
-  expect(loadDocument).toHaveBeenCalledOnce();
   expect(reload).not.toHaveBeenCalled();
 });
 

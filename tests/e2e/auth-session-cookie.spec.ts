@@ -76,6 +76,12 @@ const SESSION = /^sb-[^.]+-auth-token(?:\.\d+)?$/;
 const SIGNED_OUT_HERE =
   "You signed out in this browser. Unsaved changes on open pages were not kept.";
 
+const SIGNED_OUT_ADDRESS = /^https?:\/\/[^/]+\/login\?reason=signed_out$/;
+
+function signedOutNotice(page: Page) {
+  return page.getByText(SIGNED_OUT_HERE).filter({ visible: true });
+}
+
 test.beforeAll(async () => {
   const { project } = test.info();
   const surface = SURFACES.get(project.name);
@@ -321,13 +327,18 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
         (response) =>
           new URL(response.url()).pathname === "/api/auth/signout" &&
           response.request().method() === "POST",
+        { timeout: 45_000 },
       ),
       signOut.click(),
     ]);
 
     expect(ended.status()).toBe(200);
     await expect(
-      second.getByText(SIGNED_OUT_HERE),
+      second,
+      "the tab that signs out goes to sign-in once",
+    ).toHaveURL(SIGNED_OUT_ADDRESS, { timeout: 20_000 });
+    await expect(
+      signedOutNotice(second),
       "sign-in says why, on every surface",
     ).toBeVisible({ timeout: 20_000 });
     expect(
@@ -1190,12 +1201,12 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
       })
       .click();
     await tab.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-    await expect(tab).toHaveURL(/^https?:\/\/[^/]+\/login\?reason=signed_out$/);
-    await expect(tab.getByText(SIGNED_OUT_HERE)).toBeVisible();
+    await expect(tab).toHaveURL(SIGNED_OUT_ADDRESS);
+    await expect(signedOutNotice(tab)).toBeVisible();
 
     await page.bringToFront();
     await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/);
-    await expect(page.getByText(SIGNED_OUT_HERE)).toBeVisible();
+    await expect(signedOutNotice(page)).toBeVisible();
     await expect(page.locator("textarea")).toHaveCount(0);
     expect(await savedNotes()).toEqual([]);
   });
@@ -1662,11 +1673,12 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
       })
       .click();
     await tab.getByRole("menuitem", { name: "Sign out", exact: true }).click();
-    await expect(tab.getByText(SIGNED_OUT_HERE)).toBeVisible();
+    await expect(tab).toHaveURL(SIGNED_OUT_ADDRESS);
+    await expect(signedOutNotice(tab)).toBeVisible();
 
     await page.bringToFront();
     await expect(page).toHaveURL((url) => url.pathname === "/login");
-    await expect(page.getByText(SIGNED_OUT_HERE)).toBeVisible();
+    await expect(signedOutNotice(page)).toBeVisible();
     expect(await page.content()).not.toContain(typed.typed);
   });
 
