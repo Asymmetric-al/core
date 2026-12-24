@@ -13,39 +13,45 @@ export function useDecideTerms(onSaved: () => void) {
   const queryClient = useQueryClient();
   const attempt = useRef({ id: "", content: "" });
 
+  const reload = () =>
+    queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
+
+  const isStored = (command: DecideTerms) => {
+    const latest = queryClient.getQueryData<DonorTermsAnswer>(TERMS_QUERY_KEY);
+
+    return (
+      latest?.state === "found" && fateOf(command, latest.terms) === "stored"
+    );
+  };
+
   return useMutation({
-    mutationFn: (command: DecideTerms) => {
+    mutationFn: async (command: DecideTerms) => {
       const content = JSON.stringify(command);
 
       if (attempt.current.content !== content) {
         attempt.current = { id: crypto.randomUUID(), content };
       }
 
-      return decideDonorTerms(command, attempt.current.id);
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
-      onSaved();
-    },
-    onError: async (error, command) => {
-      const lost = isUnknownOutcome(error);
+      try {
+        await decideDonorTerms(command, attempt.current.id);
+      } catch (error) {
+        const lost = isUnknownOutcome(error);
 
-      if (!lost) {
-        attempt.current = { id: "", content: "" };
+        if (!lost) {
+          attempt.current = { id: "", content: "" };
+        }
+
+        await reload();
+
+        if (lost && isStored(command)) {
+          return;
+        }
+
+        throw error;
       }
 
-      await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
-
-      const latest =
-        queryClient.getQueryData<DonorTermsAnswer>(TERMS_QUERY_KEY);
-
-      if (
-        lost &&
-        latest?.state === "found" &&
-        fateOf(command, latest.terms) === "stored"
-      ) {
-        onSaved();
-      }
+      await reload();
     },
+    onSuccess: onSaved,
   });
 }

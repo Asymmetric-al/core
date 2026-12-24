@@ -864,6 +864,11 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await capture(page, "terms-history", terms);
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     expect(await cutOff(terms)).toBe(false);
+    expect(
+      await terms
+        .getByText("Your decision is saved")
+        .evaluate((title) => title.scrollHeight > title.clientHeight),
+    ).toBe(false);
     await expectNoSidewaysScroll(page);
     await capture(page, "terms-large-text", terms);
   });

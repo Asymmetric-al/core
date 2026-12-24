@@ -261,6 +261,7 @@ const save = (view: Section) => click(view, "Save decision");
 
 const focused = (text: string) =>
   waitFor(() => {
+    expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.textContent).toContain(text);
   });
 
@@ -526,6 +527,7 @@ describe("AL-3702: the terms of the donors", () => {
     ]);
     const view = await section();
     expect(view.getByText("A missionary’s fund")).toBeTruthy();
+    expect(view.queryByText(/gift is waiting|books yet/u)).toBeNull();
     expect(view.queryByText(/Why:/u)).toBeNull();
     expect(view.queryByRole("button")).toBeNull();
   });
