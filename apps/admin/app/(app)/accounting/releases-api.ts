@@ -119,9 +119,9 @@ export async function createRelease(body: ReleaseAsked, commandId: string) {
       }),
     releaseCreatedSchema,
     {
-      refused: "Nothing was released.",
+      refused: "Nothing was released or posted.",
       unknown:
-        "We couldn’t tell whether the gifts were released. You can try again: they won’t be released twice.",
+        "We couldn’t tell whether the gifts were released and posted. You can try again: they won’t be posted twice.",
     },
   );
 }

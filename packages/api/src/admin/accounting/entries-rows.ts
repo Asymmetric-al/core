@@ -48,6 +48,13 @@ const entryColumns = {
   reference: z.string().nullable(),
   correction: z.string().nullable(),
   corrects_entry_id: z.string().nullable(),
+  source: z
+    .object({
+      contribution_id: z.string().nullable(),
+      release_id: z.string(),
+      release_sequence: z.number(),
+    })
+    .nullable(),
   posted_at: z.string(),
   posted_by_name: z.string().nullable(),
 };
@@ -62,6 +69,11 @@ const wordsOf = (row: z.infer<z.ZodObject<typeof entryColumns>>) => ({
   reference: row.reference,
   correction: row.correction,
   correctsEntryId: row.corrects_entry_id,
+  source: row.source && {
+    contributionId: row.source.contribution_id,
+    releaseId: row.source.release_id,
+    releaseSequence: row.source.release_sequence,
+  },
   postedAt: row.posted_at,
   postedByName: row.posted_by_name,
 });
