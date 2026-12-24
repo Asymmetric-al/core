@@ -329,6 +329,39 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it.each([
+      [
+        "person",
+        { kind: "missionary", worker: id.workers.dnp } as const,
+        "/only-person",
+      ],
+      [
+        "fund",
+        { kind: "project", fund: id.funds.foreign } as const,
+        "/only-fund",
+      ],
+    ])(
+      "asks about the %s a page is about even when the page's saved lists leave it out, as a visit does",
+      async (_name, subject, path) => {
+        await aside(async () => {
+          await db.query("set local session_replication_role = replica");
+          const release = await publish(path, { subject });
+          await db.query(
+            `update public.site_releases
+                set referenced_worker_ids = '{}', referenced_fund_ids = '{}'
+              where id = $1`,
+            [release],
+          );
+          await db.query("set local session_replication_role = origin");
+
+          await expect(admitted(id.hosts.a, path)).resolves.toBeNull();
+          await expect(standingOf(release)).resolves.toMatchObject({
+            served: false,
+          });
+        });
+      },
+    );
+
     describe("the giving section of the home page", () => {
       const givingFund = async (person: Person = "editorA", tenant = id.TA) => {
         const answer = await asRole(db, people)(
