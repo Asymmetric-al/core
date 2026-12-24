@@ -7,7 +7,7 @@ export const PERIOD_STATES = ["open", "soft_closed", "hard_closed"] as const;
 
 export type PeriodState = (typeof PERIOD_STATES)[number];
 
-const periodStateSchema = z.enum(PERIOD_STATES);
+export const periodStateSchema = z.enum(PERIOD_STATES);
 
 export const PERIOD_ACTIONS = [
   "soft_close",

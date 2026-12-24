@@ -136,7 +136,8 @@ export interface ImportPlanProblem {
     | "extra_cell"
     | "malformed_quote"
     | "merged_cell"
-    | "missing_value";
+    | "missing_value"
+    | "totals_row";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
@@ -152,12 +153,19 @@ export interface ImportPlanWarning {
   readonly value: string;
 }
 
+export interface ImportPlanCell {
+  readonly field: string | null;
+  readonly column: number;
+  readonly value: string;
+}
+
 export interface ImportPlanRow {
   readonly ordinal: number;
   readonly disposition: "proposed" | "needs_correction";
   readonly effects: readonly ImportPlanEffect[];
   readonly problems: readonly ImportPlanProblem[];
   readonly warnings: readonly ImportPlanWarning[];
+  readonly cells?: readonly ImportPlanCell[];
 }
 
 export interface ImportPlan extends ImportPlanInputs {
