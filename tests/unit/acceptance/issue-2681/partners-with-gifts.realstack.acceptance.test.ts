@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { NextRequest } from "next/server";
 import { Client } from "pg";
@@ -11,6 +11,7 @@ import {
   postgrestOverPg,
 } from "../issue-2671/postgrest-over-pg";
 import { readRowId } from "../../../fixtures/pg-results";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
 import { GET as donorsGET } from "../../../../packages/api/src/missionary-portal/donors";
 import {
   ADMIN_URL,
@@ -35,7 +36,12 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const FILE = "20270357354700_al2671_partners_with_gifts.sql";
+const FILE = defined(
+  readdirSync("supabase/migrations").find((name) =>
+    /^\d+_al2671_partners_with_gifts\.sql$/.test(name),
+  ),
+);
+
 const READER = "public.missionary_partners_with_gifts(uuid[])";
 const ASK = "SELECT donor_id FROM public.missionary_partners_with_gifts($1)";
 const FIRST = 400;

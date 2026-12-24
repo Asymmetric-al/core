@@ -42,9 +42,8 @@
 -- was created: run this file again.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-partners-with-gifts.md.
--- Down: run rollback_20270357354700_al2671_partners_with_gifts.sql as the
--- migrating postgres role, after the release that calls the reader is no longer
--- serving.
+-- Down: run this file's rollback_ file as the migrating postgres role, after the
+-- release that calls the reader is no longer serving.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
