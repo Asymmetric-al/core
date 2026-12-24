@@ -961,6 +961,19 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   [
+    "task receipt",
+    "public.crm_command_logs",
+    ({ rows, missionary }) => ({
+      actor_user_id: missionary.user,
+      idempotency_key: randomUUID(),
+      request_id: randomUUID(),
+      action: "missionary.task.edit",
+      resource_type: "missionary_task",
+      resource_id: rows.get("other task")?.id,
+      status: "succeeded",
+    }),
+  ],
+  [
     "closed fund",
     "public.funds",
     ({ side, marker }) => ({

@@ -120,6 +120,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
+    "missionary_task_command.expected_version":
+      "public.missionary_tasks:row_version",
+    "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
@@ -236,6 +239,9 @@ const NEW_ROW_ID = new Map(
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "missionary_task_command.command_id":
+      "public.crm_command_logs:idempotency_key",
+    "missionary_task_command.request_id": "public.crm_command_logs:request_id",
     "prepare_native_books.command_id":
       "private.accounting_native_preparations:command_id",
     "publish_workspace_guide.command_id":
@@ -452,6 +458,7 @@ const VALUES = new Map<string, Json>(
     "missionary_posted_lines_page.after_line": 1,
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
+    "missionary_task_command.operation": "update",
     "missionary_task_sort_key.status": "not_started",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",

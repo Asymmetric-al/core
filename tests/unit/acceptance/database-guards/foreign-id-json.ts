@@ -174,6 +174,18 @@ const jsonArguments = {
     namesNoRow: "The function reads only its own arguments and opens no table",
     value: [],
   },
+  "missionary_task_command.patch": {
+    names: (organization) => ({
+      title: "Sweep task",
+      donor_id: idOf(organization, "public.donors"),
+    }),
+  },
+  "missionary_task_command.place": {
+    names: (organization) => ({
+      before_id: idOf(organization, "other task"),
+      after_id: null,
+    }),
+  },
   "missionary_task_page.after": {
     names: (organization) => ({
       done: false,
