@@ -132,7 +132,7 @@ fact, a release or an external provider. Since AL-3702
 of a Legal Entity in Asym, and since
 `20270357298000_al3702_chart_of_accounts.sql` change the accounts of those books
 and record what the board set aside. `accounting.view` reads both.
-Since AL-1055 (`20270357297000_al1055_designation_mapping.sql`) it also lets
+Since AL-1055 (`20270357311000_al1055_designation_mapping.sql`) it also lets
 them choose which Fund those books use for each missionary.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
