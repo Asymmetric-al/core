@@ -358,7 +358,11 @@ export function holdSave(key: string, attempt: number): boolean {
 
   const inFlight = new Map(current.inFlight);
   inFlight.delete(attempt);
-  publish(key, { ...current, inFlight });
+  publish(key, {
+    ...current,
+    hasUnsentText: current.hasUnsentText && inFlight.size > 0,
+    inFlight,
+  });
 
   return true;
 }
