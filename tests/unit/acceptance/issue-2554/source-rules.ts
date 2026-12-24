@@ -33,6 +33,8 @@ const ASSIGNMENTS = new Set([
 
 const PLATFORM_WRITES = new Set(["public.field_policies"]);
 
+const PLATFORM_INSERTS = new Set(["public.workflow_dispatch_requests"]);
+
 export function carrierProblems(file: string, text: string): string[] {
   return RETIRED_CARRIER.test(text)
     ? [`${file}: names the binding carrier, merge candidates or Twenty`]
@@ -115,11 +117,12 @@ export function migrationProblems(migrations: Sources): string[] {
       const code = withoutComments(sql);
 
       const writes = [...code.matchAll(SQL_WRITE)].flatMap(
-        ([, schema = "", name = ""]) => {
+        ([statement, schema = "", name = ""]) => {
           const table = `${schema}.${name}`.toLowerCase();
 
           return table.startsWith(`public.${PHASE_30_TABLE_PREFIX}`) ||
-            PLATFORM_WRITES.has(table)
+            PLATFORM_WRITES.has(table) ||
+            (/^insert/i.test(statement) && PLATFORM_INSERTS.has(table))
             ? []
             : [table];
         },

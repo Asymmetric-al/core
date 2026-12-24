@@ -132,6 +132,9 @@ describe("#2554 direct writes", () => {
     ["DELETE FROM public.crm_record_links;", 2],
     ["INSERT INTO public.imports_migration_runs (id) VALUES (p_id);", 0],
     ["SELECT id FROM public.donors FOR UPDATE;", 0],
+    ["INSERT INTO public.workflow_dispatch_requests (id) VALUES (p_id);", 0],
+    ["UPDATE public.workflow_dispatch_requests SET status = 'pending';", 1],
+    ["DELETE FROM public.workflow_dispatch_requests;", 1],
   ])("judges a migration that holds %s", (sql, count) => {
     const text = `-- imports_migration_\n${sql}`;
 
