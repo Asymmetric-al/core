@@ -40,6 +40,7 @@ import {
   monthlyPartnerCount,
   recentGifts,
 } from "./home/home-model";
+import { supportNotIncluded } from "./money-units";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -308,6 +309,7 @@ function DashboardHomeContent({
               lastMonthCents={metrics.lastMonth.total}
               yearCents={metrics.yearToDate.total}
               monthlyPartners={monthlyPartnerCount(snapshot)}
+              notIncluded={supportNotIncluded(snapshot?.support)}
               metricsLoading={metrics.isLoading}
               metricsFailed={Boolean(metrics.error)}
               onRetryMetrics={metrics.retry}
