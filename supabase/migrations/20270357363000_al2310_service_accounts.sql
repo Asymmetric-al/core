@@ -35,7 +35,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('authz.service_accounts') IS NOT NULL;
--- Down: rollback_20270357361000_al2310_service_accounts.sql, which refuses
+-- Down: rollback_20270357363000_al2310_service_accounts.sql, which refuses
 -- while an account, a grant or an audit record of an agent exists.
 
 BEGIN;

@@ -8,10 +8,10 @@ import { attempt, role, staff } from "../issue-2681/wp8a-rest1-harness";
 import type { Staff } from "../issue-2681/wp8a-rest1-harness";
 
 export const MIGRATION =
-  "supabase/migrations/20270357361000_al2310_service_accounts.sql";
+  "supabase/migrations/20270357363000_al2310_service_accounts.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357361000_al2310_service_accounts.sql";
+  "supabase/migrations/rollback_20270357363000_al2310_service_accounts.sql";
 
 export const TABLES = [
   "authz.service_accounts",
