@@ -362,9 +362,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function renderPreview(observe?: Mock<typeof renderPublicBlocks>) {
+async function renderPreview(
+  observe?: Mock<typeof renderPublicBlocks>,
+  id = "page-1",
+) {
   const page: unknown = await PreviewPage({
-    params: Promise.resolve({ collection: "pages", id: "page-1" }),
+    params: Promise.resolve({ collection: "pages", id }),
   });
 
   if (
@@ -587,7 +590,7 @@ describe("Web Studio private preview page", () => {
       });
       headRead = head;
       standingRead = answer;
-      await renderPreview();
+      await renderPreview(undefined, LIVE_PAGE);
       expect(screen.getByText(label, { exact: true })).toBeTruthy();
       expect(screen.queryByText("Published", { exact: true })).toBeNull();
       expect(screen.queryByText("Draft", { exact: true })).toBeNull();

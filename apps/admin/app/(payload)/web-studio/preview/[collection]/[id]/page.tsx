@@ -218,7 +218,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
 
   const [{ layout, fundsChecked }, publication] = await Promise.all([
     hideClosedFundButtons(page.layout, authedReq),
-    readPreviewPublication(authedReq, doc.id),
+    readPreviewPublication(authedReq, id),
   ]);
 
   const preview = { ...page, layout };
