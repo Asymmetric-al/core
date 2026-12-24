@@ -360,7 +360,7 @@ export function noNextGiftNote(
     starting.length === 0 &&
     known.length > 0 &&
     known.length === continuing.length &&
-    known.every((gift) => !gift.next_date && pauseStanding(gift.pause))
+    known.every((gift) => !gift.next_date && pauseStanding(gift.pause) !== null)
   ) {
     const open = known
       .filter((gift) => pauseStanding(gift.pause) === "unconfirmed")
