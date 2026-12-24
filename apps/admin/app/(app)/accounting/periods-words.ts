@@ -99,8 +99,10 @@ export function fiscalYears({ periods, today }: AccountingPeriods) {
       .slice(1)
       .some((year) =>
         year.periods.some(
-          ({ state, outOfDate, periodEnd }) =>
-            outOfDate || (state === "open" && periodEnd < today),
+          ({ state, outOfDate, periodEnd, sharedCosts }) =>
+            outOfDate ||
+            sharedCosts.length > 0 ||
+            (state === "open" && periodEnd < today),
         ),
       ),
   };

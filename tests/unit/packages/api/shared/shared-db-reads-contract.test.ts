@@ -16,8 +16,8 @@ import {
   POSTED_LINES_PAGE,
   loadGiftHolds,
   loadLineBasedGiftLines,
+  loadMissionaryPostedGiftHistory,
   loadOpenAttributionHeldDonationIds,
-  loadPostedEffectiveLinesForMissionary,
   loadPostedEffectiveLinesForStaff,
   loadPostedEffectiveLinesForTenant,
   loadPostedGiftAnonymityForStaff,
@@ -130,8 +130,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   loadGiftHolds,
   loadLineBasedGiftLines,
+  loadMissionaryPostedGiftHistory,
   loadOpenAttributionHeldDonationIds,
-  loadPostedEffectiveLinesForMissionary,
   loadPostedEffectiveLinesForStaff,
   loadPostedEffectiveLinesForTenant,
   loadPostedGiftAnonymityForStaff,
@@ -166,9 +166,10 @@ export async function positiveControl(
     donorId: "donor-1",
     dateFrom: "2026-01-01",
   });
-  const missionaryLines = await loadPostedEffectiveLinesForMissionary(session, {
-    dateFrom: "2026-01-01",
-  });
+  const missionaryLines = await loadMissionaryPostedGiftHistory(
+    session,
+    "2026-01-01",
+  );
   const tenantLines = await loadPostedEffectiveLinesForTenant(admin, {
     tenantId: "t1",
     missionaryId: "m1",
@@ -304,13 +305,13 @@ export async function negPostedStaffLinesWrongField(
 export async function negMissionaryPostedLinesWrongClient(
   tableOnly: Pick<AdminSupabaseClient, "from">,
 ) {
-  return await loadPostedEffectiveLinesForMissionary(tableOnly);
+  return await loadMissionaryPostedGiftHistory(tableOnly);
 }
 
 export async function negMissionaryPostedLinesWrongField(
   client: SupabaseClient<Database>,
 ) {
-  const { data } = await client.rpc("missionary_posted_effective_lines", {});
+  const { data } = await client.rpc("missionary_posted_gift_history", {});
   const bad: { posted_gift_id: string; is_anonymous: string }[] | null = data;
   return bad;
 }
@@ -980,84 +981,59 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       );
     });
 
-    it("loadPostedEffectiveLinesForMissionary preserves anonymous hidden donor, fail-closed anonymity, zero fee cover, and 409 worker hint", async () => {
+    it("loadMissionaryPostedGiftHistory preserves anonymous hidden donor, fail-closed anonymity and 409 worker hint", async () => {
       const { client, requests } = createTypedTestClient(() =>
         jsonResponse([
           {
-            tenant_id: "tenant-a",
             posted_gift_id: "pg-anon",
-            donation_id: null,
-            fund_id: null,
-            missionary_id: "worker-1",
-            legal_entity_id: "le-1",
             donor_id: null,
             gift_date: "2026-11-12",
             currency: "usd",
             effective_amount_cents: 0,
-            recorded_outside_asym: false,
             posted_at: null,
+            is_recurring: false,
           },
           {
-            tenant_id: "tenant-a",
             posted_gift_id: "pg-named",
-            donation_id: "don-1",
-            fund_id: null,
-            missionary_id: "worker-1",
-            legal_entity_id: "le-1",
             donor_id: "donor-1",
             is_anonymous: false,
             gift_date: "2026-11-13",
             currency: "usd",
             effective_amount_cents: 5000,
-            fee_cover_amount_cents: 0,
-            recorded_outside_asym: true,
             posted_at: "2026-11-13T10:00:00.000Z",
+            is_recurring: true,
           },
         ]),
       );
 
-      const lines = await loadPostedEffectiveLinesForMissionary(client, {
-        dateFrom: "2026-11-01",
-      });
+      const lines = await loadMissionaryPostedGiftHistory(client, "2026-11-01");
 
       expect(requests[0]?.pathname).toBe(
-        "/rest/v1/rpc/missionary_posted_effective_lines",
+        "/rest/v1/rpc/missionary_posted_gift_history",
       );
       expect(parsedRequestBody(requests[0])).toEqual({
         p_date_from: "2026-11-01",
       });
       expect(lines).toEqual([
         {
-          tenant_id: "tenant-a",
           posted_gift_id: "pg-anon",
-          donation_id: null,
-          fund_id: null,
-          missionary_id: "worker-1",
-          legal_entity_id: "le-1",
           donor_id: "",
           is_anonymous: true,
           gift_date: "2026-11-12",
           currency: "usd",
           effective_amount_cents: 0,
-          fee_cover_amount_cents: 0,
-          recorded_outside_asym: false,
           posted_at: "",
+          is_recurring: false,
         },
         {
-          tenant_id: "tenant-a",
           posted_gift_id: "pg-named",
-          donation_id: "don-1",
-          fund_id: null,
-          missionary_id: "worker-1",
-          legal_entity_id: "le-1",
           donor_id: "donor-1",
           is_anonymous: false,
           gift_date: "2026-11-13",
           currency: "usd",
           effective_amount_cents: 5000,
-          fee_cover_amount_cents: 0,
-          recorded_outside_asym: true,
           posted_at: "2026-11-13T10:00:00.000Z",
+          is_recurring: true,
         },
       ]);
 
@@ -1070,7 +1046,7 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       );
 
       await expect(
-        loadPostedEffectiveLinesForMissionary(notSetUpClient),
+        loadMissionaryPostedGiftHistory(notSetUpClient),
       ).rejects.toSatisfy(
         (error: unknown) =>
           error instanceof ApiHttpError &&

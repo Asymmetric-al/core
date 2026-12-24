@@ -1,0 +1,238 @@
+import { z } from "zod";
+
+import {
+  accountingEntriesSchema,
+  entryDetailSchema,
+  entryPostedSchema,
+  entryPreviewSchema,
+  entryRefusalSchema,
+} from "./entries-answer";
+
+import type { JsonObject } from "@asym/database/types";
+import type { AskedEntry, AskedLine } from "./entries-answer";
+
+const lineArgument = (line: AskedLine) => ({
+  account_id: line.accountId,
+  fund_id: line.fundId,
+  debit_amount: line.debitCents,
+  credit_amount: line.creditCents,
+  donor_restriction: line.donorRestriction,
+  expense_function: line.expenseFunction,
+  activity_region: line.activityRegion,
+});
+
+export const entryArgument = (entry: AskedEntry): JsonObject => ({
+  entry_date: entry.entryDate,
+  entry_kind: entry.entryKind,
+  reason: entry.reason,
+  reference: entry.reference,
+  correction: entry.correction,
+  corrects_entry_id: entry.correction === null ? null : entry.correctsEntryId,
+  lines: entry.correction === "reversal" ? null : entry.lines.map(lineArgument),
+});
+
+const expenseRow = z
+  .object({ expense_function: z.string(), activity_region: z.string() })
+  .transform((row) => ({
+    expenseFunction: row.expense_function,
+    activityRegion: row.activity_region,
+  }));
+
+const entryColumns = {
+  entry_id: z.string(),
+  entry_date: z.string(),
+  entry_kind: z.string(),
+  origin: z.string(),
+  amount: z.number(),
+  reason: z.string().nullable(),
+  reference: z.string().nullable(),
+  correction: z.string().nullable(),
+  corrects_entry_id: z.string().nullable(),
+  source: z
+    .object({
+      contribution_id: z.string().nullable(),
+      release_id: z.string(),
+      release_sequence: z.number(),
+    })
+    .nullable(),
+  posted_at: z.string(),
+  posted_by_name: z.string().nullable(),
+};
+
+const wordsOf = (row: z.infer<z.ZodObject<typeof entryColumns>>) => ({
+  entryId: row.entry_id,
+  entryDate: row.entry_date,
+  entryKind: row.entry_kind,
+  origin: row.origin,
+  amountCents: row.amount,
+  reason: row.reason,
+  reference: row.reference,
+  correction: row.correction,
+  correctsEntryId: row.corrects_entry_id,
+  source: row.source && {
+    contributionId: row.source.contribution_id,
+    releaseId: row.source.release_id,
+    releaseSequence: row.source.release_sequence,
+  },
+  postedAt: row.posted_at,
+  postedByName: row.posted_by_name,
+});
+
+export const accountingEntriesRow = z
+  .object({
+    outcome: z.literal("found"),
+    legal_entity_id: z.string(),
+    state: z.string(),
+    today: z.string(),
+    activity_location: z.string(),
+    roles_by_hand: z.record(z.string(), z.array(z.string())),
+    entries: z.array(
+      z
+        .object({
+          ...entryColumns,
+          corrected_by_entry_id: z.string().nullable(),
+          expenses: z.array(expenseRow),
+        })
+        .transform((row) => ({
+          ...wordsOf(row),
+          correctedByEntryId: row.corrected_by_entry_id,
+          expenses: row.expenses,
+        })),
+    ),
+    more: z.boolean(),
+  })
+  .transform((row) => ({
+    legalEntityId: row.legal_entity_id,
+    state: row.state,
+    today: row.today,
+    activityLocation: row.activity_location,
+    rolesByHand: Object.entries(row.roles_by_hand).map(
+      ([accountRole, donorRestrictions]) => ({
+        accountRole,
+        donorRestrictions,
+      }),
+    ),
+    entries: row.entries,
+    more: row.more,
+  }))
+  .pipe(accountingEntriesSchema);
+
+const shownColumns = {
+  lines: z.array(
+    z
+      .object({
+        ordinal: z.number(),
+        account_number: z.string().nullable(),
+        account_name: z.string().nullable(),
+        fund_name: z.string().nullable(),
+        donor_restriction: z.string().nullable(),
+        expense_function: z.string().nullable(),
+        activity_region: z.string().nullable(),
+        debit_amount: z.number().nullable(),
+        credit_amount: z.number().nullable(),
+      })
+      .transform((row) => ({
+        ordinal: row.ordinal,
+        accountNumber: row.account_number,
+        accountName: row.account_name,
+        fundName: row.fund_name,
+        donorRestriction: row.donor_restriction,
+        expenseFunction: row.expense_function,
+        activityRegion: row.activity_region,
+        debitCents: row.debit_amount,
+        creditCents: row.credit_amount,
+      })),
+  ),
+  funds: z.array(
+    z
+      .object({
+        fund_id: z.string(),
+        fund_name: z.string().nullable(),
+        debit_amount: z.number(),
+        credit_amount: z.number(),
+      })
+      .transform((row) => ({
+        fundId: row.fund_id,
+        fundName: row.fund_name,
+        debitCents: row.debit_amount,
+        creditCents: row.credit_amount,
+      })),
+  ),
+};
+
+export const entryDetailRow = z
+  .object({
+    outcome: z.literal("found"),
+    legal_entity_id: z.string(),
+    ...entryColumns,
+    ...shownColumns,
+    corrected_by: z
+      .object({ entry_id: z.string(), correction: z.string() })
+      .transform((row) => ({
+        entryId: row.entry_id,
+        correction: row.correction,
+      }))
+      .nullable(),
+    content_sha256: z.string(),
+  })
+  .transform((row) => ({
+    ...wordsOf(row),
+    legalEntityId: row.legal_entity_id,
+    lines: row.lines,
+    funds: row.funds,
+    correctedBy: row.corrected_by,
+    contentSha256: row.content_sha256,
+  }))
+  .pipe(entryDetailSchema);
+
+export const entryPreviewRow = z
+  .object({
+    outcome: z.literal("found"),
+    preview_sha256: z.string().nullable(),
+    amount: z.number().nullable(),
+    refusals: z.array(
+      z
+        .object({
+          reason: z.string(),
+          line: z.number().optional(),
+          fund_id: z.string().optional(),
+          entry_id: z.string().optional(),
+        })
+        .transform((row) => ({
+          reason: row.reason,
+          line: row.line ?? null,
+          fundId: row.fund_id ?? null,
+          entryId: row.entry_id ?? null,
+        })),
+    ),
+    ...shownColumns,
+  })
+  .transform((row) => ({
+    previewSha256: row.preview_sha256,
+    amountCents: row.amount,
+    refusals: row.refusals,
+    lines: row.lines,
+    funds: row.funds,
+  }))
+  .pipe(entryPreviewSchema);
+
+export const entryPostedRow = z
+  .object({
+    outcome: z.enum(["applied", "exact_replay"]),
+    legal_entity_id: z.string(),
+    entry_id: z.string(),
+  })
+  .transform((row) => ({
+    outcome: row.outcome,
+    legalEntityId: row.legal_entity_id,
+    entryId: row.entry_id,
+  }))
+  .pipe(entryPostedSchema);
+
+export const entryRefusedRow = z
+  .object({
+    outcome: z.literal("refused"),
+    reason: entryRefusalSchema,
+    refusals: z.array(z.object({ line: z.number().optional() })).default([]),
+  })
+  .transform(({ reason, refusals }) => ({ reason, line: refusals[0]?.line }));

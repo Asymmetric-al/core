@@ -114,11 +114,6 @@
       "count": 4
     }
   },
-  "packages/missionary/components/tasks/task-bulk-actions-bar.tsx": {
-    "shadcn/no-restyle": {
-      "count": 12
-    }
-  },
   "packages/missionary/components/tasks/task-details-sheet.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 1

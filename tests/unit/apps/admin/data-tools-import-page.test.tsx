@@ -1,0 +1,503 @@
+// @vitest-environment jsdom
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import type {
+  FileStartAnswer,
+  ImportAnswer,
+  RefusalAnswer,
+  SavedAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { rowsFinished } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
+const FILE_NAME = "Families of the north.csv";
+
+const FIELDS = [
+  { key: "first_name", label: "First name", required: true },
+  { key: "email", label: "Email", required: false },
+];
+
+const DRAFT: ImportAnswer = {
+  id: ID,
+  hidden: false,
+  name: "People import",
+  kind: "People import",
+  status: { code: "draft", label: "Draft" },
+  revision: 3,
+  confirmed: false,
+  check: null,
+  groups: [],
+  plan: null,
+  outcomes: { written: 0, notWritten: 0 },
+  confirm: null,
+  notice: null,
+  prepared: { file: null, mapping: null, fields: FIELDS },
+};
+
+const WITH_FILE: ImportAnswer = {
+  ...DRAFT,
+  prepared: { file: { name: FILE_NAME }, mapping: null, fields: FIELDS },
+};
+
+const WITH_COLUMNS: ImportAnswer = {
+  ...DRAFT,
+  prepared: {
+    file: { name: FILE_NAME },
+    fields: FIELDS,
+    mapping: {
+      headerRow: 1,
+      separator: ",",
+      confirmed: false,
+      columns: FIELDS.map(({ key, label }, index) => ({
+        column: index + 1,
+        header: label,
+        empty: false,
+        proposed: key,
+        field: null,
+      })),
+    },
+  },
+};
+
+const importing = (written: number, rows = 150): ImportAnswer => ({
+  ...DRAFT,
+  status: { code: "importing", label: "Importing" },
+  confirmed: true,
+  plan: { revision: 1, rows, new: rows, needsFixing: 0 },
+  outcomes: { written, notWritten: 0 },
+  notice: "You can leave this page.",
+});
+
+const answer = (
+  body: ImportAnswer | FileStartAnswer | SavedAnswer | RefusalAnswer,
+  status = 200,
+) => Response.json(body, { status });
+
+const refuse = (code: OutcomeCode) => {
+  const { reason, nextStep, status } = OUTCOMES[code];
+
+  return answer({ error: reason, code, nextStep }, status);
+};
+
+type Reply = () => Response | Promise<Response>;
+
+let replies: Map<string, Reply>;
+let asked: { readonly address: string; readonly body: unknown }[];
+let spoken: string[];
+let observer: MutationObserver;
+
+const timesAsked = (address: string) =>
+  asked.filter((request) => request.address === address).length;
+
+const pass = async (ms = 50) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+const open = async (hidden = false) => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportSteps importId={ID} hidden={hidden} />
+    </QueryClientProvider>,
+  );
+  await pass();
+};
+
+const press = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await pass();
+};
+
+const choose = async (name: string, index = 0) => {
+  const choice = screen.getAllByRole("radio", { name })[index];
+  fireEvent.click(choice ?? document.body);
+  await pass();
+};
+
+const shows = (view: ImportAnswer) => {
+  replies.set("GET", () => answer(view));
+};
+
+const showsFile = (start: FileStartAnswer) => {
+  replies.set("GET file", () => answer(start));
+};
+
+const giveFile = async () => {
+  const input = document.querySelector('input[type="file"]');
+
+  fireEvent.change(input ?? document.body, {
+    target: { files: [new File(["First name\nAna"], FILE_NAME)] },
+  });
+  await pass();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  replies = new Map();
+  asked = [];
+  spoken = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(
+      input instanceof Request ? input.url : input,
+      "https://core.example.test",
+    );
+
+    const step = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
+    const address = `${init?.method ?? "GET"} ${step}`.trim();
+    asked.push({
+      address,
+      body: { query: Object.fromEntries(url.searchParams), sent: init?.body },
+    });
+
+    const reply = replies.get(address);
+
+    return reply === undefined ? refuse("request_refused") : await reply();
+  });
+  observer = new MutationObserver(() => {
+    const text = document.querySelector('[aria-live="polite"]')?.textContent;
+
+    if (text && text !== spoken.at(-1)) {
+      spoken.push(text);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+});
+
+afterEach(async () => {
+  cleanup();
+  await pass(60_000);
+  observer.disconnect();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("#2557 Hide values on the File step", () => {
+  it("names the chosen file nowhere on the page while values are hidden", async () => {
+    shows({ ...DRAFT, hidden: true, name: null });
+    await open(true);
+    await giveFile();
+
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Use this file" })).toBeDefined();
+    expect(document.documentElement.outerHTML).not.toContain("Families");
+    expect(spoken.join(" ")).not.toContain("Families");
+  });
+
+  it("names it while values are shown", async () => {
+    shows(DRAFT);
+    await open();
+    await giveFile();
+
+    expect(screen.getByText(FILE_NAME)).toBeDefined();
+  });
+});
+
+describe("#2557 an import that can no longer be read", () => {
+  it.each(["access_refused", "sign_in_needed", "import_not_found"] as const)(
+    "is taken off the screen after %s, and asked for no more",
+    async (code) => {
+      shows(importing(100));
+      await open();
+      expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+
+      replies.set("GET", () => refuse(code));
+      await pass(2000);
+
+      expect(screen.queryByText("100 of 150 rows finished")).toBeNull();
+      expect(screen.getByText(OUTCOMES[code].reason)).toBeDefined();
+
+      const before = timesAsked("GET");
+      await pass(20_000);
+      expect(timesAsked("GET")).toBe(before);
+    },
+  );
+
+  it.each([
+    [
+      "no answer",
+      () => {
+        throw new Error("offline");
+      },
+    ],
+    ["an outage", () => refuse("temporarily_unavailable")],
+  ])(
+    "keeps its last state after %s, says so, and goes on by itself",
+    async (_, fail) => {
+      shows(importing(100));
+      await open();
+      replies.set("GET", fail);
+      await pass(10_000);
+
+      expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+      expect(
+        screen.getByText("We can't refresh this import right now."),
+      ).toBeDefined();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+
+      shows(importing(150));
+      await pass(10_000);
+
+      expect(screen.getByText("150 of 150 rows finished")).toBeDefined();
+      expect(
+        screen.queryByText("We can't refresh this import right now."),
+      ).toBeNull();
+    },
+  );
+
+  it("shows the state after a change, also when a read was already on its way", async () => {
+    const checking: ImportAnswer = {
+      ...WITH_FILE,
+      status: { code: "checking_file", label: "Checking file" },
+    };
+
+    const late = Promise.withResolvers<Response>();
+    shows(checking);
+    showsFile({
+      separator: ",",
+      rows: [{ row: 1, cells: ["First name", "Email"], count: 2 }],
+    });
+    await open();
+    await choose("Row 1");
+
+    replies.set("GET", async () => await late.promise);
+    await pass(5000);
+    shows({ ...WITH_COLUMNS, revision: 4 });
+    replies.set("POST header-row", () => answer({ importId: ID, revision: 4 }));
+    await press("Use this row");
+    late.resolve(answer(checking));
+    await pass();
+
+    expect(
+      screen.getByRole("heading", { name: "Confirm your columns" }),
+    ).toBeDefined();
+  });
+});
+
+describe("#2561 the check of the rows in the background", () => {
+  it("says that it runs, and shows the result without a press", async () => {
+    shows({
+      ...WITH_COLUMNS,
+      status: { code: "checking_file", label: "Checking file" },
+      check: {
+        state: "running",
+        startedAt: "2027-01-01T08:00:00.000Z",
+        working: true,
+      },
+    });
+    await open();
+
+    expect(
+      screen.getByText("We're checking your rows. You can leave this page."),
+    ).toBeDefined();
+
+    shows({
+      ...WITH_COLUMNS,
+      status: { code: "ready_to_review", label: "Ready to review" },
+      plan: { revision: 1, rows: 3, new: 3, needsFixing: 0 },
+    });
+    await pass(5000);
+
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+  });
+
+  it("says why it stopped, and what to do next", async () => {
+    shows({
+      ...WITH_COLUMNS,
+      check: {
+        state: "stopped",
+        happened: "This file didn't pass our safety check.",
+        nextStep: "Choose another file.",
+      },
+    });
+    await open();
+
+    expect(
+      screen.getByText(
+        "This file didn't pass our safety check. Choose another file.",
+      ),
+    ).toBeDefined();
+  });
+});
+
+describe("#2557 a person who may look but not prepare", () => {
+  it("sees File and Columns as finished, and can open neither", async () => {
+    shows({
+      ...DRAFT,
+      prepared: null,
+      status: { code: "ready_to_review", label: "Ready to review" },
+      plan: { revision: 1, rows: 3, new: 3, needsFixing: 0 },
+    });
+    await open();
+
+    const [file, columns] = within(
+      screen.getByRole("navigation", { name: "Steps of this import" }),
+    ).getAllByRole("listitem");
+
+    expect(file?.textContent).toContain("Finished");
+    expect(columns?.textContent).toContain("Finished");
+    fireEvent.click(within(file ?? document.body).getByRole("button"));
+    await pass();
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+  });
+});
+
+describe("#2557 the Columns step", () => {
+  it("goes on from the saved columns when the check of the rows is refused", async () => {
+    shows(WITH_COLUMNS);
+    await open();
+    await choose("Use as First name");
+    await choose("Use as Email");
+    replies.set("POST columns", () => {
+      shows({ ...WITH_COLUMNS, revision: 4 });
+
+      return answer({ importId: ID, revision: 4 });
+    });
+    replies.set("POST plan", () => refuse("file_over_limits"));
+    await press("Check the rows");
+
+    expect(screen.getByText(OUTCOMES.file_over_limits.reason)).toBeDefined();
+    expect(document.activeElement).not.toBe(document.body);
+
+    fireEvent.click(screen.getByRole("button", { name: /^File/ }));
+    await pass();
+    await press("Choose another file");
+    await giveFile();
+    await press("Use this file");
+
+    expect(asked.find(({ address }) => address === "POST file")).toMatchObject({
+      body: { query: { expectedRevision: "4" } },
+    });
+  });
+
+  it("ties the error to each column without a choice", async () => {
+    shows(WITH_COLUMNS);
+    await open();
+    await choose("Use as First name");
+    await press("Check the rows");
+
+    const [first, second] = screen.getAllByRole("radiogroup");
+    const error = screen.getByText("Confirm each column first.");
+
+    expect(first?.getAttribute("aria-invalid")).toBeNull();
+    expect(second?.getAttribute("aria-invalid")).toBe("true");
+    expect(second?.getAttribute("aria-describedby")).toBe(error.id);
+    expect(error.id).not.toBe("");
+  });
+});
+
+describe("#2557 the rows of the file", () => {
+  it("offers no row to use before the separator is known", async () => {
+    shows(WITH_FILE);
+    showsFile({ separator: null, rows: [] });
+    await open();
+
+    expect(
+      screen.getByText(
+        "We couldn't tell what separates the values in this file.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Use this row" })).toBeNull();
+    expect(screen.queryByText("This file has no rows to add.")).toBeNull();
+  });
+
+  it("says that a file has no rows, and what to do", async () => {
+    shows(WITH_FILE);
+    showsFile({ separator: ",", rows: [] });
+    await open();
+
+    expect(screen.getByText("This file has no rows to add.")).toBeDefined();
+    expect(screen.getByText("Choose another file.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Use this row" })).toBeNull();
+  });
+
+  it("can be read again after a failure, with the chosen separator", async () => {
+    shows(WITH_FILE);
+    showsFile({ separator: ",", rows: [{ row: 1, cells: ["a"], count: 1 }] });
+    await open();
+    replies.set("GET file", () => {
+      throw new Error("offline");
+    });
+    await choose("Semicolon");
+    await pass(10_000);
+
+    expect(
+      screen
+        .getByRole("radio", { name: "Semicolon" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+
+    showsFile({ separator: ";", rows: [{ row: 1, cells: ["b"], count: 1 }] });
+    await press("Try again");
+    expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
+    expect(asked.at(-1)).toMatchObject({ body: { query: { separator: ";" } } });
+  });
+});
+
+describe("#2557 the status of an import", () => {
+  it.each([
+    ["draft", "Draft", "bg-secondary"],
+    ["checking_file", "Checking file", "text-info"],
+    ["ready_to_review", "Ready to review", "text-info"],
+    ["importing", "Importing", "text-info"],
+    ["done", "Done", "text-success"],
+    ["needs_attention", "Needs attention", "text-warning"],
+  ] as const)(
+    "shows %s as words, an icon and a colour",
+    async (code, label, colour) => {
+      shows({ ...importing(3, 3), status: { code, label } });
+      await open();
+
+      const badge = document.querySelector('[data-slot="badge"][data-status]');
+
+      expect(badge?.textContent).toBe(label);
+      expect(badge?.className).toContain(colour);
+      expect(badge?.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+        "true",
+      );
+    },
+  );
+
+  it("speaks the real count, once for each quarter", async () => {
+    shows(importing(100));
+    await open();
+    spoken = [];
+    await pass(1500);
+    shows(importing(110));
+    await pass(4000);
+    shows(importing(120));
+    await pass(4000);
+
+    expect(spoken).toEqual([
+      "Importing. 100 of 150 rows finished.",
+      "Importing. 120 of 150 rows finished.",
+    ]);
+  });
+
+  it("counts one row as one row", () => {
+    expect(rowsFinished(1, 1)).toBe("1 of 1 row finished");
+    expect(rowsFinished(1, 2)).toBe("1 of 2 rows finished");
+  });
+});

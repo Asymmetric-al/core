@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 
 import { RadioQuestion } from "./books-form";
 import { ChangeForm } from "./change-form";
+import { inDollars } from "./amounts";
+import { REGION_WORDS } from "./entries-words";
 import { Day, Moment, useMonthName } from "./moment";
 import {
   STATE_WORDS,
@@ -23,6 +25,7 @@ import type {
   Period,
   PeriodAction,
   PeriodChange,
+  SharedCost,
 } from "@asym/api/admin/accounting/periods-answer";
 import type { PeriodAsked } from "./accounting-api";
 import type { Step } from "./periods-words";
@@ -89,20 +92,22 @@ function PeriodForm({
         reason,
       })}
       onCancel={onCancel}
+      furtherQuestion={
+        hard && shown.mayOpenFully ? (
+          <RadioQuestion
+            id={`${id}-extent`}
+            question="How far do you want to open it?"
+            options={[
+              { value: "soft", title: "Back to soft closed" },
+              { value: "fully", title: "Fully, so that any entry can go in" },
+            ]}
+            value={fully ? "fully" : "soft"}
+            onChange={(value) => setFully(value === "fully")}
+            problem={undefined}
+          />
+        ) : null
+      }
     >
-      {hard && shown.mayOpenFully ? (
-        <RadioQuestion
-          id={`${id}-extent`}
-          question="How far do you want to open it?"
-          options={[
-            { value: "soft", title: "Back to soft closed" },
-            { value: "fully", title: "Fully, so that any entry can go in" },
-          ]}
-          value={fully ? "fully" : "soft"}
-          onChange={(value) => setFully(value === "fully")}
-          problem={undefined}
-        />
-      ) : null}
       {children}
     </ChangeForm>
   );
@@ -117,6 +122,33 @@ function Changed({ change }: { change: PeriodChange }) {
       </p>
       <p className="wrap-anywhere">Why: {change.reason}</p>
     </>
+  );
+}
+
+function SharedCosts({ costs }: { costs: readonly SharedCost[] }) {
+  return (
+    <div className="flex flex-col gap-0.5 text-muted-foreground">
+      <p>
+        Shared costs still to divide before this month can be hard closed. Post
+        an entry that moves them to program, management or fundraising, on the
+        same account and fund.
+      </p>
+      <ul className="flex list-disc flex-col gap-0.5 pl-5">
+        {costs.map((cost) => (
+          <li
+            key={`${cost.fundId}-${cost.accountId}-${cost.activityRegion}`}
+            className="wrap-anywhere"
+          >
+            {cost.fundName ?? "No fund"} · {cost.accountNumber}{" "}
+            {cost.accountName} · {REGION_WORDS[cost.activityRegion].title}:{" "}
+            <span className="tabular-nums">
+              {inDollars(Math.abs(cost.amountCents))}
+            </span>
+            {cost.amountCents < 0 ? " too much divided" : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -151,6 +183,9 @@ function PeriodItem({
           {latest ? <Changed change={latest} /> : null}
           {waits ? <p>{waits}</p> : null}
         </div>
+      ) : null}
+      {period.sharedCosts.length > 0 ? (
+        <SharedCosts costs={period.sharedCosts} />
       ) : null}
       {earlier.length > 0 ? (
         <details className="text-muted-foreground">

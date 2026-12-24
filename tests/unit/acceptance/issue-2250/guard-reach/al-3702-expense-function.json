@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-3702: checking an entry asks which answers an expense line needs, and reading the months of the books asks what each still holds in a shared-cost pool. Both are postgres-owned private invokers that write nothing. The first reads no organization's rows, the second only the entered organization's entry lines."
+  ],
+  "entries": [
+    "private.native_expense_problems(text,text,text) EXECUTE",
+    "private.native_shared_cost_left(uuid,uuid,bigint,date) EXECUTE"
+  ]
+}

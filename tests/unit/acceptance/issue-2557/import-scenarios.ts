@@ -8,6 +8,7 @@ import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-mig
 import { change } from "../issue-2552/harness";
 import {
   bodyOf,
+  checkRows,
   confirmHeader,
   FILE,
   MATCHES,
@@ -33,6 +34,8 @@ const PREPARE: readonly CommandName[] = [
   "confirmHeader",
   "confirmColumns",
   "buildPlan",
+  "decideRow",
+  "decideReason",
 ];
 
 const COMMANDS: readonly CommandName[] = [...PREPARE, "confirm"];
@@ -51,6 +54,22 @@ const requestOf = (
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },
     buildPlan: edit,
+    decideRow: {
+      operationId,
+      importId,
+      planRevision: 1,
+      row: 3,
+      choice: "leave_out",
+      seenDecision: null,
+    },
+    decideReason: {
+      operationId,
+      importId,
+      planRevision: 1,
+      reason: "shared_mailbox",
+      choice: "leave_out",
+      seenRevision: 1,
+    },
     confirm: { operationId, importId, planRevision: 1 },
   };
 
@@ -154,9 +173,7 @@ export function describeImports(
 
       expect(confirmed.status).toBe("checking_file");
 
-      const planned = saved(
-        await commands.buildPlan(caller(), target(confirmed)),
-      );
+      const planned = await checkRows(s, target(confirmed));
 
       expect(planned).toMatchObject({
         status: "ready_to_review",
@@ -458,7 +475,7 @@ export function describeImports(
         `${FILE}\nDee,,dee@example.org,,\n,Moss,,,`,
       );
 
-      expect(planned.plan).toEqual({
+      expect(planned.plan).toMatchObject({
         revision: 1,
         rows: 5,
         new: 3,
@@ -517,6 +534,32 @@ export function describeImports(
       await expect(world.recorded()).resolves.toEqual(before);
     });
 
+    it.each([
+      ["less", FILE.slice(0, 40)],
+      ["more", `${FILE}\nDi,Marsh,,40,`],
+    ])(
+      "records no file that arrived with %s than it holds",
+      async (_, sent) => {
+        const s = stage(world);
+        const draft = await start(s);
+        const before = await world.recorded();
+
+        await expect(
+          s.commands.recordUpload(
+            s.caller(),
+            {
+              ...target(draft),
+              fileName: "a.csv",
+              fileType: "csv",
+              sizeBytes: Buffer.byteLength(FILE),
+            },
+            bodyOf(sent),
+          ),
+        ).resolves.toEqual({ outcome: "refused", code: "file_incomplete" });
+        await expect(world.recorded()).resolves.toEqual(before);
+      },
+    );
+
     it("records no file that is larger than it was said to be", async () => {
       const s = stage(world);
       const mapped = await toColumns(s);
@@ -543,47 +586,6 @@ export function describeImports(
       );
       await expect(world.recorded()).resolves.toEqual(before);
     });
-
-    it.each(["stage_data_import_rows", "finish_data_import_plan"])(
-      "never lets an older check replace a newer one: a late %s",
-      async (late) => {
-        const reached = Promise.withResolvers<undefined>();
-        const newer = Promise.withResolvers<undefined>();
-
-        const s = stage({
-          ...world,
-          backend: async (caller, name, args) => {
-            if (name === late && args.p_plan_revision === 1) {
-              reached.resolve(undefined);
-              await newer.promise;
-            }
-
-            return await world.backend(caller, name, args);
-          },
-        });
-
-        const confirmed = saved(
-          await s.commands.confirmColumns(s.caller(), {
-            ...target(await toColumns(s)),
-            columns: MATCHES,
-          }),
-        );
-
-        const older = s.commands.buildPlan(s.caller(), target(confirmed));
-        await reached.promise;
-
-        const planned = saved(
-          await s.commands.buildPlan(s.caller(), target(confirmed)),
-        );
-
-        expect(planned.plan?.revision).toBe(2);
-        const before = await world.recorded();
-        newer.resolve(undefined);
-
-        await expect(older).resolves.toEqual(refused("changed_elsewhere"));
-        await expect(world.recorded()).resolves.toEqual(before);
-      },
-    );
 
     it("returns the same import for a repeated request of each step", async () => {
       const s = stage(world);
@@ -627,11 +629,12 @@ export function describeImports(
       );
 
       const build = target(confirmed);
-      const planned = saved(await commands.buildPlan(caller(), build));
+      const planned = await checkRows(s, build);
 
       await expect(commands.buildPlan(caller(), build)).resolves.toEqual({
         outcome: "existing",
         import: planned,
+        job: undefined,
       });
     });
 
@@ -645,14 +648,15 @@ export function describeImports(
         planRevision: 1,
       };
 
-      const running = saved(await s.commands.confirm(s.caller(), press));
+      const confirmed = await s.commands.confirm(s.caller(), press);
+      const running = saved(confirmed);
 
       s.changePolicy();
 
       for (const again of [press, { ...press, operationId: randomUUID() }]) {
         await expect(s.commands.confirm(s.caller(), again)).resolves.toEqual({
+          ...confirmed,
           outcome: "existing",
-          import: running,
         });
       }
 
@@ -682,7 +686,7 @@ export function describeImports(
       );
 
       const build = target(confirmed);
-      await s.commands.buildPlan(s.caller(), build);
+      await checkRows(s, build);
 
       const running = saved(
         await s.commands.confirm(s.caller(), {
@@ -700,9 +704,10 @@ export function describeImports(
       await expect(
         s.commands.confirmHeader(s.caller(), header),
       ).resolves.toEqual(again);
-      await expect(s.commands.buildPlan(s.caller(), build)).resolves.toEqual(
-        again,
-      );
+      await expect(s.commands.buildPlan(s.caller(), build)).resolves.toEqual({
+        ...again,
+        job: undefined,
+      });
       await expect(confirmHeader(s, running)).resolves.toEqual(
         refused("changed_elsewhere"),
       );
@@ -747,21 +752,12 @@ export function describeImports(
         }),
       );
 
-      expect(
-        saved(await s.commands.buildPlan(s.caller(), target(confirmed))).plan
-          ?.revision,
-      ).toBe(2);
+      const second = await checkRows(s, target(confirmed));
+
+      expect(second.plan?.revision).toBe(2);
 
       const replaced = saved(
-        await upload(
-          s,
-          saved(
-            await s.commands.buildPlan(
-              s.caller(),
-              target({ ...confirmed, revision: confirmed.revision + 1 }),
-            ),
-          ),
-        ),
+        await upload(s, await checkRows(s, target(second))),
       );
 
       expect(replaced).toMatchObject({

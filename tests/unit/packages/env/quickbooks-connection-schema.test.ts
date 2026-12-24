@@ -41,11 +41,15 @@ const NAMES = [
   "QUICKBOOKS_ENVIRONMENT",
   "QUICKBOOKS_CLIENT_ID",
   "QUICKBOOKS_CLIENT_SECRET",
+  "XERO_CONNECT_ENABLED",
+  "XERO_ENVIRONMENT",
+  "XERO_CLIENT_ID",
+  "XERO_CLIENT_SECRET",
   "ACCOUNTING_CREDENTIAL_KEY",
   "ACCOUNTING_CREDENTIAL_KEY_PREVIOUS",
 ] as const;
 
-describe("AL-1047: the settings for connecting QuickBooks Online", () => {
+describe("AL-1047, AL-1048: the settings for connecting QuickBooks Online and Xero", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();

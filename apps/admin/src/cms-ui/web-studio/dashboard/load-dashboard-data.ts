@@ -1,6 +1,7 @@
 import {
   readLivePageVisibility,
   readSafetyWithdrawals,
+  readWithdrawnPageIds,
 } from "@asym/api/cms/publish/page-publication";
 import { z } from "zod";
 
@@ -93,7 +94,10 @@ type LoadArgs = {
   open?: typeof openCoreSession;
 };
 
-type LivePages = Map<string, PageVisibility> | null;
+type PagePublications = {
+  live: Map<string, PageVisibility> | null;
+  withdrawn: readonly string[] | null;
+};
 
 type Session = ReturnType<typeof openCoreSession>;
 
@@ -141,57 +145,71 @@ function documentTitle(doc: DashboardDoc, field: string): string {
   return `Untitled (${String(doc.id)})`;
 }
 
-async function readLivePages(
+async function readPagePublications(
   payload: LoadArgs["payload"],
   opened: Session,
-): Promise<LivePages> {
+): Promise<PagePublications> {
   try {
     const session = await opened;
 
-    const live =
-      session &&
-      (await readLivePageVisibility(session.client, {
-        tenantId: session.tenantId,
-        locale: "en",
-      }));
+    if (!session) {
+      throw new Error("There is no Core session.");
+    }
+
+    const input = { tenantId: session.tenantId, locale: "en" };
+
+    const [live, withdrawn] = await Promise.all([
+      readLivePageVisibility(session.client, input),
+      readWithdrawnPageIds(session.client, input),
+    ]);
 
     if (!live) {
       throw new Error("Core did not answer which pages are live.");
     }
 
-    return live;
+    if (!withdrawn) {
+      reportFailure(
+        payload,
+        "withdrawn pages read",
+        new Error("Core did not answer which pages are withdrawn."),
+      );
+    }
+
+    return { live, withdrawn };
   } catch (error) {
     reportFailure(payload, "live pages read", error);
 
-    return null;
+    return { live: null, withdrawn: null };
   }
 }
 
 async function countEditorsOnlyPages(
   { payload, req }: LoadArgs,
-  live: Promise<LivePages>,
+  publications: Promise<PagePublications>,
 ): Promise<number | null> {
-  const pages = await live;
+  const { live, withdrawn } = await publications;
 
-  if (!pages) {
+  if (!live || !withdrawn) {
     return null;
   }
+
+  const published = [...new Set([...live.keys(), ...withdrawn])];
 
   return await countOrNull(payload, "editors-only page count", () =>
     payload.count({
       collection: "pages",
       overrideAccess: false,
       req,
-      ...(pages.size > 0 && { where: { id: { not_in: [...pages.keys()] } } }),
+      ...(published.length > 0 && { where: { id: { not_in: published } } }),
     }),
   );
 }
 
 async function loadPagesToCheck(
   { payload, req }: LoadArgs,
-  live: Promise<LivePages>,
+  publications: Promise<PagePublications>,
 ): Promise<WebStudioPagesToCheck> {
-  const pages = await live;
+  const { live: pages } = await publications;
 
   if (!pages) {
     return { items: [], more: 0, unchecked: "all" };
@@ -264,7 +282,7 @@ async function loadPagesToCheck(
 async function loadTakenDown(
   { payload, req }: LoadArgs,
   opened: Session,
-  live: Promise<LivePages>,
+  publications: Promise<PagePublications>,
 ): Promise<WebStudioTakenDown> {
   try {
     const session = await opened;
@@ -348,7 +366,7 @@ async function loadTakenDown(
       failed: false,
     };
   } catch (error) {
-    if (await live) {
+    if ((await publications).live) {
       reportFailure(payload, "read of pages taken down", error);
     }
 
@@ -427,7 +445,7 @@ export async function loadWebStudioDashboardData(
 ): Promise<WebStudioDashboardData> {
   const { payload, req, open = openCoreSession } = args;
   const session = open(req);
-  const live = readLivePages(payload, session);
+  const publications = readPagePublications(payload, session);
 
   const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
@@ -446,7 +464,7 @@ export async function loadWebStudioDashboardData(
                   req,
                 }),
               ),
-              isPages ? countEditorsOnlyPages(args, live) : null,
+              isPages ? countEditorsOnlyPages(args, publications) : null,
             ]);
 
             return {
@@ -464,8 +482,8 @@ export async function loadWebStudioDashboardData(
       })),
     ),
     loadRecent({ payload, req }),
-    loadPagesToCheck(args, live),
-    loadTakenDown(args, session, live),
+    loadPagesToCheck(args, publications),
+    loadTakenDown(args, session, publications),
   ]);
 
   return {

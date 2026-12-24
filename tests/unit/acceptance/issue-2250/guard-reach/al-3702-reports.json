@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-3702: the command for what the reports of Native books may be missing counts the gifts that are not released yet through one postgres-owned definer, because the guard does not read which donor or fund a gift names. It refuses another organization than the one entered, returns one number and writes nothing.",
+    "AL-3702: the same command counts the gifts in the books that Giving knows more of (money that went back, a void, a write-off, a correction by staff) through a second postgres-owned definer, because the guard does not read those facts. It refuses another organization than the one entered, returns one number and writes nothing.",
+    "AL-3702: the three commands of the reports run their statements in postgres-owned private invokers, because a guard function holds no named query of its own. They read as the guard, so its row policies and grants apply, and they write nothing."
+  ],
+  "entries": [
+    "private.accounting_gifts_not_released(uuid,uuid,date,date) EXECUTE",
+    "private.accounting_posted_gifts_changed(uuid,uuid,bigint,date) EXECUTE",
+    "private.accounting_report_figure_lines(uuid,uuid,bigint,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer) EXECUTE",
+    "private.accounting_report_figures(uuid,uuid,bigint,date,date) EXECUTE",
+    "private.accounting_terms_not_decided(uuid,uuid,date,date) EXECUTE"
+  ]
+}

@@ -829,6 +829,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partners_with_gifts(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
@@ -866,12 +868,41 @@ const SERVES_NO_WORKER_NAME = {
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
+    "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+  "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
+    "rows of the bank statement the caller just gave it",
+  "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
+    "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
+    "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
+  "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
+    "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "private.native_shared_cost_left(uuid,uuid,bigint,date)":
+    "shared costs not yet divided, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
-    "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
+    "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
+    "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
+  "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
+    "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
+  "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
+    "one release: gifts by date, amount and id, their entries by id, accounts, the names of funds that have no worker, and the login name of the staff member who released it (AL-1063, to be decided with FR-124)",
+  "tenant_guard.read_accounting_report(uuid,uuid,date,date)":
+    "figures, accounts, board designations and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
+    "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_connection(uuid,uuid)":
     "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
+  "tenant_guard.confirm_accounting_connection(uuid,uuid,uuid,uuid,text,text,uuid,uuid)":
+    "a legal entity's name, when its company is out of the sign-in's reach",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",
@@ -879,6 +910,8 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
+  "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
+    "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.sealed_care_case(uuid,uuid,integer)":

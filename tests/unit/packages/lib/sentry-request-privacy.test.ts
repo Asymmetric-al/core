@@ -289,6 +289,56 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(delivered).not.toContain(company);
   });
 
+  it("takes the Xero code, state and sign-in out of every address (AL-1048)", async () => {
+    const [code, state, event] = [randomUUID(), randomUUID(), randomUUID()];
+    const path = "/api/admin/accounting/connection/xero/callback";
+    const query = `code=${code}&state=${state}`;
+    const connections = `https://api.xero.com/connections?authEventId=${event}`;
+    const span = { trace_id: "0".repeat(32), span_id: "0".repeat(16) };
+
+    Sentry.captureRequestError(
+      new Error(`fixture https://core.example.test${path}?${query}`),
+      { method: "GET", path: `/admin${path}?${query}`, headers: {} },
+      { routerKind: "App Router", routePath: path, routeType: "route" },
+    );
+    Sentry.captureEvent({
+      message: `sent to https://login.xero.com/identity/connect/authorize?client_id=x&state=${state}, then ${connections} and ${encodeURIComponent(connections)}`,
+      contexts: {
+        trace: { ...span, data: { "url.path": path, "url.query": query } },
+      },
+      breadcrumbs: [{ category: "fetch", data: { url: connections } }],
+    });
+    Sentry.captureEvent({
+      type: "transaction",
+      transaction: "GET /api/fixture",
+      start_timestamp: 1,
+      timestamp: 2,
+      contexts: { trace: span },
+      spans: [
+        {
+          ...span,
+          start_timestamp: 1,
+          timestamp: 2,
+          op: "http.client",
+          description: `GET ${connections}`,
+          data: {
+            "http.url": connections,
+            "http.query": `authEventId=${event}`,
+          },
+        },
+      ],
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain(path);
+    expect(delivered).toContain("https://api.xero.com/connections");
+
+    for (const secret of [code, state, event]) {
+      expect(delivered).not.toContain(secret);
+    }
+  });
+
   it.each([
     ["live", "https://quickbooks.api.intuit.com"],
     ["test", "https://sandbox-quickbooks.api.intuit.com"],
@@ -374,6 +424,45 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     await Sentry.flush(1000);
 
     expect(JSON.stringify(envelopes)).toContain("state=open&code=fall");
+  });
+
+  it("filters the name and the size of an import file on both capture paths (AL-2557)", async () => {
+    const fileName = `Families ${randomUUID()}.csv`;
+    const fileSize = "7340961527409";
+
+    const headers = {
+      "x-import-file-name": encodeURIComponent(fileName),
+      "x-import-file-size": fileSize,
+      "content-type": "application/octet-stream",
+    };
+
+    const request = await captureRequest(headers);
+
+    expect(request?.headers).toEqual({
+      "x-import-file-name": "[Filtered]",
+      "x-import-file-size": "[Filtered]",
+      "content-type": "application/octet-stream",
+    });
+
+    Sentry.captureRequestError(
+      new Error("local import upload fixture"),
+      {
+        method: "POST",
+        path: "/api/admin/data-tools/imports/1/file",
+        headers,
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/api/admin/data-tools/imports/[importId]/file",
+        routeType: "route",
+      },
+    );
+    await Sentry.flush(1000);
+
+    const serialized = JSON.stringify(envelopes);
+    expect(serialized).toContain("application/octet-stream");
+    expect(serialized).not.toContain(encodeURIComponent(fileName));
+    expect(serialized).not.toContain(fileSize);
   });
 
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {

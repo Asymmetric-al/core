@@ -16,8 +16,7 @@ const targetSchema = z.looseObject({
   fields: z.array(fieldSchema),
 });
 
-const planSchema = z.object({
-  schemaVersion: z.literal(2),
+const planFields = {
   parserVersion: z.string(),
   sourceRef: z.string(),
   sourceDigest: z.string(),
@@ -37,7 +36,26 @@ const planSchema = z.object({
   revisions: z.object({ catalog: z.string(), policy: z.string() }),
   requiredFields: z.array(z.string()),
   rowCount: z.int().nonnegative(),
-});
+};
+
+const planSchema = z.union([
+  z.object({ schemaVersion: z.literal(2), ...planFields }),
+  z
+    .object({
+      schemaVersion: z.literal(3),
+      ...planFields,
+      decisionsFrom: z.int().positive().nullable(),
+    })
+    .transform(({ decisionsFrom: _, ...plan }) => ({
+      ...plan,
+      schemaVersion: 2 as const,
+    })),
+]);
+
+export const storedPlan = (
+  plan: ImportStagedPlan,
+  decisionsFrom: number | null,
+): string => JSON.stringify({ ...plan, schemaVersion: 3, decisionsFrom });
 
 export const parseStoredPlan = (
   content: string,

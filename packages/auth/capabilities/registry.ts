@@ -67,14 +67,14 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "accounting.view": {
     label: "View accounting",
     description:
-      "Open Accounting and read where setup stands for a legal entity.",
+      "Open Accounting and read where setup stands for a legal entity, and its bank activity.",
     domain: "accounting",
     source: "code",
   },
   "accounting.manage_setup": {
     label: "Manage accounting setup",
     description:
-      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, soft close or reopen its months, and connect the outside company that keeps its books.",
+      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, soft close or reopen its months, connect the outside company that keeps its books, and import bank statements or confirm bank activity by hand.",
     domain: "accounting",
     source: "code",
   },
@@ -82,6 +82,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     label: "Confirm accounting rules",
     description:
       "Confirm how a legal entity’s gifts are recorded in its books.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.release": {
+    label: "Release gifts to the books",
+    description:
+      "Release checked gifts of one month to a legal entity’s books in Asym.",
     domain: "accounting",
     source: "code",
   },

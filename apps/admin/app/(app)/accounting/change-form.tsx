@@ -21,33 +21,53 @@ export function ChangeForm<Change>({
   title,
   description,
   reasonLabel,
+  reasonDescription = "Your team and your accountant will see this.",
   submitLabel,
+  pendingLabel = "Saving…",
   destructive = false,
   sending: { pending, send, stored, onStored },
   problems: given,
   changeOf,
   onCancel,
   renderFields,
+  furtherQuestion,
   children,
 }: {
   id: string;
   title: string;
   description?: string;
   reasonLabel: string;
+  reasonDescription?: string;
   submitLabel: string;
+  pendingLabel?: string;
   destructive?: boolean;
   sending: Sending<Change>;
   problems: readonly MaybeProblem[];
   changeOf: (reason: string) => Change | null;
   onCancel: () => void;
   renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
+  furtherQuestion?: ReactNode;
   children?: ReactNode;
 }) {
   const titleId = useId();
   const summary = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const wasPending = useRef(false);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   const reasonId = `${id}-reason`;
+
+  useEffect(() => {
+    if (
+      wasPending.current &&
+      !pending &&
+      document.activeElement === document.body
+    ) {
+      submitButton.current?.focus();
+    }
+
+    wasPending.current = pending;
+  }, [pending]);
 
   const now = [
     ...given,
@@ -55,6 +75,8 @@ export function ChangeForm<Change>({
   ].flatMap(({ id: field, message }): ShownProblem[] =>
     message === undefined ? [] : [{ id: field, message }],
   );
+
+  const missing = checked && now.length > 0;
 
   const problemOf = (field: string) =>
     checked ? now.find((problem) => problem.id === field)?.message : undefined;
@@ -105,7 +127,7 @@ export function ChangeForm<Change>({
           <p className="text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {checked && now.length > 0 ? (
+      {missing ? (
         <ProblemSummary
           ref={summary}
           title="This can’t be saved yet"
@@ -116,22 +138,24 @@ export function ChangeForm<Change>({
       <TextField
         id={reasonId}
         label={reasonLabel}
-        description="Your team and your accountant will see this."
+        description={reasonDescription}
         value={reason}
         onChange={setReason}
         problem={problemOf(reasonId)}
         multiline
         autoFocus={renderFields === undefined}
       />
-      {children}
-      <div className="flex flex-wrap gap-2">
+      {furtherQuestion}
+      {missing ? null : children}
+      <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button
+          ref={submitButton}
           type="submit"
           variant={destructive ? "destructive" : "default"}
           disabled={pending}
           focusableWhenDisabled
         >
-          {pending ? "Saving…" : submitLabel}
+          {pending ? pendingLabel : submitLabel}
         </Button>
         <Button
           type="button"

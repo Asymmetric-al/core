@@ -38,8 +38,18 @@ import type {
   MediaVariantName,
 } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
+import { isRequestSessionClient } from "../shared/request-session-client";
 
+import type {
+  PrivateFileCleanup,
+  PrivateFileRequest,
+  UploadedFile,
+} from "./private-file-store";
+import type { OpenedFile } from "../files/download";
+import { fileKindRule } from "../files/kinds";
+import type { FileKind } from "../files/kinds";
 import type { CommandClient } from "../posts/command-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 sharp.cache(false);
@@ -2375,4 +2385,86 @@ export async function uploadEmailAsset(
   }
 
   return { url: bucket.getPublicUrl(path).data.publicUrl, path };
+}
+
+function requireRequestSession(
+  session: RequestSessionClient,
+): asserts session is RequestSessionClient & CommandClient {
+  if (!isRequestSessionClient(session)) {
+    throw new Error("Private files need the request session Core made.");
+  }
+}
+
+export async function startPrivateFile(
+  session: RequestSessionClient,
+  kind: FileKind,
+  request: PrivateFileRequest,
+): Promise<{ fileId: string; uploadUrl: string }> {
+  requireRequestSession(session);
+
+  const { runStartPrivateFile } = await import("./private-file-store");
+
+  return await runStartPrivateFile(
+    requireMediaAdminClient(),
+    session,
+    fileKindRule(kind),
+    request,
+  );
+}
+
+export async function checkPrivateFile(
+  session: RequestSessionClient,
+  kind: FileKind,
+  fileId: string,
+): Promise<void> {
+  requireRequestSession(session);
+
+  const { runCheckPrivateFile } = await import("./private-file-store");
+
+  await runCheckPrivateFile(
+    requireMediaAdminClient(),
+    session,
+    fileKindRule(kind),
+    fileId,
+  );
+}
+
+export async function readUploadedPrivateFile(
+  session: RequestSessionClient,
+  kind: FileKind,
+  fileId: string,
+): Promise<UploadedFile> {
+  requireRequestSession(session);
+
+  const { runReadUploadedPrivateFile } = await import("./private-file-store");
+
+  return await runReadUploadedPrivateFile(
+    requireMediaAdminClient(),
+    session,
+    fileKindRule(kind),
+    fileId,
+  );
+}
+
+export async function openPrivateFile(
+  session: RequestSessionClient,
+  kind: FileKind,
+  fileId: string,
+): Promise<OpenedFile> {
+  requireRequestSession(session);
+
+  const { runOpenPrivateFile } = await import("./private-file-store");
+
+  return await runOpenPrivateFile(
+    requireMediaAdminClient(),
+    session,
+    fileKindRule(kind),
+    fileId,
+  );
+}
+
+export async function cleanUpPrivateFiles(): Promise<PrivateFileCleanup> {
+  const { runCleanUpPrivateFiles } = await import("./private-file-store");
+
+  return await runCleanUpPrivateFiles(requireMediaAdminClient());
 }

@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 import { BOOKS_REASON_LIMIT, BOOKS_STATES, policyBlockSchema } from "./answer";
+import { activityRegionSchema } from "./entries-answer";
 
 export const PERIOD_STATES = ["open", "soft_closed", "hard_closed"] as const;
 
 export type PeriodState = (typeof PERIOD_STATES)[number];
 
-const periodStateSchema = z.enum(PERIOD_STATES);
+export const periodStateSchema = z.enum(PERIOD_STATES);
 
 export const PERIOD_ACTIONS = [
   "soft_close",
@@ -36,6 +37,18 @@ const periodChangeSchema = z.object({
 
 export type PeriodChange = z.infer<typeof periodChangeSchema>;
 
+const sharedCostSchema = z.object({
+  fundId: z.string(),
+  fundName: z.string().nullable(),
+  accountId: z.string(),
+  accountNumber: z.string().nullable(),
+  accountName: z.string().nullable(),
+  activityRegion: activityRegionSchema,
+  amountCents: z.number().int(),
+});
+
+export type SharedCost = z.infer<typeof sharedCostSchema>;
+
 const periodSchema = z.object({
   periodStart: z.iso.date(),
   periodEnd: z.iso.date(),
@@ -44,6 +57,7 @@ const periodSchema = z.object({
   state: periodStateSchema,
   outOfDate: z.boolean(),
   softCloseRefusal: softCloseRefusalSchema.nullable(),
+  sharedCosts: z.array(sharedCostSchema),
   changes: z.array(periodChangeSchema),
 });
 

@@ -19,7 +19,11 @@ import {
   ACCOUNTING_AUTHORITIES,
   accountingSourceSchema,
 } from "../../../../../packages/api/src/admin/accounting/answer";
-import type { AccountingSource } from "../../../../../packages/api/src/admin/accounting/answer";
+import type {
+  AccountingBooks,
+  AccountingSource,
+} from "../../../../../packages/api/src/admin/accounting/answer";
+import type { BankEvidence } from "../../../../../packages/api/src/admin/accounting/bank-answer";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -51,6 +55,32 @@ function found(started = false, statuses: Statuses = {}) {
   };
 }
 
+const bankWith = (accounts: BankEvidence["accounts"]) =>
+  Response.json({
+    state: "found",
+    evidence: {
+      legalEntityId: ENTITY,
+      today: "2026-12-22",
+      accounts,
+      statements: [],
+      observations: [],
+      hasMore: false,
+    } satisfies BankEvidence,
+  });
+
+const keptInAsym: AccountingBooks = {
+  legalEntityId: ENTITY,
+  state: "native",
+  kind: "core_ledger",
+  effectiveFrom: "2027-01-01",
+  today: "2026-12-24",
+  earlierActivity: [],
+  refusal: null,
+  canStart: false,
+  attestation: { text: "I confirm these answers.", sha256: "a".repeat(64) },
+  preparations: [],
+};
+
 const answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
   read: () => Promise.resolve(Response.json(found())),
@@ -58,6 +88,11 @@ const answers = {
     Promise.resolve(
       Response.json({ state: "blocked", reason: "setup_not_started" }),
     ),
+  books: () =>
+    Promise.resolve(
+      Response.json({ state: "blocked", reason: "setup_not_started" }),
+    ),
+  bank: () => Promise.resolve(bankWith([])),
   write: () =>
     Promise.resolve(
       Response.json({
@@ -102,8 +137,16 @@ function show() {
       return Response.json({ user });
     }
 
-    if (url === `${URL}/policy` || url === `${URL}/books`) {
+    if (url === `${URL}/policy`) {
       return await answers.policy();
+    }
+
+    if (url === `${URL}/books`) {
+      return await answers.books();
+    }
+
+    if (url.startsWith(`${URL}/bank?`)) {
+      return await answers.bank();
     }
 
     requests(url, init);
@@ -164,6 +207,7 @@ describe("AL-1041: the Accounting page", () => {
   it("shows five separate records, each with its state in words", async () => {
     const view = show();
     const list = await view.findByRole("list", { name: "Accounting records" });
+    await within(list).findByRole("listitem", { name: "Bank: Not set up yet" });
 
     expect(
       within(list)
@@ -176,6 +220,30 @@ describe("AL-1041: the Accounting page", () => {
       "Asym releases: Not available yet",
       "Books: Not managed in Asym",
     ]);
+  });
+
+  it.each([
+    [
+      "Set up",
+      () =>
+        Promise.resolve(
+          bankWith([
+            {
+              bankAccountId: "bbbbbbbb-0000-4000-8000-00000000000a",
+              label: "Operating",
+              last4: "4821",
+              currency: "usd",
+            },
+          ]),
+        ),
+    ],
+    ["Couldn’t check", refused(500, "x")],
+  ])("says %s for the bank as its own answer shows", async (words, bank) => {
+    answers.bank = bank;
+    const view = show();
+    await expect(
+      view.findByRole("listitem", { name: `Bank: ${words}` }),
+    ).resolves.toBeTruthy();
   });
 
   it.each([false, true])(
@@ -205,6 +273,7 @@ describe("AL-1041: the Accounting page", () => {
               legalEntityId: ENTITY,
               version: 0,
               proposed: {
+                rulesVersion: 2,
                 choices: {
                   refunds: "within_contribution_income",
                   lostDisputes: "within_contribution_income",
@@ -234,6 +303,23 @@ describe("AL-1041: the Accounting page", () => {
       ).toHaveLength(buttons);
     },
   );
+
+  it("says that released gifts are posted when the books are kept in Asym", async () => {
+    answers.read = () => Promise.resolve(Response.json(found(true)));
+    answers.books = () =>
+      Promise.resolve(Response.json({ state: "found", books: keptInAsym }));
+    const view = show();
+    const list = await view.findByRole("list", { name: "Accounting records" });
+
+    const row = await within(list).findByRole("listitem", {
+      name: "Asym releases: Listed above",
+    });
+
+    expect(row.textContent).toContain(
+      "Gifts your team released and posted to your books.",
+    );
+    expect(view.container.textContent).not.toMatch(/n’t posted/u);
+  });
 
   it("says when it was checked and that it is a summary", async () => {
     const view = show();

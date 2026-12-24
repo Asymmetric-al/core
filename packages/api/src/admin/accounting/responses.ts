@@ -5,7 +5,8 @@ import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
 import type { PolicyBlock } from "./answer";
-import type { ChangeResult, StepFailed } from "./service";
+import type { StepFailed } from "./service";
+import type { ChangeResult } from "./service-answers";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -25,7 +26,11 @@ export const refuse = (
 export const notFound = () =>
   refuse(404, "not_permitted_or_not_found", "Accounting wasn’t found.");
 
-export function failed(operation: string, cause: unknown, message: string) {
+function loggedFailure(
+  operation: string,
+  cause: unknown,
+  ...said: Parameters<typeof refuse>
+) {
   const error = databaseError.safeParse(cause);
   const refusal = error.success ? databaseStaffRefusal(error.data) : null;
 
@@ -35,8 +40,20 @@ export function failed(operation: string, cause: unknown, message: string) {
 
   logApiError(operation, cause);
 
-  return refuse(503, "unavailable", message);
+  return refuse(...said);
 }
+
+export const failed = (operation: string, cause: unknown, message: string) =>
+  loggedFailure(operation, cause, 503, "unavailable", message);
+
+export const notSaved = (operation: string, cause: unknown) =>
+  loggedFailure(
+    operation,
+    cause,
+    409,
+    "not_saved",
+    "This try couldn’t be finished and saved nothing. Check the page, then try again.",
+  );
 
 export function scopeOf(search: URLSearchParams) {
   const names = [...search.keys()];
@@ -46,10 +63,10 @@ export function scopeOf(search: URLSearchParams) {
     : null;
 }
 
-export function answerFailure(
+export function answerFailure<Block extends string = PolicyBlock>(
   operation: string,
-  result: StepFailed,
-  blocked: Record<PolicyBlock, string>,
+  result: StepFailed<Block>,
+  blocked: Record<Block, string>,
 ) {
   switch (result.outcome) {
     case "not_permitted_or_not_found": {
@@ -72,7 +89,10 @@ export function answerFailure(
       return refuse(409, result.reason, blocked[result.reason]);
     }
 
-    case "unavailable":
+    case "unavailable": {
+      return notSaved(operation, result.cause);
+    }
+
     case "unconfirmed": {
       return failed(
         operation,
@@ -87,23 +107,35 @@ export function answerFailure(
   }
 }
 
-export function answerChange<Refusal extends string>(
+export function answerChange<
+  Refusal extends string,
+  Block extends string = PolicyBlock,
+>(
   operation: string,
   result: ChangeResult<
     { readonly outcome: "applied" | "exact_replay" },
-    Refusal
+    Refusal,
+    Block
   >,
   words: {
     refused: Record<Refusal, string>;
     stale: string;
-    blocked: Record<PolicyBlock, string>;
+    blocked: Record<Block, string>;
   },
 ) {
   switch (result.outcome) {
     case "invalid": {
-      return result.reason
-        ? refuse(422, result.reason, words.refused[result.reason])
-        : answerFailure(operation, { outcome: "invalid" }, words.blocked);
+      if (!result.reason) {
+        return answerFailure(operation, { outcome: "invalid" }, words.blocked);
+      }
+
+      const said = words.refused[result.reason];
+
+      return refuse(
+        422,
+        result.reason,
+        result.line === undefined ? said : `Line ${result.line}: ${said}`,
+      );
     }
 
     case "stale": {

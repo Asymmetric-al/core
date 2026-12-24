@@ -862,7 +862,7 @@ describe.skipIf(!ready)(
       expect(portalA.support.giftCount).toBe(3);
 
       const giftsById = new Map(
-        portalA.recentGifts.map((gift) => [gift.id, gift]),
+        portalA.recentGifts?.map((gift) => [gift.id, gift]),
       );
 
       expect(giftsById.get(ids.legacyGift)).toMatchObject({
@@ -879,11 +879,11 @@ describe.skipIf(!ready)(
       });
       expect(giftsById.has(ids.inReviewGift)).toBe(false);
 
-      const namedRel = portalA.donorRelationships.find(
+      const namedRel = portalA.donorRelationships?.find(
         (d) => d.id === ids.namedDonor,
       );
 
-      const anonRel = portalA.donorRelationships.find(
+      const anonRel = portalA.donorRelationships?.find(
         (d) => d.id === ids.anonDonor,
       );
 

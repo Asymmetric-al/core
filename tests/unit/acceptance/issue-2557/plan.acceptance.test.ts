@@ -101,7 +101,17 @@ describe("#2557 plan version 2", () => {
     expect(staged).toHaveLength(plan.rowCount);
     expect([staged[0], staged[2], staged[3]]).toEqual([
       rows[0],
-      rows[2],
+      {
+        ...rows[2],
+        cells: [
+          { field: "label", column: 1, value: "Cy" },
+          {
+            field: "email",
+            column: 2,
+            value: "cy@example.org;cy2@example.org",
+          },
+        ],
+      },
       rows[3],
     ]);
   });
@@ -117,6 +127,7 @@ describe("#2557 plan version 2", () => {
         { code: "missing_value", column: 1, field: "label", value: "" },
       ],
       warnings: [],
+      cells: [{ field: "email", column: 2, value: "ben@example.org" }],
     });
   });
 

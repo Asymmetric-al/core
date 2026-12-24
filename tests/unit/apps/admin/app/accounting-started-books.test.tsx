@@ -117,6 +117,45 @@ const noPeriods = json({
   },
 });
 
+const noReleases = json({
+  state: "found",
+  list: { legalEntityId: ENTITY, releases: [], nextBefore: null },
+});
+
+const nothingPosted = json({
+  state: "nothing_posted",
+  openingDate: "2026-10-01",
+});
+
+const noEntries = json({
+  state: "found",
+  entries: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: "2026-12-24",
+    activityLocation: "not_decided",
+    rolesByHand: [],
+    entries: [],
+    more: false,
+  },
+});
+
+const besideTheChart = (url: string) => {
+  if (url.endsWith("/periods")) {
+    return noPeriods;
+  }
+
+  if (url.includes("/accounting/entries")) {
+    return noEntries;
+  }
+
+  if (url.includes("/releases/review")) {
+    return nothingPosted;
+  }
+
+  return url.includes("/releases") ? noReleases : null;
+};
+
 const answers = { chart: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
@@ -140,7 +179,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     if (init?.method !== "POST") {
-      return url.endsWith("/periods") ? noPeriods() : answers.chart();
+      return (besideTheChart(url) ?? answers.chart)();
     }
 
     sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
@@ -448,7 +487,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     answers.write = json({ error: "Sign in again." }, { status: 401 });
     type(view, "Name", "Kenya bank account");
     click(view, "Save account");
-    await view.findByText("Your change wasn’t saved");
+    await view.findByText("An earlier try may still have gone through.");
     click(view, "Save account");
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(3);
@@ -518,7 +557,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     await view.findByText("Your change isn’t confirmed");
     answers.write = json({ error: "Sign in again." }, { status: 401 });
     click(view, "Save account");
-    await view.findByText("Your change wasn’t saved");
+    await view.findByText("An earlier try may still have gone through.");
     answers.chart = found({
       accounts: [
         ...ACCOUNTS,
@@ -747,15 +786,19 @@ describe("AL-3702: what the board set aside", () => {
 
   const WHY = "What did the board decide, and where is it written?";
 
-  const lostDesignation = async () => {
-    answers.chart = found({ designations: [], designatedCents: "0" });
-    const view = await show();
+  const fillDesignation = (view: Awaited<ReturnType<typeof show>>) => {
     click(view, "Record designation");
     type(view, "What is it for?", RESERVE.name);
     type(view, "Amount in U.S. dollars", "5000");
     type(view, "Who decided?", RESERVE.decidedBy);
     type(view, "When did they decide?", RESERVE.decidedOn);
     type(view, WHY, RESERVE.reason);
+  };
+
+  const lostDesignation = async () => {
+    answers.chart = found({ designations: [], designatedCents: "0" });
+    const view = await show();
+    fillDesignation(view);
     answers.write = lost;
     answers.chart = lost;
     click(view, "Record designation");
@@ -799,6 +842,23 @@ describe("AL-3702: what the board set aside", () => {
     expect(view.queryByRole("alert")).toBeNull();
     expect(new Set(commandIds()).size).toBe(1);
   });
+
+  it.each([401, 403, 429])(
+    "keeps the request of a lost designation in a form that is opened again and turned away with %i",
+    async (status) => {
+      const view = await lostDesignation();
+      click(view, "Cancel");
+      fillDesignation(view);
+      answers.write = json({ error: "Not now." }, { status });
+      click(view, "Record designation");
+      await view.findByText("An earlier try may still have gone through.");
+      click(view, "Record designation");
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledTimes(3);
+      });
+      expect(new Set(commandIds()).size).toBe(1);
+    },
+  );
 
   it("says that the earlier version was saved when a later read shows it, and keeps the request", async () => {
     const view = await lostDesignation();

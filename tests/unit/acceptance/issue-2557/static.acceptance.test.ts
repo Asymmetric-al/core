@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { LIVE_IMPORT_OWNERS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { CHUNK_JOBS } from "../../../../packages/api/src/workflows/chunk-jobs";
 import {
   calledName,
   DOMAIN,
@@ -14,6 +15,7 @@ import { expectRealstackStep } from "../shared/realstack-step";
 import ts from "typescript";
 
 const NAME = "20270357313500_al2557_import_records.sql";
+const JOB_NAME = "20270357352550_al2557_import_job.sql";
 const PLAN = "packages/lib/import/text/plan.ts";
 const sources = repositorySources();
 const modules = [...phase30Files(sources).modules];
@@ -35,22 +37,41 @@ const callersOf = (...names: string[]) =>
   });
 
 describe("#2557 one plan builder", () => {
-  it("is the shared one, and one module asks it for a plan", () => {
+  it("is the shared one, asked by one import module and the bank statement reader", () => {
     expect(sources.get(PLAN)).toContain("export async function planInParts");
     expect(
       callersOf("planInParts", "buildPlan").filter((file) => file !== PLAN),
-    ).toEqual([`${DOMAIN}import-files.ts`]);
+    ).toEqual([
+      "packages/api/src/admin/accounting/bank-reading.ts",
+      `${DOMAIN}import-files.ts`,
+    ]);
   });
 
   it("reaches the first importer's code from no Phase 30 module", () => {
     expect(modules).toContain(`${DOMAIN}import-commands.ts`);
     expect(
       modules.filter((file) =>
-        /import_batches|import-batch|\/imports\/(?!migration)/.test(
+        /import_batches|import-batch|crm\/imports|\/imports\/(?!migration|\$\{)/.test(
           sources.get(file) ?? "",
         ),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("#2557 the import job", () => {
+  it("shares the chunk register with the check, which has its own subject type and so its own chunks", () => {
+    expect(CHUNK_JOBS.map(({ subjectType }) => subjectType)).toEqual([
+      "import_plan",
+      "import",
+    ]);
+  });
+
+  it("takes the size of a chunk and its lease from the profile only", () => {
+    const text = sources.get(`${DOMAIN}people-import-job.ts`) ?? "";
+
+    expect(text).toContain("importProfiles.exact(");
+    expect(text).toContain("{ chunkSize: chunkRows, leaseSeconds }");
   });
 });
 
@@ -81,10 +102,35 @@ describe("#2557 migration and CI", () => {
     );
   });
 
-  it("runs the real-database suite in the integration job", () => {
+  it("changes only the start of the job in Confirm, and its rollback restores part 1", () => {
+    const bodyIn = (file: string) => {
+      const text = readFileSync(`supabase/migrations/${file}`, "utf-8");
+      const start = text.indexOf("FUNCTION tenant_guard.confirm_data_import(");
+
+      return text.slice(start, text.indexOf("\n$$;", start));
+    };
+
+    const original = bodyIn(NAME);
+    const changed = bodyIn(JOB_NAME);
+
+    expect(bodyIn(`rollback_${JOB_NAME}`)).toBe(original);
+    expect(
+      original
+        .split("\n")
+        .filter((line) => !changed.includes(line))
+        .map((line) => line.trim()),
+    ).toEqual([
+      "RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import));",
+      "RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import));",
+    ]);
+    expect(changed).toContain("INSERT INTO public.workflow_dispatch_requests");
+  });
+
+  it("runs the real-database suites in the integration job", () => {
     expect.hasAssertions();
     expectRealstackStep("Verify tenant isolation (real stack)", [
       "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts",
     ]);
   });
 });

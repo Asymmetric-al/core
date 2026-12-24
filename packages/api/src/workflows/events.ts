@@ -103,7 +103,7 @@ const safeContextSchema = z
  */
 export const workflowEventEnvelopeSchema = z
   .object({
-    tenantId: z.uuid(),
+    tenantId: z.guid(),
     workflowName: z.string().min(1),
     schemaVersion: z.literal(1),
     subject: z
@@ -112,7 +112,7 @@ export const workflowEventEnvelopeSchema = z
         id: z.string().min(1).max(128),
       })
       .strict(),
-    dispatchRequestId: z.uuid().optional(),
+    dispatchRequestId: z.guid().optional(),
     context: safeContextSchema.optional(),
   })
   .strict();

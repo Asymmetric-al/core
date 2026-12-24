@@ -1,3 +1,8 @@
+import { createImportPlanJob } from "../admin/imports-migration/import-plan-job";
+import { createPeopleImportJob } from "../admin/imports-migration/people-import-job";
 import type { ChunkJob } from "./chunk-job";
 
-export const CHUNK_JOBS: readonly ChunkJob[] = [];
+export const CHUNK_JOBS: readonly ChunkJob[] = [
+  createImportPlanJob(),
+  createPeopleImportJob(),
+];

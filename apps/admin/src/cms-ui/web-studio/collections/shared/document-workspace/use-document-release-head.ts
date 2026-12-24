@@ -1,5 +1,7 @@
 "use client";
 
+import { checkSessionPerson } from "@asym/database/document-scope";
+import { sessionHoldEnded, watchSessionEnd } from "@asym/database/session-hold";
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
@@ -46,7 +48,7 @@ export type DocumentReleaseHeadPayload = {
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
   latestVersionUpdatedAt?: string | null;
-  missingPagePaths?: string[] | null;
+  missingPagePaths?: (string | null)[] | null;
   linksToEmptyGivingList?: boolean | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
@@ -110,7 +112,11 @@ export const releaseHeadPayload = z.object({
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
   latestVersionUpdatedAt: z.string().nullish().catch(undefined),
-  missingPagePaths: z.array(z.string()).nullable().optional().catch(null),
+  missingPagePaths: z
+    .array(z.string().nullable())
+    .nullable()
+    .optional()
+    .catch(null),
   linksToEmptyGivingList: z.boolean().nullable().optional().catch(null),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,
@@ -160,6 +166,26 @@ export function releaseHeadStatus(
   }
 
   return hasData ? "ready" : "loading";
+}
+
+async function readAgainAfterSessionEnd(
+  read: () => Promise<Response>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const metSessionEnd = watchSessionEnd();
+  const response = await read();
+
+  if (response.status === 401) {
+    checkSessionPerson();
+  }
+
+  if (response.ok || !metSessionEnd()) {
+    return response;
+  }
+
+  await sessionHoldEnded(signal);
+
+  return await read();
 }
 
 export function useDocumentReleaseHead(
@@ -260,12 +286,16 @@ export function useDocumentReleaseHead(
       });
 
       try {
-        const response = await fetch(url, {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
+        const response = await readAgainAfterSessionEnd(
+          () =>
+            fetch(url, {
+              method: "GET",
+              credentials: "include",
+              cache: "no-store",
+              signal,
+            }),
           signal,
-        });
+        );
 
         if (!response.ok) {
           await response.text().catch(() => undefined);

@@ -1,0 +1,141 @@
+import type { ReviewPerson } from "../../identity/tenant-guard";
+import { accessSubject } from "./data-tools-access";
+import { importPorts } from "./import-bindings";
+import { createImportHandlers } from "./import-handlers";
+import { refusal } from "./outcome-codes";
+import { withImportsOperation } from "./with-imports-operation";
+import type { ImportsOperationContext } from "./with-imports-operation";
+
+const reviewPerson = ({
+  assignment,
+  userId,
+}: ImportsOperationContext["auth"]): ReviewPerson => {
+  if (!assignment) {
+    throw refusal("access_refused");
+  }
+
+  return { assignmentId: assignment.assignmentId, userId };
+};
+
+const handlers = () => createImportHandlers(importPorts());
+
+export const kinds = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().kinds({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const start = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().start({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const view = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().view({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const fileStart = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().fileStart({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const upload = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().upload({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+  { fileBytes: true },
+);
+
+export const headerRow = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().headerRow({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const columns = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().columns({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const plan = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().plan({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const problems = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().problems({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const rows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().rows({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const decide = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().decide({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const confirm = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().confirm({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const outcomes = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().outcomes({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);

@@ -1,9 +1,10 @@
 import type { RpcClient } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
-import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
+import type { ReviewGroup } from "./plan-groups";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { failureCode } from "./source-namespaces";
@@ -47,9 +48,20 @@ const importSchema = z
     row_count: count.nullable(),
     new_count: count.nullable(),
     needs_fixing_count: count.nullable(),
+    needs_decision_count: count.nullable(),
+    fill_in_count: count.nullable(),
+    no_change_count: count.nullable(),
+    kept_count: count.nullable(),
+    left_out_count: count.nullable(),
+    held_count: count.nullable(),
+    checking_started_at: z.string().nullable(),
+    checking_stopped: outcomeCode.catch("unexpected_failure").nullable(),
+    checking_revision: z.int().positive().nullable(),
+    checking_profile_id: z.guid().nullable(),
     written_count: count,
     not_written_count: count,
     confirmed_at: z.string().nullable(),
+    acting_profile_id: z.guid().nullable(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -71,10 +83,32 @@ const importSchema = z
             rows: row.row_count ?? 0,
             new: row.new_count ?? 0,
             needsFixing: row.needs_fixing_count ?? 0,
+            groups: {
+              needs_fixing: row.needs_fixing_count ?? 0,
+              needs_decision: row.needs_decision_count ?? 0,
+              new: row.new_count ?? 0,
+              fill_in: row.fill_in_count ?? 0,
+              no_change: row.no_change_count ?? 0,
+              kept: row.kept_count ?? 0,
+              left_out: row.left_out_count ?? 0,
+              held: row.held_count ?? 0,
+            } satisfies Record<ReviewGroup, number>,
+          },
+    check:
+      row.checking_revision === null ||
+      row.checking_started_at === null ||
+      row.checking_profile_id === null
+        ? undefined
+        : {
+            revision: row.checking_revision,
+            startedAt: row.checking_started_at,
+            personId: row.checking_profile_id,
+            stopped: row.checking_stopped ?? undefined,
           },
     written: row.written_count,
     notWritten: row.not_written_count,
     confirmed: row.confirmed_at !== null,
+    actingPersonId: row.acting_profile_id ?? undefined,
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -89,7 +123,7 @@ const columnSchema = z.object({
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
 
-const mappingSchema = z
+export const mappingSchema = z
   .object({
     version: z.int().positive(),
     header_row: z.int().positive(),
@@ -109,22 +143,28 @@ const mappingSchema = z
 
 export type ImportMapping = Readonly<z.output<typeof mappingSchema>>;
 
+export const PROBLEM_CODES = [
+  "conflicting_value",
+  "extra_cell",
+  "malformed_quote",
+  "merged_cell",
+  "missing_value",
+  "totals_row",
+  "value_not_accepted",
+] as const;
+
+export type ProblemCode = (typeof PROBLEM_CODES)[number];
+
+export const problemSchema = z.object({
+  code: z.enum(PROBLEM_CODES),
+  column: z.int().positive(),
+  field: z.string().nullable(),
+});
+
 const problemRowsSchema = z.array(
   z.object({
     ordinal: z.int().positive(),
-    problems: z.array(
-      z.object({
-        code: z.enum([
-          "conflicting_value",
-          "extra_cell",
-          "malformed_quote",
-          "merged_cell",
-          "missing_value",
-        ]),
-        column: z.int().positive(),
-        field: z.string().nullable(),
-      }),
-    ),
+    problems: z.array(problemSchema),
   }),
 );
 
@@ -135,6 +175,7 @@ const REFUSALS = {
   not_switched_on: "not_switched_on",
   changed_elsewhere: "changed_elsewhere",
   needs_fixing: "rows_need_fixing",
+  needs_decision: "rows_need_decision",
   nothing_to_add: "nothing_to_add",
   other_import_running: "other_import_running",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
@@ -145,26 +186,25 @@ const refusedSchema = z.object({
     "not_switched_on",
     "changed_elsewhere",
     "needs_fixing",
+    "needs_decision",
     "nothing_to_add",
     "other_import_running",
   ]),
 });
 
-const savedSchema = z.object({
+export const savedSchema = z.object({
   outcome: z.enum(["recorded", "existing"]),
   import: importSchema,
 });
 
-const openedSchema = z.object({
-  outcome: z.literal("opened"),
-  plan_revision: z.int().positive(),
+const requestedSchema = savedSchema.extend({
+  request_id: z.guid().nullable(),
 });
-
-const stagedSchema = z.object({ outcome: z.literal("staged") });
 
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
+  check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
 });
 
@@ -178,7 +218,11 @@ const problemsSchema = z.object({
   rows: problemRowsSchema,
 });
 
-function answered<Answer>(
+export const ROW_OUTCOMES = ["added", "not_added"] as const;
+
+export type RowOutcome = (typeof ROW_OUTCOMES)[number];
+
+export function answered<Answer>(
   schema: z.ZodType<Answer>,
   { data, error }: Reply,
 ): Answer | Refused {
@@ -283,59 +327,13 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         ),
       ),
 
-    openPlan: async (target: EditTarget, content: string) => {
-      const { data, error } = await client.rpc(
-        "open_data_import_plan",
-        rpcArgs("open_data_import_plan", {
-          ...edit(target),
-          p_content: content,
-        }),
-      );
-
-      const answer = answered(z.union([openedSchema, savedSchema]), {
-        data,
-        error,
-      });
-
-      return "import" in answer ? own<Saved>(answer) : answer;
-    },
-
-    stageRows: async (
-      importId: string,
-      planRevision: number,
-      firstPosition: number,
-      rows: readonly ImportPlanRow[],
-    ) =>
-      answered(
-        stagedSchema,
-        await client.rpc(
-          "stage_data_import_rows",
-          rpcArgs("stage_data_import_rows", {
-            p_tenant_id: tenantId,
-            p_import_id: importId,
-            p_plan_revision: planRevision,
-            p_first_position: firstPosition,
-            p_rows: z.json().parse(rows),
-          }),
-        ),
-      ),
-
-    finishPlan: async (
-      operationId: string,
-      importId: string,
-      planRevision: number,
-    ) =>
+    requestPlan: async (target: EditTarget) =>
       own(
-        answered<Saved>(
-          savedSchema,
+        answered(
+          requestedSchema,
           await client.rpc(
-            "finish_data_import_plan",
-            rpcArgs("finish_data_import_plan", {
-              p_tenant_id: tenantId,
-              p_operation_id: operationId,
-              p_import_id: importId,
-              p_plan_revision: planRevision,
-            }),
+            "request_data_import_plan",
+            rpcArgs("request_data_import_plan", edit(target)),
           ),
         ),
       ),
@@ -346,8 +344,8 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       planRevision: number,
     ) =>
       own(
-        answered<Saved>(
-          savedSchema,
+        answered(
+          requestedSchema,
           await client.rpc(
             "confirm_data_import",
             rpcArgs("confirm_data_import", {

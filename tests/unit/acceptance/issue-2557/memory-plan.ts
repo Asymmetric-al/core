@@ -1,0 +1,572 @@
+import type { Json, JsonObject } from "@asym/database/types";
+import { z } from "zod";
+
+import type { Answer, RequestRow } from "../issue-2547/harness";
+import type { Arguments } from "../issue-2552/harness";
+
+const text = z.string();
+const whole = z.number().int();
+
+const contentSchema = z.looseObject({
+  ordinal: whole,
+  disposition: text,
+  effects: z.array(z.looseObject({ value: text })).default([]),
+  cells: z.array(z.looseObject({ value: text })).default([]),
+  problems: z
+    .array(z.looseObject({ code: text, column: whole, field: text.nullable() }))
+    .default([]),
+});
+
+const planContentSchema = z.looseObject({
+  rowCount: whole,
+  decisionsFrom: whole.nullable(),
+});
+
+const stagedSchema = z.array(
+  z.object({
+    content: contentSchema,
+    source_id: text.nullable(),
+    content_key: text,
+  }),
+);
+
+const recordedSchema = z.array(
+  z.object({
+    row_number: whole,
+    planned: text,
+    reason_code: text.nullable(),
+    record_id: text.nullable(),
+    record_revision: text.nullable(),
+    matched_by: text.nullable(),
+    match_planned: text.nullable(),
+    changes: z.array(z.json()).nullable(),
+    refused_choice: text.nullable(),
+    refused_fields: z.array(text).nullable(),
+    problems: contentSchema.shape.problems.nullable(),
+  }),
+);
+
+type Recorded = z.output<typeof recordedSchema>[number];
+
+type Match = Omit<Recorded, "row_number" | "planned" | "problems">;
+
+export interface StagedRow extends Match {
+  readonly position: number;
+  planned: string;
+  content: z.output<typeof contentSchema>;
+  readonly source_id: string | null;
+  readonly content_key: string;
+  decision: string | null;
+}
+
+export interface Plan {
+  readonly mapping: number | null;
+  readonly content: string;
+  readonly count: number;
+  readonly rows: Map<number, StagedRow>;
+}
+
+export interface Decision {
+  readonly plan_revision: number;
+  readonly row_number: number;
+  readonly revision: number;
+  readonly choice: string;
+  readonly actor_id: string;
+  readonly operation_id: string;
+  readonly carried_from: number | null;
+}
+
+export const NO_PLAN = {
+  plan_revision: null,
+  row_count: null,
+  new_count: null,
+  needs_fixing_count: null,
+  needs_decision_count: null,
+  fill_in_count: null,
+  no_change_count: null,
+  kept_count: null,
+  left_out_count: null,
+  held_count: null,
+};
+
+export const NO_CHECK = {
+  checking_revision: null,
+  checking_operation_id: null,
+  checking_profile_id: null,
+  checking_started_at: null,
+  checking_stopped: null,
+};
+
+type Nullable<Fields, Value> = Record<keyof Fields, Value | null>;
+
+export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
+  readonly tenant_id: string;
+  readonly file_id: string | null;
+  readonly file_type: string | null;
+  readonly mapping_version: number | null;
+  readonly revision: number;
+  readonly status: string;
+  readonly confirmed_at: string | null;
+  readonly reviewed_plan_revision: number | null;
+  readonly last_plan_revision: number;
+  readonly checking_revision: number | null;
+  readonly checking_operation_id: string | null;
+  readonly checking_profile_id: string | null;
+  readonly checking_started_at: string | null;
+  readonly checking_stopped: string | null;
+}
+
+export interface Reviewed {
+  readonly row: PlannedImport;
+  readonly mappings: readonly JsonObject[];
+  readonly plans: Map<number, Plan>;
+  readonly decisions: Decision[];
+  readonly outcomes: ReadonlyMap<
+    number,
+    { readonly outcome: string; readonly reason_code: string | null }
+  >;
+}
+
+const NO_MATCH: Match = {
+  reason_code: null,
+  record_id: null,
+  record_revision: null,
+  matched_by: null,
+  match_planned: null,
+  changes: null,
+  refused_choice: null,
+  refused_fields: null,
+};
+
+export function countsOf({ rows }: Plan) {
+  const count = (group: string) =>
+    [...rows.values()].filter(({ planned }) => planned === group).length;
+
+  return {
+    row_count: rows.size,
+    new_count: count("new"),
+    needs_fixing_count: count("needs_fixing"),
+    needs_decision_count: count("needs_decision"),
+    fill_in_count: count("fill_in"),
+    no_change_count: count("no_change"),
+    kept_count: count("kept"),
+    left_out_count: count("left_out"),
+    held_count: count("held"),
+  };
+}
+
+const decidedAs = (choice: string, { match_planned: matched }: Match) => {
+  if (choice === "add_as_new") {
+    return "new";
+  }
+
+  return choice === "leave_out" ? "left_out" : (matched ?? "");
+};
+
+const lastDecision = (
+  { decisions }: Reviewed,
+  revision: number,
+  number: number,
+) =>
+  decisions.findLast(
+    (made) => made.plan_revision === revision && made.row_number === number,
+  );
+
+export function decide(
+  reviewed: Reviewed,
+  args: Arguments,
+  actorId: string,
+): number | undefined {
+  const { row, plans, decisions } = reviewed;
+  const revision = row.plan_revision ?? 0;
+  const plan = plans.get(revision);
+  const numbers = z.array(whole).parse(args.p_rows);
+  const choice = text.parse(args.p_choice);
+
+  const found = numbers.flatMap((number) => {
+    const staged = plan?.rows.get(number);
+
+    return staged !== undefined &&
+      staged.reason_code === args.p_reason_code &&
+      staged.refused_choice !== choice &&
+      (choice !== "use_match" || staged.record_id !== null) &&
+      (lastDecision(reviewed, revision, number)?.revision ?? null) ===
+        args.p_seen_decision
+      ? [{ number, staged }]
+      : [];
+  });
+
+  if (
+    revision !== args.p_plan_revision ||
+    row.confirmed_at !== null ||
+    (args.p_skip_changed !== true &&
+      new Set(found.map(({ number }) => number)).size !== numbers.length)
+  ) {
+    return undefined;
+  }
+
+  for (const { number, staged } of found) {
+    staged.decision = choice;
+    staged.planned = decidedAs(choice, staged);
+    decisions.push({
+      plan_revision: revision,
+      row_number: number,
+      revision: row.revision + 1,
+      choice,
+      actor_id: actorId,
+      operation_id: text.parse(args.p_operation_id),
+      carried_from: null,
+    });
+  }
+
+  return found.length;
+}
+
+const cellsOf = ({ planned, content }: StagedRow) =>
+  planned === "needs_fixing" ? content.cells : content.effects;
+
+export function rowsOf(
+  reviewed: Reviewed,
+  args: Arguments,
+  viewer: string,
+): Json {
+  const { row, plans, outcomes } = reviewed;
+  const revision = row.plan_revision;
+
+  if (
+    row.plan_revision === null ||
+    row.plan_revision !== args.p_plan_revision
+  ) {
+    return { outcome: "changed_elsewhere" };
+  }
+
+  const search = text
+    .nullable()
+    .parse(args.p_search ?? null)
+    ?.toLowerCase();
+
+  const wanted = [...(plans.get(row.plan_revision)?.rows.values() ?? [])]
+    .filter(
+      (staged) =>
+        staged.content.ordinal > whole.parse(args.p_after_row) &&
+        (args.p_group ?? staged.planned) === staged.planned &&
+        (args.p_reason_code ?? staged.reason_code) === staged.reason_code &&
+        (args.p_problem_code === null ||
+          staged.content.problems.some(
+            ({ code }) => code === args.p_problem_code,
+          )) &&
+        (args.p_outcome === null ||
+          outcomes.get(staged.content.ordinal)?.outcome === args.p_outcome) &&
+        (search === undefined ||
+          cellsOf(staged).some(({ value }) =>
+            value.toLowerCase().includes(search),
+          )),
+    )
+    .slice(0, whole.parse(args.p_limit));
+
+  return z.json().parse({
+    outcome: "found",
+    tenant_id: row.tenant_id,
+    confirmed: row.confirmed_at !== null,
+    rows: wanted.map((staged) => {
+      const last = lastDecision(
+        reviewed,
+        revision ?? 0,
+        staged.content.ordinal,
+      );
+
+      return {
+        row: staged.content.ordinal,
+        group: staged.planned,
+        cells: cellsOf(staged),
+        problems: staged.content.problems,
+        reason_code: staged.reason_code,
+        record_id: staged.record_id,
+        matched_by: staged.matched_by,
+        match_planned: staged.match_planned,
+        changes: staged.changes,
+        refused_choice: staged.refused_choice,
+        refused_fields: staged.refused_fields,
+        decision: staged.decision,
+        decision_id: last?.revision ?? null,
+        decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
+        outcome_code: outcomes.get(staged.content.ordinal)?.reason_code ?? null,
+      };
+    }),
+  });
+}
+
+export function recordsOf(
+  { row, plans, outcomes }: Reviewed,
+  args: Arguments,
+): Json {
+  if (
+    row.plan_revision === null ||
+    row.plan_revision !== args.p_plan_revision
+  ) {
+    return { outcome: "changed_elsewhere" };
+  }
+
+  const records = new Map<string, { [name: string]: Json; rows: number }>();
+
+  for (const [number, staged] of plans.get(row.plan_revision)?.rows ?? []) {
+    if (
+      staged.planned === args.p_group &&
+      (args.p_outcome === null ||
+        outcomes.get(number)?.outcome === args.p_outcome)
+    ) {
+      const {
+        record_id: id,
+        reason_code: reason,
+        refused_choice: refusedChoice,
+      } = staged;
+
+      const key = JSON.stringify([id, reason, refusedChoice]);
+
+      records.set(key, {
+        record_id: id,
+        reason_code: reason,
+        refused_choice: refusedChoice,
+        rows: (records.get(key)?.rows ?? 0) + 1,
+        last_row: number,
+      });
+    }
+  }
+
+  return {
+    outcome: "found",
+    tenant_id: row.tenant_id,
+    records: [...records.values()],
+  };
+}
+
+interface Held {
+  readonly chunk: number;
+  readonly size: number;
+}
+
+const refused = (message: string): Answer => ({ code: "22023", message });
+
+interface Carried {
+  readonly choice: string;
+  readonly actorId: string;
+  readonly from: number;
+}
+
+function carriedChoice(
+  { row, plans, decisions }: Reviewed,
+  staged: StagedRow,
+  given: Recorded,
+  plan: Plan,
+): Carried | null {
+  const from = row.reviewed_plan_revision;
+
+  if (from === null || given.planned !== "needs_decision") {
+    return null;
+  }
+
+  const before = [...(plans.get(from)?.rows.values() ?? [])].filter(
+    (earlier) =>
+      earlier.content_key === staged.content_key &&
+      earlier.reason_code === given.reason_code &&
+      earlier.record_id === given.record_id &&
+      earlier.record_revision === given.record_revision,
+  );
+
+  const [first] = before;
+  const choice = first?.decision;
+
+  const same = [...plan.rows.values()].filter(
+    ({ content_key: key }) => key === staged.content_key,
+  );
+
+  if (
+    choice === undefined ||
+    choice === null ||
+    choice === given.refused_choice ||
+    before.some(({ decision }) => decision !== choice) ||
+    before.length < same.length
+  ) {
+    return null;
+  }
+
+  const earlier = before[same.indexOf(staged)];
+
+  const made = decisions.findLast(
+    ({ plan_revision: revision, row_number: number }) =>
+      revision === from && number === earlier?.content.ordinal,
+  );
+
+  return { choice, actorId: made?.actor_id ?? "", from };
+}
+
+function recordRows(
+  reviewed: Reviewed,
+  plan: Plan,
+  given: readonly Recorded[],
+  inChunk: (staged: StagedRow) => boolean,
+): boolean {
+  const found = given.flatMap((wanted) => {
+    const staged = plan.rows.get(wanted.row_number);
+
+    return staged?.planned === "checking" && inChunk(staged)
+      ? [{ wanted, staged }]
+      : [];
+  });
+
+  if (found.length !== given.length) {
+    return false;
+  }
+
+  for (const { wanted, staged } of found) {
+    const { row_number: number, planned, problems, ...match } = wanted;
+    const carried = carriedChoice(reviewed, staged, wanted, plan);
+    Object.assign(staged, match);
+    staged.decision = carried?.choice ?? null;
+    staged.planned =
+      carried === null ? planned : decidedAs(carried.choice, match);
+
+    if (planned === "needs_fixing") {
+      staged.content = {
+        ...staged.content,
+        disposition: "needs_correction",
+        effects: [],
+        cells: staged.content.effects,
+        problems: problems ?? [],
+      };
+    }
+
+    if (carried !== null) {
+      reviewed.decisions.push({
+        plan_revision: reviewed.row.checking_revision ?? 0,
+        row_number: number,
+        revision: reviewed.row.revision,
+        choice: carried.choice,
+        actor_id: carried.actorId,
+        operation_id: reviewed.row.checking_operation_id ?? "",
+        carried_from: carried.from,
+      });
+    }
+  }
+
+  return true;
+}
+
+function sourceOf({ row, mappings }: Reviewed): Json {
+  return {
+    outcome: "found",
+    tenant_id: row.tenant_id,
+    file_id: row.file_id,
+    file_type: row.file_type,
+    decisions_from: row.reviewed_plan_revision,
+    mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+  };
+}
+
+export const isChecked = ({ row }: Reviewed, context: RequestRow["context"]) =>
+  row.checking_revision !== null &&
+  row.checking_revision === context.planRevision &&
+  row.checking_profile_id === context.actorId &&
+  row.checking_stopped === null;
+
+export function planChunk(
+  name: string,
+  reviewed: Reviewed,
+  { chunk, size }: Held,
+  args: Arguments,
+): Answer {
+  const { row, plans } = reviewed;
+  const tenant = row.tenant_id;
+  const revision = row.checking_revision ?? 0;
+  const plan = plans.get(revision);
+  const from = (chunk - 2) * size;
+
+  const inChunk = ({ position }: StagedRow) =>
+    position > from && position <= from + size;
+
+  switch (name) {
+    case "read_import_plan_chunk": {
+      return {
+        data:
+          chunk === 1
+            ? sourceOf(reviewed)
+            : z.json().parse({
+                outcome: "found",
+                tenant_id: tenant,
+                row_count: plan?.count ?? null,
+                rows: [...(plan?.rows.values() ?? [])].flatMap((staged) =>
+                  inChunk(staged) && staged.planned === "checking"
+                    ? [
+                        {
+                          row: staged.content.ordinal,
+                          source_id: staged.source_id,
+                          effects: staged.content.effects,
+                        },
+                      ]
+                    : [],
+                ),
+              }),
+      };
+    }
+
+    case "open_import_plan": {
+      const content = text.parse(args.p_content);
+      const parsed = planContentSchema.parse(JSON.parse(content));
+
+      if (chunk !== 1 || parsed.decisionsFrom !== row.reviewed_plan_revision) {
+        return refused("not this plan");
+      }
+
+      if (plan === undefined) {
+        plans.set(revision, {
+          mapping: row.mapping_version,
+          content,
+          count: parsed.rowCount,
+          rows: new Map(),
+        });
+      }
+
+      return {
+        data: {
+          outcome:
+            plan === undefined || plan.content === content
+              ? "opened"
+              : "out_of_date",
+          tenant_id: tenant,
+        },
+      };
+    }
+
+    case "stage_import_plan_rows": {
+      if (chunk !== 1 || plan === undefined) {
+        return refused("only the first chunk");
+      }
+
+      const first = whole.parse(args.p_first_position);
+
+      for (const [index, item] of stagedSchema.parse(args.p_rows).entries()) {
+        if (!plan.rows.has(item.content.ordinal)) {
+          plan.rows.set(item.content.ordinal, {
+            ...item,
+            ...NO_MATCH,
+            position: first + index,
+            planned:
+              item.content.disposition === "proposed"
+                ? "checking"
+                : "needs_fixing",
+            decision: null,
+          });
+        }
+      }
+
+      return { data: { outcome: "staged", tenant_id: tenant } };
+    }
+
+    default: {
+      return plan !== undefined &&
+        recordRows(reviewed, plan, recordedSchema.parse(args.p_rows), inChunk)
+        ? { data: { outcome: "recorded", tenant_id: tenant } }
+        : refused("not in this chunk");
+    }
+  }
+}

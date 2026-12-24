@@ -1,5 +1,6 @@
 "use client";
 
+import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
   Alert,
   AlertDescription,
@@ -102,26 +103,15 @@ async function readErrorMessage(
 }
 
 export const EMPTY_GIVING_LIST_MESSAGE =
-  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Open an organization fund, finish setting up giving, or change the link.";
+  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.";
 
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
-function MissingPagesNotice({ paths }: { paths: string[] | null }) {
-  if (paths === null) {
-    return (
-      <Alert variant="warning">
-        <AlertDescription>
-          We couldn’t check whether the pages this page links to are published.
-          Check its links after you publish.
-        </AlertDescription>
-      </Alert>
-    );
-  }
+function isReservedAddress(path: string): boolean {
+  return path !== "/" && isReservedPublicPageSlug(path);
+}
 
-  if (paths.length === 0) {
-    return null;
-  }
-
+function describeUnpublished(paths: readonly string[]): string {
   const names = LINKED_PAGES.format(
     paths.map((path) => (path === "/" ? "the home page" : path)),
   );
@@ -131,19 +121,65 @@ function MissingPagesNotice({ paths }: { paths: string[] | null }) {
       ? ["isn’t", "Publish that page or change the link."]
       : ["aren’t", "Publish those pages or change the links."];
 
-  const corrected = paths
-    .filter((path) => path !== path.toLowerCase())
-    .map((path) => path.toLowerCase());
+  const corrected = paths.flatMap((path) =>
+    path === path.toLowerCase() || path.includes("%")
+      ? []
+      : [path.toLowerCase()],
+  );
+
+  const spelling =
+    corrected.length > 0
+      ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
+      : "";
+
+  return `This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
+}
+
+function describeReserved(paths: readonly string[], opening: string): string {
+  const [addresses, remedy] =
+    paths.length === 1
+      ? ["that address", "Change the link."]
+      : ["those addresses", "Change the links."];
+
+  return `${opening} links to ${LINKED_PAGES.format(paths)}. No page can have ${addresses}, so visitors will see “Page not found” there. ${remedy}`;
+}
+
+function MissingPagesNotice({
+  missing,
+}: {
+  missing: (string | null)[] | null;
+}) {
+  const paths = missing?.filter((path) => path !== null) ?? [];
+
+  if (paths.length === 0) {
+    return missing?.length === 0 ? null : (
+      <Alert variant="warning">
+        <AlertDescription>
+          We couldn’t check whether the pages this page links to are published.
+          Check its links after you publish.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const unpublished = paths.filter((path) => !isReservedAddress(path));
+  const reserved = paths.filter((path) => isReservedAddress(path));
+
+  const advice = [
+    unpublished.length > 0 && describeUnpublished(unpublished),
+    reserved.length > 0 &&
+      describeReserved(
+        reserved,
+        unpublished.length > 0 ? "It also" : "This page",
+      ),
+    missing?.includes(null) &&
+      "We couldn’t check every link on this page, so check the others after you publish.",
+  ].filter(Boolean);
 
   return (
     <Alert variant="warning">
       <AlertDescription>
-        <span className="wrap-anywhere">
-          {`This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}`}
-          {corrected.length > 0
-            ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
-            : null}
-        </span>
+        <span className="wrap-anywhere">{advice.join(" ")}</span>
       </AlertDescription>
     </Alert>
   );
@@ -581,7 +617,7 @@ export function DocumentPublishControls({
               </div>
             ) : null}
             {headState.missingPagePaths === undefined ? null : (
-              <MissingPagesNotice paths={headState.missingPagePaths} />
+              <MissingPagesNotice missing={headState.missingPagePaths} />
             )}
             {headState.linksToEmptyGivingList === undefined ? null : (
               <GivingListNotice empty={headState.linksToEmptyGivingList} />

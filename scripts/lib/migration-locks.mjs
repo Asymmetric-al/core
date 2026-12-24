@@ -27,6 +27,10 @@ export const LOCK_REVIEWED_HEADER = "-- LOCK-REVIEWED: issue=AL-#### <reason>";
 export const LOCK_RULE_LOCATION = 'supabase/AGENTS.md, "Locks on large tables"';
 
 export const LARGE_TABLES = Object.freeze({
+  "private.bank_evidence_observations":
+    "one row per line of every imported bank statement, kept for good",
+  "private.bank_statement_repeats":
+    "one row per statement line that was already here, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
   "public.parties":
@@ -45,6 +49,16 @@ export const LARGE_TABLES = Object.freeze({
     "two or more rows per posted gift handed to the books, its balanced debits and credits",
   "private.accounting_coverage_units":
     "one or more rows per posted gift handed to the books, the lines each effect covers",
+  "private.accounting_releases":
+    "one row per release of up to a hundred gifts to the books, kept for good with the reviewed text",
+  "private.accounting_release_gifts":
+    "one row per posted gift released to the books, kept for good",
+  "private.accounting_evidence_artifacts":
+    "one row per release to the books, its evidence text, kept for good",
+  "private.accounting_entries":
+    "one row per entry in books kept in Asym, kept for good and never changed",
+  "private.accounting_entry_lines":
+    "two or more rows per entry in books kept in Asym, its debits and credits",
   "public.contribution_dating_facts":
     "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":
@@ -134,6 +148,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per chunk of every long import or send, kept with its result",
   "public.imports_migration_staged_rows":
     "one row per file row of every checked import plan, up to millions in one file",
+  "public.imports_migration_plan_decisions":
+    "one row per decision about a file row of a checked import plan",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
 });

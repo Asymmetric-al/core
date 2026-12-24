@@ -91,6 +91,11 @@ export const focusSoon = (
     }
   });
 
+export const focusField = (id: string) =>
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus(),
+  );
+
 export function ProblemSummary({
   ref,
   title,
@@ -107,10 +112,10 @@ export function ProblemSummary({
       <AlertDescription>
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {problems.map(({ id, message }) => (
-            <li key={id}>
+            <li key={`${id}-${message}`}>
               <a
                 href={`#${id}`}
-                className="underline underline-offset-4"
+                className="inline-block py-0.5 align-top underline underline-offset-4"
                 onClick={(event) => {
                   event.preventDefault();
                   document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();
@@ -152,7 +157,9 @@ export function TickBox({
       <FieldContent>
         <FieldLabel htmlFor={id}>{children}</FieldLabel>
         {problem ? (
-          <FieldError id={`${id}-problem`}>{problem}</FieldError>
+          <FieldError id={`${id}-problem`} role={undefined}>
+            {problem}
+          </FieldError>
         ) : null}
       </FieldContent>
     </Field>
@@ -217,7 +224,11 @@ export function RadioQuestion({
           );
         })}
       </RadioGroup>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </FieldSet>
   );
 }
@@ -273,7 +284,11 @@ function MonthField({
           </SelectContent>
         </Select>
       </div>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </Field>
   );
 }

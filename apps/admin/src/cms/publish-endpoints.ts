@@ -1,10 +1,17 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
+import {
+  readGivingListEmpty,
+  readWebStudioReleaseHead,
+} from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
+import { isSessionRootPath } from "@asym/auth/organization-name";
 import { rpcArgs, toJson } from "@asym/database/types";
-import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
+import {
+  opensGivingList,
+  readLinkedPageAddress,
+} from "@asym/lib/payments/checkout-designations";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -650,29 +657,20 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   };
 }
 
-const GIVING_LIST_ADDRESS = "/#support-our-ministry";
-
-const givingFundAnswer = z.object({
-  data: z.tuple([z.object({ fund_id: z.guid().nullable() })]),
-  error: z.null(),
-});
-
-async function readGivingListEmpty(
-  session: CoreSession,
-): Promise<boolean | null> {
-  const answer = givingFundAnswer.safeParse(
-    await session.client.rpc("web_studio_organization_giving_fund", {
-      p_tenant_id: session.tenantId,
-    }),
-  );
-
-  return answer.success ? answer.data.data[0].fund_id === null : null;
-}
-
 type DraftLinkChecks = {
-  missingPagePaths: string[] | null;
+  missingPagePaths: (string | null)[] | null;
   linksToEmptyGivingList?: boolean | null;
 };
+
+function readUnopenedPage(
+  href: string,
+  siteHosts: ReadonlySet<string>,
+  openPaths: ReadonlySet<string>,
+): string | null {
+  const address = readLinkedPageAddress(href, siteHosts, isSessionRootPath);
+
+  return address === null || openPaths.has(address) ? null : address;
+}
 
 async function checkDraftLinks(
   session: CoreSession,
@@ -694,10 +692,8 @@ async function checkDraftLinks(
       return { missingPagePaths: null };
     }
 
-    const sitePagePaths = new Map(livePages).set(
-      input.docId,
-      normalizeSitePagePath(latest.version.slug),
-    );
+    const pagePath = normalizeSitePagePath(latest.version.slug);
+    const sitePagePaths = new Map(livePages).set(input.docId, pagePath);
 
     const { body } = serializePageForPublish(latest.version, {
       mediaAltById: new Map(),
@@ -707,31 +703,52 @@ async function checkDraftLinks(
 
     const links = readLinkAddresses(body);
 
-    const siteHosts = await readLinkedSiteHosts(
+    const { siteHosts, uncheckedHosts } = await readLinkedSiteHosts(
       session,
       input.siteId,
       links,
       publishHosts,
     );
 
-    const open = new Set(sitePagePaths.values());
+    const openPaths = new Set(
+      [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
+    );
 
-    const missing = links.flatMap((href) => {
-      const address = readLinkedPageAddress(href, siteHosts);
+    const missing = new Set(
+      links.flatMap(
+        (href) => readUnopenedPage(href, siteHosts, openPaths) ?? [],
+      ),
+    );
 
-      return address === null || open.has(address) ? [] : [address];
-    });
+    const hasUncheckedPage = links.some(
+      (href) =>
+        readUnopenedPage(href, siteHosts, openPaths) === null &&
+        readUnopenedPage(href, uncheckedHosts, openPaths) !== null,
+    );
 
-    const givingLists = new Set([
-      GIVING_LIST_ADDRESS,
-      ...[...siteHosts].map((host) => `https://${host}${GIVING_LIST_ADDRESS}`),
-    ]);
+    const linksToGivingList = links.some((href) =>
+      opensGivingList(href, { siteHosts, pagePath }),
+    );
+
+    const mayLinkToGivingList =
+      linksToGivingList ||
+      links.some((href) =>
+        opensGivingList(href, { siteHosts: uncheckedHosts, pagePath }),
+      );
+
+    const isGivingListEmpty =
+      mayLinkToGivingList &&
+      (await readGivingListEmpty(session.client, {
+        tenantId: session.tenantId,
+      }));
 
     return {
-      missingPagePaths: [...new Set(missing)].sort(),
-      linksToEmptyGivingList: links.some((href) => givingLists.has(href))
-        ? await readGivingListEmpty(session)
-        : false,
+      missingPagePaths:
+        hasUncheckedPage && missing.size === 0
+          ? null
+          : [...[...missing].sort(), ...(hasUncheckedPage ? [null] : [])],
+      linksToEmptyGivingList:
+        isGivingListEmpty && !linksToGivingList ? null : isGivingListEmpty,
     };
   } catch {
     return { missingPagePaths: null };

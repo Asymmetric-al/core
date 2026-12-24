@@ -107,8 +107,12 @@ export const policyChoicesSchema = z.strictObject({
 
 export type PolicyChoices = z.infer<typeof policyChoicesSchema>;
 
+export const POLICY_RULES_VERSIONS = [1, 2] as const;
+
 export const POLICY_EVENTS = [
   "gift_posted",
+  "conditional_gift",
+  "gift_held_as_agent",
   "refund",
   "refund_returned",
   "dispute_lost",
@@ -118,6 +122,8 @@ export const POLICY_EVENTS = [
 export const POLICY_ACCOUNT_ROLES = [
   "processor_clearing",
   "contribution_income",
+  "conditional_gift_liability",
+  "agent_gift_liability",
   "refund",
   "dispute",
 ] as const;
@@ -150,6 +156,7 @@ export const policyEntrySchema = z.union([
 ]);
 
 const policyRulesSchema = z.object({
+  rulesVersion: z.literal(POLICY_RULES_VERSIONS),
   choices: policyChoicesSchema,
   events: z.array(
     z.object({ event: z.enum(POLICY_EVENTS), entry: policyEntrySchema }),
@@ -353,7 +360,7 @@ export const BOOKS_CHANGED =
 export const BOOKS_OVERTAKEN =
   "Somebody else changed these books first, so your request wasn’t used. Check what they say now.";
 
-export const booksActivitySchema = z.enum(["gifts", "books"]);
+export const booksActivitySchema = z.enum(["gifts", "releases", "books"]);
 
 const booksPreparationSchema = z.object({
   preparation: z.number().int().positive(),

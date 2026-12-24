@@ -51,6 +51,7 @@ const month = (year: number, place: number, extra: Partial<Period> = {}) => ({
   state: "open" as const,
   outOfDate: false,
   softCloseRefusal: "period_not_over" as const,
+  sharedCosts: [],
   changes: [],
   ...extra,
 });
@@ -223,6 +224,57 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     expect(view.container.textContent).not.toMatch(/soft_closed|period_/u);
   });
 
+  const pool = (amountCents: number): Period["sharedCosts"][number] => ({
+    fundId: "eeeeeeee-0000-4000-8000-000000000000",
+    fundName: "Clean water",
+    accountId: "bbbbbbbb-0000-4000-8000-000000000003",
+    accountNumber: "5000",
+    accountName: "Expenses",
+    activityRegion: "united_states",
+    amountCents,
+  });
+
+  it("shows the shared costs a month still has to divide, and closes it softly all the same", async () => {
+    answers.read = found({
+      periods: PERIODS.map((period) =>
+        period.numberInYear === 2
+          ? { ...period, sharedCosts: [pool(12_550), pool(-5)] }
+          : period,
+      ),
+    });
+    const view = await show();
+    const february = rowOf(view, "February 2026").textContent;
+    expect(february).toContain("Shared costs still to divide");
+    expect(february).toContain(
+      "Clean water · 5000 Expenses · United States: $125.50",
+    );
+    expect(february).toContain(
+      "Clean water · 5000 Expenses · United States: $0.05 too much divided",
+    );
+    expect(rowOf(view, "January 2026").textContent).not.toContain(
+      "Shared costs still to divide",
+    );
+    expect(steps(view)).toContain("Soft close February 2026");
+  });
+
+  it("opens the earlier fiscal years when one still has shared costs to divide", async () => {
+    const before = month(2025, 12, softClosed);
+    answers.read = found({ periods: [before, ...PERIODS] });
+    const quiet = await show();
+    expect(
+      quiet.getByText("Earlier fiscal years").closest("details")?.open,
+    ).toBe(false);
+    quiet.unmount();
+    client.clear();
+    answers.read = found({
+      periods: [{ ...before, sharedCosts: [pool(1)] }, ...PERIODS],
+    });
+    const view = await show();
+    expect(
+      view.getByText("Earlier fiscal years").closest("details")?.open,
+    ).toBe(true);
+  });
+
   it("offers nothing to a person who may only read, and says who can", async () => {
     const view = await show(false);
     expect(steps(view)).toEqual([]);
@@ -355,6 +407,9 @@ describe("AL-3702: the periods of books kept in Asym", () => {
       }
 
       expect(view.getByRole("form").textContent).toContain(words);
+      click(view, "Reopen month");
+      expect(sent).not.toHaveBeenCalled();
+      expect(view.queryAllByRole("radio")).toHaveLength(mayOpenFully ? 2 : 0);
       type(view, "Why are you reopening it?", "A bill came late.");
       click(view, "Reopen month");
       await waitFor(() => {

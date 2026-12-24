@@ -1,6 +1,6 @@
 import type { NextResponse } from "next/server";
 
-import { toErrorResponse } from "../../shared/http-errors";
+import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { isNextPrerenderControlFlowError } from "../../shared/prerender-control-flow";
 import { withOperation } from "../../shared/with-operation";
 import type {
@@ -13,7 +13,7 @@ import type { TelemetryPorts } from "./telemetry";
 
 export interface ImportsOperationContext extends Pick<
   OperationContext,
-  "auth" | "request" | "requestId"
+  "auth" | "request" | "requestId" | "sessionClient"
 > {
   readonly audit: ReturnType<typeof safeAudit>;
 }
@@ -35,13 +35,14 @@ export function withImportsOperation(
   const telemetry = createTelemetry(ports.telemetry);
 
   return withOperation(
-    async ({ auth, request, requestId, audit }) => {
+    async ({ auth, request, requestId, audit, sessionClient }) => {
       try {
         const response = await handler({
           auth,
           request,
           requestId,
           audit: safeAudit(audit),
+          sessionClient,
         });
 
         if (response.status >= 400) {
@@ -59,7 +60,12 @@ export function withImportsOperation(
           facts: { requestId: identifier(requestId) },
         });
 
-        return toErrorResponse(refusal(code), undefined, requestId);
+        const present =
+          error instanceof ApiHttpError
+            ? error.safeOutcome?.present
+            : undefined;
+
+        return toErrorResponse(refusal(code, present), undefined, requestId);
       }
     },
     options,

@@ -137,9 +137,11 @@ export function PartnerStats({
 
   let committedDetail = `${committedAmount} a month committed`;
 
-  if (support?.monthlyPartnerCount === undefined) {
+  const monthlyPartners = support?.monthlyPartnerCount ?? null;
+
+  if (monthlyPartners === null) {
     committedDetail = MONTHLY_NOT_LOADED;
-  } else if (support.monthlyPartnerCount === 0) {
+  } else if (monthlyPartners === 0) {
     committedDetail = "No committed amount to show";
   } else if (committedAmount === "Unavailable") {
     committedDetail = COMMITTED_UNAVAILABLE;
@@ -166,7 +168,7 @@ export function PartnerStats({
       />
       <StatCard
         label="Monthly partners"
-        value={support?.monthlyPartnerCount ?? "Unavailable"}
+        value={monthlyPartners ?? "Unavailable"}
         loading={portalLoading}
         detail={committedDetail}
         note={supportNotIncluded(support)}

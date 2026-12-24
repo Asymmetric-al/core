@@ -223,6 +223,10 @@ export const env = createEnv({
     QUICKBOOKS_ENVIRONMENT: z.enum(["production", "sandbox"]).optional(),
     QUICKBOOKS_CLIENT_ID: z.string().min(1).optional(),
     QUICKBOOKS_CLIENT_SECRET: z.string().min(1).optional(),
+    XERO_CONNECT_ENABLED: optionalBoolean,
+    XERO_ENVIRONMENT: z.enum(["production", "sandbox"]).optional(),
+    XERO_CLIENT_ID: z.string().min(1).optional(),
+    XERO_CLIENT_SECRET: z.string().min(1).optional(),
     ACCOUNTING_CREDENTIAL_KEY: accountingCredentialKeySchema(
       "ACCOUNTING_CREDENTIAL_KEY",
     ),
@@ -423,6 +427,10 @@ export const env = createEnv({
     QUICKBOOKS_ENVIRONMENT: process.env.QUICKBOOKS_ENVIRONMENT,
     QUICKBOOKS_CLIENT_ID: process.env.QUICKBOOKS_CLIENT_ID,
     QUICKBOOKS_CLIENT_SECRET: process.env.QUICKBOOKS_CLIENT_SECRET,
+    XERO_CONNECT_ENABLED: process.env.XERO_CONNECT_ENABLED,
+    XERO_ENVIRONMENT: process.env.XERO_ENVIRONMENT,
+    XERO_CLIENT_ID: process.env.XERO_CLIENT_ID,
+    XERO_CLIENT_SECRET: process.env.XERO_CLIENT_SECRET,
     ACCOUNTING_CREDENTIAL_KEY: process.env.ACCOUNTING_CREDENTIAL_KEY,
     ACCOUNTING_CREDENTIAL_KEY_PREVIOUS:
       process.env.ACCOUNTING_CREDENTIAL_KEY_PREVIOUS,

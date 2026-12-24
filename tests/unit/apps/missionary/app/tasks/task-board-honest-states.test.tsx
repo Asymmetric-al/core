@@ -331,5 +331,5 @@ test("names the partner chip in list rows by the partner's name", async () => {
   await showPage();
   fireEvent.click(screen.getByRole("button", { name: "List view" }));
   const link = await screen.findByRole("link", { name: "Avery Lopez" });
-  expect(link.getAttribute("href")).toBe("/donors?selected=donor-1");
+  expect(link.getAttribute("href")).toBe("/donors?partner=donor-1");
 });

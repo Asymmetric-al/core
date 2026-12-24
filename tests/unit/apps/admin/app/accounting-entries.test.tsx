@@ -1,0 +1,1337 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { Entries } from "../../../../../apps/admin/app/(app)/accounting/entries";
+import { EntryForm } from "../../../../../apps/admin/app/(app)/accounting/entry-form";
+import { amountsOf } from "../../../../../apps/admin/app/(app)/accounting/entries-words";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import type {
+  Account,
+  AccountingChart,
+} from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import {
+  ENTRY_BLOCKED,
+  ENTRY_CHANGED,
+  ENTRY_REFUSED,
+} from "../../../../../packages/api/src/admin/accounting/entries-answer";
+import type {
+  AccountingEntries,
+  AskedEntry,
+  EntryDetail,
+  EntryPreview,
+  ListedEntry,
+} from "../../../../../packages/api/src/admin/accounting/entries-answer";
+import { NOT_ALLOWED } from "../../../../../apps/admin/app/(app)/accounting/books-words";
+import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
+
+const ROUTE = "/api/admin/accounting/entries";
+
+const LIST = `${ROUTE}?legalEntityId=${ENTITY}`;
+
+const REASON = "Why are you making this entry?";
+
+const TODAY = "2026-04-10";
+
+const SHA = "a".repeat(64);
+
+const PROGRAM = "Program: the ministry work itself";
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+
+const FUND = "eeeeeeee-0000-4000-8000-000000000000";
+
+const FIRST = "ffffffff-0000-4000-8000-000000000001";
+
+const SECOND = "ffffffff-0000-4000-8000-000000000002";
+
+const BANK = "bbbbbbbb-0000-4000-8000-000000000000";
+
+const EXPENSE = "bbbbbbbb-0000-4000-8000-000000000003";
+
+const OLD_BANK = "cccccccc-0000-4000-8000-000000000001";
+
+const INTEREST: Account = {
+  accountId: "cccccccc-0000-4000-8000-000000000000",
+  accountRole: "other_income",
+  number: "4200",
+  name: "Interest",
+  revision: 1,
+  retiredAt: null,
+  kindIsFixed: false,
+};
+
+const chart: AccountingChart = {
+  ...NO_BOOKS,
+  state: "native",
+  today: TODAY,
+  accounts: [
+    ...ACCOUNTS,
+    INTEREST,
+    {
+      ...INTEREST,
+      accountId: OLD_BANK,
+      accountRole: "bank",
+      number: "1099",
+      name: "Old bank",
+      retiredAt: "2026-01-01T00:00:00Z",
+    },
+  ],
+  funds: [
+    {
+      fundId: FUND,
+      name: "Clean water",
+      restrictionClass: "purpose_restricted",
+      isActive: true,
+    },
+  ],
+  policy: { confirmed: true, notDecided: [] },
+};
+
+const listed: ListedEntry = {
+  entryId: FIRST,
+  entryDate: "2026-03-05",
+  entryKind: "ordinary",
+  origin: "by_hand",
+  amountCents: 12_500,
+  reason: "Rent for the office.",
+  reference: "INV-204",
+  correction: null,
+  correctsEntryId: null,
+  source: null,
+  correctedByEntryId: null,
+  postedAt: "2026-03-06T10:00:00Z",
+  postedByName: "Ada Finance",
+  expenses: [{ expenseFunction: "program", activityRegion: "south_asia" }],
+};
+
+const shown: AccountingEntries = {
+  legalEntityId: ENTITY,
+  state: "native",
+  today: TODAY,
+  activityLocation: "where_the_work_was_done",
+  rolesByHand: [
+    { accountRole: "bank", donorRestrictions: ["not_applicable"] },
+    {
+      accountRole: "expense",
+      donorRestrictions: ["without_donor_restrictions"],
+    },
+    {
+      accountRole: "other_income",
+      donorRestrictions: [
+        "with_donor_restrictions",
+        "without_donor_restrictions",
+      ],
+    },
+  ],
+  entries: [listed],
+  more: false,
+};
+
+const LINES = {
+  lines: [
+    {
+      ordinal: 1,
+      accountNumber: "5000",
+      accountName: "Expenses",
+      fundName: "Clean water",
+      donorRestriction: "without_donor_restrictions" as const,
+      expenseFunction: "program" as const,
+      activityRegion: "south_asia" as const,
+      debitCents: 12_500,
+      creditCents: null,
+    },
+    {
+      ordinal: 2,
+      accountNumber: "1000",
+      accountName: "Bank account",
+      fundName: "Clean water",
+      donorRestriction: "not_applicable" as const,
+      expenseFunction: null,
+      activityRegion: null,
+      debitCents: null,
+      creditCents: 12_500,
+    },
+  ],
+  funds: [
+    {
+      fundId: FUND,
+      fundName: "Clean water",
+      debitCents: 12_500,
+      creditCents: 12_500,
+    },
+  ],
+};
+
+const { correctedByEntryId: _, expenses: __, ...words } = listed;
+
+const detail: EntryDetail = {
+  ...words,
+  ...LINES,
+  legalEntityId: ENTITY,
+  correctedBy: null,
+  contentSha256: SHA,
+};
+
+const preview: EntryPreview = {
+  ...LINES,
+  previewSha256: SHA,
+  amountCents: 12_500,
+  refusals: [],
+};
+
+type Answer = () => Promise<Response>;
+
+const json =
+  (...answer: Parameters<typeof Response.json>): Answer =>
+  () =>
+    Promise.resolve(Response.json(...answer));
+
+const found = (extra: Partial<AccountingEntries> = {}) =>
+  json({ state: "found", entries: { ...shown, ...extra } });
+
+const entry = (extra: Partial<EntryDetail> = {}) =>
+  json({ entry: { ...detail, ...extra } });
+
+const checked = (extra: Partial<EntryPreview> = {}) =>
+  json({ state: "found", preview: { ...preview, ...extra } });
+
+const failed = json({ error: "No" }, { status: 503 });
+
+const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+const applied = json({
+  outcome: "applied",
+  legalEntityId: ENTITY,
+  entryId: SECOND,
+});
+
+const periods = json({
+  state: "found",
+  periods: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: TODAY,
+    revision: 0,
+    twoPeople: false,
+    mayOpenFully: false,
+    periods: ["2026-03", "2026-04", "2026-05"].map((start, index) => ({
+      periodStart: `${start}-01`,
+      periodEnd: `${start}-28`,
+      fiscalYearStart: "2026-01-01",
+      numberInYear: index + 3,
+      state: "open",
+      outOfDate: false,
+      softCloseRefusal: null,
+      sharedCosts: [],
+      changes: [],
+    })),
+  },
+});
+
+const answers = {
+  list: found(),
+  entry: entry(),
+  check: checked(),
+  post: applied,
+};
+
+const read = vi.fn<(url: string) => void>();
+
+const sentSchema = z.looseObject({ commandId: z.uuid().optional() });
+
+const sent = vi.fn<(url: string, body: z.infer<typeof sentSchema>) => void>();
+
+let client: QueryClient;
+
+beforeEach(() => {
+  Object.assign(answers, {
+    list: found(),
+    entry: entry(),
+    check: checked(),
+    post: applied,
+  });
+  read.mockReset();
+  sent.mockReset();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
+
+      return url.endsWith("/preview") ? answers.check() : answers.post();
+    }
+
+    if (url.endsWith("/periods")) {
+      return periods();
+    }
+
+    read(url);
+
+    return url.startsWith(`${ROUTE}/`) ? answers.entry() : answers.list();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+const mount = (canManage = true) =>
+  render(
+    <QueryClientProvider client={client}>
+      <Entries chart={chart} canManage={canManage} />
+    </QueryClientProvider>,
+  );
+
+type View = ReturnType<typeof mount>;
+
+const click = (view: View, name: string | RegExp) =>
+  fireEvent.click(view.getByRole("button", { name }));
+
+const type = (view: View, label: string, value: string, place = 0) => {
+  const field = view.getAllByLabelText(label)[place];
+
+  if (!field) {
+    throw new Error(`Expected ${label}`);
+  }
+
+  fireEvent.change(field, { target: { value } });
+};
+
+async function choose(
+  view: View,
+  label: string,
+  option: string | RegExp,
+  place = 0,
+) {
+  const trigger = view.getAllByLabelText(label)[place];
+
+  if (!trigger) {
+    throw new Error(`Expected ${label}`);
+  }
+
+  await act(async () => {
+    fireEvent.click(trigger);
+  });
+
+  const item = await within(document.body).findByRole("option", {
+    name: option,
+  });
+
+  await act(async () => {
+    fireEvent.pointerDown(item);
+    fireEvent.click(item);
+  });
+}
+
+const problems = (view: View) =>
+  view.getAllByRole("link").map(({ textContent }) => textContent);
+
+const posts = () =>
+  sent.mock.calls.filter(([url]) => url === ROUTE).map(([, body]) => body);
+
+const focused = (name: string) =>
+  waitFor(() => {
+    expect(document.activeElement?.textContent).toBe(name);
+  });
+
+const PURPOSE = "What was it for?";
+
+const PLACE = "Where was the activity?";
+
+const fillLines = async (view: View) => {
+  await choose(view, "Account", "5000 Expenses", 0);
+  await choose(view, PURPOSE, PROGRAM);
+  await choose(view, PLACE, "South Asia");
+  await choose(view, "Fund", "Clean water", 0);
+  await choose(view, "Account", "1000 Bank account", 1);
+  await choose(view, "Fund", "Clean water", 1);
+  type(view, "Debit", "125", 0);
+  type(view, "Credit", "$125.00", 1);
+  type(view, REASON, "Rent for\nthe office.");
+};
+
+const filling = async (view: View) => {
+  await view.findByText("Rent for the office.");
+  click(view, "New entry");
+  await fillLines(view);
+};
+
+const writing = async () => {
+  const view = mount();
+  await filling(view);
+
+  return view;
+};
+
+const checking = async () => {
+  const view = await writing();
+  click(view, "Check entry");
+  await view.findByRole("heading", { name: "Check this entry" });
+
+  return view;
+};
+
+const opening = async (canManage = true) => {
+  const view = mount(canManage);
+  await view.findByText("Rent for the office.");
+  click(view, /^Open the entry of/u);
+
+  return view;
+};
+
+describe("AL-3702: the entries of books kept in Asym", () => {
+  it("lists entries with their date, total, reason and correction", async () => {
+    answers.list = found({
+      entries: [
+        { ...listed, correctedByEntryId: SECOND },
+        {
+          ...listed,
+          entryId: SECOND,
+          entryKind: "adjusting",
+          correction: "reversal",
+          correctsEntryId: FIRST,
+        },
+      ],
+    });
+    const view = mount();
+    expect(
+      view.getByRole("status", { name: "Loading your entries" }),
+    ).toBeTruthy();
+    const list = await view.findByRole("list", { name: "Entries" });
+
+    const rows = within(list)
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent);
+
+    expect(rows).toEqual([
+      expect.stringMatching(
+        /^March 5, 2026Corrected\$125\.00.*Rent.*Program · South Asia.*INV-204/u,
+      ),
+      expect.stringMatching(/AdjustingReversal\$125\.00/u),
+    ]);
+    expect(view.container.textContent).not.toMatch(/by_hand|entry_|_/u);
+  });
+
+  it("asks for the entries of one month, Fund and account, and says when none match", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    answers.list = found({ entries: [] });
+    await choose(view, "Month", "March 2026");
+    await view.findByText("No entry matches these choices.");
+    await choose(view, "Fund", "Clean water");
+    await choose(view, "Account", "1000 Bank account");
+    await choose(view, "Where from", "Made by hand");
+    await waitFor(() => {
+      expect(read).toHaveBeenLastCalledWith(
+        `${LIST}&periodStart=2026-03-01&fundId=${FUND}&accountId=${BANK}&origin=by_hand`,
+      );
+    });
+    answers.list = found();
+    await choose(view, "Month", "All months");
+    await choose(view, "Fund", "All funds");
+    await choose(view, "Account", "All accounts");
+    await choose(view, "Where from", "From gifts");
+    await waitFor(() => {
+      expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
+    });
+    await choose(view, "Where from", "Anywhere");
+    await view.findByText("Rent for the office.");
+    expect(read).toHaveBeenLastCalledWith(LIST);
+  });
+
+  it("offers no month that hasn't come", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    await act(async () => {
+      fireEvent.click(view.getByLabelText("Month"));
+    });
+
+    const options = await within(document.body).findAllByRole("option");
+
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      "All months",
+      "April 2026",
+      "March 2026",
+    ]);
+  });
+
+  it("shows older entries after the last one it has", async () => {
+    answers.list = found({ more: true });
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    answers.list = found({
+      entries: [{ ...listed, entryId: SECOND, reason: "An older one." }],
+    });
+    click(view, "Show older entries");
+    await view.findByText("An older one.");
+    expect(read).toHaveBeenLastCalledWith(`${LIST}&afterEntryId=${FIRST}`);
+    expect(view.getByText("Rent for the office.")).toBeTruthy();
+    expect(view.queryByText("Show older entries")).toBeNull();
+  });
+
+  it("keeps old rows apart from a new choice while that loads", async () => {
+    answers.list = found({ entries: [] });
+    const view = mount();
+    await view.findByText("These books have no entries yet.");
+    await choose(view, "Where from", "Made by hand");
+    await view.findByText("No entry matches these choices.");
+    const load = Promise.withResolvers<Response>();
+    answers.list = () => load.promise;
+    await choose(view, "Month", "March 2026");
+    expect(view.getByText("Loading your entries…")).toBeTruthy();
+    expect(view.queryByText("No entry matches these choices.")).toBeNull();
+    load.resolve(await found({ more: true })());
+    await view.findByText("Rent for the office.");
+    expect(view.queryByText("Loading your entries…")).toBeNull();
+    expect(view.getByText("Show older entries")).toBeTruthy();
+    answers.list = () => Promise.withResolvers<Response>().promise;
+    await choose(view, "Month", "April 2026");
+    expect(view.getByText("Loading your entries…")).toBeTruthy();
+    expect(view.queryByText("Show older entries")).toBeNull();
+  });
+
+  it("says next to the list that older entries could not load, and tries those again", async () => {
+    answers.list = found({ more: true });
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    answers.list = failed;
+    click(view, "Show older entries");
+    await view.findByText("Older entries couldn’t load");
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    expect(view.queryByText("These entries may be old")).toBeNull();
+    answers.list = found({
+      entries: [{ ...listed, entryId: SECOND, reason: "An older one." }],
+    });
+    click(view, "Try again");
+    await view.findByText("An older one.");
+    expect(read).toHaveBeenLastCalledWith(`${LIST}&afterEntryId=${FIRST}`);
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("says when there are none, and when they could not load", async () => {
+    answers.list = failed;
+    const view = mount();
+    await view.findByText("Your entries couldn’t load");
+    answers.list = found({ entries: [] });
+    click(view, "Try again");
+    await view.findByText("These books have no entries yet.");
+    answers.list = failed;
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+    );
+    await expect(
+      view.findByText("These entries may be old"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("gives people who can only look the entries and no way to post", async () => {
+    const view = await opening(false);
+    await view.findByRole("table");
+    expect(
+      view.queryByRole("button", { name: /Reverse|correction/u }),
+    ).toBeNull();
+    click(view, "Back to all entries");
+    expect(view.queryByRole("button", { name: "New entry" })).toBeNull();
+    expect(
+      view.getByText(/administrators of this organization can post/u),
+    ).toBeTruthy();
+  });
+});
+
+describe("AL-3702: an entry by hand", () => {
+  it("says where gifts come from and what not to write, and offers the accounts an entry can use", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "New entry");
+    const form = view.getByRole("form", { name: "New entry" });
+    expect(form.textContent).toMatch(/Gifts are recorded in Contributions/u);
+    expect(form.textContent).toMatch(/Don’t write the names of workers/u);
+    expect(document.activeElement).toBe(view.getByLabelText("Date"));
+    await act(async () => {
+      fireEvent.click(view.getAllByLabelText("Account")[0] ?? form);
+    });
+
+    const options = await within(document.body).findAllByRole("option");
+
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      "1000 Bank account",
+      "5000 Expenses",
+      "4200 Interest",
+      "1099 Old bank (retired)",
+    ]);
+  });
+
+  it("names every missing answer once, and sends nothing", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "New entry");
+    await choose(view, "Account", "4200 Interest", 1);
+    type(view, "Date", "2026-04-11");
+    type(view, "Reference (optional)", "x".repeat(101));
+    type(view, "Debit", "0", 0);
+    type(view, "Debit", "5", 1);
+    type(view, "Credit", "5", 1);
+    click(view, "Check entry");
+    expect(problems(view)).toEqual([
+      ENTRY_REFUSED.date_in_future,
+      ENTRY_REFUSED.reference_too_long,
+      "Line 1: Choose an account.",
+      "Line 1: Choose a fund.",
+      "Line 1: Enter one amount, as a debit or as a credit.",
+      "Line 2: Say whether donors restricted it.",
+      "Line 2: Choose a fund.",
+      "Line 2: Enter one amount, as a debit or as a credit.",
+      ENTRY_REFUSED.reason_missing,
+    ]);
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("alert");
+    });
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("points at the credit when only the credit is wrong", async () => {
+    const view = await writing();
+    type(view, "Credit", "ten", 1);
+    click(view, "Check entry");
+    const message = "Line 2: Enter one amount, as a debit or as a credit.";
+    expect(problems(view)).toEqual([message]);
+    const credit = view.getAllByLabelText("Credit")[1];
+    click(view, "Check entry");
+    fireEvent.click(view.getByRole("link", { name: message }));
+    expect(document.activeElement).toBe(credit);
+    expect(credit?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      view.getAllByLabelText("Debit")[1]?.getAttribute("aria-invalid"),
+    ).toBe("false");
+  });
+
+  it("adds a line in the same Fund up to the limit, and removes one", async () => {
+    const view = render(
+      <EntryForm
+        id="entry"
+        writing={{ correction: null, original: null }}
+        chart={chart}
+        entries={shown}
+        sending={{
+          pending: false,
+          send: vi.fn<(asked: AskedEntry) => void>(),
+          stored: null,
+          onStored: vi.fn<(asWritten: boolean) => void>(),
+        }}
+        lineLimit={3}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
+
+    await choose(view, "Fund", "Clean water", 1);
+    expect(view.queryByRole("button", { name: /^Remove line/u })).toBeNull();
+    click(view, "Add line");
+    expect(document.activeElement).toBe(view.getAllByLabelText("Account")[2]);
+    expect(view.getAllByLabelText("Fund")[2]?.textContent).toContain(
+      "Clean water",
+    );
+    expect(view.queryByRole("button", { name: "Add line" })).toBeNull();
+    click(view, "Remove line 1");
+    expect(view.getAllByLabelText("Debit")).toHaveLength(2);
+    await focused("Add line");
+  });
+
+  it("checks first, then posts exactly what was checked, and opens the entry", async () => {
+    const view = await checking();
+    await focused("Check this entry");
+
+    const asked = {
+      entryDate: TODAY,
+      entryKind: "ordinary",
+      reason: "Rent for the office.",
+      reference: null,
+      correction: null,
+      lines: [
+        {
+          accountId: EXPENSE,
+          fundId: FUND,
+          donorRestriction: null,
+          expenseFunction: "program",
+          activityRegion: "south_asia",
+          debitCents: 12_500,
+          creditCents: null,
+        },
+        {
+          accountId: BANK,
+          fundId: FUND,
+          donorRestriction: null,
+          expenseFunction: null,
+          activityRegion: null,
+          debitCents: null,
+          creditCents: 12_500,
+        },
+      ],
+    };
+
+    expect(sent.mock.calls).toEqual([
+      [`${ROUTE}/preview`, { legalEntityId: ENTITY, entry: asked }],
+    ]);
+    const table = within(view.getByRole("table"));
+    expect(table.getByText("Total, Clean water")).toBeTruthy();
+    expect(table.getByText(/^Line 2 · Clean water/u)).toBeTruthy();
+    expect(view.getByText(/Nothing is posted yet/u)).toBeTruthy();
+    answers.entry = entry({ entryId: SECOND });
+    click(view, "Post entry");
+    await view.findByText("The entry was posted");
+    expect(posts()).toEqual([
+      {
+        legalEntityId: ENTITY,
+        entry: asked,
+        previewSha256: SHA,
+        commandId: posts()[0]?.commandId,
+      },
+    ]);
+    expect(posts()[0]?.commandId).toMatch(UUID);
+    expect(read).toHaveBeenCalledWith(
+      `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+    );
+    await focused("Entries");
+    expect(view.getByText(/by Ada Finance/u)).toBeTruthy();
+  });
+
+  it("shows all that would refuse it, offers no posting, and keeps what was typed", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "period_soft_closed",
+          line: null,
+          fundId: null,
+          entryId: null,
+        },
+        { reason: "account_retired", line: 2, fundId: null, entryId: null },
+        { reason: "fund_unbalanced", line: null, fundId: FUND, entryId: null },
+      ],
+    });
+    const view = await checking();
+    const alert = within(view.getByRole("alert"));
+    expect(alert.getByText("This can’t be posted yet")).toBeTruthy();
+    expect(
+      alert.getAllByRole("listitem").map(({ textContent }) => textContent),
+    ).toEqual([
+      ENTRY_REFUSED.period_soft_closed,
+      `Line 2: ${ENTRY_REFUSED.account_retired}`,
+      `Clean water: ${ENTRY_REFUSED.fund_unbalanced}`,
+    ]);
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    click(view, "Change it");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(view.getByLabelText("Date"));
+    });
+    expect(view.getByLabelText(REASON)).toHaveProperty(
+      "value",
+      "Rent for\nthe office.",
+    );
+    expect(view.getAllByLabelText("Debit")[0]).toHaveProperty("value", "125");
+  });
+
+  it("says that the check failed, and keeps the form", async () => {
+    const view = await writing();
+    answers.check = failed;
+    const button = view.getByRole("button", { name: "Check entry" });
+    button.focus();
+    fireEvent.click(button);
+    await view.findByText("The entry wasn’t checked");
+    expect(document.activeElement).toBe(button);
+    answers.check = checked();
+    click(view, "Check entry");
+    await expect(
+      view.findByRole("heading", { name: "Check this entry" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it.each([
+    [
+      "a person without the right",
+      json({ error: "Forbidden" }, { status: 403 }),
+      NOT_ALLOWED,
+    ],
+    [
+      "books whose setup has not started",
+      json({ state: "blocked", reason: "setup_not_started" }),
+      ENTRY_BLOCKED.setup_not_started,
+    ],
+  ])("says why it can't check an entry for %s", async (_who, answer, said) => {
+    const view = await writing();
+    answers.check = answer;
+    click(view, "Check entry");
+    await view.findByText("The entry wasn’t checked");
+    expect(view.getByRole("alert").textContent).toContain(said);
+  });
+
+  it("repeats a lost posting exactly", async () => {
+    const view = await checking();
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    expect(view.getByText(/won’t be posted twice/u)).toBeTruthy();
+    answers.post = applied;
+    click(view, "Post entry");
+    await view.findByText("The entry was posted");
+    const [first, second] = posts();
+    expect(first?.commandId).toMatch(UUID);
+    expect(second).toEqual(first);
+  });
+
+  it("still says that a lost posting isn’t confirmed when the next answer refuses, and offers a new check", async () => {
+    const view = await checking();
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Post entry");
+    await view.findByText(ENTRY_CHANGED);
+    expect(view.getByText("The entry isn’t confirmed")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.post = applied;
+    click(view, "Check again");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    expect(new Set(posts().map(({ commandId }) => commandId)).size).toBe(1);
+  });
+
+  const NEWER = "b".repeat(64);
+
+  const lose = async (view: View) => {
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    answers.post = applied;
+    answers.check = checked({ previewSha256: NEWER });
+  };
+
+  const checkAgain = async (view: View) => {
+    click(view, "Check entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+  };
+
+  it("sends a lost entry under its first command after a newer check", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Change it");
+    await checkAgain(view);
+    const [first, second] = posts();
+    expect(second).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it("sends it under its first command after another entry was tried and refused", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Change it");
+    type(view, REASON, "Another.");
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Check entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry wasn’t posted");
+    answers.post = applied;
+    click(view, "Change it");
+    type(view, REASON, "Rent for the office.");
+    await checkAgain(view);
+    const [first, other, last] = posts();
+    expect(other?.commandId).not.toBe(first?.commandId);
+    expect(last?.commandId).toBe(first?.commandId);
+  });
+
+  it("sends it under its first command when the form was closed and filled in again", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    await checkAgain(view);
+    const [first, second] = posts();
+    expect(second).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  const turnAway = async (view: View, status: number) => {
+    answers.post = json({ error: "Not now." }, { status });
+    click(view, "Post entry");
+    await view.findByRole("button", { name: "Check again" });
+    answers.post = applied;
+  };
+
+  it.each([401, 403, 429])(
+    "keeps the first command of a lost entry when the next try is turned away with %i",
+    async (status) => {
+      const view = await checking();
+      await lose(view);
+      await turnAway(view, status);
+      click(view, "Check again");
+      await focused("Check this entry");
+      fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+      await view.findByText("The entry was posted");
+      const [first, second, third] = posts();
+      expect(second).toEqual(first);
+      expect(third).toEqual({ ...first, previewSha256: NEWER });
+    },
+  );
+
+  it("keeps it through a closed form and another entry in between", async () => {
+    const view = await checking();
+    await lose(view);
+    await turnAway(view, 403);
+    click(view, "Cancel");
+    await filling(view);
+    type(view, REASON, "Another.");
+    click(view, "Check entry");
+    await view.findByRole("button", { name: "Post entry" });
+    await turnAway(view, 429);
+    click(view, "Change it");
+    type(view, REASON, "Rent for the office.");
+    await checkAgain(view);
+    const [first, , other, last] = posts();
+    expect(other?.commandId).not.toBe(first?.commandId);
+    expect(last).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it.each([
+    ["at once", (_view: View) => Promise.resolve()],
+    [
+      "after a lost answer",
+      async (view: View) => {
+        await lose(view);
+      },
+    ],
+  ])(
+    "posts an equal entry on purpose once the first was answered %s",
+    async (_when, before) => {
+      const view = await checking();
+      await before(view);
+      click(view, "Post entry");
+      await view.findByText("The entry was posted");
+      const first = posts().at(-1);
+      click(view, "Back to all entries");
+      await filling(view);
+      await checkAgain(view);
+      const second = posts().at(-1);
+      expect(second).toMatchObject({ entry: first?.entry });
+      expect(second?.commandId).not.toBe(first?.commandId);
+    },
+  );
+
+  it("offers a retired account by name, to settle what is left on it", async () => {
+    const view = await writing();
+    await choose(view, "Account", "1099 Old bank (retired)", 1);
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      entry: {
+        lines: [{ accountId: EXPENSE }, { accountId: OLD_BANK }],
+      },
+    });
+  });
+
+  it("asks to check again once something changed, and posts what it then shows", async () => {
+    const view = await checking();
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Post entry");
+    await view.findByText("The entry wasn’t posted");
+    expect(view.getByText(ENTRY_CHANGED)).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Check again");
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.check = checked({ previewSha256: "b".repeat(64) });
+    answers.post = applied;
+    click(view, "Check again");
+    await focused("Check this entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    const [first, second] = posts();
+    expect(second).toMatchObject({ previewSha256: "b".repeat(64) });
+    expect(second?.commandId).not.toBe(first?.commandId);
+  });
+});
+
+describe("AL-3702: one entry and its correction", () => {
+  it("shows its lines, who posted it, when, and why", async () => {
+    const view = await opening();
+    const table = await view.findByRole("table");
+    expect(table.textContent).toMatch(
+      /5000 ExpensesLine 1 · Clean water · Without donor restrictions · Program · South Asia\$125\.00/u,
+    );
+    expect(table.textContent).toContain(
+      "1000 Bank accountLine 2 · Clean water$125.00",
+    );
+    expect(
+      view.getByRole("heading", { name: "Entry of March 5, 2026" }),
+    ).toBeTruthy();
+    expect(view.getByText("Rent for the office.")).toBeTruthy();
+    expect(
+      view
+        .getByText(/by Ada Finance/u)
+        .querySelector("time")
+        ?.getAttribute("datetime"),
+    ).toBe("2026-03-06T10:00:00Z");
+    expect(view.getByText("INV-204")).toBeTruthy();
+    click(view, "Back to all entries");
+    await focused("Entries");
+    expect(view.getByRole("list", { name: "Entries" })).toBeTruthy();
+  });
+
+  it("reverses an entry with a date from the original on, and asks for no lines", async () => {
+    const view = await opening();
+    fireEvent.click(await view.findByRole("button", { name: "Reverse entry" }));
+    expect(view.queryByRole("button", { name: "Add line" })).toBeNull();
+    type(view, "Date", "2026-03-04");
+    type(view, REASON, "Booked twice.");
+    click(view, "Check entry");
+    expect(problems(view)).toEqual([
+      "Use the date of the entry you reverse, or a later one.",
+    ]);
+    type(view, "Date", "2026-03-05");
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toEqual({
+      legalEntityId: ENTITY,
+      entry: {
+        entryDate: "2026-03-05",
+        entryKind: "ordinary",
+        reason: "Booked twice.",
+        reference: null,
+        correction: "reversal",
+        correctsEntryId: FIRST,
+      },
+    });
+    click(view, "Cancel");
+    await view.findByRole("button", { name: "Reverse entry" });
+  });
+
+  it("links a further entry to the one it corrects", async () => {
+    const view = await opening();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Post a correction" }),
+    );
+    expect(view.getByRole("form", { name: "Post a correction" })).toBeTruthy();
+    await fillLines(view);
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      entry: {
+        correction: "adjustment",
+        correctsEntryId: FIRST,
+        lines: [{ accountId: EXPENSE }, { accountId: BANK }],
+      },
+    });
+  });
+
+  it("offers no second correction, and leads to the one there is", async () => {
+    answers.entry = entry({
+      correctedBy: { entryId: SECOND, correction: "reversal" },
+    });
+    const view = await opening();
+    await view.findByText("This entry was reversed.");
+    expect(
+      view.queryByRole("button", {
+        name: /^(Reverse entry|Post a correction)$/u,
+      }),
+    ).toBeNull();
+    answers.entry = entry({
+      entryId: SECOND,
+      correction: "reversal",
+      correctsEntryId: FIRST,
+    });
+    click(view, "Open the reversal");
+    await view.findByRole("button", { name: "Open the entry it corrects" });
+    expect(read).toHaveBeenLastCalledWith(
+      `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+    );
+  });
+
+  it("sends the correction of a source's entry to its source", async () => {
+    answers.entry = entry({
+      origin: "source_fact",
+      reason: null,
+      postedByName: null,
+    });
+    const view = await opening();
+    await view.findByText(ENTRY_REFUSED.entry_from_source);
+    expect(
+      view.queryByRole("button", { name: /Reverse|correction/u }),
+    ).toBeNull();
+  });
+
+  const FROM_GIFT = {
+    entryKind: "release" as const,
+    origin: "source_fact" as const,
+    reason: "All checked.",
+    reference: null,
+    source: {
+      contributionId: "gift-one",
+      releaseId: "release-one",
+      releaseSequence: 3,
+    },
+  };
+
+  it("says which release posted an entry, and leads to its gift", async () => {
+    answers.list = found({
+      entries: [listed, { ...listed, ...FROM_GIFT, entryId: SECOND }],
+    });
+    answers.entry = entry(FROM_GIFT);
+    const view = mount();
+    await view.findByText("Rent for the office.");
+
+    const rows = within(
+      view.getByRole("list", { name: "Entries" }),
+    ).getAllByRole("listitem");
+
+    expect(
+      rows.map((row) => /From a gift in release 3/u.test(row.textContent)),
+    ).toEqual([false, true]);
+    fireEvent.click(
+      view.getAllByRole("button", { name: /^Open the entry of/u })[1] ??
+        view.container,
+    );
+
+    const link = await view.findByRole("link", {
+      name: "A gift in Contributions",
+    });
+
+    expect(link.getAttribute("href")).toMatch(/\/contributions\/gift-one$/u);
+    expect(link.closest("dd")?.textContent).toBe(
+      "A gift in Contributions, posted by release 3",
+    );
+  });
+
+  it("says that a gift posted an entry when its contribution is not known", async () => {
+    answers.entry = entry({
+      ...FROM_GIFT,
+      source: { ...FROM_GIFT.source, contributionId: null },
+    });
+    const view = await opening();
+    await view.findByText("A gift, posted by release 3");
+    expect(view.queryByRole("link")).toBeNull();
+  });
+
+  it("says that the entry could not load, and loads it again on request", async () => {
+    answers.entry = failed;
+    const view = await opening();
+    await view.findByText("This entry couldn’t load");
+    answers.entry = entry();
+    click(view, "Try again");
+    await expect(view.findByRole("table")).resolves.toBeTruthy();
+  });
+});
+
+describe("AL-3702: what an expense was for, and where", () => {
+  const optionsOf = async (view: View, label: string) => {
+    await act(async () => {
+      fireEvent.click(view.getByLabelText(label));
+    });
+    const options = await within(document.body).findAllByRole("option");
+
+    return options.map(({ textContent }) => textContent);
+  };
+
+  const starting = async (extra: Partial<AccountingEntries> = {}) => {
+    answers.list = found(extra);
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "New entry");
+
+    return view;
+  };
+
+  const helpOf = (view: View, label: string) => {
+    const field = view.getByLabelText(label);
+
+    return (field.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+      .join(" ");
+  };
+
+  it("asks both for an expense account only, with nothing chosen", async () => {
+    const view = await starting();
+    expect(view.queryByLabelText(PURPOSE)).toBeNull();
+    await choose(view, "Account", "1000 Bank account");
+    expect(view.queryByLabelText(PURPOSE)).toBeNull();
+    expect(view.queryByLabelText(PLACE)).toBeNull();
+    await choose(view, "Account", "5000 Expenses");
+    expect(view.getByLabelText(PURPOSE).textContent).toContain(
+      "Choose an answer",
+    );
+    expect(view.getByLabelText(PLACE).textContent).toContain("Choose a place");
+    expect(helpOf(view, PURPOSE)).toMatch(/Divide a shared cost/u);
+  });
+
+  it("offers the four purposes", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    await expect(optionsOf(view, PURPOSE)).resolves.toEqual([
+      PROGRAM,
+      "Management: running the organization",
+      "Fundraising: asking for support",
+      "Shared cost: serves several of these, to divide later",
+    ]);
+  });
+
+  it("offers the United States and the ten regions, saying what is easily mistaken", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    const options = await optionsOf(view, PLACE);
+    expect(options).toHaveLength(11);
+    expect(options[0]).toMatch(/^United States \(.*Puerto Rico.*Guam/u);
+    expect(options).toContain("North America (Canada and Mexico)");
+    expect(options).toContain("Europe (with Iceland and Greenland)");
+  });
+
+  it("keeps the note about the territories in the list, not in the answer", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    await choose(view, PLACE, /^United States \(.*Guam/u);
+    expect(view.getByLabelText(PLACE).textContent).toContain("United States");
+    expect(view.getByLabelText(PLACE).textContent).not.toContain("Guam");
+  });
+
+  it.each([
+    ["where_the_work_was_done", /counts the place where the work was done/u],
+    ["where_the_money_was_sent", /counts the place where the money was sent/u],
+    [
+      "not_decided",
+      /hasn’t decided.*Choose United States only if both the work and the money were there.*Anything else has to wait/u,
+    ],
+  ] as const)("shows the rule %s beside the place", async (rule, said) => {
+    const view = await starting({ activityLocation: rule });
+    await choose(view, "Account", "5000 Expenses");
+    expect(helpOf(view, PLACE)).toMatch(said);
+  });
+
+  it("names what is missing, and points at it", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    click(view, "Check entry");
+    expect(problems(view)).toEqual(
+      expect.arrayContaining([
+        "Line 1: Say what this expense was for.",
+        "Line 1: Say where the activity was.",
+      ]),
+    );
+    expect(problems(view).join(" ")).not.toContain("Line 2: Say");
+    fireEvent.click(
+      view.getByRole("link", { name: "Line 1: Say where the activity was." }),
+    );
+    expect(document.activeElement).toBe(view.getByLabelText(PLACE));
+    expect(helpOf(view, PLACE)).toContain("Say where the activity was.");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("sends no answers for an account that is no longer an expense", async () => {
+    const view = await writing();
+    await choose(view, "Account", "1099 Old bank (retired)", 0);
+    expect(view.queryByLabelText(PURPOSE)).toBeNull();
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      entry: {
+        lines: [
+          { accountId: OLD_BANK, expenseFunction: null, activityRegion: null },
+          { accountId: BANK },
+        ],
+      },
+    });
+  });
+
+  it("starts an added expense line with the answers of the last one, where they can be seen", async () => {
+    const view = await writing();
+    click(view, "Add line");
+    expect(view.getAllByLabelText(PURPOSE)).toHaveLength(1);
+    await choose(view, "Account", "5000 Expenses", 2);
+    expect(view.getAllByLabelText(PURPOSE)[1]?.textContent).toContain(PROGRAM);
+    expect(view.getAllByLabelText(PLACE)[1]?.textContent).toContain(
+      "South Asia",
+    );
+    await choose(view, PLACE, "Antarctica", 1);
+    click(view, "Add line");
+    await choose(view, "Account", "5000 Expenses", 3);
+    expect(view.getAllByLabelText(PLACE)[2]?.textContent).toContain(
+      "Antarctica",
+    );
+  });
+
+  it.each(["Post a correction", "Reverse entry"])(
+    "shows the lines of the entry it corrects beside “%s”",
+    async (action) => {
+      const view = await opening();
+      fireEvent.click(await view.findByRole("button", { name: action }));
+
+      const original = view.getByRole("region", {
+        name: "The entry you correct",
+      });
+
+      expect(original.textContent).toContain("Program · South Asia");
+    },
+  );
+
+  it("says which line waits for the rule about activity abroad", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "activity_rule_not_decided",
+          line: 1,
+          fundId: null,
+          entryId: null,
+        },
+      ],
+    });
+    const view = await checking();
+    expect(view.getByRole("alert").textContent).toContain(
+      `Line 1: ${ENTRY_REFUSED.activity_rule_not_decided}`,
+    );
+  });
+});
+
+describe("AL-3702: the amount of a line", () => {
+  const line = {
+    key: "1",
+    accountId: "",
+    fundId: "",
+    donorRestriction: "",
+    expenseFunction: "",
+    activityRegion: "",
+    debit: "",
+    credit: "",
+  };
+
+  it.each([
+    ["1.05", "", { debitCents: 105, creditCents: null }],
+    ["", "2", { debitCents: null, creditCents: 200 }],
+    [
+      "99,999,999,999.99",
+      "",
+      { debitCents: 9_999_999_999_999, creditCents: null },
+    ],
+    ["100000000000", "", null],
+    ["", "", null],
+    ["0", "", null],
+    ["1", "1", null],
+    ["-1", "", null],
+  ])("reads debit “%s” and credit “%s”", (debit, credit, amounts) => {
+    expect(amountsOf({ ...line, debit, credit })).toEqual(amounts);
+  });
+});

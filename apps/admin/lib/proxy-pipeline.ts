@@ -1,6 +1,6 @@
 import {
-  QUICKBOOKS_CALLBACK_PATH,
   leaveCallback,
+  returningFrom,
 } from "@asym/api/admin/accounting/connection-return";
 import { DOMAIN_PROBE_PATH } from "@asym/auth/domain-probe";
 import {
@@ -93,16 +93,16 @@ async function authorize(
 ) {
   const response = await authProxy(request, undefined, parseAddress);
 
-  if (
-    request.nextUrl.pathname !== QUICKBOOKS_CALLBACK_PATH ||
-    response.status < 400
-  ) {
+  const provider = returningFrom(request);
+
+  if (!provider || response.status < 400) {
     return response;
   }
 
   const left = leaveCallback(
     request,
     response.status === 401 ? "wrong_session" : "unavailable",
+    provider,
   );
 
   for (const cookie of response.cookies.getAll()) {
