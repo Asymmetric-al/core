@@ -121,6 +121,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_own_pledge_rows.after_id": "first pledge",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "resume_recurring_gift.group": "paused gift",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
     "set_gift_line_deductibility.line_id": "public.donation_intake_lines",
@@ -319,6 +320,8 @@ export function unmappedParameters(routine: Routine) {
 
 const today = new Date();
 
+const TODAY = today.toISOString().slice(0, 10);
+
 const FIRST_OF_NEXT_MONTH = new Date(
   Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1),
 )
@@ -429,8 +432,12 @@ const VALUES = new Map<string, Json>(
     "missionary_task_sort_key.status": "not_started",
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
+    "pause_recurring_gift.resumes_on": null,
+    "pause_recurring_gift.starts_on": TODAY,
     "preview_posted_gift_split.action": "amount_correction",
     "preview_posted_gift_split.revision": 0,
+    "preview_recurring_pause.action": "pause",
+    "preview_recurring_pause.resumes_on": null,
     "read_contribution_change_approvals.by_donation": false,
     "react_to_ministry_update.kind": "like",
     "register_imports_source_namespace.installation": "sweep",
@@ -439,6 +446,7 @@ const VALUES = new Map<string, Json>(
     "request_contribution_change.action": "fund_correction",
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",
+    "resume_recurring_gift.ends_on": TODAY,
     "restrict_worker_publication.alias_is_pseudonym": false,
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
