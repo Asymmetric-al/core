@@ -328,8 +328,7 @@ export function ConnectionSection({
           ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
-          If you keep the books of this legal entity in QuickBooks Online, you
-          can connect that one company to Asym.
+          For a legal entity that keeps its books in QuickBooks Online.
         </p>
       </div>
       {answer.isError ? (

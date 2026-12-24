@@ -319,7 +319,7 @@ const STAND_IN = "https://appcenter.intuit.com/connect/oauth2";
 
 const RETURNED = {
   code: "stand-in-code",
-  state: "stand-in-state",
+  state: "stand-in-state".padEnd(43, "-"),
   realmId: "9130350000000347",
 };
 
