@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-2145: the resource library's commands check a draft through private.workspace_resource_content_problem and its link rule, compare text through private.workspace_resource_key, look for a used command id through private.workspace_resource_command_used and describe where a resource stands through private.workspace_resource_standing. tenant_guard.hold_workspace_resources checks the curator again and takes the library's lock. All are postgres-owned invokers that read only what the guard may already read."
+  ],
+  "entries": [
+    "private.workspace_resource_command_used(uuid,uuid) EXECUTE",
+    "private.workspace_resource_content_problem(jsonb,boolean) EXECUTE",
+    "private.workspace_resource_key(text) EXECUTE",
+    "private.workspace_resource_link_host(text) EXECUTE",
+    "private.workspace_resource_standing(uuid,uuid) EXECUTE",
+    "tenant_guard.hold_workspace_resources(tenant_guard.command_context) EXECUTE"
+  ]
+}

@@ -113,7 +113,7 @@ const offeredRow = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("not_offered") }),
 ]);
 
-const isNotPermitted = (error: { code: string; hint: string }) =>
+export const isNotPermitted = (error: { code: string; hint: string }) =>
   error.code === "42501" && !error.hint;
 
 function changed({ data, error }: DatabaseAnswer): GuideChangeResult {

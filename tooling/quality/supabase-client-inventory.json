@@ -5821,6 +5821,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-2145/resource-library-service.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 17,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2147/starting-guide-service.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 20,
