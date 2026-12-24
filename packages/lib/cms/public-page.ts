@@ -359,16 +359,24 @@ export function buildGivingCheckoutHref({
 }
 
 export function resolvePublicCmsCtaHref({
+  label,
   rawHref,
   pageType,
   missionaryId,
   fundId,
 }: {
+  label?: string | null;
   rawHref?: PublicCmsField;
   pageType?: string | null;
   missionaryId?: string | null;
   fundId?: string | null;
 }) {
+  const href = sanitizePublicCmsHref(rawHref);
+
+  if (label !== "Give" || href !== "/give") {
+    return href;
+  }
+
   if (pageType === "missionary_giving" && missionaryId) {
     return buildGivingCheckoutHref({ missionaryId });
   }
@@ -377,5 +385,5 @@ export function resolvePublicCmsCtaHref({
     return buildGivingCheckoutHref({ fundId });
   }
 
-  return sanitizePublicCmsHref(rawHref);
+  return href;
 }

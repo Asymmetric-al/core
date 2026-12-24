@@ -285,3 +285,264 @@ for (const { width, theme } of [
     expect(errors).toEqual([]);
   });
 }
+
+const pausableGift = { ...monthlyGift, pause: null, can_pause: true };
+
+const pausedGift = {
+  ...pausableGift,
+  revision: 5,
+  can_skip: false,
+  can_resume: true,
+  next_date: "2027-05-10",
+  following_date: "2027-06-10",
+  pause: {
+    state: "paused",
+    starts_on: "2027-01-20",
+    resumes_on: "2027-04-20",
+  },
+};
+
+const resumingGift = {
+  ...pausableGift,
+  revision: 6,
+  can_pause: false,
+  can_skip: false,
+  can_resume: false,
+  pause: { state: "resume_requested", starts_on: null, resumes_on: null },
+};
+
+const pausePlan = {
+  action: "pause",
+  revision: 4,
+  starts_on: "2027-01-20",
+  resumes_on: "2027-04-20",
+  ends_on: null,
+  today_goes_through: false,
+  today_stays_paused: false,
+  first_paused: "2027-02-10",
+  paused_count: 3,
+  paused_dates: ["2027-02-10", "2027-03-10", "2027-04-10"],
+  next_dates: ["2027-05-10", "2027-06-10", "2027-07-10"],
+  final_date: null,
+};
+
+const resumePlan = {
+  ...pausePlan,
+  action: "resume",
+  revision: 5,
+  starts_on: null,
+  resumes_on: null,
+  ends_on: "2027-01-20",
+  first_paused: null,
+  paused_count: null,
+  paused_dates: [],
+  next_dates: ["2027-02-10", "2027-03-10", "2027-04-10"],
+};
+
+for (const { width, theme, text } of [
+  { width: 320, theme: "light", text: 100 },
+  { width: 375, theme: "dark", text: 100 },
+  { width: 1280, theme: "light", text: 100 },
+  { width: 375, theme: "light", text: 200 },
+]) {
+  test(`a donor pauses and resumes a monthly gift by keyboard at ${width}px with ${text}% text`, async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    const reviewed: string[] = [];
+    const sent: { path: string; body: unknown }[] = [];
+    const states = [pausableGift, pausedGift, resumingGift];
+
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.clock.setFixedTime(new Date("2027-01-20T15:00:00Z"));
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const { pathname, search } = new URL(request.url());
+
+      if (pathname === "/donor-dashboard/pledges") {
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="en" class="${theme}" style="font-size:${text}%"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Recurring gifts</title></head><body><div id="root"></div></body></html>`,
+        });
+      }
+
+      if (pathname === "/api/donor/recurring") {
+        return route.fulfill({
+          json: { commitments: [states[sent.length]], nextCursor: null },
+        });
+      }
+
+      const action = pathname.replace(`/api/donor/recurring/${GIFT_ID}/`, "");
+
+      if (action !== "pause" && action !== "resume") {
+        return route.abort();
+      }
+
+      if (request.method() === "GET") {
+        reviewed.push(`${action}${search}`);
+
+        return route.fulfill({
+          json: action === "pause" ? pausePlan : resumePlan,
+        });
+      }
+
+      sent.push({ path: action, body: request.postDataJSON() });
+
+      return route.fulfill({
+        status: 202,
+        json: { revision: 4 + sent.length },
+      });
+    });
+    await page.setViewportSize({ width, height: width === 1280 ? 900 : 640 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(GIFT_PAGE);
+    await page.addStyleTag({ content: bundleState.css });
+    await page.addScriptTag({ content: bundleState.monthlyGift });
+
+    const heading = page.getByRole("heading", { name: "$75.00 a month" });
+
+    const pause = page.getByRole("button", {
+      name: "Pause monthly gift",
+      exact: true,
+    });
+
+    const confirmPause = page.getByRole("button", { name: "Pause giving" });
+    const onDate = page.getByRole("radio", { name: "Resume on a date" });
+    const myself = page.getByRole("radio", { name: "I’ll resume it myself" });
+
+    async function checkLayout(step: string) {
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+
+      const { violations } = await new AxeBuilder({ page })
+        .include("#root")
+        .analyze();
+
+      expect(violations.map((entry) => entry.id)).toEqual([]);
+
+      const low = await page
+        .locator("#root button, #root label")
+        .evaluateAll((controls) =>
+          controls
+            .filter((control) => control.getBoundingClientRect().height < 43.5)
+            .map((control) => control.textContent),
+        );
+
+      expect(low).toEqual([]);
+      await testInfo.attach(step, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    }
+
+    await expect(pause).toBeVisible();
+    await checkLayout("before");
+    await pause.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(
+      page.getByText("When should your gift start again?"),
+    ).toBeFocused();
+    await expect(onDate).not.toBeChecked();
+    await expect(myself).not.toBeChecked();
+    await expect(confirmPause).toBeDisabled();
+    await page.keyboard.press("Tab");
+    await expect(onDate).toBeFocused();
+    await expect(onDate).not.toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(onDate).toBeChecked();
+    await checkLayout("calendar");
+
+    const today = page.getByRole("button", { name: /January 21, 2027/ });
+
+    await today.focus();
+    await page.keyboard.press("PageDown");
+    await page.keyboard.press("PageDown");
+    await page.keyboard.press("PageDown");
+    await page.keyboard.press("ArrowLeft");
+    await expect(
+      page.getByRole("button", { name: /April 20, 2027/ }),
+    ).toBeFocused();
+    expect(reviewed).toEqual([]);
+    await expect(confirmPause).toBeDisabled();
+    await page.keyboard.press("Enter");
+
+    await expect(confirmPause).toBeEnabled();
+    await expect(confirmPause).toHaveAccessibleDescription(
+      /^Pause your monthly gift of \$75\.00: The Okonkwo-Hernandez .* \(\$40\.00\) and Ruth Example \(\$35\.00\)\. These gifts will not be taken: Feb 10, 2027, Mar 10, 2027, and Apr 10, 2027\. You won’t owe the paused gifts later\. Your gift resumes on Apr 20, 2027\. First gift after the pause: May 10, 2027, then Jun 10, 2027 and Jul 10, 2027\.$/,
+    );
+    expect(reviewed).toEqual(["pause?resumesOn=2027-04-20"]);
+    await checkLayout("pause review");
+    expect(sent).toEqual([]);
+
+    await confirmPause.focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Back" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+
+    await expect(
+      page.getByText(
+        "Paused — Resumes on Apr 20, 2027. Next gift May 10, 2027.",
+      ),
+    ).toBeVisible();
+    await expect(heading).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Change pause" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Skip next gift" }),
+    ).toHaveCount(0);
+    await checkLayout("paused");
+
+    const resume = page.getByRole("button", { name: "Resume monthly gift" });
+    const confirmResume = page.getByRole("button", { name: "Confirm resume" });
+
+    await resume.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "Resume your monthly gift" }),
+    ).toBeFocused();
+    await expect(confirmResume).toBeEnabled();
+    await expect(confirmResume).toHaveAccessibleDescription(
+      /^Next gift: \$75\.00 from visa ending in 4242 on Feb 10, 2027, then .* Nothing is charged now\.$/,
+    );
+    await checkLayout("resume review");
+    await page.keyboard.press("Tab");
+    await expect(confirmResume).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(resume).toBeFocused();
+    expect(sent).toHaveLength(1);
+
+    await page.keyboard.press("Enter");
+    await expect(confirmResume).toBeEnabled();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText("Resume requested, being confirmed."),
+    ).toBeVisible();
+    await expect(heading).toBeFocused();
+    expect(sent).toEqual([
+      {
+        path: "pause",
+        body: {
+          key: expect.any(String),
+          revision: 4,
+          startsOn: "2027-01-20",
+          resumesOn: "2027-04-20",
+        },
+      },
+      {
+        path: "resume",
+        body: {
+          key: expect.any(String),
+          revision: 5,
+          endsOn: "2027-01-20",
+        },
+      },
+    ]);
+    expect(errors).toEqual([]);
+  });
+}

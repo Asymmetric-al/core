@@ -506,8 +506,14 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  preview_recurring_pause:
+    "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
+  read_accounting_books:
+    "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  read_accounting_fund_mapping:
+    "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_contribution_approval_policy:
@@ -544,11 +550,15 @@ const REPLAY = "writes or clears an assistant replay";
 
 export const CHANGES_SOMETHING = {
   abandon_eve_replay_artifact: REPLAY,
+  abandon_native_books: "ends a preparation of a legal entity's books in Asym",
   admit_donor_avatar_finalize: UPLOAD,
   admit_own_media_finalize: UPLOAD,
+  activate_accounting_fund_mapping:
+    "chooses which fund a legal entity's books use for each missionary",
   adopt_recurring_invoice_case: RECURRING,
   apply_posted_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",
+  approve_native_books: "starts a legal entity's books in Asym",
   attach_recurring_setup: RECURRING,
   authorize_receipt_resend: "allows a receipt to be sent again",
   begin_payment_account_onboarding: "opens a payment account",
@@ -562,6 +572,8 @@ export const CHANGES_SOMETHING = {
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
+  create_field_support_assignment:
+    "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
@@ -570,11 +582,14 @@ export const CHANGES_SOMETHING = {
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
+  pause_recurring_gift: RECURRING,
   pin_organization_fund: FUND,
   platform_eve_retention_claim_artifact: REPLAY,
   platform_eve_retention_finalize_artifact: REPLAY,
   platform_eve_retention_release_artifact: REPLAY,
   prepare_eve_replay_artifact: REPLAY,
+  prepare_native_books:
+    "keeps what a person attested to start a legal entity's books in Asym",
   prepare_recurring_pm_setup: RECURRING,
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
@@ -585,6 +600,7 @@ export const CHANGES_SOMETHING = {
   request_receipt_resends: "asks for receipts to be sent again",
   request_site_publish: "publishes a site",
   resolve_gift_hold: "settles a hold on a gift",
+  resume_recurring_gift: RECURRING,
   review_staged_gift_allocations: "changes where a waiting gift goes",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:

@@ -58,6 +58,8 @@ type ReceiptFileFieldState =
   | { state: "forbidden" };
 
 const PENDING_LINES: Readonly<Record<ReceiptFilePendingReason, string>> = {
+  awaiting_answer:
+    "Waiting: say what the donor received, and the receipt is made by itself.",
   awaiting_safe_reissue: "Being reissued",
   awaiting_render:
     "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",

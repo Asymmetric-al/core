@@ -154,6 +154,7 @@ const claimedFileSchema = claimIdentitySchema
     facts: receiptFileFactsSchema,
     lines: z.array(receiptFileLineSchema),
     replaces_prior: z.boolean().optional(),
+    follows_a_receipt: z.boolean().optional(),
   })
   .refine(
     (row) =>
@@ -161,6 +162,14 @@ const claimedFileSchema = claimIdentitySchema
       receiptFileTemplate(row.template_version) === null ||
       row.replaces_prior !== undefined,
     { error: "A template-2 claim states whether it replaces a receipt." },
+  )
+  .refine(
+    (row) =>
+      row.template_version < 3 ||
+      receiptFileTemplate(row.template_version) === null ||
+      (row.follows_a_receipt !== undefined &&
+        row.lines.every((line) => line.statement !== undefined)),
+    { error: "A claim for a receipt with a statement carries its answers." },
   )
   .transform((row) => ({
     id: row.id,
@@ -173,6 +182,7 @@ const claimedFileSchema = claimIdentitySchema
       facts: row.facts,
       lines: row.lines,
       replacesPrior: row.replaces_prior ?? false,
+      followsReceipt: row.follows_a_receipt ?? false,
     },
   }));
 

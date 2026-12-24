@@ -198,35 +198,6 @@ function isUsersReadRequest(request: Request): boolean {
   );
 }
 
-let readsUnderWay = new Set<Request>();
-
-test.beforeEach(({ page }) => {
-  const underWay = new Set<Request>();
-  readsUnderWay = underWay;
-  let openingDocument = false;
-
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/")) {
-      underWay.add(request);
-    }
-  });
-  page.on("response", (response) => {
-    const redirects = response.status() >= 300 && response.status() < 400;
-    openingDocument ||= response.request().isNavigationRequest() && !redirects;
-  });
-  page.on("requestfinished", (request) => underWay.delete(request));
-  page.on("requestfailed", (request) => underWay.delete(request));
-  page.on("framenavigated", (frame) => {
-    if (openingDocument && frame === page.mainFrame()) {
-      for (const request of underWay) {
-        underWay.delete(request);
-      }
-
-      openingDocument = false;
-    }
-  });
-});
-
 test("signed in, no page script can read the session: the cookie is HttpOnly, SameSite=Lax, Path=/ and host-only (on loopback HTTP, so without Secure or __Host-, which the unit suite proves over HTTPS), the page sees only the opaque tab signal, and the person and profile come from Core's route (AL-2671 N6 PR 1)", async ({
   page,
   baseURL,
@@ -655,12 +626,6 @@ async function expireStaffSessions(userId: string) {
     throw new Error("Needs a local Supabase stack.");
   }
 
-  await expect
-    .poll(() => [...readsUnderWay].map((request) => request.url()), {
-      message: "the page's own requests are answered before the session ends",
-    })
-    .toEqual([]);
-
   await withOwner(env, async (db) => {
     const aged = await db.query(
       "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
@@ -668,6 +633,36 @@ async function expireStaffSessions(userId: string) {
     );
 
     expect(aged.rowCount).toBeGreaterThan(0);
+  });
+}
+
+async function endTheSessionWhile(userId: string, send: () => Promise<void>) {
+  if (!env) {
+    throw new Error("Needs a local Supabase stack.");
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query("begin");
+
+    try {
+      await db.query("lock table public.profiles in access exclusive mode");
+      await send();
+      await expect
+        .poll(
+          async () => {
+            const { rows } = await db.query<{ waiting: number }>(
+              "select count(*)::int as waiting from pg_locks where relation='public.profiles'::regclass and not granted",
+            );
+
+            return rows[0]?.waiting;
+          },
+          { message: "the route waits, after the proxy let the request in" },
+        )
+        .toBeGreaterThan(0);
+      await expireStaffSessions(userId);
+    } finally {
+      await db.query("rollback");
+    }
   });
 }
 
@@ -856,6 +851,56 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await page.getByRole("button", { name: "Save note" }).click();
     await expect(page.getByText("CRM note saved")).toBeVisible();
     expect(await savedNotes()).toEqual([BODY]);
+  });
+
+  test("a half-typed note is kept when its save was already let in as the session expired, and the cookies stay until the next page is asked for", async ({
+    page,
+  }) => {
+    await stopActivitySignals(page);
+    await halfTypeANote(page);
+    await stopAssignmentReads(page);
+
+    const saveAnswered = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/admin/crm/notes" &&
+        response.request().method() === "POST",
+    );
+
+    await endTheSessionWhile(requirePeople().author.userId, () =>
+      page.getByRole("button", { name: "Save note" }).click(),
+    );
+
+    const refused = await saveAnswered;
+    expect(refused.status()).toBe(401);
+    expect(refused.headers()["x-asym-scope-refused"]).toBeUndefined();
+    expect(await refused.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+
+    const readWithTheOldCookies = () =>
+      page.request.get("/api/admin/crm/notes", {
+        headers: { "x-asym-tenant": AUTH_MAIL_TENANT_ID },
+      });
+
+    const sessionCookies = async () =>
+      (await page.context().cookies())
+        .map(({ name }) => name)
+        .filter((name) => SESSION.test(name) || name === "asym-session");
+
+    const before = await sessionCookies();
+    expect(before).toContain("asym-session");
+    expect((await readWithTheOldCookies()).status()).toBe(401);
+    expect((await readWithTheOldCookies()).status()).toBe(401);
+    expect(await sessionCookies()).toEqual(before);
+
+    await allowSessionReads(page);
+    await comeBackInANewTab(page, requirePeople().author);
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+    await expect(page.getByLabel("Body")).toBeVisible();
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+    expect(await savedNotes(), "nothing was sent again by itself").toEqual([]);
   });
 
   test("sign-in opened from the cover says why the session ended", async ({

@@ -19,6 +19,11 @@
 -- was moved to another fund meanwhile keeps the first fund's answer, and the other
 -- two kinds stay held back. Check by hand the gifts of these kinds that changed
 -- while it was rolled back.
+--
+-- Line amounts: such a version carries each line's kept answer forward, but the
+-- amounts inside that answer (deductible_amount, goods_services_fmv) stay those
+-- of the version before it. Work a line out from its answer and its
+-- amount_cents, never from them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

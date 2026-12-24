@@ -1,7 +1,7 @@
 import {
+  authRefusal,
   hasContextCapability,
   isTenantAdministrator,
-  ScopeRefusedError,
 } from "@asym/auth/context";
 
 import { ApiHttpError } from "../../shared/api-http-error";
@@ -31,12 +31,7 @@ export function requireCrmAccess(
     !context.tenantId ||
     !context.role
   ) {
-    // A refused tenant or assignment is marked for the browser (JB1).
-    if (context.scopeRefused) {
-      throw new ScopeRefusedError(context.assignmentDenial);
-    }
-
-    throw new Error("Unauthorized");
+    throw authRefusal(context);
   }
 
   // AL-2675: CRM work needs the registry's CRM capability, which every staff

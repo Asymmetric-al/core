@@ -261,6 +261,103 @@ for (const viewport of [
       await verifyChartAxis(page, "x", months);
     });
 
+    test("a split gift lists each purpose with its own amount", async ({
+      page,
+      storageState,
+    }) => {
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
+      });
+      await ensureDonorSession(page, storageState);
+
+      const split: HistoryLayoutDonation = {
+        id: "history-layout-split",
+        date: `${year}-01-20T10:00:00`,
+        amountCents: 246_912,
+        amount: 2469.12,
+        currency: "USD",
+        statementYear: year,
+        status: "Paid",
+        type: "One-Time",
+        method: "Card",
+        designation: {
+          id: null,
+          name: "2 purposes",
+          type: "general",
+          avatarUrl: null,
+        },
+        fund: null,
+        missionary: null,
+        purposes: [
+          {
+            id: "fund-outreach",
+            name: "Community outreach partnership fund",
+            type: "fund",
+            amountCents: 123_456,
+          },
+          {
+            id: "worker-jordan",
+            name: "Jordan Hale",
+            type: "missionary",
+            amountCents: 113_456,
+          },
+        ],
+        feeCoverCents: 10_000,
+      };
+
+      await page.route("**/api/donor/portal", (route) =>
+        route.fulfill({ json: { portal: { donations: [split] } } }),
+      );
+      await page.goto("/donor-dashboard/history", {
+        waitUntil: "domcontentloaded",
+      });
+
+      const purposes = page.getByRole("list", {
+        name: "What this gift was for",
+      });
+
+      await expect(purposes).toBeVisible({ timeout: 90_000 });
+      await expect(purposes.getByRole("listitem")).toHaveText([
+        "Community outreach partnership fund$1,234.56",
+        "Jordan Hale$1,134.56",
+        "Processing costs$100.00",
+      ]);
+      await expect(
+        page.getByRole("paragraph").filter({ hasText: /^2 purposes$/u }),
+      ).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+
+      const { cut, outside } = await purposes.evaluate((list) => {
+        const frame = list.getBoundingClientRect();
+        const parts = [...list.querySelectorAll("span")];
+
+        return {
+          cut: parts.filter((part) => part.scrollWidth > part.clientWidth + 1)
+            .length,
+          outside: parts.filter((part) => {
+            const box = part.getBoundingClientRect();
+
+            return (
+              box.left < Math.max(0, frame.left - 1) ||
+              box.right > Math.min(window.innerWidth, frame.right + 1)
+            );
+          }).length,
+        };
+      });
+
+      expect(cut, "No purpose or amount is cut off").toBe(0);
+      expect(outside, "Every purpose and amount stays in its list").toBe(0);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <=
+            document.documentElement.clientWidth,
+        ),
+        "The page does not scroll sideways",
+      ).toBe(true);
+    });
+
     test(`giving history keeps controls in place and excludes in-review and refunded gifts from the paid total at ${viewport.width}px`, async ({
       page,
       storageState,

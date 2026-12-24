@@ -1,3 +1,4 @@
+import { DonorCommitment } from "../../../../packages/api/src/donate/recurring-contract";
 import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
 import type {
   DonorPortalDonation,
@@ -12,9 +13,11 @@ import {
   givenThisYear,
   lastSupported,
   nextScheduledGift,
+  noNextGift,
   noNextGiftNote,
   overviewAlerts,
   statementPromptYear,
+  supportedMissionaries,
 } from "../../../../apps/donor/features/donor/components/overview/overview-model";
 
 const NOW = new Date(2026, 10, 11, 12);
@@ -383,6 +386,64 @@ describe("donor overview", () => {
     );
   });
 
+  describe("a monthly gift without a next date", () => {
+    const monthly = (
+      state: "paused" | "resume_blocked" | "changed" | "requested" | null,
+      startsOn: string | null = "2026-11-01",
+      status: "active" | "pending" = "active",
+    ) =>
+      DonorCommitment.parse({
+        group_id: "8d0f6c1e-9c1f-4a57-9a3c-0c6a3f1d2b4e",
+        status,
+        revision: 1,
+        ctrl_state: "managed",
+        amount_cents: 5000,
+        currency: "usd",
+        lines: [],
+        giving_tz: "UTC",
+        anchor_date: "2026-01-10",
+        next_date: null,
+        cover_fees: false,
+        pm_brand: null,
+        pm_last4: null,
+        pm_exp_month: null,
+        pm_exp_year: null,
+        pause: state && { state, starts_on: startsOn, resumes_on: null },
+        invoice_status: null,
+      });
+
+    const paused = "Your recurring gifts are paused.";
+    const unset = "Your next gift date isn’t set yet.";
+
+    const changed =
+      "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged.";
+
+    it.each([
+      [[monthly("paused")], paused],
+      [[monthly("resume_blocked", null)], paused],
+      [[monthly("paused"), monthly("resume_blocked", null)], paused],
+      [[monthly("changed")], changed],
+      [[monthly("paused"), monthly("changed")], changed],
+      [[monthly("paused"), monthly(null)], unset],
+      [[monthly("requested")], unset],
+      [[monthly("paused"), monthly(null, null, "pending")], unset],
+      [[monthly("changed"), monthly(null, null, "pending")], unset],
+    ])("says why it has none %#", (gifts, note) => {
+      expect(noNextGift(snapshot({ recurringGifts: [] }), gifts)).toEqual({
+        value: "None scheduled",
+        note,
+      });
+    });
+
+    it("does not call every gift paused while an older one is active", () => {
+      const older = snapshot({
+        recurringGifts: [recurring({ nextChargeAt: null })],
+      });
+
+      expect(noNextGiftNote(older, [monthly("paused")])).toBe(unset);
+    });
+  });
+
   it("totals paid gifts this year and names what is still processing", () => {
     expect(givenThisYear(snapshot(), NOW)).toEqual({
       totals: [{ currency: "USD", paidUnits: 5000, processingUnits: 2000 }],
@@ -398,6 +459,92 @@ describe("donor overview", () => {
 
   it("knows who the donor last gave to, for giving again", () => {
     expect(lastSupported(snapshot())).toEqual(jordan);
+  });
+
+  it("finds the workers among the purposes of a split gift", () => {
+    const split = donation({
+      id: "split",
+      date: "2026-11-08T15:00:00.000Z",
+      designation: {
+        id: null,
+        name: "3 purposes",
+        type: "general",
+        avatarUrl: null,
+      },
+      missionary: null,
+      purposes: [
+        { id: "f-1", name: "Water Wells", type: "fund", amountCents: 1000 },
+        {
+          id: "m-team",
+          name: "Field Team 1",
+          type: "missionary",
+          amountCents: 1500,
+        },
+        {
+          id: "m-jordan",
+          name: "Jordan Hale",
+          type: "missionary",
+          amountCents: 2500,
+        },
+      ],
+    });
+
+    const gifts = snapshot({
+      donations: [
+        donation({
+          id: "older",
+          missionary: { id: "m-kofi", name: "Kofi Mensah", avatarUrl: null },
+        }),
+        split,
+      ],
+      recurringGifts: [],
+    });
+
+    expect(lastSupported(gifts)).toEqual(team);
+    expect(
+      supportedMissionaries(gifts, NOW)
+        .map((person) => person.name)
+        .sort(),
+    ).toEqual(["Field Team 1", "Jordan Hale", "Kofi Mensah"]);
+    expect(
+      overviewAlerts({
+        snapshot: snapshot({ donations: [{ ...split, status: "Failed" }] }),
+        wallet: undefined,
+        now: NOW,
+      })[0]?.detail,
+    ).toMatch(/^Your \$50\.00 gift to 3 purposes on Nov 8 /);
+  });
+
+  it.each([
+    ["the split gift comes last", false],
+    ["the split gift comes first", true],
+  ])("keeps a worker's photo when %s", (_when, splitFirst) => {
+    const pictured = { ...jordan, avatarUrl: "/photos/jordan.jpg" };
+    const single = donation({ id: "single", missionary: pictured });
+
+    const split = donation({
+      id: "split",
+      missionary: null,
+      purposes: [
+        { id: "f-1", name: "Water Wells", type: "fund", amountCents: 1000 },
+        {
+          id: jordan.id,
+          name: jordan.name,
+          type: "missionary",
+          amountCents: 4000,
+        },
+      ],
+    });
+
+    expect(
+      supportedMissionaries(
+        snapshot({
+          donations: splitFirst ? [split, single] : [single, split],
+          recurringGifts: [],
+        }),
+        NOW,
+      ),
+    ).toEqual([pictured]);
   });
 });
 

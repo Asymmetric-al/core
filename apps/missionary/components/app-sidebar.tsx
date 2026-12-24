@@ -32,7 +32,7 @@ import {
 import { getNavGroups } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
-import { useResourcesOffered } from "./starting-guide-data";
+import { useResourcesOffered } from "./resources-offered";
 
 interface AppSidebarProps {
   role?: UserRole;

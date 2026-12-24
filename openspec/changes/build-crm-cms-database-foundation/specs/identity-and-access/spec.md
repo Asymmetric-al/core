@@ -181,8 +181,15 @@ The sign-in page MUST say whether the session expired or the person signed out, 
 - **THEN** the sign-in page they land on says that they signed out
 - **AND** when it fails, they stay where they are and are told that it failed
 
+#### Scenario: A request was already let in when the session expired
+
+- **GIVEN** a person's session expires after the server let a request of their page in and before the request is decided
+- **WHEN** the request is refused because the session has ended
+- **THEN** the page is covered and keeps the typing, as after any other request that met the expiry
+- **AND** a request refused for another reason, such as a removed membership, another organization or another person, wipes the page
+
 #### Scenario: An answer about an ended session arrives after the next sign-in
 
 - **GIVEN** a person's session has expired and they have signed in again
-- **WHEN** the answer to a session check of the expired session arrives late
+- **WHEN** the answer to a session check of the expired session, or to an API request that was refused because it had expired, arrives late
 - **THEN** the new session goes on unchanged
