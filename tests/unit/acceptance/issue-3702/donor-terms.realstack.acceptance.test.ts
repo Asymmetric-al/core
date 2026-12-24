@@ -447,7 +447,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(text).not.toMatch(/restriction_class|purpose_restricted/u);
         }));
 
-      it("counts no void, written-off, imported or corrected-away money, and no gift in the books", () =>
+      it("counts no void, written-off, imported or corrected-away money, and none that moved to a missionary", () =>
         inTx(db, async () => {
           const world = await kit.books();
           await kit.directCorrections(world.admin);
@@ -478,6 +478,19 @@ describe.skipIf(!ADMIN_URL)(
             "amount_correction",
             { amountCents: 1300 },
           );
+
+          const theirs = await kit.fund(world);
+          await kit.giveToWorker(theirs, await worker(db, world, "restricted"));
+
+          for (const fundId of [theirs, await kit.fund(world)]) {
+            await kit.correct(
+              world.admin,
+              await kit.gift(world, [line]),
+              "fund_correction",
+              { fundId },
+            );
+          }
+
           await kit.importedGift({ ...world, fund }, [100]);
           const manual = await kit.importedGift({ ...world, fund }, [100]);
           const voided = await kit.gift(world, [line]);
@@ -496,7 +509,7 @@ describe.skipIf(!ADMIN_URL)(
             [world.tenant, voided, world.admin.user, world.admin.assignment],
           );
           await expect(termsOf(db, world)).resolves.toMatchObject({
-            sets: [{ waiting: usd(2, 3850) }],
+            sets: [{ waiting: usd(3, 6400) }],
             other_waiting: [],
           });
 

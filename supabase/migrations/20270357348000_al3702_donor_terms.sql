@@ -27,8 +27,10 @@
 --    the books. It leaves out what private.accounting_mapping_waiting leaves
 --    out (AL-1055): gifts recorded outside Asym, voids, written-off gifts, test
 --    payments in production and gifts with a posting intent; and gifts that no
---    online payment brought, which wait for another reason. The row without a
---    Fund counts the lines that belong to no set.
+--    online payment brought, which wait for another reason. A gift staff moved
+--    to a missionary's Fund counts for that missionary there, and not here. One
+--    moved between two other Funds stays under the words its donor saw. The row
+--    without a Fund counts the lines that belong to no set.
 --    When the Fund is a missionary's now, it returns neither words nor money.
 -- 5. tenant_guard.read_accounting_donor_terms (accounting.view) and
 --    tenant_guard.decide_accounting_donor_terms (accounting.confirm_policy and
@@ -287,6 +289,15 @@ BEGIN
           WHERE s.tenant_id = g.tenant_id
             AND s.posted_gift_id = g.id
             AND s.action = 'imported_void')
+       AND NOT EXISTS (
+         SELECT 1 FROM public.posted_gift_successors AS s
+           JOIN private.posted_gift_line_targets AS n
+             ON n.tenant_id = s.tenant_id AND n.id = s.posted_gift_line_id
+          WHERE s.tenant_id = l.tenant_id
+            AND s.posted_gift_id = l.posted_gift_id
+            AND s.posted_gift_line_id = l.id
+            AND s.action = 'fund_correction'
+            AND n.missionary_id IS NOT NULL)
        AND NOT EXISTS (
          SELECT 1 FROM private.accounting_posting_intents AS i
           WHERE i.tenant_id = g.tenant_id
