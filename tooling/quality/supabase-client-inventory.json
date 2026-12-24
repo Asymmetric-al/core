@@ -9970,9 +9970,19 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/accounting-periods-harness.ts",
+    "scope": "test",
+    "line": 104,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/chart-of-accounts-harness.ts",
     "scope": "test",
-    "line": 108,
+    "line": 110,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
