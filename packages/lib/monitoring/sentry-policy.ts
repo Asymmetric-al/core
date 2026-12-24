@@ -40,16 +40,26 @@ const CARE_WORKER_ADDRESS_PATTERN = new RegExp(
   "gi",
 );
 
-const QUICKBOOKS_RETURN = `(${plainOrPercentEncoded(
+const ACCOUNTING_RETURN = `((?:${[
   "accounting/connection/quickbooks/callback",
-)}/?)`;
+  "accounting/connection/xero/callback",
+]
+  .map(plainOrPercentEncoded)
+  .join("|")})/?)`;
 
-const QUICKBOOKS_RETURN_PATTERN = new RegExp(QUICKBOOKS_RETURN, "i");
+const ACCOUNTING_QUERY_PATTERN = new RegExp(
+  `${ACCOUNTING_RETURN}|${plainOrPercentEncoded("api.xero.com/connections")}`,
+  "i",
+);
 
-const QUICKBOOKS_ADDRESS_PATTERN = new RegExp(
-  `(?:${QUICKBOOKS_RETURN}|(${plainOrPercentEncoded(
+const ACCOUNTING_ADDRESS_PATTERN = new RegExp(
+  `(?:${ACCOUNTING_RETURN}|(${[
     "appcenter.intuit.com/connect/oauth2",
-  )}))(?:\\?|%(?:25)*3f)[^#\\s"'<>]*`,
+    "login.xero.com/identity/connect/authorize",
+    "api.xero.com/connections",
+  ]
+    .map(plainOrPercentEncoded)
+    .join("|")}))(?:\\?|%(?:25)*3f)[^#\\s"'<>]*`,
   "gi",
 );
 
@@ -142,14 +152,14 @@ function scrubCareWorkerFromUrl(value: string): string {
   return value.replaceAll(CARE_WORKER_ADDRESS_PATTERN, "$1[Filtered]");
 }
 
-function scrubQuickBooksAddresses(value: string): string {
+function scrubAccountingAddresses(value: string): string {
   return value
-    .replaceAll(QUICKBOOKS_ADDRESS_PATTERN, "$1$2")
+    .replaceAll(ACCOUNTING_ADDRESS_PATTERN, "$1$2")
     .replaceAll(QUICKBOOKS_COMPANY_PATTERN, "$1[Filtered]");
 }
 
 function scrubText(value: string): string {
-  return scrubQuickBooksAddresses(
+  return scrubAccountingAddresses(
     scrubCareWorkerFromUrl(
       scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
     ),
@@ -178,11 +188,11 @@ function isPlainObject(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
-function scrubQuickBooksQuery({ node }: { node: object }): void {
+function scrubAccountingQuery({ node }: { node: object }): void {
   const values: unknown[] = Object.values(node);
 
   const returned = values.some(
-    (item) => isStringValue(item) && QUICKBOOKS_RETURN_PATTERN.test(item),
+    (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
   );
 
   if (!returned) {
@@ -225,7 +235,7 @@ export function scrubInviteFragmentsDeep<T extends object>(
         }
       }
     } else if (isPlainObject(current.node)) {
-      scrubQuickBooksQuery(current);
+      scrubAccountingQuery(current);
 
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);

@@ -76,8 +76,10 @@ const open: AccountingConnection = {
   legalEntityId: ENTITY,
   legalEntityName: "Quiet Org Inc.",
   canConnect: true,
+  providers: ["quickbooks_online"],
   connection: null,
   candidate: null,
+  choice: null,
 };
 
 const company = {

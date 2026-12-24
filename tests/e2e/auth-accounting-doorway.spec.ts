@@ -382,8 +382,10 @@ function connectionStandIn({ id, name }: { id: string; name: string }) {
     legalEntityId: id,
     legalEntityName: name,
     canConnect: true,
+    providers: ["quickbooks_online"],
     connection: null,
     candidate: null,
+    choice: null,
   };
 
   return {

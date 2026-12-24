@@ -1712,6 +1712,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.change_accounting_account",
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
+          "tenant_guard.place_accounting_login",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
           "tenant_guard.read_accounting_chart",

@@ -324,6 +324,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       status: "started",
       expires_at: minutesFromNow(10),
     }),
+    "private.accounting_connection_candidates": ({ marker }) => ({
+      external_id: randomUUID(),
+      external_name: `${marker} organization`,
+      provider_connection_id: randomUUID(),
+    }),
     "private.accounting_destination_connections": ({ marker }) => ({
       provider: "quickbooks_online",
       environment: "production",

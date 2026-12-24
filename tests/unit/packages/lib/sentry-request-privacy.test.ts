@@ -265,6 +265,56 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(delivered).not.toContain(company);
   });
 
+  it("takes the Xero code, state and sign-in out of every address (AL-1048)", async () => {
+    const [code, state, event] = [randomUUID(), randomUUID(), randomUUID()];
+    const path = "/api/admin/accounting/connection/xero/callback";
+    const query = `code=${code}&state=${state}`;
+    const connections = `https://api.xero.com/connections?authEventId=${event}`;
+    const span = { trace_id: "0".repeat(32), span_id: "0".repeat(16) };
+
+    Sentry.captureRequestError(
+      new Error(`fixture https://core.example.test${path}?${query}`),
+      { method: "GET", path: `/admin${path}?${query}`, headers: {} },
+      { routerKind: "App Router", routePath: path, routeType: "route" },
+    );
+    Sentry.captureEvent({
+      message: `sent to https://login.xero.com/identity/connect/authorize?client_id=x&state=${state}, then ${connections} and ${encodeURIComponent(connections)}`,
+      contexts: {
+        trace: { ...span, data: { "url.path": path, "url.query": query } },
+      },
+      breadcrumbs: [{ category: "fetch", data: { url: connections } }],
+    });
+    Sentry.captureEvent({
+      type: "transaction",
+      transaction: "GET /api/fixture",
+      start_timestamp: 1,
+      timestamp: 2,
+      contexts: { trace: span },
+      spans: [
+        {
+          ...span,
+          start_timestamp: 1,
+          timestamp: 2,
+          op: "http.client",
+          description: `GET ${connections}`,
+          data: {
+            "http.url": connections,
+            "http.query": `authEventId=${event}`,
+          },
+        },
+      ],
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain(path);
+    expect(delivered).toContain("https://api.xero.com/connections");
+
+    for (const secret of [code, state, event]) {
+      expect(delivered).not.toContain(secret);
+    }
+  });
+
   it.each([
     ["live", "https://quickbooks.api.intuit.com"],
     ["test", "https://sandbox-quickbooks.api.intuit.com"],

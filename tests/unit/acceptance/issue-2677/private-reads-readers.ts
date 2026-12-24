@@ -604,6 +604,8 @@ export const CHANGES_SOMETHING = {
   platform_eve_retention_finalize_artifact: REPLAY,
   platform_eve_retention_release_artifact: REPLAY,
   prepare_eve_replay_artifact: REPLAY,
+  place_accounting_login:
+    "ties a sign-in to the login it came from and ends that login's earlier ones",
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   prepare_recurring_pm_setup: RECURRING,

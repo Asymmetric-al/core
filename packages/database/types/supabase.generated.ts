@@ -19163,6 +19163,7 @@ export type Database = {
       confirm_accounting_connection: {
         Args: {
           p_attempt_id: string | null;
+          p_candidate_id: string | null;
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_environment: string | null;
@@ -22001,6 +22002,15 @@ export type Database = {
         Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      place_accounting_login: {
+        Args: {
+          p_attempt_id: string | null;
+          p_correlation_id: string | null;
+          p_login_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       platform_activate_eve_model_policy: {
         Args: {
           p_audit_id: string | null;
@@ -24351,12 +24361,10 @@ export type Database = {
         Args: {
           p_access_expires_at: string | null;
           p_attempt_id: string | null;
+          p_companies: Json | null;
           p_correlation_id: string | null;
           p_credential_key_id: string | null;
-          p_external_country: string | null;
-          p_external_currency: string | null;
-          p_external_id: string | null;
-          p_external_name: string | null;
+          p_reachable_ids: string[] | null;
           p_refresh_expires_at: string | null;
           p_refresh_hard_expires_at: string | null;
           p_sealed_credentials: string | null;

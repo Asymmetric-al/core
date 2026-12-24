@@ -121,12 +121,17 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
       "private.accounting_connection_attempts:state_sha256",
+    "confirm_accounting_connection.candidate_id":
+      "private.accounting_connection_candidates",
+    "place_accounting_login.attempt_id":
+      "private.accounting_connection_attempts",
+    "place_accounting_login.login_sha256": null,
     "reject_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.credential_key_id": null,
-    "stage_accounting_connection.external_id": null,
+    "stage_accounting_connection.reachable_ids": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
