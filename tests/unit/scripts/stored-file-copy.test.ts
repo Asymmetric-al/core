@@ -859,11 +859,11 @@ describe("restore", () => {
   });
 
   it.each([
-    ["other bytes", "receipT", { restored: 0, present: 0 }, ["other bytes"]],
+    ["other bytes", "receipT", { restored: 0, present: 0 }, [true]],
     ["the right bytes", "receipt", { restored: 0, present: 1 }, []],
   ])(
     "does not replace a file whose first read failed when the second gives %s",
-    async (_name, text, counts, reasons) => {
+    async (_name, text, counts, named) => {
       const w = world();
       const key = `${TENANT}/r.pdf`;
       w.file("gift-files", key, "receipt");
@@ -882,9 +882,9 @@ describe("restore", () => {
 
       const outcome = await runRestore(w.input);
       expect(outcome).toMatchObject(counts);
-      expect(outcome.failures).toEqual(
-        reasons.map((reason) => expect.stringContaining(reason)),
-      );
+      expect(
+        outcome.failures.map((failure) => failure.includes("other bytes")),
+      ).toEqual(named);
       expect(w.bucket("gift-files").text(key)).toBe(text);
     },
   );
