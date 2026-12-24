@@ -43,10 +43,10 @@
 --          'line_corrections') > 0
 --     AS committed;
 -- Check ends
--- Version: 20270357310000.
+-- Version: 20270357285000.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-split-gift-purposes.md.
--- Down: rollback_20270357310000_al2671_split_gift_purposes.sql.
+-- Down: rollback_20270357285000_al2671_split_gift_purposes.sql.
 
 BEGIN;
 

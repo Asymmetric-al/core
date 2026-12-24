@@ -1,5 +1,5 @@
 -- Restores public.donor_portal_gift_page and public.donor_annual_activity as
--- they were before 20270357310000. A release that reads the keys that migration added keeps
+-- they were before 20270357285000. A release that reads the keys that migration added keeps
 -- working without them: it shows the purposes of a posted split gift by name,
 -- without amounts, and the yearly activity as before.
 

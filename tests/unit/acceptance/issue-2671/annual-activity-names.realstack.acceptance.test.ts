@@ -1215,7 +1215,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           current,
-          "D-18, AL-2681, FR-139: 20270357310000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, and naming each purpose of a split gift with its amount",
+          "D-18, AL-2681, FR-139: 20270357285000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, and naming each purpose of a split gift with its amount",
         ).toEqual(expectedCurrent);
       }));
   },
