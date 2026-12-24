@@ -743,7 +743,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([partners.refunded]);
       }));
 
-    it.each([
+    it.each<{ file: string; functions: Record<string, string> }>([
       {
         file: migration("partners_with_gifts"),
         functions: {

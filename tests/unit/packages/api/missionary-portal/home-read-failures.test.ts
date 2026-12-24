@@ -17,6 +17,25 @@ const DONOR = "00000000-0000-4000-8000-000000000004";
 const UPDATE = "00000000-0000-4000-8000-000000000002";
 const TASK = "00000000-0000-4000-8000-000000000003";
 
+const ADA = {
+  displayName: "Ada",
+  email: "ada@example.test",
+  avatarUrl: "https://cdn.example.test/ada.png",
+};
+
+const LEGACY_GIFT = {
+  id: GIFT,
+  donor_id: DONOR,
+  amount: 4200,
+  refund_amount: 0,
+  currency: "usd",
+  status: "completed",
+  donation_type: "one_time",
+  is_recurring: false,
+  gift_date: "2026-03-01",
+  created_at: "2026-03-01T10:00:00+00:00",
+};
+
 const SUPPORT = {
   ...NO_MONTHLY_SUPPORT,
   current: { giver_count: 3, monthly: [{ currency: "usd", cents: 10_000 }] },
@@ -31,29 +50,12 @@ const READS = new Map<string, () => Response>([
     () => Response.json({ id: "worker", phone: "555 0100", location: "Peru" }),
   ],
   ["missionary_monthly_support", () => Response.json(SUPPORT)],
-  [
-    "missionary_own_legacy_gifts",
-    () =>
-      Response.json([
-        {
-          id: GIFT,
-          donor_id: DONOR,
-          amount: 4200,
-          refund_amount: 0,
-          currency: "usd",
-          status: "completed",
-          donation_type: "one_time",
-          is_recurring: false,
-          gift_date: "2026-03-01",
-          created_at: "2026-03-01T10:00:00+00:00",
-        },
-      ]),
-  ],
+  ["missionary_own_legacy_gifts", () => Response.json([LEGACY_GIFT])],
   [
     "missionary_named_partners",
     () =>
       Response.json([
-        { id: DONOR, name: "Ada", email: "ada@example.test", avatar_url: null },
+        { id: DONOR, name: "Ada", email: ADA.email, avatar_url: ADA.avatarUrl },
       ]),
   ],
   [
@@ -243,6 +245,74 @@ describe("one failed read on Home", () => {
     expect(snapshot.publicPage).toBeNull();
     expect(JSON.stringify(snapshot)).not.toMatch(/555 0100|Peru/u);
   });
+
+  it("lists the newest 250 gifts of the old and the new records together", async () => {
+    const days = Array.from({ length: 300 }, (_, day) =>
+      new Date(Date.UTC(2025, 0, 1 + day)).toISOString().slice(0, 10),
+    );
+
+    const { recentGifts } = await homeWith(
+      new Map([
+        [
+          "missionary_own_legacy_gifts",
+          () =>
+            Response.json(
+              days
+                .filter((_, day) => day % 2 === 0)
+                .map((day) => ({ ...LEGACY_GIFT, id: day, gift_date: day })),
+            ),
+        ],
+        [
+          "missionary_recent_gifts",
+          () =>
+            Response.json(
+              days
+                .filter((_, day) => day % 2 === 1)
+                .map((day) => ({
+                  posted_gift_id: day,
+                  donor_id: null,
+                  gift_date: day,
+                  currency: "usd",
+                  amount_cents: 100,
+                  is_recurring: false,
+                })),
+            ),
+        ],
+      ]),
+    );
+
+    expect(recentGifts?.map((gift) => gift.id)).toEqual(
+      days.toReversed().slice(0, 250),
+    );
+  });
+
+  it.each([
+    [["name", "email", "avatar_url"], ADA],
+    [["email"], { displayName: ADA.email, email: ADA.email, avatarUrl: null }],
+    [[], { displayName: "Donor", email: null, avatarUrl: null }],
+  ])(
+    "shows of a partner only what the field rules let a missionary see: %j",
+    async (visible, partner) => {
+      const rules = ["name", "email", "avatar_url"].map((field_key) => ({
+        record_type: "donors",
+        field_key,
+        surface: "missionary",
+        tenant_id: null,
+        visible: visible.includes(field_key),
+        editable: false,
+        exportable: false,
+        sensitivity_category: "contact",
+      }));
+
+      const { donorRelationships } = await home(
+        "field_policies:donors",
+        () => Response.json(rules),
+        ASSIGNMENT,
+      );
+
+      expect(donorRelationships).toMatchObject([{ id: DONOR, ...partner }]);
+    },
+  );
 
   it.each([
     ["access is gone", databaseError("42501", 403), { status: 403 }],

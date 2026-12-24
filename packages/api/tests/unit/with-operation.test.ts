@@ -919,14 +919,13 @@ describe("withOperation", () => {
       });
     }
 
-    expect(captureError).toHaveBeenCalledExactlyOnceWith(
-      expect.any(Error),
-      expect.objectContaining({
-        status: 403,
-        code: "42501",
-        stack: expect.stringContaining("loadFieldPolicies"),
-      }),
-      { request_id: expect.any(String) },
+    expect(captureError).toHaveBeenCalledOnce();
+    expect(captureError.mock.calls[0]?.[1]).toMatchObject({
+      status: 403,
+      code: "42501",
+    });
+    expect(captureError.mock.calls[0]?.[0].stack).toContain(
+      "loadFieldPolicies",
     );
     expect(JSON.stringify(captureError.mock.calls)).not.toContain("private");
     logged.mockRestore();

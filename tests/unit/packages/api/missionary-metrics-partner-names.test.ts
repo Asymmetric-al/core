@@ -89,7 +89,9 @@ async function metrics(role: "missionary" | "staff", failure?: Response) {
     { params: Promise.resolve({ id: WORKER }) },
   );
 
-  return { status: response.status, body: await response.json() };
+  const body: unknown = await response.json();
+
+  return { status: response.status, body };
 }
 
 afterEach(() => {
