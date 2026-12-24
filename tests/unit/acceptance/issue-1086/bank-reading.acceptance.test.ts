@@ -769,21 +769,50 @@ describe("AL-1086: reading a bank statement file", () => {
       ).toEqual({ state: "unreadable", problem: "encoding_unknown" });
     });
 
-    it("wants one bank account when the account has no last digits", () => {
-      const read = (...accounts: string[]) =>
-        readBankStatement(
+    it.each<[string, string | null, string[], number[]]>([
+      ["one masked number", null, ["xx1111", "", "xx1111"], []],
+      ["one number written in two ways", null, ["1000-1111", "1000 1111"], []],
+      ["one name", null, ["Checking", "CHECKING"], []],
+      [
+        "one name, with the last digits",
+        "4821",
+        ["Main 4821", "main-4821"],
+        [],
+      ],
+      ["other last digits", null, ["xx1111", "xx2222"], [3]],
+      ["equal last digits", null, ["10001111", "20001111", "10001111"], [3]],
+      [
+        "the account's last digits twice",
+        "4821",
+        ["10004821", "20004821"],
+        [3],
+      ],
+      ["another account first", "4821", ["10001111", "10004821"], [2]],
+      ["names without a number", null, ["Checking", "Savings"], [3]],
+      ["a name for a known number", "4821", ["Checking"], [2]],
+    ])(
+      "wants one bank account in a file: %s",
+      (_case, last4, accounts, rows) => {
+        const read = readBankStatement(
           typed(
             "Date,Amount,Text,Account",
             ...accounts.map((account) => `2026-03-02,1,A,${account}`),
           ),
           { ...SHORT, accountColumn: 4 },
-          { last4: null, currency: "usd" },
+          { last4, currency: "usd" },
           TODAY,
-        ).state;
+        );
 
-      expect(read("xx1111", "", "xx1111")).toBe("read");
-      expect(read("xx1111", "xx2222")).toBe("problems");
-    });
+        expect(read.state === "problems" ? read.problems : []).toEqual(
+          rows.map((row) => ({
+            code: "account_differs",
+            column: 4,
+            rows: [[row, row]],
+          })),
+        );
+        expect(read.state).toBe(rows.length === 0 ? "read" : "problems");
+      },
+    );
   });
 
   describe("choices that cannot be", () => {

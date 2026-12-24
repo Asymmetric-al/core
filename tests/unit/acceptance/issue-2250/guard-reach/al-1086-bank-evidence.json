@@ -16,7 +16,7 @@
     "private.bank_statement_overlaps(uuid,uuid,uuid,private.compared_bank_row[],date,date) EXECUTE",
     "private.bank_statement_standing(uuid,uuid,text,text,uuid,uuid[]) EXECUTE",
     "private.bank_statements_beside(uuid,uuid,uuid,date,date) EXECUTE",
-    "private.compare_bank_rows(uuid,uuid,jsonb,integer[]) EXECUTE",
+    "private.compare_bank_rows(uuid,uuid,uuid,jsonb,integer[]) EXECUTE",
     "private.current_bank_rows(uuid,uuid) EXECUTE"
   ]
 }

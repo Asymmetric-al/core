@@ -16,7 +16,7 @@
 | `private.bank_statement_standing(uuid, uuid, text, text, uuid, uuid[])`                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statements_beside(uuid, uuid, uuid, date, date)`                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.check_bank_evidence()`                                                                                                      | DEFINER  | `postgres` (owner)                      |
-| `private.compare_bank_rows(uuid, uuid, jsonb, integer[])`                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.compare_bank_rows(uuid, uuid, uuid, jsonb, integer[])`                                                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.current_bank_rows(uuid, uuid)`                                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.add_bank_account(uuid, uuid, text, text, text, uuid, uuid)`                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.check_bank_statement(uuid, uuid, uuid, uuid, text, jsonb, integer[], uuid)`                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
