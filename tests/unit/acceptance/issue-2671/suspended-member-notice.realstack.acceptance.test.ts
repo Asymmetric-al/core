@@ -21,7 +21,7 @@ const NEVER_STAFF = "public.current_user_never_staff()";
 const SIGNATURES = [IN_SUSPENDED, NEVER_STAFF];
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357361500_al2671_suspended_member_notice.sql";
+  "supabase/migrations/rollback_20270357361650_al2671_suspended_member_notice.sql";
 
 type Role = "staff" | "missionary" | "donor";
 
