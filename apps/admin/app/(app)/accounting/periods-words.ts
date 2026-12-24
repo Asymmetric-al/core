@@ -52,6 +52,10 @@ export function waitWords({ state, softCloseRefusal, outOfDate }: Period) {
     return "This month isn’t over yet.";
   }
 
+  if (outOfDate && softCloseRefusal === "period_is_soft_closed") {
+    return "It was hard closed before, so it needs a new hard close. That isn’t available yet.";
+  }
+
   const waits =
     softCloseRefusal !== null &&
     (state === "open" ||

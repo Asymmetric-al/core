@@ -450,29 +450,19 @@ BEGIN
    WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity;
 
   RETURN (
-    WITH change AS (
-      SELECT c.sequence, c.period_start,
-             pg_catalog.jsonb_build_object(
-               'sequence', c.sequence,
-               'from_state', c.from_state,
-               'to_state', c.to_state,
-               'reason', c.reason,
-               'changed_at', c.changed_at,
-               'changed_by_name', NULLIF(
-                 private.profile_display_name(c.changed_by), c.changed_by::TEXT)
-             ) AS shown
-        FROM private.accounting_period_changes AS c
-       WHERE c.tenant_id = v_ctx.tenant_id
-         AND c.legal_entity_id = v_entity
-         AND c.native_preparation = v_books.native_preparation
-    )
     SELECT pg_catalog.jsonb_build_object(
       'outcome', 'found',
       'tenant_id', v_ctx.tenant_id,
       'legal_entity_id', v_entity,
       'state', v_books.state,
       'today', v_today,
-      'revision', (SELECT COALESCE(pg_catalog.max(c.sequence), 0) FROM change AS c),
+      'revision', (
+        SELECT COALESCE(pg_catalog.max(c.sequence), 0)
+          FROM private.accounting_period_changes AS c
+         WHERE c.tenant_id = v_ctx.tenant_id
+           AND c.legal_entity_id = v_entity
+           AND c.native_preparation = v_books.native_preparation
+      ),
       'two_people', EXISTS (
         SELECT 1 FROM public.contribution_approval_policies AS a
          WHERE a.tenant_id = v_ctx.tenant_id
@@ -492,10 +482,22 @@ BEGIN
                    'out_of_date', p.out_of_date,
                    'soft_close_refusal', p.soft_close_refusal,
                    'changes', (
-                     SELECT COALESCE(
-                              pg_catalog.jsonb_agg(c.shown ORDER BY c.sequence DESC), '[]'::JSONB)
-                       FROM change AS c
-                      WHERE c.period_start = p.period_start
+                     SELECT COALESCE(pg_catalog.jsonb_agg(
+                              pg_catalog.jsonb_build_object(
+                                'sequence', c.sequence,
+                                'from_state', c.from_state,
+                                'to_state', c.to_state,
+                                'reason', c.reason,
+                                'changed_at', c.changed_at,
+                                'changed_by_name', NULLIF(
+                                  private.profile_display_name(c.changed_by),
+                                  c.changed_by::TEXT)
+                              ) ORDER BY c.sequence DESC), '[]'::JSONB)
+                       FROM private.accounting_period_changes AS c
+                      WHERE c.tenant_id = v_ctx.tenant_id
+                        AND c.legal_entity_id = v_entity
+                        AND c.native_preparation = v_books.native_preparation
+                        AND c.period_start = p.period_start
                    )
                  ) ORDER BY p.period_start), '[]'::JSONB)
           FROM private.native_periods(
