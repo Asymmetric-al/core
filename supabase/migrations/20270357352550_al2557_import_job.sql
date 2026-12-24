@@ -36,7 +36,7 @@
 -- (42723) and changes nothing. This file has committed when this read-only check
 -- is true:
 --   SELECT to_regprocedure('public.read_data_import_outcomes(uuid, uuid, text, integer, integer)') IS NOT NULL;
--- Down: rollback_20270357349500_al2557_import_job.sql, only while no import is confirmed.
+-- Down: rollback_20270357352550_al2557_import_job.sql, only while no import is confirmed.
 -- After the first confirmed import, repair forward.
 
 BEGIN;
