@@ -57,7 +57,6 @@ export interface MissionaryRecurringDonation {
   total_expected: number;
   payments_completed: number;
   payments_remaining: number;
-  payment_method?: string;
 }
 
 export interface MissionaryDonorRow {
@@ -164,7 +163,6 @@ export interface DonorPledgeSourceRow {
   total_expected: number;
   payments_completed?: number | null;
   payments_remaining?: number | null;
-  payment_method?: string | null;
 }
 
 const ANONYMOUS_DONOR_NAME = "Anonymous partner";
@@ -424,7 +422,6 @@ function mapPledge(pledge: DonorPledgeSourceRow): MissionaryRecurringDonation {
     total_expected: pledge.total_expected,
     payments_completed: pledge.payments_completed ?? 0,
     payments_remaining: pledge.payments_remaining ?? 0,
-    payment_method: pledge.payment_method ?? undefined,
   };
 }
 

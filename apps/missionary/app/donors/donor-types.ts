@@ -24,7 +24,6 @@ export interface RecurringDonation {
   total_expected: number;
   payments_completed: number;
   payments_remaining: number;
-  payment_method?: string;
 }
 
 export interface Address {

@@ -831,6 +831,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
+  "private.worker_recurring_lines(uuid,uuid)":
+    "line and commitment ids; no name of anyone",
   "private.worker_monthly_lines(uuid,uuid)":
     "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",
@@ -879,6 +881,16 @@ const SERVES_NO_WORKER_NAME = {
     "ids and a currency, never the name it was given",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
+  "tenant_guard.sealed_care_case(uuid,uuid,integer)":
+    "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
+  "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
+    "the login names of the care staff who opened or changed the case",
+  "tenant_guard.sealed_care_people(uuid,uuid)":
+    "the login names of the care staff a lead can add to the case",
+  "tenant_guard.sealed_care_reviews(uuid)":
+    "the login name of the care staff member who used emergency access",
+  "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
+    "an id and a number; it stores the login name of the note's author",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",

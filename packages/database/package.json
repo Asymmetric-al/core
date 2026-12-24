@@ -140,6 +140,10 @@
       "types": "./types/index.ts",
       "default": "./types/index.ts"
     },
+    "./sealed-care": {
+      "types": "./sealed-care.ts",
+      "default": "./sealed-care.ts"
+    },
     "./query-keys": {
       "types": "./query-keys.ts",
       "default": "./query-keys.ts"
