@@ -16,6 +16,7 @@ import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../../apps/admin/src/cms/auth
 import { openText } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-open-text";
 import {
   fieldRefusalSchema,
+  holdSave,
   hurryRetry,
   LOST_ANSWER,
   readSaveResult,
@@ -261,6 +262,17 @@ describe("FR-88: text the last save did not send", () => {
     settleSave(KEY, early, FAILED);
     expect(current().hasUnsentText).toBe(true);
     settleSave(KEY, late, FAILED);
+    expect(current().hasUnsentText).toBe(false);
+    expect(current().outcome.kind).toBe("retrying");
+  });
+
+  it("leaves unsent text to the next try once the last save on its way is held", () => {
+    save(typeMore);
+    const refused = startSave(KEY, JSON.stringify(form));
+    const queued = startSave(KEY, JSON.stringify(form));
+    settleSave(KEY, refused, FAILED);
+    expect(current().hasUnsentText).toBe(true);
+    expect(holdSave(KEY, queued)).toBe(true);
     expect(current().hasUnsentText).toBe(false);
     expect(current().outcome.kind).toBe("retrying");
   });

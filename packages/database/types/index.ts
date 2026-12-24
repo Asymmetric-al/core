@@ -216,6 +216,8 @@ export type {
   ImportMethod,
   ImportPhase,
   ImportPostRequest,
+  ImportReversal,
+  ImportRowDetail,
   ImportRowError,
   ImportSummaryCounts,
   ImportWorkerFileRow,

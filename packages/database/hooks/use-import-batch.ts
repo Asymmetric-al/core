@@ -86,13 +86,37 @@ const statusSchema: z.ZodType<Status> = z.object({
   actual: summarySchema.nullable(),
   rejected: z.number().int().nonnegative(),
   errors: z.array(
-    z.object({ row_no: z.number().int().positive(), code: safeCode }),
+    z.object({
+      row_no: z.number().int().positive(),
+      code: safeCode,
+      detail: z
+        .object({
+          field: z.string().optional(),
+          reason: z.string().optional(),
+          value: z.string().optional(),
+          total: z.string().optional(),
+        })
+        .nullable()
+        .default(null),
+    }),
   ),
   problem: safeCode.nullable(),
   purge_problem: safeCode.nullable(),
   reverse_until: z.string().nullable(),
   discard_at: z.string().nullable(),
   discarded: z.boolean(),
+  source: z.string().nullable().default(null),
+  created_at: z.string().nullable().default(null),
+  legal_entities: z.record(z.string(), z.string()).default({}),
+  reversal: z
+    .object({
+      people_archived: z.number().int().nonnegative(),
+      people_kept: z.number().int().nonnegative(),
+      gifts_stay: z.number().int().nonnegative().nullable(),
+      funds_stay: z.number().int().nonnegative().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 
 const signedUploadSchema: z.ZodType<SignedUpload> = z.object({

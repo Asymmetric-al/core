@@ -28,7 +28,31 @@ function readLock() {
 
 describe("skills lock current upstream paths", () => {
   it("keeps the current lockfile skill names", () => {
-    expect(Object.keys(readLock().skills)).toHaveLength(231);
+    expect(Object.keys(readLock().skills)).toHaveLength(232);
+  });
+
+  it("pins the reviewed macintog chart-integrity skill", () => {
+    expect(readLock().skills["chart-integrity"]).toEqual({
+      source: "macintog/skills",
+      sourceType: "github",
+      skillPath: "skills/chart-integrity/SKILL.md",
+      computedHash:
+        "87433e9c02762b139b7b2e2382f00ca06f9105696604ef66c7dd96c2264e8a44",
+    });
+
+    const provenance = readRepoFile(
+      "docs/ai/skills/chart-integrity/references/upstream.md",
+    );
+
+    expect(provenance).toContain(
+      "reviewed_commit: 70303b27587a1ab33de45e270b34fbb12e5096aa",
+    );
+
+    expect(
+      createHash("sha256")
+        .update(readRepoFile("docs/ai/skills/chart-integrity/LICENSE"))
+        .digest("hex"),
+    ).toBe("40ed983682990c3764939ac6b0245a09fe3ae5e9cff2cf9176552440bd98c211");
   });
 
   it("pins the reviewed vercel-labs/ui ui-sdk skill and its explicit-only companion skills", () => {

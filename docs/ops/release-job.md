@@ -342,7 +342,7 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   and `20270357105000`
+   `20270357105000`, and `20270357336000`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -438,6 +438,11 @@ file applied and not recorded, and the next run applies it again (see
    `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
    processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
    interrupted build as above.
+   `20270357336000` (AL-2671, foundation review FR-52) builds
+   `public.recurring_groups_tenant_donor_idx` on `public.recurring_groups` the
+   same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
+   monthly gifts are still read, started and changed, while other DDL,
+   `VACUUM` and `ANALYZE` on it wait. Recover an interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -997,6 +1002,20 @@ count. If the marker does not read `disposable`, the step stops there, before
 the CMS role passwords and Payload's migrations, and says what it read. The
 preview rebuild makes the same check.
 
+### Why both rebuilds clear the database before the reset
+
+The pinned CLI's `drop.sql` drops everything in one transaction, and Postgres
+keeps a lock for every object until that transaction ends. A database that
+holds the whole chain has more objects than a small instance has room for, and
+the reset stops with `53200` ("out of shared memory", "You might need to
+increase max_locks_per_transaction"). So both rebuilds first drop the views,
+constraints, tables and routines of `public` and the schemas `cms`, `private`,
+`authz` and `tenant_guard` in steps that each commit. They start after every
+check above and after the default privileges are back, and leave the schema
+`platform` with the marker and the heads to the reset. If this step or the
+reset stops part way, the same recovery applies
+([below](#what-a-reset-keeps-of-the-default-privileges)).
+
 ### What the first rebuild does not remove
 
 The pinned CLI's reset (`drop.sql` of Supabase CLI 2.121.0) drops every schema
@@ -1360,6 +1379,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
 - **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
@@ -3506,6 +3526,63 @@ For a release that carries it:
   7 days by then.
 - Its committed-check, its locks, its Recovery and its Down are in the file's
   header.
+
+### Import explanations and gifts dated in the future (AL-2671: `20270357338000`)
+
+`20270357338000_al2671_import_explanations.sql` adds
+`private.import_rows.detail`, two functions that only `tenant_guard` executes,
+and replaces `tenant_guard.stage_import_chunk` and
+`tenant_guard.import_batch_status` in place. It rewrites no row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the added keys, and a file check that the running release's worker carries out
+stores the explanations the database can give by itself. The new app shows a
+general sentence for a row without an explanation, and a short ID for a legal
+entity without a name.
+
+From this migration on, the file check refuses a new gift dated after today in
+its legal entity's tax time zone. A row that was checked before the migration is
+not checked again: not when the rest of its file is checked, and not when the
+file is imported. Run this read-only query right after the migration, as role
+`postgres`. It uses the file check's own rule, so it needs the migration. Run it
+again a few minutes later: a part of a file that was being checked while the
+migration committed can still join the list. After that only a gift that was
+imported before and is checked again can, and it posts nothing. An import that is
+already `committing` is not listed, and its future gifts are posted:
+
+```sql
+SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
+  FROM private.import_batches AS b
+  JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
+ WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase = 'validate'))
+   AND r.kind = 'gift'
+   AND tenant_guard.import_gift_date_in_future(
+         r.tenant_id, (r.payload->>'legal_entity_id')::uuid, (r.payload->>'gift_date')::date)
+ GROUP BY 1, 2, 3;
+```
+
+For each import it lists:
+
+- `ready`: ask the organization not to import it. They start a new import with the
+  same file, which checks every row again and refuses the future gifts. The old
+  import does not block the new one, and the purge deletes its rows after 14
+  days.
+- `validating` or `paused`: change nothing in the database. Tell the organization
+  now that this file must be checked again. Its check can still end as `ready`,
+  because the rows already checked keep their result. Run the query again until
+  its check has ended. If it is then `ready`, do the same as above. If it was
+  rejected or discarded, it is no longer listed and nothing of it can be
+  imported.
+
+If the connection is lost, follow `Recovery` in the file's header. A second run
+stops at its first check and changes nothing.
+
+`rollback_20270357338000_al2671_import_explanations.sql`, run as role
+`postgres`, restores both functions and drops the column and the two new
+functions. Explanations are lost; rows, codes, digests and states are not. It
+can run while the apps serve requests, and the forward file can be applied
+again after it.
 
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 

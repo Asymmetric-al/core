@@ -17,6 +17,7 @@ import {
 import {
   ENDED_SCOPE,
   fieldRefusalSchema,
+  holdSave,
   LOST_ANSWER,
   readFinalRefusal,
   readSaveResult,
@@ -25,6 +26,8 @@ import {
   STALE_SAVE,
   startSave,
 } from "./web-studio-save-status";
+
+import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
 import type { SaveCheckedCollection } from "../../../cms/stale-document";
 
@@ -155,6 +158,7 @@ export function sendDocumentSave(
   withoutMessage: (response: Response) => Response,
 ): Promise<Response> {
   const attempt = startSave(key, sentText);
+  const sentForm = readForm(key);
 
   return afterPendingSave(key, async () => {
     const loaded = readLoadedSave(key);
@@ -165,6 +169,10 @@ export function sendDocumentSave(
       settleSave(key, attempt, refusal);
 
       return Response.json({ errors: [] }, { status: 409 });
+    }
+
+    if (autosave && holdSave(key, attempt)) {
+      return failedAnswer(null);
     }
 
     if (loaded?.loadedAt) {
@@ -189,6 +197,7 @@ export function sendDocumentSave(
 
       if (savedAt) {
         advanceLoadedSave(key, loaded, savedAt);
+        keepSavedForm(key, savedAt, sentForm);
       }
     }
 
