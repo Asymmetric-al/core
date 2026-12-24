@@ -1187,16 +1187,24 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
     await other.query("begin");
     const waiting = second(other);
 
-    await expect
-      .poll(async () => {
-        const { rows } = await watcher.query(
-          "select cardinality(pg_blocking_pids($1)) as blockers",
-          [pid],
-        );
+    try {
+      await expect
+        .poll(async () => {
+          const { rows } = await watcher.query(
+            "select cardinality(pg_blocking_pids($1)) as blockers",
+            [pid],
+          );
 
-        return z.object({ blockers: z.number() }).parse(rows[0]).blockers;
-      })
-      .toBeGreaterThan(0);
+          return z.object({ blockers: z.number() }).parse(rows[0]).blockers;
+        })
+        .toBeGreaterThan(0);
+    } catch (error) {
+      await db.query("rollback");
+      await waiting;
+
+      throw error;
+    }
+
     await db.query("commit");
     const late = await waiting;
     await other.query("commit");
@@ -1259,6 +1267,20 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
       );
 
       expect(rows).toEqual([{ confirms: 1 }]);
+    });
+  }, 30_000);
+
+  it("starts no batch from an older snapshot, which could hide a People import", async () => {
+    await inCommittedWorld(async ({ world }) => {
+      const member = world.staffOf(world.A);
+      const batch = await addBatch(db, member, READY);
+      await db.query("commit");
+
+      await db.query("begin isolation level repeatable read");
+      await expect(commitBatch(db, member, batch)).resolves.toEqual({
+        code: "25001",
+        message: "read_committed_required",
+      });
     });
   }, 30_000);
 

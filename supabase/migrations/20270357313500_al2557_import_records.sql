@@ -46,7 +46,8 @@
 -- and the assignment, then the own import or batch, then the advisory lock
 -- 'imports_active:<organization>'. The other side is read after that lock, in a
 -- new statement, and never locked. So one of the two waits, sees the other, and
--- neither waits for a row of the other.
+-- neither waits for a row of the other. Both refuse a transaction that is not at
+-- read committed, because its older snapshot would hide the other side.
 --
 -- Locks of this file: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants
 -- until COMMIT, without a scan, because the referencing tables are new and empty.
@@ -367,6 +368,10 @@ AS $$
 DECLARE
   v_running text[];
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('imports_active:' || NEW.tenant_id::text, 0));
 
