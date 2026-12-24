@@ -3441,7 +3441,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 663,
+    "line": 667,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeSupabaseAdmin",
@@ -3450,7 +3450,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 667,
+    "line": 671,
     "column": 10,
     "kind": "call",
     "name": "createDonorListClient",
@@ -3459,7 +3459,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 677,
+    "line": 681,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3468,7 +3468,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 811,
+    "line": 815,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3477,7 +3477,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 840,
+    "line": 844,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3486,7 +3486,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 859,
+    "line": 863,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3495,7 +3495,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 887,
+    "line": 891,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3504,7 +3504,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 915,
+    "line": 919,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
