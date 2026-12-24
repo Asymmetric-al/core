@@ -566,6 +566,8 @@ export const CHANGES_SOMETHING = {
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
+  create_field_support_assignment:
+    "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
   create_organization_fund: FUND,
   create_worker: "adds a worker",

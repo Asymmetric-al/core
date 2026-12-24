@@ -92,6 +92,20 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "field_accounts",
     source: "code",
   },
+  "field_accounts.view_assignments": {
+    label: "View support assignments",
+    description:
+      "Read the support assignments of a legal entity and the currency of their Field Accounts.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.manage_assignments": {
+    label: "Create support assignments",
+    description:
+      "Confirm the currency a legal entity’s Field Accounts use, and create a support assignment with its Field Account.",
+    domain: "field_accounts",
+    source: "code",
+  },
   "crm.gift_history.manage_view_defaults": {
     label: "Manage gift history view defaults",
     description: "Set the tenant-wide default gift history views.",
