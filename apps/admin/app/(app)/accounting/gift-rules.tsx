@@ -21,7 +21,13 @@ import {
   policyQueryKey,
 } from "./accounting-api";
 import { GiftRulesForm } from "./gift-rules-form";
-import { ANSWERS, CHOICES, CHOICE_WORDS } from "./gift-rules-words";
+import {
+  ANSWERS,
+  CHOICES,
+  CHOICE_WORDS,
+  NEWER_RULES,
+  hasNewerRules,
+} from "./gift-rules-words";
 import { Moment } from "./moment";
 import { NativeAnswers, NotCovered, RuleList } from "./rule-list";
 
@@ -295,6 +301,16 @@ function Rules({
               <AlertDescription>
                 These rules cover your gifts only. Change them to answer the
                 questions about books kept in Asym.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {inForce && hasNewerRules(inForce, setup.proposed) ? (
+            <Alert role="note" variant="warning">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>There are newer rules</AlertTitle>
+              <AlertDescription>
+                <p>{NEWER_RULES}</p>
+                <p>Change your rules to confirm this.</p>
               </AlertDescription>
             </Alert>
           ) : null}

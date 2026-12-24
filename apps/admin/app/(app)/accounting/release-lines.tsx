@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Table,
   TableBody,
@@ -10,10 +11,12 @@ import {
   TableHeader,
   TableRow,
 } from "@asym/ui/components/shadcn/table";
-import { useId } from "react";
+import { useId, useState } from "react";
 
-import { Day } from "./moment";
+import { EntryLines } from "./entry-lines";
+import { Day, useDayName } from "./moment";
 import { fundsOf, giftsInWords, inMoney, lineInWords } from "./release-words";
+import { ReadingStatus, useEntry } from "./use-entries";
 
 import type { RecordedLine } from "@asym/api/admin/accounting/releases-answer";
 
@@ -24,6 +27,34 @@ export interface ListedGift {
   amount: number;
   currency: string;
   returned: number;
+}
+
+interface PostedGift extends ListedGift {
+  entryId: string;
+  date: string;
+}
+
+function Gift({ gift }: { gift: ListedGift }) {
+  const says = (
+    <>
+      {gift.date ? <Day on={gift.date} /> : "No date"},{" "}
+      {inMoney(gift.amount, gift.currency)}
+      {gift.returned > 0
+        ? `, of which ${inMoney(gift.returned, gift.currency)} went back`
+        : null}
+    </>
+  );
+
+  return gift.contributionId ? (
+    <Link
+      href={`/contributions/${gift.contributionId}`}
+      className="underline underline-offset-4"
+    >
+      {says}
+    </Link>
+  ) : (
+    says
+  );
 }
 
 export function GiftList({
@@ -40,32 +71,105 @@ export function GiftList({
         <span className="sr-only">: {label}</span>
       </summary>
       <ul className="flex flex-col gap-1 pt-2 pl-4">
-        {gifts.map((gift) => {
-          const says = (
-            <>
-              {gift.date ? <Day on={gift.date} /> : "No date"},{" "}
-              {inMoney(gift.amount, gift.currency)}
-              {gift.returned > 0
-                ? `, of which ${inMoney(gift.returned, gift.currency)} went back`
-                : null}
-            </>
-          );
+        {gifts.map((gift) => (
+          <li key={gift.postedGiftId} className="tabular-nums">
+            <Gift gift={gift} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
-          return (
-            <li key={gift.postedGiftId} className="tabular-nums">
-              {gift.contributionId ? (
-                <Link
-                  href={`/contributions/${gift.contributionId}`}
-                  className="underline underline-offset-4"
-                >
-                  {says}
-                </Link>
-              ) : (
-                says
-              )}
-            </li>
-          );
-        })}
+const ENTRY_TITLES = {
+  loading: "Loading this entry",
+  failed: "This entry couldn’t load",
+  old: "This may be out of date",
+};
+
+function OpenedEntry({
+  legalEntityId,
+  entryId,
+}: {
+  legalEntityId: string;
+  entryId: string;
+}) {
+  const { entry, failed, retry } = useEntry({ legalEntityId }, entryId);
+
+  return (
+    <>
+      <ReadingStatus
+        titles={ENTRY_TITLES}
+        shown={entry !== null}
+        failed={failed}
+        retry={retry}
+      />
+      {entry ? <EntryLines lines={entry.lines} funds={entry.funds} /> : null}
+    </>
+  );
+}
+
+function ReleaseEntry({
+  legalEntityId,
+  gift,
+}: {
+  legalEntityId: string;
+  gift: PostedGift;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const dayName = useDayName();
+  const amount = inMoney(gift.amount, gift.currency);
+
+  return (
+    <li className="flex flex-col gap-2 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <span className="tabular-nums">
+          <Gift gift={gift} />
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={`${id}-entry`}
+          aria-label={`${open ? "Hide" : "Show"} entry of ${dayName(gift.date)}, ${amount}`}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Hide" : "Show"} entry
+        </Button>
+      </div>
+      <div id={`${id}-entry`}>
+        {open ? (
+          <OpenedEntry legalEntityId={legalEntityId} entryId={gift.entryId} />
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+export function ReleaseEntries({
+  legalEntityId,
+  gifts,
+}: {
+  legalEntityId: string;
+  gifts: readonly PostedGift[];
+}) {
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-muted-foreground">
+        {gifts.length === 1
+          ? "1 entry"
+          : `${gifts.length.toLocaleString("en-US")} entries`}
+        , one for each gift
+      </summary>
+      <ul className="flex flex-col divide-y divide-border pl-4">
+        {gifts.map((gift) => (
+          <ReleaseEntry
+            key={gift.entryId}
+            legalEntityId={legalEntityId}
+            gift={gift}
+          />
+        ))}
       </ul>
     </details>
   );

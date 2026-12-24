@@ -9,7 +9,7 @@ import { useId, useState } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { ReadingFailed } from "./reading-failed";
 import { Moment, useMonthName } from "./moment";
-import { GiftList, RecordedLines } from "./release-lines";
+import { RecordedLines, ReleaseEntries } from "./release-lines";
 import { giftsInWords, inMoney } from "./release-words";
 import { loadRelease, releaseQueryKey } from "./releases-api";
 
@@ -29,7 +29,7 @@ function Contents({ release }: { release: ReleaseDetail }) {
         gifts={gifts}
         currency={currency}
       />
-      <GiftList gifts={gifts} label={`in release ${release.sequence}`} />
+      <ReleaseEntries legalEntityId={release.legalEntityId} gifts={gifts} />
       <dl className="flex flex-col gap-1 text-muted-foreground">
         <div>
           <dt className="inline">Rules and funds: </dt>
@@ -102,7 +102,7 @@ function ReleaseItem({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <p className="font-medium">Release {release.sequence}</p>
-          <Badge variant="secondary">Released, not posted</Badge>
+          <Badge variant="success">Posted</Badge>
         </div>
         <Button
           variant="outline"

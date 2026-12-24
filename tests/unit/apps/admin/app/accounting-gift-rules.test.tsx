@@ -41,7 +41,8 @@ const digestOf = (choices: PolicyChoices) =>
     .update(JSON.stringify([choices, server.words]))
     .digest("hex");
 
-const rules = (choices: PolicyChoices) => ({
+const rules = (choices: PolicyChoices, rulesVersion = 2) => ({
+  rulesVersion,
   choices,
   events: POLICY_EVENTS.map((event) => ({
     event,
@@ -53,6 +54,7 @@ const rules = (choices: PolicyChoices) => ({
 });
 
 interface Stored {
+  rulesVersion?: number;
   choices: PolicyChoices;
   reason: string | null;
 }
@@ -123,8 +125,8 @@ function answer(search: URLSearchParams) {
         asked.success ? asked.data : { ...server.start, ...current?.choices },
       ),
       versions: server.versions
-        .map(({ choices, reason }, index) => ({
-          ...rules(choices),
+        .map(({ choices, reason, rulesVersion }, index) => ({
+          ...rules(choices, rulesVersion),
           version: index + 1,
           reason,
           effectiveFrom: `2026-12-2${index}T10:00:00Z`,
@@ -327,6 +329,37 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(sent).toMatchObject([
       { expectedVersion: 1, reason: "New accountant" },
     ]);
+  });
+
+  it("says that there are newer rules, what they change, and keeps the older ones readable", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
+    const view = show();
+    await view.findByText("There are newer rules");
+    expect(
+      view.getByText(/now go into your books as money you owe/u),
+    ).toBeTruthy();
+    expect(view.queryByText(/without donor restrictions/u)).toBeNull();
+    expect(
+      view.queryByText("Money you hold for someone else", { selector: "dt" }),
+    ).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    expect(view.queryByText(/Nothing changes/u)).toBeNull();
+    expect(
+      view
+        .getByText(/now go into your books as money you owe/u)
+        .closest("section")?.textContent,
+    ).toContain("What changes");
+    expect(view.getByText(/without donor restrictions/u)).toBeTruthy();
+    expect(
+      view.getByText("Money you hold for someone else", { selector: "dt" }),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of newer rules to people whose rules are the newest", async () => {
+    server.versions = [{ choices: START, reason: null }];
+    const view = show();
+    await view.findByRole("button", { name: "Change rules" });
+    expect(view.queryByText("There are newer rules")).toBeNull();
   });
 
   it("keeps the current rules when the person changes nothing", async () => {

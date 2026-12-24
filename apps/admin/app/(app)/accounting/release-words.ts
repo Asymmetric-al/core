@@ -34,6 +34,9 @@ const LATER = "Asym can’t record these yet. Nothing for your team to do.";
 
 const NEVER = "Nothing to settle: they never go into these books.";
 
+const NEWER_RULES =
+  "Your team confirms the newest rules under “How your books record gifts”.";
+
 interface LeftOutWords {
   title: string;
   who: string;
@@ -74,8 +77,15 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
     title: "Donor terms not decided",
     who: "Your team settles this under “Donor terms” on this page.",
   },
-  conditional_gift: { title: "Gifts with a condition", who: LATER },
-  gift_held_as_agent: { title: "Gifts held for someone else", who: LATER },
+  conditional_gift: { title: "Gifts with a condition", who: NEWER_RULES },
+  gift_held_as_agent: {
+    title: "Gifts held for someone else",
+    who: NEWER_RULES,
+  },
+  agent_choice_not_decided: {
+    title: "Gifts held for someone else, with a rule still to decide",
+    who: "Your team decides this under “How your books record gifts”.",
+  },
   gift_dated_before_the_books: {
     title: "Dated before your books opened",
     who: NEVER,
@@ -157,6 +167,8 @@ export function returnedInWords(gifts: readonly ReviewedGift[]) {
 const ROLE_WORDS: Record<ReleaseRole, string> = {
   processor_clearing: "money on its way from the payment processor",
   contribution_income: "contribution income",
+  conditional_gift_liability: "gifts with a condition",
+  agent_gift_liability: "gifts you hold for someone else",
 };
 
 export const heldInWords = ({ reason, accountRole }: ReleaseHeld) =>
@@ -171,6 +183,14 @@ export function lineInWords({
 }: RecordedLine) {
   if (accountRole === "processor_clearing") {
     return "Money on its way from the payment processor";
+  }
+
+  if (accountRole === "conditional_gift_liability") {
+    return "Gifts with a condition, not income yet";
+  }
+
+  if (accountRole === "agent_gift_liability") {
+    return "Gifts you hold for someone else, never income";
   }
 
   if (purpose === "fee_cover") {
@@ -266,6 +286,6 @@ export function statesOf(review: ReleaseReview) {
       met: review.reviewSha256 !== null,
       says: review.reviewSha256 === null ? "Not yet" : "Yes",
     },
-    { name: "Release created", met: false, says: "Not yet" },
+    { name: "Released and posted", met: false, says: "Not yet" },
   ];
 }

@@ -9,6 +9,7 @@ import type {
   Correction,
   DonorRestriction,
   EntryKind,
+  EntryOrigin,
   EntryPreview,
   ExpenseFunction,
   FoundRefusal,
@@ -36,6 +37,12 @@ export const KIND_OPTIONS: readonly { value: EntryKind; title: string }[] = [
     title: "A reconciling entry, for something you found on a statement",
   },
 ];
+
+export const ORIGIN_OPTIONS: readonly { value: EntryOrigin; label: string }[] =
+  [
+    { value: "by_hand", label: "Made by hand" },
+    { value: "source_fact", label: "From gifts" },
+  ];
 
 export const CORRECTION_WORDS: Record<Correction, string> = {
   reversal: "Reversal",

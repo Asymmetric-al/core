@@ -129,9 +129,8 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
           Releases
         </h2>
         <p className="text-sm text-muted-foreground">
-          Review the gifts of a month, then release them. A release fixes which
-          gifts go into your books and how. “Released” isn’t “posted”: Asym
-          can’t record releases in your books yet.
+          Review the gifts of a month, then release them. A release posts each
+          gift to your books as an entry of its own.
         </p>
       </div>
       {failed ? (

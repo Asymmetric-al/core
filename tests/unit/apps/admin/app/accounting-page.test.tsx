@@ -205,6 +205,7 @@ describe("AL-1041: the Accounting page", () => {
               legalEntityId: ENTITY,
               version: 0,
               proposed: {
+                rulesVersion: 2,
                 choices: {
                   refunds: "within_contribution_income",
                   lostDisputes: "within_contribution_income",

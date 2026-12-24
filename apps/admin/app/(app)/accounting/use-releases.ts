@@ -85,9 +85,9 @@ const rulesFor = (
     return made.reason === change.reason ? "stored" : "overtaken";
   },
   titlesOf: () => ({
-    refused: "Nothing was released",
+    refused: "Nothing was released or posted",
     lost: "The release isn’t confirmed",
-    saved: "The gifts were released",
+    saved: "The gifts were released and posted",
   }),
   overtaken:
     "Somebody else released these gifts first, so your request wasn’t used.",
