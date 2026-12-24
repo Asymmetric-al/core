@@ -9982,7 +9982,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
     "scope": "test",
-    "line": 153,
+    "line": 154,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
