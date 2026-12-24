@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 
 import {
+  AUTH_MAIL_TENANT_ID,
+  createConfirmedUser,
   deleteUser,
   readAuthMailEnv,
   uniqueTestEmail,
@@ -436,6 +438,188 @@ test("a private invitation offers sign-in only while the full link is present", 
   await expect(feedback).toContainText(/invitation link is incomplete/i);
   await expect(accept).toBeDisabled();
   await expect(signIn).toHaveCount(0);
+});
+
+const PRIVATE_INVITATIONS = new Map([
+  [
+    "auth-mail-admin",
+    { role: "staff", staffRole: "hr", tenantId: AUTH_MAIL_TENANT_ID } as const,
+  ],
+  [
+    "auth-mail-missionary",
+    { role: "missionary", tenantId: AUTH_MAIL_TENANT_ID } as const,
+  ],
+]);
+
+function requirePrivateInvitationRun(
+  projectName: string,
+  baseURL: string | undefined,
+) {
+  const surface = PRIVATE_INVITATIONS.get(projectName);
+  test.skip(
+    !surface,
+    "only staff and missionaries have a private invitation page",
+  );
+  test.skip(!env?.dbUrl, "requires local Supabase stack");
+
+  if (!surface || !env || !baseURL) {
+    throw new Error("Expected skipped private invitation context.");
+  }
+
+  return { surface, stack: env, originBaseURL: baseURL };
+}
+
+test("a private invitation opened by somebody signed in with another account is accepted after signing out there and signing in as the invited person, and its secret leaves the browser only then (AL-2671, FR-136)", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const { surface, stack, originBaseURL } = requirePrivateInvitationRun(
+    testInfo.project.name,
+    baseURL,
+  );
+
+  const { origin } = new URL(originBaseURL);
+  const tenant = AUTH_MAIL_TENANT_ID;
+  const selector = randomBytes(24).toString("hex");
+  const verifier = randomBytes(32).toString("base64url");
+  const invitationId = randomUUID();
+  const path = `/invite/${selector}`;
+
+  const digest = createHash("sha256")
+    .update(`asym-membership-invitation:v1:${selector}:${verifier}`)
+    .digest();
+
+  const invited = await createConfirmedLogin(stack, "private-invitee");
+  const otherEmail = uniqueTestEmail("private-other");
+  const otherPassword = `other-${randomUUID().slice(0, 8)}`;
+
+  const otherUserId = await createConfirmedUser(stack, {
+    email: otherEmail,
+    password: otherPassword,
+    membership: surface,
+  });
+
+  const invitation = () =>
+    withOwner(stack, async (db) => {
+      const { rows } = await db.query<{
+        status: string;
+        accepted_by: string | null;
+        touched: boolean;
+      }>(
+        `select status, accepted_by, updated_at <> created_at as touched
+           from public.membership_invitations where id=$1`,
+        [invitationId],
+      );
+
+      return rows[0];
+    });
+
+  const carriesTheSecret: string[] = [];
+  page.context().on("request", (request) => {
+    const sent = [
+      request.url(),
+      request.postData() ?? "",
+      ...Object.values(request.headers()),
+    ];
+
+    if (sent.some((part) => part.includes(verifier))) {
+      carriesTheSecret.push(new URL(request.url()).pathname);
+    }
+  });
+
+  const expectTheSecretKept = async () => {
+    expect(carriesTheSecret).toEqual([]);
+    expect(page.url()).not.toContain(verifier);
+    const stores = await page.evaluate(readBrowserStores);
+    expect(stores.unreadable).toEqual([]);
+    expect(JSON.stringify(stores)).not.toContain(verifier);
+    expect(
+      await page.evaluate(() => JSON.stringify(window.history.state)),
+    ).not.toContain(verifier);
+    expect(await invitation()).toEqual({
+      status: "issued",
+      accepted_by: null,
+      touched: false,
+    });
+  };
+
+  try {
+    await withOwner(stack, (db) =>
+      db.query(
+        `insert into public.membership_invitations
+           (id, tenant_id, email, role, staff_role, purpose, delivery_mode, selector, verifier_digest, reason, expires_at)
+         values ($1, $2, $3, $4, $5, 'member_invite', 'email', $6, $7, 'FR-136 journey', now() + interval '1 hour')`,
+        [
+          invitationId,
+          tenant,
+          invited.email,
+          surface.role,
+          "staffRole" in surface ? surface.staffRole : null,
+          selector,
+          digest,
+        ],
+      ),
+    );
+
+    const accept = page.getByRole("button", { name: "Accept invitation" });
+
+    const signOut = page.getByRole("button", {
+      name: "Sign out and continue",
+    });
+
+    await signInOnOrigin(page, origin, otherEmail, otherPassword);
+    await page.goto(`${path}#${verifier}`);
+    await expect(accept).toBeEnabled();
+    await expect(signOut).toBeEnabled();
+    await expect(page.getByRole("link", { name: /sign in/i })).toHaveCount(0);
+    await expectTheSecretKept();
+
+    await signOut.press("Enter");
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === "/login" && url.searchParams.get("next") === path,
+    );
+    await expect(
+      page.getByText("You signed out in this browser."),
+    ).toBeVisible();
+    expect(
+      (await page.context().cookies()).filter(
+        ({ name }) =>
+          name === "asym-session" || /^sb-.+-auth-token(\.\d+)?$/.test(name),
+      ),
+    ).toEqual([]);
+    await expectTheSecretKept();
+
+    await waitForHydratedForm(page);
+    await page.getByLabel("Email").fill(invited.email);
+    await page.getByLabel("Password", { exact: true }).fill(invited.password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL((url) => url.pathname === path);
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      /open the full link you received/i,
+    );
+    await expect(accept).toBeDisabled();
+    await expectTheSecretKept();
+
+    await page.goto("/login");
+    await page.goto(`${path}#${verifier}`);
+    await expect(accept).toBeEnabled();
+    await accept.click();
+    await expect(page).toHaveURL((url) => !url.pathname.startsWith("/invite"));
+    expect(carriesTheSecret).toEqual(["/api/invitations/accept"]);
+    expect(await invitation()).toMatchObject({
+      status: "accepted",
+      accepted_by: invited.userId,
+    });
+  } finally {
+    await withOwner(stack, (db) =>
+      db.query("delete from public.membership_invitations where id=$1", [
+        invitationId,
+      ]),
+    );
+    await deleteUser(stack, invited.userId);
+    await deleteUser(stack, otherUserId);
+  }
 });
 
 test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role changes", () => {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { reloadDocument } from "./document-reload";
+import { loadDocument, reloadDocument } from "./document-reload";
 
 /**
  * The one bounded reload every scope guard uses (council on the joined
@@ -200,6 +200,16 @@ export function pruneRefusedDocumentReloadClaims(
 /** Whether this document has begun its reload: one per document. */
 let reloadBegun = false;
 
+let leavingFor: string | null = null;
+
+export function leaveInsteadOfReloading(href: string): () => void {
+  leavingFor = href;
+
+  return () => {
+    leavingFor = null;
+  };
+}
+
 /**
  * Reloads the document if this tab may (`claimDocumentReload`); `false`
  * when the bound is reached, and the caller then offers a way out.
@@ -221,7 +231,12 @@ export function requestDocumentReload(
   }
 
   reloadBegun = true;
-  reloadDocument();
+
+  if (leavingFor === null) {
+    reloadDocument();
+  } else {
+    loadDocument(leavingFor);
+  }
 
   return true;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { leaveInsteadOfReloading } from "@asym/database/document-reload-claim";
 import {
   continuesDocumentSession,
   readDocumentSession,
@@ -550,6 +551,11 @@ export async function signOutClientSession(
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
 
+  const stay =
+    options.redirectTo === undefined
+      ? undefined
+      : leaveInsteadOfReloading(withAppBasePath(options.redirectTo));
+
   function serverSignOutFailed(cause: unknown): ServerSignOutResult {
     logger.warn("[auth] server signout request failed", cause);
 
@@ -562,6 +568,7 @@ export async function signOutClientSession(
   const serverSignOut = await signOutOnServer().catch(serverSignOutFailed);
 
   if (!serverSignOut.ok) {
+    stay?.();
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
     (options.notify ?? defaultNotify)(message);
 
@@ -600,6 +607,7 @@ export async function signOutClientSession(
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
   if (replacedByAnotherSession) {
+    stay?.();
     clearScopedBrowserStorage({
       reloadClaims: "crossing",
       owner: signingOutSignal,

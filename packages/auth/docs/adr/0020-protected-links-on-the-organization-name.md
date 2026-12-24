@@ -222,6 +222,22 @@ person meets changes: the provider's mail, the browser's sign-up,
    (`doorway-account-claim.ts`) follows the same rules, except that it is only
    ever sent to a confirmed login and so reads no confirmation.
 
+   The invitation page on Core's own address, `/invite/<selector>`, offers the
+   same way out (AL-2671 FR-136). A browser that names a session sees "Sign out
+   and continue" there in place of the sign-in link, which only led back to the
+   same page. The button ends the session as every sign-out does
+   (`signOutClientSession`) and goes to the surface's sign-in page, with the
+   invitation's selector in `next` and nothing else of it. The page's own watch
+   may see the end of the session before the sign-out has answered; it then
+   opens that same sign-in page instead of reloading the invitation. The secret
+   stays in the address fragment, which the page has already taken out of the
+   address: it is in no request, storage or log, so the person opens the full
+   link again after signing in. The invitation is not read, bound or spent
+   until Accept is pressed. Only the browser's own readable session signal
+   decides which control is shown, so the page asks the server nothing for it;
+   when Accept is answered `401`, that session no longer counts and the sign-in
+   link is back.
+
 10. **Change of e-mail (ruling D3).** With the switch on, each surface's
     settings offer it, and `POST <surface base>/api/auth/email-change` takes the
     new address and the current password, checked by sign-in's own
