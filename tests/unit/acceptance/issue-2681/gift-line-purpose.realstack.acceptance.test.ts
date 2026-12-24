@@ -28,6 +28,9 @@ import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
+const LATER_ROLLBACK =
+  "rollback_20270356610000_al695_monthly_signup_purpose.sql";
+
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
 
@@ -405,7 +408,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
       }),
   );
 
-  it("says on the posted line that a monthly payment has no recorded sign-up terms", () =>
+  it("says on the posted line that a monthly payment without an invoice has no known sign-up terms", () =>
     inTx(db, async () => {
       const { A, admin } = await world();
       const fund = await wells(A);
@@ -420,7 +423,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
       await expect(purposes(await postStage(stage))).resolves.toMatchObject([
         {
           identity: { fund_id: fund },
-          monthly_signup_terms: "not_recorded",
+          monthly_signup_terms: { state: "terms_version_not_found" },
           allocation: { state: "as_intake" },
         },
       ]);
@@ -1070,6 +1073,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
 
   it("leaves the rows from before the migration unwritten and empty, and still posts a gift given before it", () =>
     inTx(db, async () => {
+      await db.query(transactionBody(LATER_ROLLBACK));
       await db.query(transactionBody(`rollback_${MIGRATION}`));
       await db.query(`
         alter table public.donation_intake_lines drop column purpose_snapshot;
@@ -1111,6 +1115,7 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
 
       const saved = await purposes(gift);
       await db.query("set constraints all immediate");
+      await db.query(transactionBody(LATER_ROLLBACK));
       await db.query(transactionBody(`rollback_${MIGRATION}`));
       await db.query("set constraints all deferred");
       await expect(purposes(gift)).resolves.toEqual(saved);

@@ -40,6 +40,7 @@ export interface FullLoginCardProps {
   showRegisterLink?: boolean;
   /** Shown in place of the register link when there is no self sign-up. */
   accountNote?: React.ReactNode;
+  notice?: string | null;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: (event: React.SubmitEvent<HTMLFormElement>) => void | Promise<void>;
@@ -59,6 +60,7 @@ export function FullLoginCard({
   registerHref = "/register",
   showRegisterLink = true,
   accountNote,
+  notice,
   onEmailChange,
   onPasswordChange,
   onSubmit,
@@ -100,6 +102,7 @@ export function FullLoginCard({
         </AuthCardHeader>
 
         <AuthCardContent className="max-sm:gap-2 max-sm:pb-2">
+          {notice ? <AuthMessage tone="info">{notice}</AuthMessage> : null}
           <form
             className="flex flex-col gap-4"
             onSubmit={(event) => {

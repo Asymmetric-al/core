@@ -488,7 +488,7 @@ test("mobile workspace sign-out removes sidebar portals and shortcuts and demo s
   await page.getByRole("button", { name: "Toggle Sidebar" }).click();
   await page.getByTestId("account-menu").click();
   await page.getByTestId("auth-signout").click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?reason=signed_out$/);
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await expectStandaloneAccountFrame(page);
   await page.keyboard.press("Control+k");
@@ -574,7 +574,7 @@ test("no-access preserves the session until a successful explicit switch and exp
 
   await page.getByRole("button", { name: "Switch account" }).click();
   expect((await signOutResponse).status()).toBe(200);
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?reason=signed_out$/);
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   await expectStandaloneAccountFrame(page);
   // Existing fixture sign-out clears only its legacy cookie, so this verifies

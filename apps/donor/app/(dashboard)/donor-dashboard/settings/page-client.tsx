@@ -13,6 +13,7 @@ import {
   custodyImageSource,
 } from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
+import { watchWaitingChange } from "@asym/database/session-hold";
 import { useAuth } from "@asym/lib/hooks/use-auth";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
@@ -565,6 +566,9 @@ function DetailsCard({
   );
 }
 
+const SIGN_IN_ENDED =
+  "Your sign-in has ended. Copy your changes, then sign in again.";
+
 function ProfileTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
@@ -579,15 +583,17 @@ function ProfileTab() {
   const retained = useRetainedDraft(profileDraft);
 
   const { revokeRead } = retained;
-  useEffect(() => {
-    const status = hasNumericStatus(snapshot.error)
-      ? snapshot.error.status
-      : null;
 
-    if (status === 401 || status === 403) {
+  const readStatus = hasNumericStatus(snapshot.error)
+    ? snapshot.error.status
+    : null;
+
+  const signInEnded = readStatus === 401;
+  useEffect(() => {
+    if (readStatus === 403) {
       revokeRead();
     }
-  }, [snapshot.error, revokeRead]);
+  }, [readStatus, revokeRead]);
   const baseline = buildProfileFormState({ ...snapshot.data?.profile });
   const form = { ...baseline, ...retained.value };
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
@@ -691,15 +697,15 @@ function ProfileTab() {
 
       const status = hasNumericStatus(error) ? error.status : null;
 
-      if (status === 401) {
-        retained.revokeRead();
-      }
-
       if (status === 403) {
         retained.revokeWrite();
       }
 
-      setErrorMessage("Couldn’t save your changes. Try again.");
+      setErrorMessage(
+        status === 401
+          ? SIGN_IN_ENDED
+          : "Couldn’t save your changes. Try again.",
+      );
     }
   };
 
@@ -721,7 +727,7 @@ function ProfileTab() {
 
   if (
     !snapshot.data?.profile ||
-    (snapshot.error && !keepFormOnRefreshError) ||
+    (snapshot.error && !keepFormOnRefreshError && !signInEnded) ||
     retry.retrying
   ) {
     return <TabError retry={retry} />;
@@ -752,7 +758,7 @@ function ProfileTab() {
       />
       <DetailsCard
         canWrite={retained.canWrite}
-        errorMessage={errorMessage}
+        errorMessage={signInEnded ? SIGN_IN_ENDED : errorMessage}
         form={form}
         nameError={nameError}
         onFieldChange={setField}
@@ -855,9 +861,20 @@ function EmailPrivacyTab() {
     latest.current[key] = turn;
 
     const previous = queue.current;
+    const hasLapsed = watchWaitingChange();
 
     const run = (async () => {
       await previous;
+
+      if (hasLapsed()) {
+        if (latest.current[key] === turn) {
+          setStatus("error");
+          setPending((current) => ({ ...current, [key]: undefined }));
+        }
+
+        return;
+      }
+
       beginSaveRefreshGuard();
 
       try {

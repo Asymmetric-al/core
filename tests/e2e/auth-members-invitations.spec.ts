@@ -1101,7 +1101,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         .getByRole("button", { name: "Sign out and continue" })
         .click();
       expect((await signedOut).status()).toBe(303);
-      await expect(switchPage).toHaveURL(`${ADMIN_ORIGIN}/login`);
+      await expect(switchPage).toHaveURL(
+        `${ADMIN_ORIGIN}/login?reason=signed_out`,
+      );
       await expect(switchPage.getByLabel("Email")).toBeVisible();
       expect(await linkStatus(stack, switchLink.path)).toBe("issued");
       await signInOnOrigin(
