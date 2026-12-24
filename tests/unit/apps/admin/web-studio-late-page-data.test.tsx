@@ -2,7 +2,7 @@
 
 import { fireEvent, screen } from "@testing-library/react";
 import { useEffect, useEffectEvent, useReducer, useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useField } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 
@@ -421,13 +421,19 @@ describe("FR-186: page data that arrives after the person typed", () => {
         collection: "media",
       });
 
-      const save = held();
-      network.answers.push(save.answer);
+      const answer = Promise.withResolvers<Response>();
+      const isMedia = (pathname: string) => pathname.includes("/api/media/");
+
+      const session = vi.fn((pathname: string) =>
+        isMedia(pathname) ? answer.promise : null,
+      );
+
+      network.session = session;
       type("alt", "Mine");
       await pass(100);
       void payloadForm().submit();
       await pass(100);
-      expect(network.saves).toHaveLength(1);
+      expect(session.mock.calls.flat().filter(isMedia)).toHaveLength(1);
 
       await pageDataArrives({
         updatedAt: FIRST_SAVE,
@@ -436,7 +442,12 @@ describe("FR-186: page data that arrives after the person typed", () => {
       expect(field("alt").value).toBe("Mine");
       expect(reload()).toBeNull();
 
-      save.release(saved);
+      answer.resolve(
+        Response.json({
+          doc: { id: DOC, alt: "Mine", updatedAt: FIRST_SAVE },
+          message: "Updated successfully.",
+        }),
+      );
       await pass(1000);
       expect(reload()).toBeNull();
       expect(payloadForm().modified).toBe(false);

@@ -249,7 +249,7 @@ function studioNetwork() {
     canPublish: false,
     otherwise: saved,
     saves,
-    session: (_pathname: string): Response | null => null,
+    session: (_pathname: string): Promise<Response> | Response | null => null,
     fetch: async (
       input: RequestInfo | URL,
       init?: RequestInit,
@@ -263,7 +263,7 @@ function studioNetwork() {
 
       const method = init?.method ?? request?.method ?? "GET";
 
-      if (/\/api\/(pages|navigation|media)(\/|$)/.test(pathname)) {
+      if (/\/api\/(pages|navigation)(\/|$)/.test(pathname)) {
         const save: Save = {
           body: readBody(init),
           headers: new Headers(init?.headers ?? request?.headers),
@@ -287,7 +287,7 @@ function studioNetwork() {
 
       if (pathname.endsWith("/web-studio/heads")) {
         return (
-          network.session(pathname) ??
+          (await network.session(pathname)) ??
           Response.json({
             canPublish: network.canPublish,
             orgDefaultReach: "listed",
@@ -300,7 +300,10 @@ function studioNetwork() {
         );
       }
 
-      return network.session(pathname) ?? Response.json({ user: studioUser() });
+      return (
+        (await network.session(pathname)) ??
+        Response.json({ user: studioUser() })
+      );
     },
   };
 
