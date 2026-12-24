@@ -3528,6 +3528,63 @@ For a release that carries it:
 - Its committed-check, its locks, its Recovery and its Down are in the file's
   header.
 
+### Import explanations and gifts dated in the future (AL-2671: `20270357338000`)
+
+`20270357338000_al2671_import_explanations.sql` adds
+`private.import_rows.detail`, two functions that only `tenant_guard` executes,
+and replaces `tenant_guard.stage_import_chunk` and
+`tenant_guard.import_batch_status` in place. It rewrites no row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the added keys, and a file check that the running release's worker carries out
+stores the explanations the database can give by itself. The new app shows a
+general sentence for a row without an explanation, and a short ID for a legal
+entity without a name.
+
+From this migration on, the file check refuses a new gift dated after today in
+its legal entity's tax time zone. A row that was checked before the migration is
+not checked again: not when the rest of its file is checked, and not when the
+file is imported. Run this read-only query right after the migration, as role
+`postgres`. It uses the file check's own rule, so it needs the migration. Run it
+again a few minutes later: a part of a file that was being checked while the
+migration committed can still join the list. After that only a gift that was
+imported before and is checked again can, and it posts nothing. An import that is
+already `committing` is not listed, and its future gifts are posted:
+
+```sql
+SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
+  FROM private.import_batches AS b
+  JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
+ WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase = 'validate'))
+   AND r.kind = 'gift'
+   AND tenant_guard.import_gift_date_in_future(
+         r.tenant_id, (r.payload->>'legal_entity_id')::uuid, (r.payload->>'gift_date')::date)
+ GROUP BY 1, 2, 3;
+```
+
+For each import it lists:
+
+- `ready`: ask the organization not to import it. They start a new import with the
+  same file, which checks every row again and refuses the future gifts. The old
+  import does not block the new one, and the purge deletes its rows after 14
+  days.
+- `validating` or `paused`: change nothing in the database. Tell the organization
+  now that this file must be checked again. Its check can still end as `ready`,
+  because the rows already checked keep their result. Run the query again until
+  its check has ended. If it is then `ready`, do the same as above. If it was
+  rejected or discarded, it is no longer listed and nothing of it can be
+  imported.
+
+If the connection is lost, follow `Recovery` in the file's header. A second run
+stops at its first check and changes nothing.
+
+`rollback_20270357338000_al2671_import_explanations.sql`, run as role
+`postgres`, restores both functions and drops the column and the two new
+functions. Explanations are lost; rows, codes, digests and states are not. It
+can run while the apps serve requests, and the forward file can be applied
+again after it.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run

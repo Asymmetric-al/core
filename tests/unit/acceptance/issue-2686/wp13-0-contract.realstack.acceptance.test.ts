@@ -1379,10 +1379,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(page1.value.errors[0]).toEqual({
           row_no: 1,
           code: "malformed_json",
+          detail: null,
         });
         expect(page1.value.errors[49]).toEqual({
           row_no: 50,
           code: "malformed_json",
+          detail: null,
         });
         const firstError = page1.value.errors[0];
         assert.isDefined(firstError);
@@ -1401,6 +1403,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(page2.value.errors[0]).toEqual({
           row_no: 51,
           code: "malformed_json",
+          detail: null,
         });
 
         const mismatchUpload = await issueImportUploadRpc(db, w.A.admin, {
