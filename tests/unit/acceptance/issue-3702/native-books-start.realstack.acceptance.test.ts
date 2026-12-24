@@ -1683,13 +1683,16 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_mapping_books",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
+          "private.outside_books_refusal",
           "tenant_guard.abandon_native_books",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
           "tenant_guard.begin_accounting_connection",
           "tenant_guard.confirm_accounting_connection",
+          "tenant_guard.consume_accounting_connection",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
+          "tenant_guard.stage_accounting_connection",
         ]);
       });
     });
