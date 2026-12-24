@@ -210,24 +210,44 @@ export function useEmergencyReviews() {
   });
 }
 
+type SealedCareWrite<Input, Answer> = {
+  isPending: boolean;
+  mutateAsync: (input: Input) => Promise<Answer>;
+};
+
 function useSealedCareWrite<Input, Answer>(
   mutationFn: (input: Input) => Promise<Answer>,
-) {
+): SealedCareWrite<Input, Answer> {
   const queryClient = useQueryClient();
 
-  return useMutation({
+  const { isPending, mutateAsync, reset } = useMutation({
     mutationFn,
+    gcTime: 0,
     onSettled: () => queryClient.invalidateQueries({ queryKey: sealedKey() }),
   });
+
+  return {
+    isPending,
+    mutateAsync: async (input: Input) => {
+      try {
+        return await mutateAsync(input);
+      } finally {
+        reset();
+      }
+    },
+  };
 }
 
 function useSealedCareRequest<
   Input extends Readonly<Record<string, string | number | null>>,
   Answer,
->(address: string, schema: ZodType<Answer>) {
+>(
+  address: string,
+  schema: ZodType<Answer>,
+): SealedCareWrite<Input, Answer> & { forget: () => void } {
   const unanswered = useRef<{ words: string; requestId: string } | null>(null);
 
-  return useSealedCareWrite(async (input: Input) => {
+  const request = useSealedCareWrite(async (input: Input) => {
     const words = JSON.stringify(input);
 
     const { requestId } =
@@ -246,6 +266,13 @@ function useSealedCareRequest<
 
     return answer;
   });
+
+  return {
+    ...request,
+    forget: () => {
+      unanswered.current = null;
+    },
+  };
 }
 
 export function useStartSealedCase(personnelId: string) {
@@ -269,13 +296,14 @@ export function useEndEmergencyAccess() {
 }
 
 export function useReviewEmergencyAccess(reviewId: string) {
-  return useSealedCareWrite((note: string) =>
-    write(
-      "POST",
-      `emergency-access/reviews/${reviewId}`,
-      sealedCareChangeSchema,
-      { note },
-    ),
+  return useSealedCareWrite(
+    (review: { note: string } | { note: string; sawTakeOver: boolean }) =>
+      write(
+        "POST",
+        `emergency-access/reviews/${reviewId}`,
+        sealedCareChangeSchema,
+        review,
+      ),
   );
 }
 

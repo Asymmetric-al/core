@@ -15,13 +15,13 @@ import { useId, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 
-import { useAddSealedCareEntry } from "../../hooks/use-care";
+import type { useAddSealedCareEntry } from "../../hooks/use-care";
 import { CaseCard } from "./case-card";
 import { sealedCareFailure } from "./run-change";
 import { problemIn } from "./sealed-care-words";
 
 const NOT_SAVED =
-  "The note may not be saved. Your text is kept; try again, and it is saved only once.";
+  "The note may not be saved. Your text is kept; try again with the same words, and it is saved only once.";
 
 export type NoteDraft = {
   content: string;
@@ -36,14 +36,14 @@ export const EMPTY_DRAFT: NoteDraft = {
 };
 
 export function CaseNotes({
-  caseId,
+  add,
   entries,
   canWrite,
   draft,
   onDraft,
   more,
 }: {
-  caseId: string;
+  add: ReturnType<typeof useAddSealedCareEntry>;
   draft: NoteDraft;
   onDraft: Dispatch<SetStateAction<NoteDraft>>;
   entries: readonly SealedCareEntry[];
@@ -52,7 +52,6 @@ export function CaseNotes({
 }) {
   const id = useId();
   const { formatDateTime } = useLocaleFormat();
-  const add = useAddSealedCareEntry(caseId);
   const field = useRef<HTMLTextAreaElement>(null);
   const saving = useRef(false);
   const { content, corrects, problem } = draft;

@@ -94,6 +94,7 @@ export const POST_REVIEW = withOperation<IdRoute>(
           sessionClient.rpc("review_sealed_care_emergency", {
             p_review_id: id,
             p_note: input.body.note,
+            p_saw_take_over: input.body.sawTakeOver ?? null,
           }),
           sealedCareChangeSchema,
           { failure: "Couldn’t save your review." },

@@ -145,6 +145,8 @@ export function WorkerEmergencyBanner({
   return emergency ? <EmergencyAccessBanner emergency={emergency} /> : null;
 }
 
+const TOOK_OVER = "They also took over this case, because it had no lead.";
+
 function ReviewDialog({
   review,
   onClose,
@@ -164,13 +166,22 @@ function ReviewDialog({
       submit="Mark as reviewed"
       submitting="Saving…"
       onSubmit={async (note) => {
-        await save.mutateAsync(note);
+        await save.mutateAsync(
+          review.taken_over === null
+            ? { note }
+            : { note, sawTakeOver: review.taken_over },
+        );
         toast.success("Review saved");
       }}
       onClose={onClose}
     >
-      Check that the access was needed. One review is enough, and then this item
-      goes away for everybody.
+      <div className="flex flex-col gap-2">
+        <p>
+          Check that the access was needed. One review is enough, and then this
+          item goes away for everybody.
+        </p>
+        {review.taken_over ? <p>{TOOK_OVER}</p> : null}
+      </div>
     </CareTextDialog>
   );
 }
@@ -189,9 +200,7 @@ function ReviewItem({ review }: { review: EmergencyReview }) {
         {moment(review.started_at)} – {moment(review.ends_at)}
       </p>
       <p className="whitespace-pre-line wrap-anywhere">{review.reason}</p>
-      {review.taken_over ? (
-        <p>They also took over this case, because it had no lead.</p>
-      ) : null}
+      {review.taken_over ? <p>{TOOK_OVER}</p> : null}
       {review.case_id === null ? null : (
         <p>
           <Link

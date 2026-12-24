@@ -66,6 +66,18 @@ const REFUSALS = new Map<string, Refusal>([
     },
   ],
   [
+    "SEALED_CARE_USE_REVIEWED",
+    {
+      status: 409,
+      error:
+        "Your emergency access was already reviewed, so start emergency access again to take over this case.",
+    },
+  ],
+  [
+    "SEALED_CARE_REVIEW_CHANGED",
+    { status: 409, error: "This changed. Read it again." },
+  ],
+  [
     "SEALED_CARE_REVIEW_FIRST",
     { status: 409, error: SEALED_CARE_REVIEW_FIRST },
   ],

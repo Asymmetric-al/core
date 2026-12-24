@@ -45,23 +45,30 @@ lists them. The request and answer schemas are in
   to the worker's record, and the emergency dialog says not to use it for one's
   own record.
 - **Everyone else** gets the answer they would get if there were no case. Keep
-  it so: no badge, count, "restricted" hint, different error or different
-  status code. Nothing from a sealed case feeds `/care` numbers, last contact,
-  status, attention, the CRM timeline, search or `audit_logs`.
+  it so in pages, lists, details, errors, numbers, the CRM, search and
+  `audit_logs`: no badge, count, "restricted" hint, different error or
+  different status code. The list of open reviews is not part of this: a carer
+  outside a case may see there that a colleague used emergency access, when and
+  why. The worker, the case and a take-over do not appear.
 - **Emergency access** is offered on every worker's page in the same words. It
   needs a reason and a fresh sign-in, and gives read access for 24 hours to the
   sealed cases that worker has at that moment. It stays in the review list
-  until another person reviews it. When the case has no lead left, the person
-  with emergency access can take it over. Until that use is reviewed, this
-  person cannot change who is on the case or close it. A carer outside the
-  cases gets one item for each use, with nothing about a case or a take-over.
-- **Sent twice:** the browser gives each note, case start and emergency start a
-  request id and keeps it while the outcome is unknown and the words are the
-  same. The database answers a repeat with what it saved the first time.
+  until another person reviews it. A carer outside the cases gets one item for
+  each use.
+- **Take-over:** when the case has no lead left, the person with emergency
+  access can take it over while the review of that access is still open. After
+  the review they start emergency access again first. So every take-over is
+  reviewed, and until then this person cannot change who is on the case or
+  close it. A participant's review says whether they read of a take-over; when
+  that has changed, nothing is settled and they read it again.
+- **Sent twice:** the same words sent again from the same open form are stored
+  once. The browser gives each note, case start and emergency start a request
+  id and keeps it with the draft while the outcome is unknown and the words are
+  the same. The database answers a repeat with what it saved the first time.
 - **Asking again:** the sealed reads ask the server at every visit and whenever
   somebody comes back to the tab. A 401, 403 or 404 withdraws the data from the
   query cache through `withdrawOnRefusal`; the log and the people go with their
-  case.
+  case. What somebody wrote leaves the mutation cache when the answer is there.
 - **Log:** a lead reads who opened and changed the case. The log holds no note
   text and is not part of `audit_logs`.
 - **Telemetry:** addresses carry opaque ids only, and

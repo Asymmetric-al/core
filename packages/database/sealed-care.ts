@@ -67,6 +67,7 @@ export const emergencyReviewSchema = z.object({
     EMERGENCY_REVIEW_NOTE_LIMIT,
     "Write what you found or did.",
   ),
+  sawTakeOver: z.boolean().optional(),
 });
 
 const emergencySchema = z.object({ id: z.guid(), expires_at: moment });

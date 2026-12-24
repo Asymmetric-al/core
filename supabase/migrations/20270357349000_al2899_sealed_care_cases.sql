@@ -32,7 +32,7 @@
 -- CREATE TABLE (private.sealed_care_cases, 42P07) and changes nothing. This file
 -- has committed when this read-only check is true:
 -- Check begins
--- SELECT pg_catalog.to_regprocedure('public.review_sealed_care_emergency(uuid,text)') IS NOT NULL AS committed;
+-- SELECT pg_catalog.to_regprocedure('public.review_sealed_care_emergency(uuid,text,boolean)') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow the steps of docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
@@ -561,6 +561,40 @@ REVOKE ALL ON FUNCTION tenant_guard.sealed_care_awaits_review(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_awaits_review(UUID, UUID, UUID) TO tenant_guard;
 
+CREATE FUNCTION tenant_guard.sealed_care_use_to_take_over(
+  p_tenant_id UUID,
+  p_case_id UUID,
+  p_user_id UUID
+)
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT e.id
+    FROM private.sealed_care_emergency_reviews AS r
+    JOIN private.sealed_care_emergencies AS e
+      ON e.tenant_id = r.tenant_id
+     AND e.id = r.emergency_id
+   WHERE r.tenant_id = p_tenant_id
+     AND r.case_id = p_case_id
+     AND r.reviewed_at IS NULL
+     AND e.user_id = p_user_id
+     AND e.ended_at IS NULL
+     AND e.started_at <= pg_catalog.clock_timestamp()
+     AND e.expires_at > pg_catalog.clock_timestamp()
+   ORDER BY e.expires_at DESC, e.id
+   LIMIT 1;
+$$;
+
+COMMENT ON FUNCTION tenant_guard.sealed_care_use_to_take_over(UUID, UUID, UUID) IS
+  'The open use of emergency access by this person to this sealed case whose review is still open, if there is one (AL-2899). A take-over is marked on it, so that somebody reviews it.';
+ALTER FUNCTION tenant_guard.sealed_care_use_to_take_over(UUID, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.sealed_care_use_to_take_over(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_use_to_take_over(UUID, UUID, UUID) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.lock_sealed_care_case(
   p_tenant_id UUID,
   p_case_id UUID,
@@ -762,8 +796,8 @@ BEGIN
            'created_at', c.created_at,
            'closed_at', c.closed_at,
            'standing', v_standing,
-           'can_take_over', v_emergency_id IS NOT NULL
-             AND v_standing = 'emergency'
+           'can_take_over', v_standing = 'emergency'
+             AND tenant_guard.sealed_care_use_to_take_over(c.tenant_id, c.id, v_ctx.actor_id) IS NOT NULL
              AND NOT tenant_guard.sealed_care_has_live_participant(c.tenant_id, c.id, NULL, 'lead'),
            'awaits_review', tenant_guard.sealed_care_awaits_review(c.tenant_id, c.id, v_ctx.actor_id),
            'emergency', (
@@ -1527,13 +1561,17 @@ BEGIN
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
 
   v_standing := tenant_guard.lock_sealed_care_case(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
-  v_emergency_id := tenant_guard.sealed_care_open_emergency(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
 
   IF v_standing <> 'emergency'
-     OR v_emergency_id IS NULL
      OR tenant_guard.sealed_care_has_live_participant(v_ctx.tenant_id, p_case_id, NULL, 'lead') THEN
     RAISE EXCEPTION 'This case cannot be taken over'
       USING ERRCODE = '55000', HINT = 'SEALED_CARE_HAS_LEAD';
+  END IF;
+
+  v_emergency_id := tenant_guard.sealed_care_use_to_take_over(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
+  IF v_emergency_id IS NULL THEN
+    RAISE EXCEPTION 'This use of emergency access was already reviewed'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_USE_REVIEWED';
   END IF;
 
   INSERT INTO private.sealed_care_participants (tenant_id, case_id, user_id, care_role, added_by)
@@ -1553,7 +1591,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.take_over_sealed_care_case(UUID, UUID) IS
-  'Human command (AL-2899): somebody with open emergency access becomes lead of a sealed case that has no lead with live Member Care access left.';
+  'Human command (AL-2899): somebody with open emergency access becomes lead of a sealed case that has no lead with live Member Care access left. Only while the review of that access is still open, so that every take-over is reviewed.';
 REVOKE ALL ON FUNCTION tenant_guard.take_over_sealed_care_case(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.take_over_sealed_care_case(UUID, UUID) TO authenticated;
@@ -1561,7 +1599,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.take_over_sealed_care_case(UUID, UUID) TO
 CREATE FUNCTION tenant_guard.review_sealed_care_emergency(
   p_tenant_id UUID,
   p_review_id UUID,
-  p_note TEXT
+  p_note TEXT,
+  p_saw_take_over BOOLEAN
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1572,6 +1611,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_note TEXT;
+  v_audience TEXT;
   v_review_ids UUID[];
   v_settled RECORD;
 BEGIN
@@ -1619,8 +1659,18 @@ BEGIN
     ORDER BY r.id
       FOR UPDATE;
 
-  IF tenant_guard.sealed_care_review_audience(v_ctx.tenant_id, p_review_id, v_ctx.actor_id) IS NULL THEN
+  v_audience := tenant_guard.sealed_care_review_audience(v_ctx.tenant_id, p_review_id, v_ctx.actor_id);
+  IF v_audience IS NULL THEN
     RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_audience = 'participant' AND p_saw_take_over IS DISTINCT FROM (
+    SELECT r.taken_over_at IS NOT NULL
+      FROM private.sealed_care_emergency_reviews AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.id = p_review_id
+  ) THEN
+    RAISE EXCEPTION 'This changed after it was read'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_REVIEW_CHANGED';
   END IF;
 
   FOR v_settled IN
@@ -1644,11 +1694,11 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT) IS
-  'Human command (AL-2899): a participant, or another carer when no other participant is left, marks a use of emergency access as reviewed with a note. The review also settles the cases of that use which have no other participant left. Never the person who used it.';
-REVOKE ALL ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT)
+COMMENT ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT, BOOLEAN) IS
+  'Human command (AL-2899): a participant, or another carer when no other participant is left, marks a use of emergency access as reviewed with a note. The review also settles the cases of that use which have no other participant left. A participant says whether they read of a take-over; when that has changed, nothing is settled. Never the person who used it.';
+REVOKE ALL ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT, BOOLEAN) TO authenticated;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1884,7 +1934,8 @@ GRANT EXECUTE ON FUNCTION public.take_over_sealed_care_case(UUID) TO authenticat
 
 CREATE FUNCTION public.review_sealed_care_emergency(
   p_review_id UUID,
-  p_note TEXT
+  p_note TEXT,
+  p_saw_take_over BOOLEAN
 )
 RETURNS JSONB
 LANGUAGE sql
@@ -1892,14 +1943,16 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.review_sealed_care_emergency(authz.current_tenant_id(), p_review_id, p_note);
+  SELECT tenant_guard.review_sealed_care_emergency(
+    authz.current_tenant_id(), p_review_id, p_note, p_saw_take_over
+  );
 $$;
-COMMENT ON FUNCTION public.review_sealed_care_emergency(UUID, TEXT) IS
+COMMENT ON FUNCTION public.review_sealed_care_emergency(UUID, TEXT, BOOLEAN) IS
   'Wrapper of tenant_guard.review_sealed_care_emergency for the Data API (AL-2899). Runs as the caller; EXECUTE for authenticated only.';
-ALTER FUNCTION public.review_sealed_care_emergency(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.review_sealed_care_emergency(UUID, TEXT)
+ALTER FUNCTION public.review_sealed_care_emergency(UUID, TEXT, BOOLEAN) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.review_sealed_care_emergency(UUID, TEXT, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.review_sealed_care_emergency(UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.review_sealed_care_emergency(UUID, TEXT, BOOLEAN) TO authenticated;
 
 COMMIT;
 

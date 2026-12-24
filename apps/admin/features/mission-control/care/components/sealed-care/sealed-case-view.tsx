@@ -26,6 +26,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import {
   isSealedCareRefused,
+  useAddSealedCareEntry,
   useMemberCareDetailQuery,
   useSealedCareCase,
   useSetSealedCaseClosed,
@@ -159,10 +160,12 @@ const canWriteIn = (sealed: SealedCareCase) =>
 
 function CaseContent({
   query,
+  add,
   draft,
   onDraft,
 }: {
   query: ReturnType<typeof useSealedCareCase>;
+  add: ReturnType<typeof useAddSealedCareEntry>;
   draft: NoteDraft;
   onDraft: Dispatch<SetStateAction<NoteDraft>>;
 }) {
@@ -237,7 +240,7 @@ function CaseContent({
           </div>
           <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
             <CaseNotes
-              caseId={sealed.id}
+              add={add}
               entries={pages.flatMap((page) => page.entries)}
               canWrite={canWriteIn(sealed)}
               draft={draft}
@@ -261,6 +264,7 @@ function CaseContent({
 export function SealedCaseView({ caseId }: { caseId: string }) {
   const query = useSealedCareCase(caseId);
   const sealed = query.data?.pages[0];
+  const add = useAddSealedCareEntry(caseId);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const kept = draft.content.trim() !== "" && !(sealed && canWriteIn(sealed));
 
@@ -275,11 +279,14 @@ export function SealedCaseView({ caseId }: { caseId: string }) {
                 ? "This case is closed, so your text can’t be saved here."
                 : "You can’t write in this case now, so your text can’t be saved here."
             }
-            onDismiss={() => setDraft(EMPTY_DRAFT)}
+            onDismiss={() => {
+              add.forget();
+              setDraft(EMPTY_DRAFT);
+            }}
           />
         </div>
       ) : null}
-      <CaseContent query={query} draft={draft} onDraft={setDraft} />
+      <CaseContent query={query} add={add} draft={draft} onDraft={setDraft} />
     </>
   );
 }

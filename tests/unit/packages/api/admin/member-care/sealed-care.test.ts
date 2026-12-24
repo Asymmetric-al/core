@@ -230,7 +230,18 @@ const CALLS = [
     "",
     { note: "Asked" },
     "review_sealed_care_emergency",
-    { p_review_id: ID, p_note: "Asked" },
+    { p_review_id: ID, p_note: "Asked", p_saw_take_over: null },
+    { changed: true },
+    200,
+  ],
+  [
+    "participant's review",
+    reviewEmergency,
+    "POST",
+    "",
+    { note: "Asked", sawTakeOver: true },
+    "review_sealed_care_emergency",
+    { p_review_id: ID, p_note: "Asked", p_saw_take_over: true },
     { changed: true },
     200,
   ],
@@ -395,6 +406,8 @@ describe("sealed Member Care routes (AL-2899)", () => {
     ["SEALED_CARE_PERSON", 409, "can’t be on the case"],
     ["SEALED_CARE_LAST_LEAD", 409, "needs a lead"],
     ["SEALED_CARE_HAS_LEAD", 409, "has a lead"],
+    ["SEALED_CARE_USE_REVIEWED", 409, "start emergency access again"],
+    ["SEALED_CARE_REVIEW_CHANGED", 409, "This changed. Read it again."],
     ["SEALED_CARE_REVIEW_FIRST", 409, "after somebody has reviewed"],
     ["SEALED_CARE_REQUEST_REUSED", 409, "already sent"],
   ])("says what to do about %s", async (hint, status, words) => {
@@ -440,6 +453,7 @@ describe("sealed Member Care routes (AL-2899)", () => {
     [addEntry, { content: "x".repeat(20_001) }],
     [setPerson, { userId: OTHER, careRole: "emergency" }],
     [reviewEmergency, { note: " " }],
+    [reviewEmergency, { note: "Asked", sawTakeOver: "no" }],
   ] as const)("refuses unusable input %# in words", async (handler, body) => {
     const response = await ask(handler, "POST", "", body);
     expect(response.status).toBe(422);

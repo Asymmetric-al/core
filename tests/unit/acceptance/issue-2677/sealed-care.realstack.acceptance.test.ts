@@ -516,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
             ["set_sealed_care_participant", [id.COUN, null]],
             ["set_sealed_care_case_closed", [true]],
             ["take_over_sealed_care_case", []],
-            ["review_sealed_care_emergency", ["Read it"]],
+            ["review_sealed_care_emergency", ["Read it", false]],
             ["end_sealed_care_emergency", []],
           ] as const) {
             const closed = await call(who, fn, [sealed, ...args], opts);
@@ -1021,18 +1021,27 @@ describe.skipIf(!ADMIN_URL)(
 
         const [item] = await reviews("COUN");
         await expect(
-          call("OUT", "review_sealed_care_emergency", [item?.id, "Fine"]),
+          call("OUT", "review_sealed_care_emergency", [
+            item?.id,
+            "Fine",
+            false,
+          ]),
         ).resolves.toMatchObject(NOT_FOUND);
         await expect(
-          call("COUN", "review_sealed_care_emergency", [item?.id, " "]),
+          call("COUN", "review_sealed_care_emergency", [item?.id, " ", false]),
         ).resolves.toMatchObject({ code: "22023" });
         await ok("COUN", "review_sealed_care_emergency", [
           item?.id,
           "I spoke with Ode.",
+          false,
         ]);
         await expect(reviews("LEAD")).resolves.toEqual([]);
         await expect(
-          call("LEAD", "review_sealed_care_emergency", [item?.id, "Me too"]),
+          call("LEAD", "review_sealed_care_emergency", [
+            item?.id,
+            "Me too",
+            false,
+          ]),
         ).resolves.toMatchObject(NOT_FOUND);
       }));
 
@@ -1050,7 +1059,11 @@ describe.skipIf(!ADMIN_URL)(
         const theirs = await reviews("SECOND");
         expect(mine).toMatchObject({ case_id: first });
         expect(theirs).toMatchObject([{ case_id: second }]);
-        await ok("LEAD", "review_sealed_care_emergency", [mine?.id, "Seen"]);
+        await ok("LEAD", "review_sealed_care_emergency", [
+          mine?.id,
+          "Seen",
+          false,
+        ]);
         await expect(reviews("SECOND")).resolves.toEqual(theirs);
       }));
 
@@ -1074,7 +1087,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows).toEqual([{ action: "emergency_started", case_id: null }]);
-        await ok("SECOND", "review_sealed_care_emergency", [item?.id, "Asked"]);
+        await ok("SECOND", "review_sealed_care_emergency", [
+          item?.id,
+          "Asked",
+          null,
+        ]);
         await expect(reviews("LEAD")).resolves.toEqual([]);
       }));
 
@@ -1117,7 +1134,11 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const item of items) {
           await expect(
-            ok("SECOND", "review_sealed_care_emergency", [item.id, "Asked"]),
+            ok("SECOND", "review_sealed_care_emergency", [
+              item.id,
+              "Asked",
+              null,
+            ]),
           ).resolves.toEqual({ changed: true });
         }
 
@@ -1144,7 +1165,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(reviews("SECOND")).resolves.toMatchObject([
           { case_id: null },
         ]);
-        await ok("LEAD", "review_sealed_care_emergency", [items[0]?.id, "Ok"]);
+        await ok("LEAD", "review_sealed_care_emergency", [
+          items[0]?.id,
+          "Ok",
+          false,
+        ]);
         await expect(reviews("LEAD")).resolves.toEqual([]);
         await expect(reviews("SECOND")).resolves.toEqual([]);
       }));
@@ -1173,7 +1198,11 @@ describe.skipIf(!ADMIN_URL)(
         await ok("OUT", "add_sealed_care_entry", [caseId, "I lead now", null]);
         const [item] = await reviews("COUN");
         expect(item).toMatchObject({ case_id: caseId, taken_over: true });
-        await ok("COUN", "review_sealed_care_emergency", [item?.id, "Right"]);
+        await ok("COUN", "review_sealed_care_emergency", [
+          item?.id,
+          "Right",
+          true,
+        ]);
         await expect(
           ok("OUT", "sealed_care_case", [caseId, null]),
         ).resolves.toMatchObject({ awaits_review: false });
@@ -1211,6 +1240,109 @@ describe.skipIf(!ADMIN_URL)(
           "Ode Outsider: case_taken_over",
         );
       }));
+
+    it("takes a case over only on a use that still waits for its review", () =>
+      tx(async () => {
+        const caseId = await startCaseWithCounselor();
+        await endAccess("LEAD");
+        await emergency("OUT");
+        const [first] = await reviews("COUN");
+        await ok("COUN", "review_sealed_care_emergency", [
+          first?.id,
+          "Needed",
+          false,
+        ]);
+        await expect(
+          ok("OUT", "sealed_care_case", [caseId, null]),
+        ).resolves.toMatchObject({
+          standing: "emergency",
+          can_take_over: false,
+        });
+        const before = await actions(caseId);
+        await expect(
+          call("OUT", "take_over_sealed_care_case", [caseId]),
+        ).resolves.toMatchObject({
+          code: "55000",
+          hint: "SEALED_CARE_USE_REVIEWED",
+        });
+        await expect(actions(caseId)).resolves.toEqual(before);
+
+        await emergency("OUT");
+        await expect(
+          ok("OUT", "sealed_care_case", [caseId, null]),
+        ).resolves.toMatchObject({ can_take_over: true });
+        await ok("OUT", "take_over_sealed_care_case", [caseId]);
+
+        for (const [fn, args] of [
+          ["set_sealed_care_participant", [id.SECOND, "carer"]],
+          ["set_sealed_care_case_closed", [true]],
+        ] as const) {
+          await expect(
+            call("OUT", fn, [caseId, ...args]),
+          ).resolves.toMatchObject({ hint: "SEALED_CARE_REVIEW_FIRST" });
+        }
+
+        const [second, ...rest] = await reviews("COUN");
+        expect(second).toMatchObject({ case_id: caseId, taken_over: true });
+        expect(second?.id).not.toBe(first?.id);
+        expect(rest).toEqual([]);
+        await ok("COUN", "review_sealed_care_emergency", [
+          second?.id,
+          "Right",
+          true,
+        ]);
+        await ok("OUT", "set_sealed_care_case_closed", [caseId, true]);
+      }));
+
+    it("settles a participant's review only when it says what the use has become", () =>
+      tx(async () => {
+        const caseId = await startCaseWithCounselor();
+        await endAccess("LEAD");
+        await emergency("OUT");
+        const [item] = await reviews("COUN");
+        await ok("OUT", "take_over_sealed_care_case", [caseId]);
+
+        for (const seen of [false, null]) {
+          await expect(
+            call("COUN", "review_sealed_care_emergency", [
+              item?.id,
+              "Needed",
+              seen,
+            ]),
+          ).resolves.toMatchObject({
+            code: "55000",
+            hint: "SEALED_CARE_REVIEW_CHANGED",
+          });
+        }
+
+        await expect(reviews("COUN")).resolves.toMatchObject([
+          { id: item?.id, taken_over: true },
+        ]);
+        await expect(
+          ok("OUT", "sealed_care_case", [caseId, null]),
+        ).resolves.toMatchObject({ awaits_review: true });
+      }));
+
+    it.each([null, false, true])(
+      "answers a carer outside the case the same whatever they send about it (%s)",
+      (seen) =>
+        tx(async () => {
+          const caseId = await startCaseWithCounselor();
+          await endAccess("LEAD");
+          await endAccess("COUN");
+          await emergency("OUT");
+          await ok("OUT", "take_over_sealed_care_case", [caseId]);
+          const [item] = await reviews("SECOND");
+          expect(item).toMatchObject({ case_id: null, taken_over: null });
+          await expect(
+            ok("SECOND", "review_sealed_care_emergency", [
+              item?.id,
+              "Asked",
+              seen,
+            ]),
+          ).resolves.toEqual({ changed: true });
+        }),
+    );
 
     it("logs every opening in an emergency, and a participant's once a day", () =>
       tx(async () => {
@@ -1684,7 +1816,9 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("lets one person review and the other take the case over at the same moment", async () => {
+    async function reviewAndTakeOver(
+      judge: (sealed: string, itemId: unknown) => Promise<void>,
+    ) {
       const { sealed } = await caseInAnEmergency();
       await db.query("begin");
       const { reviews } = await done(db, "COUN", "sealed_care_reviews", []);
@@ -1700,6 +1834,26 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
+        await judge(sealed, item?.id);
+      } finally {
+        await db.query(
+          "update authz.memberships set is_active = true where id = $1",
+          [id.mLEAD],
+        );
+      }
+    }
+
+    async function reviewRow(itemId: unknown) {
+      const { rows } = await db.query(
+        "select taken_over_at is not null as taken_over, reviewed_by from private.sealed_care_emergency_reviews where id = $1",
+        [itemId],
+      );
+
+      return readRows(rows);
+    }
+
+    it("leaves the review open when the case is taken over while it is being reviewed", () =>
+      reviewAndTakeOver(async (sealed, itemId) => {
         const answer = await whileHeld(
           () =>
             db.query(
@@ -1708,27 +1862,44 @@ describe.skipIf(!ADMIN_URL)(
             ),
           () =>
             run(other, id, "COUN", "review_sealed_care_emergency", [
-              item?.id,
+              itemId,
               "Right",
+              false,
             ]),
           () => done(db, "SECOND", "take_over_sealed_care_case", [sealed]),
         );
 
-        expect(answer).toMatchObject({ code: null, r: { changed: true } });
+        expect(answer).toMatchObject({ hint: "SEALED_CARE_REVIEW_CHANGED" });
+        await expect(reviewRow(itemId)).resolves.toEqual([
+          { taken_over: true, reviewed_by: null },
+        ]);
+      }));
+
+    it("refuses a take-over when the use is reviewed while it is being asked", () =>
+      reviewAndTakeOver(async (sealed, itemId) => {
+        const answer = await whileHeld(
+          () =>
+            done(db, "COUN", "review_sealed_care_emergency", [
+              itemId,
+              "Right",
+              false,
+            ]),
+          () =>
+            run(other, id, "SECOND", "take_over_sealed_care_case", [sealed]),
+        );
+
+        expect(answer).toMatchObject({ hint: "SEALED_CARE_USE_REVIEWED" });
+        await expect(reviewRow(itemId)).resolves.toEqual([
+          { taken_over: false, reviewed_by: id.COUN },
+        ]);
 
         const { rows } = await db.query(
-          "select taken_over_at is not null as taken_over, reviewed_by from private.sealed_care_emergency_reviews where id = $1",
-          [item?.id],
+          "select 1 from private.sealed_care_participants where case_id = $1 and user_id = $2",
+          [sealed, id.SECOND],
         );
 
-        expect(rows).toEqual([{ taken_over: true, reviewed_by: id.COUN }]);
-      } finally {
-        await db.query(
-          "update authz.memberships set is_active = true where id = $1",
-          [id.mLEAD],
-        );
-      }
-    });
+        expect(rows).toEqual([]);
+      }));
 
     it("starts one case when the same request arrives twice at the same moment", async () => {
       const same = { request: randomUUID() };

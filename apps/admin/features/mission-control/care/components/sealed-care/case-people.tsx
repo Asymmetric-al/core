@@ -289,7 +289,7 @@ export function CasePeople({ sealed }: { sealed: SealedCareCase }) {
   return (
     <CaseCard
       title="Who can see this"
-      description="Nobody else can open this case or learn that it exists, administrators included."
+      description="Nobody else can open this case or learn that it exists, administrators included, unless they use emergency access."
     >
       <div className="flex flex-col gap-4">
         <ul className="flex flex-col gap-3 text-sm">

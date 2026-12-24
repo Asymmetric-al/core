@@ -565,7 +565,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       await ok("counselor", postReview, {
         id: readRowId(items(reviews)[0]),
         method: "POST",
-        body: { note: "Asked and thanked them" },
+        body: { note: "Asked and thanked them", sawTakeOver: false },
       });
       await expect(ok("lead", getReviews)).resolves.toEqual({ reviews: [] });
       await ok("lead", patchCase, {

@@ -10,6 +10,7 @@
     "tenant_guard.sealed_care_open_emergency(uuid,uuid,uuid) EXECUTE",
     "tenant_guard.sealed_care_person_is_live(uuid,uuid,uuid) EXECUTE",
     "tenant_guard.sealed_care_review_audience(uuid,uuid,uuid) EXECUTE",
-    "tenant_guard.sealed_care_standing(uuid,uuid,uuid) EXECUTE"
+    "tenant_guard.sealed_care_standing(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.sealed_care_use_to_take_over(uuid,uuid,uuid) EXECUTE"
   ]
 }

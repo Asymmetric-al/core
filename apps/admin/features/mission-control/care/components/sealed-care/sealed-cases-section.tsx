@@ -38,7 +38,7 @@ import {
 import { useEmergencyClock } from "./use-emergency-clock";
 
 export const SEALED_CASES_EXPLANATION =
-  "Only the people named on a sealed case can read it, or know that it exists. A case you are not on does not show here.";
+  "Only the people named on a sealed case can read it, or know that it exists. A case you are not on shows here only while you use emergency access.";
 
 function StartCaseDialog({
   personnelId,
@@ -59,7 +59,7 @@ function StartCaseDialog({
       problemWith={(purpose) =>
         problemIn(startSealedCaseSchema.pick({ purpose: true }), { purpose })
       }
-      failure="The case may not have started. Your text is kept; try again, and it starts only once."
+      failure="The case may not have started. Your text is kept; try again with the same words, and it starts only once."
       submit="Start case"
       submitting="Starting…"
       onSubmit={async (purpose) => {

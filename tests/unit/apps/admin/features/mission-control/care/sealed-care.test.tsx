@@ -131,12 +131,16 @@ const comeBack = () =>
   });
 
 const kept = () =>
-  JSON.stringify(
+  JSON.stringify([
     getQueryClient()
       .getQueryCache()
       .getAll()
       .map((query) => query.state.data ?? null),
-  );
+    getQueryClient()
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state),
+  ]);
 
 function write(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -251,7 +255,56 @@ describe("a sealed case page (AL-2899)", () => {
       },
     );
     expect(requestIds()[2]).not.toBe(requestIds()[0]);
+    await waitFor(() => expect(kept()).not.toContain("It was Monday"));
   });
+
+  it("keeps no written text of its own after a save that failed", async () => {
+    show(<SealedCaseView caseId={CASE} />);
+    await screen.findByText(NOTE);
+    write("New note", "My own words.");
+    answer(`POST ${API}/sealed-cases/${CASE}/entries`, { error: "x" }, 500);
+    press("Save note");
+    await screen.findByRole("alert");
+    await waitFor(() => expect(kept()).not.toContain("My own words."));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("New note").value).toBe(
+      "My own words.",
+    );
+  });
+
+  it.each([
+    { text: "stays", dismissed: false, ids: 1 },
+    { text: "is dismissed and written again", dismissed: true, ids: 2 },
+  ])(
+    "sends a note whose answer was lost as the same request when the form comes back and the text $text",
+    async ({ dismissed, ids }) => {
+      show(<SealedCaseView caseId={CASE} />);
+      await screen.findByText(NOTE);
+      write("New note", "My own words.");
+      answer(`POST ${API}/sealed-cases/${CASE}/entries`, { error: "x" }, 500);
+      press("Save note");
+      await screen.findByRole("alert");
+      answer(`GET ${API}/sealed-cases/${CASE}`, { error: "Not found" }, 404);
+      comeBack();
+      await screen.findByLabelText("Your unsaved text");
+
+      if (dismissed) {
+        press("Dismiss my text");
+      }
+
+      answer(`GET ${API}/sealed-cases/${CASE}`, sealed);
+      answer(`POST ${API}/sealed-cases/${CASE}/entries`, { entry_no: 3 }, 201);
+      comeBack();
+      await screen.findByLabelText("New note");
+
+      if (dismissed) {
+        write("New note", "My own words.");
+      }
+
+      press("Save note");
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+      expect(new Set(requestIds()).size).toBe(ids);
+    },
+  );
 
   it("sends the same words as a new note after the first one is saved", async () => {
     answer(`POST ${API}/sealed-cases/${CASE}/entries`, { entry_no: 3 }, 201);
@@ -546,6 +599,7 @@ describe("the worker's page (AL-2899)", () => {
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(`/care/cases/${CASE}`),
     );
+    await waitFor(() => expect(kept()).not.toContain("Support after a loss"));
   });
 
   it("starts one case when Enter is pressed twice at the same moment", async () => {
@@ -641,6 +695,7 @@ describe("the worker's page (AL-2899)", () => {
       requestId: requestIds().at(-1),
     });
     expect(new Set(requestIds()).size).toBe(1);
+    await waitFor(() => expect(kept()).not.toContain(REASON));
   });
 
   it("shows the time left on the worker's page and ends the access", async () => {
@@ -687,6 +742,48 @@ describe("emergency access to review (AL-2899)", () => {
       `POST ${API}/emergency-access/reviews/${USE}`,
       { note: "I spoke with Ode." },
     );
+    await waitFor(() => expect(kept()).not.toContain("I spoke with Ode."));
+  });
+
+  it("keeps the note and shows the take-over when the use changed since a participant read it", async () => {
+    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
+    const send = `POST ${API}/emergency-access/reviews/${USE}`;
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: false }],
+    });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).not.toContain("took over this case");
+    write("What did you find or do?", "I spoke with Ode.");
+    answer(
+      send,
+      {
+        error: "This changed. Read it again.",
+        code: "SEALED_CARE_REVIEW_CHANGED",
+      },
+      409,
+    );
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: true }],
+    });
+    press("Mark as reviewed");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This changed. Read it again.",
+    );
+    expect(dialog.textContent).toContain("They also took over this case");
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>("What did you find or do?")
+        .value,
+    ).toBe("I spoke with Ode.");
+    answer(send, { changed: true });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: true },
+    ]);
   });
 
   it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {

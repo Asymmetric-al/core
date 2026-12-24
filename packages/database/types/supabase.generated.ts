@@ -23312,7 +23312,11 @@ export type Database = {
         Returns: undefined;
       };
       review_sealed_care_emergency: {
-        Args: { p_note: string | null; p_review_id: string | null };
+        Args: {
+          p_note: string | null;
+          p_review_id: string | null;
+          p_saw_take_over: boolean | null;
+        };
         Returns: Json;
       };
       review_staged_gift_allocations: {
