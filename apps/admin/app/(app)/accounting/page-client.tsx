@@ -53,6 +53,7 @@ import {
   loadAccounting,
   startAccountingSetup,
 } from "./accounting-api";
+import { BankActivity } from "./bank";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
@@ -61,6 +62,7 @@ import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
 import { StartedBooks } from "./started-books";
+import { useBankStatus } from "./use-bank";
 import { useConnectResult } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -106,7 +108,7 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
   },
   bank: {
     title: "Bank",
-    description: "Deposits your bank received.",
+    description: "Money your bank received or paid out.",
     status: "Not set up yet",
     icon: Landmark,
   },
@@ -247,9 +249,11 @@ function RecordItem({ title, description, status, icon: Icon }: RecordWords) {
 function RecordList({
   authorities,
   booksStatus,
+  bankStatus,
 }: {
   authorities: readonly AccountingAuthority[];
   booksStatus: string;
+  bankStatus: string;
 }) {
   const headingId = useId();
 
@@ -265,7 +269,13 @@ function RecordList({
       </div>
       <ItemGroup aria-labelledby={headingId} className="gap-3">
         {authorities.map(({ authority }) => (
-          <RecordItem key={authority} {...RECORDS[authority]} />
+          <RecordItem
+            key={authority}
+            {...RECORDS[authority]}
+            status={
+              authority === "bank" ? bankStatus : RECORDS[authority].status
+            }
+          />
         ))}
         <RecordItem
           title={BOOKS_TITLE}
@@ -397,6 +407,7 @@ function Doorway({
   );
 
   const books = useBooks(started);
+  const bankStatus = useBankStatus(legalEntity.id);
   const [connectResult, clearConnectResult] = useConnectResult();
 
   const [connecting, setConnecting] = useState(false);
@@ -525,9 +536,11 @@ function Doorway({
         />
       ) : null}
       {inAsym ? <FundMappingSection canManage={canManage} /> : null}
+      <BankActivity legalEntityId={legalEntity.id} canManage={canManage} />
       <RecordList
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}
+        bankStatus={bankStatus}
       />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">

@@ -107,7 +107,7 @@ export function ProblemSummary({
       <AlertDescription>
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {problems.map(({ id, message }) => (
-            <li key={id}>
+            <li key={`${id}-${message}`}>
               <a
                 href={`#${id}`}
                 className="underline underline-offset-4"
@@ -152,7 +152,9 @@ export function TickBox({
       <FieldContent>
         <FieldLabel htmlFor={id}>{children}</FieldLabel>
         {problem ? (
-          <FieldError id={`${id}-problem`}>{problem}</FieldError>
+          <FieldError id={`${id}-problem`} role={undefined}>
+            {problem}
+          </FieldError>
         ) : null}
       </FieldContent>
     </Field>
@@ -217,7 +219,11 @@ export function RadioQuestion({
           );
         })}
       </RadioGroup>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </FieldSet>
   );
 }
@@ -273,7 +279,11 @@ function MonthField({
           </SelectContent>
         </Select>
       </div>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </Field>
   );
 }
