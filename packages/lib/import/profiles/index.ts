@@ -1,3 +1,4 @@
+import { bankStatement } from "./bank-statement";
 import { createImportProfiles } from "./profiles";
 import { staffImport } from "./staff-import";
 
@@ -5,7 +6,10 @@ export { checkImportFile, importFileTooLargeText } from "./check";
 
 export { createImportProfiles } from "./profiles";
 
-export const importProfiles = createImportProfiles(staffImport);
+export const importProfiles = createImportProfiles([
+  ...staffImport,
+  ...bankStatement,
+]);
 
 export type {
   ImportFileAccepted,

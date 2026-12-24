@@ -67,14 +67,14 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "accounting.view": {
     label: "View accounting",
     description:
-      "Open Accounting and read where setup stands for a legal entity.",
+      "Open Accounting and read where setup stands for a legal entity, and its bank activity.",
     domain: "accounting",
     source: "code",
   },
   "accounting.manage_setup": {
     label: "Manage accounting setup",
     description:
-      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, and choose the funds for gifts toward its missionaries.",
+      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, and import bank statements or confirm bank activity by hand.",
     domain: "accounting",
     source: "code",
   },

@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-1086: the commands for bank statements and bank activity confirmed by hand read the legal entity, what is wrong with a bank account's label, the rows of a statement compared with what is here, the rows a replaced statement lets go and where a file stands through postgres-owned private invokers. Each answers for the entered organization and writes nothing."
+  ],
+  "entries": [
+    "private.bank_account_text_problem(text,text,text) EXECUTE",
+    "private.bank_comparison_sha256(private.compared_bank_row[],uuid[]) EXECUTE",
+    "private.bank_evidence_legal_entity(uuid,uuid) EXECUTE",
+    "private.bank_rows_let_go(uuid,uuid,uuid[]) EXECUTE",
+    "private.bank_statement_standing(uuid,uuid,text,text,uuid) EXECUTE",
+    "private.compare_bank_rows(uuid,uuid,jsonb) EXECUTE",
+    "private.current_bank_rows(uuid,uuid) EXECUTE"
+  ]
+}

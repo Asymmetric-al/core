@@ -65,6 +65,23 @@ const deductibilityAnswer: JsonArgument = {
   value: { deductibility_policy: "fully_deductible" },
 };
 
+const bankRows: JsonArgument = {
+  namesNoRow: "The rows of a bank statement: a date, an amount and text",
+  value: [
+    {
+      row: 1,
+      date: "2026-02-15",
+      direction: "money_in",
+      amount: 5000,
+      status: "posted",
+      description: "Deposit",
+      reference: null,
+      sha256: "b".repeat(64),
+      place: 1,
+    },
+  ],
+};
+
 const jsonArguments = {
   "activate_accounting_fund_mapping.changes": {
     names: (organization) => [
@@ -115,6 +132,7 @@ const jsonArguments = {
     namesNoRow: "Names of safety checks and of the switch each belongs to",
     value: [],
   },
+  "check_bank_statement.rows": bankRows,
   "checkout_giving_config.targets": {
     names: (organization) => [{ fund_id: idOf(organization, "public.funds") }],
   },
@@ -198,6 +216,11 @@ const jsonArguments = {
       "Answers from a closed list and an opening date, and other keys are refused",
     value: ANSWERS,
   },
+  "import_bank_statement.reading": {
+    namesNoRow: "How a person said the columns of a file are read",
+    value: {},
+  },
+  "import_bank_statement.rows": bankRows,
   "read_accounting_policy.choices": accountingChoices,
   "record_eve_governance_decision.record": {
     names: (organization) => ({

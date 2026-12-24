@@ -8,8 +8,13 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
+const BANK_SERVICES = [
+  "packages/api/src/admin/accounting/bank-service.ts",
+  "packages/api/src/admin/accounting/bank-statement-service.ts",
+];
+
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_mapping_|(read|activate)_accounting_fund_mapping/u;
+  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_mapping_|(read|activate)_accounting_fund_mapping|tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations|read_bank_evidence|add_bank_account|(check|import|withdraw)_bank_statement|(confirm|withdraw)_bank_evidence/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -33,8 +38,9 @@ function filesNamingTheDatabase() {
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting table and commands in the service alone, besides the generated types", () => {
+  it("names the accounting tables and commands in the services alone, besides the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
+      ...BANK_SERVICES,
       SERVICE,
       "packages/database/types/supabase.generated.ts",
     ]);
@@ -65,6 +71,28 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("record_board_designation"',
       '.rpc("read_accounting_fund_mapping"',
       '.rpc("activate_accounting_fund_mapping"',
+    ]);
+  });
+
+  it("never touches a bank table from the bank services, only the seven commands", () => {
+    const services = BANK_SERVICES.map(read).join("\n");
+
+    expect(services).not.toMatch(
+      /tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations/u,
+    );
+    expect(services).not.toContain(".from(");
+    expect(
+      services
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_bank_evidence"',
+      '.rpc("add_bank_account"',
+      '.rpc("withdraw_bank_statement"',
+      '.rpc("confirm_bank_evidence"',
+      '.rpc("withdraw_bank_evidence"',
+      '.rpc("check_bank_statement"',
+      '.rpc("import_bank_statement"',
     ]);
   });
 
@@ -100,7 +128,22 @@ describe("AL-1041: one way in to Accounting", () => {
       ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/chart";`);
     }
 
+    for (const [route, exported] of [
+      ["bank", "GET"],
+      ["bank/accounts", "ACCOUNT as POST"],
+      ["bank/confirmations", "CONFIRMATION as POST"],
+      ["bank/confirmations/withdraw", "WITHDRAWAL as POST"],
+      ["bank/statements/withdraw", "STATEMENT_WITHDRAWAL as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/bank";`);
+    }
+
     for (const file of [
+      "bank.ts",
+      "bank-reading.ts",
+      "bank-rows.ts",
       "index.ts",
       "policy.ts",
       "books.ts",

@@ -1,0 +1,157 @@
+import { z } from "zod";
+
+import { provesRollback } from "../../shared/command-outcome";
+import { accountingBlockSchema } from "./answer";
+import { booksStaleRow } from "./books-rows";
+import { setupNotStartedRow } from "./policy-rows";
+
+import type { Json } from "@asym/database/types";
+import type { AccountingBlock, PolicyBlock } from "./answer";
+
+export type NotFound = { readonly outcome: "not_permitted_or_not_found" };
+
+export type SemanticConflict = { readonly outcome: "semantic_conflict" };
+
+export type Blocked = {
+  readonly outcome: "blocked";
+  readonly reason: AccountingBlock;
+};
+
+export type Unavailable = {
+  readonly outcome: "unavailable";
+  readonly cause: unknown;
+};
+
+export type Unconfirmed = {
+  readonly outcome: "unconfirmed";
+  readonly cause: unknown;
+};
+
+export type PolicyBlocked = {
+  readonly outcome: "blocked";
+  readonly reason: PolicyBlock;
+};
+
+export type ChangeResult<Changed, Refusal extends string> =
+  | Changed
+  | { readonly outcome: "stale" }
+  | SemanticConflict
+  | { readonly outcome: "invalid"; readonly reason?: Refusal }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable
+  | Unconfirmed;
+
+export const SETUP_NOT_STARTED: PolicyBlocked = {
+  outcome: "blocked",
+  reason: "setup_not_started",
+};
+
+export const NOT_FOUND: NotFound = { outcome: "not_permitted_or_not_found" };
+
+export const scopeSchema = z.strictObject({
+  legalEntityId: z.guid().optional(),
+});
+
+export const recordSchema = z.record(z.string(), z.unknown());
+
+export const semanticConflictRow = z.object({
+  outcome: z.literal("semantic_conflict"),
+});
+
+export const blockedRow = z.object({ outcome: accountingBlockSchema });
+
+export const missingRow = z.object({ outcome: z.literal("not_found") });
+
+export function refusalOf(data: Json): Blocked | NotFound | null {
+  const blocked = blockedRow.safeParse(data);
+
+  if (blocked.success) {
+    return { outcome: "blocked", reason: blocked.data.outcome };
+  }
+
+  return missingRow.safeParse(data).success ? NOT_FOUND : null;
+}
+
+export function failureOf(error: {
+  code: string;
+  hint: string;
+}): NotFound | Unavailable | Unconfirmed {
+  if (error.code === "42501" && !error.hint) {
+    return NOT_FOUND;
+  }
+
+  return provesRollback(error.code)
+    ? { outcome: "unavailable", cause: error }
+    : { outcome: "unconfirmed", cause: error };
+}
+
+export function changeOf<Changed, Refusal extends string>(
+  data: Json,
+  refusedRow: z.ZodType<{ reason: Refusal }>,
+  changedRow: z.ZodType<Changed>,
+): ChangeResult<Changed, Refusal> {
+  const refusal = refusalOf(data);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  if (setupNotStartedRow.safeParse(data).success) {
+    return SETUP_NOT_STARTED;
+  }
+
+  if (semanticConflictRow.safeParse(data).success) {
+    return { outcome: "semantic_conflict" };
+  }
+
+  if (booksStaleRow.safeParse(data).success) {
+    return { outcome: "stale" };
+  }
+
+  const refused = refusedRow.safeParse(data);
+
+  if (refused.success) {
+    return { outcome: "invalid", reason: refused.data.reason };
+  }
+
+  const changed = changedRow.safeParse(data);
+
+  return changed.success
+    ? changed.data
+    : { outcome: "unconfirmed", cause: changed.error };
+}
+
+export function commandOf<Command>(
+  schema: z.ZodType<Command>,
+  names: readonly string[],
+  input: Json,
+) {
+  const body = recordSchema.safeParse(input);
+
+  if (!body.success) {
+    return { outcome: "invalid" } as const;
+  }
+
+  const entries = Object.entries(body.data);
+
+  const scope = scopeSchema.safeParse(
+    Object.fromEntries(entries.filter(([name]) => !names.includes(name))),
+  );
+
+  if (!scope.success) {
+    return NOT_FOUND;
+  }
+
+  const command = schema.safeParse(
+    Object.fromEntries(entries.filter(([name]) => names.includes(name))),
+  );
+
+  return command.success
+    ? ({
+        outcome: "read",
+        entity: scope.data.legalEntityId ?? null,
+        command: command.data,
+      } as const)
+    : ({ outcome: "invalid" } as const);
+}

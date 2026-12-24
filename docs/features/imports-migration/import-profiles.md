@@ -7,8 +7,9 @@ of its own. A caller must take the reader's profile from this check, because the
 reader cannot tell whether the check has run. A static test in
 `tests/unit/acceptance/issue-2551` holds callers to it.
 
-The module is pure. It has no storage, database, network or clock. One profile
-is registered: `staff-import`, for People imports and Gift files.
+The module is pure. It has no storage, database, network or clock. Two profiles
+are registered: `staff-import`, for People imports and Gift files, and
+`bank-statement`, for a bank statement imported in Accounting (#1086).
 
 ## How a caller asks
 
@@ -61,6 +62,21 @@ does not set is in the entry itself,
 
 The rows, cells, cell size, columns, chunk and lease are not measured. The
 specification leaves the chunk and lease to be measured against the Size profile.
+
+## `bank-statement`, version 1
+
+| Setting        | Value                            | Source                                      |
+| -------------- | -------------------------------- | ------------------------------------------- |
+| File           | 15 MiB                           | The private file store's limit              |
+| `maxRows`      | 50,000                           | Measured: admitted in 7 to 10 seconds       |
+| `maxSlots`     | 2,000,000                        | Forty columns in every row                  |
+| `maxCellBytes` | 8,192                            | A description is a line or two              |
+| `maxColumns`   | 120                              | Known bank exports have fewer than twenty   |
+| Chunk          | 50,000 rows                      | One statement is written in one transaction |
+| Limit operator | `phase_20_product_owner`, a role | Accounting is Phase 20                      |
+
+A statement is admitted whole or not at all, inside the person's request. No
+worker reads it, so its lease and its second-job setting are used by nothing.
 
 ## Changing a limit
 

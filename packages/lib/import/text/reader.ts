@@ -154,8 +154,10 @@ function createRowReader(
   const filled = new Set<number>();
   let header: ImportTextRow | undefined;
   let rowCount = 0;
+  let widest = 0;
 
   const headerFails = () =>
+    headerRow !== 0 &&
     header !== undefined &&
     (header.malformedColumns.length > 0 ||
       header.cells.every((cell) => isBlank(cell)));
@@ -189,6 +191,7 @@ function createRowReader(
           }
 
           rowCount += 1;
+          widest = Math.max(widest, record.cells.length);
           rows.push(record);
 
           for (const [index, cell] of record.cells.entries()) {
@@ -209,6 +212,11 @@ function createRowReader(
         return { ok: false, code: "columns_unresolved" };
       }
 
+      const names =
+        headerRow === 0
+          ? Array.from({ length: widest }, () => "")
+          : header.cells;
+
       return {
         ok: true,
         value: {
@@ -219,7 +227,7 @@ function createRowReader(
           separator,
           headerRow,
           target,
-          columns: header.cells.map((cell, index) => ({
+          columns: names.map((cell, index) => ({
             ordinal: index + 1,
             header: cell,
             empty: !filled.has(index),

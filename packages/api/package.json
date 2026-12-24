@@ -121,6 +121,8 @@
     "./domains/website-name": "./src/domains/website-name.ts",
     "./admin/accounting": "./src/admin/accounting/index.ts",
     "./admin/accounting/answer": "./src/admin/accounting/answer.ts",
+    "./admin/accounting/bank": "./src/admin/accounting/bank.ts",
+    "./admin/accounting/bank-answer": "./src/admin/accounting/bank-answer.ts",
     "./admin/accounting/books": "./src/admin/accounting/books.ts",
     "./admin/accounting/chart": "./src/admin/accounting/chart.ts",
     "./admin/accounting/chart-answer": "./src/admin/accounting/chart-answer.ts",

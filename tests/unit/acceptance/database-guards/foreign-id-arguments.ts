@@ -228,6 +228,7 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "add_bank_account.command_id": "private.tenant_bank_accounts:id",
     "activate_accounting_fund_mapping.command_id":
       "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
@@ -237,6 +238,31 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_account_commands:command_id",
+    "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "confirm_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "confirm_bank_evidence.replaces_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "check_bank_statement.replaces_statement_id":
+      "private.bank_statements:statement_id",
+    "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "import_bank_statement.file_id": "private.bank_statements:file_id",
+    "import_bank_statement.replaces_statement_id":
+      "private.bank_statements:statement_id",
+    "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "read_bank_evidence.before_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "read_bank_evidence.statement_id": "private.bank_statements:statement_id",
+    "withdraw_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_evidence.observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.command_id":
+      "private.bank_statement_withdrawals:command_id",
+    "withdraw_bank_statement.statement_id":
+      "private.bank_statements:statement_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -444,6 +470,18 @@ const VALUES = new Map<string, Json>(
     ).toISOString(),
     "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
     "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "add_bank_account.currency": "usd",
+    "add_bank_account.label": "Main checking",
+    "add_bank_account.last4": "4417",
+    "check_bank_statement.file_sha256": "a".repeat(64),
+    "confirm_bank_evidence.amount_minor": 5000,
+    "confirm_bank_evidence.bank_date": "2026-02-15",
+    "confirm_bank_evidence.direction": "money_in",
+    "import_bank_statement.accepts_changes": false,
+    "import_bank_statement.comparison_sha256": "a".repeat(64),
+    "import_bank_statement.file_sha256": "a".repeat(64),
+    "read_bank_evidence.before_date": "2026-02-15",
+    "read_bank_evidence.limit": 50,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",

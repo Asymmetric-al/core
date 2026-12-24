@@ -134,6 +134,11 @@ of a Legal Entity in Asym, and since
 and record what the board set aside. `accounting.view` reads both.
 Since AL-1055 (`20270357311000_al1055_designation_mapping.sql`) it also lets
 them choose which Fund those books use for each missionary.
+Since AL-1086 (`20270357355000_al1086_bank_evidence.sql`) it also lets them add a
+bank account, import or withdraw a bank statement and confirm bank activity by
+hand, for any Legal Entity they may act in. That records what a statement or a
+person says and never proves it, matches it or posts it. `accounting.view` reads
+it.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with

@@ -1,0 +1,1357 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import type { Json, JsonObject } from "@asym/database/types";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  addEntity,
+  grantAllEntities,
+  oneEntityTenant,
+} from "../issue-1041/accounting-doorway-harness";
+import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
+import {
+  leftovers,
+  removeTenantsAndLogins,
+} from "../issue-2681/money-proofs-lane-harness";
+import { readRows, readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  blockedBy,
+  inTx,
+  launch,
+  pidOf,
+  role,
+  staff,
+} from "../issue-2681/wp8a-rest2a-harness";
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
+import {
+  BANK_CALLS,
+  BANK_TABLES,
+  addAccount,
+  adding,
+  admit,
+  admitted,
+  bankRow,
+  callBank,
+  check,
+  checking,
+  confirming,
+  countsOf,
+  importing,
+  lines,
+  listOf,
+  read,
+  reading,
+  send,
+  sent,
+  shown,
+  takingBack,
+  withdrawing,
+} from "./bank-evidence-harness";
+import type { BankCall, Org } from "./bank-evidence-harness";
+
+const committed: CommittedFixtures = { tenants: [], users: [] };
+
+const refused = (reason: string) => ({ outcome: "refused", reason });
+
+const APPLIED = { outcome: "applied" };
+const STALE = { outcome: "stale" };
+const NOT_FOUND = { outcome: "not_found" };
+const CONFLICT = { outcome: "semantic_conflict" };
+
+const RENT = bankRow("2026-03-02", -120_000, "RENT MARCH");
+const GIFT = bankRow("2026-03-03", 5000, "DEPOSIT ANNA EXAMPLE");
+const FEE = bankRow("2026-03-04", -250, "CARD FEE");
+
+const MARCH = [RENT, GIFT, FEE];
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-1086: bank statements and staff-confirmed evidence",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+
+    beforeAll(() => db.connect());
+
+    afterAll(async () => {
+      try {
+        await removeTenantsAndLogins(db, committed);
+        assert.deepEqual(await leftovers(db, committed), {});
+        assert.deepEqual((await foreignKeyOrphans(db)).orphans, []);
+      } finally {
+        await db.end();
+      }
+    });
+
+    const withAccount = async (
+      run: (org: Org, account: string) => Promise<void>,
+    ) =>
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+        await run(org, await addAccount(db, org));
+      });
+
+    describe("bank accounts", () => {
+      it("belongs to an entity whose books are not in Core, and needs no accounting setup", async () => {
+        await withAccount(async (org, account) => {
+          await expect(read(db, org)).resolves.toMatchObject({
+            outcome: "found",
+            accounts: [
+              {
+                bank_account_id: account,
+                label: "Main checking",
+                last4: "4821",
+                currency: "usd",
+              },
+            ],
+            statements: [],
+            observations: [],
+            has_more: false,
+          });
+          await role(db, null);
+
+          const roots = await db.query(
+            "SELECT 1 FROM public.accounting_roots WHERE tenant_id = $1",
+            [org.tenant],
+          );
+
+          expect(roots.rows).toEqual([]);
+        });
+      });
+
+      it.each<[string, JsonObject, string]>([
+        ["no name", { p_label: "  " }, "account_label_invalid"],
+        ["a long name", { p_label: "a".repeat(81) }, "account_label_invalid"],
+        [
+          "an account number in the name",
+          { p_label: "Checking 12345" },
+          "account_label_has_number",
+        ],
+        [
+          "an account number in pieces",
+          { p_label: "Checking 12-34-5" },
+          "account_label_has_number",
+        ],
+        [
+          "an account number in other digits",
+          { p_label: "Checking １２３４５" },
+          "account_label_has_number",
+        ],
+        [
+          "an account number in Arabic digits",
+          { p_label: "Checking ١٢٣٤٥" },
+          "account_label_has_number",
+        ],
+        ["five last digits", { p_last4: "12345" }, "account_last4_invalid"],
+        ["letters", { p_last4: "12a4" }, "account_last4_invalid"],
+        ["no currency", { p_currency: null }, "account_currency_invalid"],
+        ["a name in use", { p_label: "MAIN CHECKING" }, "account_label_taken"],
+      ])("refuses %s", async (_, extra, reason) => {
+        await withAccount(async (org) => {
+          await expect(
+            send(db, org, "add_bank_account", adding(org, extra)),
+          ).resolves.toEqual(refused(reason));
+          await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
+            "private.tenant_bank_accounts": 1,
+          });
+        });
+      });
+
+      it("works for each of two entities before either has started its accounting setup", async () => {
+        await withAccount(async (org) => {
+          const second = { ...org, entity: await addEntity(db, org.tenant) };
+          await grantAllEntities(db, org.finance);
+
+          for (const one of [org, second]) {
+            const account = await addAccount(db, one, { p_label: "Payroll" });
+            await admitted(db, one, { account, rows: MARCH, file: one.entity });
+            await expect(lines(db, one)).resolves.toHaveLength(3);
+          }
+
+          await expect(
+            send(
+              db,
+              org,
+              "read_bank_evidence",
+              reading(org, { p_legal_entity_id: null }),
+            ),
+          ).resolves.toEqual({ outcome: "multi_entity_not_ready" });
+        });
+      });
+
+      it("leaves out an entity that the staff member may not work for", async () => {
+        await withAccount(async (org) => {
+          const second = { ...org, entity: await addEntity(db, org.tenant) };
+          await expect(read(db, org)).resolves.toMatchObject({
+            outcome: "found",
+          });
+          await expect(read(db, second)).resolves.toEqual(NOT_FOUND);
+          await expect(
+            send(db, second, "add_bank_account", adding(second)),
+          ).resolves.toEqual(NOT_FOUND);
+        });
+      });
+
+      it("adds one account once, also when the answer was lost", async () => {
+        await withAccount(async (org) => {
+          const command = adding(org, { p_label: "Savings", p_last4: null });
+          const first = await send(db, org, "add_bank_account", command);
+          expect(first).toMatchObject(APPLIED);
+          await expect(
+            send(db, org, "add_bank_account", command),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+          await expect(
+            send(db, org, "add_bank_account", {
+              ...command,
+              p_label: "Other",
+            }),
+          ).resolves.toEqual(CONFLICT);
+        });
+      });
+    });
+
+    describe("importing a statement", () => {
+      it("keeps every row with its date, its sign and its statement", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          const page = await read(db, org);
+
+          expect(listOf(page.statements)).toEqual([
+            expect.objectContaining({
+              statement_id: statement,
+              bank_account_id: account,
+              first_date: "2026-03-02",
+              last_date: "2026-03-04",
+              row_count: 3,
+              new_count: 3,
+              changed_count: 0,
+              already_count: 0,
+              standing: "live",
+              withdrawal_reason: null,
+            }),
+          ]);
+          expect(listOf(page.observations)).toEqual([
+            expect.objectContaining({
+              source_lane: "statement_import",
+              standing: "current",
+              booking_status: "posted",
+              can_confirm_match: true,
+              bank_date: "2026-03-04",
+              direction: "money_out",
+              amount_minor: 250,
+              currency: "usd",
+              description: "CARD FEE",
+              explanation: null,
+              statement_id: statement,
+              row_number: 4,
+            }),
+            expect.objectContaining({
+              direction: "money_in",
+              amount_minor: 5000,
+            }),
+            expect.objectContaining({
+              direction: "money_out",
+              amount_minor: 120_000,
+            }),
+          ]);
+        });
+      });
+
+      it("says what a file would do before it does it", async () => {
+        await withAccount(async (org, account) => {
+          const before = await countsOf(db, org.tenant);
+          const { data } = await check(db, org, { account, rows: MARCH });
+          expect(data).toMatchObject({
+            outcome: "found",
+            new_count: 3,
+            already_count: 0,
+            changed_count: 0,
+            changed_rows: [],
+            overlaps: [],
+            let_go_count: 0,
+            first_date: "2026-03-02",
+            last_date: "2026-03-04",
+          });
+          await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
+        });
+      });
+
+      it("keeps two equal withdrawals of one day as two, and knows both again", async () => {
+        await withAccount(async (org, account) => {
+          const twice = [FEE, FEE, GIFT];
+          await admitted(db, org, { account, rows: twice });
+          await expect(lines(db, org)).resolves.toHaveLength(3);
+
+          await expect(
+            admit(db, org, { account, rows: [...twice, FEE] }),
+          ).resolves.toMatchObject({
+            ...APPLIED,
+            already_count: 3,
+            new_count: 1,
+          });
+          await expect(lines(db, org)).resolves.toHaveLength(4);
+        });
+      });
+
+      it("answers the same file with the statement that is here", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          const same = { outcome: "already_imported", statement_id: statement };
+          expect((await check(db, org, { account, rows: MARCH })).data).toEqual(
+            same,
+          );
+          await expect(
+            admit(db, org, { account, rows: MARCH }),
+          ).resolves.toEqual(same);
+          await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
+            "private.bank_statements": 1,
+            "private.bank_evidence_observations": 3,
+          });
+        });
+      });
+
+      it("refuses the same file read in another way, or for another account", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH, file: "march" });
+          const turned = MARCH.map((row) => ({ ...row, cents: -row.cents }));
+          expect(
+            (await check(db, org, { account, rows: turned, file: "march" }))
+              .data,
+          ).toEqual(refused("file_read_differently"));
+
+          const savings = await addAccount(db, org, { p_label: "Savings" });
+          expect(
+            (
+              await check(db, org, {
+                account: savings,
+                rows: MARCH,
+                file: "march",
+              })
+            ).data,
+          ).toEqual(refused("file_in_other_account"));
+        });
+      });
+
+      it("shows where a file covers the days of another, and adds only what is new", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+
+          const rows = [
+            FEE,
+            bankRow("2026-03-04", -900, "PARKING"),
+            bankRow("2026-03-09", 7000, "DEPOSIT"),
+          ];
+
+          expect((await check(db, org, { account, rows })).data).toMatchObject({
+            new_count: 2,
+            already_count: 1,
+            overlaps: [
+              {
+                statement_id: first,
+                first_date: "2026-03-02",
+                last_date: "2026-03-04",
+                new_inside_count: 1,
+                new_inside_rows: [3],
+              },
+            ],
+          });
+          await expect(
+            admit(db, org, { account, rows }),
+          ).resolves.toMatchObject({ ...APPLIED, new_count: 2 });
+          await expect(lines(db, org)).resolves.toHaveLength(5);
+        });
+      });
+
+      it("counts a reworded row of a file without references as new, and says it lies inside the other statement", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH });
+          const rows = [{ ...RENT, text: "Rent, March" }, GIFT, FEE];
+          expect((await check(db, org, { account, rows })).data).toMatchObject({
+            new_count: 1,
+            already_count: 2,
+            overlaps: [{ new_inside_count: 1, new_inside_rows: [2] }],
+          });
+        });
+      });
+
+      it("imports nothing when the comparison is no longer the one shown", async () => {
+        await withAccount(async (org, account) => {
+          const later = await importing(db, org, { account, rows: MARCH });
+          await admitted(db, org, { account, rows: [FEE] });
+          const before = await countsOf(db, org.tenant);
+          await expect(
+            send(db, org, "import_bank_statement", later),
+          ).resolves.toEqual(STALE);
+          await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
+        });
+      });
+
+      it("applies one request once, and refuses its id for anything else", async () => {
+        await withAccount(async (org, account) => {
+          const command = await importing(db, org, { account, rows: MARCH });
+          const first = await send(db, org, "import_bank_statement", command);
+          expect(first).toMatchObject(APPLIED);
+          await expect(
+            send(db, org, "import_bank_statement", command),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+
+          const others: JsonObject[] = [
+            { p_rows: sent([FEE]) },
+            { p_reading: { date: "Other" } },
+            { p_file_id: randomUUID() },
+            { p_accepts_changes: true },
+          ];
+
+          for (const other of others) {
+            await expect(
+              send(db, org, "import_bank_statement", { ...command, ...other }),
+            ).resolves.toEqual(CONFLICT);
+          }
+        });
+      });
+
+      it.each<[string, (rows: JsonObject[]) => Json]>([
+        ["no row", () => []],
+        ["no list", () => ({})],
+        ["a zero amount", ([row = {}]) => [{ ...row, amount: 0 }]],
+        ["a negative amount", ([row = {}]) => [{ ...row, amount: -5 }]],
+        ["no direction", ([row = {}]) => [{ ...row, direction: null }]],
+        ["another status", ([row = {}]) => [{ ...row, status: "booked" }]],
+        ["no digest", ([row = {}]) => [{ ...row, sha256: null }]],
+        [
+          "an empty description",
+          ([row = {}]) => [{ ...row, description: " " }],
+        ],
+        [
+          "a control character",
+          ([row = {}]) => [{ ...row, description: "a\u0007" }],
+        ],
+        ["one row number twice", ([row = {}]) => [row, { ...row, place: 2 }]],
+        ["a place that skips one", ([row = {}]) => [{ ...row, place: 2 }]],
+        [
+          "one reference twice",
+          (rows) => rows.map((row) => ({ ...row, reference: "A1" })),
+        ],
+      ])("refuses rows with %s, and keeps nothing", async (_, spoil) => {
+        await withAccount(async (org, account) => {
+          const command = await importing(db, org, { account, rows: MARCH });
+
+          for (const name of [
+            "check_bank_statement",
+            "import_bank_statement",
+          ] as const) {
+            const args = {
+              ...(name === "check_bank_statement"
+                ? checking(org, { account, rows: MARCH })
+                : command),
+              p_rows: spoil(sent(MARCH)),
+            };
+
+            await expect(
+              callBank(db, org.finance, name, args),
+            ).resolves.toMatchObject({
+              error: { code: "22023", message: "bank_statement_invalid" },
+            });
+          }
+
+          await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
+            "private.bank_statements": 0,
+            "private.bank_evidence_observations": 0,
+          });
+        });
+      });
+    });
+
+    describe("the bank's own reference", () => {
+      const first = bankRow("2026-03-05", -700, "PENDING SHOP", {
+        reference: "R-1",
+        status: "pending",
+      });
+
+      const later = bankRow("2026-03-06", -750, "SHOP", { reference: "R-1" });
+
+      it("shows a pending row, which confirms no match, until the bank's posted row replaces it", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: [first] });
+          await expect(shown(db, org)).resolves.toMatchObject([
+            { booking_status: "pending", can_confirm_match: false },
+          ]);
+
+          expect(
+            (await check(db, org, { account, rows: [later] })).data,
+          ).toMatchObject({
+            changed_count: 1,
+            changed_rows: [
+              {
+                row: 2,
+                bank_date: "2026-03-05",
+                amount_minor: 700,
+                booking_status: "pending",
+                description: "PENDING SHOP",
+              },
+            ],
+          });
+          await expect(
+            admit(db, org, { account, rows: [later] }),
+          ).resolves.toEqual(refused("changes_not_accepted"));
+          await expect(
+            admit(
+              db,
+              org,
+              { account, rows: [later] },
+              { p_accepts_changes: true },
+            ),
+          ).resolves.toMatchObject({ ...APPLIED, changed_count: 1 });
+
+          const now = await shown(db, org);
+          expect(now).toMatchObject([
+            { amount_minor: 750, can_confirm_match: true },
+          ]);
+          const all = await shown(db, org, { p_with_earlier: true });
+          expect(all).toMatchObject([
+            { amount_minor: 750, standing: "current" },
+            {
+              amount_minor: 700,
+              standing: "replaced",
+              can_confirm_match: false,
+            },
+          ]);
+          expect(now[0]?.supersedes_observation_id).toBe(
+            all[1]?.observation_id,
+          );
+        });
+      });
+
+      it("knows a row again by its reference when another column changed", async () => {
+        await withAccount(async (org, account) => {
+          const row = sent([later]);
+          await admitted(db, org, { account, rows: [later] });
+
+          const { data } = await callBank(
+            db,
+            org.finance,
+            "check_bank_statement",
+            {
+              ...checking(org, { account, rows: [later], file: "again" }),
+              p_rows: row.map((one) => ({ ...one, sha256: "a".repeat(64) })),
+            },
+          );
+
+          expect(data).toMatchObject({ already_count: 1, new_count: 0 });
+        });
+      });
+
+      it("refuses a file in which two rows match one row that is here", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: [later] });
+          const [known] = sent([later]);
+          assert.ok(known);
+
+          const rows = [
+            { ...known, sha256: "b".repeat(64) },
+            { ...known, row: 3, reference: null },
+          ];
+
+          await expect(
+            callBank(db, org.finance, "check_bank_statement", {
+              ...checking(org, { account, rows: [later], file: "twice" }),
+              p_rows: rows,
+            }),
+          ).resolves.toMatchObject({ data: refused("rows_match_twice") });
+        });
+      });
+    });
+
+    describe("withdrawing and replacing a statement", () => {
+      it("withdraws what only that statement holds, and keeps the rows", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+
+          const second = await admitted(db, org, {
+            account,
+            rows: [FEE, bankRow("2026-03-09", 7000, "DEPOSIT")],
+          });
+
+          await expect(
+            send(db, org, "withdraw_bank_statement", withdrawing(org, first)),
+          ).resolves.toMatchObject({
+            ...APPLIED,
+            withdrawn_count: 2,
+            restored_count: 0,
+          });
+          await expect(lines(db, org)).resolves.toEqual([
+            "2026-03-04 -250 CARD FEE",
+            "2026-03-09 +7000 DEPOSIT",
+          ]);
+          await expect(
+            lines(db, org, { p_statement_id: second }),
+          ).resolves.toHaveLength(2);
+
+          const page = await read(db, org, { p_with_earlier: true });
+          expect(
+            listOf(page.observations).filter(
+              (row) => row.standing === "withdrawn",
+            ),
+          ).toHaveLength(2);
+          expect(
+            listOf(page.statements).find((one) => one.statement_id === first),
+          ).toMatchObject({
+            standing: "withdrawn",
+            withdrawal_reason: "The wrong account was chosen.",
+          });
+
+          await expect(
+            send(db, org, "withdraw_bank_statement", withdrawing(org, second)),
+          ).resolves.toMatchObject({ withdrawn_count: 2 });
+          await expect(lines(db, org)).resolves.toEqual([]);
+        });
+      });
+
+      it("lets a withdrawn file come in again", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, first),
+          );
+          await expect(
+            admit(db, org, { account, rows: MARCH }),
+          ).resolves.toMatchObject({ ...APPLIED, new_count: 3 });
+          await expect(lines(db, org)).resolves.toHaveLength(3);
+        });
+      });
+
+      it("brings back the earlier row when the statement that changed it goes", async () => {
+        await withAccount(async (org, account) => {
+          const before = bankRow("2026-03-05", -700, "SHOP", {
+            reference: "R-1",
+          });
+
+          const first = await admitted(db, org, { account, rows: [before] });
+
+          const second = await admitted(
+            db,
+            org,
+            { account, rows: [{ ...before, cents: -750 }] },
+            { p_accepts_changes: true },
+          );
+
+          await expect(
+            send(db, org, "withdraw_bank_statement", withdrawing(org, second)),
+          ).resolves.toMatchObject({ withdrawn_count: 0, restored_count: 1 });
+          await expect(shown(db, org)).resolves.toMatchObject([
+            { amount_minor: 700, statement_id: first, row_number: 2 },
+          ]);
+        });
+      });
+
+      it("applies one withdrawal once, and never a second one", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          const command = withdrawing(org, statement);
+          const first = await send(db, org, "withdraw_bank_statement", command);
+          await expect(
+            send(db, org, "withdraw_bank_statement", command),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+          await expect(
+            send(db, org, "withdraw_bank_statement", {
+              ...command,
+              p_reason: "Another reason.",
+            }),
+          ).resolves.toEqual(CONFLICT);
+          await expect(
+            send(
+              db,
+              org,
+              "withdraw_bank_statement",
+              withdrawing(org, statement),
+            ),
+          ).resolves.toEqual(STALE);
+        });
+      });
+
+      it.each([
+        [" ", "reason_missing"],
+        ["a".repeat(501), "reason_too_long"],
+      ])("asks for a reason (%#)", async (p_reason, reason) => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          await expect(
+            send(
+              db,
+              org,
+              "withdraw_bank_statement",
+              withdrawing(org, statement, { p_reason }),
+            ),
+          ).resolves.toEqual(refused(reason));
+        });
+      });
+
+      it("replaces a statement in one step: equal rows stay, the others go", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+
+          const kept = (await shown(db, org)).find(
+            (row) => row.description === "CARD FEE",
+          );
+
+          const sending = {
+            account,
+            rows: [FEE, { ...RENT, cents: -125_000 }],
+            replaces: first,
+          };
+
+          expect((await check(db, org, sending)).data).toMatchObject({
+            new_count: 1,
+            already_count: 1,
+            let_go_count: 2,
+            overlaps: [],
+          });
+          const second = await admitted(db, org, sending);
+          const now = await shown(db, org);
+          expect(now.map((row) => row.amount_minor)).toEqual([250, 125_000]);
+          expect(now[0]?.observation_id).toBe(kept?.observation_id);
+          expect(listOf((await read(db, org)).statements)).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                statement_id: first,
+                standing: "replaced",
+              }),
+              expect.objectContaining({
+                statement_id: second,
+                standing: "live",
+              }),
+            ]),
+          );
+          await expect(
+            admit(db, org, { ...sending, rows: [GIFT] }),
+          ).resolves.toEqual(STALE);
+        });
+      });
+
+      it("replaces a file that was read the wrong way round", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, {
+            account,
+            rows: MARCH,
+            file: "march",
+          });
+
+          const rows = MARCH.map((row) => ({ ...row, cents: -row.cents }));
+          await admitted(db, org, {
+            account,
+            rows,
+            file: "march",
+            replaces: first,
+          });
+          await expect(lines(db, org)).resolves.toEqual([
+            "2026-03-02 +120000 RENT MARCH",
+            "2026-03-03 -5000 DEPOSIT ANNA EXAMPLE",
+            "2026-03-04 +250 CARD FEE",
+          ]);
+        });
+      });
+    });
+
+    describe("a staff member's own word", () => {
+      it("is always marked as such, and never stands in for a statement", async () => {
+        await withAccount(async (org, account) => {
+          const answer = await send(
+            db,
+            org,
+            "confirm_bank_evidence",
+            confirming(org, account),
+          );
+
+          expect(answer).toMatchObject(APPLIED);
+          await expect(shown(db, org)).resolves.toMatchObject([
+            {
+              observation_id: answer.observation_id,
+              source_lane: "staff_confirmed",
+              statement_id: null,
+              row_number: null,
+              description: null,
+              explanation: "Seen on the paper statement of March.",
+              direction: "money_out",
+              amount_minor: 4500,
+            },
+          ]);
+
+          await expect(
+            admit(db, org, {
+              account,
+              rows: [bankRow("2026-03-05", -4500, "SHOP")],
+            }),
+          ).resolves.toMatchObject({ new_count: 1 });
+          await expect(shown(db, org)).resolves.toHaveLength(2);
+        });
+      });
+
+      it.each<[JsonObject, string]>([
+        [{ p_bank_date: null }, "bank_date_invalid"],
+        [{ p_bank_date: "2999-01-01" }, "bank_date_in_the_future"],
+        [{ p_direction: null }, "direction_missing"],
+        [{ p_amount_minor: 0 }, "amount_invalid"],
+        [{ p_amount_minor: -1 }, "amount_invalid"],
+        [{ p_explanation: " " }, "explanation_missing"],
+        [{ p_explanation: "a".repeat(501) }, "explanation_too_long"],
+      ])("refuses %o", async (extra, reason) => {
+        await withAccount(async (org, account) => {
+          await expect(
+            send(
+              db,
+              org,
+              "confirm_bank_evidence",
+              confirming(org, account, extra),
+            ),
+          ).resolves.toEqual(refused(reason));
+        });
+      });
+
+      it("is replaced or withdrawn, never edited, and a statement's row is neither", async () => {
+        await withAccount(async (org, account) => {
+          const command = confirming(org, account);
+          const first = await send(db, org, "confirm_bank_evidence", command);
+          const id = readText(first.observation_id);
+          await expect(
+            send(db, org, "confirm_bank_evidence", command),
+          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+          await expect(
+            send(db, org, "confirm_bank_evidence", {
+              ...command,
+              p_amount_minor: 1,
+            }),
+          ).resolves.toEqual(CONFLICT);
+          await expect(
+            send(
+              db,
+              org,
+              "confirm_bank_evidence",
+              confirming(org, account, { p_replaces_observation_id: id }),
+            ),
+          ).resolves.toEqual(refused("nothing_changed"));
+
+          const second = await send(
+            db,
+            org,
+            "confirm_bank_evidence",
+            confirming(org, account, {
+              p_replaces_observation_id: id,
+              p_amount_minor: 4600,
+            }),
+          );
+
+          expect(second).toMatchObject(APPLIED);
+          await expect(
+            send(db, org, "withdraw_bank_evidence", takingBack(org, id)),
+          ).resolves.toEqual(STALE);
+          const back = takingBack(org, readText(second.observation_id));
+          const gone = await send(db, org, "withdraw_bank_evidence", back);
+          expect(gone).toMatchObject(APPLIED);
+          await expect(
+            send(db, org, "withdraw_bank_evidence", back),
+          ).resolves.toEqual({ ...gone, outcome: "exact_replay" });
+          await expect(shown(db, org)).resolves.toEqual([]);
+
+          await admitted(db, org, { account, rows: [FEE] });
+          const [row] = await shown(db, org);
+          const imported = readText(row?.observation_id);
+          await expect(
+            send(db, org, "withdraw_bank_evidence", takingBack(org, imported)),
+          ).resolves.toEqual(refused("evidence_from_statement"));
+          await expect(
+            send(
+              db,
+              org,
+              "confirm_bank_evidence",
+              confirming(org, account, { p_replaces_observation_id: imported }),
+            ),
+          ).resolves.toEqual(refused("evidence_from_statement"));
+        });
+      });
+    });
+
+    describe("reading", () => {
+      it("pages from the newest day without skipping or repeating a row", async () => {
+        await withAccount(async (org, account) => {
+          const rows = Array.from({ length: 7 }, (_, index) =>
+            bankRow(`2026-03-0${1 + (index % 3)}`, 100 + index, `Row ${index}`),
+          );
+
+          await admitted(db, org, { account, rows });
+          const seen: unknown[] = [];
+          let after: JsonObject = {};
+
+          for (let page = 0; page < 4; page += 1) {
+            const answer = await read(db, org, { p_limit: 2, ...after });
+            const found = listOf(answer.observations);
+            seen.push(...found.map((row) => row.observation_id));
+            expect(answer.has_more).toBe(page < 3);
+            const last = found.at(-1);
+            after = {
+              p_before_date: readText(last?.bank_date),
+              p_before_observation_id: readText(last?.observation_id),
+            };
+          }
+
+          expect(new Set(seen).size).toBe(7);
+          expect(seen).toEqual(
+            (await shown(db, org)).map((row) => row.observation_id),
+          );
+        });
+      });
+
+      it("shows one account, or one statement with the rows it shares", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH });
+          const savings = await addAccount(db, org, { p_label: "Savings" });
+          await admitted(db, org, { account: savings, rows: [GIFT] });
+
+          const shared = await admitted(db, org, {
+            account,
+            rows: [FEE, bankRow("2026-03-20", 1, "INTEREST")],
+          });
+
+          await expect(
+            shown(db, org, { p_bank_account_id: savings }),
+          ).resolves.toHaveLength(1);
+          await expect(
+            lines(db, org, { p_statement_id: shared }),
+          ).resolves.toEqual([
+            "2026-03-04 -250 CARD FEE",
+            "2026-03-20 +1 INTEREST",
+          ]);
+        });
+      });
+    });
+
+    describe("rights and boundaries", () => {
+      const calls = async (org: Org, account: string, statement: string) => {
+        const observation = readText(
+          (
+            await send(
+              db,
+              org,
+              "confirm_bank_evidence",
+              confirming(org, account),
+            )
+          ).observation_id,
+        );
+
+        return {
+          add_bank_account: adding(org, { p_label: "Third" }),
+          check_bank_statement: checking(org, { account, rows: [GIFT] }),
+          import_bank_statement: await importing(db, org, {
+            account,
+            rows: [RENT],
+            file: "other",
+          }),
+          withdraw_bank_statement: withdrawing(org, statement),
+          confirm_bank_evidence: confirming(org, account),
+          withdraw_bank_evidence: takingBack(org, observation),
+          read_bank_evidence: reading(org),
+        } satisfies Record<BankCall, JsonObject>;
+      };
+
+      it("refuses everyone without the right or from another organization, with no effect", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          const args = await calls(org, account, statement);
+          const outsider = (await oneEntityTenant(db)).finance;
+
+          const others = [
+            outsider,
+            await staff(db, { tenant: org.tenant }, "development"),
+            await staff(db, { tenant: org.tenant }, "member_care"),
+          ];
+
+          const before = await countsOf(db, org.tenant);
+
+          for (const who of others) {
+            for (const name of BANK_CALLS) {
+              await expect(
+                callBank(db, who, name, args[name]),
+              ).resolves.toMatchObject({ error: { code: "42501" } });
+            }
+          }
+
+          await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
+        });
+      });
+
+      it("finds no account, statement or evidence of another entity", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          const neighbour = { ...org, entity: await addEntity(db, org.tenant) };
+          await grantAllEntities(db, org.finance);
+          const args = await calls(org, account, statement);
+          const before = await countsOf(db, org.tenant);
+
+          for (const name of BANK_CALLS) {
+            if (name === "add_bank_account" || name === "read_bank_evidence") {
+              continue;
+            }
+
+            await expect(
+              send(db, org, name, {
+                ...args[name],
+                p_legal_entity_id: neighbour.entity,
+              }),
+            ).resolves.toEqual(NOT_FOUND);
+          }
+
+          await expect(
+            send(
+              db,
+              org,
+              "read_bank_evidence",
+              reading(neighbour, { p_bank_account_id: account }),
+            ),
+          ).resolves.toEqual(NOT_FOUND);
+          await expect(read(db, neighbour)).resolves.toMatchObject({
+            accounts: [],
+            statements: [],
+            observations: [],
+          });
+          await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
+        });
+      });
+
+      it("never copies a description, an explanation or a reason into the audit log", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+
+          const evidence = await send(
+            db,
+            org,
+            "confirm_bank_evidence",
+            confirming(org, account),
+          );
+
+          await send(
+            db,
+            org,
+            "withdraw_bank_evidence",
+            takingBack(org, readText(evidence.observation_id)),
+          );
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, statement),
+          );
+          await role(db, null);
+
+          const audits = readRows(
+            (
+              await db.query(
+                "SELECT action, resource_id, details FROM public.audit_logs WHERE tenant_id = $1 AND action LIKE 'bank_%' ORDER BY action",
+                [org.tenant],
+              )
+            ).rows,
+          );
+
+          expect(audits.map((row) => row.action)).toEqual([
+            "bank_account_added",
+            "bank_evidence_confirmed_by_staff",
+            "bank_evidence_withdrawn_by_staff",
+            "bank_statement_imported",
+            "bank_statement_withdrawn",
+          ]);
+          const text = JSON.stringify(audits);
+
+          for (const secret of [
+            "ANNA",
+            "RENT",
+            "paper statement",
+            "Entered twice",
+            "wrong account",
+            "4821",
+          ]) {
+            expect(text).not.toContain(secret);
+          }
+        });
+      });
+
+      it("closes the tables to every request role, and keeps every row as it was", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+          await admitted(db, org, { account, rows: [FEE] });
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, first),
+          );
+
+          for (const table of BANK_TABLES) {
+            for (const name of ["anon", "authenticated", "service_role"]) {
+              await role(db, name);
+              await expect(
+                attempt(db, `SELECT 1 FROM ${table}`),
+              ).resolves.toMatchObject({ code: "42501" });
+            }
+
+            await role(db, null);
+            await expect(
+              attempt(
+                db,
+                `UPDATE ${table} SET tenant_id = tenant_id WHERE tenant_id = $1`,
+                [org.tenant],
+              ),
+            ).resolves.toMatchObject({ ok: false });
+            await expect(
+              attempt(db, `DELETE FROM ${table} WHERE tenant_id = $1`, [
+                org.tenant,
+              ]),
+            ).resolves.toMatchObject({ ok: false });
+          }
+        });
+      });
+    });
+
+    describe("what the table itself refuses", () => {
+      const COLUMNS =
+        "tenant_id, legal_entity_id, bank_account_id, currency, observation_id, source_lane, standing, booking_status, bank_date, direction, amount_minor, description, bank_reference, statement_id, row_number, row_sha256, row_place, explanation, withdrawal_reason, supersedes_observation_id, recorded_at, recorded_by, recorded_by_assignment_id";
+
+      const copy = async (from: string, changes: Record<string, string>) => {
+        await role(db, null);
+
+        return await attempt(
+          db,
+          `INSERT INTO private.bank_evidence_observations (${COLUMNS})
+           SELECT ${COLUMNS.split(", ")
+             .map((column) =>
+               column === "observation_id"
+                 ? "gen_random_uuid()"
+                 : (changes[column] ?? column),
+             )
+             .join(", ")}
+             FROM private.bank_evidence_observations WHERE observation_id = $1`,
+          [from],
+        );
+      };
+
+      it("counts a row once, keeps lanes apart and never calls staff evidence a statement", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: [FEE] });
+          const [row] = await shown(db, org);
+          const imported = readText(row?.observation_id);
+
+          const word = readText(
+            (
+              await send(
+                db,
+                org,
+                "confirm_bank_evidence",
+                confirming(org, account),
+              )
+            ).observation_id,
+          );
+
+          const link = (id: string) => ({
+            supersedes_observation_id: `'${id}'::uuid`,
+          });
+
+          await expect(copy(imported, {})).resolves.toMatchObject({
+            code: "23505",
+          });
+          await expect(copy(word, link(imported))).resolves.toMatchObject({
+            code: "23514",
+          });
+          await expect(
+            copy(imported, {
+              ...link(imported),
+              standing: "'withdrawn'",
+              amount_minor: "1",
+            }),
+          ).resolves.toMatchObject({ code: "23514" });
+          await expect(
+            copy(word, { source_lane: "'statement_import'" }),
+          ).resolves.toMatchObject({ code: "23514" });
+          await expect(
+            copy(imported, { source_lane: "'staff_confirmed'" }),
+          ).resolves.toMatchObject({ code: "23514" });
+          await expect(
+            copy(word, { currency: "'eur'" }),
+          ).resolves.toMatchObject({ code: "23503" });
+          await expect(copy(word, link(word))).resolves.toMatchObject({
+            ok: true,
+          });
+          await expect(copy(word, link(word))).resolves.toMatchObject({
+            code: "23505",
+          });
+        });
+      });
+    });
+
+    describe("two people at once", () => {
+      const twoSessions = async (
+        run: (given: {
+          org: Org;
+          account: string;
+          s1: Client;
+          s2: Client;
+          pid: number;
+        }) => Promise<void>,
+      ) => {
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        await Promise.all([s1.connect(), s2.connect()]);
+
+        try {
+          await db.query("BEGIN");
+          const org = await oneEntityTenant(db);
+          const account = await addAccount(db, org);
+          await role(db, null);
+          await db.query("COMMIT");
+          committed.tenants.push(org.tenant);
+          committed.users.push(org.finance.user);
+          await s1.query("BEGIN");
+          await s2.query("BEGIN");
+          await run({ org, account, s1, s2, pid: await pidOf(s2) });
+        } finally {
+          await Promise.all([s1.end(), s2.end()]);
+        }
+      };
+
+      it("imports one file that two people send at the same moment once", async () => {
+        await twoSessions(async ({ org, account, s1, s2, pid }) => {
+          const sending = { account, rows: MARCH };
+          const one = await importing(s1, org, sending);
+          const two = await importing(s2, org, sending);
+          const first = await send(s1, org, "import_bank_statement", one);
+          expect(first).toMatchObject(APPLIED);
+          const waiting = send(s2, org, "import_bank_statement", two);
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toEqual({
+            outcome: "already_imported",
+            statement_id: first.statement_id,
+          });
+          await s2.query("COMMIT");
+          await inTx(db, async () => {
+            await expect(shown(db, org)).resolves.toHaveLength(3);
+          });
+        });
+      });
+
+      it("imports nothing on a comparison that a withdrawal changed first", async () => {
+        await twoSessions(async ({ org, account, s1, s2, pid }) => {
+          const statement = await admitted(s1, org, { account, rows: MARCH });
+          await s1.query("COMMIT");
+          await s1.query("BEGIN");
+
+          const later = await importing(s2, org, {
+            account,
+            rows: [FEE, bankRow("2026-03-09", 1, "INTEREST")],
+          });
+
+          await send(
+            s1,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, statement),
+          );
+          const waiting = send(s2, org, "import_bank_statement", later);
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toEqual(STALE);
+          await s2.query("COMMIT");
+          await inTx(db, async () => {
+            await expect(shown(db, org)).resolves.toEqual([]);
+          });
+        });
+      });
+
+      it("keeps the shared row when the import comes before the withdrawal", async () => {
+        await twoSessions(async ({ org, account, s1, s2, pid }) => {
+          const statement = await admitted(s1, org, { account, rows: MARCH });
+          await s1.query("COMMIT");
+          await s1.query("BEGIN");
+          await admitted(s1, org, {
+            account,
+            rows: [FEE, bankRow("2026-03-09", 1, "INTEREST")],
+          });
+
+          const waiting = send(
+            s2,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, statement),
+          );
+
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toMatchObject({ withdrawn_count: 2 });
+          await s2.query("COMMIT");
+          await inTx(db, async () => {
+            await expect(lines(db, org)).resolves.toEqual([
+              "2026-03-04 -250 CARD FEE",
+              "2026-03-09 +1 INTEREST",
+            ]);
+          });
+        });
+      });
+
+      it("imports nothing for a person who lost the right after the check", async () => {
+        await twoSessions(async ({ org, account, s1, s2, pid }) => {
+          const command = await importing(s2, org, { account, rows: MARCH });
+          await s2.query("COMMIT");
+          await s2.query("BEGIN");
+          await s1.query(
+            "UPDATE authz.memberships SET is_active = false WHERE id = $1",
+            [org.finance.assignment],
+          );
+
+          const waiting = callBank(
+            s2,
+            org.finance,
+            "import_bank_statement",
+            command,
+          );
+
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toMatchObject({
+            error: { code: "42501" },
+          });
+          await s2.query("COMMIT");
+          await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
+            "private.bank_statements": 0,
+            "private.bank_evidence_observations": 0,
+          });
+        });
+      });
+
+      it("holds up neither the books nor the entity while a statement comes in", async () => {
+        await twoSessions(async ({ org, account, s1, s2 }) => {
+          await admitted(s1, org, { account, rows: MARCH });
+          await s2.query("SET LOCAL lock_timeout = '1s'");
+
+          for (const sql of [
+            "SELECT pg_advisory_xact_lock(hashtextextended('accounting_books:' || $1, 0))",
+            "SELECT 1 FROM public.legal_entities WHERE tenant_id = $1::uuid FOR UPDATE",
+            "SELECT 1 FROM public.funds WHERE tenant_id = $1::uuid FOR UPDATE",
+          ]) {
+            await expect(launch(s2, sql, [org.tenant])).resolves.toMatchObject({
+              ok: true,
+            });
+          }
+
+          await s1.query("COMMIT");
+        });
+      });
+    });
+  },
+);
