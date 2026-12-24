@@ -488,15 +488,19 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     expect(mount !== null).toBe(surface !== "the donor portal");
   });
 
-  it("renders no reporter for a session with no limit", async () => {
+  it("renders the reporter without deadlines for a session with no limit, so that typed text can still be covered (AL-2671, FR-155)", async () => {
     const mount = findElement(
       await inRequest(render),
       StaffIdleLimitFromRequest,
     );
 
-    expect(mount).not.toBeNull();
-    await expect(
-      inRequest(() => resolveAsyncElement(mount)),
-    ).resolves.toBeNull();
+    const reporter = await inRequest(() => resolveAsyncElement(mount));
+    assert.isTrue(isValidElement(reporter));
+    expect(reporter.type).toBe(StaffIdleLimit);
+    expect(reporter.props).toEqual({
+      deadlines: null,
+      appName,
+      holdTypedWork: true,
+    });
   });
 });

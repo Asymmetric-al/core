@@ -359,19 +359,13 @@ describe("an API request that meets an expired staff session", () => {
   it.each([
     ["nothing says why it ended", async () => ({})],
     [
-      "the person signed out",
-      async () => ({
-        [SIGN_OUT_MARKER]: `signed_out.${await signalOf("session-a")}.${START}`,
-      }),
-    ],
-    [
       "only an earlier session expired",
       async () => ({
         [MARKER]: `expired.${await signalOf("session-0")}.${START}`,
       }),
     ],
   ])(
-    "still clears the cookies of a session the provider no longer has, when %s",
+    "says that a session the provider no longer has expired, and leaves its cookies to the page, when %s (FR-155)",
     async (_label, marker) => {
       const { jar } = await refusal();
 
@@ -381,10 +375,25 @@ describe("an API request that meets an expired staff session", () => {
         ...(await marker()),
       });
 
-      expect(response.cookies.get(SESSION)?.maxAge).toBe(0);
-      expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
+      expect(response.cookies.get(MARKER)?.value).toBe(
+        `expired.${await signalOf("session-a")}.${START}`,
+      );
+      expect(namesWritten(response)).toEqual([MARKER]);
     },
   );
+
+  it("still clears the cookies of a session the provider no longer has, when the person signed out", async () => {
+    const { jar } = await refusal();
+
+    const response = await open("/api/admin/domains", {
+      [SESSION]: jar[SESSION] ?? "",
+      "asym-session": jar["asym-session"] ?? "",
+      [SIGN_OUT_MARKER]: `signed_out.${await signalOf("session-a")}.${START}`,
+    });
+
+    expect(response.cookies.get(SESSION)?.maxAge).toBe(0);
+    expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
+  });
 });
 
 describe("a session that lives on although a marker names it", () => {

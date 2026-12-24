@@ -87,7 +87,7 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 
 ### Requirement: Typed Work Survives An Expired Session For The Same Person Only
 
-When a session with a Core time limit expires while a page of Mission Control, Web Studio, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the expiry, or was still waiting when the session ended, MUST NOT be sent by itself after the return.
+When a session ends by its Core time limit, or because the sign-in service says it is gone or refuses to renew it, a page of Mission Control, Web Studio, the missionary workspace or the donor portal that holds unsaved typing MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the end, or still waited then, MUST NOT be sent by itself after the return.
 
 #### Scenario: The same person signs in again
 
@@ -98,9 +98,17 @@ When a session with a Core time limit expires while a page of Mission Control, W
 
 #### Scenario: A login without a time limit
 
-- **GIVEN** a donor or a missionary whose login has no staff membership, and so no Core time limit
-- **WHEN** their session ends
-- **THEN** no cover is shown, and unsaved typing is not promised to survive
+- **GIVEN** a donor or a missionary whose login has no staff membership, and so no Core time limit, has typed half a message
+- **WHEN** the sign-in service answers that their session was revoked, or refuses to renew it
+- **THEN** the page is covered and keeps the typing, as a staff page is
+- **AND** it shows the typing again after the same person signs in again
+
+#### Scenario: The sign-in service gives no answer
+
+- **GIVEN** a page holds unsaved typing
+- **WHEN** the connection drops, or the sign-in service fails, is too busy or limits requests
+- **THEN** the page is not covered
+- **AND** a page that is already covered stays covered
 
 #### Scenario: Another person signs in at the same browser
 
