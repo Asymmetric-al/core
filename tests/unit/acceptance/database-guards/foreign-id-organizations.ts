@@ -279,6 +279,16 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       account_role: "processor_clearing",
       debit_amount: cents,
     }),
+    "private.accounting_native_preparations": ({ marker, year }) => {
+      const content = JSON.stringify({ note: `${marker} opening` });
+
+      return {
+        fiscal_year_first_month: 1,
+        opening_date: `${year}-01-01`,
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
     "private.accounting_policy_versions": ({ marker }) => {
       const content = JSON.stringify({ choices: {}, note: `${marker} rules` });
 
