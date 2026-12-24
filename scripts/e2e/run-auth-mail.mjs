@@ -91,10 +91,6 @@ export function authMailEnvFromStatus(
     );
   }
 
-  // The database is judged as every local-only tool judges one
-  // (isLoopbackDatabaseUrl): node-postgres, which the journeys write
-  // memberships through, follows a host in the URL's query over the one the
-  // URL shows (AL-2674). The HTTP addresses have no such query.
   const addresses = ["API_URL", "MAILPIT_URL", "DB_URL"];
 
   if (storageKeys) {
