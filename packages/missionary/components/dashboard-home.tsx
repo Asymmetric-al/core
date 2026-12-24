@@ -31,6 +31,7 @@ import { buildMissionaryDashboardView } from "./dashboard-view";
 import { GivingBreakdownChartContent } from "./giving-breakdown-chart";
 import {
   LatestUpdatesCard,
+  LoadOrRetry,
   NeedsYouCard,
   RecentGiftsCard,
   SupportCard,
@@ -110,15 +111,31 @@ function HomeFrame({
   );
 }
 
-function GivingTrendCard({
+function commitmentLineText({
   metrics,
   committedCents,
   committedCurrency,
+  commitmentsFailed,
 }: {
   metrics: DonationMetrics;
   committedCents: number | null;
   committedCurrency: string | null;
+  commitmentsFailed: boolean;
 }) {
+  if (commitmentsFailed) {
+    return "We couldn’t load what partners have committed, so there’s no commitment line.";
+  }
+
+  return metrics.currency &&
+    metrics.currency === committedCurrency &&
+    committedCents !== null &&
+    committedCents > 0
+    ? "The dashed line is what partners have committed each month right now."
+    : "A commitment line is shown only when its currency matches these gifts.";
+}
+
+function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
+  const { metrics, committedCents, committedCurrency } = props;
   const titleId = React.useId();
 
   return (
@@ -128,13 +145,7 @@ function GivingTrendCard({
           <h2 id={titleId}>Giving by month</h2>
         </CardTitle>
         <CardDescription className="col-span-full">
-          The last 13 months.{" "}
-          {metrics.currency &&
-          metrics.currency === committedCurrency &&
-          committedCents !== null &&
-          committedCents > 0
-            ? "The dashed line is what partners have committed each month right now."
-            : "A commitment line is shown only when its currency matches these gifts."}
+          The last 13 months. {commitmentLineText(props)}
         </CardDescription>
         <CardAction className="-mt-1.5">
           <Link
@@ -146,11 +157,18 @@ function GivingTrendCard({
         </CardAction>
       </CardHeader>
       <CardContent>
-        <GivingBreakdownChartContent
-          metrics={metrics}
-          committedCents={committedCents}
-          committedCurrency={committedCurrency}
-        />
+        <LoadOrRetry
+          failed={Boolean(metrics.error)}
+          loading={metrics.isLoading}
+          message="We couldn’t load your giving chart."
+          onRetry={metrics.retry}
+        >
+          <GivingBreakdownChartContent
+            metrics={metrics}
+            committedCents={committedCents}
+            committedCurrency={committedCurrency}
+          />
+        </LoadOrRetry>
       </CardContent>
     </Card>
   );
@@ -267,6 +285,7 @@ function DashboardHomeContent({
   const { support } = buildMissionaryDashboardView(snapshot);
   const committedCents = support?.monthlyCommittedCents ?? null;
   const committedCurrency = support?.monthlyCommittedCurrency ?? null;
+  const commitmentsFailed = snapshot?.support?.monthlyPartnerCount === null;
 
   const formatDay = (value: string) =>
     localeFormat.formatDate(value, SHORT_DAY);
@@ -309,6 +328,8 @@ function DashboardHomeContent({
               lastMonthCents={metrics.lastMonth.total}
               yearCents={metrics.yearToDate.total}
               monthlyPartners={monthlyPartnerCount(snapshot)}
+              commitmentsFailed={commitmentsFailed}
+              onRetryCommitments={portalQuery.refetch}
               notIncluded={supportNotIncluded(snapshot?.support)}
               metricsLoading={metrics.isLoading}
               metricsFailed={Boolean(metrics.error)}
@@ -319,6 +340,8 @@ function DashboardHomeContent({
           <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-2">
             <RecentGiftsCard
               gifts={recentGifts(snapshot)}
+              failed={snapshot?.recentGifts === null}
+              onRetry={portalQuery.refetch}
               formatDay={formatDay}
             />
           </div>
@@ -327,11 +350,14 @@ function DashboardHomeContent({
               metrics={metrics}
               committedCents={committedCents}
               committedCurrency={committedCurrency}
+              commitmentsFailed={commitmentsFailed}
             />
           </div>
         </div>
         <LatestUpdatesCard
           updates={snapshot?.ministryUpdates ?? []}
+          failed={snapshot?.ministryUpdates === null}
+          onRetry={portalQuery.refetch}
           formatDay={formatDay}
         />
       </div>

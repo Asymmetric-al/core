@@ -375,7 +375,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
     });
 
   it("a restricted donor's relationship is an anonymous partner; the stats stay", () => {
-    const rook = snapshot().donorRelationships.find((d) => d.id === ROOK);
+    const rook = snapshot().donorRelationships?.find((d) => d.id === ROOK);
     assert.isDefined(rook);
     expect(rook).toMatchObject({
       displayName: "Anonymous partner",
@@ -398,7 +398,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
   it("a gift keeps its donor id only when its donor was read and is shown (Q1): amounts and dates stay", () => {
     const gifts = snapshot().recentGifts;
     expect(
-      gifts.map(({ id, donorId, amountCents, date }) => ({
+      gifts?.map(({ id, donorId, amountCents, date }) => ({
         id,
         donorId,
         amountCents,
@@ -429,13 +429,13 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
 
   it("a task keeps the donor id and hides the restricted donor's name, e-mail and photo", () => {
     const tasks = snapshot().tasks;
-    expect(tasks.find((t) => t.id === "task-rook")).toHaveProperty("donor", {
+    expect(tasks?.find((t) => t.id === "task-rook")).toHaveProperty("donor", {
       id: ROOK,
       name: "Anonymous partner",
       email: null,
       avatar_url: null,
     });
-    expect(tasks.find((t) => t.id === "task-sage")).toHaveProperty("donor", {
+    expect(tasks?.find((t) => t.id === "task-sage")).toHaveProperty("donor", {
       id: SAGE,
       name: "Donor Sage",
       email: "sage@example.test",

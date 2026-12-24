@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
@@ -105,7 +105,7 @@ describe("monthly support on Home", () => {
 
     expect(
       Object.fromEntries(
-        donorRelationships.map((row) => [row.id, row.hasActivePledge]),
+        donorRelationships?.map((row) => [row.id, row.hasActivePledge]),
       ),
     ).toEqual({
       taylor: true,
@@ -151,7 +151,14 @@ describe("monthly support on Home", () => {
     await expect(readMonthlySupport(sessionClient)).rejects.toMatchObject({
       status: 500,
     });
-    await expect(home(sessionClient)).rejects.toMatchObject({ status: 500 });
+    const logged = vi.spyOn(console, "error").mockReturnValue();
+    expect((await home(sessionClient)).support).toMatchObject({
+      monthlyPartnerCount: null,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+    });
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it("asks only for the partners of the page", async () => {

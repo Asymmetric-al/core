@@ -124,6 +124,18 @@ export function buildNeedsYou({
 
   const items: NeedsYouItem[] = [];
 
+  if (snapshot.recentGifts === null) {
+    items.push({
+      id: "thank",
+      kind: "thank",
+      tone: "info",
+      title: "Couldn’t check for gifts to thank",
+      detail: "Open Partners to see who gave.",
+      href: "/donors",
+      action: "Open Partners",
+    });
+  }
+
   if (tasks === "unavailable") {
     items.push({
       id: "overdue-tasks",
@@ -231,9 +243,10 @@ export function postTypeLabel(postType: string) {
 export function monthlyPartnerCount(
   snapshot: MissionaryPortalSnapshot | undefined | null,
 ) {
-  return (
-    snapshot?.support?.monthlyPartnerCount ??
-    snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
-      .length
-  );
+  const counted = snapshot?.support?.monthlyPartnerCount;
+
+  return counted === undefined
+    ? snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
+        .length
+    : (counted ?? undefined);
 }
