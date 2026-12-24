@@ -1,13 +1,10 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import {
-  pagePublicationState,
-  readPagePublicationHeads,
-} from "@asym/api/cms/publish/page-publication";
 import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { rpcArgs, toJson } from "@asym/database/types";
+import { readLinkedPageAddress } from "@asym/lib/payments/checkout-designations";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -17,17 +14,21 @@ import {
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { readPagePublication } from "./page-publication";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { pageVersionSave, readPublishDocuments } from "./ports/service-port";
+import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
   normalizeSitePagePath,
+  readLinkAddresses,
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
+import { pageVersionSave } from "./stale-document";
 import {
   openCoreSession,
+  readLinkedSiteHosts,
   readLiveSitePages,
   readPublishHosts,
 } from "./tenancy/core-session";
@@ -38,7 +39,6 @@ import type {
   SerializedNavigationPublish,
 } from "./publish-serializer";
 import type { CoreSession } from "./tenancy/core-session";
-import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
 import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -650,7 +650,31 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   };
 }
 
-async function readMissingPagePaths(
+const GIVING_LIST_ADDRESS = "/#support-our-ministry";
+
+const givingFundAnswer = z.object({
+  data: z.tuple([z.object({ fund_id: z.guid().nullable() })]),
+  error: z.null(),
+});
+
+async function readGivingListEmpty(
+  session: CoreSession,
+): Promise<boolean | null> {
+  const answer = givingFundAnswer.safeParse(
+    await session.client.rpc("web_studio_organization_giving_fund", {
+      p_tenant_id: session.tenantId,
+    }),
+  );
+
+  return answer.success ? answer.data.data[0].fund_id === null : null;
+}
+
+type DraftLinkChecks = {
+  missingPagePaths: string[] | null;
+  linksToEmptyGivingList?: boolean | null;
+};
+
+async function checkDraftLinks(
   session: CoreSession,
   input: {
     siteId: string;
@@ -658,16 +682,16 @@ async function readMissingPagePaths(
     docId: string;
     latest: Promise<{ version: object } | null>;
   },
-): Promise<string[] | null> {
+): Promise<DraftLinkChecks> {
   try {
-    const [ownHosts, livePages, latest] = await Promise.all([
+    const [publishHosts, livePages, latest] = await Promise.all([
       readPublishHosts(session),
       readLiveSitePages(session, input.siteId, input.locale),
       input.latest,
     ]);
 
     if (!isJsonBodyRecord(latest?.version)) {
-      return null;
+      return { missingPagePaths: null };
     }
 
     const sitePagePaths = new Map(livePages).set(
@@ -675,17 +699,42 @@ async function readMissingPagePaths(
       normalizeSitePagePath(latest.version.slug),
     );
 
-    const { referencedPagePaths } = serializePageForPublish(latest.version, {
+    const { body } = serializePageForPublish(latest.version, {
       mediaAltById: new Map(),
       sitePagePaths,
-      ownHosts,
+      ownHosts: publishHosts,
     });
+
+    const links = readLinkAddresses(body);
+
+    const siteHosts = await readLinkedSiteHosts(
+      session,
+      input.siteId,
+      links,
+      publishHosts,
+    );
 
     const open = new Set(sitePagePaths.values());
 
-    return referencedPagePaths.filter((path) => !open.has(path));
+    const missing = links.flatMap((href) => {
+      const address = readLinkedPageAddress(href, siteHosts);
+
+      return address === null || open.has(address) ? [] : [address];
+    });
+
+    const givingLists = new Set([
+      GIVING_LIST_ADDRESS,
+      ...[...siteHosts].map((host) => `https://${host}${GIVING_LIST_ADDRESS}`),
+    ]);
+
+    return {
+      missingPagePaths: [...new Set(missing)].sort(),
+      linksToEmptyGivingList: links.some((href) => givingLists.has(href))
+        ? await readGivingListEmpty(session)
+        : false,
+    };
   } catch {
-    return null;
+    return { missingPagePaths: null };
   }
 }
 
@@ -769,7 +818,7 @@ function headsHandler({
 
     const canPublish = canPublishWebStudio(actor);
 
-    const [headRead, navDocs, latestPageVersion, missingPagePaths] =
+    const [headRead, navDocs, latestPageVersion, linkChecks] =
       await Promise.all([
         readWebStudioReleaseHead(session.client, {
           tenantId: actor.tenantId,
@@ -786,7 +835,7 @@ function headsHandler({
           : Promise.resolve([]),
         latestVersion,
         docKind === "page" && canPublish
-          ? readMissingPagePaths(session, {
+          ? checkDraftLinks(session, {
               siteId,
               locale,
               docId,
@@ -804,7 +853,7 @@ function headsHandler({
       orgDefaultReach: headRead.value.orgDefaultReach,
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
-      missingPagePaths,
+      ...linkChecks,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
@@ -817,12 +866,6 @@ function headsHandler({
 }
 
 const PAGE_PUBLICATION_MAX_IDS = 100;
-
-const latestPageVersionSchema = z.object({
-  id: uuid,
-  parent: z.union([uuid, z.object({ id: uuid })]),
-  updatedAt: z.iso.datetime({ offset: true }),
-});
 
 function parsePageIds(raw: string | null): string[] | null {
   const ids = [
@@ -839,53 +882,6 @@ function parsePageIds(raw: string | null): string[] | null {
     ids.every((id) => HEX_UUID.test(id))
     ? ids
     : null;
-}
-
-async function readLatestPageVersions(
-  req: PayloadRequest,
-  tenantId: string,
-  ids: readonly string[],
-): Promise<Map<string, { id: string; updatedAt: string }> | null> {
-  if (!isCallable(req.payload?.findVersions)) {
-    return null;
-  }
-
-  try {
-    const result = await req.payload.findVersions({
-      collection: "pages",
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      select: { parent: true, updatedAt: true },
-      user: req.user,
-      where: {
-        and: [
-          { parent: { in: [...ids] } },
-          { latest: { equals: true } },
-          { "version.tenant": { equals: tenantId } },
-        ],
-      },
-    });
-
-    return new Map(
-      result.docs.flatMap((doc) => {
-        const parsed = latestPageVersionSchema.safeParse(doc);
-
-        if (!parsed.success) {
-          return [];
-        }
-
-        const { parent, id, updatedAt } = parsed.data;
-        const parentId = isString(parent) ? parent : parent.id;
-
-        return [[parentId, { id, updatedAt }]];
-      }),
-    );
-  } catch {
-    return null;
-  }
 }
 
 function pagePublicationHandler({
@@ -923,26 +919,15 @@ function pagePublicationHandler({
       );
     }
 
-    const [heads, latest] = await Promise.all([
-      readPagePublicationHeads(session.client, {
-        tenantId: actor.tenantId,
-        docIds: ids,
-        locale,
-      }),
-      readLatestPageVersions(req, actor.tenantId, ids),
-    ]);
+    const publication = await readPagePublication(req, session, {
+      tenantId: actor.tenantId,
+      ids,
+      locale,
+    });
 
-    if (!heads.ok || !latest) {
-      return json({ error: "Could not read publication state." }, 503);
-    }
-
-    const states: Record<string, PagePublicationState> = {};
-
-    for (const [id, version] of latest) {
-      states[id] = pagePublicationState(heads.value.get(id) ?? null, version);
-    }
-
-    return json({ states });
+    return publication
+      ? json(publication)
+      : json({ error: "Could not read publication state." }, 503);
   };
 }
 

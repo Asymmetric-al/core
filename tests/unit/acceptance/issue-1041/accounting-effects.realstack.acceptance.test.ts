@@ -1648,7 +1648,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("hangs nothing on a gift table and is named by no other function", async () => {
+    it("hangs nothing on a gift table and is named only by the functions of the books", async () => {
       await expect(
         countOf(
           db,
@@ -1665,14 +1665,22 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(rows.map((row) => readText(readRow(row).name))).toStrictEqual([
+        "private.accounting_gift_admission",
         "private.accounting_gift_content",
         "private.accounting_gift_kind",
         "private.accounting_mapping_coverage",
         "private.accounting_mapping_waiting",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
+        "private.accounting_release_candidate",
+        "private.accounting_release_complete",
+        "private.accounting_release_evidence",
+        "private.accounting_release_lines",
         "private.accounting_terms_sets",
         "tenant_guard.admit_posted_gift_to_accounting",
+        "tenant_guard.create_accounting_release",
+        "tenant_guard.read_accounting_release",
+        "tenant_guard.read_accounting_release_review",
       ]);
     });
   },

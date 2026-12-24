@@ -1,3 +1,7 @@
+import {
+  QUICKBOOKS_CALLBACK_PATH,
+  leaveCallback,
+} from "@asym/api/admin/accounting/connection-return";
 import { DOMAIN_PROBE_PATH } from "@asym/auth/domain-probe";
 import {
   admitExemptRequest,
@@ -82,6 +86,31 @@ const authProxy = createAuthMiddleware({
   webStudio: { readCookie: readWebStudioTenantCookie },
   resolvePage: async (page) => await dataToolsPage(page),
 });
+
+async function authorize(
+  request: NextRequest,
+  parseAddress: typeof parseTenantAddress,
+) {
+  const response = await authProxy(request, undefined, parseAddress);
+
+  if (
+    request.nextUrl.pathname !== QUICKBOOKS_CALLBACK_PATH ||
+    response.status < 400
+  ) {
+    return response;
+  }
+
+  const left = leaveCallback(
+    request,
+    response.status === 401 ? "wrong_session" : "unavailable",
+  );
+
+  for (const cookie of response.cookies.getAll()) {
+    left.cookies.set(cookie);
+  }
+
+  return left;
+}
 
 function refuseServiceWorker(request: NextRequest): NextResponse | null {
   if (!request.headers.has("service-worker")) {
@@ -231,11 +260,7 @@ export async function runProxy(
   }
 
   if (!isServeUnderPathsEnabled()) {
-    return await authProxy(
-      withoutFrontHeaders(request),
-      undefined,
-      parseAddress,
-    );
+    return await authorize(withoutFrontHeaders(request), parseAddress);
   }
 
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
@@ -266,9 +291,8 @@ export async function runProxy(
 
   const response =
     answerAdmittedRedirect(request, legacyRedirects) ??
-    (await authProxy(
+    (await authorize(
       asStampedRequest(request, admission.origin, admission.visitor),
-      undefined,
       parseAddress,
     ));
 

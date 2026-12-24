@@ -15,6 +15,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { crmPersonRecordDocument } from "../admin/crm-person-record-document";
 import {
   callerFetch,
   callerHeaders,
@@ -275,12 +276,9 @@ const functions = new Set([
   "record_missionary_partner_activity",
   "update_own_profile",
   "donor_own_avatar_state",
-  "posted_gift_effective_lines_for_staff",
-  "staff_donor_intake_gifts",
-  "staff_donor_legacy_gifts",
   "admin_missionary_directory_rows",
+  "staff_crm_person_record",
   "staff_donor_activities",
-  "staff_pledge_givers",
 ]);
 
 afterEach(() => {
@@ -555,6 +553,7 @@ async function serveSession({ pathname, searchParams }: URL, req: Request) {
   const body =
     single ||
     name === "update_own_profile" ||
+    name === "staff_crm_person_record" ||
     taskReply(name) !== null ||
     data === null ||
     Array.isArray(data)
@@ -847,18 +846,24 @@ describe("missionary handler delegation", () => {
     "preserves staff read refusal on %s",
     async (reader) => {
       fake.role = "staff";
-      fake.tableReply.mockImplementation((name: string) => {
-        if (name === "donors") {
-          return query({ id });
+      fake.tableReply.mockReturnValue(query([]));
+      fake.rpcReply.mockImplementation((name: string) => {
+        if (name === reader) {
+          return query(null, {
+            code: "42501",
+            message: "Insufficient privilege",
+          });
         }
 
-        return query(name === "contribution_approval_policies" ? null : []);
+        return query(
+          name === "staff_crm_person_record"
+            ? crmPersonRecordDocument(
+                { donors: [{ id }] },
+                { p_donor_id: id, p_limit: 100 },
+              )
+            : [],
+        );
       });
-      fake.rpcReply.mockImplementation((name: string) =>
-        name === reader
-          ? query(null, { code: "42501", message: "Insufficient privilege" })
-          : query([]),
-      );
 
       expectedToken = "staff-fixture";
 
@@ -891,12 +896,20 @@ describe("missionary handler delegation", () => {
     "enforces CRM record read access for %s",
     async (role) => {
       fake.role = role;
-      fake.tableReply.mockReturnValue(query(null));
+      fake.tableReply.mockReturnValue(query([]));
+      fake.rpcReply.mockImplementation((name: string) =>
+        query(name === "staff_crm_person_record" ? null : []),
+      );
       const response = await crm.GET(crmRequest(id));
       expect(response.status).toBe(role === "staff" ? 404 : 403);
       expect(
         observed.from.mock.calls.map(([table]: unknown[]) => table),
-      ).toEqual(role === "staff" ? ["donors"] : []);
+      ).toEqual(role === "staff" ? ["donor_merge_candidates"] : []);
+      expect(observed.rpc.mock.calls.map(([name]) => name)).toEqual(
+        role === "staff"
+          ? ["staff_crm_person_record", "staff_donor_activities"]
+          : [],
+      );
     },
   );
 

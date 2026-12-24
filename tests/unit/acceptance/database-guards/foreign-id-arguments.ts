@@ -117,6 +117,16 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
+    "confirm_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "consume_accounting_connection.state_sha256":
+      "private.accounting_connection_attempts:state_sha256",
+    "reject_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "stage_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "stage_accounting_connection.credential_key_id": null,
+    "stage_accounting_connection.external_id": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
@@ -194,6 +204,20 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_own_media_finalize.asset_id": "missionary photo",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
+    "change_accounting_period.period_start":
+      "private.accounting_period_changes:period_start",
+    "create_accounting_release.review_sha256":
+      "private.accounting_releases:review_sha256",
+    "read_accounting_release.release_id": "private.accounting_releases",
+    "read_accounting_release_review.after_posted_gift_id":
+      "public.posted_gifts",
+    "read_accounting_entries.after_entry_id": "private.accounting_entries",
+    "read_accounting_entries.chart_entry_id":
+      "private.accounting_accounts:account_id",
+    "read_accounting_entries.fund_id": "public.funds",
+    "read_accounting_entries.period_start":
+      "private.accounting_entries:entry_date",
+    "read_accounting_entry.entry_id": "private.accounting_entries",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -237,9 +261,16 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_account_commands:command_id",
+    "change_accounting_period.command_id":
+      "private.accounting_period_changes:command_id",
+    "confirm_accounting_connection.command_id":
+      "private.accounting_destination_connections:command_id",
+    "post_accounting_entry.command_id": "private.accounting_entries:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_accounting_release.command_id":
+      "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
@@ -450,14 +481,24 @@ const VALUES = new Map<string, Json>(
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
     "change_accounting_account.number": "1000",
+    "change_accounting_period.action": "reopen_to_open",
+    "change_accounting_period.expected_revision": 1,
+    "post_accounting_entry.preview_sha256": "a".repeat(64),
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
+    "begin_accounting_connection.provider": "quickbooks_online",
+    "consume_accounting_connection.provider": "quickbooks_online",
+    "begin_accounting_connection.scopes": ["com.intuit.quickbooks.accounting"],
+    "begin_accounting_connection.state_sha256": "a".repeat(64),
+    "reject_accounting_connection.reason": "declined",
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
     "correct_posted_gift.action": "fund_correction",
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_release_review.period_start": null,
+    "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",

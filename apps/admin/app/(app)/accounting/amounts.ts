@@ -31,10 +31,11 @@ const USD = new Intl.NumberFormat("en-US", {
 });
 
 export const inDollars = (cents: number | string) => {
-  const whole = BigInt(cents);
+  const signed = BigInt(cents);
+  const whole = signed < 0n ? -signed : signed;
   const part = String(whole % 100n).padStart(2, "0");
 
-  return `${USD.format(whole / 100n)}.${part}`;
+  return `${signed < 0n ? "-" : ""}${USD.format(whole / 100n)}.${part}`;
 };
 
 export const plainAmount = (hundredths: number) =>

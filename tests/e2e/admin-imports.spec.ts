@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, Request, Route } from "@playwright/test";
 import { z } from "zod";
@@ -40,6 +41,10 @@ function status(overrides: Partial<Status> = {}): Status {
     discard_at: null,
     discarded: false,
     purge_problem: null,
+    source: "old-crm",
+    created_at: "2026-12-22T15:00:00Z",
+    legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
+    reversal: null,
     ...overrides,
   };
 }
@@ -215,7 +220,7 @@ test("A batch in progress is shown as in progress until its counts match", async
   );
 
   await expect(
-    page.getByRole("button", { name: "Reverse this import" }),
+    page.getByRole("button", { name: "Prepare reversal" }),
   ).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-slot="badge"]')).toHaveText("Imported");
   await expect(page.getByText("In progress")).toHaveCount(0);
@@ -290,7 +295,13 @@ test("The file goes straight to storage and its rejected rows block the import",
         state: "rejected",
         cursor: 4,
         rejected: 1,
-        errors: [{ row_no: 3, code: "gift_target_missing" }],
+        errors: [
+          {
+            row_no: 3,
+            code: "invalid_gift",
+            detail: { field: "amount", reason: "amount_format", value: "-500" },
+          },
+        ],
       }),
     ],
     {
@@ -351,7 +362,9 @@ test("The file goes straight to storage and its rejected rows block the import",
 
   const rejects = page.getByRole("table", { name: "Rejected rows" });
   await expect(
-    rejects.getByRole("row", { name: /3 gift_target_missing/ }),
+    rejects.getByRole("row", {
+      name: /^3 "amount" must be a whole number .* In the file: -500 invalid_gift$/,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Import these records" }),
@@ -487,9 +500,9 @@ for (const phase of ["apply", "reverse"] as const) {
     await reopen.press("Enter");
     await expect(page).toHaveURL(batchPage.toString());
     await expect(page.getByLabel("Reason for resuming")).toBeVisible();
-    await expect(page.getByLabel("Reason for stopping")).toHaveCount(
-      phase === "apply" ? 1 : 0,
-    );
+    await expect(
+      page.getByRole("button", { name: "Stop this import" }),
+    ).toHaveCount(phase === "apply" ? 1 : 0);
     expect(
       seen.filter(({ url }) => url.searchParams.has("active")).length,
     ).toBeGreaterThanOrEqual(2);
@@ -544,7 +557,7 @@ test("A paused batch resumes in its phase with a reason", async ({ page }) => {
   ]);
 });
 
-test("An imported batch reverses with a reason inside its window", async ({
+test("The keyboard alone archives an import's people, after a dialog that changes nothing by itself", async ({
   page,
 }) => {
   const seen = await serveImports(
@@ -558,26 +571,85 @@ test("An imported batch reverses with a reason inside its window", async ({
     ],
     {
       reverse_import: status({
-        state: "reversing",
-        phase: "reverse",
-        cursor: 0,
+        state: "reversed",
         actual: EXPECTED,
+        reversal: {
+          people_archived: 2,
+          people_kept: 1,
+          gifts_stay: 3,
+          funds_stay: 1,
+        },
       }),
     },
   );
 
-  await page.goto(batchPage.toString());
-
-  await expect(page.getByText("Imported", { exact: true })).toBeVisible();
-  await page.getByLabel("Reason for reversing").fill("Wrong file");
-  await page.getByRole("button", { name: "Reverse this import" }).click();
-  await expect(page.getByRole("status")).toContainText("In progress");
-
-  expect(
+  const posts = () =>
     seen
       .filter((request) => request.method === "POST")
-      .map((request) => request.body),
-  ).toEqual([
+      .map((request) => request.body);
+
+  await page.goto(batchPage.toString());
+
+  const prepare = page.getByRole("button", { name: "Prepare reversal" });
+
+  const dialog = page.getByRole("alertdialog", {
+    name: "Archive the people this import added?",
+  });
+
+  await prepare.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    dialog.getByRole("heading", {
+      name: "Archive the people this import added?",
+    }),
+  ).toBeFocused();
+
+  const { violations } = await new AxeBuilder({ page })
+    .include('[data-slot="alert-dialog-content"]')
+    .analyze();
+
+  expect(violations).toEqual([]);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(prepare).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Reason")).toBeFocused();
+  await page.keyboard.type("Wrong file");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(prepare).toBeFocused();
+  expect(posts()).toEqual([]);
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Reason")).toHaveValue("");
+  await page.keyboard.type("Wrong file");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(
+    dialog.getByRole("button", { name: "Archive untouched people" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  const result = page.getByRole("table", {
+    name: "What happened to its records",
+  });
+
+  await expect(
+    result.getByRole("row", { name: "People archived 2" }),
+  ).toBeVisible();
+  await expect(
+    result.getByRole("row", { name: "Gifts that stay 3" }),
+  ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Import from old-crm")).toBeFocused();
+
+  expect(posts()).toEqual([
     {
       method: "reverse_import",
       args: {
@@ -587,6 +659,75 @@ test("An imported batch reverses with a reason inside its window", async ({
       },
     },
   ]);
+});
+
+test("Rejected rows, the reversal and its dialog fit a 320 pixel screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+
+  const sidewaysScroll = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+  await serveImports(page, [
+    status({
+      state: "rejected",
+      rejected: 2,
+      errors: [
+        {
+          row_no: 5,
+          code: "target_unavailable",
+          detail: { field: "lines.2.target_ref", reason: "not_found" },
+        },
+        {
+          row_no: 104_857,
+          code: "invalid_gift",
+          detail: {
+            field: "amount",
+            reason: "amount_format",
+            value: "-999999999999.999",
+          },
+        },
+      ],
+    }),
+  ]);
+
+  await page.goto(batchPage.toString());
+
+  const rejects = page.getByRole("table", { name: "Rejected rows" });
+
+  await expect(
+    rejects.getByText(/^Line 2 names a worker or fund/),
+  ).toBeVisible();
+  expect(await sidewaysScroll()).toBeLessThanOrEqual(0);
+  expect(
+    await rejects.evaluate(
+      (table) => table.scrollWidth - (table.parentElement?.clientWidth ?? 0),
+    ),
+  ).toBeLessThanOrEqual(0);
+
+  await page.unroute("**/api/admin/crm/imports**");
+  await serveImports(page, [
+    status({
+      state: "committed",
+      actual: EXPECTED,
+      reverse_until: "2099-01-01T00:00:00Z",
+    }),
+  ]);
+  await page.reload();
+  await page.getByRole("button", { name: "Prepare reversal" }).click();
+
+  const dialog = page.getByRole("alertdialog");
+
+  await expect(
+    dialog.getByRole("button", { name: "Archive untouched people" }),
+  ).toBeInViewport({ ratio: 1 });
+  expect(await sidewaysScroll()).toBeLessThanOrEqual(0);
+  expect(
+    await dialog.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
 });
 
 test("A refused import says so and reads the batch again", async ({ page }) => {
@@ -776,8 +917,15 @@ test("A batch stuck while importing stops with a reason", async ({ page }) => {
   await expect(page.getByText("gift_target_unavailable")).toBeVisible();
   await expect(page.getByLabel("Reason for resuming")).toBeVisible();
 
-  await page.getByLabel("Reason for stopping").fill("The fund was closed");
   await page.getByRole("button", { name: "Stop this import" }).click();
+
+  const dialog = page.getByRole("alertdialog", {
+    name: "Stop this import for good?",
+  });
+
+  await dialog.getByLabel("Reason").fill("The fund was closed");
+  expect(seen.some((request) => request.method === "POST")).toBe(false);
+  await dialog.getByRole("button", { name: "Stop import" }).click();
   await expect(page.getByRole("status")).toContainText("In progress");
 
   expect(

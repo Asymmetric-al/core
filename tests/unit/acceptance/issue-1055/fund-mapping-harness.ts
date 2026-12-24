@@ -445,10 +445,29 @@ export async function admitGift(db: Client, world: World, gift: string) {
          posted_gift_line_id UUID, amount BIGINT, disposition TEXT, covered_by_ordinal INTEGER)`,
     [world.tenant, intent, gift, world.entity, content.coverage],
   );
-  await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+  await db.query(
+    "SET CONSTRAINTS private.accounting_posting_intents_complete IMMEDIATE",
+  );
   await db.query("SET CONSTRAINTS ALL DEFERRED");
 
   return intent;
+}
+
+async function madeInThisTransaction(db: Client): Promise<CommittedFixtures> {
+  const idsOf = async (query: string, values: string[][] = []) =>
+    readRows((await db.query(query, values)).rows).map((row) => readRowId(row));
+
+  const tenants = await idsOf(
+    "SELECT id FROM public.tenants WHERE created_at = now()",
+  );
+
+  const users = await idsOf(
+    `SELECT DISTINCT user_id AS id FROM public.profiles
+      WHERE tenant_id = ANY($1::uuid[]) AND user_id IS NOT NULL`,
+    [tenants],
+  );
+
+  return { tenants, users };
 }
 
 export async function withTwoSessions(
@@ -469,9 +488,10 @@ export async function withTwoSessions(
     await db.query("BEGIN");
     const world = await preparedWorld(db);
     await role(db, null);
+    const made = await madeInThisTransaction(db);
     await db.query("COMMIT");
-    committed.tenants.push(world.tenant);
-    committed.users.push(world.finance.user, world.admin.user);
+    committed.tenants.push(...made.tenants);
+    committed.users.push(...made.users);
     await s1.query("BEGIN");
     await s2.query("BEGIN");
     await run({ world, s1, s2, pid: await pidOf(s2) });

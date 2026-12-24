@@ -13,6 +13,7 @@ import { useChartChange } from "./use-chart-change";
 
 import { CHART_REFUSED } from "@asym/api/admin/accounting/chart-answer";
 import type { ChartChange } from "./accounting-api";
+import type { Sending } from "./use-change";
 import type {
   AccountingChart,
   Designation,
@@ -37,15 +38,13 @@ function dayProblem(day: string, today: string, last: Designation | null) {
 function DesignationForm({
   chart,
   last,
-  pending,
-  onSend,
+  sending,
   onCancel,
   children,
 }: {
   chart: AccountingChart;
   last: Designation | null;
-  pending: boolean;
-  onSend: (change: ChartChange) => void;
+  sending: Sending<ChartChange>;
   onCancel: () => void;
   children?: ReactNode;
 }) {
@@ -62,12 +61,12 @@ function DesignationForm({
 
   const amountRight = cents !== null && (cents > 0 || last !== null);
 
-  const send = (reason: string) => {
+  const changeOf = (reason: string): ChartChange | null => {
     if (cents === null) {
-      return;
+      return null;
     }
 
-    onSend({
+    return {
       kind: "designate",
       body: {
         legalEntityId: chart.legalEntityId,
@@ -79,7 +78,7 @@ function DesignationForm({
         decidedOn,
         reason,
       },
-    });
+    };
   };
 
   return (
@@ -89,7 +88,7 @@ function DesignationForm({
       description="Write down what the board decided. This doesn’t move any money."
       reasonLabel="What did the board decide, and where is it written?"
       submitLabel={last ? "Save decision" : "Record designation"}
-      pending={pending}
+      sending={sending}
       problems={[
         {
           id: `${id}-name`,
@@ -114,7 +113,7 @@ function DesignationForm({
           message: dayProblem(decidedOn, chart.today, last),
         },
       ]}
-      onSubmit={send}
+      changeOf={changeOf}
       onCancel={onCancel}
       renderFields={(problemOf) => (
         <>
@@ -275,14 +274,13 @@ export function Designations({
           board can change it.
         </p>
       </div>
-      {change.savedUnseen}
+      {change.saved}
       {writing ? (
         <DesignationForm
           key={task.last?.designationId}
           chart={chart}
           last={task.last}
-          pending={change.pending}
-          onSend={change.send}
+          sending={change.sending}
           onCancel={leave}
         >
           {change.problem}
