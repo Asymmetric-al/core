@@ -12949,6 +12949,9 @@ export type Database = {
           leg_index: number;
           livemode: boolean;
           p_status: string | null;
+          pause_behavior: string | null;
+          pause_resumes_at: string | null;
+          pause_seen_at: string | null;
           period_end: string | null;
           period_start: string | null;
           provider_account_id: string;
@@ -12967,6 +12970,9 @@ export type Database = {
           leg_index: number;
           livemode: boolean;
           p_status?: string | null;
+          pause_behavior?: string | null;
+          pause_resumes_at?: string | null;
+          pause_seen_at?: string | null;
           period_end?: string | null;
           period_start?: string | null;
           provider_account_id: string;
@@ -12984,6 +12990,9 @@ export type Database = {
           leg_index?: number;
           livemode?: boolean;
           p_status?: string | null;
+          pause_behavior?: string | null;
+          pause_resumes_at?: string | null;
+          pause_seen_at?: string | null;
           period_end?: string | null;
           period_start?: string | null;
           provider_account_id?: string;
@@ -13830,6 +13839,93 @@ export type Database = {
             columns: ["tenant_id", "leg_id"];
             isOneToOne: false;
             referencedRelation: "recurring_execution_legs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_pause_events: {
+        Row: {
+          by_kind: string;
+          by_user_id: string | null;
+          cohort_id: string;
+          command_rev: number | null;
+          created_at: string;
+          ended_on: string | null;
+          event_num: number;
+          group_id: string;
+          id: string;
+          key_digest: string | null;
+          kind: string;
+          op_id: string | null;
+          pred_id: string | null;
+          resumes_on: string | null;
+          starts_on: string | null;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          by_kind: string;
+          by_user_id?: string | null;
+          cohort_id: string;
+          command_rev?: number | null;
+          created_at?: string;
+          ended_on?: string | null;
+          event_num: number;
+          group_id: string;
+          id?: string;
+          key_digest?: string | null;
+          kind: string;
+          op_id?: string | null;
+          pred_id?: string | null;
+          resumes_on?: string | null;
+          starts_on?: string | null;
+          tenant_id: string;
+        };
+        Update: {
+          by_kind?: string;
+          by_user_id?: string | null;
+          cohort_id?: string;
+          command_rev?: number | null;
+          created_at?: string;
+          ended_on?: string | null;
+          event_num?: number;
+          group_id?: string;
+          id?: string;
+          key_digest?: string | null;
+          kind?: string;
+          op_id?: string | null;
+          pred_id?: string | null;
+          resumes_on?: string | null;
+          starts_on?: string | null;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_cohort_id_group_id_fkey";
+            columns: ["tenant_id", "cohort_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id", "group_id"];
+          },
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_op_id_fkey";
+            columns: ["tenant_id", "op_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_provider_ops";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_pred_id_fkey";
+            columns: ["tenant_id", "pred_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_pause_events";
             referencedColumns: ["tenant_id", "id"];
           },
         ];
@@ -21135,6 +21231,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      pause_recurring_gift: {
+        Args: {
+          p_group: string | null;
+          p_key: string | null;
+          p_resumes_on: string | null;
+          p_rev: number | null;
+          p_starts_on: string | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       pin_organization_fund: {
         Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -21419,6 +21526,15 @@ export type Database = {
           p_amount_cents: number | null;
           p_gift_id: string | null;
           p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      preview_recurring_pause: {
+        Args: {
+          p_action: string | null;
+          p_group: string | null;
+          p_resumes_on: string | null;
+          p_tenant: string;
         };
         Returns: Json;
       };
@@ -22285,6 +22401,16 @@ export type Database = {
           p_batch_id: string | null;
           p_phase: string | null;
           p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      resume_recurring_gift: {
+        Args: {
+          p_ends_on: string | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_rev: number | null;
+          p_tenant: string;
         };
         Returns: Json;
       };

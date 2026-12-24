@@ -110,12 +110,62 @@ const SKIP_STATUS = {
     `The donor asked to skip the gift on ${date}, but the skip failed. The gift is still planned.`,
 };
 
+function formatGiftDate(value: string) {
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+    year: "numeric",
+  });
+}
+
+const RESUME_BLOCKED = new Map([
+  ["account_disconnected", "the payment account is disconnected"],
+  ["card_missing", "the subscription has no card"],
+  ["card_expired", "the card has expired"],
+  ["collection_changed", "the subscription was changed outside this system"],
+  ["subscription_inactive", "the subscription is no longer active"],
+]);
+
+type GiftPause = NonNullable<StaffCommitmentRow["pause"]>;
+
+const PAUSE_STATUS: Record<GiftPause["state"], (pause: GiftPause) => string> = {
+  requested: () =>
+    "The donor asked to pause this gift. It is not set at the payment provider yet.",
+  paused: ({ starts_on: start, resumes_on: end }) => {
+    const from = start ? ` from ${formatGiftDate(start)}` : "";
+
+    return end
+      ? `Paused by the donor${from}. Resumes on ${formatGiftDate(end)}.`
+      : `Paused by the donor${from}, until the donor resumes it.`;
+  },
+  uncertain: () =>
+    "The donor asked to pause this gift. We could not confirm it. Check the subscription with the payment provider.",
+  failed: () =>
+    "The donor asked to pause this gift, but the pause failed. The next gift is still planned.",
+  resume_requested: () =>
+    "The gift is about to start again. It is not confirmed at the payment provider yet.",
+  resume_uncertain: () =>
+    "The gift should have started again. We could not confirm it. Check the subscription with the payment provider.",
+  resume_blocked: ({ reason, resumes_on: end }) => {
+    const why =
+      RESUME_BLOCKED.get(reason ?? "") ?? "it could not be started again";
+
+    return end
+      ? `Paused by the donor. Resumes on ${formatGiftDate(end)}, but it cannot start again yet: ${why}.`
+      : `The pause is over, but the gift is still paused: ${why}.`;
+  },
+  changed: () =>
+    "The subscription was changed at the payment provider, outside this system. Check whether it collects gifts.",
+};
+
 const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
   {
     amount_mismatch: "Paid amount differs from the commitment",
     retry_fired_anyway: "Payment collected after the gift stopped",
     unexpected_period: "Payment for an unexpected month",
     skipped_date_paid: "Payment for a date the donor asked to skip",
+    paused_date_paid: "Payment for a date the donor had paused",
   };
 
 export type MonthlyGiftsView = "all" | "stopping";
@@ -146,15 +196,6 @@ function shouldRefresh(error: Error) {
     isUnknownOutcome(error) ||
     (error instanceof RefusedWrite && error.status === 409)
   );
-}
-
-function formatGiftDate(value: string) {
-  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-    year: "numeric",
-  });
 }
 
 function statusVariant(status: StaffCommitmentRow["status"]) {
@@ -746,6 +787,11 @@ function CommitmentCard({
           {commitment.amount_change ? (
             <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
           ) : null}
+          {commitment.pause ? (
+            <p role="status">
+              {PAUSE_STATUS[commitment.pause.state](commitment.pause)}
+            </p>
+          ) : null}
           {commitment.skip ? (
             <p role="status">
               {SKIP_STATUS[commitment.skip.state](
@@ -762,6 +808,12 @@ function CommitmentCard({
             <p className="text-sm text-muted-foreground">
               Skipped by the donor ·{" "}
               {commitment.skipped_dates.map(formatGiftDate).join(", ")}
+            </p>
+          ) : null}
+          {commitment.paused_dates && commitment.paused_dates.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Not taken while paused ·{" "}
+              {commitment.paused_dates.map(formatGiftDate).join(", ")}
             </p>
           ) : null}
         </div>
@@ -876,6 +928,8 @@ function RecurringCommitmentsList({
           ((gift.status === "stop_pending" && !gift.stop_failed) ||
             gift.amount_change === "pending" ||
             gift.skip?.state === "requested" ||
+            gift.pause?.state === "requested" ||
+            gift.pause?.state === "resume_requested" ||
             (gift.status === "pending" && !gift.has_subscription)),
       )
         ? 5000
