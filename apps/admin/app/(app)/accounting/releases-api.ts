@@ -1,0 +1,104 @@
+import {
+  releaseCreatedSchema,
+  releaseDetailAnswerSchema,
+  releaseListAnswerSchema,
+  releaseReviewAnswerSchema,
+} from "@asym/api/admin/accounting/releases-answer";
+import { ownApiFetch } from "@asym/database/own-api";
+
+import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
+
+import { readRoute, writeRoute } from "@/features/mission-control/route-answer";
+
+const ROUTE = "/api/admin/accounting/releases";
+
+const RELEASES_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "releases"] as const;
+
+export const RELEASE_LIST_QUERY_KEY = [...RELEASES_QUERY_KEY, "list"] as const;
+
+export interface ReviewPlace {
+  periodStart: string | null;
+  after: string | null;
+}
+
+export const reviewQueryKey = ({ periodStart, after }: ReviewPlace) =>
+  [...RELEASES_QUERY_KEY, "review", periodStart, after] as const;
+
+export const releaseQueryKey = (releaseId: string) =>
+  [...RELEASES_QUERY_KEY, "one", releaseId] as const;
+
+function addressOf(path: string, given: Record<string, string | null>) {
+  const query = new URLSearchParams();
+
+  for (const [name, value] of Object.entries(given)) {
+    if (value !== null) {
+      query.set(name, value);
+    }
+  }
+
+  return query.size > 0 ? `${ROUTE}${path}?${query}` : `${ROUTE}${path}`;
+}
+
+export function loadReleaseReview(
+  { periodStart, after }: ReviewPlace,
+  signal?: AbortSignal,
+) {
+  return readRoute(
+    () => ownApiFetch(addressOf("/review", { periodStart, after }), { signal }),
+    releaseReviewAnswerSchema,
+    {
+      refused: "The gifts to release couldn’t be read.",
+      unread: "The gifts to release couldn’t be read.",
+    },
+  );
+}
+
+export function loadReleases(before: number | null, signal?: AbortSignal) {
+  return readRoute(
+    () =>
+      ownApiFetch(
+        addressOf("", { before: before === null ? null : String(before) }),
+        { signal },
+      ),
+    releaseListAnswerSchema,
+    {
+      refused: "Your releases couldn’t be read.",
+      unread: "Your releases couldn’t be read.",
+    },
+  );
+}
+
+export function loadRelease(releaseId: string, signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(addressOf("/release", { releaseId }), { signal }),
+    releaseDetailAnswerSchema,
+    {
+      refused: "This release couldn’t be read.",
+      unread: "This release couldn’t be read.",
+    },
+  );
+}
+
+export interface ReleaseAsked {
+  legalEntityId: string;
+  postedGiftIds: string[];
+  reviewSha256: string;
+  reason: string;
+}
+
+export async function createRelease(body: ReleaseAsked, commandId: string) {
+  await writeRoute(
+    () =>
+      ownApiFetch(ROUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, commandId }),
+      }),
+    releaseCreatedSchema,
+    {
+      refused: "Nothing was released.",
+      unknown:
+        "We couldn’t tell whether the gifts were released. You can try again: they won’t be released twice.",
+    },
+  );
+}

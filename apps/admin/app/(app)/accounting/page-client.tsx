@@ -115,6 +115,12 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
   },
 };
 
+const RELEASES_IN_ASYM = {
+  description:
+    "Gifts your team released to your books. They aren’t posted yet.",
+  status: "Listed above",
+};
+
 const SOURCES: Record<AccountingSource["source"], string> = {
   posted_contributions: "Gifts",
   credit_adjustments: "Donor credit changes",
@@ -240,9 +246,11 @@ function RecordItem({ title, description, status, icon: Icon }: RecordWords) {
 function RecordList({
   authorities,
   booksStatus,
+  keptInAsym,
 }: {
   authorities: readonly AccountingAuthority[];
   booksStatus: string;
+  keptInAsym: boolean;
 }) {
   const headingId = useId();
 
@@ -258,7 +266,13 @@ function RecordList({
       </div>
       <ItemGroup aria-labelledby={headingId} className="gap-3">
         {authorities.map(({ authority }) => (
-          <RecordItem key={authority} {...RECORDS[authority]} />
+          <RecordItem
+            key={authority}
+            {...RECORDS[authority]}
+            {...(keptInAsym && authority === "asym_release"
+              ? RELEASES_IN_ASYM
+              : {})}
+          />
         ))}
         <RecordItem
           title={BOOKS_TITLE}
@@ -507,6 +521,7 @@ function Doorway({
       <RecordList
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}
+        keptInAsym={keptInAsym}
       />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">

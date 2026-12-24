@@ -12,6 +12,7 @@ import { BooksFunds } from "./books-funds";
 import { Designations } from "./designations";
 import { NATIVE_WORDS } from "./native-words";
 import { Periods } from "./periods";
+import { Releases } from "./releases";
 import { ChartStatus, useChart } from "./use-chart";
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
@@ -47,6 +48,7 @@ export function StartedBooks({ canManage }: { canManage: boolean }) {
       {chart?.state === "native" ? (
         <>
           <StillToDecide policy={chart.policy} />
+          <Releases />
           <Periods canManage={canManage} />
           <Accounts chart={chart} canManage={canManage} />
           <BooksFunds funds={chart.funds} />
