@@ -131,7 +131,9 @@ function OutcomeField({
   );
 }
 
-const onlyAnswer = ({ answers = [] }: MissionControlNeedsAttentionItem) =>
+const onlyAnswer = ({
+  answers = [],
+}: MissionControlNeedsAttentionItem): MissionControlFollowUpAnswer | "" =>
   answers.length === 1 ? (answers[0] ?? "") : "";
 
 export function CloseFollowUpDialog({

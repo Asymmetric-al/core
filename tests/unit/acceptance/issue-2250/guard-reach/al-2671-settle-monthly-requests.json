@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2671 (20270357363200): tenant_guard.close_monthly_follow_up checks the answer staff give about an unconfirmed monthly gift request with private.monthly_request_answers, which reads no table."
+  ],
+  "entries": ["private.monthly_request_answers(text) EXECUTE"]
+}
