@@ -950,6 +950,13 @@ describe.skipIf(!ADMIN_URL)(
           await kit.rows("set local session_replication_role=origin");
 
           for (const who of ["anon", "authenticated", "service_role"]) {
+            await expect(
+              kit.rows(
+                "select has_table_privilege($1, $2, 'select, insert, update, delete, truncate') as held",
+                [who, DECISIONS],
+              ),
+              who,
+            ).resolves.toEqual([{ held: false }]);
             await role(db, who);
             await expect(
               attempt(db, `select 1 from ${DECISIONS}`),
