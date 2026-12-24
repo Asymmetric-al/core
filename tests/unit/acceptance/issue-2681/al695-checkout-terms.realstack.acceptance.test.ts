@@ -35,7 +35,7 @@ import type { Side } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270356810000_al695_checkout_terms.sql";
 
-const NEXT_MIGRATION = "20270357362000_al694_new_gift_targets.sql";
+const NEXT_MIGRATION = "20270357360300_al694_new_gift_targets.sql";
 
 const NOTE = "Wells in the north";
 

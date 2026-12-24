@@ -42,7 +42,7 @@ import { skip, skippableGift } from "../issue-2685/al813-skip-harness";
 import { WORKER_NAME, idOf, newGiftKit } from "./new-gift-harness";
 import type { Target, World } from "./new-gift-harness";
 
-const MIGRATION = "20270357362000_al694_new_gift_targets.sql";
+const MIGRATION = "20270357360300_al694_new_gift_targets.sql";
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");

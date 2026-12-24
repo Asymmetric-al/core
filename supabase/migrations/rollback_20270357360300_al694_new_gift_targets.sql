@@ -1,114 +1,13 @@
--- AL-694 and point 5 of AL-696: one function says whether a target may take a
--- new gift, and a worker marked do not publish takes none.
---
--- 1. private.new_gift_target() answers for one organization and one target, a
---    fund or a worker: its Legal Entity, that entity's currency and its
---    standing. open: takes a new gift. closed: exists, but takes none (a closed
---    or hidden fund, a worker marked do not publish, and that worker's fund).
---    reserved: the fee-cover fund, which only Core puts a line on. No row: the
---    organization has no such target. It has no SET search_path, because that
---    clause stops Postgres from inlining it, and the public list asks it once
---    per fund. Every table in it is schema-qualified, and every caller sets an
---    empty search path.
--- 2. Every place that decided this by a condition of its own asks it now:
---    tenant_guard.begin_line_gift, begin_recurring_gift,
---    check_signed_in_repeat_gift and signed_in_gift,
---    private.giving_config_for (and with it the checkout page, the words of a
---    fund, the Give buttons and Web Studio),
---    public.list_public_organization_funds and
---    public.web_studio_organization_giving_fund. Which open funds are on the
---    public list stays the list's own question: kind organization, listed.
--- 3. The mark. Phase 13 PRD, Blocker 2, and AL-694: the server applies the same
---    rule to a submitted target as the public pages do, before any Stripe call.
---    The pages show no worker marked do not publish. A closed target raises
---    what a target that does not exist raises: target_not_found, with the same
---    detail. The security level decides nothing here: a gift to a restricted or
---    high-risk worker is taken and waits in review, as before.
---
--- A gift begun before stays as it was. Both intake commands look for the key
--- first and answer with the gift it began. signed_in_gift lets a login go on
--- with its own one-time gift to a closed target, as it did for a fund, and now
--- also with its own monthly sign-up: that has its own steps, limit and config,
--- and no step looked for its key. p_held_fund of giving_config_for therefore
--- names a fund or a worker now; a parameter cannot be renamed in place.
--- checkout_giving_config, the guest's page, ignores a key as before: a guest who
--- left the page unpaid was not charged and does not get the form back.
--- Payment, webhook, renewal, posting, refund, correction, and a change of a
--- running monthly gift never ask this function.
---
--- signed_in_gift says organization_inactive after it has looked at the target,
--- no longer before. Otherwise a closed target of a suspended organization would
--- answer differently from one that does not exist.
---
--- Not asked, because they decide something else: what a Web Studio page may
--- name (private.check_publish_worker_safety, private.unavailable_site_funds,
--- the two subject functions), and where staff may put or move money that has
--- arrived (allocation review, corrections, imports, parked payments).
---
--- begin_recurring_gift took FOR SHARE on an open fund in the statement that
--- judged it. It now takes the same lock first and judges in the next
--- statement, so a close that was under way is still seen. A fund that is then
--- refused is held too, until the refusal. No other lock changes. No worker or
--- party is locked: a gift that is accepted while staff set the mark was begun
--- before it.
---
--- Locks of this file: none on a table. lock_timeout is 5s.
---
--- Recovery. A run lost between its COMMIT and its ledger row stops on the next
--- run at CREATE FUNCTION private.new_gift_target (42723). This file has
--- committed when this read-only check is true:
--- SELECT to_regprocedure('private.new_gift_target(uuid,uuid,uuid)') IS NOT NULL;
--- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and this file's version,
--- 20270357362000.
---
--- Down: rollback_20270357362000_al694_new_gift_targets.sql.
+-- Rollback of 20270357360300_al694_new_gift_targets.sql (AL-694).
+-- Run it before rollback_20270357330000_al2671_release_standing.sql and before
+-- rollback_20270356810000_al695_checkout_terms.sql. The seven functions return
+-- to the definitions in force before, and the one rule is dropped. A worker
+-- marked do not publish then takes new gifts again. No row was written, and
+-- gifts begun or refused in between stay as they are. The forward file can be
+-- applied again.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-
-CREATE FUNCTION private.new_gift_target(p_tenant_id uuid, p_fund_id uuid, p_missionary_id uuid)
-RETURNS TABLE (legal_entity_id uuid, currency text, standing text)
-LANGUAGE sql STABLE SECURITY INVOKER AS $$
-  SELECT t.legal_entity_id,
-         e.currency,
-         CASE
-           WHEN t.reserved THEN 'reserved'
-           WHEN t.available AND (t.missionary_id IS NULL OR p.do_not_publish IS FALSE) THEN 'open'
-           ELSE 'closed'
-         END
-    FROM (
-      SELECT f.tenant_id,
-             f.legal_entity_id,
-             f.missionary_id,
-             f.is_reserved_fee_cover AS reserved,
-             f.is_active IS TRUE AND f.public_visibility <> 'hidden' AS available
-        FROM public.funds AS f
-       WHERE f.tenant_id = p_tenant_id
-         AND f.id = p_fund_id
-         AND p_missionary_id IS NULL
-      UNION ALL
-      SELECT m.tenant_id, m.legal_entity_id, m.id, false, true
-        FROM public.missionaries AS m
-       WHERE m.tenant_id = p_tenant_id
-         AND m.id = p_missionary_id
-         AND p_fund_id IS NULL
-    ) AS t
-    JOIN public.legal_entities AS e
-      ON e.tenant_id = t.tenant_id
-     AND e.id = t.legal_entity_id
-    LEFT JOIN public.missionaries AS w
-      ON w.tenant_id = t.tenant_id
-     AND w.id = t.missionary_id
-    LEFT JOIN public.parties AS p
-      ON p.tenant_id = w.tenant_id
-     AND p.id = w.party_id;
-$$;
-
-ALTER FUNCTION private.new_gift_target(uuid, uuid, uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.new_gift_target(uuid, uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.new_gift_target(uuid, uuid, uuid) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.giving_config_for(p_tenant_id uuid, p_targets jsonb, p_source_site uuid, p_held_fund uuid, p_return_host text)
  RETURNS TABLE(connected_account_id text, way_back_host text, recipient_name text)
@@ -128,27 +27,25 @@ AS $function$
            ) AS e(value)
   ),
   resolved AS (
-    SELECT t.legal_entity_id AS entity,
+    SELECT f.legal_entity_id AS entity,
            f.missionary_id AS worker,
            CASE WHEN f.missionary_id IS NULL THEN f.name ELSE NULL END AS fund_name
       FROM asked AS a
       JOIN public.funds AS f
         ON f.tenant_id = p_tenant_id
        AND f.id::TEXT = pg_catalog.lower(a.value ->> 'fund_id')
-     CROSS JOIN LATERAL private.new_gift_target(p_tenant_id, f.id, NULL) AS t
+       AND ((f.is_active IS TRUE AND f.public_visibility <> 'hidden') OR f.id = p_held_fund)
+       AND NOT f.is_reserved_fee_cover
      WHERE NOT (a.value ? 'missionary_id')
-       AND (t.standing = 'open' OR (t.standing = 'closed' AND f.id = p_held_fund))
     UNION ALL
-    SELECT t.legal_entity_id,
+    SELECT m.legal_entity_id,
            m.id,
            NULL::TEXT
       FROM asked AS a
       JOIN public.missionaries AS m
         ON m.tenant_id = p_tenant_id
        AND m.id::TEXT = pg_catalog.lower(a.value ->> 'missionary_id')
-     CROSS JOIN LATERAL private.new_gift_target(p_tenant_id, NULL, m.id) AS t
      WHERE NOT (a.value ? 'fund_id')
-       AND (t.standing = 'open' OR (t.standing = 'closed' AND m.id = p_held_fund))
   ),
   entity AS (
     SELECT pg_catalog.min(r.entity::TEXT)::UUID AS id
@@ -218,9 +115,9 @@ AS $function$
     JOIN public.funds AS f
       ON f.tenant_id = host.tenant_id
      AND f.fund_kind = 'organization'
+     AND f.is_active IS TRUE
      AND f.public_visibility = 'listed'
-   CROSS JOIN LATERAL private.new_gift_target(f.tenant_id, f.id, NULL) AS t
-   WHERE t.standing = 'open'
+     AND NOT f.is_reserved_fee_cover
    ORDER BY pg_catalog.lower(f.name) ASC, f.id ASC;
 $function$;
 
@@ -235,11 +132,11 @@ AS $function$
       FROM (
         SELECT o.id
           FROM public.funds AS o
-         CROSS JOIN LATERAL private.new_gift_target(o.tenant_id, o.id, NULL) AS t
          WHERE o.tenant_id = p_tenant_id
            AND o.fund_kind = 'organization'
+           AND o.is_active IS TRUE
            AND o.public_visibility = 'listed'
-           AND t.standing = 'open'
+           AND NOT o.is_reserved_fee_cover
          ORDER BY pg_catalog.lower(o.name), o.id
          LIMIT 12
       ) AS f
@@ -285,7 +182,11 @@ DECLARE
   v_request_digest TEXT;
   v_existing RECORD;
   v_line RECORD;
-  v_target RECORD;
+  v_target TEXT;
+  v_line_entity UUID;
+  v_reserved BOOLEAN;
+  v_active BOOLEAN;
+  v_visibility TEXT;
   v_entity UUID;
   v_sum BIGINT;
   v_binding RECORD;
@@ -503,26 +404,43 @@ BEGIN
                 DETAIL = pg_catalog.format('Line %s names one fund or worker and a whole number of cents above zero.', v_line.ordinality);
       END IF;
 
-      SELECT t.legal_entity_id, t.currency, t.standing
-        INTO v_target
-        FROM private.new_gift_target(
-               p_tenant_id, (v_line.value ->> 'fund_id')::UUID, (v_line.value ->> 'missionary_id')::UUID
-             ) AS t;
+      v_target := COALESCE(v_line.value ->> 'fund_id', v_line.value ->> 'missionary_id');
+      v_line_entity := NULL;
+      v_reserved := false;
+      v_active := true;
+      v_visibility := NULL;
+      IF v_line.value ? 'fund_id' THEN
+        SELECT f.legal_entity_id, f.is_reserved_fee_cover, f.is_active, f.public_visibility
+          INTO v_line_entity, v_reserved, v_active, v_visibility
+          FROM public.funds AS f
+         WHERE f.tenant_id = p_tenant_id
+           AND f.id = v_target::UUID;
+      ELSE
+        SELECT m.legal_entity_id
+          INTO v_line_entity
+          FROM public.missionaries AS m
+         WHERE m.tenant_id = p_tenant_id
+           AND m.id = v_target::UUID;
+      END IF;
 
-      IF v_target.standing = 'reserved' THEN
+      IF v_line_entity IS NULL THEN
+        RAISE EXCEPTION 'target_not_found'
+          USING ERRCODE = '22023',
+                DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
+      END IF;
+      IF v_reserved THEN
         RAISE EXCEPTION 'reserved_fund_line'
           USING ERRCODE = '22023',
                 DETAIL = pg_catalog.format('Line %s names the reserved fee-cover fund.', v_line.ordinality);
       END IF;
-      IF (v_target.standing = 'open') IS NOT TRUE THEN
+      IF v_active IS NOT TRUE OR (v_line.value ? 'fund_id' AND v_visibility = 'hidden') THEN
         RAISE EXCEPTION 'target_not_found'
           USING ERRCODE = '22023',
                 DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
       END IF;
       IF v_entity IS NULL THEN
-        v_entity := v_target.legal_entity_id;
-        v_currency := v_target.currency;
-      ELSIF v_entity <> v_target.legal_entity_id THEN
+        v_entity := v_line_entity;
+      ELSIF v_entity <> v_line_entity THEN
         RAISE EXCEPTION 'lines_span_entities'
           USING ERRCODE = '22023',
                 DETAIL = 'A gift''s lines name targets of one legal entity.';
@@ -564,6 +482,12 @@ BEGIN
                 DETAIL = 'The legal entity has no reserved fee-cover fund.';
       END IF;
     END IF;
+
+    SELECT e.currency
+      INTO v_currency
+      FROM public.legal_entities AS e
+     WHERE e.tenant_id = p_tenant_id
+       AND e.id = v_entity;
 
     IF v_currency = 'usd' AND (v_sum + p_fee_cover NOT BETWEEN 50 AND 99999999) THEN
       RAISE EXCEPTION 'amount_out_of_range'
@@ -909,12 +833,14 @@ BEGIN
         AND (v_line ? 'fund_id') <> (v_line ? 'missionary_id')) IS NOT TRUE THEN
       RAISE EXCEPTION 'lines_invalid' USING ERRCODE='22023';
     END IF;
-    -- The lock comes first, so that a close that was under way is seen.
-    PERFORM f.id FROM public.funds f
-     WHERE f.tenant_id=p_tenant_id AND f.id=(v_line->>'fund_id')::uuid FOR SHARE;
-    SELECT t.legal_entity_id INTO v_target_entity
-      FROM private.new_gift_target(p_tenant_id,(v_line->>'fund_id')::uuid,(v_line->>'missionary_id')::uuid) t
-     WHERE t.standing='open';
+    IF v_line ? 'fund_id' THEN
+      SELECT f.legal_entity_id INTO v_target_entity FROM public.funds f
+       WHERE f.tenant_id=p_tenant_id AND f.id=(v_line->>'fund_id')::uuid
+         AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover FOR SHARE;
+    ELSE
+      SELECT m.legal_entity_id INTO v_target_entity FROM public.missionaries m
+       WHERE m.tenant_id=p_tenant_id AND m.id=(v_line->>'missionary_id')::uuid;
+    END IF;
     IF v_target_entity IS NULL THEN
       RAISE EXCEPTION 'target_not_found' USING ERRCODE='22023';
     END IF;
@@ -1038,7 +964,11 @@ DECLARE
   v_donors INTEGER;
   v_gift RECORD;
   v_line RECORD;
-  v_target RECORD;
+  v_target TEXT;
+  v_line_entity UUID;
+  v_reserved BOOLEAN;
+  v_active BOOLEAN;
+  v_visibility TEXT;
   v_entity UUID;
   v_sum BIGINT;
   v_currency TEXT;
@@ -1143,25 +1073,42 @@ BEGIN
     SELECT l.value, l.ordinality
       FROM pg_catalog.jsonb_array_elements(p_lines) WITH ORDINALITY AS l(value, ordinality)
   LOOP
-    SELECT t.legal_entity_id, t.currency, t.standing
-      INTO v_target
-      FROM private.new_gift_target(
-             p_tenant_id, (v_line.value ->> 'fund_id')::UUID, (v_line.value ->> 'missionary_id')::UUID
-           ) AS t;
-    IF v_target.standing = 'reserved' THEN
+    v_target := COALESCE(v_line.value ->> 'fund_id', v_line.value ->> 'missionary_id');
+    v_line_entity := NULL;
+    v_reserved := false;
+    v_active := true;
+    v_visibility := NULL;
+    IF v_line.value ? 'fund_id' THEN
+      SELECT f.legal_entity_id, f.is_reserved_fee_cover, f.is_active, f.public_visibility
+        INTO v_line_entity, v_reserved, v_active, v_visibility
+        FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant_id
+         AND f.id = v_target::UUID;
+    ELSE
+      SELECT m.legal_entity_id
+        INTO v_line_entity
+        FROM public.missionaries AS m
+       WHERE m.tenant_id = p_tenant_id
+         AND m.id = v_target::UUID;
+    END IF;
+    IF v_line_entity IS NULL THEN
+      RAISE EXCEPTION 'target_not_found'
+        USING ERRCODE = '22023',
+              DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
+    END IF;
+    IF v_reserved THEN
       RAISE EXCEPTION 'reserved_fund_line'
         USING ERRCODE = '22023',
               DETAIL = pg_catalog.format('Line %s names the reserved fee-cover fund.', v_line.ordinality);
     END IF;
-    IF (v_target.standing = 'open') IS NOT TRUE THEN
+    IF v_active IS NOT TRUE OR (v_line.value ? 'fund_id' AND v_visibility = 'hidden') THEN
       RAISE EXCEPTION 'target_not_found'
         USING ERRCODE = '22023',
               DETAIL = pg_catalog.format('Line %s names no active fund or worker of the organization.', v_line.ordinality);
     END IF;
     IF v_entity IS NULL THEN
-      v_entity := v_target.legal_entity_id;
-      v_currency := v_target.currency;
-    ELSIF v_entity <> v_target.legal_entity_id THEN
+      v_entity := v_line_entity;
+    ELSIF v_entity <> v_line_entity THEN
       RAISE EXCEPTION 'lines_span_entities'
         USING ERRCODE = '22023',
               DETAIL = 'A gift''s lines name targets of one legal entity.';
@@ -1174,6 +1121,12 @@ BEGIN
       USING ERRCODE = '22023',
             DETAIL = 'A fee cover is at most five percent of the donor''s lines plus 100 cents.';
   END IF;
+
+  SELECT e.currency
+    INTO v_currency
+    FROM public.legal_entities AS e
+   WHERE e.tenant_id = p_tenant_id
+     AND e.id = v_entity;
 
   IF v_currency = 'usd' AND (v_sum + p_fee_cover NOT BETWEEN 50 AND 99999999) THEN
     RAISE EXCEPTION 'amount_out_of_range'
@@ -1423,8 +1376,6 @@ DECLARE
   v_key TEXT;
   v_live BOOLEAN;
   v_held BOOLEAN;
-  v_held_monthly BOOLEAN;
-  v_active BOOLEAN;
   v_first JSONB;
   v_fee BIGINT;
   v_anonymous BOOLEAN;
@@ -1447,7 +1398,11 @@ BEGIN
             DETAIL = 'The step is guest_way, config, limit, check, begin or checked_begin.';
   END IF;
 
-  v_active := private.share_lock_tenant(p_tenant_id) = 'active';
+  IF (private.share_lock_tenant(p_tenant_id) = 'active') IS NOT TRUE THEN
+    RAISE EXCEPTION 'organization_inactive'
+      USING ERRCODE = '55000',
+            DETAIL = 'The organization is not active.';
+  END IF;
 
   v_user := CASE WHEN (p_request #>> '{actor,user_id}') ~* v_uuid THEN (p_request #>> '{actor,user_id}')::UUID END;
   v_confirmed := CASE WHEN pg_catalog.jsonb_typeof(p_request #> '{actor,email_confirmed}') = 'boolean'
@@ -1461,10 +1416,21 @@ BEGIN
 
   v_fund := CASE WHEN (p_anchor ->> 'fund_id') ~* v_uuid THEN (p_anchor ->> 'fund_id')::UUID END;
   v_worker := CASE WHEN (p_anchor ->> 'missionary_id') ~* v_uuid THEN (p_anchor ->> 'missionary_id')::UUID END;
-  SELECT t.standing = 'open'
-    INTO v_live
-    FROM private.new_gift_target(p_tenant_id, v_fund, v_worker) AS t
-   WHERE t.standing <> 'reserved';
+  v_live := NULL;
+  IF v_fund IS NOT NULL AND v_worker IS NULL THEN
+    SELECT (f.is_active IS TRUE AND f.public_visibility <> 'hidden')
+      INTO v_live
+      FROM public.funds AS f
+     WHERE f.tenant_id = p_tenant_id
+       AND f.id = v_fund
+       AND NOT f.is_reserved_fee_cover;
+  ELSIF v_worker IS NOT NULL AND v_fund IS NULL THEN
+    SELECT true
+      INTO v_live
+      FROM public.missionaries AS m
+     WHERE m.tenant_id = p_tenant_id
+       AND m.id = v_worker;
+  END IF;
   v_held := false;
   IF v_key IS NOT NULL AND (p_step = 'config' OR v_live IS NOT TRUE) THEN
     SELECT EXISTS (
@@ -1479,37 +1445,11 @@ BEGIN
               OR (v_worker IS NOT NULL AND l.missionary_id = v_worker))
     ) INTO v_held;
   END IF;
-  -- begin_recurring_gift stores its key in another form, with the login in it.
-  v_held_monthly := false;
-  IF v_live IS FALSE AND v_key IS NOT NULL AND p_step IN ('config', 'limit') THEN
-    SELECT EXISTS (
-      SELECT 1
-        FROM public.recurring_groups AS g
-        JOIN public.recurring_lines AS l
-          ON l.tenant_id = g.tenant_id
-         AND l.group_id = g.id
-       WHERE g.tenant_id = p_tenant_id
-         AND g.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
-               'login:' || v_user::TEXT || ':' || (p_request ->> 'key'), 'UTF8')), 'hex')
-         AND l.line_num = 1
-         AND ((v_fund IS NOT NULL AND l.fund_id = v_fund)
-              OR (v_worker IS NOT NULL AND l.missionary_id = v_worker))
-    ) INTO v_held_monthly;
-  END IF;
   IF v_live IS NOT TRUE
-     AND (v_live IS NULL OR NOT (v_held OR v_held_monthly)
-          OR p_step NOT IN ('config','limit','check','begin','checked_begin')) THEN
+     AND (v_live IS NULL OR NOT v_held OR p_step NOT IN ('config','limit','check','begin','checked_begin')) THEN
     RAISE EXCEPTION 'target_not_found'
       USING ERRCODE = '22023',
             DETAIL = 'The designation is not an active fund or worker of an organization.';
-  END IF;
-
-  -- Asked after the target, so that a closed target of a suspended organization
-  -- answers as one that does not exist.
-  IF v_active IS NOT TRUE THEN
-    RAISE EXCEPTION 'organization_inactive'
-      USING ERRCODE = '55000',
-            DETAIL = 'The organization is not active.';
   END IF;
 
   v_site := CASE WHEN (p_request ->> 'source_site') ~* v_uuid THEN (p_request ->> 'source_site')::UUID END;
@@ -1579,7 +1519,7 @@ BEGIN
     SELECT c.connected_account_id, c.way_back_host, c.recipient_name
       INTO v_config
       FROM private.giving_config_for(
-             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN COALESCE(v_fund, v_worker) END,
+             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN v_fund END,
              p_request ->> 'return_host'
            ) AS c;
     IF NOT FOUND THEN
@@ -1638,5 +1578,7 @@ $function$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+DROP FUNCTION private.new_gift_target(uuid, uuid, uuid);
 
 COMMIT;

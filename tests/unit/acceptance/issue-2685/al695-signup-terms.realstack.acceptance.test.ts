@@ -20,7 +20,7 @@ const MIGRATION = "20270356610000_al695_monthly_signup_purpose.sql";
 
 const LATER_MIGRATIONS = [
   "20270356810000_al695_checkout_terms.sql",
-  "20270357362000_al694_new_gift_targets.sql",
+  "20270357360300_al694_new_gift_targets.sql",
 ];
 
 const DAY = 86_400;
