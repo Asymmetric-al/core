@@ -584,7 +584,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     const native = show();
     await confirmButton(native);
     expect(native.getByText(DATES_IN_ASYM).textContent).toContain(
-      "The date for refunds and lost disputes follows the rules you confirm under “When something changes later”. Asym doesn’t record either one in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+      "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym doesn’t record any of them in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
     );
     expect(
       native.queryByText(/date for refunds and disputes isn’t decided/u),

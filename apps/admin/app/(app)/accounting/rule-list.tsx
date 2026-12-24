@@ -85,7 +85,7 @@ export function NotCovered({
         Asym has no rule for these yet, so keep recording them the way you do
         today.{" "}
         {inAsym
-          ? "The date for refunds and lost disputes follows the rules you confirm under “When something changes later”. Asym doesn’t record either one in your books yet, and"
+          ? "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym doesn’t record any of them in your books yet, and"
           : "The date for refunds and disputes isn’t decided yet, and Asym"}{" "}
         won’t record a lost dispute until it also has a rule for open ones.
       </p>
