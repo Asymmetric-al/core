@@ -49,6 +49,7 @@ const LA = "America/Los_Angeles";
 const KIRITIMATI = "Pacific/Kiritimati";
 const DEC_31 = "2026-12-31";
 const JAN_1 = "2027-01-01";
+const PAST_DEC_31 = "2025-12-31";
 
 type Caller = { user: string; assignment: string; tenant: string };
 
@@ -657,7 +658,7 @@ describe.skipIf(!ADMIN_URL)(
       const sealed = await importFile(w.A.admin, "legacy_crm", [
         giftRow("legacy_crm", "fr01-1", targets, {
           donor: viewer.donor,
-          date: DEC_31,
+          date: PAST_DEC_31,
         }),
       ]);
 
@@ -677,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const asPosted = [
-        { gift_date: DEC_31, donation_id: null, staged_gift_id: null },
+        { gift_date: PAST_DEC_31, donation_id: null, staged_gift_id: null },
       ];
 
       await expect(postedOf()).resolves.toEqual(asPosted);
