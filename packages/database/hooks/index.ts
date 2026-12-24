@@ -115,6 +115,24 @@ export {
 } from "./member-care";
 
 export {
+  isSealedCareRefused,
+  useAddSealedCareEntry,
+  useEmergencyReviews,
+  useEndEmergencyAccess,
+  useSealedCareAccessOver,
+  useReviewEmergencyAccess,
+  useSealedCareCase,
+  useSealedCareCases,
+  useSealedCareLog,
+  useSealedCarePeople,
+  useSetSealedCarePerson,
+  useSetSealedCaseClosed,
+  useStartEmergencyAccess,
+  useStartSealedCase,
+  useTakeOverSealedCase,
+} from "./sealed-care";
+
+export {
   UNREVIEWED_WORKERS_COUNT_QUERY_KEY,
   useUnreviewedWorkersCount,
 } from "./workers-review";
