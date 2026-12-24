@@ -17,6 +17,22 @@ export const BANK_LABEL_LIMIT = 80;
 
 export const BANK_AMOUNT_LIMIT = 99_999_999_999_999;
 
+export function rangesOf(ordinals: readonly number[]) {
+  const ranges: [number, number][] = [];
+
+  for (const ordinal of ordinals) {
+    const last = ranges.at(-1);
+
+    if (last?.[1] === ordinal - 1) {
+      last[1] = ordinal;
+    } else {
+      ranges.push([ordinal, ordinal]);
+    }
+  }
+
+  return ranges;
+}
+
 const directionSchema = z.enum(["money_in", "money_out"]);
 
 export type BankDirection = z.infer<typeof directionSchema>;
@@ -26,8 +42,8 @@ const bookingStatusSchema = z.enum(["posted", "pending"]);
 const column = z.number().int().min(1).max(MOST_COLUMNS);
 
 const words = z
-  .array(z.string().trim().min(1).max(BANK_WORDS.longest))
-  .max(BANK_WORDS.most);
+  .array(z.string().trim().max(BANK_WORDS.longest))
+  .max(BANK_WORDS.most + 1);
 
 const amountReadingSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -226,8 +242,9 @@ export const BANK_ROW_PROBLEMS: Record<BankRowProblemCode, string> = {
   amount_too_large: "This amount is too large.",
   sign_unexpected: "The sign here contradicts how you said money out is shown.",
   direction_unknown:
-    "You haven’t said whether this word means money in or money out.",
-  status_unknown: "You haven’t said whether this word means posted or pending.",
+    "You haven’t said whether this word or blank cell means money in or money out.",
+  status_unknown:
+    "You haven’t said whether this word or blank cell means posted or pending.",
   account_differs: "This row belongs to another bank account.",
   currency_differs: "This row is in another currency.",
   reference_repeated:
@@ -408,9 +425,23 @@ const alreadyImportedSchema = z.object({
   statementId: z.string(),
 });
 
+const rowHereTwiceSchema = z.object({
+  state: z.literal("row_here_twice"),
+  row: z.number().int().positive(),
+  statementId: z.string(),
+  firstDate: z.iso.date(),
+  lastDate: z.iso.date(),
+});
+
+export type BankRowHereTwice = Omit<
+  z.infer<typeof rowHereTwiceSchema>,
+  "state"
+>;
+
 export const bankCheckAnswerSchema = z.discriminatedUnion("state", [
   ...unreadStates,
   alreadyImportedSchema,
+  rowHereTwiceSchema,
   z.object({
     state: z.literal("ready"),
     readBack: bankReadBackSchema,
@@ -423,6 +454,7 @@ export type BankCheckAnswer = z.infer<typeof bankCheckAnswerSchema>;
 export const bankImportAnswerSchema = z.discriminatedUnion("state", [
   ...unreadStates,
   alreadyImportedSchema,
+  rowHereTwiceSchema,
   z.object({
     state: z.literal("imported"),
     statementId: z.string(),
@@ -530,6 +562,12 @@ export const BANK_REFUSED: Record<BankRefusal, string> = {
   evidence_from_statement:
     "This row came from a statement. Replace or withdraw the statement instead.",
 };
+
+export const rowHereTwiceWords = (
+  { row, firstDate, lastDate }: BankRowHereTwice,
+  dayOf: (date: string) => string,
+) =>
+  `Row ${row} of this file matches two rows that are here: one by the bank’s reference, and one in the statement of ${dayOf(firstDate)} to ${dayOf(lastDate)} by all its cells. Replace that statement with this file, or withdraw it and import this file again.`;
 
 export const BANK_CHANGED =
   "Something changed in the meantime, so nothing was saved. Check what it says now.";

@@ -112,7 +112,7 @@ const usualEvidence: BankEvidence = {
   hasMore: false,
 };
 
-const columns: BankColumnsAnswer = {
+const columns = {
   state: "read",
   file: {
     layout: { separator: ",", headerRow: 1 },
@@ -128,7 +128,7 @@ const columns: BankColumnsAnswer = {
       { row: 3, cells: ["04/02/2026", "RENT", "-12.00"] },
     ],
   },
-};
+} satisfies BankColumnsAnswer;
 
 const reading = {
   layout: { separator: ",", headerRow: 1 },
@@ -311,7 +311,9 @@ const write = (view: View, name: RegExp | string, value: string) =>
 
 async function choose(view: View, label: string, choice: RegExp | string) {
   await act(async () => {
-    fireEvent.click(view.getByRole("combobox", { name: label }));
+    fireEvent.click(
+      view.getAllByRole("combobox", { name: label }).at(0) ?? view.container,
+    );
   });
 
   const option = await waitFor(() =>
@@ -361,8 +363,7 @@ async function atColumns() {
   return view;
 }
 
-async function mapped() {
-  const view = await atColumns();
+async function answerColumns(view: View) {
   await choose(view, "Date", /^Date/u);
   await choose(view, "How are its dates written?", "Month, day, year");
   answered(
@@ -374,6 +375,11 @@ async function mapped() {
   answered(view, "How does it show money out?", "With a minus or in brackets");
   await choose(view, "What marks the decimals?", /^A point/u);
   answered(view, "Does the file mark pending rows?", "No, every row is posted");
+}
+
+async function mapped() {
+  const view = await atColumns();
+  await answerColumns(view);
 
   return view;
 }
@@ -417,6 +423,20 @@ describe("AL-1086: what the bank activity shows", () => {
     ).toBeTruthy();
     expect(
       list.getByText("1 row left out because the amount is zero: Row 7"),
+    ).toBeTruthy();
+  });
+
+  it("says that more rows were left out than it names", async () => {
+    answers.GET = found({
+      statements: [
+        { ...statement, leftOutCount: 99, leftOutRanges: [[2, 51]] },
+      ],
+    });
+    const view = await ready();
+    expect(
+      view.getByText(
+        "99 rows left out because the amount is zero: Rows 2–51 and more",
+      ),
     ).toBeTruthy();
   });
 
@@ -605,6 +625,113 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     expect(second).toEqual(first);
   });
 
+  const confirmFee = (view: View) => {
+    click(view, "Confirm by hand");
+    answered(view, "Which way did the money go?", "Money went out");
+    write(view, "Date at the bank", "2026-04-09");
+    write(view, "Amount in USD", "25");
+    write(view, "How do you know this?", "Wire fee");
+    click(view, "Save confirmation");
+  };
+
+  const commandsOf = (path: Path) =>
+    bodiesOf(path).map(({ commandId }) => commandId);
+
+  it("saves a second equal confirmation as one of its own", async () => {
+    const view = await ready();
+    confirmFee(view);
+    await view.findByText("Confirmation saved");
+    confirmFee(view);
+    await waitFor(() => expect(bodiesOf("confirmations")).toHaveLength(2));
+    await view.findByText("Confirmation saved");
+    expect(new Set(commandsOf("confirmations")).size).toBe(2);
+  });
+
+  it("repeats the unanswered confirmation, also after another one was saved", async () => {
+    answers.confirmations = lost;
+    const view = await ready();
+    confirmFee(view);
+    await view.findByText("Your save isn’t confirmed");
+    click(view, "Cancel");
+    answers.confirmations = usual.confirmations;
+    click(view, "Confirm by hand");
+    answered(view, "Which way did the money go?", "Money came in");
+    write(view, "Date at the bank", "2026-04-09");
+    write(view, "Amount in USD", "7");
+    write(view, "How do you know this?", "Interest");
+    click(view, "Save confirmation");
+    await view.findByText("Confirmation saved");
+    confirmFee(view);
+    await waitFor(() => expect(bodiesOf("confirmations")).toHaveLength(3));
+    await view.findByText("Confirmation saved");
+    const [first, second, third] = commandsOf("confirmations");
+    expect(third).toBe(first);
+    expect(second).not.toBe(first);
+  });
+
+  it("keeps the request of a lost answer when the words are changed after it", async () => {
+    answers.confirmations = lost;
+    const view = await ready();
+    confirmFee(view);
+    await view.findByText("Your save isn’t confirmed");
+    write(view, "How do you know this?", "Wire fee, April");
+    click(view, "Save confirmation");
+    await waitFor(() => expect(bodiesOf("confirmations")).toHaveLength(2));
+    expect(new Set(commandsOf("confirmations")).size).toBe(1);
+  });
+
+  it("names the currency of an amount only once the account is chosen", async () => {
+    answers.GET = found({
+      accounts: [
+        { ...account, currency: "eur" },
+        {
+          bankAccountId: SAVINGS,
+          label: "Kuwait",
+          last4: null,
+          currency: "kwd",
+        },
+      ],
+    });
+    const view = await ready();
+    click(view, "Confirm by hand");
+    write(view, "Amount", "10.500");
+    click(view, "Save confirmation");
+    const summary = view.getByRole("alert");
+    expect(within(summary).getByText("Choose a bank account.")).toBeTruthy();
+    expect(within(summary).queryByText(BANK_REFUSED.amount_invalid)).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    await choose(view, "Bank account", /^Kuwait/u);
+    expect(view.getByLabelText("Amount in KWD")).toHaveProperty(
+      "value",
+      "10.500",
+    );
+  });
+
+  it("shows one alert at a time when an answer is missing after a refusal", async () => {
+    answers.accounts = refused(
+      "account_label_taken",
+      BANK_REFUSED.account_label_taken,
+    );
+    answers.confirmations = refused(
+      "bank_date_in_the_future",
+      BANK_REFUSED.bank_date_in_the_future,
+    );
+    const view = await ready();
+    click(view, "Add a bank account");
+    write(view, "Name", "Operating");
+    click(view, "Add bank account");
+    await view.findByText(BANK_REFUSED.account_label_taken);
+    write(view, "Name", "");
+    click(view, "Add bank account");
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    click(view, "Cancel");
+    confirmFee(view);
+    await view.findByText(BANK_REFUSED.bank_date_in_the_future);
+    write(view, "Amount in USD", "");
+    click(view, "Save confirmation");
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+  });
+
   it("replaces a confirmation from what it says now", async () => {
     const view = await ready();
     click(view, /^Replace the confirmation/u);
@@ -686,9 +813,6 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
 describe("AL-1086: importing a statement", () => {
   it("uploads the file, asks what the columns hold and sends the answers", async () => {
     const view = await look();
-    expect(bodiesOf("files")).toEqual([
-      { fileName: "Vesna 4417889912.csv", byteSize: 16 },
-    ]);
     expect(asked).toHaveBeenCalledWith(UPLOAD);
     expect(JSON.stringify(asked.mock.calls)).not.toMatch(/Vesna|4417889912/u);
     expect(bodiesOf("statements/columns")).toMatchObject([
@@ -703,6 +827,7 @@ describe("AL-1086: importing a statement", () => {
       replacesStatementId: null,
     };
 
+    expect(bodiesOf("files")).toEqual([{ byteSize: 16 }]);
     expect(bodiesOf("statements/check")).toEqual([checked]);
     expect(view.getByText("$50.00 in 1 row")).toBeTruthy();
     expect(view.getByText("$12.00 in 1 row")).toBeTruthy();
@@ -858,6 +983,83 @@ describe("AL-1086: importing a statement", () => {
     expect(bodiesOf("statements")).toMatchObject([{ acceptsChanges: true }]);
   });
 
+  it("asks what a blank cell means, and sends the answer", async () => {
+    answers["statements/columns"] = json({
+      ...columns,
+      file: {
+        ...columns.file,
+        columns: [
+          ...columns.file.columns,
+          {
+            column: 4,
+            name: "Status",
+            examples: ["Pending"],
+            words: ["Pending", ""],
+          },
+        ],
+      },
+    });
+    const view = await mapped();
+    answered(
+      view,
+      "Does the file mark pending rows?",
+      "Yes, a column says which rows are pending",
+    );
+    await choose(view, "Which column says it?", /^Status/u);
+    await choose(view, "What does “Pending” mean?", "Pending");
+    click(view, "Look at what was read");
+    expect(
+      within(view.getByRole("alert")).getByRole("link", {
+        name: "Say what a blank cell means.",
+      }),
+    ).toBeTruthy();
+    expect(bodiesOf("statements/check")).toEqual([]);
+    await choose(view, "Blank: what does an empty cell mean?", "Posted");
+    click(view, "Look at what was read");
+    await view.findByRole("button", { name: "Import statement" });
+    expect(bodiesOf("statements/check")).toMatchObject([
+      {
+        reading: {
+          status: {
+            kind: "words",
+            column: 4,
+            posted: [""],
+            pending: ["Pending"],
+          },
+        },
+      },
+    ]);
+  });
+
+  const heldTwice = json({
+    state: "row_here_twice",
+    row: 3,
+    statementId: MARCH,
+    firstDate: "2026-03-01",
+    lastDate: "2026-03-31",
+  });
+
+  const HELD_TWICE =
+    "Row 3 of this file matches two rows that are here: one by the bank’s reference, and one in the statement of March 1, 2026 to March 31, 2026 by all its cells. Replace that statement with this file, or withdraw it and import this file again.";
+
+  it("names the statement to withdraw when a row is here twice", async () => {
+    answers["statements/check"] = heldTwice;
+    const view = await mapped();
+    click(view, "Look at what was read");
+    await expect(view.findByText(HELD_TWICE)).resolves.toBeTruthy();
+    expect(view.queryByRole("button", { name: "Import statement" })).toBeNull();
+  });
+
+  it("finds that out by checking again when it came up only at the import", async () => {
+    answers.statements = heldTwice;
+    const view = await look();
+    answers["statements/check"] = heldTwice;
+    click(view, "Import statement");
+    await expect(view.findByText(BANK_CHANGED)).resolves.toBeTruthy();
+    click(view, "Check again");
+    await expect(view.findByText(HELD_TWICE)).resolves.toBeTruthy();
+  });
+
   it("asks to check again when something changed in between, with the file and the answers kept", async () => {
     answers.statements = refused("stale", BANK_CHANGED, 409);
     const view = await look();
@@ -973,6 +1175,191 @@ describe("AL-1086: importing a statement", () => {
     expect(bodiesOf("statements/columns").at(-1)).toMatchObject({
       layout: { encoding: "windows-1252" },
     });
+  });
+
+  const held = () => {
+    let release = () => {};
+
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    return { release, wait };
+  };
+
+  it("drops a check for answers that are no longer on the screen", async () => {
+    const { release, wait } = held();
+
+    answers["statements/check"] = async () => {
+      await wait;
+
+      return await json(looked)();
+    };
+
+    const view = await mapped();
+    click(view, "Look at what was read");
+    await waitFor(() => expect(bodiesOf("statements/check")).toHaveLength(1));
+    answered(
+      view,
+      "How does it show money out?",
+      "Without a minus; money in has the minus",
+    );
+    release();
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+    expect(view.queryByRole("button", { name: "Import statement" })).toBeNull();
+    click(view, "Look at what was read");
+    await view.findByRole("button", { name: "Import statement" });
+    expect(bodiesOf("statements/check").at(-1)).toMatchObject({
+      reading: { amount: { moneyOut: "plus" } },
+    });
+  });
+
+  it("shows nothing of another account's check when the account changes", async () => {
+    const savings = {
+      ...account,
+      bankAccountId: SAVINGS,
+      label: "Savings",
+      last4: null,
+    };
+
+    answers.GET = found({ accounts: [account, savings] });
+    const view = await ready();
+    click(view, "Import a statement");
+    await choose(view, "Bank account", /^Operating/u);
+    chooseFile(view);
+    click(view, "Read the file");
+    await view.findByText("2 rows read.");
+    await answerColumns(view);
+
+    for (const [answer, words] of [
+      [
+        json({ state: "already_imported", statementId: MARCH }),
+        "Already imported",
+      ],
+      [
+        json({
+          state: "problems",
+          problems: [{ code: "currency_differs", column: 3, rows: [[2, 2]] }],
+        }),
+        "These rows can’t be read",
+      ],
+    ] as const) {
+      answers["statements/check"] = answer;
+      click(view, "Look at what was read");
+      await view.findByText(words);
+      click(view, "Choose another file");
+      await choose(view, "Bank account", /^Savings/u);
+      click(view, "Read the file");
+      await view.findByText("2 rows read.");
+      expect(view.queryByText(words)).toBeNull();
+    }
+  });
+
+  it("reads a newly chosen file without the layout of the one before", async () => {
+    const view = await atColumns();
+    await choose(view, "What stands between the columns?", "Semicolon");
+    await waitFor(() => expect(bodiesOf("statements/columns")).toHaveLength(2));
+    await view.findByText("2 rows read.");
+    click(view, "Choose another file");
+    chooseFile(view);
+    click(view, "Read the file");
+    await waitFor(() => expect(bodiesOf("statements/columns")).toHaveLength(3));
+    expect(bodiesOf("statements/columns").map(({ layout }) => layout)).toEqual([
+      {},
+      { separator: ";", headerRow: 1 },
+      {},
+    ]);
+  });
+
+  it("notices the same file again, and shows its name", async () => {
+    const view = await ready();
+    click(view, "Import a statement");
+    chooseFile(view);
+    const field = view.getByLabelText("File from your bank");
+    const emptied = vi.fn<(value: string) => void>();
+    Object.defineProperty(field, "value", { get: () => "", set: emptied });
+    fireEvent.click(field);
+    expect(emptied).toHaveBeenCalledWith("");
+    expect(
+      view.getByText("Chosen: Vesna 4417889912.csv").className,
+    ).not.toContain("sr-only");
+    click(view, "Read the file");
+    await view.findByText("2 rows read.");
+  });
+
+  it("says so when the answers contradict each other", async () => {
+    answers["statements/columns"] = json({
+      ...columns,
+      file: {
+        ...columns.file,
+        columns: [
+          ...columns.file.columns,
+          {
+            column: 4,
+            name: "Status",
+            examples: ["Done"],
+            words: ["Done", "DONE"],
+          },
+        ],
+      },
+    });
+    const view = await mapped();
+    answered(
+      view,
+      "Does the file mark pending rows?",
+      "Yes, a column says which rows are pending",
+    );
+    await choose(view, "Which column says it?", /^Status/u);
+    await choose(view, "What does “Done” mean?", "Pending");
+    await choose(view, "What does “DONE” mean?", "Posted");
+    click(view, "Look at what was read");
+    expect(view.getByText(/These answers contradict each other/u)).toBeTruthy();
+    expect(bodiesOf("statements/check")).toEqual([]);
+    await choose(view, "What does “DONE” mean?", "Pending");
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows one alert when checking again fails, and offers it once more", async () => {
+    answers.statements = refused("stale", BANK_CHANGED, 409);
+    const view = await look();
+    click(view, "Import statement");
+    await view.findByText(BANK_CHANGED);
+    answers["statements/check"] = lost;
+    click(view, "Check again");
+    await view.findByText("The file wasn’t checked");
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    expect(view.queryByRole("button", { name: "Import statement" })).toBeNull();
+    answers["statements/check"] = json(looked);
+    click(view, "Check again");
+    await expect(
+      view.findByRole("button", { name: "Import statement" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("says once that there are more rows than it names", async () => {
+    answers["statements/check"] = json({
+      ...looked,
+      comparison: {
+        ...comparison,
+        overlaps: [
+          {
+            statementId: MARCH,
+            firstDate: "2026-03-01",
+            lastDate: "2026-04-01",
+            newInsideCount: 60,
+            newInsideRows: Array.from({ length: 50 }, (_, index) => index + 2),
+            missingInsideCount: 0,
+          },
+        ],
+      },
+    });
+    const view = await look();
+    const said = view.getByText(/^60 rows of this file fall/u).textContent;
+    expect(said).toMatch(/: Rows 2–51 and more\.$/u);
   });
 
   it("replaces a statement on its own account", async () => {

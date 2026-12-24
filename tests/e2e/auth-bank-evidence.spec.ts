@@ -245,7 +245,7 @@ test.describe("AL-1086: bank activity in Mission Control", () => {
 
     const download = page.waitForEvent("download");
     await bank.getByRole("button", { name: /^Download file of/u }).click();
-    expect((await download).suggestedFilename()).toBe("statement.csv");
+    expect((await download).suggestedFilename()).toBe("bank-statement.csv");
 
     await bank
       .getByRole("button", { name: /^Withdraw the statement/u })

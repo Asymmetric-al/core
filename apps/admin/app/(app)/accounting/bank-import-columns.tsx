@@ -181,7 +181,11 @@ function WordFields({
         <ChoiceField
           key={word}
           id={`${id}-${wordId(field, index)}`}
-          label={`What does “${word}” mean?`}
+          label={
+            word === ""
+              ? "Blank: what does an empty cell mean?"
+              : `What does “${word}” mean?`
+          }
           placeholder="Choose an answer"
           choices={choices}
           value={draft[target][word] ?? ""}

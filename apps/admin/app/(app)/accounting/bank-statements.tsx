@@ -112,7 +112,7 @@ function StatementItem({
         {leftOutCount > 0 ? (
           <p>
             {counted(leftOutCount)} left out because the amount is zero:{" "}
-            {rowsInWords(statement.leftOutRanges)}
+            {rowsInWords(statement.leftOutRanges, leftOutCount)}
           </p>
         ) : null}
         <p className="wrap-anywhere">

@@ -28,13 +28,14 @@ const KIND = "bank_statement";
 
 const [CONTENT_TYPE] = FILE_KINDS[KIND].contentTypes;
 
+const FILE_NAME = "bank-statement.csv";
+
 const RIGHTS = {
   capability: "accounting.manage_setup",
   roleClasses: ["staff"],
 } as const;
 
 const startSchema = z.strictObject({
-  fileName: z.string().max(255),
   byteSize: z.number().int().nonnegative(),
 });
 
@@ -72,6 +73,7 @@ export const FILE = withOperation(async ({ request, sessionClient }) => {
     ? NextResponse.json(
         await startPrivateFile(sessionClient, KIND, {
           ...asked.data,
+          fileName: FILE_NAME,
           contentType: CONTENT_TYPE,
         }),
         { headers: NO_STORE },
@@ -184,6 +186,12 @@ export const CHECK = withOperation(
         });
       }
 
+      case "row_here_twice": {
+        const { outcome: state, ...held } = result;
+
+        return answer({ state, ...held });
+      }
+
       case "unavailable": {
         return failed(
           "admin.accounting.check_statement",
@@ -244,6 +252,12 @@ export const STATEMENT = withOperation(
           state: "already_imported",
           statementId: result.statementId,
         });
+      }
+
+      case "row_here_twice": {
+        const { outcome: state, ...held } = result;
+
+        return answer({ state, ...held });
       }
 
       case "blocked":

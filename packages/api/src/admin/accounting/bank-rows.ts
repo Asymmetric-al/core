@@ -7,27 +7,12 @@ import {
   bankEvidenceSchema,
   bankRefusalSchema,
   bankStatementWithdrawnSchema,
+  rangesOf,
 } from "./bank-answer";
 
 import type { BankReading } from "./bank-answer";
 import type { BankStatementRow } from "./bank-reading";
 import type { JsonObject } from "@asym/database/types";
-
-export function rangesOf(ordinals: readonly number[]) {
-  const ranges: [number, number][] = [];
-
-  for (const ordinal of ordinals) {
-    const last = ranges.at(-1);
-
-    if (last?.[1] === ordinal - 1) {
-      last[1] = ordinal;
-    } else {
-      ranges.push([ordinal, ordinal]);
-    }
-  }
-
-  return ranges;
-}
 
 const settledRow = {
   outcome: z.enum(["applied", "exact_replay"]),
@@ -220,6 +205,22 @@ export const alreadyImportedRow = z
   .transform((row) => ({
     outcome: row.outcome,
     statementId: row.statement_id,
+  }));
+
+export const rowHereTwiceRow = z
+  .object({
+    outcome: z.literal("row_here_twice"),
+    row: z.number(),
+    statement_id: z.string(),
+    first_date: z.string(),
+    last_date: z.string(),
+  })
+  .transform((row) => ({
+    outcome: row.outcome,
+    row: row.row,
+    statementId: row.statement_id,
+    firstDate: row.first_date,
+    lastDate: row.last_date,
   }));
 
 export const bankImportedRow = z

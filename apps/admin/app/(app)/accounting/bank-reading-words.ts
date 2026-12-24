@@ -242,7 +242,10 @@ function wordProblems(
       : [
           {
             field: wordId(field, index),
-            message: `Say what “${shortened(word)}” means.`,
+            message:
+              word === ""
+                ? "Say what a blank cell means."
+                : `Say what “${shortened(word)}” means.`,
           },
         ],
   );

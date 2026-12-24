@@ -51,6 +51,7 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   fateOf: (sent: Sent<Change>, shown: Shown) => Fate;
   titlesOf: (change: Change) => ChangeTitles;
   overtaken: string;
+  repeatable?: boolean;
 }
 
 export interface Attempts<Change> {
@@ -155,6 +156,8 @@ export function useChange<Change, Shown, Answer = void>(
     lost: false,
   });
 
+  const unanswered = useRef(new Map<string, string>());
+
   const [announced, setAnnounced] = useState<string | null>(null);
   const [settled, setSettled] = useState<Fate | null>(null);
   const [kept, setKept] = useState(false);
@@ -185,6 +188,7 @@ export function useChange<Change, Shown, Answer = void>(
 
   const forget = (change: Change) => {
     attempts?.forget(change);
+    unanswered.current.delete(JSON.stringify(change));
     request.current = {
       id: "",
       versions: new Map(),
@@ -200,6 +204,8 @@ export function useChange<Change, Shown, Answer = void>(
       if ((await fateNow(sent)) !== "unknown") {
         forget(sent.change);
         setAnnounced(rules.titlesOf(sent.change).saved);
+      } else if (rules.repeatable) {
+        forget(sent.change);
       }
 
       finish(answer);
@@ -210,6 +216,7 @@ export function useChange<Change, Shown, Answer = void>(
 
       if (lost) {
         attempts?.lose(sent.change);
+        unanswered.current.set(JSON.stringify(sent.change), sent.commandId);
         request.current.unsure = true;
         request.current.lost = true;
       } else if (used || !sent.unsure) {
@@ -241,8 +248,9 @@ export function useChange<Change, Shown, Answer = void>(
     const content = JSON.stringify(change);
     const { id, versions, unsure } = request.current;
     const same = unsure || versions.has(content);
-    const lost = same && request.current.lost;
-    const commandId = same ? id : crypto.randomUUID();
+    const waiting = same ? undefined : unanswered.current.get(content);
+    const lost = same ? request.current.lost : waiting !== undefined;
+    const commandId = same ? id : (waiting ?? crypto.randomUUID());
     const earlier = new Map(same ? versions : []);
     earlier.delete(content);
 

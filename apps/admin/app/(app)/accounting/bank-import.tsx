@@ -3,6 +3,7 @@
 import {
   BANK_FILE_PROBLEMS,
   BANK_REFUSED,
+  rowHereTwiceWords,
 } from "@asym/api/admin/accounting/bank-answer";
 import type {
   BankAccount,
@@ -54,7 +55,7 @@ import { ProblemSummary, focusSoon } from "./books-form";
 import type { ShownProblem } from "./books-form";
 import { NOT_ALLOWED } from "./books-words";
 import { ChoiceField } from "./choice-field";
-import { Day } from "./moment";
+import { Day, useDayName } from "./moment";
 import type { useBankChange } from "./use-bank";
 
 type Look = Extract<BankCheckAnswer, { state: "ready" }>;
@@ -103,18 +104,25 @@ function FileField({
         type="file"
         accept=".csv,text/csv"
         aria-invalid={problem !== undefined}
-        aria-describedby={
-          problem ? `${id}-description ${id}-problem` : `${id}-description`
-        }
+        aria-describedby={[
+          `${id}-description`,
+          ...(chosen ? [`${id}-chosen`] : []),
+          ...(problem ? [`${id}-problem`] : []),
+        ].join(" ")}
+        onClick={(event) => {
+          event.currentTarget.value = "";
+        }}
         onChange={(event) => onChoose(event.target.files?.[0] ?? null)}
       />
       <FieldDescription id={`${id}-description`}>
         A CSV export of your statement. Asym keeps the file; only people who may
         import statements can open it.
-        {chosen === null ? null : (
-          <span className="sr-only"> Chosen: {chosen.name}</span>
-        )}
       </FieldDescription>
+      {chosen ? (
+        <p id={`${id}-chosen`} className="text-sm wrap-anywhere">
+          Chosen: {chosen.name}
+        </p>
+      ) : null}
       {problem ? (
         <FieldError id={`${id}-problem`} role={undefined}>
           {problem}
@@ -197,6 +205,7 @@ function useStatementFile(legalEntityId: string) {
     error: read.error,
     forget: () => {
       forget();
+      setLayout({});
       read.reset();
     },
     read: (file: File, asked: Partial<BankFileLayout>) => {
@@ -291,7 +300,7 @@ function ColumnsStep({
         problemOf={problems.problemOf}
         onChange={onDraft}
       />
-      {problem}
+      {missing ? null : problem}
       {buttons}
     </form>
   );
@@ -311,6 +320,7 @@ export function StatementImport({
   onCancel: () => void;
 }) {
   const id = useId();
+  const dayName = useDayName();
   const [only, ...others] = accounts;
   const rowSummary = useRef<HTMLDivElement>(null);
   const lookButton = useRef<HTMLButtonElement>(null);
@@ -327,6 +337,7 @@ export function StatementImport({
   const [looked, setLooked] = useState<Looked | null>(null);
   const [wrongRows, setWrongRows] = useState<readonly ShownProblem[]>([]);
   const [gone, setGone] = useState(false);
+  const [contradicted, setContradicted] = useState(false);
   const [returned, setReturned] = useState(0);
   const source = useStatementFile(legalEntityId);
   const account = accounts.find((one) => one.bankAccountId === accountId);
@@ -354,18 +365,17 @@ export function StatementImport({
     }
   }, [wrongRows]);
 
-  const toFile = () => {
-    setLooked(null);
-    setStep("file");
-    setReturned((times) => times + 1);
-  };
+  const lookTurn = useRef(0);
 
   const look = useMutation({
-    mutationFn: checkStatement,
-    onSuccess: (answer, asked) => {
-      change.reset();
+    mutationFn: ({ asked }: { asked: StatementAsked; turn: number }) =>
+      checkStatement(asked),
+    onSuccess: (answer, { asked, turn }) => {
+      if (turn !== lookTurn.current) {
+        return;
+      }
+
       setLooked(null);
-      setWrongRows([]);
 
       if (answer.state === "ready") {
         setLooked({ key: crypto.randomUUID(), asked, answer });
@@ -375,14 +385,34 @@ export function StatementImport({
         );
       }
     },
-    onError: (error) => {
-      if (isFileMissing(error)) {
+    onError: (error, { turn }) => {
+      if (turn === lookTurn.current && isFileMissing(error)) {
         source.forget();
         setGone(true);
         toFile();
       }
     },
   });
+
+  const dropLook = () => {
+    lookTurn.current += 1;
+    look.reset();
+    setWrongRows([]);
+    setContradicted(false);
+  };
+
+  const lookAt = (asked: StatementAsked) => {
+    dropLook();
+    change.reset();
+    look.mutate({ asked, turn: lookTurn.current });
+  };
+
+  const toFile = () => {
+    dropLook();
+    setLooked(null);
+    setStep("file");
+    setReturned((times) => times + 1);
+  };
 
   const read = (layout: Partial<BankFileLayout>) => {
     if (!chosen) {
@@ -393,8 +423,7 @@ export function StatementImport({
       setDraft(EMPTY_DRAFT);
     }
 
-    look.reset();
-    setWrongRows([]);
+    dropLook();
     source.read(chosen, layout);
   };
 
@@ -416,8 +445,10 @@ export function StatementImport({
     const asked = askedNow();
 
     if (asked) {
-      setWrongRows([]);
-      look.mutate(asked);
+      lookAt(asked);
+    } else {
+      dropLook();
+      setContradicted(true);
     }
   };
 
@@ -437,9 +468,23 @@ export function StatementImport({
   };
 
   const { sending } = change;
+  const missing = problems.list("Some answers are missing");
   const busy = source.pending || look.isPending || sending.pending;
 
   const lookProblem = () => {
+    if (contradicted) {
+      return (
+        <StepProblem
+          title="The file wasn’t checked"
+          error={
+            new Error(
+              "These answers contradict each other. A word can’t mean two things, and a column can’t hold two.",
+            )
+          }
+        />
+      );
+    }
+
     if (look.error && !isFileMissing(look.error)) {
       return <StepProblem title="The file wasn’t checked" error={look.error} />;
     }
@@ -453,6 +498,15 @@ export function StatementImport({
               "This file is in your list of statements. Choose another file, or replace that statement.",
             )
           }
+        />
+      );
+    }
+
+    if (look.data?.state === "row_here_twice") {
+      return (
+        <StepProblem
+          title="One row is here twice"
+          error={new Error(rowHereTwiceWords(look.data, dayName))}
         />
       );
     }
@@ -524,7 +578,7 @@ export function StatementImport({
         draft={draft}
         onDraft={(next) => {
           setDraft((now) => ({ ...now, ...next }));
-          setWrongRows([]);
+          dropLook();
         }}
         rowProblems={
           wrongRows.length > 0 ? (
@@ -535,7 +589,7 @@ export function StatementImport({
             />
           ) : null
         }
-        problem={lookProblem()}
+        problem={looked ? null : lookProblem()}
         layoutFields={layoutFields}
         onLook={lookNow}
         buttons={
@@ -587,8 +641,8 @@ export function StatementImport({
           aria-labelledby={`${id}-title`}
           className="flex flex-col gap-4"
         >
-          {problems.list("Some answers are missing")}
-          {gone ? (
+          {missing}
+          {gone && !missing ? (
             <StepProblem
               title="Choose the file again"
               error={new Error(BANK_REFUSED.file_missing)}
@@ -608,7 +662,10 @@ export function StatementImport({
                 label: accountName(one),
               }))}
               value={accountId}
-              onChange={setAccountId}
+              onChange={(chosenId) => {
+                setAccountId(chosenId);
+                dropLook();
+              }}
               problem={problems.problemOf(`${id}-account`)}
               autoFocus
             />
@@ -620,8 +677,7 @@ export function StatementImport({
             onChoose={(file) => {
               setChosen(file);
               setGone(false);
-              setWrongRows([]);
-              look.reset();
+              dropLook();
               source.forget();
             }}
           />
@@ -673,13 +729,13 @@ export function StatementImport({
           }
           renderButtons={(submitLabel) => (
             <StepButtons pending={busy} onCancel={onCancel}>
-              {change.refused ? (
+              {change.refused || look.isPending || look.isError ? (
                 <Button
                   type="button"
                   disabled={busy}
                   focusableWhenDisabled
                   autoFocus
-                  onClick={() => look.mutate(looked.asked)}
+                  onClick={() => lookAt(looked.asked)}
                 >
                   {look.isPending ? "Checking…" : "Check again"}
                 </Button>

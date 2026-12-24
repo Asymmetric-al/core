@@ -9,6 +9,7 @@ import {
   bankReadingArgument,
   bankRefusedRow,
   bankRowsArgument,
+  rowHereTwiceRow,
 } from "./bank-rows";
 import { namesOf, readBankEvidence } from "./bank-service";
 import {
@@ -79,6 +80,8 @@ type NotRead =
 
 type AlreadyImported = z.infer<typeof alreadyImportedRow>;
 
+type RowHereTwice = z.infer<typeof rowHereTwiceRow>;
+
 type BankComparisonFound = {
   readonly outcome: "applied";
   readonly comparison: BankComparison;
@@ -92,11 +95,13 @@ export type BankCheckResult =
     }
   | NotRead
   | AlreadyImported
+  | RowHereTwice
   | Exclude<ChangeResult<never, BankRefusal>, never>;
 
 export type BankImportResult =
   | NotRead
   | AlreadyImported
+  | RowHereTwice
   | ChangeResult<z.infer<typeof bankImportedRow>, BankRefusal>;
 
 const columnsCommandSchema = z.strictObject({
@@ -120,6 +125,9 @@ const importCommandSchema = checkCommandSchema.extend({
 const comparisonFoundRow = bankComparisonRow.transform(
   (comparison): BankComparisonFound => ({ outcome: "applied", comparison }),
 );
+
+const answeredEarly = (data: Json) =>
+  z.union([alreadyImportedRow, rowHereTwiceRow]).safeParse(data).data;
 
 export function createBankStatementService(
   context: AccountingContext,
@@ -281,10 +289,10 @@ export function createBankStatementService(
         return readFailureOf(error);
       }
 
-      const already = alreadyImportedRow.safeParse(data);
+      const answered = answeredEarly(data);
 
-      if (already.success) {
-        return already.data;
+      if (answered) {
+        return answered;
       }
 
       const compared = changeOf(data, bankRefusedRow, comparisonFoundRow);
@@ -337,11 +345,9 @@ export function createBankStatementService(
         return failureOf(error);
       }
 
-      const already = alreadyImportedRow.safeParse(data);
-
-      return already.success
-        ? already.data
-        : changeOf(data, bankRefusedRow, bankImportedRow);
+      return (
+        answeredEarly(data) ?? changeOf(data, bankRefusedRow, bankImportedRow)
+      );
     },
   };
 }

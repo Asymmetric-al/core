@@ -172,6 +172,7 @@ async function sendImport(
       return { kind: "already_imported", statementId: imported.statementId };
     }
 
+    case "row_here_twice":
     case "problems":
     case "unreadable": {
       throw new RefusedWriteError(BANK_CHANGED, 409, { code: "stale" });
@@ -296,7 +297,7 @@ export async function uploadStatement(file: File) {
 
   const { fileId, uploadUrl } = await saidPlainly(() =>
     writeRoute(
-      () => post("files", { fileName: file.name, byteSize: file.size }),
+      () => post("files", { byteSize: file.size }),
       bankFileStartedSchema,
       words,
     ),

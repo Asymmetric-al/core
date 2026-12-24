@@ -5,7 +5,7 @@ import type {
   BankComparison,
   BankReadBack,
 } from "@asym/api/admin/accounting/bank-answer";
-import { BANK_REFUSED } from "@asym/api/admin/accounting/bank-answer";
+import { BANK_REFUSED, rangesOf } from "@asym/api/admin/accounting/bank-answer";
 import { useId, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
@@ -81,8 +81,7 @@ function Overlap({ overlap }: { overlap: BankComparison["overlaps"][number] }) {
           {counted(newInsideCount)} of this file{" "}
           {newInsideCount === 1 ? "falls" : "fall"} in those days and{" "}
           {newInsideCount === 1 ? "isn’t" : "aren’t"} in it:{" "}
-          {rowsInWords(newInsideRows.map((row) => [row, row] as const))}
-          {newInsideCount > newInsideRows.length ? " and more" : null}.
+          {rowsInWords(rangesOf(newInsideRows), newInsideCount)}.
         </p>
       ) : null}
       {missingInsideCount > 0 ? (
@@ -207,6 +206,8 @@ export function StatementLook({
     },
   ]);
 
+  const missing = problems.list("This can’t be imported yet");
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -237,7 +238,7 @@ export function StatementLook({
           Compare these totals with your bank’s.
         </p>
       </div>
-      {problems.list("This can’t be imported yet")}
+      {missing}
       <WhatWasRead readBack={readBack} currency={currency} />
       <ShownRows
         headingId={`${id}-first`}
@@ -261,7 +262,7 @@ export function StatementLook({
           I accept these changes. The earlier rows stay visible as replaced.
         </TickBox>
       ) : null}
-      {problem}
+      {missing ? null : problem}
       {renderButtons(replacing ? "Replace statement" : "Import statement")}
     </form>
   );

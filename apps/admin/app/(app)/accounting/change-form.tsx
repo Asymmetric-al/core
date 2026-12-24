@@ -74,6 +74,8 @@ export function ChangeForm<Change>({
     message === undefined ? [] : [{ id: field, message }],
   );
 
+  const missing = checked && now.length > 0;
+
   const problemOf = (field: string) =>
     checked ? now.find((problem) => problem.id === field)?.message : undefined;
 
@@ -123,7 +125,7 @@ export function ChangeForm<Change>({
           <p className="text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {checked && now.length > 0 ? (
+      {missing ? (
         <ProblemSummary
           ref={summary}
           title="This can’t be saved yet"
@@ -141,7 +143,7 @@ export function ChangeForm<Change>({
         multiline
         autoFocus={renderFields === undefined}
       />
-      {children}
+      {missing ? null : children}
       <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button
           ref={submitButton}

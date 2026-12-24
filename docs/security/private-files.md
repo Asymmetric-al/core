@@ -34,6 +34,12 @@ reads a kept file: `pending` answers only the status of such a file, without its
 address, digest or generation. A kept file is read by opening it, which leaves a
 record.
 
+The name of a file is kept and comes back in the download. A kind whose names can
+hold something private takes a fixed one. `bank_statement` does: banks often put
+the account number in the name of an export, so the server names every such file
+`bank-statement.csv`, the database refuses any other name, and the page does not
+send the one the file has.
+
 ## Links
 
 There is no download link, so there is no time during which one works. Core asks

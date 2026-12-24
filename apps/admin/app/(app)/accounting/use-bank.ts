@@ -65,6 +65,7 @@ const RULES: ChangeRules<BankChange, null, BankChanged> = {
   fateOf: () => "unknown",
   titlesOf: ({ kind }) => CHANGE_TITLES[kind],
   overtaken: BANK_CHANGED,
+  repeatable: true,
 };
 
 export const useBankChange = (

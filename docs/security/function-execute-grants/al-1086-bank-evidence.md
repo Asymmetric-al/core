@@ -3,15 +3,17 @@
 | Function                                                                                                                             | Security | EXECUTE grantees (exact)                |
 | ------------------------------------------------------------------------------------------------------------------------------------ | -------- | --------------------------------------- |
 | `private.bank_account_text_problem(text, text, text)`                                                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.bank_comparison_sha256(private.compared_bank_row[], uuid[])`                                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.bank_comparison_sha256(text, uuid[], private.compared_bank_row[], uuid[])`                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_evidence_legal_entity(uuid, uuid)`                                                                                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_evidence_page(uuid, uuid, uuid, uuid, boolean, date, uuid, integer)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_let_go_list(uuid[], uuid[], uuid[], integer[])`                                                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.bank_row_here_twice(uuid, uuid, private.compared_bank_row[], uuid[])`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_come_back(uuid, private.compared_bank_row[], uuid[])`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_let_go(uuid, uuid, uuid[])`                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_sha256(jsonb, integer[])`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statement_overlaps(uuid, uuid, uuid, private.compared_bank_row[], date, date)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statement_standing(uuid, uuid, text, text, uuid, uuid[])`                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.bank_statements_beside(uuid, uuid, uuid, date, date)`                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.check_bank_evidence()`                                                                                                      | DEFINER  | `postgres` (owner)                      |
 | `private.compare_bank_rows(uuid, uuid, jsonb, integer[])`                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.current_bank_rows(uuid, uuid)`                                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |

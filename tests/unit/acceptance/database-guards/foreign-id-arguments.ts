@@ -518,7 +518,7 @@ const VALUES = new Map<string, Json>(
     "check_bank_statement.left_out": [],
     "start_bank_statement_file.byte_size": 1024,
     "start_bank_statement_file.content_type": "text/csv",
-    "start_bank_statement_file.file_name": "statement.csv",
+    "start_bank_statement_file.file_name": "bank-statement.csv",
     "confirm_bank_evidence.amount_minor": 5000,
     "confirm_bank_evidence.bank_date": "2026-02-15",
     "confirm_bank_evidence.direction": "money_in",

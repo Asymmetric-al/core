@@ -15,8 +15,8 @@ import {
   BANK_STATEMENT_PROFILE,
   BANK_WORDS,
   columnsOf,
+  rangesOf,
 } from "./bank-answer";
-import { rangesOf } from "./bank-rows";
 
 import type {
   ImportPlanRow,
@@ -97,7 +97,7 @@ const MONTHS = [
 const DATE =
   /^(?<first>\d{1,4}|[a-z]{3,9})[\s./-]+(?<second>\d{1,2}|[a-z]{3,9})[\s,./-]+(?<third>\d{1,4})(?:[ t]\d{1,2}:\d{2}(?::\d{2})?)?$/iu;
 
-const DASHES = /^[\s-]*$/u;
+const DASHES = /^[\s\p{Pd}\u2212]*$/u;
 
 const COMPACT_DATE = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})$/u;
 
@@ -200,14 +200,19 @@ function rowsFromTheTop(
   return rows;
 }
 
+const wordKey = (word: string) => word.trim().toLowerCase();
+
 function wordsOf(rows: readonly ImportTextRow[], index: number) {
-  const found = new Set<string>();
+  const found = new Map<string, string>();
+  let blank = false;
 
   for (const { cells } of rows) {
     const cell = cells[index]?.trim() ?? "";
 
-    if (cell !== "") {
-      found.add(cell);
+    if (cell === "") {
+      blank = true;
+    } else {
+      found.set(wordKey(cell), found.get(wordKey(cell)) ?? cell);
     }
 
     if (found.size > BANK_WORDS.most || cell.length > BANK_WORDS.longest) {
@@ -215,7 +220,9 @@ function wordsOf(rows: readonly ImportTextRow[], index: number) {
     }
   }
 
-  return found.size === 0 ? null : [...found].sort();
+  return found.size === 0
+    ? null
+    : [...[...found.values()].sort(), ...(blank ? [""] : [])];
 }
 
 export function readBankColumns(
@@ -465,8 +472,6 @@ const plainText = (cell: string) => {
   return text === "" ? null : text;
 };
 
-const wordKey = (word: string) => word.trim().toLowerCase();
-
 const placesOf = (words: readonly string[]) =>
   new Set(words.map((word) => wordKey(word)));
 
@@ -510,10 +515,12 @@ function moneyFrom(
   readAmount: ReadAmount,
   report: Report,
 ): { direction: BankDirection; minor: number } | "none_moved" | null {
+  const nothing = amount.kind === "two_columns" ? DASHES : /^\s*$/u;
+
   const read = (field: BankFields) => {
     const cell = cells(field);
 
-    if (cell.trim() === "") {
+    if (nothing.test(cell)) {
       return "missing";
     }
 

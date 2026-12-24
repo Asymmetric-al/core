@@ -50,8 +50,14 @@ export const counted = (count: number, one = "row", many = `${one}s`) =>
 
 export const rowsInWords = (
   ranges: readonly (readonly [number, number])[],
+  total = 0,
   most = 10,
 ) => {
+  const named = ranges.reduce(
+    (sum, [first, last]) => sum + last - first + 1,
+    0,
+  );
+
   const shown = ranges
     .slice(0, most)
     .map(([first, last]) => (first === last ? `${first}` : `${first}–${last}`));
@@ -59,7 +65,7 @@ export const rowsInWords = (
   const single = ranges.length === 1 && ranges[0]?.[0] === ranges[0]?.[1];
 
   return `${single ? "Row" : "Rows"} ${shown.join(", ")}${
-    ranges.length > most ? " and more" : ""
+    ranges.length > most || total > named ? " and more" : ""
   }`;
 };
 

@@ -38,8 +38,12 @@
 -- which rows it takes as here already, which are changed or new inside those
 -- statements and how many of their rows this file lacks. It shows the known rows
 -- without a reference that fall on the first or last day of such a statement. The
--- import takes only the comparison the person saw. A bank reference that comes back with other facts
--- replaces the earlier row only when the person accepts it.
+-- import takes only the comparison the person saw: its digest covers the rows as
+-- they were read, those statements, what each row was found to be and the rows a
+-- replacement lets go. A bank reference that comes back with other facts replaces the
+-- earlier row only when the person accepts it. A row that matches one counted row by
+-- a and another by b is refused, and the answer names the statement with the other
+-- one: Core cannot join two observations, so that statement has to go first.
 --
 -- What the database proves, and what stays the server's word. The file is a kind of
 -- the private file store (AL-2437), bank_statement. The import proves in its own
@@ -53,6 +57,9 @@
 -- database checks their shape and cannot read a file. A person who may import may
 -- also write the file, so rows sent past the server claim no more than a file
 -- would, and the kept file contradicts them.
+--
+-- The browser's name of a file often holds the full account number. This kind takes
+-- one name only, bank-statement.csv, so no other enters a row or a download.
 --
 -- Rights: accounting.view reads. accounting.manage_setup adds an account, checks,
 -- imports, confirms and withdraws, and adds and opens the files. A file opens only
@@ -626,7 +633,8 @@ CREATE TYPE private.compared_bank_row AS (
   row_sha256 TEXT,
   row_place INTEGER,
   finding TEXT,
-  observation_id UUID
+  observation_id UUID,
+  other_observation_id UUID
 );
 ALTER TYPE private.compared_bank_row OWNER TO postgres;
 REVOKE ALL ON TYPE private.compared_bank_row FROM PUBLIC;
@@ -687,7 +695,7 @@ BEGIN
 
   SELECT pg_catalog.array_agg(ROW(
            r."row", r."date", r.direction, r.amount, r.status, r.description, r.reference,
-           r.sha256, r.place, NULL, NULL
+           r.sha256, r.place, NULL, NULL, NULL
          )::private.compared_bank_row ORDER BY r."row")
     INTO v_given
     FROM pg_catalog.jsonb_to_recordset(p_rows) AS r(
@@ -740,7 +748,8 @@ BEGIN
                THEN 'already'
              ELSE 'changed'
            END,
-           known.observation_id
+           known.observation_id,
+           CASE WHEN named.observation_id <> equal.observation_id THEN equal.observation_id END
          )::private.compared_bank_row ORDER BY r.row_number)
     INTO v_rows
     FROM pg_catalog.unnest(v_given) AS r
@@ -867,6 +876,34 @@ AS $$
          ) AS g(observation_id, restored_from, statement_id, row_number);
 $$;
 
+CREATE FUNCTION private.bank_statements_beside(
+  p_tenant_id UUID,
+  p_bank_account_id UUID,
+  p_replaces_statement_id UUID,
+  p_first_date DATE,
+  p_last_date DATE
+)
+RETURNS SETOF private.bank_statements
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT s.*
+    FROM private.bank_statements AS s
+   WHERE s.tenant_id = p_tenant_id
+     AND s.bank_account_id = p_bank_account_id
+     AND s.statement_id IS DISTINCT FROM p_replaces_statement_id
+     AND s.first_date <= p_last_date
+     AND s.last_date >= p_first_date
+     AND NOT EXISTS (
+       SELECT 1 FROM private.bank_statement_withdrawals AS w
+        WHERE w.tenant_id = p_tenant_id AND w.statement_id = s.statement_id);
+$$;
+
+COMMENT ON FUNCTION private.bank_statements_beside(UUID, UUID, UUID, DATE, DATE) IS
+  'The live statements of an account whose days meet those given, without the one that is being replaced (AL-1086).';
+
 CREATE FUNCTION private.bank_statement_overlaps(
   p_tenant_id UUID,
   p_bank_account_id UUID,
@@ -885,15 +922,9 @@ BEGIN
   RETURN (
     WITH others AS MATERIALIZED (
       SELECT s.statement_id, s.first_date, s.last_date
-        FROM private.bank_statements AS s
-       WHERE s.tenant_id = p_tenant_id
-         AND s.bank_account_id = p_bank_account_id
-         AND s.statement_id IS DISTINCT FROM p_replaces_statement_id
-         AND s.first_date <= p_last_date
-         AND s.last_date >= p_first_date
-         AND NOT EXISTS (
-           SELECT 1 FROM private.bank_statement_withdrawals AS w
-            WHERE w.tenant_id = p_tenant_id AND w.statement_id = s.statement_id)
+        FROM private.bank_statements_beside(
+          p_tenant_id, p_bank_account_id, p_replaces_statement_id,
+          p_first_date, p_last_date) AS s
     ), given AS MATERIALIZED (
       SELECT * FROM pg_catalog.unnest(p_rows)
     ), edge AS MATERIALIZED (
@@ -1096,6 +1127,62 @@ $$;
 COMMENT ON FUNCTION private.bank_rows_come_back(UUID, private.compared_bank_row[], UUID[]) IS
   'Whether a replacement would bring back an earlier row and add the same row beside it, because its file is now read without the bank''s own reference (AL-1086).';
 
+CREATE FUNCTION private.bank_row_here_twice(
+  p_tenant_id UUID,
+  p_replaces_statement_id UUID,
+  p_rows private.compared_bank_row[],
+  p_let_go UUID[]
+)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+SET plan_cache_mode = 'force_custom_plan'
+SET jit = off
+AS $$
+  WITH twice AS MATERIALIZED (
+    SELECT r.row_number, r.other_observation_id AS observation_id
+      FROM pg_catalog.unnest(p_rows) AS r
+     WHERE r.other_observation_id IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM pg_catalog.unnest(p_let_go) AS g(id)
+          WHERE g.id = r.other_observation_id)
+     ORDER BY r.row_number
+     LIMIT 1
+  ), holders AS (
+    SELECT o.statement_id, t.row_number
+      FROM twice AS t
+      JOIN private.bank_evidence_observations AS o
+        ON o.tenant_id = p_tenant_id AND o.observation_id = t.observation_id
+     UNION
+    SELECT k.statement_id, t.row_number
+      FROM twice AS t
+      JOIN private.bank_statement_repeats AS k
+        ON k.tenant_id = p_tenant_id AND k.observation_id = t.observation_id
+  )
+  SELECT pg_catalog.jsonb_build_object(
+           'outcome', 'row_here_twice',
+           'row', h.row_number,
+           'statement_id', s.statement_id,
+           'first_date', s.first_date,
+           'last_date', s.last_date)
+    FROM holders AS h
+    JOIN private.bank_statements AS s
+      ON s.tenant_id = p_tenant_id AND s.statement_id = h.statement_id
+   WHERE NOT EXISTS (
+           SELECT 1 FROM private.bank_statement_withdrawals AS w
+            WHERE w.tenant_id = p_tenant_id AND w.statement_id = s.statement_id)
+   ORDER BY s.statement_id IS NOT DISTINCT FROM p_replaces_statement_id,
+            s.first_date, s.statement_id
+   LIMIT 1;
+$$;
+
+COMMENT ON FUNCTION private.bank_row_here_twice(
+  UUID, UUID, private.compared_bank_row[], UUID[]
+) IS
+  'The answer that refuses a file with a row that matches one counted row by the bank''s own reference and another by its cells, which the replacement does not let go. It names a live statement that holds the other one (AL-1086).';
+
 CREATE FUNCTION private.bank_rows_sha256(p_rows JSONB, p_left_out INTEGER[])
 RETURNS TEXT
 LANGUAGE sql
@@ -1108,6 +1195,8 @@ AS $$
 $$;
 
 CREATE FUNCTION private.bank_comparison_sha256(
+  p_rows_sha256 TEXT,
+  p_beside UUID[],
   p_rows private.compared_bank_row[],
   p_let_go UUID[]
 )
@@ -1118,8 +1207,13 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    p_rows_sha256
+    || '|' ||
+    COALESCE((SELECT pg_catalog.string_agg(b.id::TEXT, ',' ORDER BY b.id)
+                FROM pg_catalog.unnest(p_beside) AS b(id)), '')
+    || '|' ||
     (SELECT pg_catalog.string_agg(
-              r.row_number || ':' || r.finding || ':' || COALESCE(r.observation_id::TEXT, ''),
+              r.row_number || ':' || COALESCE(r.observation_id::TEXT, ''),
               ',' ORDER BY r.row_number)
        FROM pg_catalog.unnest(p_rows) AS r)
     || '|' ||
@@ -1220,6 +1314,11 @@ REVOKE ALL ON FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[]) TO tenant_guard;
 
+ALTER FUNCTION private.bank_statements_beside(UUID, UUID, UUID, DATE, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.bank_statements_beside(UUID, UUID, UUID, DATE, DATE)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.bank_statements_beside(UUID, UUID, UUID, DATE, DATE) TO tenant_guard;
+
 ALTER FUNCTION private.bank_statement_overlaps(UUID, UUID, UUID, private.compared_bank_row[], DATE, DATE) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.bank_statement_overlaps(UUID, UUID, UUID, private.compared_bank_row[], DATE, DATE)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -1235,15 +1334,20 @@ REVOKE ALL ON FUNCTION private.bank_rows_come_back(UUID, private.compared_bank_r
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.bank_rows_come_back(UUID, private.compared_bank_row[], UUID[]) TO tenant_guard;
 
+ALTER FUNCTION private.bank_row_here_twice(UUID, UUID, private.compared_bank_row[], UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.bank_row_here_twice(UUID, UUID, private.compared_bank_row[], UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.bank_row_here_twice(UUID, UUID, private.compared_bank_row[], UUID[]) TO tenant_guard;
+
 ALTER FUNCTION private.bank_rows_sha256(JSONB, INTEGER[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.bank_rows_sha256(JSONB, INTEGER[])
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.bank_rows_sha256(JSONB, INTEGER[]) TO tenant_guard;
 
-ALTER FUNCTION private.bank_comparison_sha256(private.compared_bank_row[], UUID[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.bank_comparison_sha256(private.compared_bank_row[], UUID[])
+ALTER FUNCTION private.bank_comparison_sha256(TEXT, UUID[], private.compared_bank_row[], UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.bank_comparison_sha256(TEXT, UUID[], private.compared_bank_row[], UUID[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.bank_comparison_sha256(private.compared_bank_row[], UUID[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.bank_comparison_sha256(TEXT, UUID[], private.compared_bank_row[], UUID[]) TO tenant_guard;
 
 ALTER FUNCTION private.bank_statement_standing(UUID, UUID, TEXT, TEXT, UUID, UUID[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.bank_statement_standing(UUID, UUID, TEXT, TEXT, UUID, UUID[])
@@ -1269,6 +1373,11 @@ DECLARE
   v_ctx tenant_guard.command_context;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
+
+  IF p_file_name IS DISTINCT FROM 'bank-statement.csv' THEN
+    RAISE EXCEPTION 'file_name_not_allowed'
+      USING ERRCODE = '22023';
+  END IF;
 
   RETURN tenant_guard.start_file(
     v_ctx, 'bank_statement', p_file_name, p_content_type, p_byte_size);
@@ -1477,6 +1586,8 @@ DECLARE
   v_problem TEXT;
   v_statement UUID;
   v_rows private.compared_bank_row[];
+  v_rows_sha256 TEXT;
+  v_twice JSONB;
   v_let_go UUID[];
   v_from UUID[];
   v_first DATE;
@@ -1522,11 +1633,13 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'file_missing');
   END IF;
 
+  v_rows_sha256 := private.bank_rows_sha256(p_rows, p_left_out);
+
   SELECT s.problem, s.statement_id
     INTO v_problem, v_statement
     FROM private.bank_statement_standing(
       v_ctx.tenant_id, p_bank_account_id, p_file_sha256,
-      private.bank_rows_sha256(p_rows, p_left_out),
+      v_rows_sha256,
       p_replaces_statement_id,
       authz.assignment_legal_entities(v_ctx.assignment_id)) AS s;
 
@@ -1560,6 +1673,13 @@ BEGIN
     END IF;
   END IF;
 
+  v_twice := private.bank_row_here_twice(
+    v_ctx.tenant_id, p_replaces_statement_id, v_rows, v_let_go);
+
+  IF v_twice IS NOT NULL THEN
+    RETURN v_twice;
+  END IF;
+
   SELECT pg_catalog.min(r.bank_date), pg_catalog.max(r.bank_date)
     INTO v_first, v_last
     FROM pg_catalog.unnest(v_rows) AS r;
@@ -1568,7 +1688,13 @@ BEGIN
     'outcome', 'found',
     'tenant_id', v_ctx.tenant_id,
     'legal_entity_id', v_entity,
-    'comparison_sha256', private.bank_comparison_sha256(v_rows, v_let_go),
+    'comparison_sha256', private.bank_comparison_sha256(
+      v_rows_sha256,
+      ARRAY(SELECT b.statement_id
+              FROM private.bank_statements_beside(
+                v_ctx.tenant_id, p_bank_account_id, p_replaces_statement_id,
+                v_first, v_last) AS b),
+      v_rows, v_let_go),
     'first_date', v_first,
     'last_date', v_last,
     'let_go_count', pg_catalog.cardinality(v_let_go),
@@ -1651,6 +1777,9 @@ DECLARE
   v_same UUID;
   v_rows private.compared_bank_row[];
   v_rows_sha256 TEXT;
+  v_twice JSONB;
+  v_first DATE;
+  v_last DATE;
   v_kept JSONB;
   v_gone UUID[];
   v_from UUID[];
@@ -1794,7 +1923,24 @@ BEGIN
       END IF;
     END IF;
 
-    IF private.bank_comparison_sha256(v_rows, v_gone) <> p_comparison_sha256 THEN
+    v_twice := private.bank_row_here_twice(
+      v_ctx.tenant_id, p_replaces_statement_id, v_rows, v_gone);
+
+    IF v_twice IS NOT NULL THEN
+      RETURN v_twice;
+    END IF;
+
+    SELECT pg_catalog.min(r.bank_date), pg_catalog.max(r.bank_date)
+      INTO v_first, v_last
+      FROM pg_catalog.unnest(v_rows) AS r;
+
+    IF private.bank_comparison_sha256(
+         v_rows_sha256,
+         ARRAY(SELECT b.statement_id
+                 FROM private.bank_statements_beside(
+                   v_ctx.tenant_id, p_bank_account_id, p_replaces_statement_id,
+                   v_first, v_last) AS b),
+         v_rows, v_gone) <> p_comparison_sha256 THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'stale');
     ELSIF NOT p_accepts_changes AND EXISTS (
       SELECT 1 FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'changed'
@@ -1821,7 +1967,7 @@ BEGIN
     )
     SELECT v_ctx.tenant_id, v_entity, v_account.id, v_account.currency, p_command_id, p_file_id,
            p_file_sha256, p_reading, v_rows_sha256, p_comparison_sha256,
-           pg_catalog.min(r.bank_date), pg_catalog.max(r.bank_date), pg_catalog.count(*),
+           v_first, v_last, pg_catalog.count(*),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'new'),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'changed'),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'already'),

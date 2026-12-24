@@ -59,7 +59,7 @@ const SERVICE_KEY = vi.hoisted(() => {
 
 const ROUTE = "https://admin.example.test/api/admin/accounting/bank";
 
-const FILE_NAME = "Vesna Brandvold 4417889912.csv";
+const OWN_NAME = "Vesna Brandvold 4417889912.csv";
 
 const PRIVATE = /Vesna|Brandvold|4417889912|EXAMPLE DONOR/u;
 
@@ -199,10 +199,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const upload = async (org: Org, bytes: Uint8Array = golden) => {
-      const started = await send(FILE, {
-        fileName: FILE_NAME,
-        byteSize: bytes.byteLength,
-      });
+      const started = await send(FILE, { byteSize: bytes.byteLength });
 
       expect(started.status).toBe(200);
       const { fileId } = startedSchema.parse(await started.json());
@@ -365,8 +362,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const opened = await download(fileId);
         expect(opened.status).toBe(200);
-        expect(opened.headers.get("content-disposition")).toMatch(
-          /^attachment;/u,
+        expect(opened.headers.get("content-disposition")).toBe(
+          "attachment; filename=\"bank-statement.csv\"; filename*=UTF-8''bank-statement.csv",
         );
         expect(Buffer.from(await opened.arrayBuffer())).toEqual(golden);
       });
@@ -401,6 +398,25 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("takes no name but its own from someone who asks the database itself", async () => {
+      await inBank(async (org) => {
+        const start = async (name: string) =>
+          await callFile(org.finance, "start_bank_statement_file", {
+            p_file_name: name,
+            p_content_type: "text/csv",
+            p_byte_size: 10,
+          });
+
+        await expect(start(OWN_NAME)).resolves.toMatchObject({
+          data: null,
+          error: { code: "22023", message: "file_name_not_allowed" },
+        });
+        await expect(start("bank-statement.csv")).resolves.toMatchObject({
+          error: null,
+        });
+      });
+    });
+
     it("answers a second import of a kept file with the statement that is here", async () => {
       await inBank(async (org, account) => {
         const fileId = await upload(org);
@@ -417,10 +433,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("asks for the file again when it is not there, not checked or another person's", async () => {
       await inBank(async (org, account) => {
-        const started = await send(FILE, {
-          fileName: FILE_NAME,
-          byteSize: golden.byteLength,
-        });
+        const started = await send(FILE, { byteSize: golden.byteLength });
 
         const { fileId } = startedSchema.parse(await started.json());
 
@@ -442,8 +455,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses an upload beyond the twenty that are not imported yet", async () => {
       await inBank(async () => {
-        const start = async () =>
-          await send(FILE, { fileName: FILE_NAME, byteSize: 100 });
+        const start = async () => await send(FILE, { byteSize: 100 });
 
         for (const _ of Array.from({ length: 20 })) {
           const started = await start();
@@ -467,7 +479,7 @@ describe.skipIf(!ADMIN_URL)(
         storageFails = true;
 
         const answers = [
-          await send(FILE, { fileName: FILE_NAME, byteSize: 10 }),
+          await send(FILE, { byteSize: 10 }),
           await send(COLUMNS, {
             legalEntityId: org.entity,
             fileId,
@@ -498,21 +510,21 @@ describe.skipIf(!ADMIN_URL)(
 
         const wrong = [
           await send(FILE, {
-            fileName: FILE_NAME,
             byteSize: 10,
             contentType: "text/html",
           }),
+          await send(FILE, { fileName: OWN_NAME, byteSize: 10 }),
           await send(FILE_CHECK, { fileId: "march.csv" }),
           await send(COLUMNS, { fileId }),
         ];
 
-        expect(wrong.map(({ status }) => status)).toEqual([400, 400, 400]);
+        expect(wrong.map(({ status }) => status)).toEqual([400, 400, 400, 400]);
         expect((await download("march.csv")).status).toBe(404);
 
         signIn(org.finance, "development");
 
         const refused = [
-          await send(FILE, { fileName: FILE_NAME, byteSize: 10 }),
+          await send(FILE, { byteSize: 10 }),
           await send(FILE_CHECK, { fileId }),
           await send(COLUMNS, {
             legalEntityId: org.entity,

@@ -56,7 +56,7 @@ import {
   takingBack,
   withdrawing,
 } from "./bank-evidence-harness";
-import type { BankCall, Org } from "./bank-evidence-harness";
+import type { BankCall, BankRow, Org, Sending } from "./bank-evidence-harness";
 
 const committed: CommittedFixtures = { tenants: [], users: [] };
 
@@ -514,6 +514,110 @@ describe.skipIf(!ADMIN_URL)(
             send(db, org, "import_bank_statement", later),
           ).resolves.toEqual(STALE);
           await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
+        });
+      });
+
+      it("imports nothing once another statement covers the days that seemed free", async () => {
+        await withAccount(async (org, account) => {
+          const later = await importing(db, org, { account, rows: MARCH });
+
+          await admitted(db, org, {
+            account,
+            rows: MARCH.map((row) => ({ ...row, text: `${row.text} WORDED` })),
+          });
+
+          await expect(
+            send(db, org, "import_bank_statement", later),
+          ).resolves.toEqual(STALE);
+          await expect(lines(db, org)).resolves.toHaveLength(3);
+        });
+      });
+
+      it("imports nothing once the counted row it matched on another day is gone", async () => {
+        await withAccount(async (org, account) => {
+          const early = bankRow("2026-03-05", -700, "SHOP", {
+            reference: "R-1",
+          });
+
+          const first = await admitted(db, org, { account, rows: [early] });
+
+          const later = await importing(
+            db,
+            org,
+            { account, rows: [{ ...early, date: "2026-04-01" }] },
+            { p_accepts_changes: true },
+          );
+
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, first),
+          );
+          await expect(
+            send(db, org, "import_bank_statement", later),
+          ).resolves.toEqual(STALE);
+        });
+      });
+
+      it("replaces nothing once other rows go than the ones shown", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+
+          const later = await importing(
+            db,
+            org,
+            {
+              account,
+              rows: [bankRow("2026-04-09", 7000, "DEPOSIT")],
+              replaces: first,
+            },
+            { p_accepts_changes: true },
+          );
+
+          await admitted(db, org, { account, rows: [FEE] });
+          await expect(
+            send(db, org, "import_bank_statement", later),
+          ).resolves.toEqual(STALE);
+        });
+      });
+
+      it("sets no withdrawn statement beside a file", async () => {
+        await withAccount(async (org, account) => {
+          const first = await admitted(db, org, { account, rows: MARCH });
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, first),
+          );
+          expect(
+            (await check(db, org, { account, rows: [FEE] })).data,
+          ).toMatchObject({ new_count: 1, overlaps: [] });
+        });
+      });
+
+      it("imports nothing when its rows are read in another way than the ones shown", async () => {
+        await withAccount(async (org, account) => {
+          const command = await importing(db, org, { account, rows: MARCH });
+
+          const p_rows = sent(MARCH).map((row) => ({
+            ...row,
+            date: "2026-01-03",
+          }));
+
+          await expect(
+            send(db, org, "import_bank_statement", { ...command, p_rows }),
+          ).resolves.toEqual(STALE);
+          await expect(
+            send(db, org, "import_bank_statement", {
+              ...command,
+              p_left_out: [9],
+            }),
+          ).resolves.toEqual(STALE);
+          await expect(
+            send(db, org, "import_bank_statement", command),
+          ).resolves.toMatchObject(APPLIED);
         });
       });
 
@@ -1029,6 +1133,183 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toMatchObject({ data: refused("rows_match_twice") });
         });
       });
+
+      describe("a row that is here twice, by its reference and by its cells", () => {
+        const pending = bankRow("2026-03-05", -700, "SHOP", {
+          reference: "R-1",
+          status: "pending",
+        });
+
+        const posted: BankRow = { ...pending, status: "posted" };
+
+        const taking = async (
+          org: Org,
+          sending: Sending,
+          p_rows: JsonObject[],
+        ) => {
+          const asked: JsonObject = {
+            ...(await checking(db, org, sending)),
+            p_rows,
+          };
+
+          const { data } = await callBank(
+            db,
+            org.finance,
+            "check_bank_statement",
+            asked,
+          );
+
+          const command = {
+            ...(await importing(db, org, {
+              ...sending,
+              rows: [FEE],
+              fileId: readText(asked.p_file_id),
+            })),
+            p_rows,
+          };
+
+          return { checked: readRow(data), command };
+        };
+
+        const withoutReference = async (
+          org: Org,
+          account: string,
+          file: string,
+          rows = [posted],
+        ) => {
+          const { checked, command } = await taking(
+            org,
+            { account, rows, file },
+            sent(rows).map((row) => ({ ...row, reference: null })),
+          );
+
+          const answer = await send(db, org, "import_bank_statement", {
+            ...command,
+            p_comparison_sha256: readText(checked.comparison_sha256),
+          });
+
+          expect(answer).toMatchObject(APPLIED);
+
+          return readText(answer.statement_id);
+        };
+
+        const bothHere = async (org: Org, account: string) => {
+          await admitted(db, org, { account, rows: [pending] });
+
+          return await withoutReference(org, account, "without");
+        };
+
+        it("is refused by the check and the import, with the statement that holds the other", async () => {
+          await withAccount(async (org, account) => {
+            const second = await bothHere(org, account);
+            const rows = [GIFT, posted];
+
+            const { checked, command } = await taking(
+              org,
+              { account, rows, file: "longer" },
+              sent(rows),
+            );
+
+            const refusal = {
+              outcome: "row_here_twice",
+              row: 3,
+              statement_id: second,
+              first_date: "2026-03-05",
+              last_date: "2026-03-05",
+            };
+
+            const before = await countsOf(db, org.tenant);
+            expect(checked).toEqual(refusal);
+            await expect(
+              send(db, org, "import_bank_statement", {
+                ...command,
+                p_accepts_changes: true,
+              }),
+            ).resolves.toEqual(refusal);
+            await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
+          });
+        });
+
+        it("names a statement that still counts when the first holder is withdrawn", async () => {
+          await withAccount(async (org, account) => {
+            await admitted(db, org, { account, rows: [pending] });
+
+            const second = await withoutReference(org, account, "earlier", [
+              RENT,
+              posted,
+            ]);
+
+            const third = await withoutReference(org, account, "again");
+            await send(
+              db,
+              org,
+              "withdraw_bank_statement",
+              withdrawing(org, second),
+            );
+
+            const fourth = await withoutReference(org, account, "once more");
+
+            for (const [replaces, named] of [
+              [third, fourth],
+              [fourth, third],
+            ]) {
+              const { checked } = await taking(
+                org,
+                { account, rows: [posted], file: "longer", replaces },
+                sent([posted]),
+              );
+
+              expect(checked).toMatchObject({
+                outcome: "row_here_twice",
+                statement_id: named,
+              });
+            }
+          });
+        });
+
+        it("comes in once the named statement goes, by withdrawal or by this replacement", async () => {
+          for (const way of ["withdraw", "replace"]) {
+            await withAccount(async (org, account) => {
+              const second = await bothHere(org, account);
+
+              if (way === "withdraw") {
+                await send(
+                  db,
+                  org,
+                  "withdraw_bank_statement",
+                  withdrawing(org, second),
+                );
+              }
+
+              const { checked, command } = await taking(
+                org,
+                {
+                  account,
+                  rows: [posted],
+                  file: "longer",
+                  replaces: way === "replace" ? second : null,
+                },
+                sent([posted]),
+              );
+
+              expect(checked).toMatchObject({
+                outcome: "found",
+                changed_count: 1,
+              });
+              await expect(
+                send(db, org, "import_bank_statement", {
+                  ...command,
+                  p_accepts_changes: true,
+                  p_comparison_sha256: readText(checked.comparison_sha256),
+                }),
+              ).resolves.toMatchObject({ ...APPLIED, changed_count: 1 });
+              await expect(lines(db, org)).resolves.toEqual([
+                "2026-03-05 -700 SHOP",
+              ]);
+            });
+          }
+        });
+      });
     });
 
     describe("withdrawing and replacing a statement", () => {
@@ -1359,6 +1640,19 @@ describe.skipIf(!ADMIN_URL)(
               rows: [bankRow("2026-03-05", -4500, "SHOP")],
             }),
           ).resolves.toMatchObject({ new_count: 1 });
+          await expect(shown(db, org)).resolves.toHaveLength(2);
+        });
+      });
+
+      it("counts twice when two equal payments are confirmed one by one", async () => {
+        await withAccount(async (org, account) => {
+          const [one, two] = [
+            confirming(org, account),
+            confirming(org, account),
+          ];
+
+          await send(db, org, "confirm_bank_evidence", one);
+          await send(db, org, "confirm_bank_evidence", two);
           await expect(shown(db, org)).resolves.toHaveLength(2);
         });
       });

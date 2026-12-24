@@ -277,6 +277,156 @@ describe("AL-1086: reading a bank statement file", () => {
         readBack: { pendingCount: 1 },
       });
     });
+
+    describe("a blank cell where others hold a word", () => {
+      const file = typed(
+        "Date,Amount,Text,Status,Kind",
+        "2026-03-02,5,GIFT,,",
+        "2026-03-03,6,FUEL,Pending,Debit",
+        "2026-03-04,7,SHOP, ,Debit",
+      );
+
+      const reading: BankReading = {
+        ...SHORT,
+        amount: {
+          kind: "words",
+          column: 2,
+          wordsColumn: 5,
+          moneyIn: [""],
+          moneyOut: ["Debit"],
+        },
+        status: {
+          kind: "words",
+          column: 4,
+          posted: [""],
+          pending: ["Pending"],
+        },
+      };
+
+      it("is one of the words found, after the others", () => {
+        expect(readBankColumns(file, {})).toMatchObject({
+          file: {
+            columns: [
+              {},
+              {},
+              {},
+              { name: "Status", words: ["Pending", ""] },
+              { name: "Kind", words: ["Debit", ""] },
+            ],
+          },
+        });
+      });
+
+      it("means what the person says", () => {
+        expect(bankReadingSchema.parse(reading)).toEqual(reading);
+        expect(linesOf(readBankStatement(file, reading, USD, TODAY))).toEqual([
+          "2 2026-03-02 money_in 500 posted GIFT",
+          "3 2026-03-03 money_out 600 pending FUEL",
+          "4 2026-03-04 money_out 700 posted SHOP",
+        ]);
+      });
+
+      it("means nothing until the person says it", () => {
+        const silent: BankReading = {
+          ...reading,
+          amount: { ...SHORT.amount },
+          status: {
+            kind: "words",
+            column: 4,
+            posted: [],
+            pending: ["Pending"],
+          },
+        };
+
+        expect(readBankStatement(file, silent, USD, TODAY)).toMatchObject({
+          state: "problems",
+          problems: [
+            {
+              code: "status_unknown",
+              column: 4,
+              rows: [
+                [2, 2],
+                [4, 4],
+              ],
+            },
+          ],
+        });
+      });
+
+      it("comes on top of eight different words", () => {
+        const words = Array.from({ length: 8 }, (_, index) => `W${index}`);
+
+        const rows = [...words, ""].map((word) => `2026-03-02,5,GIFT,${word}`);
+
+        expect(
+          readBankColumns(typed("Date,Amount,Text,Status", ...rows), {}),
+        ).toMatchObject({
+          file: { columns: [{}, {}, {}, { words: [...words, ""] }] },
+        });
+        expect(
+          bankReadingSchema.safeParse({
+            ...reading,
+            status: {
+              kind: "words",
+              column: 4,
+              posted: [...words, ""],
+              pending: [],
+            },
+          }).success,
+        ).toBe(true);
+      });
+    });
+
+    it("asks once about a word written in small and in capital letters", () => {
+      expect(
+        readBankColumns(
+          typed(
+            "Date,Amount,Text,Kind",
+            "2026-03-02,5,GIFT,Debit",
+            "2026-03-03,6,FUEL,DEBIT",
+            "2026-03-04,7,SHOP,Credit",
+          ),
+          {},
+        ),
+      ).toMatchObject({
+        file: { columns: [{}, {}, {}, { words: ["Credit", "Debit"] }] },
+      });
+    });
+
+    it("takes dashes for no amount in two columns, and nowhere else", () => {
+      const file = typed(
+        "Date,In,Text,Out",
+        "2026-03-02,5,GIFT,-",
+        "2026-03-03,--,SHOP,7",
+        "2026-03-04,\u2013,FEE,8",
+      );
+
+      const reading: BankReading = {
+        ...SHORT,
+        amount: {
+          kind: "two_columns",
+          moneyInColumn: 2,
+          moneyOutColumn: 4,
+          moneyOut: "plus",
+        },
+      };
+
+      expect(linesOf(readBankStatement(file, reading, USD, TODAY))).toEqual([
+        "2 2026-03-02 money_in 500 posted GIFT",
+        "3 2026-03-03 money_out 700 posted SHOP",
+        "4 2026-03-04 money_out 800 posted FEE",
+      ]);
+
+      expect(
+        readBankStatement(
+          typed("Date,In,Text,Out", "2026-03-02,-,GIFT,-"),
+          reading,
+          USD,
+          TODAY,
+        ),
+      ).toMatchObject({ problems: [{ code: "amount_missing" }] });
+      expect(amountOf("-")).toBe("amount_unreadable");
+    });
   });
 
   describe("telling rows apart", () => {

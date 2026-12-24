@@ -84,6 +84,8 @@ export function AccountForm({
     { id: `${id}-last4`, message: last4Problem(last4) },
   ]);
 
+  const missing = problems.list("This can’t be saved yet");
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -116,7 +118,7 @@ export function AccountForm({
           bank.
         </p>
       </div>
-      {problems.list("This can’t be saved yet")}
+      {missing}
       <TextField
         id={`${id}-label`}
         label="Name"
@@ -142,7 +144,7 @@ export function AccountForm({
         value={currency}
         onChange={setCurrency}
       />
-      {children}
+      {missing ? null : children}
       <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button type="submit" disabled={sending.pending} focusableWhenDisabled>
           {sending.pending ? "Saving…" : "Add bank account"}
@@ -205,8 +207,8 @@ export function ConfirmForm({
   );
 
   const account = accounts.find((one) => one.bankAccountId === accountId);
-  const currency = account?.currency ?? "usd";
-  const amountMinor = minorOf(amount, currency);
+  const amountMinor = account ? minorOf(amount, account.currency) : null;
+  const amountMissing = account ? amountMinor === null : amount.trim() === "";
 
   return (
     <ChangeForm
@@ -228,8 +230,7 @@ export function ConfirmForm({
         },
         {
           id: `${id}-amount`,
-          message:
-            amountMinor === null ? BANK_REFUSED.amount_invalid : undefined,
+          message: amountMissing ? BANK_REFUSED.amount_invalid : undefined,
         },
       ]}
       changeOf={(explanation): BankChange | null =>
@@ -294,7 +295,11 @@ export function ConfirmForm({
             />
             <TextField
               id={`${id}-amount`}
-              label={`Amount in ${currency.toUpperCase()}`}
+              label={
+                account
+                  ? `Amount in ${account.currency.toUpperCase()}`
+                  : "Amount"
+              }
               value={amount}
               onChange={setAmount}
               problem={problemOf(`${id}-amount`)}
