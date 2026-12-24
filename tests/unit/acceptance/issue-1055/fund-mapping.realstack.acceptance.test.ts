@@ -1188,6 +1188,21 @@ describe.skipIf(!ADMIN_URL)(
             waits("missionary_unclear"),
           ]);
 
+          for (const text of ["Ada", "", "12", `${ada}0`]) {
+            await snapshot(toAda, { missionary_id: text });
+            await snapshot(plain, { missionary_id: text });
+            await expect(
+              resolve(db, world, 1, [readText(toAda)]),
+            ).resolves.toMatchObject([
+              { ...waits("missionary_unclear"), missionary: null },
+            ]);
+            await expect(
+              resolve(db, world, 1, [readText(plain)]),
+            ).resolves.toMatchObject([
+              { ...waits("missionary_not_assigned"), missionary: null },
+            ]);
+          }
+
           const entity = await addEntity(db, world.tenant);
           await db.query(
             `INSERT INTO public.accounting_roots (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)

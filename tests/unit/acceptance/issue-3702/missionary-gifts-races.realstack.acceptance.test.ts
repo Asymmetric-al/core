@@ -36,6 +36,26 @@ const APPLIED = { outcome: "applied" };
 
 const STALE = { outcome: "stale" };
 
+async function manyMissionaries(
+  db: Client,
+  { tenant, entity }: Pick<Mission["org"], "tenant" | "entity">,
+  count: number,
+) {
+  await role(db, null);
+
+  const { rows } = await db.query<{ id: string }>(
+    `WITH person AS (
+       INSERT INTO public.parties (tenant_id, display_name, security_level, security_level_source)
+       SELECT $1, 'Field worker ' || n, 'standard', 'manual' FROM generate_series(1, $3::int) AS n
+       RETURNING id)
+     INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+     SELECT $1, $2, id FROM person RETURNING id`,
+    [tenant, entity, count],
+  );
+
+  return rows.map(({ id }) => id);
+}
+
 const NONE = { releases: 0, intents: 0, entries: 0 };
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -217,11 +237,14 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it.each([
-      [100, 1],
-      [66, 3],
+      [100, 1, 2],
+      [66, 3, 2],
+      [100, 2, 20],
+      [100, 2, 400],
+      [100, 2, 1500],
     ])(
-      "posts %i gifts toward %i missionaries each within the time a statement of a signed-in person gets",
-      (count, lines) =>
+      "posts %i gifts toward %i missionaries each, with %i more in the mapping, within the time a statement of a signed-in person gets",
+      (count, lines, more) =>
         inTx(db, async () => {
           const mission = await missionBooks(db);
           const { org, program } = mission;
@@ -236,7 +259,15 @@ describe.skipIf(!ADMIN_URL)(
           await assigned(
             db,
             org,
-            Object.fromEntries(missionaries.map((one) => [one, program])),
+            Object.fromEntries(
+              [...missionaries, ...(await manyMissionaries(db, org, more))].map(
+                (one) => [one, program],
+              ),
+            ),
+          );
+          await role(db, null);
+          await db.query(
+            "ANALYZE public.parties, public.missionaries, private.accounting_mapping_assignments",
           );
           await giftIn(db, org, -2, [{ amount: 100 }]);
 
@@ -273,7 +304,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET CONSTRAINTS ALL IMMEDIATE");
           const settled = performance.now();
           process.stdout.write(
-            `${count} gifts of ${lines}: ${Math.round(called - started)} ms, commit checks ${Math.round(settled - called)} ms\n`,
+            `${count} gifts of ${lines}, ${more} more in the mapping: ${Math.round(called - started)} ms, commit checks ${Math.round(settled - called)} ms\n`,
           );
           await expect(countsOf(db, org.tenant)).resolves.toStrictEqual({
             releases: 1,

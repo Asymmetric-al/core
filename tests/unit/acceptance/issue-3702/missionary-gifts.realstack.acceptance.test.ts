@@ -603,6 +603,74 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("counts a gift whose Fund became a missionary's before anybody decided among those nobody can decide here, and shows no words", () =>
+        inTx(db, async () => {
+          const kit = termsKit(db);
+          const { org, program, ada } = await missionBooks(db);
+          const cleo = await addMissionary(db, org, "Cleo Field");
+          const NAME = "Quiet Worker Family";
+
+          const [undecided, settled, unmapped] = [
+            await kit.fund(org, { name: NAME, note: NAME }),
+            await kit.fund(org),
+            await kit.fund(org),
+          ];
+
+          await kit.shownTerms(org, undecided);
+          await kit.gift(org, [{ fund: undecided, amount: 1050 }]);
+          await giftIn(db, org, -1, [{ amount: 700, fund: settled }], 3);
+          await giftIn(db, org, -1, [{ amount: 900, fund: unmapped }], 4);
+          await decided(db, org, settled, NO_WORDS_TO_A_FUND);
+          await kit.giveToWorker(undecided, ada);
+          await kit.giveToWorker(settled, ada);
+          await kit.giveToWorker(unmapped, cleo);
+
+          const { data } = await readTerms(db, org);
+          expect(data).toMatchObject({
+            sets: [{ fund_id: settled, waiting: [] }],
+            other_waiting: [{ gifts: 1, amount: 1050 }],
+          });
+          expect(JSON.stringify(data)).not.toMatch(
+            new RegExp(`${NAME}|${undecided}|${ada}`, "u"),
+          );
+          expect(
+            (await statesOf(db, org)).filter(
+              ([, reason]) => reason === "gift_with_undecided_terms",
+            ),
+          ).toHaveLength(1);
+          await expect(
+            attempt(
+              db,
+              "SELECT private.accounting_program_fund($1, $2, NULL, $3)",
+              [org.tenant, org.entity, undecided],
+            ),
+          ).resolves.toMatchObject({ ok: true });
+          expect(program).not.toBe(undecided);
+        }));
+
+      it("lets a gift wait whose frozen purpose names no missionary that exists, and never fails", () =>
+        inTx(db, async () => {
+          const kit = termsKit(db);
+          const { org, ada } = await missionBooks(db);
+
+          for (const [day, line] of [
+            [3, { amount: 1000, missionary: ada }],
+            [4, { amount: 2000 }],
+          ] as const) {
+            await kit.changeLines(
+              await giftIn(db, org, -1, [line], day),
+              `jsonb_set(purpose_snapshot,'{identity,missionary_id}','"Ada"')`,
+            );
+          }
+
+          await expect(statesOf(db, org)).resolves.toStrictEqual([
+            ["waits", "fund_not_settled"],
+            ["waits", "fund_not_settled"],
+          ]);
+          await expect(termsOf(db, org)).resolves.toBeTruthy();
+          await expect(mappingOf(db, org)).resolves.toBeTruthy();
+        }));
+
       it("takes no decision for a Fund that serves no missionary, nor from another organization", () =>
         inTx(db, async () => {
           const { org, program, ada } = await missionBooks(db);
@@ -1141,10 +1209,16 @@ describe.skipIf(!ADMIN_URL)(
                 WHERE c.conrelid::regclass::text ~ '^private.accounting_'
                UNION ALL
                SELECT a.attrelid::regclass || '.' || a.attname, format_type(a.atttypid, a.atttypmod), NULL,
-                      col_description(a.attrelid, a.attnum), NULL
+                      col_description(a.attrelid, a.attnum),
+                      ARRAY(SELECT g::text FROM unnest(a.attacl) AS g ORDER BY g::text COLLATE "C")
                  FROM pg_attribute AS a
                 WHERE a.attnum > 0 AND NOT a.attisdropped
                   AND a.attrelid::regclass::text ~ '^private.accounting_'
+               UNION ALL
+               SELECT 'grants on ' || c.oid::regclass, NULL, c.relowner::regrole::text, NULL,
+                      ARRAY(SELECT g::text FROM unnest(c.relacl) AS g ORDER BY g::text COLLATE "C")
+                 FROM pg_class AS c
+                WHERE c.oid::regclass::text ~ '^private.accounting_'
                 ORDER BY 1, 2`,
             )
           ).rows,

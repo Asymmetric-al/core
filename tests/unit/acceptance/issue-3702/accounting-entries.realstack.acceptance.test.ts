@@ -708,7 +708,6 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               legal_entity_id: org.entity,
               native_preparation: 1,
               origin: "by_hand",
-              posting_intent_id: null,
               entry_kind: "ordinary",
               entry_date: LAST,
               amount: 12_550,

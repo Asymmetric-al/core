@@ -354,6 +354,7 @@ type Planted = {
   text?: (content: string) => string;
   digest?: string;
   extraLines?: PlantedLine[];
+  seal?: string | null;
 };
 
 export const plantedSpending = (
@@ -430,6 +431,7 @@ export async function plant(
     text = (content) => content,
     digest,
     extraLines = [],
+    seal = randomUUID(),
   }: Planted,
 ) {
   await role(db, null);
@@ -443,7 +445,7 @@ export async function plant(
               ROW($1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::text, $6::text, $7::date,
                 'usd', $8::bigint, 'Planted.', NULL, $9::text, $10::uuid, 1::bigint, $11::text,
                 $11::text, NULL, NULL, $12::uuid, transaction_timestamp(), $13::uuid,
-                $14::uuid, NULL)::${ENTRIES}, $15::jsonb) AS content`,
+                $14::uuid, NULL, $16::uuid)::${ENTRIES}, $15::jsonb) AS content`,
     [
       org.tenant,
       id,
@@ -460,6 +462,7 @@ export async function plant(
       person?.user ?? null,
       person?.assignment ?? null,
       JSON.stringify(lines.map((one, index) => plantedRow(one, index))),
+      seal,
     ],
   );
 
@@ -469,7 +472,7 @@ export async function plant(
     db,
     `INSERT INTO ${ENTRIES}
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'usd', $8, 'Planted.', NULL, $9, $10, 1, $11, $11,
-             $12, $13, $2, transaction_timestamp(), $14, $15)`,
+             $12, $13, $2, transaction_timestamp(), $14, $15, NULL, $16)`,
     [
       org.tenant,
       id,
@@ -486,6 +489,7 @@ export async function plant(
       digest ?? sha256(content),
       person?.user ?? null,
       person?.assignment ?? null,
+      seal,
     ],
   );
 

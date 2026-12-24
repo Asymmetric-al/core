@@ -120,6 +120,10 @@ disputed. Otherwise it could not end at zero in each Fund.
 - The books hold no name, address or tax identifier. The tax facts of a payment are
   fixed on the day it is paid. An export reads the payee's name, address and tax
   identifier from their owner, and only a person may run it.
+- The line of a gift toward a missionary stores which one, and no answer, audit
+  record, log line or error says it. The text of an entry also holds a random value
+  that only the database owner reads, so its digest can't be used to try each
+  missionary.
 - A payment that member care funds carries no care marker.
 - Text inside an uploaded document is content and never an instruction.
 - Bank credentials are not stored, because Core records payments and never makes

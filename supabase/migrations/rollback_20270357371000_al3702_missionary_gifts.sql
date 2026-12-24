@@ -2,7 +2,7 @@
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that shows gifts toward missionaries is rolled back.
 -- It refuses while an admitted gift, an entry or a decision on gifts toward missionaries
--- exists. It restores the bodies that 20270357352660, 20270357352670, 20270357352690,
+-- exists. It restores the bodies that 20270357311000, 20270357352660, 20270357352670, 20270357352690,
 -- 20270357352695 and 20270357359000 gave the functions this migration replaced. Rules
 -- that an organization confirmed as version 3 stay stored; the restored code answers
 -- rules_unsupported for them until the organization confirms again, and the application
@@ -1442,6 +1442,445 @@ REVOKE ALL ON FUNCTION tenant_guard.admit_posted_gift_to_accounting(UUID, UUID, 
 GRANT EXECUTE ON FUNCTION tenant_guard.admit_posted_gift_to_accounting(UUID, UUID, UUID, INTEGER, UUID)
   TO tenant_guard;
 
+CREATE OR REPLACE FUNCTION private.accounting_release_candidate(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_person tenant_guard.command_context,
+  p_period_start DATE,
+  p_posted_gift_ids UUID[],
+  OUT blocks JSONB,
+  OUT gifts JSONB,
+  OUT recorded JSONB,
+  OUT content TEXT,
+  OUT content_sha256 TEXT,
+  OUT policy_version BIGINT,
+  OUT mapping_version BIGINT,
+  OUT native_preparation BIGINT
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_source_status TEXT;
+  v_evidence RECORD;
+  v_period RECORD;
+  v_policy RECORD;
+  v_mapping private.accounting_mapping_versions;
+  v_role TEXT;
+  v_account RECORD;
+  v_accounts JSONB := '[]';
+  v_blocks JSONB := '[]';
+  v_gifts JSONB := '[]';
+  v_effects JSONB := '{}';
+  v_asked UUID;
+  v_gift RECORD;
+  v_state TEXT;
+  v_reason TEXT;
+  v_lines UUID[];
+  v_mapping_problem TEXT;
+  v_wrong_fund BOOLEAN;
+  v_in_order JSONB;
+  v_sides JSONB;
+  v_currency TEXT;
+  v_count BIGINT;
+  v_amount BIGINT;
+  v_returned JSONB;
+  v_terms JSONB := '[]';
+BEGIN
+  v_source_status := private.accounting_source_admission(
+    p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, 'posted_contribution');
+
+  SELECT * INTO v_period
+    FROM private.native_period_admission(
+      p_tenant_id, p_legal_entity_id, p_period_start, 'release', p_person, NULL);
+
+  SELECT * INTO v_policy
+    FROM private.accounting_policy_admission(
+      p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, 'gift_posted');
+
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('accounting_mapping:' || p_tenant_id::TEXT, 0)
+  );
+
+  SELECT * INTO v_mapping
+    FROM private.accounting_mapping_in_force(
+      p_tenant_id, p_legal_entity_id, 'core_ledger', 'posted_contributions');
+
+  policy_version := v_policy.policy_version;
+  mapping_version := v_mapping.version;
+  native_preparation := v_period.native_preparation;
+
+  IF v_source_status <> 'ready' THEN
+    v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+      'cause', 'source', 'reason', v_source_status);
+  END IF;
+
+  IF v_period.status <> 'admitted' THEN
+    v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+      'cause', 'period', 'reason', v_period.status);
+  END IF;
+
+  IF v_policy.status <> 'confirmed' THEN
+    v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+      'cause', 'policy', 'reason', v_policy.status);
+  END IF;
+
+  IF v_mapping.version IS NULL THEN
+    v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+      'cause', 'mapping', 'reason', 'mapping_missing');
+  END IF;
+
+  FOREACH v_role IN ARRAY ARRAY[
+    'processor_clearing', 'contribution_income', 'conditional_gift_liability', 'agent_gift_liability'
+  ] LOOP
+    SELECT * INTO v_account
+      FROM private.native_posting_admission(
+        p_tenant_id, p_legal_entity_id, v_role, NULL, FALSE, ARRAY[]::TEXT[]);
+
+    IF v_account.status = 'admitted' THEN
+      SELECT v_accounts || pg_catalog.jsonb_build_object(
+               'role', v_role, 'account_id', a.account_id, 'number', a.number, 'name', a.name)
+        INTO v_accounts
+        FROM private.accounting_accounts AS a
+       WHERE a.tenant_id = p_tenant_id
+         AND a.account_id = v_account.account_id;
+    ELSIF v_account.status = 'policy_choice_not_decided' THEN
+      IF NOT v_blocks @> '[{"cause": "policy_choice"}]' THEN
+        v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+          'cause', 'policy_choice', 'reason', v_account.status);
+      END IF;
+    ELSIF v_account.status NOT IN ('books_not_native', 'policy_not_confirmed') THEN
+      v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+        'cause', 'account', 'reason', v_account.status, 'role', v_role);
+    END IF;
+  END LOOP;
+
+  FOR v_asked IN
+    SELECT g.id
+      FROM public.posted_gifts AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.legal_entity_id = p_legal_entity_id
+       AND g.id = ANY (p_posted_gift_ids)
+     ORDER BY g.gift_date, g.id
+  LOOP
+    SELECT * INTO v_gift
+      FROM private.accounting_gift_admission(p_tenant_id, p_legal_entity_id, v_asked);
+
+    v_state := CASE v_gift.outcome
+      WHEN 'ready' THEN 'in'
+      WHEN 'excluded' THEN 'excluded'
+      WHEN 'waits' THEN 'waits'
+      ELSE CASE WHEN v_gift.kind = 'gift_posted' THEN 'held'
+                WHEN v_gift.policy_status = 'event_excluded' THEN 'excluded'
+                ELSE 'waits' END
+    END;
+    v_reason := CASE
+      WHEN v_gift.kind <> 'gift_posted' THEN v_gift.kind
+      WHEN v_gift.outcome = 'waits' THEN v_gift.reason
+    END;
+
+    IF v_gift.outcome = 'policy_not_ready'
+       AND NOT v_blocks @> '[{"cause": "policy"}]' THEN
+      v_blocks := v_blocks || pg_catalog.jsonb_build_object(
+        'cause', 'policy', 'reason', v_gift.reason);
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM private.accounting_posting_intents AS i
+       WHERE i.tenant_id = p_tenant_id
+         AND i.posted_gift_id = v_asked
+         AND i.source_event = 'gift_posted'
+    ) THEN
+      v_state := 'released';
+      v_reason := NULL;
+    ELSIF v_state = 'in'
+          AND pg_catalog.date_trunc(
+                'month', (v_gift.facts ->> 'accounting_date')::TIMESTAMP)::DATE
+              IS DISTINCT FROM v_period.period_start THEN
+      v_state := 'waits';
+      v_reason := 'gift_in_another_period';
+    ELSIF v_state = 'in' AND v_mapping.version IS NULL THEN
+      v_state := 'held';
+    ELSIF v_state = 'in' THEN
+      SELECT pg_catalog.array_agg((l.line ->> 'posted_gift_line_id')::UUID)
+        INTO v_lines
+        FROM pg_catalog.jsonb_array_elements(v_gift.lines) AS l(line);
+
+      SELECT pg_catalog.min(r.reason),
+             pg_catalog.bool_or(r.fund_id::TEXT IS DISTINCT FROM l.line ->> 'fund_id')
+        INTO v_mapping_problem, v_wrong_fund
+        FROM private.accounting_mapping_resolution(
+               p_tenant_id, p_legal_entity_id, 'core_ledger', 'posted_contributions',
+               v_mapping.version, v_lines) AS r
+        JOIN pg_catalog.jsonb_array_elements(v_gift.lines) AS l(line)
+          ON l.line ->> 'posted_gift_line_id' = r.posted_gift_line_id::TEXT;
+
+      IF v_mapping_problem IS NOT NULL OR v_wrong_fund THEN
+        v_state := 'waits';
+        v_reason := 'fund_not_settled';
+      END IF;
+    END IF;
+
+    v_gifts := v_gifts || pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object(
+        'posted_gift_id', v_asked,
+        'state', v_state,
+        'reason', v_reason,
+        'date', v_gift.facts -> 'accounting_date',
+        'amount', v_gift.facts -> 'amount',
+        'currency', v_gift.facts -> 'currency',
+        'returned', (
+          SELECT GREATEST(COALESCE(-pg_catalog.sum(e.amount_delta_cents), 0), 0)
+            FROM public.posted_gift_entries AS e
+           WHERE e.tenant_id = p_tenant_id
+             AND e.posted_gift_id = v_asked
+             AND e.entry_kind IN ('refund_reversal', 'refund_reinstatement',
+                                  'dispute_reversal', 'dispute_reinstatement'))
+      ) || CASE WHEN v_state = 'in' THEN pg_catalog.jsonb_build_object(
+             'revision', v_gift.revision,
+             'intent_sha256', pg_catalog.encode(
+               pg_catalog.sha256(pg_catalog.convert_to(v_gift.intent, 'UTF8')), 'hex'),
+             'effect_sha256', pg_catalog.encode(
+               pg_catalog.sha256(pg_catalog.convert_to(v_gift.effect, 'UTF8')), 'hex'))
+           ELSE '{}'::JSONB END);
+
+    IF v_state = 'in' THEN
+      v_effects := v_effects || pg_catalog.jsonb_build_object(
+        v_asked::TEXT, v_gift.effect::JSONB -> 'lines');
+
+      SELECT v_terms || pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'posted_gift_line_id', l.line -> 'posted_gift_line_id',
+                 'terms_key', l.line -> 'terms_key',
+                 'terms_version', l.line -> 'terms_version')
+               ORDER BY (l.line ->> 'line_number')::INTEGER)
+        INTO v_terms
+        FROM pg_catalog.jsonb_array_elements(v_gift.lines) AS l(line);
+    END IF;
+  END LOOP;
+
+  blocks := v_blocks;
+  gifts := v_gifts;
+
+  SELECT pg_catalog.count(*),
+         pg_catalog.sum((g.gift ->> 'amount')::BIGINT),
+         pg_catalog.min(g.gift ->> 'currency'),
+         pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'posted_gift_id', g.gift -> 'posted_gift_id',
+             'revision', g.gift -> 'revision',
+             'amount', g.gift -> 'amount',
+             'intent_sha256', g.gift -> 'intent_sha256',
+             'effect_sha256', g.gift -> 'effect_sha256')
+           ORDER BY g.place),
+         COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'posted_gift_id', g.gift -> 'posted_gift_id',
+             'amount', g.gift -> 'returned')
+           ORDER BY g.place) FILTER (WHERE (g.gift ->> 'returned')::BIGINT > 0), '[]'::JSONB)
+    INTO v_count, v_amount, v_currency, v_in_order, v_returned
+    FROM pg_catalog.jsonb_array_elements(v_gifts) WITH ORDINALITY AS g(gift, place)
+   WHERE g.gift ->> 'state' = 'in';
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'side', s.side,
+             'role', s.account_role,
+             'fund_id', s.fund_id,
+             'donor_restriction', s.donor_restriction,
+             'purpose', s.purpose,
+             'amount', s.amount,
+             'gifts', s.gifts)
+           ORDER BY s.side DESC, s.account_role COLLATE "C", s.fund_id,
+                    s.purpose COLLATE "C" DESC, s.donor_restriction COLLATE "C"), '[]'::JSONB)
+    INTO v_sides
+    FROM (
+      SELECT l.side, l.account_role, l.fund_id, l.donor_restriction, l.purpose,
+             pg_catalog.sum(l.amount)::BIGINT AS amount,
+             pg_catalog.jsonb_agg(DISTINCT e.gift) AS gifts
+        FROM pg_catalog.jsonb_each(v_effects) AS e(gift, lines),
+             LATERAL pg_catalog.jsonb_to_recordset(e.lines) AS l(
+               side TEXT, amount BIGINT, account_role TEXT, fund_id UUID,
+               donor_restriction TEXT, purpose TEXT)
+       GROUP BY 1, 2, 3, 4, 5
+    ) AS s;
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           s.line || pg_catalog.jsonb_build_object(
+             'account', (
+               SELECT a.account OPERATOR(pg_catalog.-) 'role'
+                 FROM pg_catalog.jsonb_array_elements(v_accounts) AS a(account)
+                WHERE a.account ->> 'role' = s.line ->> 'role'),
+             'fund_name', (
+               SELECT f.name FROM public.funds AS f
+                WHERE f.tenant_id = p_tenant_id
+                  AND f.id = (s.line ->> 'fund_id')::UUID
+                  AND f.missionary_id IS NULL
+                  AND f.fund_kind <> 'missionary'))
+           ORDER BY s.place), '[]'::JSONB)
+    INTO recorded
+    FROM pg_catalog.jsonb_array_elements(v_sides) WITH ORDINALITY AS s(line, place);
+
+  IF v_count = 0 OR v_blocks <> '[]'::JSONB THEN
+    RETURN;
+  END IF;
+
+  SELECT e.revision, e.evidence_sha256
+    INTO v_evidence
+    FROM private.accounting_source_evidence(
+      p_tenant_id, p_legal_entity_id, 'posted_contributions') AS e;
+
+  content := pg_catalog.jsonb_build_object(
+    'review_version', 1,
+    'tenant_id', p_tenant_id,
+    'legal_entity_id', p_legal_entity_id,
+    'destination', pg_catalog.jsonb_build_object(
+      'kind', 'core_ledger', 'native_preparation', v_period.native_preparation),
+    'source', pg_catalog.jsonb_build_object(
+      'family', 'posted_contributions',
+      'contract_version', 1,
+      'readiness_revision', v_evidence.revision,
+      'evidence_sha256', v_evidence.evidence_sha256),
+    'policy', pg_catalog.jsonb_build_object(
+      'version', v_policy.policy_version, 'sha256', v_policy.content_sha256),
+    'mapping', pg_catalog.jsonb_build_object(
+      'version', v_mapping.version, 'sha256', v_mapping.content_sha256),
+    'period', pg_catalog.jsonb_build_object(
+      'start', v_period.period_start, 'state', v_period.period_state),
+    'currency', v_currency,
+    'accounts', (
+      SELECT pg_catalog.jsonb_agg(a.account ORDER BY a.place)
+        FROM pg_catalog.jsonb_array_elements(v_accounts) WITH ORDINALITY AS a(account, place)
+       WHERE v_sides @> pg_catalog.jsonb_build_array(
+         pg_catalog.jsonb_build_object('role', a.account -> 'role'))),
+    'gifts', v_in_order,
+    'returned', v_returned,
+    'terms', v_terms,
+    'lines', (
+      SELECT pg_catalog.jsonb_agg(s.line OPERATOR(pg_catalog.-) 'gifts' ORDER BY s.place)
+        FROM pg_catalog.jsonb_array_elements(v_sides) WITH ORDINALITY AS s(line, place)),
+    'totals', pg_catalog.jsonb_build_object('gifts', v_count, 'amount', v_amount)
+  )::TEXT;
+  content_sha256 := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(content, 'UTF8')), 'hex');
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.accounting_release_candidate(UUID, UUID, tenant_guard.command_context, DATE, UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_release_candidate(UUID, UUID, tenant_guard.command_context, DATE, UUID[])
+  TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.accounting_mapping_resolution(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_destination TEXT,
+  p_source_family TEXT,
+  p_version BIGINT,
+  p_posted_gift_line_ids UUID[]
+)
+RETURNS TABLE (
+  posted_gift_line_id UUID,
+  amount BIGINT,
+  currency TEXT,
+  outcome TEXT,
+  fund_id UUID,
+  basis TEXT,
+  reason TEXT,
+  missionary_id UUID
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (p_tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID) IS NOT TRUE THEN
+    RAISE EXCEPTION 'accounting_tenant_not_entered'
+      USING ERRCODE = '42501';
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM private.accounting_mapping_versions AS v
+     WHERE v.tenant_id = p_tenant_id
+       AND v.legal_entity_id = p_legal_entity_id
+       AND v.destination = p_destination
+       AND v.source_family = p_source_family
+       AND v.version = p_version
+  ) THEN
+    RAISE EXCEPTION 'accounting_mapping_version_unknown'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  RETURN QUERY
+  WITH line AS (
+    SELECT asked.id AS asked_id, l.id, l.amount, l.currency, l.legal_entity_id, l.fund_id,
+           l.missionary_id IS NOT NULL
+             OR COALESCE(f.missionary_id IS NOT NULL OR f.fund_kind = 'missionary', false)
+             OR COALESCE(l.purpose_snapshot #>> '{identity,kind}' = 'ministry_assignment', false)
+             OR COALESCE(l.purpose_snapshot #>> '{identity,fund_kind}' = 'missionary', false)
+             OR l.purpose_snapshot #>> '{identity,missionary_id}' IS NOT NULL AS toward_missionary,
+           ARRAY(
+             SELECT DISTINCT n.id
+               FROM pg_catalog.unnest(ARRAY[
+                 l.missionary_id::TEXT,
+                 f.missionary_id::TEXT,
+                 l.purpose_snapshot #>> '{identity,missionary_id}'
+               ]) AS n(id)
+              WHERE n.id IS NOT NULL
+           ) AS missionaries
+      FROM (SELECT DISTINCT u.id FROM pg_catalog.unnest(p_posted_gift_line_ids) AS u(id)) AS asked
+      LEFT JOIN public.posted_gift_lines AS l
+        ON l.tenant_id = p_tenant_id AND l.id = asked.id
+      LEFT JOIN public.funds AS f
+        ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
+  ), answered AS (
+    SELECT n.*, a.missionary_id AS assigned_missionary, a.fund_id AS assigned_fund,
+           CASE
+             WHEN n.id IS NULL THEN 'line_unknown'
+             WHEN n.legal_entity_id <> p_legal_entity_id THEN 'outside_entity'
+             WHEN NOT n.toward_missionary THEN NULL
+             WHEN pg_catalog.cardinality(n.missionaries) <> 1 THEN 'missionary_unclear'
+             WHEN a.fund_id IS NULL THEN 'missionary_not_assigned'
+             WHEN t.is_active IS NOT TRUE THEN 'fund_closed'
+           END AS problem
+      FROM line AS n
+      LEFT JOIN private.accounting_mapping_assignments AS a
+        ON a.tenant_id = p_tenant_id
+       AND a.legal_entity_id = p_legal_entity_id
+       AND a.destination = p_destination
+       AND a.source_family = p_source_family
+       AND a.version = p_version
+       AND n.toward_missionary
+       AND pg_catalog.cardinality(n.missionaries) = 1
+       AND a.missionary_id::TEXT = n.missionaries[1]
+      LEFT JOIN public.funds AS t
+        ON t.tenant_id = a.tenant_id AND t.id = a.fund_id
+  )
+  SELECT r.asked_id,
+         r.amount,
+         r.currency,
+         CASE WHEN r.problem IS NULL THEN 'resolved' ELSE 'needs_mapping' END,
+         CASE WHEN r.problem IS NOT NULL THEN NULL
+              WHEN r.toward_missionary THEN r.assigned_fund
+              ELSE r.fund_id END,
+         CASE WHEN r.problem IS NOT NULL THEN NULL
+              WHEN r.toward_missionary THEN 'assignment'
+              ELSE 'fixed_rule' END,
+         r.problem,
+         CASE WHEN r.problem IS DISTINCT FROM 'outside_entity'
+                   AND pg_catalog.cardinality(r.missionaries) = 1
+              THEN r.missionaries[1]::UUID END
+    FROM answered AS r
+   ORDER BY r.asked_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.accounting_mapping_resolution(UUID, UUID, TEXT, TEXT, BIGINT, UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_mapping_resolution(UUID, UUID, TEXT, TEXT, BIGINT, UUID[])
+  TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION private.native_entry_content(
   p_entry private.accounting_entries,
   p_lines JSONB
@@ -2143,6 +2582,33 @@ REVOKE ALL ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_guard.
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_guard.command_context, JSONB, TEXT, UUID, UUID)
   TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.accounting_entry_closed()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM private.accounting_entries AS e
+     WHERE e.tenant_id = NEW.tenant_id
+       AND e.id = NEW.entry_id
+       AND e.posted_at BETWEEN pg_catalog.transaction_timestamp() AND pg_catalog.clock_timestamp()
+       AND NEW.ordinal <= pg_catalog.jsonb_array_length(e.content::JSONB -> 'lines')
+  ) THEN
+    RAISE EXCEPTION 'accounting_entry_closed'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.accounting_entry_closed()
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_entry_closed()
+  TO postgres;
 
 CREATE OR REPLACE FUNCTION private.accounting_entry_complete()
 RETURNS TRIGGER
@@ -2861,6 +3327,225 @@ REVOKE ALL ON FUNCTION tenant_guard.create_accounting_release(UUID, UUID, UUID[]
 GRANT EXECUTE ON FUNCTION tenant_guard.create_accounting_release(UUID, UUID, UUID[], TEXT, TEXT, UUID, UUID)
   TO authenticated;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_entry(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_entry_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_entity UUID;
+  v_problem TEXT;
+  v_entry private.accounting_entries;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
+
+  SELECT e.legal_entity_id, e.problem
+    INTO v_entity, v_problem
+    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
+
+  IF v_problem IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  END IF;
+
+  SELECT * INTO v_entry
+    FROM private.accounting_entries AS e
+   WHERE e.tenant_id = v_ctx.tenant_id
+     AND e.legal_entity_id = v_entity
+     AND e.id = p_entry_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'entry_unknown');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_ctx.tenant_id,
+    'legal_entity_id', v_entity,
+    'entry_id', v_entry.id,
+    'entry_date', v_entry.entry_date,
+    'entry_kind', v_entry.entry_kind,
+    'origin', v_entry.origin,
+    'amount', v_entry.amount,
+    'reason', v_entry.reason,
+    'reference', v_entry.reference,
+    'correction', v_entry.correction,
+    'corrects_entry_id', v_entry.corrects_entry_id,
+    'corrected_by', (
+      SELECT pg_catalog.jsonb_build_object('entry_id', n.id, 'correction', n.correction)
+        FROM private.accounting_entries AS n
+       WHERE n.tenant_id = v_ctx.tenant_id AND n.corrects_entry_id = v_entry.id
+    ),
+    'source', private.native_entry_source(v_ctx.tenant_id, v_entry.posting_intent_id),
+    'content_sha256', v_entry.content_sha256,
+    'posted_at', v_entry.posted_at,
+    'posted_by_name', NULLIF(
+      private.profile_display_name(v_entry.posted_by), v_entry.posted_by::TEXT)
+  ) || private.native_entry_shown(v_entry, (
+    SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(l))
+      FROM private.accounting_entry_lines AS l
+     WHERE l.tenant_id = v_ctx.tenant_id AND l.entry_id = v_entry.id
+  ));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_accounting_entry(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_entry(UUID, UUID, UUID)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_entries(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_period_start DATE,
+  p_fund_id UUID,
+  p_chart_entry_id UUID,
+  p_after_entry_id UUID,
+  p_origin TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_entity UUID;
+  v_problem TEXT;
+  v_books RECORD;
+  v_after private.accounting_entries;
+  v_entries JSONB;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
+
+  IF (p_origin IN ('by_hand', 'opening', 'source_fact')) IS FALSE THEN
+    RAISE EXCEPTION 'accounting_entry_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT e.legal_entity_id, e.problem
+    INTO v_entity, v_problem
+    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
+
+  IF v_problem IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM public.accounting_roots AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.legal_entity_id = v_entity
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
+  END IF;
+
+  SELECT * INTO v_books
+    FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
+
+  IF p_after_entry_id IS NOT NULL THEN
+    SELECT * INTO v_after
+      FROM private.accounting_entries AS e
+     WHERE e.tenant_id = v_ctx.tenant_id
+       AND e.legal_entity_id = v_entity
+       AND e.native_preparation = v_books.native_preparation
+       AND e.id = p_after_entry_id;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'entry_unknown');
+    END IF;
+  END IF;
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'entry_id', s.id,
+             'entry_date', s.entry_date,
+             'entry_kind', s.entry_kind,
+             'origin', s.origin,
+             'amount', s.amount,
+             'reason', s.reason,
+             'reference', s.reference,
+             'correction', s.correction,
+             'corrects_entry_id', s.corrects_entry_id,
+             'corrected_by_entry_id', (
+               SELECT n.id FROM private.accounting_entries AS n
+                WHERE n.tenant_id = s.tenant_id AND n.corrects_entry_id = s.id
+             ),
+             'expenses', (
+               SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT pg_catalog.jsonb_build_object(
+                        'expense_function', l.expense_function,
+                        'activity_region', l.activity_region)), '[]'::JSONB)
+                 FROM private.accounting_entry_lines AS l
+                WHERE l.tenant_id = s.tenant_id AND l.entry_id = s.id
+                  AND l.expense_function IS NOT NULL
+             ),
+             'source', private.native_entry_source(s.tenant_id, s.posting_intent_id),
+             'posted_at', s.posted_at,
+             'posted_by_name', NULLIF(
+               private.profile_display_name(s.posted_by), s.posted_by::TEXT)
+           ) ORDER BY s.entry_date DESC, s.posted_at DESC, s.id DESC), '[]'::JSONB)
+    INTO v_entries
+    FROM (
+      SELECT e.*
+        FROM private.accounting_entries AS e
+       WHERE e.tenant_id = v_ctx.tenant_id
+         AND e.legal_entity_id = v_entity
+         AND e.native_preparation = v_books.native_preparation
+         AND (p_origin IS NULL OR e.origin = p_origin)
+         AND (p_period_start IS NULL
+              OR e.entry_date >= p_period_start
+                 AND e.entry_date < p_period_start + INTERVAL '1 month')
+         AND (p_fund_id IS NULL OR EXISTS (
+               SELECT 1 FROM private.accounting_entry_lines AS l
+                WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id
+                  AND l.fund_id = p_fund_id))
+         AND (p_chart_entry_id IS NULL OR EXISTS (
+               SELECT 1 FROM private.accounting_entry_lines AS l
+                WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id
+                  AND l.account_id = p_chart_entry_id))
+         AND (p_after_entry_id IS NULL
+              OR (e.entry_date, e.posted_at, e.id)
+                 < (v_after.entry_date, v_after.posted_at, v_after.id))
+       ORDER BY e.entry_date DESC, e.posted_at DESC, e.id DESC
+       LIMIT 51
+    ) AS s;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_ctx.tenant_id,
+    'legal_entity_id', v_entity,
+    'state', v_books.state,
+    'today', (
+      SELECT (pg_catalog.clock_timestamp()
+              AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
+        FROM public.legal_entities AS le
+       WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity
+    ),
+    'roles_by_hand', (
+      SELECT pg_catalog.jsonb_object_agg(r.account_role, r.donor_restrictions)
+        FROM private.accounting_account_roles() AS r
+       WHERE private.native_entry_role_problem(r.account_role, 'by_hand') IS NULL
+    ),
+    'activity_location', COALESCE((
+      SELECT v.content::JSONB #>> '{choices,native_books,foreign_activity_location}'
+        FROM private.accounting_policy_in_force(
+          v_ctx.tenant_id, v_entity, 'posted_contributions') AS v
+    ), 'not_decided'),
+    'entries', CASE WHEN pg_catalog.jsonb_array_length(v_entries) > 50
+      THEN v_entries - 50 ELSE v_entries END,
+    'more', pg_catalog.jsonb_array_length(v_entries) > 50
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID, TEXT)
+  TO authenticated;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_donor_terms(
   p_tenant_id UUID,
   p_legal_entity_id UUID
@@ -3174,6 +3859,12 @@ ALTER TABLE private.accounting_terms_decisions
   DROP CONSTRAINT accounting_terms_decisions_key_check,
   ADD CONSTRAINT accounting_terms_decisions_key_check
     CHECK (terms_key = 'no_words_saved' OR terms_key ~ '^[0-9a-f]{64}$');
+
+REVOKE SELECT ON TABLE private.accounting_entries FROM tenant_guard;
+ALTER TABLE private.accounting_entries
+  DROP CONSTRAINT accounting_entries_seal_check,
+  DROP COLUMN content_seal;
+GRANT SELECT ON TABLE private.accounting_entries TO tenant_guard;
 
 ALTER TABLE private.accounting_entry_lines
   DROP CONSTRAINT accounting_entry_lines_missionary_check,

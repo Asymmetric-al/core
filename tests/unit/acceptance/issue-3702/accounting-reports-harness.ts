@@ -215,7 +215,7 @@ export async function fillBooks(
   );
   await db.query(
     `WITH asked AS MATERIALIZED (
-       SELECT a.*, clock_timestamp() AS posted_at
+       SELECT a.*, clock_timestamp() AS posted_at, gen_random_uuid() AS seal
          FROM jsonb_to_recordset($1::jsonb) AS a(id UUID, origin TEXT, entry_date DATE,
            amount BIGINT, correction TEXT, corrects_entry_id UUID, lines JSONB)
      ), written AS MATERIALIZED (
@@ -224,7 +224,8 @@ export async function fillBooks(
                     'usd', a.amount, 'Planted.', NULL, a.correction, a.corrects_entry_id,
                     1::bigint, repeat('0', 64), repeat('0', 64), NULL, NULL, a.id, a.posted_at,
                     CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-                    CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL)::${ENTRIES},
+                    CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL,
+                    a.seal)::${ENTRIES},
                 a.lines) AS content
          FROM asked AS a
      )
@@ -233,7 +234,7 @@ export async function fillBooks(
             a.correction, a.corrects_entry_id, 1, repeat('0', 64), repeat('0', 64), w.content,
             encode(sha256(convert_to(w.content, 'UTF8')), 'hex'), a.id, a.posted_at,
             CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END
+            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL, a.seal
        FROM asked AS a JOIN written AS w USING (id)`,
     [
       JSON.stringify(rows),
