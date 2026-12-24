@@ -5811,9 +5811,19 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1041/accounting-release-harness.ts",
+    "scope": "test",
+    "line": 107,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
     "scope": "test",
-    "line": 113,
+    "line": 117,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
