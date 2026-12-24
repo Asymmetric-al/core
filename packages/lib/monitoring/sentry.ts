@@ -77,6 +77,7 @@ export function captureWithoutRequest(capture: () => void) {
     scope.addEventProcessor((event) => {
       delete event.breadcrumbs;
       delete event.request;
+      delete event.user;
 
       return event;
     });

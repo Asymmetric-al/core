@@ -32,9 +32,21 @@ import {
   getActivityIcon,
   getGiftTypeIcon,
 } from "./donors-model";
-import { parseDisplayDate } from "./donors-page-dates";
+import { formatGiftDay, parseDisplayDate } from "./donors-page-dates";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
+
+import type { Activity } from "./donor-types";
+
+function activityDay({ type, date }: Activity) {
+  if (!date) {
+    return "Date unavailable";
+  }
+
+  return type === "gift"
+    ? formatGiftDay(date)
+    : format(parseDisplayDate(date), "MMM d, yyyy");
+}
 
 export function DonorsPageDetailOverview() {
   const view = useDonorsPageViewFields();
@@ -230,9 +242,7 @@ export function DonorsPageDetailOverview() {
                       ) : null}
                     </div>
                     <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground whitespace-nowrap">
-                      {activity.date
-                        ? format(parseDisplayDate(activity.date), "MMM d, yyyy")
-                        : "Date unavailable"}
+                      {activityDay(activity)}
                     </span>
                   </div>
                 </motion.div>

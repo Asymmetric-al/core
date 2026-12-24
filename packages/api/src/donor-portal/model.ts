@@ -913,11 +913,7 @@ export function buildDonorPortalSnapshot(input: {
       !reversedCents
     ) {
       if (!first.donation_id) {
-        const parsedYear = new Date(
-          first.gift_date.includes("T")
-            ? first.gift_date
-            : `${first.gift_date}T00:00:00.000Z`,
-        ).getUTCFullYear();
+        const parsedYear = new Date(first.gift_date).getUTCFullYear();
 
         if (Number.isFinite(parsedYear)) {
           refundedNonDonationYears.add(parsedYear);
@@ -927,16 +923,12 @@ export function buildDonorPortalSnapshot(input: {
       continue;
     }
 
-    const date = first.gift_date.includes("T")
-      ? first.gift_date
-      : `${first.gift_date}T00:00:00.000Z`;
-
     const currency = normalizeCurrency(first.currency);
     const amountCents = effectiveCents + refundedCents + reversedCents;
 
     const importedDonation: DonorPortalDonation = {
       id: postedGiftId,
-      date,
+      date: first.gift_date,
       amountCents,
       amount: minorToMajor(amountCents, currency),
       refundedAmountCents: refundedCents,
@@ -952,7 +944,7 @@ export function buildDonorPortalSnapshot(input: {
         ? "Recorded outside Asym"
         : "Saved payment method",
       ...storedReceiptFile(input.receiptFiles, postedGiftId),
-      statementYear: new Date(date).getUTCFullYear(),
+      statementYear: new Date(first.gift_date).getUTCFullYear(),
       ...postedPurposes(lines, amountCents),
     };
 
