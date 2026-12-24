@@ -1,4 +1,4 @@
--- Rollback of 20270357351000_al1063_accounting_release.sql. Operator use only; the
+-- Rollback of 20270357352670_al1063_accounting_release.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration (with the file
 -- that validates its check) is the newest applied, and after the application that
 -- calls these functions is rolled back. It refuses while any release or admitted gift
