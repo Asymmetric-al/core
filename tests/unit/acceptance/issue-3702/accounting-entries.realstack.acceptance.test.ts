@@ -691,7 +691,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           content_sha256: sha256(readText(row.content)),
         });
         expect(JSON.parse(readText(row.content))).toMatchObject({
-          format: "native_entry.v1",
+          format: "native_entry.v2",
           id,
           amount: 12_550,
           reason: "Rent for the office.",

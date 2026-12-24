@@ -521,13 +521,13 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   preview_accounting_entry:
     "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
   read_accounting_entries:
-    "the dates, amounts and reasons of the entries in a legal entity's books and who posted each, never a donor or a gift",
+    "the dates, amounts and reasons of the entries in a legal entity's books, what each expense was for and in which region, and who posted each, never a donor or a gift",
   read_accounting_entry:
-    "one entry of a legal entity's books, its accounts, funds and amounts and who posted it, never a donor or a gift",
+    "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, and who posted it, never a donor or a gift",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_periods:
-    "the months of a legal entity's books, which are closed, and who closed or reopened each and why, never a balance or a gift",
+    "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_contribution_approval_policy:

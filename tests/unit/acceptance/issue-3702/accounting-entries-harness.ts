@@ -147,8 +147,20 @@ export async function neighbourBooks(db: Client, { org }: Books) {
   return await entryBooks(db, { ...org, entity });
 }
 
+const EXPENSES = new Set(["expense", "processor_fee", "dispute_fee"]);
+
+const AT_HOME = {
+  expense_function: "program",
+  activity_region: "united_states",
+};
+
+const NO_EXPENSE = { expense_function: null, activity_region: null };
+
+const answersOf = (accountRole = "bank") =>
+  EXPENSES.has(accountRole) ? AT_HOME : NO_EXPENSE;
+
 export const line = (
-  account: { id: string },
+  account: { id: string; accountRole?: string },
   fund: string,
   side: "debit" | "credit",
   cents: Json,
@@ -157,6 +169,7 @@ export const line = (
   account_id: account.id,
   fund_id: fund,
   [`${side}_amount`]: cents,
+  ...answersOf(account.accountRole),
   ...extra,
 });
 
@@ -320,6 +333,8 @@ type PlantedLine = {
   credit?: number;
   restriction?: string;
   accountRole?: string;
+  purpose?: string | null;
+  region?: string | null;
 };
 
 export const ITSELF = "itself";
@@ -352,15 +367,24 @@ export const plantedSpending = (
   { account: bank, fund, credit: cents },
 ];
 
-const plantedRow = (one: PlantedLine, index: number) => ({
-  ordinal: index + 1,
-  account_id: one.account.id,
-  account_role: one.accountRole ?? one.account.accountRole,
-  debit_amount: one.debit ?? null,
-  credit_amount: one.credit ?? null,
-  fund_id: one.fund,
-  donor_restriction: one.restriction ?? "not_applicable",
-});
+const plantedRow = (one: PlantedLine, index: number) => {
+  const accountRole = one.accountRole ?? one.account.accountRole;
+  const answers = answersOf(accountRole);
+
+  return {
+    ordinal: index + 1,
+    account_id: one.account.id,
+    account_role: accountRole,
+    debit_amount: one.debit ?? null,
+    credit_amount: one.credit ?? null,
+    fund_id: one.fund,
+    donor_restriction: one.restriction ?? "not_applicable",
+    expense_function:
+      one.purpose === undefined ? answers.expense_function : one.purpose,
+    activity_region:
+      one.region === undefined ? answers.activity_region : one.region,
+  };
+};
 
 export async function plantLines(
   db: Client,
@@ -373,12 +397,12 @@ export async function plantLines(
     db,
     `INSERT INTO ${LINES}
        (tenant_id, entry_id, ordinal, account_id, account_role, debit_amount, credit_amount,
-        fund_id, donor_restriction)
+        fund_id, donor_restriction, expense_function, activity_region)
      SELECT $1, $2, l.ordinal, l.account_id, l.account_role, l.debit_amount, l.credit_amount,
-            l.fund_id, l.donor_restriction
+            l.fund_id, l.donor_restriction, l.expense_function, l.activity_region
        FROM jsonb_to_recordset($3::jsonb) AS l(ordinal INTEGER, account_id UUID,
          account_role TEXT, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID,
-         donor_restriction TEXT)`,
+         donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
     [
       tenant,
       entry,

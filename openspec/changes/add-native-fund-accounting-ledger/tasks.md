@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2, 2.1, 4.1, 4.2 and 4.3 are built, and the parts of 2.2, 2.3, 3.1, 3.5 and 6.3 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 2.2, 2.3, 3.1, 3.5 and 6.3 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -161,9 +161,12 @@ and 6.1.
 - [ ] 6.4 Import payroll and other journals once each, so that payroll and ordinary
       expenses are in the books. Race an import against a release that books the same
       fact, in both orders.
-- [ ] 6.5 Say on every expense line whether it is program, management or
+- [x] 6.5 Say on every expense line whether it is program, management or
       fundraising, and its Schedule F region when the activity is abroad, so that
-      later statements need no second pass.
+      later statements need no second pass. A cost that serves several of these can
+      wait in a shared-cost pool, and is moved out by hand within its Fund. Each
+      month shows what its pool still holds; the refusal at a hard close comes with
+      3.2, and the allocation with 14.1.
 
 ## 7. Releases from restriction
 

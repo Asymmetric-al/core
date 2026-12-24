@@ -867,7 +867,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
-    "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
+    "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_connection(uuid,uuid)":
