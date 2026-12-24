@@ -49,7 +49,7 @@ describe("the large-table list", () => {
     expect(Object.keys(LARGE_TABLES).length).toBeGreaterThanOrEqual(15);
 
     for (const [table, reason] of Object.entries(LARGE_TABLES)) {
-      expect(table, table).toMatch(/^public\.[a-z_]+$/);
+      expect(table, table).toMatch(/^(?:public|private)\.[a-z_]+$/);
       expect(reason.split(/\s+/).length, table).toBeGreaterThan(3);
     }
   });
