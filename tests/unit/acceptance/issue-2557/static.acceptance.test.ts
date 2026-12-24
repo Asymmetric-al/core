@@ -37,11 +37,14 @@ const callersOf = (...names: string[]) =>
   });
 
 describe("#2557 one plan builder", () => {
-  it("is the shared one, and one module asks it for a plan", () => {
+  it("is the shared one, asked by one import module and the bank statement reader", () => {
     expect(sources.get(PLAN)).toContain("export async function planInParts");
     expect(
       callersOf("planInParts", "buildPlan").filter((file) => file !== PLAN),
-    ).toEqual([`${DOMAIN}import-files.ts`]);
+    ).toEqual([
+      "packages/api/src/admin/accounting/bank-reading.ts",
+      `${DOMAIN}import-files.ts`,
+    ]);
   });
 
   it("reaches the first importer's code from no Phase 30 module", () => {
@@ -57,8 +60,9 @@ describe("#2557 one plan builder", () => {
 });
 
 describe("#2557 the import job", () => {
-  it("is the one job of the chunk register", () => {
+  it("shares the chunk register with the check, which has its own subject type and so its own chunks", () => {
     expect(CHUNK_JOBS.map(({ subjectType }) => subjectType)).toEqual([
+      "import_plan",
       "import",
     ]);
   });

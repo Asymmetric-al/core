@@ -8,7 +8,7 @@ export const REASON_GUIDANCE =
   "Say why, not who or where. Do not write a name, a place or contact details: reasons are kept in the audit log, which platform administrators can read.";
 
 export const DO_NOT_PUBLISH_NOTE =
-  "Withdraws their public profile and hides their updates from everyone except the author and reviewers.";
+  "Withdraws their public profile, hides their updates from everyone except the author and reviewers, and stops new online gifts to them. Monthly gifts that already run go on.";
 
 const LEVEL_VARIANTS = {
   standard: "secondary",

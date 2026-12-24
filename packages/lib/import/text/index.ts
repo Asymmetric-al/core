@@ -4,6 +4,7 @@ export {
   proposeSeparator,
   proposeSeparatorInParts,
   readFirstRows,
+  readRowsInOrder,
   readText,
   readTextInParts,
 } from "./reader";
@@ -11,6 +12,7 @@ export {
 export type {
   ImportColumnDecision,
   ImportPlan,
+  ImportPlanCell,
   ImportPlanEffect,
   ImportPlanInParts,
   ImportPlanInputs,

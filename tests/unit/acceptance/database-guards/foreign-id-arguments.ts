@@ -213,6 +213,26 @@ const NAMED_ROW = new Map<string, string | null>(
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "admit_own_media_finalize.asset_id": "missionary photo",
+    "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "confirm_bank_evidence.replaces_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "check_bank_statement.file_id": "bank file to import",
+    "check_bank_statement.replaces_statement_id":
+      "live bank statement:statement_id",
+    "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "import_bank_statement.file_id": "bank file to import",
+    "import_bank_statement.replaces_statement_id":
+      "live bank statement:statement_id",
+    "open_bank_statement_file.file_id": "kept bank file",
+    "pending_bank_statement_file.file_id": "bank file to import",
+    "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "read_bank_evidence.before_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "read_bank_evidence.statement_id": "live bank statement:statement_id",
+    "withdraw_bank_evidence.observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.statement_id": "live bank statement:statement_id",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
@@ -229,6 +249,19 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_entries.period_start":
       "private.accounting_entries:entry_date",
     "read_accounting_entry.entry_id": "private.accounting_entries",
+    "read_accounting_report.first_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report.last_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report_gaps.last_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report_lines.after_entry_id": "private.accounting_entries",
+    "read_accounting_report_lines.chart_entry_id":
+      "private.accounting_accounts:account_id",
+    "read_accounting_report_lines.fund_id": "public.funds",
+    "read_accounting_report_lines.last_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report_lines.mark_entry_id": "private.accounting_entries",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -263,6 +296,7 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "add_bank_account.command_id": "private.tenant_bank_accounts:id",
     "activate_accounting_fund_mapping.command_id":
       "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
@@ -272,6 +306,13 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_account_commands:command_id",
+    "confirm_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "withdraw_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.command_id":
+      "private.bank_statement_withdrawals:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
@@ -322,6 +363,8 @@ const NEW_ROW_ID = new Map(
     "record_data_import_columns.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "finish_data_import_plan.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "request_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
@@ -488,6 +531,24 @@ const VALUES = new Map<string, Json>(
     ).toISOString(),
     "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
     "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "add_bank_account.currency": "usd",
+    "add_bank_account.label": "Main checking",
+    "add_bank_account.last4": "4417",
+    "check_bank_statement.file_sha256": "a".repeat(64),
+    "check_bank_statement.left_out": [],
+    "start_bank_statement_file.byte_size": 1024,
+    "start_bank_statement_file.content_type": "text/csv",
+    "start_bank_statement_file.file_name": "bank-statement.csv",
+    "confirm_bank_evidence.amount_minor": 5000,
+    "confirm_bank_evidence.bank_date": "2026-02-15",
+    "confirm_bank_evidence.direction": "money_in",
+    "import_bank_statement.accepts_changes": false,
+    "import_bank_statement.file_byte_size": 1024,
+    "import_bank_statement.left_out": [],
+    "import_bank_statement.comparison_sha256": "a".repeat(64),
+    "import_bank_statement.file_sha256": "a".repeat(64),
+    "read_bank_evidence.before_date": "2026-02-15",
+    "read_bank_evidence.limit": 50,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
@@ -495,6 +556,13 @@ const VALUES = new Map<string, Json>(
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
+    "read_accounting_report_lines.after_ordinal": 1,
+    "read_accounting_report_lines.chart_roles": null,
+    "read_accounting_report_lines.donor_restriction": null,
+    "read_accounting_report_lines.expense_function": null,
+    "read_accounting_report_lines.first_day": null,
+    "read_accounting_report_lines.last_day": null,
+    "read_accounting_report_lines.mark_entries": 1,
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
@@ -508,6 +576,7 @@ const VALUES = new Map<string, Json>(
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_entries.origin": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",

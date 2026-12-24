@@ -18,6 +18,8 @@ export const CHECKOUT_WORDS = {
     "This payment was cancelled, so your card wasn't charged. Giving here is unavailable right now.",
   notStarted:
     "Your payment didn't start, and your card wasn't charged. Please try again.",
+  notStartedUnavailable:
+    "Your payment didn't start, and your card wasn't charged. Giving here is unavailable right now.",
   challenge:
     "We couldn't finish our quick security check. Your card wasn't charged. Please try again.",
   challengeUnloaded: "We couldn't load our quick security check.",
@@ -69,13 +71,19 @@ export const CHECKOUT_WORDS = {
     "You've started several gifts recently. Your card wasn't charged. Try again in a few minutes.",
   declined:
     "Your card was declined, and you haven't been charged. Check the card details or try another card.",
+  declinedUnavailable:
+    "Your card was declined, and you haven't been charged. Giving here is unavailable right now.",
   cardCheckUnfinished:
     "Your bank's card check wasn't finished, so your card wasn't charged. You can try again.",
+  cardCheckUnfinishedUnavailable:
+    "Your bank's card check wasn't finished, so your card wasn't charged. Giving here is unavailable right now.",
   accountChanged:
     "This ministry's payment details changed while you were giving. Nothing was charged. Reload this page to give.",
   pending: "Your payment is processing. You don't need to keep this page open.",
   cancelled:
     "The card check was cancelled, so your card wasn't charged. You can try again.",
+  cancelledUnavailable:
+    "The card check was cancelled, so your card wasn't charged. Giving here is unavailable right now.",
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
   monthly: "Give monthly",
@@ -501,6 +509,21 @@ export type HeldPayment = {
 };
 
 export const FINAL_STATES = new Set(["succeeded", "processing"]);
+
+const UNPAID_AND_UNAVAILABLE = new Map<string, string>([
+  [CHECKOUT_WORDS.paymentCancelled, CHECKOUT_WORDS.paymentCancelledUnavailable],
+  [CHECKOUT_WORDS.notStarted, CHECKOUT_WORDS.notStartedUnavailable],
+  [
+    CHECKOUT_WORDS.cardCheckUnfinished,
+    CHECKOUT_WORDS.cardCheckUnfinishedUnavailable,
+  ],
+  [CHECKOUT_WORDS.cancelled, CHECKOUT_WORDS.cancelledUnavailable],
+  [CHECKOUT_WORDS.declined, CHECKOUT_WORDS.declinedUnavailable],
+]);
+
+export function unpaidAndUnavailable(notice: CheckoutNotice): string | null {
+  return UNPAID_AND_UNAVAILABLE.get(notice.text) ?? null;
+}
 
 export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   const { status } = payment;

@@ -128,8 +128,9 @@ finance staff and tenant administrators hold.
 AL-1041 added `accounting.view` (open Accounting and read where setup stands)
 and `accounting.manage_setup` (start setup for one Legal Entity), with
 `20270268113000_al1041_accounting_doorway.sql`. Finance staff and tenant
-administrators hold both. Neither gives a right over a gift, a payout, a bank
-fact, a release or an external provider. Since AL-3702
+administrators hold both. Neither gives a right over a gift, a payout, a release
+or an external provider, and before AL-1086 neither gave one over a bank fact.
+Since AL-3702
 (`20270357110000_al3702_accounting_destinations.sql`)
 `accounting.manage_setup` also lets them prepare, abandon or approve the books
 of a Legal Entity in Asym, and since
@@ -142,6 +143,12 @@ one QuickBooks Online company that keeps the books of a Legal Entity, which also
 needs a fresh sign-in proof and is switched off. Since AL-1048
 (`20270357356000_al1048_xero_connection.sql`) that company can be one Xero
 organization instead. It gives no right to send anything to either.
+Since AL-1086 (`20270357357500_al1086_bank_evidence.sql`) it also lets them add a
+bank account, import or withdraw a bank statement and confirm bank activity by
+hand, for any Legal Entity they may act in. That records what a statement or a
+person says and never proves it, matches it or posts it. The same people may open
+the file of a statement of such a Legal Entity, and each opening is recorded.
+`accounting.view` reads the activity, not the file.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with

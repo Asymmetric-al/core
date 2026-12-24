@@ -35,6 +35,8 @@ import type { Side } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270356810000_al695_checkout_terms.sql";
 
+const NEXT_MIGRATION = "20270357360300_al694_new_gift_targets.sql";
+
 const NOTE = "Wells in the north";
 
 const WORDS = "Clean water\nWells in the north";
@@ -909,6 +911,7 @@ describe.skipIf(!ADMIN_URL)(
         const shown = digestsOf(await shownOn(w.hosts.site, [{ fund }]));
         const request = { lines: [{ fund, cents: 2500 }], shown };
         const kept = await given(WAYS[0], w, request);
+        await apply(`rollback_${NEXT_MIGRATION}`);
         const after = await functions();
         await apply(`rollback_${MIGRATION}`);
 
