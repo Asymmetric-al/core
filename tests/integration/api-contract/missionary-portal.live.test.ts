@@ -188,9 +188,8 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
         p_before_id,
       });
 
-    await expect(place(b.taskId)).resolves.toMatchObject({
-      data: expect.any(Number),
-    });
+    const position: unknown = expect.any(Number);
+    await expect(place(b.taskId)).resolves.toMatchObject({ data: position });
     await expect(place(aTaskIds[0] ?? "")).resolves.toMatchObject({
       error: { code: "P0002" },
     });
