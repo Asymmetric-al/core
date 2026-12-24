@@ -1,9 +1,10 @@
 {
   "reasons": [
-    "AL-1047: the commands that connect an outside company as the books of a Legal Entity ask two postgres-owned private invokers. private.outside_books_can_connect(uuid,uuid) answers whether connecting is switched on, and it is off. private.accounting_attempt_problem(private.accounting_connection_attempts,uuid,uuid,text) says why a sign-in that the command already read and locked can't be used: another person or staff session, another assignment, a changed setup revision, already used, or expired. Neither writes anything or returns a name or a credential."
+    "AL-1047: the commands that connect an outside company as the books of a Legal Entity ask three postgres-owned private invokers. private.outside_books_can_connect(uuid,uuid) answers whether connecting is switched on, and it is off. private.outside_books_refusal(uuid,uuid) answers whether the Legal Entity already has books or has an open preparation of its books in Asym, as a fixed word. private.accounting_attempt_problem(private.accounting_connection_attempts,uuid,uuid,text) says why a sign-in that the command already read and locked can't be used: another person or staff session, another assignment, a changed setup revision, already used, or expired. None of them writes anything or returns a name or a credential."
   ],
   "entries": [
     "private.accounting_attempt_problem(private.accounting_connection_attempts,uuid,uuid,text) EXECUTE",
-    "private.outside_books_can_connect(uuid,uuid) EXECUTE"
+    "private.outside_books_can_connect(uuid,uuid) EXECUTE",
+    "private.outside_books_refusal(uuid,uuid) EXECUTE"
   ]
 }

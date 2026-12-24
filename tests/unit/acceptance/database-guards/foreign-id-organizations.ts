@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
@@ -294,7 +294,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.accounting_destination_connections": ({ marker }) => ({
       provider: "quickbooks_online",
       environment: "production",
-      external_id: hexDigest().slice(0, 16),
+      external_id: String(randomInt(1, 10 ** 14)),
       external_name: `${marker} company`,
     }),
     "private.accounting_grant_credentials": ({ marker }) => ({
