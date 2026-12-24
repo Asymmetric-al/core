@@ -88,7 +88,7 @@
 -- stops at its first statement, the row in private.file_kinds, with SQLSTATE 23505
 -- (unique_violation) and changes nothing. Whether the file has committed:
 -- SELECT to_regclass('private.bank_evidence_observations') IS NOT NULL;
--- Down: rollback_20270357355000_al1086_bank_evidence.sql, which refuses while any
+-- Down: rollback_20270357357000_al1086_bank_evidence.sql, which refuses while any
 -- bank account or uploaded statement file exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

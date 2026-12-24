@@ -6,7 +6,7 @@ read, such as a bank statement. It has a database half, migration
 half, `packages/api/src/files/` and
 `packages/api/src/storage/private-file-store.ts` (AL-2437, reworked from
 AL-3564). It has no page of its own. Its first kind is `bank_statement`, the file
-a person imports into Accounting (`20270357355000_al1086_bank_evidence.sql`,
+a person imports into Accounting (`20270357357000_al1086_bank_evidence.sql`,
 AL-1086). No browser role can reach the bucket `private-files`.
 
 ## What happens to a file

@@ -38,7 +38,7 @@
 | `public.withdraw_bank_evidence(uuid, uuid, uuid, text, uuid, uuid)`                                                                  | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.withdraw_bank_statement(uuid, uuid, uuid, text, uuid, uuid)`                                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357355000_al1086_bank_evidence.sql` adds ten guarded human commands with their `public` wrappers. `read_bank_evidence` needs `accounting.view` and writes nothing. `check_bank_statement` needs `accounting.manage_setup` and writes nothing either: it says what an import would do. Five others need `accounting.manage_setup`, and each writes its own rows and one audit row, or nothing.
+Migration `20270357357000_al1086_bank_evidence.sql` adds ten guarded human commands with their `public` wrappers. `read_bank_evidence` needs `accounting.view` and writes nothing. `check_bank_statement` needs `accounting.manage_setup` and writes nothing either: it says what an import would do. Five others need `accounting.manage_setup`, and each writes its own rows and one audit row, or nothing.
 
 The last three are the file commands of the private file store for the kind `bank_statement`. `start_bank_statement_file` and `pending_bank_statement_file` need `accounting.manage_setup`. `open_bank_statement_file` asks only for `admin.dashboard.access` at its start, because the file store itself judges the right to read and records every opening it allows or refuses. It gives a file only to a person who holds `accounting.manage_setup` and may act for the Legal Entity of a statement imported from that file. Every answer of it leaves an audit row without a file name.
 
