@@ -1487,9 +1487,9 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-false",
-      "original": "normalized.status >= 500",
+      "original": "normalized.status >= 500 || error instanceof FieldPolicyReadError",
       "replacement": "false",
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
@@ -1498,7 +1498,18 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Asking for both omits reporting for a failed read of the field policies and for every other server failure. The refusal is still returned. The operation error tests require reporting of each.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }~2",
       "operator": "binary-swap",
       "original": ">=",
       "replacement": ">",
@@ -1839,9 +1850,9 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-true",
-      "original": "normalized.status >= 500",
+      "original": "normalized.status >= 500 || error instanceof FieldPolicyReadError",
       "replacement": "true",
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
