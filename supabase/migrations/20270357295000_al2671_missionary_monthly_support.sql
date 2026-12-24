@@ -14,8 +14,8 @@
 -- Three standings, as phase 16 section H.3 of the ratified plan divides them:
 --   current      gifts are being collected, late ones included;
 --   paused       private.recurring_schedule_facts says paused or
---                resume_blocked, as the worker's partner panel reads it, or
---                an older pledge has the status paused;
+--                resume_blocked, also while a stop is being confirmed, or an
+--                older pledge has the status paused;
 --   uncollected  the provider reports the subscription unpaid or paused.
 -- Only current support is the worker's monthly support. The other two are
 -- answered beside it. An account Core lost is not uncollected: the provider
@@ -33,8 +33,8 @@
 --
 -- The tenant and the worker come only from
 -- private.require_caller_missionary_worker(). The amount is summed at its
--- yearly value and rounded once, to the nearest smallest unit. Query compilation
--- is off in the reader, because it takes longer than the read.
+-- yearly value and rounded once, to the nearest smallest unit. The reader is
+-- planned for each call, so query compilation is off: it would run each time.
 --
 -- Nothing is replaced and no row is touched. The running release does not call
 -- either function. Lock: SHARE on recurring_lines for its one new index.
@@ -104,7 +104,7 @@ AS $$
        AND NOT line.is_fee_cover
   ), commitments AS (
     SELECT CASE
-             WHEN gift.commitment_status IN ('active', 'past_due')
+             WHEN gift.commitment_status IN ('active', 'past_due', 'stop_pending')
               AND EXISTS (
                     SELECT FROM public.recurring_pause_events AS pause
                      WHERE pause.tenant_id = p_tenant_id

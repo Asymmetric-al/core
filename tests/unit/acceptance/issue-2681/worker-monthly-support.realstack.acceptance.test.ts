@@ -694,6 +694,15 @@ describe.skipIf(!ADMIN_URL)(
         await expect(standings(owner)).resolves.toEqual(beside);
         await expect(pausedOnPanel(owner)).resolves.toBe(1);
 
+        await db.query("SAVEPOINT before_stop");
+        await role(db, null);
+        await db.query(
+          "UPDATE public.recurring_groups SET commitment_status = 'stop_pending' WHERE id = $1",
+          [gift.group],
+        );
+        await expect(standings(owner)).resolves.toEqual(beside);
+        await db.query("ROLLBACK TO SAVEPOINT before_stop");
+
         const shown = await pages(owner);
 
         expect(shown.support).toMatchObject({
@@ -802,6 +811,42 @@ describe.skipIf(!ADMIN_URL)(
           monthlyPartnerCount: 1,
           recurringMonthlyCents: 1000,
           pausedSupport: { partnerCount: 2, monthly: null },
+        });
+      }));
+
+    it("hides the uncollected amount once it holds an unnamed gift", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const named = await partnerOf(owner, "Uncollected Partner");
+        const unnamed = await partnerOf(owner, "Unnamed Partner");
+
+        async function uncollected(gift: Monthly) {
+          await role(db, null);
+          await db.query(
+            "UPDATE public.recurring_execution_legs SET p_status = 'unpaid' WHERE id = $1",
+            [gift.leg],
+          );
+        }
+
+        await uncollected(await monthly(owner, { donor: named, amount: 640 }));
+        await expect(standings(owner)).resolves.toMatchObject({
+          current: NONE,
+          uncollected: {
+            giver_count: 1,
+            monthly: [{ currency: "usd", cents: 640 }],
+          },
+        });
+
+        await uncollected(
+          await monthly(owner, { donor: unnamed, amount: 85, anonymous: true }),
+        );
+        await expect(standings(owner)).resolves.toMatchObject({
+          current: NONE,
+          uncollected: { giver_count: 2, monthly: null },
+        });
+        expect((await pages(owner)).support).toMatchObject({
+          uncollectedSupport: { partnerCount: 2, monthly: null },
         });
       }));
 
