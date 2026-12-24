@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 
 import {
   afterEach,
@@ -177,13 +178,164 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     expect(text).not.toContain("purpose_restricted");
   });
 
-  it("is left out when no fund can be given to now: guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read", async () => {
-    state.funds = [];
+  describe("AL-2671 R38d: when no fund can be given to now (guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read), whoever followed a Give link here is told so (the section was left out, so that link led to nothing)", () => {
+    const SENTENCE =
+      "Support our ministryGifts to the organization can’t be made here right now.";
 
-    await expect(
-      SupportOurMinistry({ readFunds, host: HOST }),
-    ).resolves.toBeNull();
-    expect(state.hosts).toEqual([HOST]);
+    const listedPage = () => new Response(null, { status: 200 });
+
+    const linkOnlyPage = () =>
+      new Response(null, { headers: { "x-robots-tag": "noindex" } });
+
+    const noPage = () =>
+      new Response(null, {
+        status: 404,
+        headers: { "x-robots-tag": "noindex" },
+      });
+
+    const failedPage = () => new Response(null, { status: 503 });
+
+    const noAnswer = () => {
+      throw new TypeError("Failed to fetch");
+    };
+
+    const visit = async (fragment: string, answers: (() => Response)[]) => {
+      const asked: string[] = [];
+      vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+        asked.push(`${init?.method} ${address} ${init?.cache}`);
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return answer();
+      });
+      window.history.replaceState(null, "", `/${fragment}`);
+      await renderSection();
+      await act(async () => undefined);
+      expect(state.hosts).toEqual([HOST]);
+
+      return {
+        asked,
+        section: screen.getByRole("region", { name: "Support our ministry" }),
+      };
+    };
+
+    const follow = async (fragment: string) => {
+      window.history.replaceState(null, "", `/${fragment}`);
+      await act(async () => {
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+    };
+
+    const linksIn = (section: HTMLElement) =>
+      within(section)
+        .queryAllByRole("link")
+        .map((link) => link.getAttribute("href"));
+
+    it("says so, promises no gift, and leads on to the missionaries where that page is listed", async () => {
+      const { asked, section } = await visit("#support-our-ministry", [
+        listedPage,
+      ]);
+
+      expect(section.textContent).toBe(`${SENTENCE}Meet our missionaries`);
+      expect(linksIn(section)).toEqual(["/missionaries"]);
+      expect(asked).toEqual(["HEAD /missionaries no-store"]);
+    });
+
+    it.each([
+      ["only a link reaches the missionaries page", linkOnlyPage],
+      ["there is no missionaries page", noPage],
+      ["the site fails to say", failedPage],
+      ["the site does not answer", noAnswer],
+    ])("leads nowhere while %s", async (_name, answer) => {
+      const { asked, section } = await visit("#support-our-ministry", [answer]);
+      expect(section.textContent).toBe(SENTENCE);
+      expect(linksIn(section)).toEqual([]);
+      expect(asked).toEqual(["HEAD /missionaries no-store"]);
+    });
+
+    it("stays out of the home page, and asks nothing, until a visitor follows a link to it, and asks again at each visit", async () => {
+      const { asked, section } = await visit("", [listedPage, noPage]);
+      expect(section.classList).toContain("hidden");
+      expect(asked).toEqual([]);
+
+      await follow("#support-our-ministry");
+      expect(section.classList).not.toContain("hidden");
+      expect(linksIn(section)).toEqual(["/missionaries"]);
+      await follow("#elsewhere");
+      expect(section.classList).toContain("hidden");
+      expect(asked).toHaveLength(1);
+      await follow("#support-our-ministry");
+      expect(section.classList).not.toContain("hidden");
+      expect(asked).toHaveLength(2);
+      expect(linksIn(section)).toEqual([]);
+    });
+
+    it("shows a visitor who arrives at its address, whatever the browser marks as the place asked for (the browser marks the streamed copy, and React may draw its own in its stead)", async () => {
+      const { section } = await visit("#support-our-ministry", [noPage]);
+
+      expect(section.classList).not.toContain("hidden");
+    });
+
+    it("shows a visitor who comes Back to its address on a page drawn anew, and nobody who comes Back to the plain home page", async () => {
+      const { section } = await visit("#support-our-ministry", [
+        noPage,
+        noPage,
+      ]);
+
+      cleanup();
+      expect(section.isConnected).toBe(false);
+      await renderSection();
+      await act(async () => undefined);
+      expect(
+        screen.getByRole("region", { name: "Support our ministry" }).classList,
+      ).not.toContain("hidden");
+
+      cleanup();
+      window.history.replaceState(null, "", "/");
+      await renderSection();
+      expect(
+        screen.getByRole("region", { name: "Support our ministry" }).classList,
+      ).toContain("hidden");
+    });
+
+    it("reads the sentence out when it appears: the polite region stands before it, and stays silent for everyone else", async () => {
+      const { section } = await visit("", [noPage]);
+      const region = section.closest('[aria-live="polite"]');
+      assert.isNotNull(region);
+      expect(region.classList).not.toContain("hidden");
+      await follow("#support-our-ministry");
+      expect(section.closest('[aria-live="polite"]')).toBe(region);
+      expect(section.classList).not.toContain("hidden");
+    });
+
+    it("starts from the markup the server sent, with no hydration warning, and shows the section then", async () => {
+      vi.stubGlobal("fetch", async () => noPage());
+      window.history.replaceState(null, "", "/#support-our-ministry");
+      const complaints = vi.spyOn(console, "error");
+      const recovered = vi.fn<(error: unknown) => void>();
+      const node = await SupportOurMinistry({ readFunds, host: HOST });
+      const page = <DonorPolicyBoundary>{node}</DonorPolicyBoundary>;
+      const container = document.createElement("div");
+      container.innerHTML = renderToString(page);
+      document.body.append(container);
+      const sent = container.querySelector("section");
+      assert.isNotNull(sent);
+      expect(sent.classList).toContain("hidden");
+
+      const view = render(page, {
+        container,
+        hydrate: true,
+        onRecoverableError: recovered,
+      });
+
+      await act(async () => undefined);
+      expect(container.querySelector("section")).toBe(sent);
+      expect(sent.classList).not.toContain("hidden");
+      expect(complaints).not.toHaveBeenCalled();
+      expect(recovered).not.toHaveBeenCalled();
+      view.unmount();
+      container.remove();
+    });
   });
 
   it("is left out without asking for funds when there is no host", async () => {
@@ -258,7 +410,16 @@ test("uses the default closed giving gate without reading funds", async () => {
   vi.stubGlobal("fetch", fetchFunds);
 
   try {
-    await expect(SupportOurMinistry({ host: HOST })).resolves.toBeNull();
+    render(
+      <DonorPolicyBoundary>
+        {await SupportOurMinistry({ host: HOST })}
+      </DonorPolicyBoundary>,
+    );
+    expect(
+      screen.getByText(
+        "Gifts to the organization can’t be made here right now.",
+      ),
+    ).toBeTruthy();
     expect(fetchFunds).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllEnvs();

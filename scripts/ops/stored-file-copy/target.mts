@@ -54,7 +54,7 @@ export function createTargetStore(
       headers?: Record<string, string>;
     } = {},
   ) => {
-    const answer = await send(`${url.replace(/\/+$/, "")}/storage/v1/${path}`, {
+    const answer = await send(`${url}/storage/v1/${path}`, {
       ...options,
       redirect: "manual",
       headers: {

@@ -412,7 +412,7 @@ export async function liveHeads(db: pg.Client, tenant: string) {
 
 export async function withdrawPath(
   db: pg.Client,
-  world: ReleaseWorld,
+  world: Pick<ReleaseWorld, "tenant" | "site">,
   path: string,
 ) {
   await db.query(

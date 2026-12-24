@@ -593,6 +593,35 @@ export function readCoreLinkTargets(
   };
 }
 
+export function readLinkedPageAddress(
+  href: string | null | undefined,
+  siteHosts: ReadonlySet<string>,
+): string | null {
+  const { host, internalPagePaths } = inspectCoreAddressCandidate(href);
+
+  if (
+    !href ||
+    internalPagePaths.length === 0 ||
+    (host !== null && !siteHosts.has(host))
+  ) {
+    return null;
+  }
+
+  const { pathname } = new URL(stripLinkControls(href), RELATIVE_BASE);
+
+  const written = `/${pathname
+    .split("/")
+    .map((segment) => safeDecodeSegment(segment).trim())
+    .filter(Boolean)
+    .join("/")}`;
+
+  if (written !== written.toLowerCase()) {
+    return written;
+  }
+
+  return written === "/home" || written === "/index" ? "/" : written;
+}
+
 export function extractCoreAddressReferences(
   href: string | null | undefined,
   options?: ExtractCoreAddressOptions,

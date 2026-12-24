@@ -9,7 +9,14 @@ import {
   IMPORT_MAX_CHUNK_ROWS,
   IMPORT_MAX_GIFT_LINES,
 } from "./contract";
-import type { Claim, FileRow, Parsed, StageImportChunkArgs } from "./contract";
+import { isText } from "../../../shared/json-coerce";
+import type {
+  Claim,
+  FileRow,
+  ImportRowDetail,
+  Parsed,
+  StageImportChunkArgs,
+} from "./contract";
 
 const text = z
   .string()
@@ -65,7 +72,7 @@ const rowSchema: z.ZodType<FileRow> = z.discriminatedUnion("kind", [
   }),
 ]);
 
-function hasDuplicateKeys(json: string) {
+function findRepeatedKey(json: string) {
   const objects: Set<string>[] = [];
 
   for (const match of json.matchAll(/"(?:[^"\\]|\\.)*"|[{}]/gu)) {
@@ -85,14 +92,67 @@ function hasDuplicateKeys(json: string) {
       const keys = objects.at(-1);
 
       if (keys?.has(key)) {
-        return true;
+        return key;
       }
 
       keys?.add(key);
     }
   }
 
-  return false;
+  return null;
+}
+
+const kindSchema = z.object({ kind: z.unknown() });
+
+function rejectedInput(issue: z.core.$ZodIssue) {
+  return issue.code === "invalid_union"
+    ? kindSchema.safeParse(issue.input).data?.kind
+    : issue.input;
+}
+
+function rejectReason(issue: z.core.$ZodIssue): string {
+  const input = rejectedInput(issue);
+
+  if (issue.code === "unrecognized_keys") {
+    return "unknown_field";
+  }
+
+  if (input === undefined) {
+    return "missing";
+  }
+
+  if (issue.code === "too_small" || issue.code === "too_big") {
+    return "count";
+  }
+
+  if (issue.code === "custom") {
+    return "characters";
+  }
+
+  const isOutsideList =
+    issue.code === "invalid_value" ||
+    (issue.code === "invalid_union" && isText(input));
+
+  return isOutsideList ? "not_allowed" : "wrong_type";
+}
+
+function explainIssue(issue: z.core.$ZodIssue): ImportRowDetail {
+  const reason = rejectReason(issue);
+
+  const field = issue.path
+    .map((part) => (Number.isInteger(part) ? Number(part) + 1 : String(part)))
+    .join(".");
+
+  return field ? { field, reason } : { reason };
+}
+
+function explainRepeatedKey(row: FileRow, key: string): ImportRowDetail {
+  const parts = row.kind === "gift" ? [row, ...row.lines] : [row];
+  const isRowField = parts.some((part) => Object.hasOwn(part, key));
+
+  return isRowField
+    ? { field: key, reason: "repeated" }
+    : { reason: "repeated" };
 }
 
 function parseLine(
@@ -101,7 +161,12 @@ function parseLine(
   end: "lf" | "eof" | "window",
 ): Parsed {
   const raw_hash = createHash("sha256").update(bytes).digest("hex");
-  const reject = (code: string) => ({ row_no, raw_hash, row: null, code });
+
+  const reject = (code: string, detail?: ImportRowDetail): Parsed => {
+    const rejected = { row_no, raw_hash, row: null, code };
+
+    return detail ? { ...rejected, detail } : rejected;
+  };
 
   if (end === "window") {
     return reject("row_too_large_remaining_rows_unchecked");
@@ -124,18 +189,28 @@ function parseLine(
       ignoreBOM: true,
     }).decode(payload);
 
-    const parsed = rowSchema.safeParse(JSON.parse(json));
+    const parsed = rowSchema.safeParse(JSON.parse(json), { reportInput: true });
 
     if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+
       const onlyType = parsed.error.issues.every(
         ({ path }) => path[0] === "type",
       );
 
-      return reject(onlyType ? "invalid_donor_type" : "invalid_row");
+      return reject(
+        onlyType ? "invalid_donor_type" : "invalid_row",
+        issue && explainIssue(issue),
+      );
     }
 
-    if (hasDuplicateKeys(json)) {
-      return reject("duplicate_field");
+    const repeatedKey = findRepeatedKey(json);
+
+    if (repeatedKey !== null) {
+      return reject(
+        "duplicate_field",
+        explainRepeatedKey(parsed.data, repeatedKey),
+      );
     }
 
     return { row_no, raw_hash, row: parsed.data, code: null };

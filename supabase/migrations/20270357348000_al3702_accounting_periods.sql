@@ -61,7 +61,7 @@
 -- with SQLSTATE 42P07 (duplicate_table) and changes nothing. Whether the file has
 -- committed:
 -- SELECT to_regclass('private.accounting_period_changes') IS NOT NULL;
--- Down: rollback_20270357339600_al3702_accounting_periods.sql, which refuses while
+-- Down: rollback_20270357348000_al3702_accounting_periods.sql, which refuses while
 -- any row exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
