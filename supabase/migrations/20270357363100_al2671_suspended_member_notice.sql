@@ -34,10 +34,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.current_user_in_suspended_organization(text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357361650.
+-- Version: 20270357363100.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-suspended-member-notice.md.
--- Down: rollback_20270357361650_al2671_suspended_member_notice.sql.
+-- Down: rollback_20270357363100_al2671_suspended_member_notice.sql.
 
 BEGIN;
 
