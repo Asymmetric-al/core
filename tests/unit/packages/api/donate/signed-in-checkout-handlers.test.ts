@@ -761,11 +761,20 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         p_surface: "website",
       });
 
+      const expectedTermsArgs: unknown = expect.objectContaining({
+        p_host: ORGANIZATION,
+      });
+
       expect(guest.calls).toEqual([
         {
           fn: "checkout_giving_config",
           step: undefined,
           args: expectedArgs,
+        },
+        {
+          fn: "checkout_shown_terms",
+          step: undefined,
+          args: expectedTermsArgs,
         },
       ]);
     });

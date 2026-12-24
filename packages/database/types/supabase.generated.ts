@@ -18110,6 +18110,14 @@ export type Database = {
           way_back_host: string;
         }[];
       };
+      checkout_shown_terms: {
+        Args: {
+          p_host: string | null;
+          p_source_site: string | null;
+          p_targets: Json | null;
+        };
+        Returns: Json;
+      };
       claim_contribution_refund_attempt_locked: {
         Args: {
           p_correction_request_id?: string | null;
