@@ -339,7 +339,9 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(view.getByText("Ada Field")).toBeTruthy();
     expect(view.getByText("No fund")).toBeTruthy();
     expect(view.getByText("Water Fund")).toBeTruthy();
-    expect(view.getByText("January 1, 2027")).toBeTruthy();
+    expect(view.getByText(/from the opening of these books/u).textContent).toBe(
+      "This counts from the opening of these books on January 1, 2027. You can change it again later.",
+    );
     expect(view.getByText(/Every gift to a fund stays/u)).toBeTruthy();
     expect(view.queryByRole("textbox")).toBeNull();
     expect(sent).not.toHaveBeenCalled();
@@ -433,7 +435,9 @@ describe("AL-1055: the funds of the missionaries", () => {
       versions: [versionTwo, versionOne],
     });
     await reread();
-    expect(view.getByText("This mapping changed")).toBeTruthy();
+    await waitFor(() => {
+      expect(view.getByText("This mapping changed")).toBeTruthy();
+    });
     expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
     expect(sent).not.toHaveBeenCalled();
   });
