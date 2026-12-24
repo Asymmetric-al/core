@@ -348,6 +348,7 @@ const bankObservationSchema = z.object({
   currency: z.string(),
   description: z.string().nullable(),
   explanation: z.string().nullable(),
+  withdrawalReason: z.string().nullable(),
   statementId: z.string().nullable(),
   rowNumber: z.number().int().positive().nullable(),
   recordedAt: z.string(),

@@ -863,6 +863,20 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual({ ...gone, outcome: "exact_replay" });
           await expect(shown(db, org)).resolves.toEqual([]);
 
+          const earlier = await shown(db, org, { p_with_earlier: true });
+
+          expect(
+            Object.fromEntries(
+              earlier.map((row) => [
+                row.amount_minor,
+                [row.standing, row.withdrawal_reason],
+              ]),
+            ),
+          ).toEqual({
+            4500: ["replaced", null],
+            4600: ["withdrawn", back.p_reason],
+          });
+
           await admitted(db, org, { account, rows: [FEE] });
           const [row] = await shown(db, org);
           const imported = readText(row?.observation_id);

@@ -329,7 +329,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       withdrawn_count: 0,
       restored_count: 0,
     }),
-    "private.bank_statements": () => ({
+    "private.bank_statements": ({ rows }) => ({
+      legal_entity_id: rows.get("private.tenant_bank_accounts")
+        ?.legal_entity_id,
+      bank_account_id: rows.get("private.tenant_bank_accounts")?.id,
+      currency: rows.get("private.tenant_bank_accounts")?.currency,
       reading: {},
       first_date: "2026-01-01",
       last_date: "2026-01-31",

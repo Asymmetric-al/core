@@ -192,6 +192,24 @@ const NAMED_ROW = new Map<string, string | null>(
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "admit_own_media_finalize.asset_id": "missionary photo",
+    "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "confirm_bank_evidence.replaces_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "check_bank_statement.replaces_statement_id":
+      "private.bank_statements:statement_id",
+    "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "import_bank_statement.file_id": "private.bank_statements:file_id",
+    "import_bank_statement.replaces_statement_id":
+      "private.bank_statements:statement_id",
+    "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "read_bank_evidence.before_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "read_bank_evidence.statement_id": "private.bank_statements:statement_id",
+    "withdraw_bank_evidence.observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.statement_id":
+      "private.bank_statements:statement_id",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
@@ -238,31 +256,13 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_account_commands:command_id",
-    "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.command_id":
       "private.bank_evidence_observations:observation_id",
-    "confirm_bank_evidence.replaces_observation_id":
-      "private.bank_evidence_observations:observation_id",
-    "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
-    "check_bank_statement.replaces_statement_id":
-      "private.bank_statements:statement_id",
-    "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
     "import_bank_statement.command_id": "private.bank_statements:statement_id",
-    "import_bank_statement.file_id": "private.bank_statements:file_id",
-    "import_bank_statement.replaces_statement_id":
-      "private.bank_statements:statement_id",
-    "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
-    "read_bank_evidence.before_observation_id":
-      "private.bank_evidence_observations:observation_id",
-    "read_bank_evidence.statement_id": "private.bank_statements:statement_id",
     "withdraw_bank_evidence.command_id":
-      "private.bank_evidence_observations:observation_id",
-    "withdraw_bank_evidence.observation_id":
       "private.bank_evidence_observations:observation_id",
     "withdraw_bank_statement.command_id":
       "private.bank_statement_withdrawals:command_id",
-    "withdraw_bank_statement.statement_id":
-      "private.bank_statements:statement_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",

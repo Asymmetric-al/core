@@ -1947,10 +1947,11 @@ BEGIN
 
   RETURN (
     WITH page AS MATERIALIZED (
-      SELECT o.*, later.observation_id AS later_id, later.standing AS later_standing
+      SELECT o.*, later.observation_id AS later_id, later.standing AS later_standing,
+             later.withdrawal_reason AS later_reason
         FROM private.bank_evidence_observations AS o
         LEFT JOIN LATERAL (
-          SELECT s.observation_id, s.standing
+          SELECT s.observation_id, s.standing, s.withdrawal_reason
             FROM private.bank_evidence_observations AS s
            WHERE s.tenant_id = v_ctx.tenant_id
              AND s.supersedes_observation_id = o.observation_id
@@ -2032,6 +2033,7 @@ BEGIN
                  'currency', o.currency,
                  'description', o.description,
                  'explanation', o.explanation,
+                 'withdrawal_reason', o.later_reason,
                  'statement_id', o.statement_id,
                  'row_number', o.row_number,
                  'supersedes_observation_id', o.supersedes_observation_id,
