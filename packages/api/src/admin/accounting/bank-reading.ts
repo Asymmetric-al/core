@@ -640,7 +640,7 @@ function textFrom(
 ) {
   const text = plainText(cells(field));
 
-  return text !== null && [...text].length > limit
+  return text !== null && (text.match(/./gsu) ?? []).length > limit
     ? report("text_too_long", field)
     : text;
 }
