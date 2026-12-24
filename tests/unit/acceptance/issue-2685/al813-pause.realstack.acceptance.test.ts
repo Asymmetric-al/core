@@ -29,6 +29,7 @@ import {
   dates,
   dayFrom,
   giftCount,
+  giftDayFrom,
   invoiceEvent,
   invoiceFor,
   makeDue,
@@ -992,7 +993,12 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
 
         const view = await donorView(db, gift);
         expect(view).toMatchObject({ pause: { state: "paused" } });
-        expect(view.next_date).toBe(view.pause?.resumes_on);
+        expect(view.next_date).toBe(
+          giftDayFrom(
+            requiredFixture(view.pause?.resumes_on),
+            Number(today.slice(8)),
+          ),
+        );
         await expect(nextLook(db, op)).resolves.toBe(dayFrom(1));
         await look(db, op);
         await expect(nextLook(db, op)).resolves.toBe("never");

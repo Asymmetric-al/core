@@ -252,6 +252,7 @@ function Controls({
   wallet,
   notify,
   refuse,
+  reload,
 }: {
   donorId: string;
   source: MonthlyGiftSource;
@@ -259,6 +260,7 @@ function Controls({
   wallet: boolean;
   notify: (kind: Notice) => void;
   refuse: (message: string) => void;
+  reload: () => void;
 }) {
   const mutation = useMonthlyChange(donorId, gift.group_id, source);
   const detail = gift.unverified ? null : gift;
@@ -492,6 +494,10 @@ function Controls({
       error,
       submit: (change: MonthlyChange) => {
         submitPause(kind, change).catch(() => setError("Try again."));
+      },
+      reload: () => {
+        close();
+        reload();
       },
       close,
     };
@@ -796,12 +802,14 @@ function MonthlyGift({
   source,
   wallet,
   focus,
+  reload,
 }: {
   gift: Gift;
   donorId: string;
   source: MonthlyGiftSource;
   wallet: boolean;
   focus: boolean;
+  reload: () => void;
 }) {
   const [notice, setNotice] = useState<Notice>(null);
   const [askedAt, setAskedAt] = useState<number | null>(null);
@@ -914,6 +922,10 @@ function MonthlyGift({
               wallet={wallet}
               notify={notify}
               refuse={refuseChange}
+              reload={() => {
+                focusGift();
+                reload();
+              }}
             />
           )}
           {stopFailed ? (
@@ -1058,6 +1070,9 @@ export function MonthlyGifts({
           source={source}
           wallet={wallet}
           focus={focusGift === gift.group_id}
+          reload={() => {
+            query.refetch().catch(() => undefined);
+          }}
         />
       ))}
       {query.isFetchNextPageError ? (

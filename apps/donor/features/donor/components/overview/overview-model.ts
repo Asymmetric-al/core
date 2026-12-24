@@ -357,9 +357,11 @@ export function noNextGiftNote(
   const olderGiving = statuses.some((status) => ACTIVE.has(status));
   const continuing = monthlyGifts.filter(continues);
   const known = verifiedGifts(continuing);
+  const starting = monthlyGifts.filter((gift) => gift.status === "pending");
 
   if (
     !olderGiving &&
+    starting.length === 0 &&
     known.length > 0 &&
     known.length === continuing.length &&
     known.every((gift) => !gift.next_date && UNDATED.has(gift.pause?.state))
@@ -372,8 +374,6 @@ export function noNextGiftNote(
   if (olderGiving || continuing.length > 0) {
     return "Your next gift date isn’t set yet.";
   }
-
-  const starting = monthlyGifts.filter((gift) => gift.status === "pending");
 
   if (
     verifiedGifts(starting).some(

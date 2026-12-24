@@ -424,6 +424,8 @@ describe("donor overview", () => {
       [[monthly("paused"), monthly("changed")], changed],
       [[monthly("paused"), monthly(null)], unset],
       [[monthly("requested")], unset],
+      [[monthly("paused"), { ...monthly(null), status: "pending" }], unset],
+      [[monthly("changed"), { ...monthly(null), status: "pending" }], unset],
     ])("says why it has none %#", (gifts, note) => {
       expect(noNextGift(snapshot({ recurringGifts: [] }), gifts)).toEqual({
         value: "None scheduled",
