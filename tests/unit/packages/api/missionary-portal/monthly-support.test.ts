@@ -7,13 +7,14 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import { readMonthlySupport } from "../../../../../packages/api/src/missionary-portal/monthly-support";
 import { byNewestPledge } from "../../../../../packages/api/src/missionary-portal/own-pledges";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 
 const SUPPORT = {
-  giver_count: 3,
-  monthly: [{ currency: "usd", cents: 10_000 }],
+  ...NO_MONTHLY_SUPPORT,
+  current: { giver_count: 3, monthly: [{ currency: "usd", cents: 10_000 }] },
   named_donor_ids: ["taylor"],
 };
 
@@ -117,14 +118,31 @@ describe("monthly support on Home", () => {
   it.each([
     ["a refusal", () => Response.json({ message: "no" }, { status: 500 })],
     ["no answer", () => Response.json(null)],
-    ["a count that is missing", () => Response.json({ monthly: [] })],
-    ["a negative count", () => Response.json({ ...SUPPORT, giver_count: -1 })],
+    [
+      "a count that is missing",
+      () => Response.json({ ...SUPPORT, current: { monthly: [] } }),
+    ],
+    [
+      "a negative count",
+      () =>
+        Response.json({
+          ...SUPPORT,
+          current: { giver_count: -1, monthly: [] },
+        }),
+    ],
+    [
+      "paused support that is missing",
+      () => Response.json({ ...SUPPORT, paused: undefined }),
+    ],
     [
       "an amount that is text",
       () =>
         Response.json({
           ...SUPPORT,
-          monthly: [{ currency: "usd", cents: "10000" }],
+          current: {
+            giver_count: 1,
+            monthly: [{ currency: "usd", cents: "10000" }],
+          },
         }),
     ],
   ])("fails on %s instead of showing zero", async (_label, answer) => {

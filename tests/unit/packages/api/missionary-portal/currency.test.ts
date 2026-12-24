@@ -6,7 +6,10 @@ import { committedAmount } from "../../../../../packages/api/src/missionary-port
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const committed = (...monthly: { currency: string; cents: number }[]) =>
-  committedAmount({ ...NO_MONTHLY_SUPPORT, monthly });
+  committedAmount({
+    ...NO_MONTHLY_SUPPORT,
+    current: { giver_count: monthly.length, monthly },
+  });
 
 const UNAVAILABLE = { recurringMonthlyCents: null, recurringCurrency: null };
 
@@ -60,9 +63,11 @@ describe("missionary currency projections", () => {
         },
       ],
       monthlySupport: {
-        giver_count: 1,
-        monthly: [{ currency: "jpy", cents: 1000 }],
-        named_donor_ids: [],
+        ...NO_MONTHLY_SUPPORT,
+        current: {
+          giver_count: 1,
+          monthly: [{ currency: "jpy", cents: 1000 }],
+        },
       },
     });
 

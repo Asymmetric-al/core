@@ -10,6 +10,13 @@ import {
   missionaryOverPg,
   postgrestOverPg,
 } from "../issue-2671/postgrest-over-pg";
+import {
+  HELD,
+  answerHold,
+  giftDueIn,
+  pauseOp,
+  resumeOp,
+} from "../issue-2685/al813-pause-harness";
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import { readRowId } from "../../../fixtures/pg-results";
 import {
@@ -25,6 +32,7 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { PostgrestCaller } from "../issue-2671/postgrest-over-pg";
+import type { Gift } from "../issue-2685/al813-skip-harness";
 import type { Monthly } from "../issue-2685/monthly-commitment-fixture";
 import type { Side } from "./wp8a-rest1-harness";
 import { GET as homeGET } from "../../../../packages/api/src/missionary-portal";
@@ -41,11 +49,29 @@ const MIGRATION =
 const READER = "public.missionary_monthly_support(uuid[])";
 const LINES = "private.worker_monthly_lines(uuid,uuid)";
 
-const supportSchema = z.strictObject({
+const amountsSchema = z.array(
+  z.strictObject({ currency: z.string(), cents: z.number() }),
+);
+
+const besideSchema = z.strictObject({
   giver_count: z.number(),
-  monthly: z.array(z.strictObject({ currency: z.string(), cents: z.number() })),
+  monthly: amountsSchema.nullable(),
+});
+
+const supportSchema = z.strictObject({
+  current: z.strictObject({ giver_count: z.number(), monthly: amountsSchema }),
+  paused: besideSchema,
+  uncollected: besideSchema,
   named_donor_ids: z.array(z.string()),
 });
+
+const panelSchema = z.array(
+  z.looseObject({ pause: z.looseObject({}).nullable() }),
+);
+
+const shownBeside = z
+  .object({ partnerCount: z.number(), monthly: amountsSchema.nullable() })
+  .optional();
 
 const homeSchema = z.object({
   portal: z.object({
@@ -54,6 +80,8 @@ const homeSchema = z.object({
       recurringCurrency: z.string().nullable(),
       monthlyPartnerCount: z.number(),
       unnamedMonthlyPartnerCount: z.number().optional(),
+      pausedSupport: shownBeside,
+      uncollectedSupport: shownBeside,
     }),
     donorRelationships: z.array(
       z.looseObject({ id: z.string(), hasActivePledge: z.boolean() }),
@@ -87,7 +115,9 @@ type NewPledge = {
 const CURRENT = ["active", "past_due", "stop_pending"];
 const NOT_CURRENT = ["pending", "cancelled", "not_started"];
 
-const NOTHING = { giver_count: 0, monthly: [], named_donor_ids: [] };
+const NONE = { giver_count: 0, monthly: [] };
+
+const NOTHING = { ...NONE, named_donor_ids: [] };
 
 describe.skipIf(!ADMIN_URL)(
   "a missionary's monthly partners and committed amount (real stack)",
@@ -350,11 +380,67 @@ describe.skipIf(!ADMIN_URL)(
           );
     }
 
-    async function support(who: PostgrestCaller, donorIds?: string[]) {
+    async function standings(who: PostgrestCaller, donorIds?: string[]) {
       const answer = await ask(who, donorIds);
       expect(answer.ok, answer.message).toBe(true);
 
       return supportSchema.parse(answer.rows[0]?.answer);
+    }
+
+    async function support(who: PostgrestCaller, donorIds?: string[]) {
+      const { current, named_donor_ids } = await standings(who, donorIds);
+
+      return { ...current, named_donor_ids };
+    }
+
+    async function pausedOnPanel(who: PostgrestCaller) {
+      const answer = await asCaller(
+        db,
+        who,
+        "SELECT public.missionary_recurring_support($1, NULL, 500) AS lines",
+        [who.tenant],
+      );
+
+      expect(answer.ok, answer.message).toBe(true);
+
+      return panelSchema
+        .parse(answer.rows[0]?.lines)
+        .filter((line) => line.pause !== null).length;
+    }
+
+    async function hold(owner: Worker, of: Monthly) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.recurring_pause_events
+           (tenant_id, group_id, cohort_id, event_num, kind, starts_on, by_kind)
+         VALUES ($1, $2, $3, 1, 'opened', current_date - 1, 'system')`,
+        [owner.tenant, of.group, of.cohort],
+      );
+    }
+
+    async function workerOf(gift: Gift): Promise<Worker> {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.profiles (id, user_id, tenant_id, email, first_name, last_name)
+         VALUES ($1, $1, $2, $3, 'Field', 'Worker') ON CONFLICT DO NOTHING`,
+        [gift.missionary.user, gift.side.tenant, `${randomUUID()}@worker.test`],
+      );
+
+      const { rows } = await db.query<{ id: string }>(
+        `UPDATE public.donors AS donor
+            SET ministry_assignment_id = line.missionary_id,
+                giving_preferences = '{"defaultAnonymousToRecipient": false}'
+           FROM public.recurring_lines AS line
+          WHERE donor.id = $1 AND line.group_id = $2 AND line.missionary_id IS NOT NULL
+         RETURNING line.missionary_id AS id`,
+        [gift.donorId, gift.group],
+      );
+
+      return {
+        ...gift.missionary,
+        worker: readRowId(rows[0]),
+        side: gift.side,
+      };
     }
 
     function request(owner: Worker, path: string) {
@@ -576,6 +662,231 @@ describe.skipIf(!ADMIN_URL)(
           shown.donorRelationships.find((row) => row.id === quiet)
             ?.hasActivePledge,
         ).toBe(false);
+      }));
+
+    it("moves a gift beside the total only while it is paused, as the partner panel shows it", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 10);
+        const owner = await workerOf(gift);
+        const amount = [{ currency: "usd", cents: 3500 }];
+
+        const counted = {
+          current: { giver_count: 1, monthly: amount },
+          paused: NONE,
+          uncollected: NONE,
+          named_donor_ids: [gift.donorId],
+        };
+
+        const beside = {
+          current: NONE,
+          paused: { giver_count: 1, monthly: amount },
+          uncollected: NONE,
+          named_donor_ids: [],
+        };
+
+        await expect(standings(owner)).resolves.toEqual(counted);
+
+        const asked = await pauseOp(db, gift);
+        await expect(standings(owner)).resolves.toEqual(counted);
+        await expect(pausedOnPanel(owner)).resolves.toBe(0);
+
+        await answerHold(db, gift, asked, HELD);
+        await expect(standings(owner)).resolves.toEqual(beside);
+        await expect(pausedOnPanel(owner)).resolves.toBe(1);
+
+        const shown = await pages(owner);
+
+        expect(shown.support).toMatchObject({
+          monthlyPartnerCount: 0,
+          unnamedMonthlyPartnerCount: 0,
+          recurringMonthlyCents: null,
+          pausedSupport: { partnerCount: 1, monthly: amount },
+          uncollectedSupport: { partnerCount: 0, monthly: [] },
+        });
+        expect(shown.partners.map((row) => row.has_active_pledge)).toEqual([
+          false,
+        ]);
+
+        const ending = await resumeOp(db, gift);
+        await expect(standings(owner)).resolves.toEqual(counted);
+        await expect(pausedOnPanel(owner)).resolves.toBe(0);
+
+        await db.query("SAVEPOINT before_answer");
+        await role(db, null);
+        await db.query(
+          "UPDATE public.recurring_provider_ops SET status = 'dead_letter', last_error = 'card_missing' WHERE id = $1",
+          [ending],
+        );
+        await expect(standings(owner)).resolves.toEqual(beside);
+        await expect(pausedOnPanel(owner)).resolves.toBe(1);
+        expect(JSON.stringify(await standings(owner))).not.toContain("card");
+        await db.query("ROLLBACK TO SAVEPOINT before_answer");
+
+        await answerHold(db, gift, ending, null);
+        await expect(standings(owner)).resolves.toEqual(counted);
+        await expect(pausedOnPanel(owner)).resolves.toBe(0);
+      }));
+
+    it("gives the paused amount per currency, and hides all of it once it holds an unnamed gift", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const steady = await partnerOf(owner, "Steady Partner");
+        const resting = await partnerOf(owner, "Resting Partner");
+        await monthly(owner, { donor: steady, amount: 1000 });
+
+        for (const [amount, currency] of [
+          [2500, "usd"],
+          [3000, "jpy"],
+          [4125, "kwd"],
+          [500, "usd"],
+        ] as const) {
+          await hold(
+            owner,
+            await monthly(owner, { donor: resting, amount, currency }),
+          );
+        }
+
+        const current = {
+          giver_count: 1,
+          monthly: [{ currency: "usd", cents: 1000 }],
+        };
+
+        const named = {
+          current,
+          paused: {
+            giver_count: 1,
+            monthly: [
+              { currency: "jpy", cents: 3000 },
+              { currency: "kwd", cents: 4125 },
+              { currency: "usd", cents: 3000 },
+            ],
+          },
+          uncollected: NONE,
+          named_donor_ids: [steady],
+        };
+
+        await expect(standings(owner)).resolves.toEqual(named);
+        await expect(standings(owner, [resting])).resolves.toEqual({
+          ...named,
+          named_donor_ids: [],
+        });
+
+        await db.query("SAVEPOINT all_named");
+        await restrict(resting);
+        await expect(standings(owner)).resolves.toEqual({
+          ...named,
+          paused: { giver_count: 1, monthly: null },
+        });
+        await db.query("ROLLBACK TO SAVEPOINT all_named");
+
+        await hold(
+          owner,
+          await monthly(owner, {
+            donor: resting,
+            amount: 777,
+            anonymous: true,
+          }),
+        );
+
+        const mixed = {
+          ...named,
+          paused: { giver_count: 2, monthly: null },
+        };
+
+        await expect(standings(owner)).resolves.toEqual(mixed);
+        await expect(standings(owner, [resting, steady])).resolves.toEqual(
+          mixed,
+        );
+        expect((await pages(owner)).support).toMatchObject({
+          monthlyPartnerCount: 1,
+          recurringMonthlyCents: 1000,
+          pausedSupport: { partnerCount: 2, monthly: null },
+        });
+      }));
+
+    it("flags a partner only for a named gift that runs now, and asking about one partner changes nothing else", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const resting = await partnerOf(owner, "Named Part Paused");
+        const giving = await partnerOf(owner, "Gives And Pauses");
+        await monthly(owner, { donor: resting, amount: 400, anonymous: true });
+        await monthly(owner, { donor: giving, amount: 1100 });
+        await hold(owner, await monthly(owner, { donor: resting, amount: 90 }));
+        await hold(owner, await monthly(owner, { donor: giving, amount: 7 }));
+
+        const answer = {
+          current: {
+            giver_count: 2,
+            monthly: [{ currency: "usd", cents: 1500 }],
+          },
+          paused: { giver_count: 2, monthly: [{ currency: "usd", cents: 97 }] },
+          uncollected: NONE,
+          named_donor_ids: [giving],
+        };
+
+        await expect(standings(owner)).resolves.toEqual(answer);
+        await expect(standings(owner, [giving])).resolves.toEqual(answer);
+
+        for (const asked of [[], [resting]]) {
+          await expect(standings(owner, asked)).resolves.toEqual({
+            ...answer,
+            named_donor_ids: [],
+          });
+        }
+      }));
+
+    it.each([
+      ["active", "active", "current"],
+      ["active", "trialing", "current"],
+      ["past_due", "past_due", "current"],
+      ["stop_pending", "active", "current"],
+      ["stop_pending", "unpaid", "uncollected"],
+      ["active", "paused", "uncollected"],
+    ])(
+      "a commitment that is %s and %s at the provider is %s",
+      (status, provider, standing) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const owner = await missionaryIn(A);
+          const donor = await partnerOf(owner, "Some Partner");
+          const gift = await monthly(owner, { donor, status, amount: 900 });
+          await role(db, null);
+          await db.query(
+            "UPDATE public.recurring_execution_legs SET p_status = $2 WHERE id = $1",
+            [gift.leg, provider],
+          );
+
+          await expect(standings(owner)).resolves.toEqual({
+            current: NONE,
+            paused: NONE,
+            uncollected: NONE,
+            [standing]: {
+              giver_count: 1,
+              monthly: [{ currency: "usd", cents: 900 }],
+            },
+            named_donor_ids: standing === "current" ? [donor] : [],
+          });
+        }),
+    );
+
+    it("keeps counting a gift on an account Core lost, which can still charge the giver", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await missionaryIn(A);
+        const donor = await partnerOf(owner, "Some Partner");
+        await monthly(owner, { donor, amount: 900, ctrl: "control_lost" });
+
+        await expect(standings(owner)).resolves.toEqual({
+          current: {
+            giver_count: 1,
+            monthly: [{ currency: "usd", cents: 900 }],
+          },
+          paused: NONE,
+          uncollected: NONE,
+          named_donor_ids: [donor],
+        });
       }));
 
     it("counts one giver once across an older pledge and a new gift, and an unnamed gift beside the pledge", () =>
@@ -887,6 +1198,8 @@ describe.skipIf(!ADMIN_URL)(
         await expect(committed(["annually", 6])).resolves.toEqual([1]);
         await expect(committed(["annual", 5])).resolves.toEqual([0]);
         await expect(committed(["yearly", 18])).resolves.toEqual([2]);
+        await expect(committed(["semimonthly", 700])).resolves.toEqual([1400]);
+        await expect(committed(["semi_annual", 600])).resolves.toEqual([100]);
         await expect(committed(["yearly", 5], ["annual", 5])).resolves.toEqual([
           1,
         ]);
@@ -898,7 +1211,7 @@ describe.skipIf(!ADMIN_URL)(
         await pledge(owner, { donor, frequency: "one-time" });
         await pledge(owner, { donor, frequency: null });
         await pledge(owner, { donor, status: "cancelled" });
-        await pledge(owner, { donor, status: "paused" });
+        await pledge(owner, { donor, status: "paused", amount: 450 });
         await pledge(colleague, { donor, amount: 7000 });
         await pledge(owner, { amount: 3000, created: "2026-01-01T00:00:00Z" });
         await pledge(owner, { amount: 2000, created: "2026-02-01T00:00:00Z" });
@@ -906,6 +1219,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(support(owner)).resolves.toMatchObject({
           giver_count: 4,
           monthly: [{ currency: "usd", cents: 8507 }],
+        });
+        expect((await standings(owner)).paused).toEqual({
+          giver_count: 1,
+          monthly: [{ currency: "usd", cents: 450 }],
         });
         expect((await support(owner)).named_donor_ids).not.toContain(donor);
         await expect(support(colleague)).resolves.toEqual({

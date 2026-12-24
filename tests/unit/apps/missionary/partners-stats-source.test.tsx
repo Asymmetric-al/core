@@ -18,6 +18,10 @@ type SupportSnapshot = {
   recurringCurrency: string | null;
   monthlyPartnerCount: number;
   unnamedMonthlyPartnerCount?: number;
+  pausedSupport?: {
+    partnerCount: number;
+    monthly: { currency: string; cents: number }[] | null;
+  };
 };
 
 const currencyState = vi.hoisted(() => {
@@ -35,6 +39,7 @@ beforeEach(() => {
   currencyState.support.recurringCurrency = "USD";
   currencyState.support.monthlyPartnerCount = 7;
   delete currencyState.support.unnamedMonthlyPartnerCount;
+  delete currencyState.support.pausedSupport;
 });
 
 function Stats() {
@@ -151,6 +156,24 @@ describe("Partners summary", () => {
     expect(
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toBe("Monthly partners7$706.67 a month committed · Includes 2 anonymous");
+  });
+
+  it("shows paused support beside the total, and says nothing when none is paused", async () => {
+    currencyState.support.pausedSupport = {
+      partnerCount: 1,
+      monthly: [{ currency: "usd", cents: 2500 }],
+    };
+    await renderStats();
+    expect(
+      screen.getByRole("button", { name: /Monthly partners/ }).textContent,
+    ).toBe(
+      "Monthly partners7$706.67 a month committedNot included: 1 paused ($25.00 a month).",
+    );
+    cleanup();
+
+    currencyState.support.pausedSupport = { partnerCount: 0, monthly: [] };
+    await renderStats();
+    expect(document.body.textContent).not.toMatch(/not included|paused/iu);
   });
 
   it("does not mention anonymous partners when every monthly partner is in the list", async () => {

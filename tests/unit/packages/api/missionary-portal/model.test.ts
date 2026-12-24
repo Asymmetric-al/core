@@ -107,8 +107,15 @@ describe("missionary portal model", () => {
         },
       ],
       monthlySupport: {
-        giver_count: 3,
-        monthly: [{ currency: "usd", cents: 30_000 }],
+        current: {
+          giver_count: 3,
+          monthly: [{ currency: "usd", cents: 30_000 }],
+        },
+        paused: {
+          giver_count: 1,
+          monthly: [{ currency: "eur", cents: 500 }],
+        },
+        uncollected: { giver_count: 2, monthly: null },
         named_donor_ids: ["donor-1"],
       },
       tasks: [
@@ -167,6 +174,11 @@ describe("missionary portal model", () => {
       recurringMonthlyCents: 30_000,
       monthlyPartnerCount: 3,
       unnamedMonthlyPartnerCount: 2,
+      pausedSupport: {
+        partnerCount: 1,
+        monthly: [{ currency: "eur", cents: 500 }],
+      },
+      uncollectedSupport: { partnerCount: 2, monthly: null },
       percentFunded: null,
       // Lapsed partners aren't counted as active.
       activeDonorCount: 1,

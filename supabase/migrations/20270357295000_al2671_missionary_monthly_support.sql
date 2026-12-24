@@ -2,27 +2,39 @@
 --
 -- Home and Partners counted recurring support from donor_pledges only. Since
 -- monthly gifts are saved as recurring commitments, no new gift reached them.
--- One reader now counts both, and answers three things: giver_count, the
--- monthly amount per currency, and which partners give monthly.
+-- One reader now counts both.
 --
--- What counts, as on the donor's own page and the worker's partner panel:
---   a commitment that is active, past_due or stop_pending, whose giver needs
---   no proof, by each of its lines that goes to the worker or to a fund of the
---   worker, never the fee line. A paused gift stays active and counts;
---   at the amount the provider charges now, else the newest one signed up for;
---   and each giver's newest active recurring pledge, by the rule of
---   missionary_own_pledge_rows, at the full precision of created_at.
+-- What it reads: each line of a commitment that is active, past_due or
+-- stop_pending, whose giver needs no proof, and that goes to the worker or to
+-- a fund of the worker, never the fee line, at the amount the provider charges
+-- now, else the newest one signed up for; and each giver's newest recurring
+-- pledge per status, by the rule of missionary_own_pledge_rows, at the full
+-- precision of created_at.
+--
+-- Three standings, as phase 16 section H.3 of the ratified plan divides them:
+--   current      gifts are being collected, late ones included;
+--   paused       private.recurring_schedule_facts says paused or
+--                resume_blocked, as the worker's partner panel reads it, or
+--                an older pledge has the status paused;
+--   uncollected  the provider reports the subscription unpaid or paused.
+-- Only current support is the worker's monthly support. The other two are
+-- answered beside it. An account Core lost is not uncollected: the provider
+-- can still charge the donor. Sign-up starts every gift the same day, so no
+-- state for a future start is stored. The yearly factors are those of H.3.
 --
 -- Givers. A commitment the giver made without a name is a giver of its own,
 -- beside what the same donor gives by name. One without a donor record counts
--- by itself. giver_count and the amounts depend on the gifts alone: naming or
--- not naming a partner to the worker does not change them. named_donor_ids
--- holds only donors that private.donor_named_to_worker admits, and only for
--- gifts made by name. p_donor_ids narrows that list and nothing else.
+-- by itself. Counts and the current amounts depend on the gifts alone: naming
+-- or not naming a partner to the worker does not change them. An amount beside
+-- the current one is null when it holds any gift the worker may not name.
+-- named_donor_ids holds only donors with current support that
+-- private.donor_named_to_worker admits, and only for gifts made by name.
+-- p_donor_ids narrows that list and nothing else.
 --
 -- The tenant and the worker come only from
 -- private.require_caller_missionary_worker(). The amount is summed at its
--- yearly value and rounded once, to the nearest smallest unit.
+-- yearly value and rounded once, to the nearest smallest unit. Query compilation
+-- is off in the reader, because it takes longer than the read.
 --
 -- Nothing is replaced and no row is touched. The running release does not call
 -- either function. Lock: SHARE on recurring_lines for its one new index.
@@ -60,9 +72,10 @@ CREATE INDEX recurring_lines_worker_groups
 
 CREATE FUNCTION private.worker_monthly_lines(p_tenant_id uuid, p_worker_id uuid)
 RETURNS TABLE (
+  standing text,
   unnamed_gift boolean,
   giver_id uuid,
-  named_donor_id uuid,
+  donor_id uuid,
   currency text,
   annual_cents numeric
 )
@@ -90,83 +103,100 @@ AS $$
        AND line.status = 'active'
        AND NOT line.is_fee_cover
   ), commitments AS (
-    SELECT gift.id AS source_id,
+    SELECT CASE
+             WHEN gift.commitment_status IN ('active', 'past_due')
+              AND EXISTS (
+                    SELECT FROM public.recurring_pause_events AS pause
+                     WHERE pause.tenant_id = p_tenant_id
+                       AND pause.cohort_id = cohort.id)
+              AND private.recurring_schedule_facts(p_tenant_id, cohort.id, (
+                    SELECT private.recurring_next_date(epoch.giving_tz, epoch.anchor_day, epoch.final_date)
+                      FROM public.recurring_schedule_epochs AS epoch
+                     WHERE epoch.tenant_id = p_tenant_id
+                       AND epoch.cohort_id = cohort.id
+                     ORDER BY epoch.epoch_num DESC
+                     LIMIT 1)) #>> '{pause,state}' IN ('paused', 'resume_blocked')
+             THEN 'paused'
+             WHEN leg.p_status IN ('unpaid', 'paused') THEN 'uncollected'
+             ELSE 'current'
+           END AS standing,
+           gift.id AS source_id,
            gift.donor_id,
            gift.is_anonymous AS unnamed_gift,
            gift.currency,
-           amount.cents::numeric * 12 AS annual_cents
+           COALESCE(item.active_cents, term.amount_cents)::numeric * 12 AS annual_cents
       FROM own_lines AS own
       JOIN public.recurring_groups AS gift
         ON gift.tenant_id = p_tenant_id
        AND gift.id = own.group_id
      CROSS JOIN LATERAL (
-       SELECT COALESCE(item.active_cents, term.amount_cents) AS cents
-         FROM public.recurring_line_terms AS term
-         JOIN public.recurring_cohorts AS cohort
-           ON cohort.tenant_id = term.tenant_id
-          AND cohort.group_id = term.group_id
-         LEFT JOIN public.recurring_execution_legs AS leg
-           ON leg.tenant_id = term.tenant_id
-          AND leg.cohort_id = cohort.id
-          AND leg.is_current
-         LEFT JOIN public.recurring_item_bindings AS item
-           ON item.tenant_id = term.tenant_id
-          AND item.leg_id = leg.id
-          AND item.line_id = term.line_id
-          AND item.is_current
-        WHERE term.tenant_id = p_tenant_id
-          AND term.group_id = own.group_id
-          AND term.line_id = own.id
-          AND term.by_kind = 'intake'
-        ORDER BY term.version_num DESC,
-                 cohort.created_at DESC,
-                 cohort.id DESC,
-                 leg.leg_index
+       SELECT newest.id
+         FROM public.recurring_cohorts AS newest
+        WHERE newest.tenant_id = p_tenant_id
+          AND newest.group_id = own.group_id
+        ORDER BY newest.created_at DESC, newest.id DESC
         LIMIT 1
-     ) AS amount
+     ) AS cohort
+     CROSS JOIN LATERAL (
+       SELECT signed.amount_cents
+         FROM public.recurring_line_terms AS signed
+        WHERE signed.tenant_id = p_tenant_id
+          AND signed.group_id = own.group_id
+          AND signed.line_id = own.id
+          AND signed.by_kind = 'intake'
+        ORDER BY signed.version_num DESC
+        LIMIT 1
+     ) AS term
+      LEFT JOIN LATERAL (
+       SELECT running.id, running.p_status
+         FROM public.recurring_execution_legs AS running
+        WHERE running.tenant_id = p_tenant_id
+          AND running.cohort_id = cohort.id
+          AND running.is_current
+        ORDER BY running.leg_index
+        LIMIT 1
+     ) AS leg ON TRUE
+      LEFT JOIN public.recurring_item_bindings AS item
+        ON item.tenant_id = p_tenant_id
+       AND item.leg_id = leg.id
+       AND item.line_id = own.id
+       AND item.is_current
      WHERE gift.commitment_status IN ('active', 'past_due', 'stop_pending')
        AND gift.needs_proof IS FALSE
   ), pledges AS (
-    SELECT DISTINCT ON (pledge.donor_id)
+    SELECT DISTINCT ON (pledge.donor_id, pledge.status)
+           CASE pledge.status WHEN 'paused' THEN 'paused' ELSE 'current' END AS standing,
            pledge.id AS source_id,
            pledge.donor_id,
            FALSE AS unnamed_gift,
            pledge.currency,
-           pledge.amount::numeric * CASE pg_catalog.lower(pledge.frequency)
-             WHEN 'weekly' THEN 52
-             WHEN 'biweekly' THEN 26
-             WHEN 'monthly' THEN 12
-             WHEN 'quarterly' THEN 4
-             ELSE 1
-           END AS annual_cents
+           pledge.amount::numeric * cadence.per_year AS annual_cents
       FROM public.donor_pledges AS pledge
+      JOIN (VALUES
+             ('weekly', 52), ('biweekly', 26), ('semimonthly', 24), ('monthly', 12), ('quarterly', 4),
+             ('semiannual', 2), ('semiannually', 2), ('semi_annual', 2), ('semi_annually', 2),
+             ('annually', 1), ('annual', 1), ('yearly', 1)
+           ) AS cadence (name, per_year)
+        ON cadence.name = pg_catalog.lower(pledge.frequency)
      WHERE pledge.tenant_id = p_tenant_id
        AND pledge.missionary_id = p_worker_id
-       AND pledge.status = 'active'
-       AND pg_catalog.lower(pledge.frequency) IN (
-         'weekly', 'biweekly', 'monthly', 'quarterly', 'annually', 'annual', 'yearly'
-       )
+       AND pledge.status IN ('active', 'paused')
      ORDER BY pledge.donor_id,
+              pledge.status,
               pledge.created_at DESC NULLS FIRST,
               pledge.id DESC
   )
-  SELECT source.unnamed_gift,
+  SELECT source.standing,
+         source.unnamed_gift,
          COALESCE(source.donor_id, source.source_id),
-         CASE
-           WHEN source.unnamed_gift IS FALSE
-            AND private.donor_named_to_worker(donor, p_worker_id)
-           THEN source.donor_id
-         END,
+         source.donor_id,
          pg_catalog.lower(source.currency),
          source.annual_cents
     FROM (
       SELECT * FROM commitments
       UNION ALL
       SELECT * FROM pledges
-    ) AS source
-    LEFT JOIN public.donors AS donor
-      ON donor.tenant_id = p_tenant_id
-     AND donor.id = source.donor_id;
+    ) AS source;
 $$;
 
 CREATE FUNCTION public.missionary_monthly_support(p_donor_ids uuid[] DEFAULT NULL)
@@ -177,6 +207,7 @@ PARALLEL UNSAFE
 SECURITY DEFINER
 SET search_path = ''
 SET plan_cache_mode = force_custom_plan
+SET jit = off
 AS $$
 DECLARE
   v_tenant_id uuid;
@@ -189,42 +220,64 @@ BEGIN
 
   WITH lines AS MATERIALIZED (
     SELECT * FROM private.worker_monthly_lines(v_tenant_id, v_worker_id)
+  ), named AS MATERIALIZED (
+    SELECT donor.id, private.donor_named_to_worker(donor, v_worker_id) AS is_named
+      FROM (
+        SELECT DISTINCT line.donor_id
+          FROM lines AS line
+         WHERE NOT line.unnamed_gift
+           AND (line.standing <> 'current' OR p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
+      ) AS giver
+      JOIN public.donors AS donor
+        ON donor.tenant_id = v_tenant_id
+       AND donor.id = giver.donor_id
+  ), givers AS (
+    SELECT line.standing,
+           count(DISTINCT (line.unnamed_gift, line.giver_id)) AS giver_count,
+           pg_catalog.bool_and(NOT line.unnamed_gift AND named.is_named IS TRUE) AS all_named
+      FROM lines AS line
+      LEFT JOIN named ON named.id = line.donor_id
+     GROUP BY line.standing
+  ), totals AS (
+    SELECT line.standing,
+           line.currency,
+           pg_catalog.div(pg_catalog.sum(line.annual_cents) + 6, 12) AS cents
+      FROM lines AS line
+     GROUP BY line.standing, line.currency
+  ), amounts AS (
+    SELECT total.standing,
+           pg_catalog.jsonb_agg(
+             pg_catalog.jsonb_build_object('currency', total.currency, 'cents', total.cents)
+             ORDER BY total.currency COLLATE "C"
+           ) AS monthly
+      FROM totals AS total
+     GROUP BY total.standing
   )
-  SELECT pg_catalog.jsonb_build_object(
-           'giver_count', (
-             SELECT count(*)
-               FROM (SELECT DISTINCT line.unnamed_gift, line.giver_id FROM lines AS line) AS giver
-           ),
-           'monthly', (
-             SELECT COALESCE(
-                      pg_catalog.jsonb_agg(
-                        pg_catalog.jsonb_build_object('currency', total.currency, 'cents', total.cents)
-                        ORDER BY total.currency COLLATE "C"
-                      ),
-                      '[]'::jsonb
-                    )
-               FROM (
-                 SELECT line.currency,
-                        pg_catalog.div(pg_catalog.sum(line.annual_cents) + 6, 12) AS cents
-                   FROM lines AS line
-                  GROUP BY line.currency
-               ) AS total
-           ),
-           'named_donor_ids', (
-             SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT line.named_donor_id), '[]'::jsonb)
-               FROM lines AS line
-              WHERE line.named_donor_id IS NOT NULL
-                AND (p_donor_ids IS NULL OR line.named_donor_id = ANY (p_donor_ids))
-           )
-         )
-    INTO v_answer;
+  SELECT pg_catalog.jsonb_object_agg(kind.standing, pg_catalog.jsonb_build_object(
+           'giver_count', COALESCE(giver.giver_count, 0),
+           'monthly', CASE
+             WHEN giver.standing IS NULL THEN '[]'::jsonb
+             WHEN kind.standing = 'current' OR giver.all_named THEN amount.monthly
+           END
+         )) || pg_catalog.jsonb_build_object('named_donor_ids', (
+           SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT line.donor_id), '[]'::jsonb)
+             FROM lines AS line
+             JOIN named ON named.id = line.donor_id AND named.is_named
+            WHERE line.standing = 'current'
+              AND NOT line.unnamed_gift
+              AND (p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
+         ))
+    INTO v_answer
+    FROM pg_catalog.unnest(ARRAY['current', 'paused', 'uncollected']) AS kind (standing)
+    LEFT JOIN givers AS giver ON giver.standing = kind.standing
+    LEFT JOIN amounts AS amount ON amount.standing = kind.standing;
 
   RETURN v_answer;
 END;
 $$;
 
 COMMENT ON FUNCTION public.missionary_monthly_support(uuid[]) IS
-  'The signed-in worker''s monthly givers, committed amount per currency, and the partners named to that worker who give monthly (AL-2671).';
+  'The signed-in worker''s monthly givers and amount per currency, current, paused and uncollected apart, and the partners named to that worker who give monthly now (AL-2671).';
 
 ALTER FUNCTION private.worker_monthly_lines(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.worker_monthly_lines(uuid, uuid)

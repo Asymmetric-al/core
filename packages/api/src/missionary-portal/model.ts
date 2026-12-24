@@ -2,7 +2,7 @@ import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
 
 import { knownCurrency } from "./currency";
-import { committedAmount } from "./monthly-support";
+import { committedAmount, supportBeside } from "./monthly-support";
 import {
   isAnonymousToRecipient,
   isNamedToWorker,
@@ -176,6 +176,8 @@ export type MissionaryPortalSnapshot = {
     /** Partners with an active recurring gift to this missionary. */
     monthlyPartnerCount: number;
     unnamedMonthlyPartnerCount: number;
+    pausedSupport: ReturnType<typeof supportBeside>;
+    uncollectedSupport: ReturnType<typeof supportBeside>;
     percentFunded: number | null;
     activeDonorCount: number;
     giftCount: number;
@@ -493,9 +495,11 @@ export function buildMissionaryPortalSnapshot(input: {
       goalCurrency: null,
       raisedCents: null,
       ...committedAmount(input.monthlySupport),
-      monthlyPartnerCount: input.monthlySupport.giver_count,
+      monthlyPartnerCount: input.monthlySupport.current.giver_count,
       unnamedMonthlyPartnerCount:
-        input.monthlySupport.giver_count - monthlyDonorIds.size,
+        input.monthlySupport.current.giver_count - monthlyDonorIds.size,
+      pausedSupport: supportBeside(input.monthlySupport.paused),
+      uncollectedSupport: supportBeside(input.monthlySupport.uncollected),
       percentFunded: null,
       // Active partners only, as on the Partners page (not lapsed or at risk).
       activeDonorCount: donorRelationships.filter(

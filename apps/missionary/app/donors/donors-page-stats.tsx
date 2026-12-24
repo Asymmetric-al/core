@@ -1,6 +1,7 @@
 "use client";
 
 import { useMissionaryPortalSnapshot } from "@asym/database/hooks";
+import { supportNotIncluded } from "@asym/missionary/components/money-units";
 import {
   Card,
   CardContent,
@@ -25,6 +26,7 @@ function StatCard({
   label,
   value,
   detail,
+  note,
   reservedDetail = detail,
   loading = false,
   onClick,
@@ -33,6 +35,7 @@ function StatCard({
   label: string;
   value: string | number;
   detail?: string;
+  note?: string | null;
   reservedDetail?: string;
   /** Its numbers have not loaded: show placeholders, not zeros. */
   loading?: boolean;
@@ -71,6 +74,9 @@ function StatCard({
                 <p>{detail}</p>
               )}
             </div>
+          ) : null}
+          {note && !loading ? (
+            <p className="text-sm text-muted-foreground">{note}</p>
           ) : null}
         </div>
       </CardContent>
@@ -163,6 +169,7 @@ export function PartnerStats({
         value={support?.monthlyPartnerCount ?? "Unavailable"}
         loading={portalLoading}
         detail={committedDetail}
+        note={supportNotIncluded(support)}
         reservedDetail={COMMITTED_UNAVAILABLE}
         onClick={() =>
           monthlyActive ? setPledgeFilter("All") : showMonthlyPartners()

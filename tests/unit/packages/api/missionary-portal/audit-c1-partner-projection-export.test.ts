@@ -16,6 +16,7 @@ import {
 } from "../../../../../apps/missionary/app/donors/partners-export";
 import { getMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import {
   StrictTableQuery,
   strictTableClient,
@@ -192,8 +193,8 @@ function createCappedClient(tables: Record<string, Row[]>) {
         .map((row) => row.donor_id);
 
       return Response.json({
-        giver_count: givers.length,
-        monthly: [],
+        ...NO_MONTHLY_SUPPORT,
+        current: { giver_count: givers.length, monthly: [] },
         named_donor_ids: givers.filter(
           (id) => p_donor_ids?.includes(id) ?? true,
         ),

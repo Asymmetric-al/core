@@ -432,6 +432,41 @@ describe("missionary home", () => {
     },
   );
 
+  it("shows paused support beside the total, never inside it", async () => {
+    setup({
+      data: {
+        ...snapshot,
+        support: {
+          ...snapshot.support,
+          recurringMonthlyCents: null,
+          recurringCurrency: null,
+          monthlyPartnerCount: 0,
+          pausedSupport: {
+            partnerCount: 2,
+            monthly: [
+              { currency: "jpy", cents: 3000 },
+              { currency: "usd", cents: 2550 },
+            ],
+          },
+          uncollectedSupport: { partnerCount: 1, monthly: null },
+        },
+      },
+    });
+    await show();
+    const card = screen.getByRole("region", { name: "Monthly support" });
+    expect(
+      within(card).getByText("No partners give monthly support right now."),
+    ).toBeTruthy();
+    expect(
+      within(card).getByText(
+        "Not included: 2 paused (¥3,000 and $25.50 a month), 1 not being collected (amount hidden: anonymous giving).",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(card).queryByText(/committed monthly support yet/),
+    ).toBeNull();
+  });
+
   it("says no partner has committed yet instead of an unavailable amount", async () => {
     setup({
       data: {
