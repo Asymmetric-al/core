@@ -297,7 +297,9 @@ export const booksRefusalSchema = z.enum([
   "preparation_out_of_date",
   "opening_date_not_reached",
   "gifts_since_opening",
+  "gift_changes_since_opening",
   "second_person_needed",
+  "opening_second_person_needed",
   "policy_not_confirmed",
   "policy_usd_not_confirmed",
   "books_not_usable_yet",
@@ -353,8 +355,12 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   opening_date_not_reached: "The opening date hasn’t come yet.",
   gifts_since_opening:
     "Asym holds gifts dated on or after the opening date. It can’t open these books until it can add those gifts to them.",
+  gift_changes_since_opening:
+    "Asym holds a refund, a dispute or another change of a gift dated on or after the opening date. It can’t open these books until it can add those to them.",
   second_person_needed:
     "Your organization asks for two people. Someone other than the person who prepared these books must approve them.",
+  opening_second_person_needed:
+    "Your organization asks for two people. Anyone who worked on these opening balances can’t approve them. Someone else must.",
   policy_not_confirmed:
     "Confirm the rules for your books first, under “How your books record gifts”.",
   policy_usd_not_confirmed:

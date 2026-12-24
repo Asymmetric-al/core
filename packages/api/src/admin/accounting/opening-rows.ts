@@ -144,6 +144,19 @@ export const openingReviewRow = z
           amount: row.amount,
         })),
     ),
+    open_disputes: z.array(
+      z
+        .object({
+          gift_id: z.string(),
+          gift_date: z.string(),
+          amount: z.number(),
+        })
+        .transform((row) => ({
+          giftId: row.gift_id,
+          giftDate: row.gift_date,
+          amount: row.amount,
+        })),
+    ),
     version: z.number(),
     versions: z.array(versionRow),
   })
@@ -164,6 +177,7 @@ export const openingReviewRow = z
     fundChoices: row.fund_choices,
     files: row.files,
     giftsBefore: row.gifts_before,
+    openDisputes: row.open_disputes,
     version: row.version,
     versions: row.versions,
   }))

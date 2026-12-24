@@ -150,7 +150,8 @@ and 6.1.
       the opening date. The approver chooses here how often restrictions are released.
       Built and tested: the three ways to open, the balances with the evidence for
       each, the approval that posts one balanced opening entry, and the refusal while
-      Core holds gifts dated since the opening (6.2). Not built: the choice of how
+      Core holds gifts dated since the opening, or a refund, a dispute or another
+      change of an earlier gift since then (6.2). Not built: the choice of how
       often restrictions are released.
 - [ ] 6.2 Book once each: a payout that spans the opening, a refund of an earlier
       gift, a gift staged before the opening and approved after it, and a gift dated

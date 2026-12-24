@@ -1420,6 +1420,9 @@ DROP FUNCTION private.native_package_problem(JSONB);
 DROP FUNCTION private.native_package_attestation(TEXT);
 DROP FUNCTION private.native_books_path_refusal(UUID, UUID, BOOLEAN);
 DROP FUNCTION private.native_entry_request_within(JSONB, INTEGER);
+DROP FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]);
+DROP FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE);
+DROP FUNCTION private.accounting_gift_disputes(UUID, UUID);
 DROP FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE);
 
 DROP TABLE private.accounting_opening_files;

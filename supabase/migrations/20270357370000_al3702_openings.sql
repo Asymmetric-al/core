@@ -38,8 +38,11 @@
 -- 9. private.accounting_gifts_held(...) is the question about gifts that
 --    private.accounting_earlier_activity(...) asked, now for a range of days. An
 --    approval of a package is refused while Core holds a gift dated on or after the
---    opening date (gifts_since_opening). Task 6.2 books those gifts with the approval
---    and removes the refusal.
+--    opening date (gifts_since_opening), or a refund, a dispute or another change of an
+--    earlier gift since then (gift_changes_since_opening): the balances can't hold it
+--    and no entry would. Task 6.2 books them with the approval and removes both.
+-- 10. Where an organization wants two persons, everyone who saved a version of a package
+--    is the first one, not only the last. The version before it can hold the same lines.
 --
 -- jit is off where an answer reads the lines: compiling took a second longer than the
 -- reading for sixteen lines.
@@ -48,7 +51,9 @@
 -- entry: Core cannot keep books for such a Fund yet. It comes back without its name.
 --
 -- Gifts dated before the opening never create it and never fill in a line. The page
--- shows their number and total by Fund beside the lines. No answer, audit row or error
+-- shows their number and total by Fund beside the lines, without what went back before
+-- the opening (private.accounting_gifts_left), and the open disputes no line names. No
+-- answer, audit row or error
 -- holds the name of a donor or a worker. Reasons, references and labels are free text:
 -- they are in the package and in no audit row or error.
 --
@@ -285,6 +290,201 @@ GRANT EXECUTE ON FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE) 
 
 COMMENT ON FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE) IS
   'Whether Core holds a gift for a Legal Entity, posted or not, dated from the first day and before the second one. NULL leaves that side open (AL-3702).';
+
+CREATE FUNCTION private.accounting_gift_disputes(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID
+)
+RETURNS TABLE (
+  posted_gift_id UUID,
+  donation_id UUID,
+  gift_date DATE,
+  status TEXT,
+  amount BIGINT,
+  opened_on DATE,
+  last_change_on DATE
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_tenant_id IS NULL OR p_tenant_id::TEXT IS DISTINCT FROM
+     pg_catalog.current_setting('app.current_tenant_id', TRUE) THEN
+    RAISE EXCEPTION 'accounting_gift_disputes: another organization is entered'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- A warning and an inquiry that was closed hold no money. The provider says when a
+  -- dispute began; without that, its last known message is the only date there is.
+  RETURN QUERY
+    SELECT g.id, d.id, COALESCE(g.gift_date, d.gift_date), c.status, c.amount_cents,
+           (LEAST(CASE
+              WHEN pg_catalog.jsonb_typeof(e.raw_payload #> '{data,object,created}') = 'number'
+               AND e.raw_payload #>> '{data,object,created}' ~ '^[1-9][0-9]{0,10}$'
+              THEN pg_catalog.to_timestamp(
+                (e.raw_payload #>> '{data,object,created}')::DOUBLE PRECISION)
+            END, c.observed_at) AT TIME ZONE z.zone)::DATE,
+           (c.observed_at AT TIME ZONE z.zone)::DATE
+      FROM (
+        SELECT COALESCE((
+          SELECT le.tax_time_zone FROM public.legal_entities AS le
+           WHERE le.tenant_id = p_tenant_id AND le.id = p_legal_entity_id
+        ), 'UTC') AS zone
+      ) AS z
+     CROSS JOIN public.gift_disputes AS c
+      JOIN public.donations AS d
+        ON d.tenant_id = c.tenant_id AND d.id = c.donation_id
+      LEFT JOIN public.posted_gifts AS g
+        ON g.tenant_id = c.tenant_id AND g.donation_id = c.donation_id
+      LEFT JOIN public.stripe_connect_events AS e
+        ON e.tenant_id = c.tenant_id AND e.id = c.last_event_id
+     WHERE c.tenant_id = p_tenant_id
+       AND COALESCE(g.legal_entity_id, d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+       AND c.status IN ('open', 'lost', 'won');
+END;
+$$;
+
+ALTER FUNCTION private.accounting_gift_disputes(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_gift_disputes(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_gift_disputes(UUID, UUID) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_gift_disputes(UUID, UUID) IS
+  'The disputes Core knows of on the gifts of a Legal Entity, open, lost or won, with the days they began and last changed in its time zone (AL-3702).';
+
+CREATE FUNCTION private.accounting_gift_changes_since(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_from DATE
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_zone TEXT;
+BEGIN
+  IF p_tenant_id IS NULL OR p_tenant_id::TEXT IS DISTINCT FROM
+     pg_catalog.current_setting('app.current_tenant_id', TRUE) THEN
+    RAISE EXCEPTION 'accounting_gift_changes_since: another organization is entered'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT le.tax_time_zone INTO v_zone
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = p_tenant_id AND le.id = p_legal_entity_id;
+  v_zone := COALESCE(v_zone, 'UTC');
+
+  RETURN EXISTS (
+           SELECT 1 FROM public.posted_gift_entries AS e
+            WHERE e.tenant_id = p_tenant_id
+              AND e.legal_entity_id = p_legal_entity_id
+              AND (e.effective_at AT TIME ZONE v_zone)::DATE >= p_from
+         ) OR EXISTS (
+           SELECT 1
+             FROM private.accounting_gift_disputes(p_tenant_id, p_legal_entity_id) AS c
+            WHERE c.opened_on >= p_from
+               OR (c.status IN ('lost', 'won') AND c.last_change_on >= p_from)
+         ) OR EXISTS (
+           -- A refund that has no entry on its gift yet. One without any message of the
+           -- provider has no date and counts as new.
+           SELECT 1
+             FROM private.gift_refunds AS r
+             JOIN public.donations AS d
+               ON d.tenant_id = r.tenant_id AND d.id = r.donation_id
+             LEFT JOIN public.stripe_connect_events AS e
+               ON e.tenant_id = r.tenant_id AND e.id = COALESCE(r.first_event_id, r.last_event_id)
+            WHERE r.tenant_id = p_tenant_id
+              AND (r.state = 'pending' OR (r.state = 'confirmed' AND NOT r.posted))
+              AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND (COALESCE(e.event_created_at, pg_catalog.now())
+                    AT TIME ZONE v_zone)::DATE >= p_from
+         );
+END;
+$$;
+
+ALTER FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE) IS
+  'Whether Core holds a refund, a dispute or another change of a gift of a Legal Entity dated on or after a day in its time zone (AL-3702).';
+
+CREATE FUNCTION private.accounting_gifts_left(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_before DATE,
+  p_gift_ids UUID[]
+)
+RETURNS TABLE (posted_gift_id UUID, fund_id UUID, amount BIGINT)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_zone TEXT;
+BEGIN
+  IF p_tenant_id IS NULL OR p_tenant_id::TEXT IS DISTINCT FROM
+     pg_catalog.current_setting('app.current_tenant_id', TRUE) THEN
+    RAISE EXCEPTION 'accounting_gifts_left: another organization is entered'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT le.tax_time_zone INTO v_zone
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = p_tenant_id AND le.id = p_legal_entity_id;
+  v_zone := COALESCE(v_zone, 'UTC');
+
+  RETURN QUERY
+    WITH gift AS (
+      SELECT g.id, g.amount
+        FROM public.posted_gifts AS g
+       WHERE g.tenant_id = p_tenant_id
+         AND g.legal_entity_id = p_legal_entity_id
+         AND g.gift_date < p_before
+         AND (p_gift_ids IS NULL OR g.id = ANY (p_gift_ids))
+    ), change AS (
+      SELECT e.posted_gift_id AS gift_id, e.posted_gift_line_id AS line_id,
+             pg_catalog.sum(e.amount_delta_cents) AS delta
+        FROM gift
+        JOIN public.posted_gift_entries AS e
+          ON e.tenant_id = p_tenant_id AND e.posted_gift_id = gift.id
+       WHERE (e.effective_at AT TIME ZONE v_zone)::DATE < p_before
+       GROUP BY e.posted_gift_id, e.posted_gift_line_id
+    ), whole AS (
+      SELECT gift.id, gift.amount + COALESCE(pg_catalog.sum(c.delta), 0) AS amount
+        FROM gift
+        LEFT JOIN change AS c ON c.gift_id = gift.id
+       GROUP BY gift.id, gift.amount
+    ), part AS (
+      SELECT t.posted_gift_id AS gift_id, t.fund_id,
+             pg_catalog.sum(t.amount + COALESCE(c.delta, 0)) AS amount
+        FROM gift
+        JOIN private.posted_gift_line_targets AS t
+          ON t.tenant_id = p_tenant_id AND t.posted_gift_id = gift.id
+        LEFT JOIN change AS c ON c.gift_id = gift.id AND c.line_id = t.id
+       GROUP BY t.posted_gift_id, t.fund_id
+    )
+    -- An old change names no line. No Fund can then keep more than the whole gift has.
+    SELECT p.gift_id, p.fund_id, GREATEST(0, LEAST(p.amount, w.amount))::BIGINT
+      FROM part AS p
+      JOIN whole AS w ON w.id = p.gift_id;
+END;
+$$;
+
+ALTER FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]) IS
+  'What each gift of a Legal Entity dated before a day still had in each Fund when that day began: its lines minus what went back or was corrected until then. NULL asks for every gift (AL-3702).';
 
 CREATE OR REPLACE FUNCTION private.accounting_earlier_activity(
   p_tenant_id UUID,
@@ -549,15 +749,23 @@ AS $$
       FROM (SELECT 1) AS asked
       LEFT JOIN private.accounting_policy_in_force(
         p_tenant_id, p_legal_entity_id, 'posted_contributions') AS v ON TRUE
+  ), gift_part AS MATERIALIZED (
+    SELECT k.*
+      FROM (
+        SELECT pg_catalog.min(l.opening_date) AS opening_date, pg_catalog.array_agg(g.id) AS ids
+          FROM line AS l
+          JOIN public.posted_gifts AS g
+            ON g.tenant_id = p_tenant_id
+           AND g.legal_entity_id = p_legal_entity_id
+           AND l.gift_id IN (g.id, g.donation_id)
+      ) AS n
+     CROSS JOIN private.accounting_gifts_left(
+       p_tenant_id, p_legal_entity_id, n.opening_date, n.ids) AS k
+     WHERE n.ids IS NOT NULL
   ), checked AS (
     SELECT l.*, f.shows, r.evidence, n.fund_kind,
            g.id AS known_gift, g.gift_date,
-           EXISTS (
-             SELECT 1 FROM public.posted_gift_lines AS p
-              WHERE p.tenant_id = p_tenant_id
-                AND p.posted_gift_id = g.id
-                AND p.fund_id = l.fund_id
-           ) AS gift_of_fund,
+           k.amount AS gift_left,
            pg_catalog.count(*) FILTER (WHERE l.of_gift AND l.balance <> 0) OVER (
              PARTITION BY l.account_role, l.fund_id,
                           COALESCE(g.id::TEXT, pg_catalog.lower(l.gift_reference))
@@ -576,6 +784,8 @@ AS $$
         ON g.tenant_id = p_tenant_id
        AND g.legal_entity_id = p_legal_entity_id
        AND l.gift_id IN (g.id, g.donation_id)
+      LEFT JOIN gift_part AS k
+        ON k.posted_gift_id = g.id AND k.fund_id = l.fund_id
   ), found AS (
     SELECT 1 AS part, c.line, x.place, x.reason, NULL::UUID AS fund_id, x.amount
       FROM checked AS c
@@ -595,7 +805,9 @@ AS $$
                OR (c.balance = 0 AND COALESCE(c.closing_balance, 0) = 0) THEN 'balance_missing'
              WHEN (c.account_role = 'processor_dispute_receivable' AND c.balance < 0)
                OR (c.account_role IN ('conditional_gift_liability', 'agent_gift_liability')
-                   AND c.balance > 0) THEN 'balance_on_wrong_side'
+                   AND c.balance > 0)
+               OR (c.restricted AND c.balance > 0 AND c.perpetual IS NOT TRUE)
+               THEN 'balance_on_wrong_side'
            END, NULL),
        (4, CASE
              WHEN NOT c.old_books THEN CASE
@@ -628,9 +840,13 @@ AS $$
              WHEN pg_catalog.num_nonnulls(c.gift_id, c.gift_reference) = 2 THEN 'gift_named_twice'
              WHEN c.gift_id IS NOT NULL AND c.known_gift IS NULL THEN 'gift_unknown'
              WHEN c.gift_date >= c.opening_date THEN 'gift_after_opening'
-             WHEN c.gift_id IS NOT NULL AND NOT c.gift_of_fund THEN 'gift_of_other_fund'
+             WHEN c.gift_id IS NOT NULL AND c.gift_left IS NULL THEN 'gift_of_other_fund'
              WHEN c.same_gift > 1 THEN 'gift_repeated'
-           END END, NULL)
+             WHEN pg_catalog.abs(c.balance) > c.gift_left THEN 'gift_amount_too_large'
+           END END, CASE WHEN c.same_gift = 1 AND c.gift_date < c.opening_date
+             AND pg_catalog.num_nonnulls(c.gift_id, c.gift_reference) = 1
+             AND pg_catalog.abs(c.balance) > c.gift_left
+             THEN pg_catalog.abs(c.balance) - c.gift_left END)
      ) AS x(place, reason, amount)
     UNION ALL
     SELECT 2, NULL, 1, 'lines_missing', NULL, NULL
@@ -830,11 +1046,33 @@ AS $$
                  AND private.accounting_gifts_held(
                    p_tenant_id, p_legal_entity_id, p.opening_date, NULL)
              THEN 'gifts_since_opening' END,
-           CASE WHEN p.attested_by = p_approver AND EXISTS (
+           CASE WHEN pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
+                 AND private.accounting_gift_changes_since(
+                   p_tenant_id, p_legal_entity_id, p.opening_date)
+             THEN 'gift_changes_since_opening' END,
+           CASE WHEN EXISTS (
+             -- Whoever saved a version of a package worked on it, the last one or not.
+             SELECT 1 FROM private.accounting_native_preparations AS q
+              WHERE q.tenant_id = p.tenant_id
+                AND q.legal_entity_id = p.legal_entity_id
+                AND q.attested_by = p_approver
+                AND q.preparation <= p.preparation
+                AND (q.preparation = p.preparation OR (
+                  pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
+                  AND q.preparation > COALESCE((
+                    SELECT pg_catalog.max(d.preparation)
+                      FROM private.accounting_native_decisions AS d
+                     WHERE d.tenant_id = p.tenant_id
+                       AND d.legal_entity_id = p.legal_entity_id
+                       AND d.preparation < p.preparation
+                       AND d.outcome <> 'replaced'
+                  ), 0)))
+           ) AND EXISTS (
              SELECT 1 FROM public.contribution_approval_policies AS c
               WHERE c.tenant_id = p_tenant_id
                 AND c.ownership_mode = 'separation_of_duties'
-           ) THEN 'second_person_needed' END,
+           ) THEN CASE WHEN pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
+             THEN 'opening_second_person_needed' ELSE 'second_person_needed' END END,
            (SELECT CASE
                      WHEN pg_catalog.jsonb_exists(
                        v.content::JSONB -> 'choices', 'native_books') IS NOT TRUE
@@ -2312,16 +2550,13 @@ BEGIN
                'gifts', t.gifts,
                'amount', t.amount) ORDER BY f.name, t.fund_id), '[]'::JSONB)
         FROM (
-          SELECT l.fund_id, pg_catalog.count(DISTINCT g.id) AS gifts,
-                 pg_catalog.sum(l.amount) AS amount
-            FROM public.posted_gifts AS g
-            JOIN public.posted_gift_lines AS l
-              ON l.tenant_id = g.tenant_id AND l.posted_gift_id = g.id
-           WHERE g.tenant_id = v_ctx.tenant_id
-             AND g.legal_entity_id = v_entity
-             AND g.gift_date < v_shown.opening_date
-             AND g.currency = 'usd'
-           GROUP BY l.fund_id
+          SELECT k.fund_id, pg_catalog.count(*) AS gifts, pg_catalog.sum(k.amount) AS amount
+            FROM private.accounting_gifts_left(
+              v_ctx.tenant_id, v_entity, v_shown.opening_date, NULL) AS k
+            JOIN public.posted_gifts AS g
+              ON g.tenant_id = v_ctx.tenant_id AND g.id = k.posted_gift_id
+           WHERE k.amount > 0 AND g.currency = 'usd'
+           GROUP BY k.fund_id
         ) AS t
         LEFT JOIN public.funds AS f
           ON f.tenant_id = v_ctx.tenant_id
@@ -2329,6 +2564,22 @@ BEGIN
          AND f.id = t.fund_id
          AND f.fund_kind <> 'missionary'
     ),
+    'open_disputes', CASE WHEN v_outcome IS NULL THEN (
+      SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'gift_id', COALESCE(c.posted_gift_id, c.donation_id),
+               'gift_date', c.gift_date,
+               'amount', c.amount) ORDER BY c.gift_date, c.donation_id), '[]'::JSONB)
+        FROM private.accounting_gift_disputes(v_ctx.tenant_id, v_entity) AS c
+       WHERE c.status = 'open'
+         AND c.gift_date < v_shown.opening_date
+         AND c.opened_on < v_shown.opening_date
+         AND NOT EXISTS (
+           SELECT 1 FROM private.native_package_lines(v_answers) AS l
+            WHERE l.account_role = 'processor_dispute_receivable'
+              AND COALESCE(l.gift_id::TEXT, pg_catalog.lower(l.gift_reference))
+                  IN (c.posted_gift_id::TEXT, c.donation_id::TEXT)
+         )
+    ) ELSE '[]'::JSONB END,
     'version', v_shown.preparation - v_first + 1,
     'versions', (
       SELECT pg_catalog.jsonb_agg(v.version ORDER BY v.preparation DESC)

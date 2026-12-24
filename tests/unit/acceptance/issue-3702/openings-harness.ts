@@ -11,8 +11,15 @@ import {
   readRows,
   readText,
 } from "../issue-2681/postgres-result";
-import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
-import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  asCaller,
+  giftIntake,
+  paymentIntent,
+  recordReference,
+  role,
+  storeEvent,
+} from "../issue-2681/wp8a-rest2a-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
 import {
@@ -306,15 +313,25 @@ export async function giftToFund(
   fund: string,
   date: string,
   amount = 5000,
+  donation: string | null = null,
 ) {
   const donor = await addDonor(db, org.tenant);
   const gift = randomUUID();
   await db.query(
     `INSERT INTO public.posted_gifts
        (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
-        amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode)
-     VALUES ($1, $2, $3, 'manual', $4, $5, $7, 0, 'usd', $6, 'eligible', 'human')`,
-    [gift, org.tenant, `manual:${gift}`, donor, org.entity, date, amount],
+        amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode, donation_id)
+     VALUES ($1, $2, $3, 'manual', $4, $5, $7, 0, 'usd', $6, 'eligible', 'human', $8)`,
+    [
+      gift,
+      org.tenant,
+      `manual:${gift}`,
+      donor,
+      org.entity,
+      date,
+      amount,
+      donation,
+    ],
   );
   await db.query(
     `INSERT INTO public.posted_gift_lines
@@ -324,6 +341,116 @@ export async function giftToFund(
   );
 
   return gift;
+}
+
+export async function changeOfGift(
+  db: Client,
+  gift: string,
+  kind: string,
+  amount: number,
+  at: string,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.posted_gift_entries
+       (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+        entry_kind, amount_delta_cents, source_key, effective_at)
+     SELECT tenant_id, posted_gift_id, id, legal_entity_id, currency, $2, $3, gen_random_uuid()::text, $4
+       FROM public.posted_gift_lines WHERE posted_gift_id = $1`,
+    [gift, kind, amount, at],
+  );
+}
+
+export async function onlineGift(
+  db: Client,
+  side: Side,
+  org: Org,
+  fund: string,
+  date: string,
+) {
+  const { donationId, amount } = await giftIntake(db, side);
+  const pi = paymentIntent();
+  await recordReference(db, donationId, pi);
+  await db.query(
+    "UPDATE public.donations SET status = 'completed', gift_date = $2 WHERE id = $1",
+    [donationId, date],
+  );
+  const gift = await giftToFund(db, org, fund, date, amount, donationId);
+
+  return { gift, donation: donationId, pi, amount };
+}
+
+type OnlineGift = Awaited<ReturnType<typeof onlineGift>>;
+
+const secondsAt = (at: string) => Math.floor(Date.parse(at) / 1000);
+
+export async function disputeOf(
+  db: Client,
+  side: Side,
+  { donation, pi, amount }: OnlineGift,
+  status: "warning" | "closed" | "open" | "lost" | "won",
+  { from, until = from }: { from: string; until?: string },
+) {
+  const event = await storeEvent(db, side, {
+    pi,
+    amount,
+    type: "charge.dispute.updated",
+    created: secondsAt(until),
+    payload: (base) => ({
+      ...base,
+      data: { object: { object: "dispute", created: secondsAt(from) } },
+    }),
+  });
+
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.gift_disputes
+       (tenant_id, donation_id, provider_account_ref, livemode, payment_intent_id, dispute_id,
+        amount_cents, currency, status, last_event_id, observed_at)
+     VALUES ($1, $2, $3, false, $4, $5, $6, 'usd', $7, $8, $9)`,
+    [
+      side.tenant,
+      donation,
+      side.account,
+      pi,
+      `dp_${randomUUID().replaceAll("-", "")}`,
+      amount,
+      status,
+      event.id,
+      until,
+    ],
+  );
+}
+
+export async function refundOf(
+  db: Client,
+  side: Side,
+  { donation, pi, amount }: OnlineGift,
+  state: "pending" | "confirmed" | "failed",
+  at: string,
+) {
+  const event = await storeEvent(db, side, {
+    pi,
+    amount,
+    type: "refund.created",
+    created: secondsAt(at),
+  });
+
+  await role(db, null);
+  await db.query(
+    `INSERT INTO private.gift_refunds
+       (tenant_id, donation_id, account, livemode, refund_id, amount, currency, state,
+        first_event_id, last_event_id)
+     VALUES ($1, $2, $3, false, $4, 100, 'usd', $5, $6, $6)`,
+    [
+      side.tenant,
+      donation,
+      side.account,
+      `re_${randomUUID().replaceAll("-", "")}`,
+      state,
+      event.id,
+    ],
+  );
 }
 
 export const BANK = "1000";
