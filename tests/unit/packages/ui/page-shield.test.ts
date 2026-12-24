@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { afterEach, assert, expect, test, vi } from "vitest";
+
+import { shieldPageWhile } from "../../../../packages/ui/lib/page-shield";
+
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+test("the cover does not take the focus back once the page is shown again", async () => {
+  vi.useFakeTimers();
+  document.body.innerHTML =
+    '<span></span><input /><div class="staff-session-status-portal"><button></button></div>';
+
+  const marker = document.querySelector("span");
+  const field = document.querySelector("input");
+  const control = document.querySelector("button");
+  assert.isNotNull(marker);
+  assert.isNotNull(field);
+  assert.isNotNull(control);
+
+  const dropShield = shieldPageWhile(marker, "data-concealed");
+  marker.toggleAttribute("data-concealed", true);
+  await Promise.resolve();
+  control.focus();
+  document.body.dispatchEvent(new Event("mousemove", { bubbles: true }));
+  marker.toggleAttribute("data-concealed", false);
+  await Promise.resolve();
+  field.focus();
+  await vi.advanceTimersByTimeAsync(0);
+  dropShield();
+
+  expect(document.activeElement).toBe(field);
+});
+
+test("Back is kept from the page while it is covered, and reaches it again afterwards", async () => {
+  document.body.innerHTML = "<span></span>";
+  const marker = document.querySelector("span");
+  assert.isNotNull(marker);
+
+  const dropShield = shieldPageWhile(marker, "data-concealed");
+  const heard: string[] = [];
+
+  const router = (event: Event) => {
+    heard.push(event.type);
+  };
+
+  window.addEventListener("popstate", router);
+  marker.toggleAttribute("data-concealed", true);
+  await Promise.resolve();
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  expect(heard).toEqual([]);
+  marker.toggleAttribute("data-concealed", false);
+  await Promise.resolve();
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.removeEventListener("popstate", router);
+  dropShield();
+
+  expect(heard).toEqual(["popstate"]);
+});
+
+test("a page that is covered already when the shield is set up is shielded at once", () => {
+  document.body.innerHTML = "<span data-concealed></span><input />";
+
+  const dropShield = shieldPageWhile(
+    document.querySelector("span"),
+    "data-concealed",
+  );
+
+  const field = document.querySelector("input");
+  assert.isNotNull(field);
+
+  const heard = vi.fn<(event: Event) => void>();
+  field.addEventListener("keydown", heard);
+
+  const press = () =>
+    field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+
+  press();
+  expect(heard).not.toHaveBeenCalled();
+  dropShield();
+  press();
+  expect(heard).toHaveBeenCalledOnce();
+});
+
+test.each(["admin", "donor", "missionary"])(
+  "the %s app hears Back before its router does, from the entry that runs before hydration",
+  (app) => {
+    const source = readFileSync(
+      path.join(process.cwd(), "apps", app, "instrumentation-client.ts"),
+      "utf-8",
+    );
+
+    expect(source).toMatch(/^hearTraversalsFirst\(\);$/m);
+    expect(source).not.toMatch(/^listenForBack\(\);[^]*^hearTraversals/m);
+  },
+);

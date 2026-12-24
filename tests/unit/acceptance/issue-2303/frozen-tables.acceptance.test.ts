@@ -20,7 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as H from "../issue-492/harness";
 
 const ROWS_SHA =
-  "932afcf85ce26d2d5a689b8b306ae8d567c9c632b6b5c72592062297f8fc089b";
+  "f61e05a7e4f63235249a4f027bea0f4c8537462d5d742cf36e62f1bbbe7adaa4";
 
 const UNIT = "tests/unit/auth/capabilities/effective-capabilities.test.ts";
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");

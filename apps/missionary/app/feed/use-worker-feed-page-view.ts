@@ -1289,7 +1289,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           media: snapshot.selectedMedia,
         };
 
-        if (result.error.kind === "http" && result.error.status === 401) {
+        if (
+          result.error.kind === "http" &&
+          result.error.status === 401 &&
+          !save.metSessionEnd()
+        ) {
           revokeRead();
         }
 
@@ -1408,7 +1412,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
 
       if (!result.ok && save.isCurrent() && result.error.kind === "http") {
-        if (result.error.status === 401) {
+        if (result.error.status === 401 && !save.metSessionEnd()) {
           revokeRead();
         }
 

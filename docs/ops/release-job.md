@@ -341,7 +341,8 @@ file applied and not recorded, and the next run applies it again (see
    afterwards, each concurrent statement commits on its own (`20260704140000`,
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
-   `20270332010000`, `20270347510000`, and `20270347520000`
+   `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
+   and `20270357105000`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -422,6 +423,21 @@ file applied and not recorded, and the next run applies it again (see
    `public.posted_gifts`. While each runs it holds `SHARE UPDATE EXCLUSIVE` on
    its table: reads, new gifts and postings go on, while other DDL, `VACUUM`
    and `ANALYZE` on that table wait. Recover either as above.
+   `20270356005000` (AL-2671, foundation review FR-54) builds
+   `public.stripe_connect_events_card_updates` on
+   `public.stripe_connect_events` the same way. The index holds only card
+   updates, but the build reads the whole table twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
+   `20270357105000` (AL-3702) builds
+   `public.stripe_connect_events_unapplied_payment_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   successful payments that Core handled without applying them to a gift, but
+   the build reads the whole table twice. While it runs it holds
+   `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
+   processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
+   interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1276,7 +1292,63 @@ SQL files in total) give their own three in their headers under "Recovery." too.
 and `20261126190000` give none: work the three out from the file, as the
 worked example does, before any repair.
 
+Every forward migration newer than `20270356010000` that runs its own
+`BEGIN ... COMMIT` gives the first two in its header, and its version is the
+one its file name starts with: `bun run verify:migration-file-rules` (CI's
+integrity job and the preflight) refuses one whose header has no "Recovery."
+paragraph that says where a second run fails (or that the file runs again
+unchanged) and gives a `SELECT` that only reads and is true only once the file
+has committed. It also refuses a paragraph that names only another file's
+version. The check stands in the prose, with `SELECT` and `FROM` in capitals,
+where it ends at its `;` or at the period that closes its sentence, or whole
+between a line `Check begins` and a line `Check ends`, in the paragraph, or
+elsewhere in the header when the paragraph mentions the check. The same gate
+requires each such file to bound its lock waits: `supabase/AGENTS.md`, "Locks on
+large tables". It reads the form only, never whether the header is right:
+before you repair the ledger, compare the check, and where the second run
+stops, with what the file does.
+
+The 103 forward migrations from `20270255010000` through `20270356010000` were
+merged before that rule. Each was applied twice to a replayed database without
+rows: a second run either succeeds or stops at one statement, and leaves the
+catalog unchanged. 22 of those that stop have no "Recovery." paragraph:
+
+- `20270268110000`, `20270271040000`, `20270276070000`, `20270276090000`,
+  `20270277040000`, `20270311060000`, `20270311140000`, `20270312030000`,
+  `20270313070000`, `20270319020000`, `20270320020000`, `20270321510000` and
+  `20270349010000` carry a read-only check in their header all the same: use it.
+  Before the file has committed, `20270311140000`'s answers two empty columns,
+  and `20270313070000`'s stops with "function ... does not exist".
+- The other nine carry none. Use these, each `false` before its file has
+  committed and `true` after:
+
+  | File             | A second run stops with | Check                                                                                                                                                  |
+  | ---------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `20270276120000` | `42723`                 | `SELECT to_regprocedure('public.set_own_member_care(uuid,boolean,text)') IS NOT NULL`                                                                  |
+  | `20270311030000` | `42723`                 | `SELECT to_regprocedure('private.refresh_task_attention(uuid,uuid)') IS NOT NULL`                                                                      |
+  | `20270311070000` | `42723`                 | `SELECT to_regprocedure('private.unavailable_site_funds(public.site_releases)') IS NOT NULL`                                                           |
+  | `20270311080000` | `42P07`                 | `SELECT to_regclass('private.workflow_mail_outcomes') IS NOT NULL`                                                                                     |
+  | `20270311160000` | `P0001`                 | `SELECT pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure) LIKE '%IF c.observed_at<e.event_created_at THEN%'` |
+  | `20270311170000` | `P0001`                 | `SELECT pg_get_functiondef('private.claim_site_domain(uuid,uuid,timestamptz,jsonb)'::regprocedure) LIKE '%site_domain_control_renewed%'`               |
+  | `20270311200000` | `42723`                 | `SELECT to_regprocedure('private.check_support_snooze()') IS NOT NULL`                                                                                 |
+  | `20270313030000` | `42723`                 | `SELECT to_regprocedure('private.split_by_weight(bigint,bigint[])') IS NOT NULL`                                                                       |
+  | `20270313033000` | `42723`                 | `SELECT to_regprocedure('public.missionary_posted_gift_history(date)') IS NOT NULL`                                                                    |
+
 WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once WP4b Wave 3 (`20270144010000`) has committed, because Wave 3 grants `authenticated` `SELECT` on `public.locations` under "locations staff tenant select": during a ledger recovery at or after Wave 3, a `false` from that check does not mean 4b is missing, so do not run 4b again on it (`tests/unit/acceptance/issue-2680/anon-closed-migration.realstack.acceptance.test.ts`, the check's case).
+
+**`20260704140000` (donor matching) cannot simply run again after an interrupted index build (AL-2671).** It runs no transaction of its own: its two `CREATE INDEX CONCURRENTLY IF NOT EXISTS` (the unique `public.donors_tenant_id_id_uidx` and `public.donors_tenant_lower_email_idx`) each commit on their own. A build stopped part way (a cancelled run, a lost connection, a lock wait cut short) leaves its index invalid, and the next run's `IF NOT EXISTS` keeps the invalid index. With `donors_tenant_id_id_uidx` invalid, the run then stops at the file's first foreign key to `public.donors (tenant_id, id)` with `42830` ("there is no unique constraint matching given keys for referenced table \"donors\""), and the chain stops there; with `donors_tenant_lower_email_idx` invalid, the run passes and the invalid-index gate refuses the database. Only a database that has not yet applied this file meets this: a new project, a preview rebuild, or a restore rehearsal built from the migrations. Before you dispatch again after a stop in this file, run this read-only check:
+
+```sql
+SELECT c.relname, i.indisvalid
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+WHERE c.oid IN (
+  to_regclass('public.donors_tenant_id_id_uidx'),
+  to_regclass('public.donors_tenant_lower_email_idx')
+);
+```
+
+For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURRENTLY IF EXISTS public.<relname>;`, then dispatch again: the file builds the index afresh and runs on. If the ledger already holds `20260704140000` and the invalid-index gate names `donors_tenant_lower_email_idx`, drop it the same way and build it again by hand with the file's own statement, `CREATE INDEX CONCURRENTLY donors_tenant_lower_email_idx ON public.donors (tenant_id, lower(email));`. Run that same statement when the ledger holds the file and the check returns no row for this index: the drop finished and the build did not. Never mark `20260704140000` applied while either index reads `f`, and do not edit the file (council R9).
 
 **Batch tenant key (`20270152000100`–`20270152020000`) and donor key (`20270155010000`–`20270157010000`) recovery (AL-2671).**
 
@@ -1286,6 +1358,8 @@ WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once 
 - **`20270328010000` (AL-2671, FR-129) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_open_refund_dispute_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270332010000` (AL-2671, FR-133) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_to_process_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
+- **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 
@@ -3694,7 +3768,8 @@ about two hours into the outage, and an event after its eighth. Those are not
 taken up again. Each opens a high-urgency task in Mission Control
 (`provider_request_dead_letter` or `provider_event_dead_letter`). Once the cause
 is gone, look for those tasks before you close the incident. A missing key does
-not use up a request's attempts.
+not use up the attempts of a request, or of an event that needs a read from
+Stripe.
 
 Requests for monthly gifts are counted apart. Under a refused key they end as
 `parked` or `dead_letter`, a new gift after five attempts and any other request
@@ -3717,17 +3792,18 @@ SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_a
 A `cancel_subscription` in that list is a stop that Stripe has not confirmed, so
 the donor may still be charged.
 
-| The reason starts with                                            | What it means                                                                                                                       | What to do                                                                                                                                                                                                 |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider_credentials_refused no_usable_key`                      | `STRIPE_SECRET_KEY` is missing from the admin app, or is not a test-mode key                                                        | Set the platform account's test-mode key and deploy the admin app                                                                                                                                          |
-| `provider_credentials_refused`, a read or `operation`, then `401` | Stripe does not accept the key: it was revoked, rolled or expired                                                                   | Create a new key in Stripe, set it and deploy the admin app                                                                                                                                                |
-| `provider_credentials_refused`, a read, then `403`                | Stripe accepts the key but refuses this read: `account_read`, `payment_list`, `refund_list`, `dispute_list` or `ended_payment_read` | Give the key that read permission in Stripe. An account that withdrew its access is a drift task instead, not this reason                                                                                  |
-| `part_failed <part> money_due_work_failed <code>`                 | The database refused the read that lists the due work. `<code>` is its error code                                                   | Look up the code in the database's log for that time. `42501` or `PGRST202` after a release means the application and the migrations do not match                                                          |
-| `part_failed <part> deadline_passed <function>`                   | That database function did not answer within five seconds                                                                           | Check the database's load and locks                                                                                                                                                                        |
-| `part_failed worker recurring_due_work_failed`                    | The due work of monthly gifts could not be read                                                                                     | As for `money_due_work_failed`                                                                                                                                                                             |
-| `every_account_failed <count> <code>`                             | Two or more accounts were tried and none was reconciled. `<code>` is the last error                                                 | `account_read_failed 500` or `no_answer` points to Stripe or the network, so check Stripe's status page. `reconcile_unrecognized_answer` points to a release whose application and migrations do not match |
-| `comparison_refused` or `comparison_unrecorded`                   | The database refused a page of payments, or could not record it                                                                     | Read the rest of the reason. Decision 68 in the [money schedule's record](../../tests/docs/adr/0009-wp8a-provider-operation-record.md) explains the refusals                                               |
-| `run_stopped <error name>`                                        | The run stopped before its parts reported. Only a tick that may not fail shows this text                                            | Open the failed run of the half hour before or after it for the error                                                                                                                                      |
+| The reason starts with                                                                   | What it means                                                                                                                                                      | What to do                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_credentials_refused no_usable_key`                                             | `STRIPE_SECRET_KEY` is missing from the admin app, or is not a test-mode key                                                                                       | Set the platform account's test-mode key and deploy the admin app                                                                                                                                          |
+| `provider_credentials_refused`, a read, `operation` or `recurring_operation`, then `401` | Stripe does not accept the key: it was revoked, rolled or expired. `operation` is a gift or refund request, `recurring_operation` a monthly gift request           | Create a new key in Stripe, set it and deploy the admin app                                                                                                                                                |
+| `provider_credentials_refused`, a read, then `403`                                       | Stripe accepts the key but refuses this read: `account_read`, `payment_list`, `refund_list`, `dispute_list`, `ended_payment_read`, `invoice_read` or `refund_read` | Give the key that read permission in Stripe. An account that withdrew its access is a drift task instead, not this reason                                                                                  |
+| `part_failed <part> money_due_work_failed <code>`                                        | The database refused the read that lists the due work. `<code>` is its error code                                                                                  | Look up the code in the database's log for that time. `42501` or `PGRST202` after a release means the application and the migrations do not match                                                          |
+| `part_failed <part> deadline_passed <function>`                                          | That database function did not answer within five seconds                                                                                                          | Check the database's load and locks                                                                                                                                                                        |
+| `part_failed posting auto_post_due_work_failed <code>`                                   | The next page of gifts due for automatic posting could not be read. The gifts of the pages before it were handled                                                  | As for `money_due_work_failed`. The other gifts stay due                                                                                                                                                   |
+| `part_failed worker recurring_due_work_failed`                                           | The due work of monthly gifts could not be read                                                                                                                    | As for `money_due_work_failed`                                                                                                                                                                             |
+| `every_account_failed <count> <code>`                                                    | Two or more accounts were tried and none was reconciled. `<code>` is the last error                                                                                | `account_read_failed 500` or `no_answer` points to Stripe or the network, so check Stripe's status page. `reconcile_unrecognized_answer` points to a release whose application and migrations do not match |
+| `comparison_refused` or `comparison_unrecorded`                                          | The database refused a page of payments, or could not record it                                                                                                    | Read the rest of the reason. Decision 68 in the [money schedule's record](../../tests/docs/adr/0009-wp8a-provider-operation-record.md) explains the refusals                                               |
+| `run_stopped <error name>`                                                               | The run stopped before its parts reported. Only a tick that may not fail shows this text                                                                           | Open the failed run of the half hour before or after it for the error                                                                                                                                      |
 
 A reason ends in `unknown` when the error is not one the schedule names. Its
 text is held back because it can quote part of a key. Look at `parts` in the

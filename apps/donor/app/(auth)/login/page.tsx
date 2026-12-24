@@ -20,7 +20,7 @@ type LoginPageProps = {
 };
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const { nextPath } = await requireAnonymousVisitor({
+  const { nextPath, endReason } = await requireAnonymousVisitor({
     appId: "donor",
     searchParams: await searchParams,
   });
@@ -31,6 +31,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <LoginScreen
       appId="donor"
       nextPath={nextPath}
+      endReason={endReason}
       demoOnly={Object.is(serverEnv.DEMO_ONLY_LOGIN, true)}
       title={copy.title}
       subtitle={copy.subtitle}

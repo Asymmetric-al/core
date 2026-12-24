@@ -42,7 +42,7 @@ import { toast } from "sonner";
 type Policy = DeductibilityAnswer["deductibility_policy"];
 
 export const ON_NEW_RECEIPTS =
-  "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.";
+  "New receipts use these answers for the tax-deductible amount and say what the donor received. A receipt already issued doesn’t change.";
 
 type Choice = Policy | "none" | "";
 
@@ -61,7 +61,7 @@ const CHOICES = {
   },
   in_kind: {
     label: "The gift is an item, not money",
-    hint: "The item is described and no amount is stated.",
+    hint: "The item is described and no amount is stated. The receipt does not say whether the donor received something in return.",
   },
 } satisfies Record<Policy, { label: string; hint: string }>;
 

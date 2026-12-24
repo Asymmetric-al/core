@@ -219,6 +219,7 @@ describe("Mission Control sidebar for each staff session", () => {
       "/settings/teams",
       "/settings/payments",
       "/settings/funds",
+      "/settings/approval-policy",
       "/settings/sites",
       "/settings/integrations/resend",
     ]) {

@@ -1,5 +1,7 @@
+import { runDetached } from "./detached";
 import { withAppBasePath } from "./document-reload";
 import {
+  checkSessionPerson,
   isDocumentScopeRetired,
   readDocumentScopeForSend,
   retireDocumentScope,
@@ -14,6 +16,11 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
+import {
+  noteUnconfirmedChange,
+  sessionHoldEnded,
+  sessionHoldsBegun,
+} from "./session-hold";
 
 export { OwnApiPathError } from "./own-api-path-error";
 
@@ -67,7 +74,14 @@ const unconfirmed = () =>
     { status: 503 },
   );
 
+const sessionEnded = () =>
+  Response.json(
+    { code: "SESSION_EXPIRED", error: "Sign in again." },
+    { status: 401 },
+  );
+
 const UNGUARDED_PATH = /^\/api\/(?:auth\/|assignment(?:[?#]|$))/;
+const SESSION_PATH = /^\/api\/auth\/(?:activity|session|signout)(?:[/?#]|$)/;
 const READ_METHOD = /^(?:GET|HEAD)$/i;
 const SLOW_READ_MS = 2000;
 
@@ -142,6 +156,52 @@ async function confirmedRead(
   return live ? response : unconfirmed();
 }
 
+async function isUnconfirmed(
+  sent: Promise<Response>,
+  caller: AbortSignal | null | undefined,
+): Promise<boolean> {
+  try {
+    const { status } = await sent;
+
+    return status === 401 || status >= 500;
+  } catch {
+    return caller?.aborted !== true;
+  }
+}
+
+async function noteChangeThatMetExpiry(
+  sent: Promise<Response>,
+  holdsBegun: number,
+  caller: AbortSignal | null | undefined,
+): Promise<void> {
+  if (
+    (await isUnconfirmed(sent, caller)) &&
+    sessionHoldsBegun() !== holdsBegun
+  ) {
+    noteUnconfirmedChange();
+  }
+}
+
+async function readAgainAfterHold(
+  sent: Promise<Response>,
+  holdsBegun: number,
+  readAfterReturn: () => Promise<Response>,
+): Promise<Response> {
+  try {
+    const response = await sent;
+
+    if (sessionHoldsBegun() === holdsBegun) {
+      return response;
+    }
+  } catch (error) {
+    if (sessionHoldsBegun() === holdsBegun) {
+      throw error;
+    }
+  }
+
+  return await readAfterReturn();
+}
+
 /**
  * `fetch` for an own-API path (`/api/...`, relative to the document), with
  * the document's scope. The tenant headers never leave the app's origin: any
@@ -171,7 +231,25 @@ export function ownApiFetch(
     return Promise.resolve(refused());
   }
 
-  const scope = state.kind === "scoped" ? state.scope : null;
+  const scope = state.kind === "unscoped" ? null : state.scope;
+  const guarded = scope !== null && !UNGUARDED_PATH.test(path);
+  const read = READ_METHOD.test(init.method ?? "GET");
+  const guardedRead = guarded && read;
+
+  const readAfterReturn = () =>
+    sessionHoldEnded(init.signal).then(() => ownApiFetch(path, init));
+
+  if (state.kind === "held" && guarded) {
+    if (guardedRead) {
+      return readAfterReturn();
+    }
+
+    noteUnconfirmedChange();
+
+    return Promise.resolve(sessionEnded());
+  }
+
+  const holdsBegun = sessionHoldsBegun();
   const headers = applyRequestScopeHeaders(new Headers(init.headers), scope);
   headers.delete(SCOPE_GENERATION_HEADER);
 
@@ -180,8 +258,6 @@ export function ownApiFetch(
   }
 
   const address = withAppBasePath(path);
-  const guarded = scope !== null && !UNGUARDED_PATH.test(path);
-  const guardedRead = guarded && READ_METHOD.test(init.method ?? "GET");
 
   const options: RequestInit = {
     credentials: "same-origin",
@@ -205,7 +281,15 @@ export function ownApiFetch(
 
   const answered = guarded ? answerInScope(sent, init.signal) : sent;
 
-  return Promise.resolve(answered).then((response) => {
+  const settled = Promise.resolve(answered).then((response) => {
+    if (scope && response.status === 401) {
+      checkSessionPerson();
+    }
+
+    if (sessionHoldsBegun() !== holdsBegun) {
+      return response;
+    }
+
     const proof =
       response.status === 403
         ? response.headers?.get?.("x-asym-fresh-proof")
@@ -225,6 +309,14 @@ export function ownApiFetch(
       ? confirmedRead(response, sentAt, init.signal)
       : response;
   });
+
+  if (scope && !read && !SESSION_PATH.test(path)) {
+    runDetached(noteChangeThatMetExpiry(settled, holdsBegun, init.signal));
+  }
+
+  return guardedRead
+    ? readAgainAfterHold(settled, holdsBegun, readAfterReturn)
+    : settled;
 }
 
 function fileNameFrom(response: Response, fallback: string): string {

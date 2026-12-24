@@ -31,7 +31,7 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
   return (
     <TenantDocument scope={scope}>
       {isCoreSessionHost(incoming.get("host") ?? "") && <StaffProofPrompt />}
-      <StaffIdleLimitFromRequest appName="Mission Control" />
+      <StaffIdleLimitFromRequest appName="Mission Control" holdTypedWork />
       <MCShell initialState={shellState}>{children}</MCShell>
     </TenantDocument>
   );

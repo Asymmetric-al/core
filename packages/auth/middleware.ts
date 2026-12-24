@@ -5,6 +5,9 @@ import {
   sessionCookiePolicyForRequest,
   SESSION_CACHE_HEADERS,
 } from "@asym/database/session-cookie";
+import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { readSessionEnd } from "@asym/database/session-end";
+import type { SessionEndReason } from "@asym/database/session-end";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { SupabasePublicConfig } from "@asym/database/supabase/config";
 import type { Database, UserRole } from "@asym/database/types";
@@ -334,10 +337,21 @@ function findUnauthenticatedRedirectRule(
   return rules.find((rule) => matchesProtectedPrefix(pathname, rule.prefix));
 }
 
+function endedSessionReason(
+  request: NextRequest,
+  policy: SessionCookiePolicy,
+): SessionEndReason | null {
+  const end = readSessionEnd(policy, request.cookies.getAll());
+  const signal = request.cookies.get(policy.signalName)?.value;
+
+  return end && (!signal || signal === end.signal) ? end.reason : null;
+}
+
 function buildUnauthenticatedRedirectUrl(
   request: NextRequest,
   loginPath: string,
   rules: UnauthenticatedRedirectRule[],
+  reason: SessionEndReason | null,
 ) {
   const rule = findUnauthenticatedRedirectRule(request.nextUrl.pathname, rules);
   const redirectPath = rule?.redirectTo ?? loginPath;
@@ -349,7 +363,13 @@ function buildUnauthenticatedRedirectUrl(
       )
     : null;
 
-  return buildRedirectUrl(request, redirectPath, next);
+  const url = buildRedirectUrl(request, redirectPath, next);
+
+  if (reason) {
+    url.searchParams.set("reason", reason);
+  }
+
+  return url;
 }
 
 function withSessionFrom<T extends NextResponse>(
@@ -589,6 +609,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       ? sessionCookiePolicyForRequest(request)
       : null;
 
+    const endReason = gatePolicy && endedSessionReason(request, gatePolicy);
+
     const carriesSession =
       gatePolicy !== null &&
       request.cookies
@@ -729,6 +751,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           request,
           loginPath,
           unauthenticatedRedirects,
+          endReason,
         );
 
         if (
@@ -819,8 +842,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (user && carriesSession) {
       const limited: StaffDeadlines = {};
 
+      const opensStudioPage =
+        !isStudioApi && request.headers.get("sec-fetch-dest") === "document";
+
       const staffRefusal = await staffSessionRefusal(request, supabase, {
-        api: isApi || isWebStudioPath(pathname) || isEve,
+        api: isApi || isEve || (isWebStudioPath(pathname) && !opensStudioPage),
         policy,
         touch: activity && !getBearerToken(request),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
@@ -1006,6 +1032,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           request,
           loginPath,
           unauthenticatedRedirects,
+          endReason,
         ),
         supabaseResponse,
       );

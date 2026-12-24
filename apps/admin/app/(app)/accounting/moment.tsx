@@ -7,8 +7,19 @@ const TIME_FORMAT: Intl.DateTimeFormatOptions = {
   timeStyle: "short",
 };
 
+const DAY_FORMAT: Intl.DateTimeFormatOptions = {
+  dateStyle: "long",
+  timeZone: "UTC",
+};
+
 export function Moment({ at }: { at: string }) {
   const { formatDateTime } = useLocaleFormat();
 
   return <time dateTime={at}>{formatDateTime(at, TIME_FORMAT)}</time>;
+}
+
+export function Day({ on }: { on: string }) {
+  const { formatDate } = useLocaleFormat();
+
+  return <time dateTime={on}>{formatDate(`${on}T00:00:00Z`, DAY_FORMAT)}</time>;
 }

@@ -2,8 +2,12 @@ import { isText } from "../../../../../../packages/api/src/shared/json-coerce";
 import { entryAt } from "../../../../../../packages/api/tests/fixtures/defined";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { runMoneySchedule } from "../../../../../../packages/api/src/donate/money-schedule";
+import {
+  DATABASE_CALL_DEADLINE_MS,
+  runMoneySchedule,
+} from "../../../../../../packages/api/src/donate/money-schedule";
 import type { MoneyScheduleRpc } from "../../../../../../packages/api/src/donate/money-schedule";
+import { ACCOUNT_READ_DEADLINE_MS } from "../../../../../../packages/api/src/stripe/payment-event-types";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const tenant = "22222222-2222-4222-8222-222222222222";
@@ -40,7 +44,7 @@ type ScheduledWork = {
 
 type ScheduleAnswer =
   | ScheduledWork[]
-  | { claimed: true; attempt: number; provider_read_account: string }
+  | { claimed: true; attempt: number; provider_read_account: string | null }
   | { outcome: "applied"; disable_op_id?: string }
   | { outcome: "linked" };
 
@@ -112,6 +116,9 @@ function schedule(monthly: ScheduledWork[], legacy: ScheduledWork[] = []) {
       cancelSubscription: vi.fn(),
       disableInvoiceAutoAdvance: disable,
       skipOccurrence: vi.fn(),
+      pauseCollection: vi.fn(),
+      resumeCollection: vi.fn(),
+      checkCollection: vi.fn(),
       retrieveInvoiceWithPayments: retrieve,
       retrieveInvoiceClientSecret: vi.fn(),
     }),
@@ -250,6 +257,77 @@ test("records a retryable read failure without applying a paid subscription invo
       p_retry_delay_seconds: 60,
     },
   ]);
+});
+
+test.each([
+  ["invoice", null],
+  ["invoice", "acct_other"],
+  ["account", null],
+  ["account", "acct_other"],
+])(
+  "never reads Stripe for an %s event whose claim does not allow this account (%s), because only the claim knows the account is still connected (AL-2671 FR-54)",
+  async (kind, permitted) => {
+    const t =
+      kind === "invoice"
+        ? schedule([invoiceEvent("invoice.paid")])
+        : schedule(
+            [],
+            [
+              {
+                kind: "account_event",
+                id,
+                detail: "v2.core.account.updated|acct_A",
+              },
+            ],
+          );
+
+    t.answers.claim_provider_event = {
+      claimed: true,
+      attempt: 3,
+      provider_read_account: permitted,
+    };
+
+    const retrieve = vi.fn();
+    await runMoneySchedule({ ...t.deps, accountReader: () => ({ retrieve }) });
+
+    expect(t.calls("claim_provider_event")).toHaveLength(1);
+    expect(t.retrieve).not.toHaveBeenCalled();
+    expect(retrieve).not.toHaveBeenCalled();
+  },
+);
+
+test("reads an account under its lease, so an older snapshot can never replace a newer one (AL-2671 FR-54)", async () => {
+  const t = schedule(
+    [],
+    [{ kind: "account_event", id, detail: "v2.core.account.updated|acct_A" }],
+  );
+
+  const before: string[] = [];
+
+  const retrieve = vi.fn(async () => {
+    before.push(...t.rpc.mock.calls.map(([fn]) => fn));
+
+    return { id: "acct_A", livemode: false };
+  });
+
+  await runMoneySchedule({ ...t.deps, accountReader: () => ({ retrieve }) });
+
+  expect(retrieve).toHaveBeenCalledOnce();
+  expect(before).toContain("claim_provider_event");
+  expect(before).not.toContain("apply_account_event");
+  expect(t.calls("apply_account_event")).toHaveLength(1);
+});
+
+test("holds an account for longer than its slowest event can take", async () => {
+  const t = schedule([invoiceEvent("invoice.paid")]);
+  await runMoneySchedule(t.deps);
+
+  expect(t.calls("claim_provider_event")).toEqual([
+    { p_event_id: id, p_lease_seconds: 30 },
+  ]);
+  expect(3 * DATABASE_CALL_DEADLINE_MS + ACCOUNT_READ_DEADLINE_MS).toBeLessThan(
+    30_000,
+  );
 });
 
 test("aborts a stalled monthly scan and reports it while legacy work still completes", async () => {

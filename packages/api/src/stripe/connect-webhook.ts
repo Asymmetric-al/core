@@ -14,6 +14,10 @@ import {
   fetchConnectedAccountSnapshot,
 } from "./connect";
 import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
+import {
+  ACCOUNT_READ_DEADLINE_MS,
+  FINAL_EVENT_STATUSES,
+} from "./payment-event-types";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
@@ -90,13 +94,6 @@ function accountOf(notification: ConnectEventNotification): string | null {
   return related.id;
 }
 
-const FINAL_STATUSES = new Set([
-  "processed",
-  "ignored",
-  "dead_letter",
-  "deferred",
-]);
-
 function retryLater(eventId: string, outcome: string) {
   return NextResponse.json(
     { received: false, eventId, outcome, retry: true },
@@ -118,7 +115,9 @@ export function createStripeConnectWebhookHandler(
     (() => createStripeClient("sk_test_webhook_verify_only"));
 
   const createProviderStripe =
-    deps.createProviderStripe ?? ((key: string) => createStripeClient(key));
+    deps.createProviderStripe ??
+    ((key: string) =>
+      createStripeClient(key, { timeout: ACCOUNT_READ_DEADLINE_MS }));
 
   return async function POST(request: NextRequest) {
     const webhookSecret = getWebhookSecret()?.trim();
@@ -332,7 +331,7 @@ export function createStripeConnectWebhookHandler(
       });
     }
 
-    if (storedStatus !== null && FINAL_STATUSES.has(storedStatus)) {
+    if (storedStatus !== null && FINAL_EVENT_STATUSES.has(storedStatus)) {
       return NextResponse.json({
         received: true,
         eventId: notification.id,
