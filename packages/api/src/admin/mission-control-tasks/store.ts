@@ -9,7 +9,6 @@ import {
 } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
-import { postgrestQuoted } from "../shared/postgrest-filter-values";
 
 import type { NeedsAttentionItem } from "./read-model";
 import type {
@@ -150,72 +149,26 @@ async function listGiftsUnderReview(input: {
   sessionClient: Pick<RequestSessionClient, "from">;
   tenantId: string;
 }): Promise<NeedsAttentionItem[]> {
-  const gifts = new Map<string, NeedsAttentionItem>();
+  const { data, error } = await input.sessionClient
+    .from("staged_gifts")
+    .select(
+      "id, donation_id, review_reason, created_at, updated_at, donations!staged_gifts_donation_id_fkey!inner(id)",
+    )
+    .eq("tenant_id", input.tenantId)
+    .eq("status", "needs_review")
+    .is("fund_id", null)
+    .is("missionary_id", null)
+    .eq("donations.tenant_id", input.tenantId)
+    .eq("donations.intake_format", "line_based")
+    .order("updated_at", { ascending: false })
+    .order("id", { ascending: true })
+    .limit(NEEDS_ATTENTION_LIMIT);
 
-  let last: { id: string; updated_at: string } | undefined;
-
-  while (gifts.size < NEEDS_ATTENTION_LIMIT) {
-    let query = input.sessionClient
-      .from("staged_gifts")
-      .select("id, donation_id, review_reason, created_at, updated_at")
-      .eq("tenant_id", input.tenantId)
-      .eq("status", "needs_review")
-      .is("fund_id", null)
-      .is("missionary_id", null);
-
-    if (last) {
-      const updatedAt = postgrestQuoted(last.updated_at);
-
-      query = query.or(
-        `updated_at.lt.${updatedAt},and(updated_at.eq.${updatedAt},id.gt.${last.id})`,
-      );
-    }
-
-    const staged = await query
-      .order("updated_at", { ascending: false })
-      .order("id", { ascending: true })
-      .limit(NEEDS_ATTENTION_LIMIT);
-
-    if (staged.error) {
-      throw new Error(staged.error.message);
-    }
-
-    const page = staged.data ?? [];
-
-    if (page.length === 0) {
-      break;
-    }
-
-    const lineBased = await input.sessionClient
-      .from("donations")
-      .select("id")
-      .eq("tenant_id", input.tenantId)
-      .eq("intake_format", "line_based")
-      .in(
-        "id",
-        page.map((gift) => gift.donation_id),
-      );
-
-    if (lineBased.error) {
-      throw new Error(lineBased.error.message);
-    }
-
-    const lineBasedIds = new Set((lineBased.data ?? []).map((gift) => gift.id));
-
-    for (const gift of page) {
-      if (lineBasedIds.has(gift.donation_id)) {
-        gifts.set(gift.id, mapGiftUnderReview(gift));
-      }
-    }
-
-    if (page.length < NEEDS_ATTENTION_LIMIT) {
-      break;
-    }
-
-    last = page.at(-1);
+  if (error) {
+    throw new Error(error.message);
   }
 
-  return [...gifts.values()];
+  return (data ?? []).map(mapGiftUnderReview);
 }
 
 const WAITING_RECEIPT_ISSUE_TYPE = "receipt_answer_missing";
