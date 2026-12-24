@@ -2135,6 +2135,88 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     ).resolves.toBeTruthy();
     expect(screen.queryByTestId("payment-element")).toBeNull();
   });
+
+  describe("AL-694: a designation that takes no gift leaves one next step", () => {
+    const WEBSITE = "www.hope-mission.org";
+
+    const websiteProps = (returnUrl: string | null) => {
+      const base = props({
+        accountOrigin: "https://give.asymmetric.al",
+        siteId: SITE,
+        websiteHost: WEBSITE,
+        websiteHome: `https://${WEBSITE}/`,
+      });
+
+      return { ...base, link: { ...base.link, returnUrl } };
+    };
+
+    const linksOf = () =>
+      screen
+        .queryAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]);
+
+    const refuseTheDesignation = () => {
+      configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+    };
+
+    it.each([
+      [null, `https://${WEBSITE}`],
+      [`https://${WEBSITE}/our-work`, `https://${WEBSITE}/our-work`],
+      ["https://elsewhere.example.test/", `https://${WEBSITE}`],
+    ])(
+      "on the website with the return %s it goes back, and not to a sign-in that is refused as well",
+      async (returnUrl, href) => {
+        refuseTheDesignation();
+        render(<CheckoutPageClient {...websiteProps(returnUrl)} />);
+        await screen.findByText(CHECKOUT_WORDS.unavailable);
+        expect(linksOf()).toEqual([[`Back to ${WEBSITE}`, href]]);
+      },
+    );
+
+    it("for a signed-in donor it goes to the Donor Portal", async () => {
+      refuseTheDesignation();
+      render(
+        <CheckoutPageClient
+          {...props({
+            surface: "donor_account",
+            signedInEmail: "dana@example.test",
+          })}
+        />,
+      );
+      await screen.findByText(CHECKOUT_WORDS.unavailable);
+      expect(linksOf()).toEqual([
+        ["Go to your Donor Portal", "/donor-dashboard"],
+      ]);
+    });
+
+    it("offers no way on while an earlier payment is unconfirmed", async () => {
+      await aPaymentWasHandedOut();
+      refuseTheDesignation();
+      render(<CheckoutPageClient {...websiteProps(null)} />);
+      await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed);
+      expect(linksOf()).toEqual([]);
+    });
+
+    it("goes back as well when the designation is refused only on Give", async () => {
+      configAnswer = {
+        status: 200,
+        body: {
+          publishableKey: "pk_test_x",
+          connectedAccountId: "acct_x",
+          wayBackHost: WEBSITE,
+        },
+      };
+      donateAnswers = [{ status: 400, body: { error: "target_not_found" } }];
+      render(<CheckoutPageClient {...websiteProps(null)} />);
+      await fillAndGive();
+      await screen.findByText(CHECKOUT_WORDS.targetNotFound);
+      expect(linksOf()).toContainEqual([
+        `Back to ${WEBSITE}`,
+        `https://${WEBSITE}`,
+      ]);
+      expect(stripe.confirms).toEqual([]);
+    });
+  });
 });
 
 describe("AL-2681 B fix round X2: a fresh challenge after every answer, and a second card on the same open payment", () => {

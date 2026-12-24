@@ -196,12 +196,19 @@ export function newGiftKit(db: Client) {
     email_confirmed: true,
   });
 
-  const guestGift = (w: World, targets: Target[], key?: string) =>
+  const guestGift = (
+    w: World,
+    targets: Target[],
+    key?: string,
+    email?: string,
+  ) =>
     begin(db, {
       host: w.hosts.site,
       key,
       lines: lines(targets),
-      contact: guestContact(),
+      contact: email
+        ? { email, first_name: "Gail", last_name: "Guest" }
+        : guestContact(),
     });
 
   const step = async (

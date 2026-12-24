@@ -1791,6 +1791,7 @@ function GiveForm(props: {
           known: completed,
           signIn: response.status === 401,
           signInOnly: mayHavePayment,
+          wayBack: refusal.error === "target_not_found",
           refusal,
         };
 
@@ -2792,6 +2793,27 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     }
   }
 
+  let nextStep: React.ReactNode = null;
+
+  if (pageNotice === CHECKOUT_WORDS.unavailable) {
+    if (props.websiteHost) {
+      nextStep = (
+        <WayBackLink
+          wayBack={{
+            host: props.websiteHost,
+            href: wayBackHref(props.websiteHost, link.returnUrl) ?? "",
+          }}
+        />
+      );
+    } else if (email) {
+      nextStep = (
+        <TenantLink className="text-sm underline" href="/donor-dashboard">
+          Go to your Donor Portal
+        </TenantLink>
+      );
+    }
+  }
+
   const readyConfig =
     !heldReading &&
     !signInFirst &&
@@ -2935,7 +2957,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             </label>
           </div>
         ) : null}
-        {giveSignedInLink}
+        {config.state === "unavailable" ? null : giveSignedInLink}
       </>
     );
   }
@@ -2982,7 +3004,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       noAccountNotice ??
       (pageNotice ? (
         <Alert role="none" variant="destructive">
-          <AlertDescription>{pageNotice}</AlertDescription>
+          <AlertDescription>
+            <p>{pageNotice}</p>
+            {nextStep ? <div className="mt-3">{nextStep}</div> : null}
+          </AlertDescription>
         </Alert>
       ) : null);
 

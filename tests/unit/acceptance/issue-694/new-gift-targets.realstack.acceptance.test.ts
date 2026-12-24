@@ -209,12 +209,17 @@ const CASES: Case[] = [
   [
     "a do-not-publish worker",
     (kit, { A }) => kit.workerOf(A, { hidden: true }),
-    OPEN,
+    UNKNOWN,
+  ],
+  [
+    "a do-not-publish worker of another Legal Entity",
+    (kit, { A }) => kit.workerOf(A, { hidden: true, entity: A.otherEntity }),
+    UNKNOWN,
   ],
   [
     "a do-not-publish worker's fund",
     (kit, { A }) => kit.fundOfWorker(A, { hidden: true }),
-    OPEN,
+    UNKNOWN,
   ],
 ];
 
@@ -296,11 +301,15 @@ describe.skipIf(!ADMIN_URL)("which targets take a new gift (AL-694)", () => {
 
       await kit.fundOf(w.A, { name: "Hidden", visibility: "hidden" });
       await kit.fundOf(w.A, { name: "Direct link" });
-      await kit.fundOf(w.A, {
-        name: "Closed",
-        visibility: "listed",
-        active: false,
-      });
+
+      for (let closed = 1; closed <= 12; closed += 1) {
+        await kit.fundOf(w.A, {
+          name: `Closed ${closed}`,
+          visibility: "listed",
+          active: false,
+        });
+      }
+
       await kit.fundOf(w.A, {
         name: "Another entity",
         visibility: "listed",
@@ -315,7 +324,7 @@ describe.skipIf(!ADMIN_URL)("which targets take a new gift (AL-694)", () => {
 
       const { fund } = z
         .object({ fund: z.string() })
-        .parse(await kit.fundOf(w.A, { visibility: "listed" }));
+        .parse(await kit.fundOf(w.A, { name: "Wells", visibility: "listed" }));
 
       await expect(offered()).resolves.toBe(fund);
     }));

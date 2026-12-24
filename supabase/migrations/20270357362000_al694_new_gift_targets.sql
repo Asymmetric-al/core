@@ -1,11 +1,12 @@
 -- AL-694 and point 5 of AL-696: one function says whether a target may take a
--- new gift. No answer changes.
+-- new gift, and a worker marked do not publish takes none.
 --
 -- 1. private.new_gift_target() answers for one organization and one target, a
 --    fund or a worker: its Legal Entity, that entity's currency and its
 --    standing. open: takes a new gift. closed: exists, but takes none (a closed
---    or hidden fund). reserved: the fee-cover fund, which only Core puts a line
---    on. No row: the organization has no such target.
+--    or hidden fund, a worker marked do not publish, and that worker's fund).
+--    reserved: the fee-cover fund, which only Core puts a line on. No row: the
+--    organization has no such target.
 -- 2. Every place that decided this by a condition of its own asks it now:
 --    tenant_guard.begin_line_gift, begin_recurring_gift,
 --    check_signed_in_repeat_gift and signed_in_gift,
@@ -14,6 +15,25 @@
 --    public.list_public_organization_funds and
 --    public.web_studio_organization_giving_fund. Which open funds are on the
 --    public list stays the list's own question: kind organization, listed.
+-- 3. The mark. Phase 13 PRD, Blocker 2, and AL-694: the server applies the same
+--    rule to a submitted target as the public pages do, before any Stripe call.
+--    The pages show no worker marked do not publish. A closed target raises
+--    what a target that does not exist raises: target_not_found, with the same
+--    detail. The security level decides nothing here: a gift to a restricted or
+--    high-risk worker is taken and waits in review, as before.
+--
+-- A gift begun before stays as it was. Both intake commands look for the key
+-- first and answer with the gift it began. signed_in_gift lets a login go on
+-- with its own one-time gift to a closed target, as it did for a fund, and now
+-- also with its own monthly sign-up: that has its own steps, limit and config,
+-- and no step looked for its key. p_held_fund of giving_config_for therefore
+-- names a fund or a worker now; a parameter cannot be renamed in place.
+-- Payment, webhook, renewal, posting, refund, correction, and a change of a
+-- running monthly gift never ask this function.
+--
+-- signed_in_gift says organization_inactive after it has looked at the target,
+-- no longer before. Otherwise a closed target of a suspended organization would
+-- answer differently from one that does not exist.
 --
 -- Not asked, because they decide something else: what a Web Studio page may
 -- name (private.check_publish_worker_safety, private.unavailable_site_funds,
@@ -23,8 +43,9 @@
 -- begin_recurring_gift took FOR SHARE on an open fund in the statement that
 -- judged it. It now takes the same lock first and judges in the next
 -- statement, so a close that was under way is still seen. A fund that is then
--- refused is held too, until the refusal. No other lock changes, and no worker
--- or party is locked.
+-- refused is held too, until the refusal. No other lock changes. No worker or
+-- party is locked: a gift that is accepted while staff set the mark was begun
+-- before it.
 --
 -- Locks of this file: none on a table. lock_timeout is 5s.
 --
@@ -46,21 +67,23 @@ RETURNS TABLE (legal_entity_id uuid, currency text, standing text)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
   SELECT t.legal_entity_id,
          e.currency,
-         t.standing
+         CASE
+           WHEN t.reserved THEN 'reserved'
+           WHEN t.available AND (t.missionary_id IS NULL OR p.do_not_publish IS FALSE) THEN 'open'
+           ELSE 'closed'
+         END
     FROM (
       SELECT f.tenant_id,
              f.legal_entity_id,
-             CASE
-               WHEN f.is_reserved_fee_cover THEN 'reserved'
-               WHEN f.is_active IS TRUE AND f.public_visibility <> 'hidden' THEN 'open'
-               ELSE 'closed'
-             END AS standing
+             f.missionary_id,
+             f.is_reserved_fee_cover AS reserved,
+             f.is_active IS TRUE AND f.public_visibility <> 'hidden' AS available
         FROM public.funds AS f
        WHERE f.tenant_id = p_tenant_id
          AND f.id = p_fund_id
          AND p_missionary_id IS NULL
       UNION ALL
-      SELECT m.tenant_id, m.legal_entity_id, 'open'
+      SELECT m.tenant_id, m.legal_entity_id, m.id, false, true
         FROM public.missionaries AS m
        WHERE m.tenant_id = p_tenant_id
          AND m.id = p_missionary_id
@@ -68,7 +91,13 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
     ) AS t
     JOIN public.legal_entities AS e
       ON e.tenant_id = t.tenant_id
-     AND e.id = t.legal_entity_id;
+     AND e.id = t.legal_entity_id
+    LEFT JOIN public.missionaries AS w
+      ON w.tenant_id = t.tenant_id
+     AND w.id = t.missionary_id
+    LEFT JOIN public.parties AS p
+      ON p.tenant_id = w.tenant_id
+     AND p.id = w.party_id;
 $$;
 
 ALTER FUNCTION private.new_gift_target(uuid, uuid, uuid) OWNER TO postgres;
@@ -114,7 +143,7 @@ AS $function$
        AND m.id::TEXT = pg_catalog.lower(a.value ->> 'missionary_id')
      CROSS JOIN LATERAL private.new_gift_target(p_tenant_id, NULL, m.id) AS t
      WHERE NOT (a.value ? 'fund_id')
-       AND t.standing = 'open'
+       AND (t.standing = 'open' OR (t.standing = 'closed' AND m.id = p_held_fund))
   ),
   entity AS (
     SELECT pg_catalog.min(r.entity::TEXT)::UUID AS id
@@ -1389,6 +1418,8 @@ DECLARE
   v_key TEXT;
   v_live BOOLEAN;
   v_held BOOLEAN;
+  v_held_monthly BOOLEAN;
+  v_active BOOLEAN;
   v_first JSONB;
   v_fee BIGINT;
   v_anonymous BOOLEAN;
@@ -1411,11 +1442,7 @@ BEGIN
             DETAIL = 'The step is guest_way, config, limit, check, begin or checked_begin.';
   END IF;
 
-  IF (private.share_lock_tenant(p_tenant_id) = 'active') IS NOT TRUE THEN
-    RAISE EXCEPTION 'organization_inactive'
-      USING ERRCODE = '55000',
-            DETAIL = 'The organization is not active.';
-  END IF;
+  v_active := private.share_lock_tenant(p_tenant_id) = 'active';
 
   v_user := CASE WHEN (p_request #>> '{actor,user_id}') ~* v_uuid THEN (p_request #>> '{actor,user_id}')::UUID END;
   v_confirmed := CASE WHEN pg_catalog.jsonb_typeof(p_request #> '{actor,email_confirmed}') = 'boolean'
@@ -1447,11 +1474,37 @@ BEGIN
               OR (v_worker IS NOT NULL AND l.missionary_id = v_worker))
     ) INTO v_held;
   END IF;
+  -- begin_recurring_gift stores its key in another form, with the login in it.
+  v_held_monthly := false;
+  IF v_live IS FALSE AND v_key IS NOT NULL AND p_step IN ('config', 'limit') THEN
+    SELECT EXISTS (
+      SELECT 1
+        FROM public.recurring_groups AS g
+        JOIN public.recurring_lines AS l
+          ON l.tenant_id = g.tenant_id
+         AND l.group_id = g.id
+       WHERE g.tenant_id = p_tenant_id
+         AND g.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+               'login:' || v_user::TEXT || ':' || (p_request ->> 'key'), 'UTF8')), 'hex')
+         AND l.line_num = 1
+         AND ((v_fund IS NOT NULL AND l.fund_id = v_fund)
+              OR (v_worker IS NOT NULL AND l.missionary_id = v_worker))
+    ) INTO v_held_monthly;
+  END IF;
   IF v_live IS NOT TRUE
-     AND (v_live IS NULL OR NOT v_held OR p_step NOT IN ('config','limit','check','begin','checked_begin')) THEN
+     AND (v_live IS NULL OR NOT (v_held OR v_held_monthly)
+          OR p_step NOT IN ('config','limit','check','begin','checked_begin')) THEN
     RAISE EXCEPTION 'target_not_found'
       USING ERRCODE = '22023',
             DETAIL = 'The designation is not an active fund or worker of an organization.';
+  END IF;
+
+  -- Asked after the target, so that a closed target of a suspended organization
+  -- answers as one that does not exist.
+  IF v_active IS NOT TRUE THEN
+    RAISE EXCEPTION 'organization_inactive'
+      USING ERRCODE = '55000',
+            DETAIL = 'The organization is not active.';
   END IF;
 
   v_site := CASE WHEN (p_request ->> 'source_site') ~* v_uuid THEN (p_request ->> 'source_site')::UUID END;
@@ -1521,7 +1574,7 @@ BEGIN
     SELECT c.connected_account_id, c.way_back_host, c.recipient_name
       INTO v_config
       FROM private.giving_config_for(
-             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN v_fund END,
+             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN COALESCE(v_fund, v_worker) END,
              p_request ->> 'return_host'
            ) AS c;
     IF NOT FOUND THEN

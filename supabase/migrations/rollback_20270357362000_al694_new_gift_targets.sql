@@ -1,8 +1,10 @@
 -- Rollback of 20270357362000_al694_new_gift_targets.sql (AL-694).
 -- Run it before rollback_20270357330000_al2671_release_standing.sql and before
 -- rollback_20270356810000_al695_checkout_terms.sql. The seven functions return
--- to the definitions in force before, and the one rule is dropped. No row was
--- written. The forward file can be applied again.
+-- to the definitions in force before, and the one rule is dropped. A worker
+-- marked do not publish then takes new gifts again. No row was written, and
+-- gifts begun or refused in between stay as they are. The forward file can be
+-- applied again.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
