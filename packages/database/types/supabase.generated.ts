@@ -22381,6 +22381,16 @@ export type Database = {
         Args: { p_import_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_data_import_outcomes: {
+        Args: {
+          p_after_row: number | null;
+          p_import_id: string | null;
+          p_limit: number | null;
+          p_outcome: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_data_import_plan: {
         Args: {
           p_import_id: string | null;

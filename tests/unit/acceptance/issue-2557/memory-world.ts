@@ -473,6 +473,24 @@ export function memoryWorld(A?: string): World {
         : { outcome: "found", content: plan.content };
     }
 
+    if (name === "read_data_import_outcomes") {
+      return {
+        outcome: "found",
+        rows: [...stored.outcomes.values()]
+          .filter(
+            ({ row_number: number, outcome }) =>
+              outcome === args.p_outcome &&
+              number > whole.parse(args.p_after_row),
+          )
+          .sort((one, other) => one.row_number - other.row_number)
+          .slice(0, whole.parse(args.p_limit))
+          .map(({ row_number: ordinal, reason_code: code }) => ({
+            ordinal,
+            code,
+          })),
+      };
+    }
+
     const planned = plans[(row.plan_revision ?? 0) - 1]?.rows.values() ?? [];
 
     return {

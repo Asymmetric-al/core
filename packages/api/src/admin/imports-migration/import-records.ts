@@ -3,6 +3,7 @@ import { rpcArgs } from "@asym/database/types";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import { PERSON_REFUSALS } from "./import-owners";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -183,6 +184,18 @@ const problemsSchema = z.object({
   outcome: z.literal("found"),
   rows: problemRowsSchema,
 });
+
+const outcomesSchema = z.object({
+  outcome: z.literal("found"),
+  rows: z.array(
+    z.object({
+      ordinal: z.int().positive(),
+      code: z.enum(PERSON_REFUSALS).catch("owner_refused").nullable(),
+    }),
+  ),
+});
+
+export const ROW_OUTCOMES = ["added", "not_added"] as const;
 
 function answered<Answer>(
   schema: z.ZodType<Answer>,
@@ -401,6 +414,26 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           rpcArgs("read_data_import_problems", {
             p_tenant_id: tenantId,
             p_import_id: importId,
+            p_after_row: afterRow,
+            p_limit: limit,
+          }),
+        ),
+      ),
+
+    readOutcomes: async (
+      importId: string,
+      outcome: (typeof ROW_OUTCOMES)[number],
+      afterRow: number,
+      limit: number,
+    ) =>
+      answered(
+        outcomesSchema,
+        await client.rpc(
+          "read_data_import_outcomes",
+          rpcArgs("read_data_import_outcomes", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_outcome: outcome,
             p_after_row: afterRow,
             p_limit: limit,
           }),

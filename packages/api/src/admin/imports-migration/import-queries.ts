@@ -8,24 +8,33 @@ import type { ImportCaller, ImportCommandPorts } from "./import-commands";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
-import { createImportRecords, SEPARATORS } from "./import-records";
+import {
+  createImportRecords,
+  ROW_OUTCOMES,
+  SEPARATORS,
+} from "./import-records";
 import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
 import {
   addPeople,
   IMPORT_WORDS,
   KIND_WORDS,
   PROBLEM_WORDS,
+  REFUSAL_WORDS,
   STATUS_WORDS,
 } from "./import-words";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 
-const PROBLEM_PAGE = 100;
+const PAGE_ROWS = 100;
 
 const problemsSchema = z.strictObject({
   importId: z.guid(),
   afterRow: z.int().nonnegative().default(0),
+});
+
+const outcomesSchema = problemsSchema.extend({
+  outcome: z.enum(ROW_OUTCOMES),
 });
 
 const fileStartSchema = z.strictObject({
@@ -75,6 +84,19 @@ export interface ProblemView {
   }[];
   readonly nextAfterRow: number | undefined;
 }
+
+export interface OutcomeView {
+  readonly outcome: "found";
+  readonly rows: readonly {
+    readonly row: number;
+    readonly happened: string;
+    readonly nextStep?: string;
+  }[];
+  readonly nextAfterRow: number | undefined;
+}
+
+const nextAfter = (rows: readonly { readonly ordinal: number }[]) =>
+  rows.length === PAGE_ROWS ? rows.at(-1)?.ordinal : undefined;
 
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
@@ -232,7 +254,7 @@ export function createImportQueries({
       const found = await createImportRecords(
         client,
         subject.tenantId,
-      ).readProblems(importId, afterRow, PROBLEM_PAGE);
+      ).readProblems(importId, afterRow, PAGE_ROWS);
 
       if (found.outcome === "refused") {
         return found;
@@ -249,10 +271,46 @@ export function createImportQueries({
             ...PROBLEM_WORDS[code],
           })),
         })),
-        nextAfterRow:
-          found.rows.length === PROBLEM_PAGE
-            ? found.rows.at(-1)?.ordinal
-            : undefined,
+        nextAfterRow: nextAfter(found.rows),
+      };
+    },
+
+    async readOutcomes(
+      { subject, client }: ImportCaller,
+      given: Json,
+    ): Promise<OutcomeView | Refused> {
+      const refused = await refusedFor(subject, "imports.view");
+
+      if (refused !== undefined) {
+        return refused;
+      }
+
+      const request = outcomesSchema.safeParse(given);
+
+      if (!request.success) {
+        return refuse("request_refused");
+      }
+
+      const { importId, outcome, afterRow } = request.data;
+
+      const found = await createImportRecords(
+        client,
+        subject.tenantId,
+      ).readOutcomes(importId, outcome, afterRow, PAGE_ROWS);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      return {
+        outcome: "found",
+        rows: found.rows.map(({ ordinal, code }) => ({
+          row: ordinal,
+          ...(code === null
+            ? { happened: IMPORT_WORDS.added }
+            : REFUSAL_WORDS[code]),
+        })),
+        nextAfterRow: nextAfter(found.rows),
       };
     },
   };

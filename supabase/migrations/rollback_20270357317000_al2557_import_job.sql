@@ -15,6 +15,7 @@ BEGIN
 END;
 $unconfirmed$;
 
+DROP FUNCTION public.read_data_import_outcomes(uuid, uuid, text, integer, integer);
 DROP FUNCTION public.record_import_outcomes(uuid, bigint, jsonb);
 DROP FUNCTION public.read_import_chunk(uuid, bigint);
 DROP FUNCTION public.read_import_job(uuid);
@@ -22,6 +23,7 @@ DROP FUNCTION public.read_import_job(uuid);
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
+DROP FUNCTION tenant_guard.read_data_import_outcomes(uuid, uuid, text, integer, integer);
 DROP FUNCTION tenant_guard.record_import_outcomes(uuid, uuid, bigint, jsonb);
 DROP FUNCTION tenant_guard.read_import_chunk(uuid, uuid, bigint);
 DROP FUNCTION tenant_guard.read_import_job(uuid, uuid);

@@ -422,6 +422,71 @@ export function describeImportJob(
       ]);
     });
 
+    it("shows the outcome of each row on the import, page by page", async () => {
+      const s = await confirmedImport(world, peopleFile(130), 1);
+
+      s.answers.next = ({ origin }) =>
+        origin.row === 3
+          ? { outcome: "refused", code: "person_exists" }
+          : undefined;
+
+      const read = async (outcome: string, afterRow = 0) =>
+        await s.queries.readOutcomes(s.caller(), {
+          importId: s.id,
+          outcome,
+          afterRow,
+        });
+
+      await expect(read("not_added")).resolves.toEqual({
+        outcome: "found",
+        rows: [],
+        nextAfterRow: undefined,
+      });
+      await s.start();
+      await s.drain();
+
+      await expect(read("not_added")).resolves.toEqual({
+        outcome: "found",
+        rows: [
+          {
+            row: 3,
+            happened: "This person is already in Asym.",
+            nextStep: "Check their record in the People list.",
+          },
+        ],
+        nextAfterRow: undefined,
+      });
+
+      const first = z
+        .object({ rows: z.array(z.json()), nextAfterRow: z.int() })
+        .parse(await read("added"));
+
+      expect(first.rows).toHaveLength(100);
+      expect(first.rows[0]).toEqual({ row: 2, happened: "Added" });
+      expect(first.rows[1]).toEqual({ row: 4, happened: "Added" });
+
+      await expect(read("added", first.nextAfterRow)).resolves.toMatchObject({
+        rows: { length: 29 },
+        nextAfterRow: undefined,
+      });
+
+      await expect(
+        s.queries.readOutcomes(s.caller(world.B), {
+          importId: s.id,
+          outcome: "added",
+        }),
+      ).resolves.toEqual({ outcome: "refused", code: "import_not_found" });
+      await expect(read("anything")).resolves.toEqual({
+        outcome: "refused",
+        code: "request_refused",
+      });
+      s.take("imports.view");
+      await expect(read("added")).resolves.toEqual({
+        outcome: "refused",
+        code: "access_refused",
+      });
+    });
+
     it("tries the chunk again when the owner is down, and gives the row no outcome", async () => {
       const s = await confirmedImport(world);
 

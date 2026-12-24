@@ -1,5 +1,6 @@
 import type { ImportPlanProblem } from "@asym/lib/import/text";
 
+import type { PersonRefusal } from "./import-owners";
 import type { ImportKind, ImportStatus } from "./import-records";
 
 export const KIND_WORDS: Readonly<Record<ImportKind, string>> = {
@@ -19,6 +20,7 @@ export const IMPORT_WORDS = {
   sameName: "Same name",
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
+  added: "Added",
 } as const;
 
 export const PROBLEM_WORDS: Readonly<
@@ -46,6 +48,26 @@ export const PROBLEM_WORDS: Readonly<
   missing_value: {
     happened: "A required value is missing.",
     nextStep: "Add the value to your file.",
+  },
+};
+
+export const REFUSAL_WORDS: Readonly<
+  Record<
+    PersonRefusal,
+    { readonly happened: string; readonly nextStep: string }
+  >
+> = {
+  value_not_accepted: {
+    happened: "A value in this row can't be used.",
+    nextStep: "Correct the row in your file.",
+  },
+  person_exists: {
+    happened: "This person is already in Asym.",
+    nextStep: "Check their record in the People list.",
+  },
+  owner_refused: {
+    happened: "This person couldn't be added.",
+    nextStep: "Add them in the People list.",
   },
 };
 

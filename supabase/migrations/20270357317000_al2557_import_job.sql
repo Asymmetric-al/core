@@ -12,6 +12,8 @@
 --    outcome yet, for the holder of its lease.
 -- 4. tenant_guard.record_import_outcomes: one outcome for each of those rows. It
 --    counts them on the import, and ends the import with the last one.
+-- 5. tenant_guard.read_data_import_outcomes: a human read for the Import page,
+--    the rows with one outcome, page by page. Row numbers and safe codes only.
 --
 -- Functions 2, 3 and 4 are worker entry points: service_role only, through a
 -- public wrapper that takes the dispatch request and no organization. The rows of
@@ -33,7 +35,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION tenant_guard.read_import_job
 -- (42723) and changes nothing. This file has committed when this read-only check
 -- is true:
---   SELECT to_regprocedure('public.record_import_outcomes(uuid, bigint, jsonb)') IS NOT NULL;
+--   SELECT to_regprocedure('public.read_data_import_outcomes(uuid, uuid, text, integer, integer)') IS NOT NULL;
 -- Down: rollback_20270357317000_al2557_import_job.sql, only while no import is confirmed.
 -- After the first confirmed import, repair forward.
 
@@ -549,6 +551,60 @@ REVOKE ALL ON FUNCTION tenant_guard.record_import_outcomes(uuid, uuid, bigint, j
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.record_import_outcomes(uuid, uuid, bigint, jsonb) TO service_role;
 
+CREATE FUNCTION tenant_guard.read_data_import_outcomes(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_outcome text,
+  p_after_row integer,
+  p_limit integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object('ordinal', page.row_number, 'code', page.reason_code)
+               ORDER BY page.row_number), '[]'::jsonb)
+        FROM (
+          SELECT o.row_number, o.reason_code
+            FROM public.imports_migration_row_outcomes AS o
+           WHERE o.tenant_id = v_import.tenant_id
+             AND o.environment = v_import.environment
+             AND o.import_id = v_import.id
+             AND o.outcome = p_outcome
+             AND o.row_number > p_after_row
+           ORDER BY o.row_number
+           LIMIT least(greatest(p_limit, 1), 200)
+        ) AS page));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_data_import_outcomes(uuid, uuid, text, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_data_import_outcomes(uuid, uuid, text, integer, integer) TO authenticated;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
@@ -641,6 +697,27 @@ ALTER FUNCTION public.record_import_outcomes(uuid, bigint, jsonb) OWNER TO postg
 REVOKE ALL ON FUNCTION public.record_import_outcomes(uuid, bigint, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.record_import_outcomes(uuid, bigint, jsonb) TO service_role;
+
+CREATE FUNCTION public.read_data_import_outcomes(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_outcome text,
+  p_after_row integer,
+  p_limit integer
+)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.read_data_import_outcomes(p_tenant_id, p_import_id, p_outcome, p_after_row, p_limit);
+$$;
+
+ALTER FUNCTION public.read_data_import_outcomes(uuid, uuid, text, integer, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_data_import_outcomes(uuid, uuid, text, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.read_data_import_outcomes(uuid, uuid, text, integer, integer) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 
