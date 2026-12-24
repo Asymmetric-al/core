@@ -35,7 +35,7 @@ participants may read.
 
 A sealed case belongs to one worker. Its records live in `private` tables that
 no role can select. The screens reach them only through the guarded functions
-of `20270357339700_al2899_sealed_care_cases.sql`; `docs/security/tenant-guard.md`
+of `20270357340500_al2899_sealed_care_cases.sql`; `docs/security/tenant-guard.md`
 lists them. The request and answer schemas are in
 `packages/database/sealed-care.ts`.
 
