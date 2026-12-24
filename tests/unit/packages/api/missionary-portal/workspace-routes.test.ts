@@ -27,6 +27,7 @@ import {
   POST_ACTIVITY,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
+import { taskCommandDone } from "../../../../../packages/api/tests/fixtures/missionary-task-command";
 import * as task from "../../../../../packages/api/src/missionary-portal/task";
 import * as taskCounts from "../../../../../packages/api/src/missionary-portal/task-counts";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
@@ -37,6 +38,7 @@ import * as posts from "../../../../../packages/api/src/posts";
 import * as post from "../../../../../packages/api/src/posts/post";
 import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../../packages/api/src/profile";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 let answer: string | null = null;
 
@@ -113,6 +115,7 @@ const RELEASED = [
   "missionary_workspace_follower_request_write",
   "missionary_workspace_donor_write",
   "missionary_workspace_post_delete",
+  "write_missionary_task",
 ];
 
 const COMMANDS = new Set([
@@ -127,14 +130,14 @@ const WORKER_RPCS = new Set([
   "missionary_own_partners",
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
+  "missionary_monthly_support",
   "missionary_own_tasks",
   "missionary_task_page",
   "missionary_task_counts",
-  "missionary_task_sort_key",
+  "missionary_task_command",
   "missionary_own_follower_requests",
   "update_missionary_partner",
   "record_missionary_partner_activity",
-  "write_missionary_task",
   "decide_follower_request",
   "delete_own_ministry_update",
   "update_own_profile",
@@ -448,7 +451,7 @@ beforeEach(() => {
       fake.changed &&
       (fn === "update_own_profile" ||
         fn === "update_missionary_partner" ||
-        fn === "write_missionary_task" ||
+        fn === "missionary_task_command" ||
         fn === "decide_follower_request")
     ) {
       return query(null, CHANGED_ERROR);
@@ -469,12 +472,16 @@ beforeEach(() => {
       return query({ tasks: [], next: null }, null, true);
     }
 
+    if (fn === "missionary_monthly_support") {
+      return query(NO_MONTHLY_SUPPORT, null, true);
+    }
+
     if (fn === "missionary_task_counts") {
       return query(NO_TASKS_COUNTED, null, true);
     }
 
-    if (fn === "missionary_task_sort_key") {
-      return query(100, null, true);
+    if (fn === "missionary_task_command") {
+      return query(taskCommandDone(ID), null, true);
     }
 
     if (fn === "update_own_profile") {
@@ -495,7 +502,6 @@ beforeEach(() => {
     }
 
     if (
-      fn === "write_missionary_task" ||
       fn === "decide_follower_request" ||
       fn === "record_missionary_partner_activity"
     ) {
@@ -630,20 +636,28 @@ const ROUTES: [string, () => Promise<Response>][] = [
   ["task create", () => tasks.POST(request("POST", "/x", { title: "Call" }))],
   [
     "task edit",
-    () => task.PATCH(request("PATCH", "/x", { title: "Call" }), params),
+    () =>
+      task.PATCH(
+        request("PATCH", "/x", { title: "Call", expectedVersion: 1 }),
+        params,
+      ),
   ],
   [
     "task move",
     () =>
       task.PATCH(
         request("PATCH", "/x", {
+          expectedVersion: 1,
           status: "waiting",
           place: { before_id: ID, after_id: null },
         }),
         params,
       ),
   ],
-  ["task delete", () => task.DELETE(request("DELETE"), params)],
+  [
+    "task delete",
+    () => task.DELETE(request("DELETE", "/x", { expectedVersion: 1 }), params),
+  ],
   ["follower requests", () => followers.GET(request("GET"))],
   [
     "follower decision",
@@ -717,7 +731,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       .filter(([fn]) => fn === "missionary_own_pledge_rows")
       .map(([, callArgs]) => callArgs);
 
-  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts with no id from the caller, pledges through missionary_own_pledge_rows, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
+  const monthlyReads = () =>
+    observed.rpc.mock.calls
+      .filter(([fn]) => fn === "missionary_monthly_support")
+      .map(([, callArgs]) => callArgs);
+
+  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
 
     const by = (table: string) =>
@@ -736,7 +755,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ).toEqual([["missionary_own_legacy_gifts"]]);
     expect(by("missionary_own_legacy_gifts")).toEqual([["tenant_id", TENANT]]);
     expect(by("donations")).toEqual([]);
-    expect(pledgeReads()).toEqual([{ p_active_only: true, p_limit: 500 }]);
+    expect(monthlyReads()).toEqual([{}]);
+    expect(pledgeReads()).toEqual([]);
 
     for (const table of ["donors", "posts"]) {
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
@@ -766,6 +786,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       "missionary_own_partners",
     );
     expect(pledgeReads()).toEqual([{ p_donor_ids: [ID], p_limit: 500 }]);
+    expect(monthlyReads()).toEqual([{ p_donor_ids: [ID] }]);
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
 

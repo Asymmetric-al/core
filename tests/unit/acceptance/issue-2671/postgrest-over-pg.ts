@@ -233,13 +233,13 @@ export function postgrestOverPg(options: {
           code: outcome.code,
           message: outcome.message,
           details: null,
-          hint: null,
+          hint: outcome.hint ?? null,
         },
         { status: 400 },
       );
     }
 
-    const body: unknown = JSON.parse(readText(outcome.rows[0]?.body));
+    const body: unknown = JSON.parse(readText(outcome.rows[0]?.body ?? "null"));
 
     const single = request.headers
       .get("accept")

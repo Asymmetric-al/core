@@ -75,6 +75,7 @@ import {
   month,
   send as sendPeriod,
   softClose,
+  tenantAdmin,
 } from "./accounting-periods-harness";
 import {
   accountFor,
@@ -1099,6 +1100,35 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         await expect(
           post(db, org, entryOf(books, { ...dated, entry_kind: "adjusting" })),
         ).resolves.toMatchObject(refusedBy("period_hard_closed"));
+      });
+    });
+
+    it("follows a hard-closed period as it is reopened step by step", async () => {
+      await inBooks(db, async (books) => {
+        const { org } = books;
+        const ordinary = entryOf(books, { entry_date: FOURTH });
+        const adjusting = { ...ordinary, entry_kind: "adjusting" };
+        await softClose(db, org, FOURTH);
+        await hardClose(db, org, FOURTH);
+
+        for (const entry of [ordinary, adjusting]) {
+          await expect(post(db, org, entry)).resolves.toMatchObject(
+            refusedBy("period_hard_closed"),
+          );
+          await expect(previewed(db, org, entry)).resolves.toMatchObject({
+            refusals: [{ reason: "period_hard_closed" }],
+          });
+        }
+
+        await act(db, org, "reopen_to_soft_closed", FOURTH);
+        await expect(post(db, org, ordinary)).resolves.toMatchObject(
+          refusedBy("period_soft_closed"),
+        );
+        await expect(post(db, org, adjusting)).resolves.toMatchObject(APPLIED);
+        await expect(
+          act(db, org, "reopen_to_open", FOURTH, await tenantAdmin(db, org)),
+        ).resolves.toMatchObject(APPLIED);
+        await expect(post(db, org, ordinary)).resolves.toMatchObject(APPLIED);
       });
     });
 

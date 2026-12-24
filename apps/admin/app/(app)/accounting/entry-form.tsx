@@ -30,6 +30,7 @@ import { TextField } from "./text-field";
 
 import type { Choice } from "./choice-field";
 import type { DraftLine } from "./entries-words";
+import type { Sending } from "./use-change";
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 
 export interface Writing {
@@ -257,9 +258,8 @@ export function EntryForm({
   writing: { correction, original },
   chart,
   entries,
-  pending,
+  sending,
   lineLimit = ENTRY_LINE_LIMIT,
-  onCheck,
   onCancel,
   children,
 }: {
@@ -267,9 +267,8 @@ export function EntryForm({
   writing: Writing;
   chart: AccountingChart;
   entries: AccountingEntries;
-  pending: boolean;
+  sending: Sending<AskedEntry>;
   lineLimit?: number;
-  onCheck: (entry: AskedEntry) => void;
   onCancel: () => void;
   children?: ReactNode;
 }) {
@@ -303,7 +302,7 @@ export function EntryForm({
     focusSoon(addButton);
   };
 
-  const check = (reason: string) => {
+  const askedEntry = (reason: string): AskedEntry => {
     const words = {
       entryDate: date,
       entryKind: kind,
@@ -312,23 +311,19 @@ export function EntryForm({
     };
 
     if (reversing && original) {
-      onCheck({ ...words, correction, correctsEntryId: original.entryId });
-
-      return;
+      return { ...words, correction, correctsEntryId: original.entryId };
     }
 
     const asked = lines.flatMap((line) => askedLine(line, choices) ?? []);
 
-    if (correction === "adjustment" && original) {
-      onCheck({
-        ...words,
-        correction,
-        correctsEntryId: original.entryId,
-        lines: asked,
-      });
-    } else {
-      onCheck({ ...words, correction: null, lines: asked });
-    }
+    return correction === "adjustment" && original
+      ? {
+          ...words,
+          correction,
+          correctsEntryId: original.entryId,
+          lines: asked,
+        }
+      : { ...words, correction: null, lines: asked };
   };
 
   return (
@@ -339,7 +334,7 @@ export function EntryForm({
       reasonLabel="Why are you making this entry?"
       submitLabel="Check entry"
       pendingLabel="Checking…"
-      pending={pending}
+      sending={sending}
       problems={[
         {
           id: `${id}-date`,
@@ -352,7 +347,7 @@ export function EntryForm({
               lineProblems(id, line, index + 1, choices),
             )),
       ]}
-      onSubmit={check}
+      changeOf={askedEntry}
       onCancel={onCancel}
       renderFields={(problemOf) => (
         <>

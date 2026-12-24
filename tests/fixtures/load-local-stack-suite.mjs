@@ -23,6 +23,7 @@ Object.assign(
     profile,
     authMailEnvFromStatus(status.stdout, {
       publishableKey: profile === "identity",
+      storageKeys: profile === "storedFiles",
     }),
   ),
 );

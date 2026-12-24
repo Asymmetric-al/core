@@ -53,6 +53,7 @@ export type FrameWorld = {
     project: string;
     organization: string;
     futureDomain: string;
+    fundButton: string;
     restricted: string;
     restrict: string;
     untouchedStandard: string;
@@ -250,6 +251,7 @@ export async function seedFrameWorld(
     project: "/frames-project",
     organization: "/frames-ministry",
     futureDomain: "/frames-domain",
+    fundButton: "/frames-fund-button",
     restricted: "/frames-restricted-link",
     restrict: "/frames-to-restrict",
     untouchedStandard: "/frames-untouched-standard",
@@ -369,6 +371,27 @@ export async function seedFrameWorld(
 
   await page(paths.futureDomain, campaign.body, {
     funds: campaign.referencedFundIds,
+  });
+
+  const appeal = serializePageForPublish(
+    {
+      title: "Books for the school",
+      slug: paths.fundButton.slice(1),
+      family: "standard",
+      layout: [
+        {
+          blockType: "call-to-action",
+          headline: "Every child reads",
+          buttonLabel: "Give books",
+          buttonHref: `/checkout?fund_id=${funds.org}`,
+        },
+      ],
+    },
+    options,
+  );
+
+  await page(paths.fundButton, appeal.body, {
+    funds: appeal.referencedFundIds,
   });
 
   const menu = serializeNavigationForPublish(

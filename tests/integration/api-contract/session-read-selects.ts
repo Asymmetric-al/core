@@ -90,7 +90,7 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
     table: "site_releases",
     match: "reach, doc_version_id, doc_updated_at, published_at",
     reason:
-      "Web Studio reads the live site_releases record on the caller's session; service_role has no privilege on site_releases.",
+      "Web Studio reads the live site_releases record on the caller's session, for one page and for its lists (page-publication.ts); service_role has no privilege on site_releases.",
   },
   {
     file: "packages/api/src/cms/publish/page-publication.ts",
@@ -101,9 +101,9 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
   },
   {
     file: "packages/api/src/cms/publish/page-publication.ts",
-    table: "site_releases",
-    match: "id, reach, doc_version_id, published_at",
+    table: "site_release_heads",
+    match: "doc_id, release_id",
     reason:
-      "Web Studio lists read live page releases on the caller's session; service_role has no privilege on site_releases.",
+      "The Web Studio dashboard reads live page release heads on the caller's session; service_role has no privilege on site_release_heads.",
   },
 ];

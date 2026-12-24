@@ -103,6 +103,13 @@ export function isNotAllowed(error: Error) {
   );
 }
 
+export function isUsedForSomethingElse(error: Error) {
+  return (
+    error instanceof RefusedWriteError &&
+    codedSchema.safeParse(error.payload).data?.code === "semantic_conflict"
+  );
+}
+
 const POLICY_ROUTE = `${ROUTE}/policy`;
 
 export const policyQueryKey = (choices: PolicyChoices | null) =>

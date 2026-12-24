@@ -7,6 +7,7 @@ import type {
   BooksAnswers,
   BooksRefusal,
 } from "@asym/api/admin/accounting/answer";
+import type { ConnectionRefusal } from "@asym/api/admin/accounting/connection-answer";
 
 export type Question = Exclude<
   keyof BooksAnswers,
@@ -98,11 +99,24 @@ export const NOT_ALLOWED =
 
 export const NOT_MANAGED = "Not managed in Asym";
 
-export const isKeptOrPreparedInAsym = ({
+export type BooksInAsym = Extract<
+  ConnectionRefusal,
+  "books_exist" | "books_in_preparation"
+>;
+
+export function booksInAsym({
   state,
   preparations,
-}: AccountingBooks) =>
-  state === "native" || preparations.some(({ decision }) => decision === null);
+}: AccountingBooks): BooksInAsym | null {
+  if (state === "native") {
+    return "books_exist";
+  }
+
+  return state === "not_managed" &&
+    preparations.some(({ decision }) => decision === null)
+    ? "books_in_preparation"
+    : null;
+}
 
 export const stateWords = (
   books: Pick<AccountingBooks, "state" | "kind"> | null,

@@ -157,7 +157,7 @@ export function EntryWriter({
       ? checked.preview.previewSha256
       : null;
 
-  const busy = posting.pending || check.isPending;
+  const busy = posting.sending.pending || check.isPending;
 
   return (
     <>
@@ -167,8 +167,12 @@ export function EntryWriter({
           writing={writing}
           chart={chart}
           entries={entries}
-          pending={check.isPending}
-          onCheck={(entry) => check.mutate(entry)}
+          sending={{
+            pending: check.isPending,
+            send: (entry) => check.mutate(entry),
+            stored: null,
+            onStored: () => undefined,
+          }}
           onCancel={onCancel}
         >
           {checkProblem}
@@ -196,14 +200,14 @@ export function EntryWriter({
                 disabled={busy}
                 focusableWhenDisabled
                 onClick={() =>
-                  posting.send({
+                  posting.sending.send({
                     legalEntityId: chart.legalEntityId,
                     entry: checked.entry,
                     previewSha256: sha256,
                   })
                 }
               >
-                {posting.pending ? "Posting…" : "Post entry"}
+                {posting.sending.pending ? "Posting…" : "Post entry"}
               </Button>
             ) : null}
             <Button

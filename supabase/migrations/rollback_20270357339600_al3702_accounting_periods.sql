@@ -1,8 +1,8 @@
--- Rollback of 20270357314000_al3702_accounting_periods.sql. Operator use only; the
+-- Rollback of 20270357339600_al3702_accounting_periods.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any period was closed or reopened. It restores the body that
--- 20270357270000 gave authz.assignment_capabilities(uuid).
+-- 20270357296000 gave authz.assignment_capabilities(uuid).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

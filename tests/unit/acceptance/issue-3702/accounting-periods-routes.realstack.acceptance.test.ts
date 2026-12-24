@@ -49,6 +49,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
     let signedIn: Staff | null = null;
+    let proof: "fresh" | "old" = "fresh";
 
     const caller = staffRequests("caller-token", async (url, request) => {
       if (!signedIn) {
@@ -62,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
         request,
         who.user,
         who.tenant,
-        async (name, args) => await callPeriods(db, who, name, args),
+        async (name, args) => await callPeriods(db, who, name, args, proof),
       );
     });
 
@@ -209,6 +210,28 @@ describe.skipIf(!ADMIN_URL)(
         await expect(full.json()).resolves.toMatchObject({
           code: "full_opening_not_allowed",
         });
+      });
+    });
+
+    it("asks for a fresh proof of identity before it reopens a hard closed month", async () => {
+      await inBooks(async (org) => {
+        await softClose(db, org, SECOND);
+        await hardClose(db, org, SECOND);
+
+        const command = closing({
+          action: "reopen_to_soft_closed",
+          expectedRevision: 2,
+        });
+
+        proof = "old";
+        const refused = await post(command);
+        expect(refused.status).toBe(403);
+        expect(refused.headers.get("x-asym-fresh-proof")).toBe("required");
+        await expect(refused.json()).resolves.toMatchObject({
+          code: "FRESH_PROOF_REQUIRED",
+        });
+        proof = "fresh";
+        expect((await post(command)).status).toBe(200);
       });
     });
 

@@ -15,6 +15,8 @@ const TABLE_RETURNING_RPCS = new Set([
   "web_studio_missionary_subject",
   "web_studio_fund_subject",
   "web_studio_site_live_host",
+  "web_studio_organization_giving_fund",
+  "web_studio_release_standing",
 ]);
 
 const IDENT_RE = /^[a-z_][a-z0-9_]*$/i;

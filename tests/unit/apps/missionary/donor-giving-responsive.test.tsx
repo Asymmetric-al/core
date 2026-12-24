@@ -33,6 +33,7 @@ if (!Reflect.has(Element.prototype, "scrollIntoView")) {
 function projectedGiftActivities(donorId: string) {
   const [projected] = buildMissionaryDonorRows({
     workerId: "giving-fixture-missionary",
+    monthlyDonorIds: [],
     donors: [
       {
         id: donorId,
@@ -207,6 +208,7 @@ test.each([
 
     const rows = buildMissionaryDonorRows({
       workerId,
+      monthlyDonorIds: [],
       donors: [
         {
           id: donorId,

@@ -53,6 +53,10 @@ import {
   isWebStudioCollectionSlug,
 } from "../collections/config";
 import {
+  PagePublicationBadge,
+  PagePublicationProvider,
+} from "../collections/shared/list-workspace/page-publication";
+import {
   DASHBOARD_DOCUMENTS_QUERY_KEY,
   pinnedDocumentKey,
   pinnedDocumentsURL,
@@ -95,8 +99,11 @@ function DocumentIcon({ slug }: { slug: string }) {
   return <Icon aria-hidden="true" className="size-4 text-muted-foreground" />;
 }
 
-/** Same three states, words and colours as the collection lists. */
 function DocumentStatusBadge({ document }: { document: DashboardDocument }) {
+  if (document.collectionSlug === "pages") {
+    return <PagePublicationBadge id={String(document.id)} />;
+  }
+
   if (document.isChanged) {
     return <Badge variant="warning">Changed</Badge>;
   }
@@ -429,7 +436,15 @@ function TabBody({
   // remounts the button that was pressed.
   return (
     <div aria-busy={query.isFetching} className="flex flex-col gap-3">
-      {listContent}
+      <PagePublicationProvider
+        pages={items.flatMap(({ id, collectionSlug, dateTime }) =>
+          collectionSlug === "pages"
+            ? [{ id: String(id), updatedAt: dateTime ?? null }]
+            : [],
+        )}
+      >
+        {listContent}
+      </PagePublicationProvider>
       <DocumentsPager
         page={page}
         totalDocs={totalDocs}

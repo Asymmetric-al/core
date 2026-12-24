@@ -26,7 +26,12 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { asGuard } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { confirmNativePolicy, prepare, start } from "./native-books-harness";
+import {
+  confirmNativePolicy,
+  prepare,
+  runWithProof,
+  start,
+} from "./native-books-harness";
 
 export const CHANGES = "private.accounting_period_changes";
 
@@ -66,6 +71,7 @@ export async function callPeriods(
   who: Staff,
   name: string,
   args: JsonObject,
+  proof: "fresh" | "old" = "fresh",
 ) {
   if (!isPeriodCall(name)) {
     throw new Error(`Unexpected call ${name}`);
@@ -78,12 +84,13 @@ export async function callPeriods(
     throw new Error(`Unexpected arguments for ${name}`);
   }
 
-  const answer = await asCaller(
-    db,
-    who,
-    periodSql(name),
-    periodParams(name, args),
-  );
+  const sql = periodSql(name);
+  const params = periodParams(name, args);
+
+  const answer =
+    proof === "old"
+      ? await runWithProof(db, who, proof, sql, params)
+      : await asCaller(db, who, sql, params);
 
   return answer.ok
     ? { data: answer.rows[0]?.r ?? null, error: null }

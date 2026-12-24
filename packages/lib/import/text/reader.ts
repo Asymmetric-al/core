@@ -52,7 +52,7 @@ function agreement(
 
 interface SeparatorOptions {
   readonly fileType: ImportTextFileType;
-  readonly encoding?: "windows-1252";
+  readonly encoding?: "windows-1252" | undefined;
 }
 
 function proposeFrom(
@@ -106,6 +106,44 @@ export async function proposeSeparatorInParts(
     first.done === true ? firstBlock(new Uint8Array()) : first.value,
     options,
   );
+}
+
+export async function readFirstRows(
+  source: Pick<ImportTextPartsSource, "parts">,
+  { separator, encoding }: Omit<ImportTextOptions, "headerRow">,
+  profile: ImportTargetProfile,
+): Promise<ImportTextResult<readonly ImportTextRow[]>> {
+  const blocks = blocksInParts(source.parts);
+  const first = await blocks.next();
+
+  await blocks.return();
+
+  if (first.done === true) {
+    return { ok: true, value: [] };
+  }
+
+  const decoded = createDecoder(encoding)(first.value);
+
+  if (decoded === null) {
+    return { ok: false, code: "encoding_unknown" };
+  }
+
+  const rows: ImportTextRow[] = [];
+
+  for (const record of createRecordReader(
+    separator,
+    resolveProfile(profile).bounds,
+  )(decoded.content, first.value.last)) {
+    if (!record.ok) {
+      return record;
+    }
+
+    if (!record.value.cells.every((cell) => isBlank(cell))) {
+      rows.push(record.value);
+    }
+  }
+
+  return { ok: true, value: rows };
 }
 
 function createRowReader(

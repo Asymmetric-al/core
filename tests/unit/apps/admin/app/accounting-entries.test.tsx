@@ -576,9 +576,13 @@ describe("AL-3702: an entry by hand", () => {
         writing={{ correction: null, original: null }}
         chart={chart}
         entries={shown}
-        pending={false}
+        sending={{
+          pending: false,
+          send: vi.fn<(asked: AskedEntry) => void>(),
+          stored: null,
+          onStored: vi.fn<(asWritten: boolean) => void>(),
+        }}
         lineLimit={3}
-        onCheck={vi.fn<(asked: AskedEntry) => void>()}
         onCancel={vi.fn<() => void>()}
       />,
     );

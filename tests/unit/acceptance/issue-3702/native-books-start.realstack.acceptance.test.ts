@@ -1709,12 +1709,16 @@ describe.skipIf(!ADMIN_URL)(
           "private.native_periods",
           "private.native_policy_asked",
           "private.native_posting_admission",
+          "private.outside_books_refusal",
           "private.post_native_entry",
           "tenant_guard.abandon_native_books",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
+          "tenant_guard.begin_accounting_connection",
           "tenant_guard.change_accounting_account",
           "tenant_guard.change_accounting_period",
+          "tenant_guard.confirm_accounting_connection",
+          "tenant_guard.consume_accounting_connection",
           "tenant_guard.post_accounting_entry",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
@@ -1722,6 +1726,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
           "tenant_guard.record_board_designation",
+          "tenant_guard.stage_accounting_connection",
         ]);
       });
     });
