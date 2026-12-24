@@ -122,8 +122,7 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
 };
 
 const RELEASES_IN_ASYM = {
-  description:
-    "Gifts your team released to your books. They aren’t posted yet.",
+  description: "Gifts your team released and posted to your books.",
   status: "Listed above",
 };
 

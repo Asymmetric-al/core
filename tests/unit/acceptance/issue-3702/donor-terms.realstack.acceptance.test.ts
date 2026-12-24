@@ -230,18 +230,20 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual(refused("terms_not_found"));
         }));
 
-      it("lets a decided conditional gift, and one held as an agent, still wait", () =>
+      it("asks only for the books once a gift is decided as conditional or as held for others", () =>
         inTx(db, async () => {
           const world = await kit.books();
 
-          for (const [extra, kind] of [
-            [{ p_support_condition: "conditional" }, "conditional_gift"],
-            [{ p_held_as: "agent" }, "gift_held_as_agent"],
-          ] as const) {
+          for (const extra of [
+            { p_support_condition: "conditional" },
+            { p_held_as: "agent" },
+          ]) {
             const fund = await kit.fund(world);
             const gift = await kit.gift(world, [{ fund, amount: 2550 }]);
             await decide(db, world, await kit.shownTerms(world, fund), extra);
-            await expect(kit.kindOf(gift, world.tenant)).resolves.toBe(kind);
+            await expect(kit.kindOf(gift, world.tenant)).resolves.toBe(
+              "books_or_owner_not_recorded",
+            );
           }
         }));
 

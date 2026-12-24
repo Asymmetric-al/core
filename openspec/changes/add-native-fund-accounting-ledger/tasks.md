@@ -120,7 +120,10 @@ and 6.1.
       its Fund. Book a conditional gift, and money held only as an agent, as a
       liability. Test a refund of each: for a conditional gift before, halfway and
       after its condition is met, and for agent money before and after it was passed
-      on. Compare the result with the External effect of the same fact.
+      on. Compare the result with the External effect of the same fact. Built so far:
+      a release posts each gift that isn't given toward a missionary, in its own
+      transaction, as income or as one of the two liabilities; refunds, corrections
+      and gifts toward a missionary are still open.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,

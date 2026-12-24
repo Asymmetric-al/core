@@ -40,7 +40,11 @@ import {
   enter,
 } from "./accounting-effects-harness";
 import type { Books } from "./accounting-effects-harness";
-import { COMBINATIONS, confirm } from "./accounting-policy-harness";
+import {
+  COMBINATIONS,
+  confirm,
+  underFirstRules,
+} from "./accounting-policy-harness";
 import { declare } from "./accounting-source-readiness-harness";
 
 const NOTHING = { intents: 0, lines: 0, units: 0 };
@@ -181,7 +185,7 @@ describe.skipIf(!ADMIN_URL)(
             credit: "100",
             purpose: "fee_cover",
             fund_id: fee?.fund,
-            donor_restriction: "not_applicable",
+            donor_restriction: "without_donor_restrictions",
           },
         ]);
         await expect(kit.unitsOf(gift)).resolves.toStrictEqual(
@@ -236,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
             accounting_date: source?.day,
             accounting_period: "FY26-P03",
           },
-          policy: { version: 1, sha256: source?.rules, rules_version: 1 },
+          policy: { version: 1, sha256: source?.rules, rules_version: 2 },
           posting_owner: { owner: "asym", from: "2020-01-01", until: null },
           corrects: null,
         });
@@ -293,13 +297,55 @@ describe.skipIf(!ADMIN_URL)(
     it.each([
       ["conditional_gift", { condition: "conditional" }],
       ["gift_held_as_agent", { held_as: "agent" }],
-    ])("lets a %s wait, whole", (reason, terms) =>
+    ])(
+      "lets a %s wait, whole, under the first version of the rules",
+      (reason, terms) =>
+        inTx(db, async () => {
+          const org = await kit.books({ confirmed: false });
+          await underFirstRules(db, async () => await confirm(db, org));
+          const gift = await kit.gift(org, await split(org));
+          await kit.setting("terms", { "2": terms });
+          await expect(seen(org, gift)).resolves.toStrictEqual(waits(reason));
+        }),
+    );
+
+    it("still admits an ordinary gift under the first version of the rules", () =>
       inTx(db, async () => {
-        const org = await kit.books();
-        const gift = await kit.gift(org, await split(org));
-        await kit.setting("terms", { "2": terms });
-        await expect(seen(org, gift)).resolves.toStrictEqual(waits(reason));
-      }),
+        const org = await kit.books({ confirmed: false });
+        await underFirstRules(db, async () => await confirm(db, org));
+        const gift = await kit.gift(org);
+        await expect(admit(db, { ...org, gift })).resolves.toMatchObject({
+          outcome: "applied",
+        });
+      }));
+
+    it.each([
+      ["conditional_gift_liability", { condition: "conditional" }],
+      ["agent_gift_liability", { held_as: "agent" }],
+      ["agent_gift_liability", { held_as: "agent", condition: "conditional" }],
+    ])(
+      "admits a gift as %s for books kept elsewhere too (%j)",
+      (liability, terms) =>
+        inTx(db, async () => {
+          const org = await kit.books();
+          const gift = await kit.gift(org, await split(org));
+          await kit.setting("terms", { "2": terms });
+          await expect(admit(db, { ...org, gift })).resolves.toMatchObject({
+            outcome: "applied",
+          });
+
+          const credited = (await kit.linesOf(gift)).filter(
+            ({ credit }) => credit !== null,
+          );
+
+          expect(
+            credited.map((one) => [one.account_role, one.donor_restriction]),
+          ).toStrictEqual([
+            ["contribution_income", "without_donor_restrictions"],
+            [liability, "not_applicable"],
+            ["contribution_income", "without_donor_restrictions"],
+          ]);
+        }),
     );
 
     it.each([
@@ -1129,6 +1175,8 @@ describe.skipIf(!ADMIN_URL)(
       deductibility_source: "legal_entity",
       terms_key: "no_words_saved",
       terms_version: 1,
+      support_condition: "unconditional",
+      held_as: "own",
       ...extra,
     });
 
@@ -1139,6 +1187,8 @@ describe.skipIf(!ADMIN_URL)(
       deductibility_source: "fee_cover",
       terms_key: null,
       terms_version: null,
+      support_condition: null,
+      held_as: null,
     };
 
     const splits = sample(
@@ -1191,7 +1241,123 @@ describe.skipIf(!ADMIN_URL)(
       }
     }, 120_000);
 
+    it("says the same about a gift for books kept elsewhere and for Asym's own, but for the Fund of each debit", async () => {
+      const other = "00000000-0000-4000-8000-000000000010";
+
+      const lines = [
+        line(1, { amount: 6000, donor_restriction: "with_donor_restrictions" }),
+        line(2, {
+          amount: 4000,
+          fund_id: other,
+          support_condition: "conditional",
+        }),
+        line(3, { amount: 2500, fund_id: other, held_as: "agent" }),
+        line(4, { ...feeLine, amount: 180 }),
+      ];
+
+      const booked = async (extra: JsonObject) =>
+        listOf(
+          (await contentOf(db, contentFacts(12_680, extra), lines)).effect,
+          "lines",
+        );
+
+      const elsewhere = await booked({});
+      const own = await booked({ destination: "core_ledger" });
+
+      const credits = (all: typeof own) =>
+        all
+          .filter(({ side }) => side === "credit")
+          .map(({ ordinal: _, ...rest }) => rest);
+
+      expect(credits(own)).toStrictEqual(credits(elsewhere));
+      expect(
+        credits(own).map((one) => [
+          one.account_role,
+          one.amount,
+          one.fund_id,
+          one.purpose,
+          one.donor_restriction,
+          one.support_condition,
+        ]),
+      ).toStrictEqual([
+        [
+          "contribution_income",
+          6000,
+          line(1).fund_id,
+          "gift",
+          "with_donor_restrictions",
+          "unconditional",
+        ],
+        [
+          "conditional_gift_liability",
+          4000,
+          other,
+          "gift",
+          "not_applicable",
+          "conditional",
+        ],
+        [
+          "agent_gift_liability",
+          2500,
+          other,
+          "gift",
+          "not_applicable",
+          "not_applicable",
+        ],
+        [
+          "contribution_income",
+          180,
+          line(1).fund_id,
+          "fee_cover",
+          "without_donor_restrictions",
+          "not_applicable",
+        ],
+      ]);
+      expect(
+        own
+          .filter(({ side }) => side === "debit")
+          .map(({ fund_id, amount }) => [fund_id, amount]),
+      ).toStrictEqual([
+        [line(1).fund_id, 6180],
+        [other, 6500],
+      ]);
+      expect(
+        elsewhere
+          .filter(({ side }) => side === "debit")
+          .map(({ fund_id, amount }) => [fund_id, amount]),
+      ).toStrictEqual([[null, 12_680]]);
+    });
+
     it.each<[string, JsonObject, JsonObject[]]>([
+      [
+        "a condition outside the list",
+        contentFacts(100),
+        [line(1, { support_condition: "perhaps" })],
+      ],
+      [
+        "money held in a way outside the list",
+        contentFacts(100),
+        [line(1, { held_as: "loan" })],
+      ],
+      [
+        "a condition on the fee line",
+        contentFacts(100),
+        [line(1, { ...feeLine, support_condition: "conditional" })],
+      ],
+      [
+        "a gift the confirmed rules have no account for",
+        contentFacts(100, {
+          credit_roles: { gift_posted: "contribution_income" },
+        }),
+        [line(1, { support_condition: "conditional" })],
+      ],
+      [
+        "a condition that the rules would book as income",
+        contentFacts(100, {
+          credit_roles: { conditional_gift: "contribution_income" },
+        }),
+        [line(1, { support_condition: "conditional" })],
+      ],
       ["lines that fall short", contentFacts(300), [line(1), line(2)]],
       ["lines that go over", contentFacts(100), [line(1), line(2)]],
       ["no line", contentFacts(100), []],

@@ -22,6 +22,7 @@ import { Day, useMonthName } from "./moment";
 import { ReadingFailed } from "./reading-failed";
 import { ReleaseItems } from "./release-list";
 import { ReleaseReviewSteps } from "./release-review";
+import { partWords } from "./release-words";
 import { useRelease, useReleaseList, useReleaseReview } from "./use-releases";
 
 import type { ReviewMonth } from "@asym/api/admin/accounting/releases-answer";
@@ -129,9 +130,8 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
           Releases
         </h2>
         <p className="text-sm text-muted-foreground">
-          Review the gifts of a month, then release them. A release fixes which
-          gifts go into your books and how. “Released” isn’t “posted”: Asym
-          can’t record releases in your books yet.
+          Review the gifts of a month, then release them. A release posts each
+          gift to your books as an entry of its own.
         </p>
       </div>
       {failed ? (
@@ -160,9 +160,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
           </ReleaseReviewSteps>
           {review.nextAfter || place.after ? (
             <div className="flex flex-col gap-2 text-sm">
-              <p className="text-muted-foreground">
-                This looks at {review.limit} gifts at a time.
-              </p>
+              <p className="text-muted-foreground">{partWords(review)}</p>
               <div className="flex flex-wrap gap-2">
                 {place.after ? (
                   <Button

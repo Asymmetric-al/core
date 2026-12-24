@@ -22590,6 +22590,7 @@ export type Database = {
           p_chart_entry_id: string | null;
           p_fund_id: string | null;
           p_legal_entity_id: string | null;
+          p_origin?: string | null;
           p_period_start: string | null;
           p_tenant_id: string;
         };
