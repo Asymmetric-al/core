@@ -110,7 +110,7 @@ export function ProblemSummary({
             <li key={`${id}-${message}`}>
               <a
                 href={`#${id}`}
-                className="underline underline-offset-4"
+                className="inline-block py-0.5 underline underline-offset-4"
                 onClick={(event) => {
                   event.preventDefault();
                   document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus();

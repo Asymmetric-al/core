@@ -217,7 +217,7 @@ function StepButtons({
   onCancel: () => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
       {children}
       <Button
         type="button"
@@ -447,10 +447,10 @@ export function StatementImport({
     if (look.data?.state === "already_imported") {
       return (
         <StepProblem
-          title="This file was already imported"
+          title="Already imported"
           error={
             new Error(
-              "It is in your list of statements. Choose another file, or replace that statement.",
+              "This file is in your list of statements. Choose another file, or replace that statement.",
             )
           }
         />
@@ -459,7 +459,7 @@ export function StatementImport({
 
     return look.data?.state === "unreadable" ? (
       <StepProblem
-        title="This file can’t be read like this"
+        title="This file can’t be read"
         error={new Error(BANK_FILE_PROBLEMS[look.data.problem])}
       />
     ) : null;
@@ -530,7 +530,7 @@ export function StatementImport({
           wrongRows.length > 0 ? (
             <ProblemSummary
               ref={rowSummary}
-              title="Nothing was imported. These rows can’t be read"
+              title="These rows can’t be read"
               problems={wrongRows}
             />
           ) : null
@@ -590,7 +590,7 @@ export function StatementImport({
           {problems.list("Some answers are missing")}
           {gone ? (
             <StepProblem
-              title="The file has to be chosen again"
+              title="Choose the file again"
               error={new Error(BANK_REFUSED.file_missing)}
             />
           ) : null}

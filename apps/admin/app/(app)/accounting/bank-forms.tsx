@@ -282,7 +282,7 @@ export function ConfirmForm({
             }
             problem={problemOf(`${id}-direction`)}
           />
-          <div className="grid items-start gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <TextField
               id={`${id}-date`}
               label="Date at the bank"

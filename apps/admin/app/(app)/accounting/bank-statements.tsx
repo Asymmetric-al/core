@@ -88,7 +88,7 @@ function StatementItem({
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`Download the file of ${name}`}
+              aria-label={`Download file of ${name}`}
               onClick={() =>
                 runDetached(
                   download(statementFilePath(statement.fileId), {

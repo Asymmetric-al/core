@@ -155,8 +155,25 @@ export const wordsIn = (file: BankFileColumns, column: string) =>
 export const wordId = (field: ReadingField, index: number) =>
   `${field}-${index}`;
 
-const COLUMN = "Choose a column.";
-const ANSWER = "Choose an answer.";
+type AskedField = Exclude<ReadingField, "directionWords" | "statusWords">;
+
+const ASKED: Record<AskedField, string> = {
+  dateColumn: "Choose the column with the date.",
+  descriptionColumn: "Choose the column with the description.",
+  referenceColumn: "Choose the column with the bank’s own reference.",
+  amountColumn: "Choose the column with the amount.",
+  moneyInColumn: "Choose the column with money in.",
+  moneyOutColumn: "Choose the column with money out.",
+  wordsColumn: "Choose the column that says in or out.",
+  statusColumn: "Choose the column that says which rows are pending.",
+  accountColumn: "Choose the column with the account number.",
+  currencyColumn: "Choose the column with the currency.",
+  dateOrder: "Say how the dates are written.",
+  decimalMark: "Say what marks the decimals.",
+  amountKind: "Say how the file shows amounts.",
+  moneyOut: "Say how the file shows money out.",
+  statusKind: "Say whether the file marks pending rows.",
+};
 
 interface FieldProblem {
   field: string;
@@ -241,7 +258,7 @@ export function draftProblems(
 
   for (const [field, column] of usedColumns(draft)) {
     if (!known.has(column)) {
-      problems.push({ field, message: COLUMN });
+      problems.push({ field, message: ASKED[field] });
     } else if (taken.has(column)) {
       problems.push({
         field,
@@ -252,7 +269,7 @@ export function draftProblems(
     taken.add(column);
   }
 
-  const answers: ReadingField[] = ["dateOrder", "decimalMark"];
+  const answers: AskedField[] = ["dateOrder", "decimalMark"];
 
   if (draft.amountKind === "") {
     answers.push("amountKind");
@@ -266,7 +283,7 @@ export function draftProblems(
 
   for (const field of answers) {
     if (draft[field] === "") {
-      problems.push({ field, message: ANSWER });
+      problems.push({ field, message: ASKED[field] });
     }
   }
 

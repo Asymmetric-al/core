@@ -745,6 +745,13 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             send(db, org, "import_bank_statement", again),
           ).resolves.toEqual(refused("file_missing"));
+          await expect(
+            check(db, org, {
+              account,
+              rows: MARCH,
+              fileId: readText(command.p_file_id),
+            }),
+          ).resolves.toEqual({ data: refused("file_missing"), error: null });
         });
       });
 
@@ -1010,6 +1017,16 @@ describe.skipIf(!ADMIN_URL)(
               p_rows: rows,
             }),
           ).resolves.toMatchObject({ data: refused("rows_match_twice") });
+          await expect(
+            callBank(db, org.finance, "import_bank_statement", {
+              ...(await importing(db, org, {
+                account,
+                rows: [later],
+                file: "twice",
+              })),
+              p_rows: rows,
+            }),
+          ).resolves.toMatchObject({ data: refused("rows_match_twice") });
         });
       });
     });
@@ -1152,6 +1169,55 @@ describe.skipIf(!ADMIN_URL)(
               ...without,
             }),
           ).resolves.toEqual(refusal);
+        });
+      });
+
+      it("brings back no earlier row beside the same one that came without its reference since", async () => {
+        await withAccount(async (org, account) => {
+          const before = bankRow("2026-03-05", -700, "SHOP", {
+            reference: "R-1",
+          });
+
+          await admitted(db, org, { account, rows: [before] });
+
+          const second = await admitted(
+            db,
+            org,
+            { account, rows: [{ ...before, cents: -750 }] },
+            { p_accepts_changes: true },
+          );
+
+          const sending = { account, rows: [before], file: "without" };
+
+          const p_rows = sent([before]).map((row) => ({
+            ...row,
+            reference: null,
+          }));
+
+          const { data } = await callBank(
+            db,
+            org.finance,
+            "check_bank_statement",
+            { ...(await checking(db, org, sending)), p_rows },
+          );
+
+          const third = await send(db, org, "import_bank_statement", {
+            ...(await importing(db, org, sending)),
+            p_rows,
+            p_comparison_sha256: readText(readRow(data).comparison_sha256),
+          });
+
+          expect(third).toMatchObject({ ...APPLIED, new_count: 1 });
+          await expect(
+            send(db, org, "withdraw_bank_statement", withdrawing(org, second)),
+          ).resolves.toMatchObject({
+            ...APPLIED,
+            withdrawn_count: 1,
+            restored_count: 0,
+          });
+          await expect(shown(db, org)).resolves.toMatchObject([
+            { amount_minor: 700, statement_id: third.statement_id },
+          ]);
         });
       });
 
@@ -1658,6 +1724,27 @@ describe.skipIf(!ADMIN_URL)(
           [from],
         );
       };
+
+      it("counts no row again that names only a withdrawn statement", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: [FEE] });
+          const [row] = await shown(db, org);
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, statement),
+          );
+
+          await expect(
+            copy(readText(row?.observation_id), {}),
+          ).resolves.toMatchObject({
+            code: "23514",
+            message:
+              "bank_evidence_observations: a withdrawn statement vouches for nothing",
+          });
+        });
+      });
 
       it("counts a row once, keeps lanes apart and never calls staff evidence a statement", async () => {
         await withAccount(async (org, account) => {

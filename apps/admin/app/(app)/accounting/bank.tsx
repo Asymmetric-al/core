@@ -49,8 +49,8 @@ type Task =
 
 const TITLES = {
   loading: "Loading your bank activity",
-  failed: "Your bank activity couldn’t load",
-  old: "This bank activity may be old",
+  failed: "Bank activity didn’t load",
+  old: "This list may be old",
 };
 
 const ALL = "all";
@@ -79,7 +79,7 @@ function Filters({
       aria-label="Which rows to show"
       className="flex flex-col gap-3"
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <ChoiceField
           id={`${id}-account`}
           label="Bank account"
@@ -458,7 +458,7 @@ export function BankActivity({
             {reading.olderFailed ? (
               <Alert variant="destructive">
                 <AlertCircle aria-hidden="true" />
-                <AlertTitle>Older rows couldn’t load</AlertTitle>
+                <AlertTitle>Older rows didn’t load</AlertTitle>
               </Alert>
             ) : null}
             {reading.more ? (

@@ -19,29 +19,29 @@ import type { ChangeTitles } from "./use-change";
 
 export const CHANGE_TITLES: Record<BankChange["kind"], ChangeTitles> = {
   account: {
-    refused: "The bank account wasn’t added",
-    lost: "The bank account isn’t confirmed",
-    saved: "The bank account was added",
+    refused: "The account wasn’t added",
+    lost: "The account isn’t confirmed",
+    saved: "The account was added",
   },
   confirm: {
-    refused: "Your confirmation wasn’t saved",
-    lost: "We don’t know if your confirmation was saved",
-    saved: "Your confirmation was saved",
+    refused: "It wasn’t saved",
+    lost: "Your save isn’t confirmed",
+    saved: "Confirmation saved",
   },
   withdraw_confirmation: {
-    refused: "The confirmation wasn’t withdrawn",
-    lost: "We don’t know if the confirmation was withdrawn",
-    saved: "The confirmation was withdrawn",
+    refused: "It wasn’t withdrawn",
+    lost: "Withdrawal isn’t confirmed",
+    saved: "Confirmation withdrawn",
   },
   withdraw_statement: {
-    refused: "The statement wasn’t withdrawn",
-    lost: "We don’t know if the statement was withdrawn",
-    saved: "The statement was withdrawn",
+    refused: "It wasn’t withdrawn",
+    lost: "Withdrawal isn’t confirmed",
+    saved: "Statement withdrawn",
   },
   import: {
-    refused: "The statement wasn’t imported",
-    lost: "We don’t know if the statement was imported",
-    saved: "The statement was imported",
+    refused: "It wasn’t imported",
+    lost: "The import isn’t confirmed",
+    saved: "Statement imported",
   },
 };
 
@@ -67,22 +67,22 @@ export function changedWords(changed: BankChanged) {
   switch (changed.kind) {
     case "account": {
       return {
-        title: "The bank account was added",
+        title: "The account was added",
         details: ["You can import a statement for it now."],
       };
     }
 
     case "confirm": {
-      return { title: "Your confirmation was saved", details: [] };
+      return { title: "Confirmation saved", details: [] };
     }
 
     case "withdraw_confirmation": {
-      return { title: "The confirmation was withdrawn", details: [] };
+      return { title: "Confirmation withdrawn", details: [] };
     }
 
     case "withdraw_statement": {
       return {
-        title: "The statement was withdrawn",
+        title: "Statement withdrawn",
         details: [
           `${counted(changed.withdrawnCount)} withdrawn.`,
           ...(changed.restoredCount > 0
@@ -96,8 +96,8 @@ export function changedWords(changed: BankChanged) {
 
     case "already_imported": {
       return {
-        title: "This file is already imported",
-        details: ["It is in your list of statements once."],
+        title: "Already imported",
+        details: ["This file is in your list of statements, once."],
       };
     }
 
@@ -105,7 +105,7 @@ export function changedWords(changed: BankChanged) {
       const { newCount, changedCount, alreadyCount, leftOutCount } = changed;
 
       return {
-        title: "The statement was imported",
+        title: "Statement imported",
         details: [
           `${counted(newCount, "new row")}.`,
           ...(changedCount > 0
@@ -201,10 +201,18 @@ export const currencyChoices = Object.keys(CURRENCY_METADATA).map((code) => ({
 
 const lettersIn = (text: string) => (text.match(/./gsu) ?? []).length;
 
-export const labelProblem = (label: string) =>
-  label.trim() === "" || lettersIn(label.trim()) > BANK_LABEL_LIMIT
-    ? BANK_REFUSED.account_label_invalid
-    : undefined;
+const digitsIn = (text: string) =>
+  (text.normalize("NFKC").match(/\p{Nd}/gu) ?? []).length;
+
+export function labelProblem(label: string) {
+  const name = label.trim();
+
+  if (name === "" || lettersIn(name) > BANK_LABEL_LIMIT) {
+    return BANK_REFUSED.account_label_invalid;
+  }
+
+  return digitsIn(name) > 4 ? BANK_REFUSED.account_label_has_number : undefined;
+}
 
 export const last4Problem = (last4: string) =>
   last4.trim() === "" || /^\d{4}$/u.test(last4.trim())

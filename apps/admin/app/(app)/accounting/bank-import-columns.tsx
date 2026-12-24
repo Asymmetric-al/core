@@ -4,6 +4,7 @@ import type {
   BankFileColumns,
   BankFileLayout,
 } from "@asym/api/admin/accounting/bank-answer";
+import { ScrollArea } from "@asym/ui/components/shadcn/scroll-area";
 import {
   Table,
   TableBody,
@@ -13,6 +14,8 @@ import {
   TableHeader,
   TableRow,
 } from "@asym/ui/components/shadcn/table";
+
+import { useId } from "react";
 
 import { RadioQuestion } from "./books-form";
 import {
@@ -71,7 +74,7 @@ export function LayoutFields({
       }));
 
   return (
-    <div className="grid items-start gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
       <ChoiceField
         id={`${id}-${LAYOUT_FIELD}`}
         label="What stands between the columns?"
@@ -115,32 +118,40 @@ export function LayoutFields({
 export function FirstRows({ file }: { file: BankFileColumns }) {
   const columns = file.columns.map(({ column }) => column);
 
+  const captionId = useId();
+
   return (
-    <Table>
-      <TableCaption className="sr-only">
-        The first rows of the file, as they are
-      </TableCaption>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Row</TableHead>
-          {columns.map((column) => (
-            <TableHead key={column}>{columnName(file, column)}</TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {file.firstRows.map(({ row, cells }) => (
-          <TableRow key={row}>
-            <TableHead scope="row">{row}</TableHead>
+    <ScrollArea
+      className="[&_[data-slot=table-container]]:overflow-visible"
+      scrollbars="horizontal"
+      viewportProps={{ role: "region", "aria-labelledby": captionId }}
+    >
+      <Table>
+        <TableCaption id={captionId} className="sr-only">
+          The first rows of the file, as they are
+        </TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Row</TableHead>
             {columns.map((column) => (
-              <TableCell key={column}>
-                <div className="max-w-60 truncate">{cells[column - 1]}</div>
-              </TableCell>
+              <TableHead key={column}>{columnName(file, column)}</TableHead>
             ))}
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {file.firstRows.map(({ row, cells }) => (
+            <TableRow key={row}>
+              <TableHead scope="row">{row}</TableHead>
+              {columns.map((column) => (
+                <TableCell key={column}>
+                  <div className="max-w-60 truncate">{cells[column - 1]}</div>
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </ScrollArea>
   );
 }
 
@@ -165,7 +176,7 @@ function WordFields({
   const target = field === "wordsColumn" ? "directionWords" : "statusWords";
 
   return words ? (
-    <div className="grid items-start gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
       {words.map((word, index) => (
         <ChoiceField
           key={word}
@@ -241,7 +252,7 @@ export function ColumnFields({
 
   return (
     <>
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
         {column("dateColumn", "Date")}
         <ChoiceField
           id={`${id}-dateOrder`}
@@ -265,7 +276,7 @@ export function ColumnFields({
       </div>
       {answer("amountKind", "How does the file show amounts?", AMOUNT_KINDS)}
       {amountKind === "" ? null : (
-        <div className="grid items-start gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           {amountKind === "two_columns" ? (
             <>
               {column("moneyInColumn", "Money in")}
@@ -300,7 +311,7 @@ export function ColumnFields({
             COLUMN_OUT,
           )
         : null}
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
         <ChoiceField
           id={`${id}-decimalMark`}
           label="What marks the decimals?"
@@ -324,7 +335,7 @@ export function ColumnFields({
       )}
       {statusKind === "words" ? (
         <>
-          <div className="grid items-start gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             {column("statusColumn", "Which column says it?")}
           </div>
           <WordFields
@@ -338,7 +349,7 @@ export function ColumnFields({
           />
         </>
       ) : null}
-      <div className="grid items-start gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
         {column("accountColumn", "Account number", { required: false })}
         {column("currencyColumn", "Currency", { required: false })}
       </div>

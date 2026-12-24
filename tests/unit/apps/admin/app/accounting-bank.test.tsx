@@ -431,6 +431,13 @@ describe("AL-1086: what the bank activity shows", () => {
     ).toBeNull();
   });
 
+  it("names each file button with the words it shows", async () => {
+    const view = await ready();
+    expect(
+      view.getByRole("button", { name: /^Download file of /u }).textContent,
+    ).toBe("Download file");
+  });
+
   it("offers no change to a person who may only read", async () => {
     const view = await ready(false);
     expect(view.getByText("DEPOSIT 0330")).toBeTruthy();
@@ -445,7 +452,7 @@ describe("AL-1086: what the bank activity shows", () => {
   it("says when nothing could be read, and reads again on request", async () => {
     answers.GET = refused("unavailable", "x", 503);
     const view = show();
-    await view.findByText("Your bank activity couldn’t load");
+    await view.findByText("Bank activity didn’t load");
     expect(view.queryByText("There are no rows yet.")).toBeNull();
     answers.GET = found();
     click(view, "Try again");
@@ -484,7 +491,7 @@ describe("AL-1086: what the bank activity shows", () => {
     const view = await ready();
     answers.GET = lost;
     click(view, "Show older rows");
-    await view.findByText("Older rows couldn’t load");
+    await view.findByText("Older rows didn’t load");
     expect(view.getByText("DEPOSIT 0330")).toBeTruthy();
     answers.GET = found({ observations: [byHand] });
     click(view, "Try again");
@@ -529,7 +536,7 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     write(view, "Last four digits (optional)", "9021");
     click(view, "Add bank account");
     await expect(
-      view.findByText("The bank account was added"),
+      view.findByText("The account was added"),
     ).resolves.toBeTruthy();
     expect(bodiesOf("accounts")).toMatchObject([
       {
@@ -542,22 +549,35 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     await headed();
   });
 
+  it.each(["Operating 123456789", "Operating １２３４５", "Operating 12-34-5"])(
+    "never sends a name that holds an account number: %s",
+    async (label) => {
+      const view = await ready();
+      click(view, "Add a bank account");
+      write(view, "Name", label);
+      click(view, "Add bank account");
+      expect(
+        within(view.getByRole("alert")).getByRole("link", {
+          name: BANK_REFUSED.account_label_has_number,
+        }),
+      ).toBeTruthy();
+      expect(bodiesOf("accounts")).toEqual([]);
+    },
+  );
+
   it("keeps what was typed when the answer is a refusal", async () => {
     answers.accounts = refused(
-      "account_label_has_number",
-      BANK_REFUSED.account_label_has_number,
+      "account_label_taken",
+      BANK_REFUSED.account_label_taken,
     );
     const view = await ready();
     click(view, "Add a bank account");
-    write(view, "Name", "Checking 12345");
+    write(view, "Name", "Operating");
     click(view, "Add bank account");
     await expect(
-      view.findByText(BANK_REFUSED.account_label_has_number),
+      view.findByText(BANK_REFUSED.account_label_taken),
     ).resolves.toBeTruthy();
-    expect(view.getByLabelText("Name")).toHaveProperty(
-      "value",
-      "Checking 12345",
-    );
+    expect(view.getByLabelText("Name")).toHaveProperty("value", "Operating");
   });
 
   it("sends a confirmation in whole cents, and the same one again after a lost answer", async () => {
@@ -569,10 +589,10 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     write(view, "Amount in USD", "1,234.5");
     write(view, "How do you know this?", "The bank called.");
     click(view, "Save confirmation");
-    await view.findByText("We don’t know if your confirmation was saved");
+    await view.findByText("Your save isn’t confirmed");
     answers.confirmations = usual.confirmations;
     click(view, "Save confirmation");
-    await view.findByText("Your confirmation was saved");
+    await view.findByText("Confirmation saved");
     const [first, second] = bodiesOf("confirmations");
     expect(first).toMatchObject({
       bankAccountId: ACCOUNT,
@@ -595,7 +615,7 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     write(view, "Amount in USD", "51");
     write(view, "How do you know this?", "I read it wrong.");
     click(view, "Replace confirmation");
-    await view.findByText("Your confirmation was saved");
+    await view.findByText("Confirmation saved");
     expect(bodiesOf("confirmations")).toMatchObject([
       {
         amountMinor: 5100,
@@ -639,8 +659,8 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     write(view, "Why are you withdrawing it?", "The wrong account.");
     answers.GET = refused("unavailable", "x", 503);
     click(view, "Withdraw statement");
-    await view.findByText("The statement was withdrawn");
-    await view.findByText("This bank activity may be old");
+    await view.findByText("Statement withdrawn");
+    await view.findByText("This list may be old");
     expect(
       view.queryByRole("button", { name: /^(?:Withdraw|Replace) /u }),
     ).toBeNull();
@@ -689,9 +709,7 @@ describe("AL-1086: importing a statement", () => {
     expect(view.getByText(/Nothing is imported yet/u)).toBeTruthy();
     expect(bodiesOf("statements")).toEqual([]);
     click(view, "Import statement");
-    await expect(
-      view.findByText("The statement was imported"),
-    ).resolves.toBeTruthy();
+    await expect(view.findByText("Statement imported")).resolves.toBeTruthy();
     expect(bodiesOf("statements")).toMatchObject([
       {
         ...checked,
@@ -702,11 +720,33 @@ describe("AL-1086: importing a statement", () => {
     await headed();
   });
 
+  it("lets the keyboard scroll the first rows sideways", async () => {
+    const view = await atColumns();
+
+    const rows = view.getByRole("region", {
+      name: "The first rows of the file, as they are",
+    });
+
+    rows.focus();
+    expect(document.activeElement).toBe(rows);
+    expect(within(rows).getByRole("table")).toBeTruthy();
+  });
+
   it("guesses no answer: it lists each one that is missing", async () => {
     const view = await atColumns();
     click(view, "Look at what was read");
     const summary = view.getByRole("alert");
-    expect(within(summary).getAllByRole("link").length).toBeGreaterThan(3);
+    expect(
+      within(summary)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual([
+      "Choose the column with the date.",
+      "Say how the dates are written.",
+      "Say what marks the decimals.",
+      "Say how the file shows amounts.",
+      "Say whether the file marks pending rows.",
+    ]);
     expect(bodiesOf("statements/check")).toEqual([]);
   });
 
@@ -814,7 +854,7 @@ describe("AL-1086: importing a statement", () => {
       view.getByRole("checkbox", { name: /I accept these changes/u }),
     );
     click(view, "Import statement");
-    await view.findByText("The statement was imported");
+    await view.findByText("Statement imported");
     expect(bodiesOf("statements")).toMatchObject([{ acceptsChanges: true }]);
   });
 
@@ -829,7 +869,7 @@ describe("AL-1086: importing a statement", () => {
     fireEvent.click(
       await view.findByRole("button", { name: "Import statement" }),
     );
-    await view.findByText("The statement was imported");
+    await view.findByText("Statement imported");
     expect(bodiesOf("files")).toHaveLength(1);
   });
 
@@ -837,17 +877,15 @@ describe("AL-1086: importing a statement", () => {
     answers.statements = lost;
     const view = await look();
     click(view, "Import statement");
-    await view.findByText("We don’t know if the statement was imported");
+    await view.findByText("The import isn’t confirmed");
     answers.statements = json({
       state: "already_imported",
       statementId: IMPORTED,
     });
     click(view, "Import statement");
-    await expect(
-      view.findByText("This file is already imported"),
-    ).resolves.toBeTruthy();
+    await expect(view.findByText("Already imported")).resolves.toBeTruthy();
     expect(
-      view.getByText("It is in your list of statements once."),
+      view.getByText("This file is in your list of statements, once."),
     ).toBeTruthy();
     const [first, second] = bodiesOf("statements");
     expect(second).toEqual(first);
@@ -870,7 +908,7 @@ describe("AL-1086: importing a statement", () => {
     framesRunAtOnce();
     click(view, "Look at what was read");
     await expect(
-      view.findByText("The file has to be chosen again"),
+      view.findByText("Choose the file again"),
     ).resolves.toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
