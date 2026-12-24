@@ -92,21 +92,7 @@ export const WRITES_BY_DESIGN = new Map<string, DesignedWrite>(
   }),
 );
 
-const foreignPolicyEvaluated: OpenDefectWrite = {
-  tables: ["public.eve_model_policies"],
-  finding: "FR-128",
-  reason:
-    "Records an evaluation on the model policy with the sent ID and hash, and never checks whose policy it is",
-};
-
-export const OPEN_DEFECT_WRITES = new Map<string, OpenDefectWrite>(
-  Object.entries({
-    "public.evaluate_eve_model_policy_draft_for_session":
-      foreignPolicyEvaluated,
-    "tenant_guard.evaluate_eve_model_policy_draft_for_session":
-      foreignPolicyEvaluated,
-  }),
-);
+export const OPEN_DEFECT_WRITES = new Map<string, OpenDefectWrite>();
 
 const inBothSchemas = (name: string, differences: GhostDifference[]) =>
   ["public", "tenant_guard"].map((schema): [string, GhostDifference[]] => [
@@ -163,20 +149,6 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ]),
   ...inBothSchemas("create_eve_admin_memory_entry", [takenAuditId]),
   ...inBothSchemas("delete_eve_admin_memory_entry", [takenAuditId]),
-  ...inBothSchemas("evaluate_eve_model_policy_draft_for_session", [
-    takenAuditId,
-    {
-      argument: "p_policy_id",
-      answer: "answered 1 true",
-      reason: "FR-128: evaluates another organization's model policy",
-    },
-    {
-      argument: "p_policy_id",
-      answer: "refused p0001 stale_eve_model_policy_evaluation",
-      reason:
-        "FR-128: tells the caller that another organization's model policy exists",
-    },
-  ]),
   ...inBothSchemas("record_eve_governance_decision_for_session", [
     {
       argument: "p_record",
@@ -370,6 +342,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)",
       "tenant_guard.activate_eve_model_policy_for_session(uuid, uuid, uuid, uuid)",
+    ],
+  ],
+  [
+    "Refused: it acts on the platform's policies only, and each seeded policy belongs to an organization",
+    [
+      "public.evaluate_eve_model_policy_draft_for_session(uuid, uuid, text, text, jsonb, uuid)",
+      "tenant_guard.evaluate_eve_model_policy_draft_for_session(uuid, uuid, text, text, jsonb, uuid)",
     ],
   ],
   [
