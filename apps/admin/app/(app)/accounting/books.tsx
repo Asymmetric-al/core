@@ -31,7 +31,8 @@ import {
 } from "./books-preparation";
 import { NOT_ALLOWED, stateWords } from "./books-words";
 import { Day, Moment } from "./moment";
-import { Opening } from "./opening";
+import { OpenedWith, Opening } from "./opening";
+import { OPENING_QUERY_KEY } from "./opening-api";
 import { ChartStatus, useChart } from "./use-chart";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -62,7 +63,7 @@ const TITLES: Record<
 > = {
   prepare: {
     refused: "Your preparation wasn’t saved",
-    lost: "The preparation isn’t confirmed",
+    lost: "Preparation not confirmed",
     saved: "Your preparation was saved",
   },
   abandon: {
@@ -79,6 +80,10 @@ const TITLES: Record<
 
 type Fate = "stored" | "overtaken" | "unknown";
 
+const isPassed = ({ preparations }: AccountingBooks, wanted: number) =>
+  preparations.every(({ preparation }) => preparation !== wanted) &&
+  preparations.some(({ preparation }) => preparation > wanted);
+
 function fateOf({ action, body }: BooksChange, books: AccountingBooks): Fate {
   if (action === "prepare") {
     const next = books.preparations.find(
@@ -86,15 +91,19 @@ function fateOf({ action, body }: BooksChange, books: AccountingBooks): Fate {
     );
 
     if (!next) {
-      return "unknown";
+      return isPassed(books, body.expectedPreparation + 1)
+        ? "overtaken"
+        : "unknown";
     }
 
-    const { openingPackage: _package, ...sent } = booksAnswersSchema.parse(
-      body.answers,
-    );
+    const { openingPackage, ...sent } = booksAnswersSchema.parse(body.answers);
 
-    return JSON.stringify(booksAnswersSchema.parse(next.answers)) ===
-      JSON.stringify(sent)
+    const path = openingPackage ? "opening_package" : "from_nothing";
+
+    return next.path === path &&
+      next.attested === body.attested &&
+      JSON.stringify(booksAnswersSchema.parse(next.answers)) ===
+        JSON.stringify(sent)
       ? "stored"
       : "overtaken";
   }
@@ -104,7 +113,7 @@ function fateOf({ action, body }: BooksChange, books: AccountingBooks): Fate {
   )?.decision;
 
   if (!decision) {
-    return "unknown";
+    return isPassed(books, body.preparation) ? "overtaken" : "unknown";
   }
 
   return decision.outcome === DECIDED[action] && decision.reason === body.reason
@@ -202,7 +211,15 @@ function SavedUnseen({ change }: { change: BooksChange }) {
   );
 }
 
-function Started({ books }: { books: AccountingBooks }) {
+function Started({
+  books,
+  canManage,
+}: {
+  books: AccountingBooks;
+  canManage: boolean;
+}) {
+  const [looking, setLooking] = useState(false);
+
   const approved = books.preparations.find(
     ({ decision }) => decision?.outcome === "approved",
   );
@@ -224,7 +241,25 @@ function Started({ books }: { books: AccountingBooks }) {
           <p className="text-muted-foreground wrap-anywhere">
             Why: {approved.decision.reason}
           </p>
+          {withBalances ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2 self-start"
+              aria-expanded={looking}
+              onClick={() => setLooking(!looking)}
+            >
+              {looking ? "Close these balances" : "See these balances"}
+            </Button>
+          ) : null}
         </div>
+      ) : null}
+      {approved && withBalances && looking ? (
+        <OpenedWith
+          books={books}
+          preparation={approved}
+          canManage={canManage}
+        />
       ) : null}
       {books.earlierActivity.includes("gifts") ? (
         <Alert role="note">
@@ -390,7 +425,7 @@ function BooksContent({
     return (
       <>
         {problem}
-        <Started books={books} />
+        <Started books={books} canManage={canManage} />
         {past}
       </>
     );
@@ -493,6 +528,7 @@ export function Books({
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const queryClient = useQueryClient();
   const { data } = answer;
 
   if (data && data.state !== "found") {
@@ -500,6 +536,12 @@ export function Books({
   }
 
   const native = data?.books.state === "native";
+
+  const loadAgain = () =>
+    Promise.all([
+      answer.refetch(),
+      queryClient.invalidateQueries({ queryKey: OPENING_QUERY_KEY }),
+    ]);
 
   return (
     <section
@@ -544,7 +586,7 @@ export function Books({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => runDetached(answer.refetch())}
+              onClick={() => runDetached(loadAgain())}
             >
               Try again
             </Button>

@@ -25,7 +25,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -60,14 +60,16 @@ interface Kept {
 function useKeepFile(legalEntityId: string, onKept: () => void) {
   const queryClient = useQueryClient();
   const uploaded = useRef<{ file: File; fileId: string } | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
 
-  return useMutation({
+  const keep = useMutation({
     mutationFn: async ({ file, shows, label }: Kept) => {
       if (uploaded.current?.file !== file) {
         uploaded.current = { file, fileId: await uploadOpeningFile(file) };
       }
 
       const { fileId } = uploaded.current;
+      setAsked(fileId);
 
       return await keepOpeningFile({ legalEntityId, fileId, shows, label });
     },
@@ -78,11 +80,14 @@ function useKeepFile(legalEntityId: string, onKept: () => void) {
     onError: async (error) => {
       if (isOpeningFileMissing(error)) {
         uploaded.current = null;
+        setAsked(null);
       }
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
     },
   });
+
+  return { keep, asked };
 }
 
 function FileForm({
@@ -96,7 +101,18 @@ function FileForm({
   const [file, setFile] = useState<File | null>(null);
   const [shows, setShows] = useState<OpeningFileShows>();
   const [label, setLabel] = useState("");
-  const keep = useKeepFile(review.legalEntityId, onDone);
+  const { keep, asked } = useKeepFile(review.legalEntityId, onDone);
+
+  const keptAfterAll =
+    keep.isError && review.files.some(({ fileId }) => fileId === asked);
+
+  const settle = useEffectEvent(onDone);
+
+  useEffect(() => {
+    if (keptAfterAll) {
+      settle();
+    }
+  }, [keptAfterAll]);
 
   const taken = review.files.some(
     (one) => one.label.toLowerCase() === oneLine(label).toLowerCase(),
@@ -223,9 +239,11 @@ function FileForm({
 export function OpeningFiles({
   review,
   canManage,
+  canAdd,
 }: {
   review: OpeningReview;
   canManage: boolean;
+  canAdd: boolean;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -289,7 +307,7 @@ export function OpeningFiles({
       ) : (
         <p className="text-sm">No files yet.</p>
       )}
-      {canManage && adding ? (
+      {canAdd && adding ? (
         <FileForm
           review={review}
           onDone={() => {
@@ -298,7 +316,7 @@ export function OpeningFiles({
           }}
         />
       ) : null}
-      {canManage && !adding ? (
+      {canAdd && !adding ? (
         <Button
           variant="outline"
           className="self-start"

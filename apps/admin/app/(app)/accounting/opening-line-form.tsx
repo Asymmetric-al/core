@@ -129,6 +129,9 @@ function lineOfDraft(
   };
 }
 
+const amountField = (id: string, { debit, credit }: Draft["opening"]) =>
+  debit.trim() || !credit.trim() ? `${id}-debit` : `${id}-credit`;
+
 function problemsOf(
   id: string,
   draft: Draft,
@@ -143,17 +146,25 @@ function problemsOf(
       ? "Enter the last day of the restriction."
       : undefined;
 
-  const wrongGift =
-    draft.giftPlace === "asym" && giftIdIn(draft.gift) === null
+  const wrongAddress =
+    giftIdIn(draft.gift) === null
       ? "Paste the address of the gift’s page in Contributions."
+      : undefined;
+
+  const wrongGift =
+    draft.giftPlace === "asym"
+      ? wrongAddress
       : textProblem(draft.gift, OPENING_TEXT_LIMITS.giftReference);
 
   return [
     {
-      id: `${id}-closing-debit`,
+      id: amountField(`${id}-closing`, draft.closing),
       message: oldBooks ? amount(draft.closing) : undefined,
     },
-    { id: `${id}-opening-debit`, message: amount(draft.opening) },
+    {
+      id: amountField(`${id}-opening`, draft.opening),
+      message: amount(draft.opening),
+    },
     {
       id: `${id}-reason`,
       message: oldBooks
@@ -195,6 +206,13 @@ function AmountPair({
   problem: string | undefined;
   onChange: (value: Draft["opening"]) => void;
 }) {
+  const wrongField = problem ? amountField(id, value) : undefined;
+
+  const problemsAt = (field: string) => ({
+    problem: wrongField === field ? problem : undefined,
+    problemAt: wrongField === field ? undefined : wrongField,
+  });
+
   return (
     <div
       role="group"
@@ -215,7 +233,7 @@ function AmountPair({
           label="Debit"
           value={value.debit}
           onChange={(debit) => onChange({ ...value, debit })}
-          problem={problem}
+          {...problemsAt(`${id}-debit`)}
           inputMode="decimal"
         />
         <TextField
@@ -223,7 +241,7 @@ function AmountPair({
           label="Credit"
           value={value.credit}
           onChange={(credit) => onChange({ ...value, credit })}
-          problem={undefined}
+          {...problemsAt(`${id}-credit`)}
           inputMode="decimal"
         />
       </div>
@@ -341,7 +359,9 @@ export function OpeningLineForm({
           id={`${id}-closing`}
           title="Closing balance in the old books"
           value={draft.closing}
-          problem={problems.problemOf(`${id}-closing-debit`)}
+          problem={problems.problemOf(
+            amountField(`${id}-closing`, draft.closing),
+          )}
           onChange={(closing) =>
             setDraft((now) => ({
               ...now,
@@ -362,7 +382,9 @@ export function OpeningLineForm({
           ? { description: "It follows the old books until you change it." }
           : {})}
         value={draft.opening}
-        problem={problems.problemOf(`${id}-opening-debit`)}
+        problem={problems.problemOf(
+          amountField(`${id}-opening`, draft.opening),
+        )}
         onChange={(opening) => change({ opening })}
       />
       {differs ? (

@@ -1,16 +1,29 @@
-import type { BooksAnswers } from "@asym/api/admin/accounting/answer";
+import type {
+  AccountingBooks,
+  BooksAnswers,
+  BooksPreparation,
+} from "@asym/api/admin/accounting/answer";
 import {
   openingFileCheckedSchema,
   openingFileKeptSchema,
   openingFileStartedSchema,
   openingReviewAnswerSchema,
 } from "@asym/api/admin/accounting/opening-answer";
-import type { OpeningFileShows } from "@asym/api/admin/accounting/opening-answer";
+import type {
+  OpeningFileShows,
+  OpeningReview,
+} from "@asym/api/admin/accounting/opening-answer";
 import type { OpeningPackage } from "@asym/api/admin/accounting/opening-package";
 import { ownApiFetch } from "@asym/database/own-api";
+import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { ACCOUNTING_QUERY_KEY, changeBooks, loadBooks } from "./accounting-api";
+import {
+  ACCOUNTING_QUERY_KEY,
+  BOOKS_QUERY_KEY,
+  changeBooks,
+  loadBooks,
+} from "./accounting-api";
 
 import {
   RefusedWriteError,
@@ -26,29 +39,25 @@ export const OPENING_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "opening"] as const;
 export const openingFilePath = (fileId: string) =>
   `${ROUTE}/files/${encodeURIComponent(fileId)}`;
 
-export async function loadOpening(signal?: AbortSignal) {
-  const answer = await loadBooks(signal);
+export interface OpeningShown {
+  books: AccountingBooks;
+  preparation: BooksPreparation;
+  review: OpeningReview;
+}
 
-  const open =
-    answer.state === "found"
-      ? answer.books.preparations.find(
-          ({ path, decision }) =>
-            path === "opening_package" && decision === null,
-        )
-      : undefined;
-
-  if (answer.state !== "found" || open === undefined) {
-    return null;
-  }
-
+export async function loadOpeningReview(
+  legalEntityId: string,
+  preparation: number,
+  signal?: AbortSignal,
+) {
   const words = {
     refused: "The opening balances couldn’t be read.",
     unread: "The opening balances couldn’t be read.",
   };
 
   const query = new URLSearchParams({
-    legalEntityId: answer.books.legalEntityId,
-    preparation: String(open.preparation),
+    legalEntityId,
+    preparation: String(preparation),
   });
 
   const read = await readRoute(
@@ -62,6 +71,36 @@ export async function loadOpening(signal?: AbortSignal) {
   }
 
   return read.review;
+}
+
+export async function loadOpening(
+  queryClient: QueryClient,
+  signal?: AbortSignal,
+): Promise<OpeningShown | null> {
+  const answer = await loadBooks(signal);
+
+  const preparation =
+    answer.state === "found"
+      ? answer.books.preparations.find(
+          ({ path, decision }) =>
+            path === "opening_package" && decision === null,
+        )
+      : undefined;
+
+  const review =
+    answer.state === "found" && preparation
+      ? await loadOpeningReview(
+          answer.books.legalEntityId,
+          preparation.preparation,
+          signal,
+        )
+      : null;
+
+  queryClient.setQueryData(BOOKS_QUERY_KEY, answer);
+
+  return answer.state === "found" && preparation && review
+    ? { books: answer.books, preparation, review }
+    : null;
 }
 
 export interface OpeningChange {

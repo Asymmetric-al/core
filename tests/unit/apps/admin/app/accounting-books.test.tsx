@@ -569,7 +569,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     answers.write = lost;
     click(view, "Save preparation");
 
-    const title = await view.findByText("The preparation isn’t confirmed");
+    const title = await view.findByText("Preparation not confirmed");
 
     expect(
       view
@@ -608,6 +608,44 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     );
   });
 
+  it("says that a colleague was first when the version it approved was replaced", async () => {
+    const view = await approving();
+    answers.write = () => {
+      answers.books = json(
+        found({ canStart: true, preparations: [{ ...ready, preparation: 2 }] }),
+      );
+
+      return lost();
+    };
+
+    click(view, "Approve and start");
+    await view.findByText("Your approval wasn’t used");
+    expect(view.getByText(BOOKS_OVERTAKEN)).toBeTruthy();
+    expect(view.queryByText("Your approval isn’t confirmed")).toBeNull();
+  });
+
+  it.each([
+    ["opening balances", { path: "opening_package" as const }],
+    ["nobody's statement", { attested: false }],
+  ])(
+    "doesn't take a colleague's first preparation with %s for its own",
+    async (_what, given) => {
+      const view = await section();
+      await fill(view);
+      answers.write = () => {
+        answers.books = json(
+          found({ preparations: [{ ...prepared, ...given }] }),
+        );
+
+        return lost();
+      };
+
+      click(view, "Save preparation");
+      await view.findByText("Your preparation wasn’t saved");
+      expect(view.getByText(BOOKS_OVERTAKEN)).toBeTruthy();
+    },
+  );
+
   it("finds out by itself that a request without an answer was saved", async () => {
     const view = await section();
     await fill(view);
@@ -619,7 +657,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
 
     click(view, "Save preparation");
     await view.findByText("Prepared, but can’t start yet");
-    expect(view.queryByText("The preparation isn’t confirmed")).toBeNull();
+    expect(view.queryByText("Preparation not confirmed")).toBeNull();
     await focused();
   });
 

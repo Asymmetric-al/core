@@ -22,6 +22,7 @@ import { OPENING_LINE_LIMIT } from "@asym/api/admin/accounting/opening-package";
 
 import { runDetached } from "../_lib/route-guards";
 import { counted } from "./bank-words";
+import { useProblems } from "./bank-forms";
 import { RadioQuestion } from "./books-form";
 import { OPENING_FILE_BYTES, readOpeningFile } from "./opening-file";
 import { OPENING_PRIVACY, excessWords, plainLine } from "./opening-words";
@@ -78,9 +79,14 @@ function Read({ read }: { read: OpeningFileRead }) {
         0,
       );
 
+      const open = read.lines.filter(({ balance }) => balance === null).length;
+
       return (
         <p role="status" className="text-sm">
-          {counted(read.lines.length, "line")} read. {excessWords(excess)}
+          {counted(read.lines.length, "line")} read.{" "}
+          {open > 0
+            ? `${counted(open, "line has", "lines have")} no amount yet.`
+            : excessWords(excess)}
         </p>
       );
     }
@@ -100,28 +106,39 @@ export function OpeningImport({
 }: {
   review: OpeningReview;
   pending: boolean;
-  onSave: (lines: readonly OpeningLine[]) => void;
+  onSave: (lines: readonly OpeningLine[], way: "replace" | "add") => void;
   onCancel: () => void;
   children?: ReactNode;
 }) {
   const id = useId();
   const [read, setRead] = useState<OpeningFileRead | null>(null);
   const [way, setWay] = useState<string>();
-  const [checked, setChecked] = useState(false);
   const now = review.lines.map((line) => plainLine(line));
   const lines = read?.state === "read" ? read.lines : null;
   const together = way === "add" ? [...now, ...(lines ?? [])] : lines;
 
-  const fileProblem =
-    read === null || (lines === null && checked) ? "Choose a file." : undefined;
+  const asksWay = lines !== null && now.length > 0;
 
-  const wayProblem =
-    now.length > 0 && way === undefined ? "Choose an answer." : undefined;
+  const unread =
+    read === null
+      ? "Choose a file."
+      : "This file has problems. Correct it and choose it again.";
 
   const tooMany =
     together !== null && together.length > OPENING_LINE_LIMIT
       ? BOOKS_REFUSED.package_too_long
       : undefined;
+
+  const problems = useProblems([
+    { id: `${id}-file`, message: lines === null ? unread : tooMany },
+    {
+      id: `${id}-way`,
+      message: asksWay && way === undefined ? "Choose an answer." : undefined,
+    },
+  ]);
+
+  const missing = problems.list("These can’t be saved yet");
+  const fileProblem = problems.problemOf(`${id}-file`);
 
   const choose = async (file: File | undefined) => {
     if (!file) {
@@ -143,17 +160,9 @@ export function OpeningImport({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (pending) {
-      return;
+    if (!pending && problems.check() && lines) {
+      onSave(lines, way === "add" ? "add" : "replace");
     }
-
-    if (together === null || wayProblem || tooMany) {
-      setChecked(true);
-
-      return;
-    }
-
-    onSave(together);
   };
 
   return (
@@ -175,17 +184,18 @@ export function OpeningImport({
           {OPENING_PRIVACY}
         </p>
       </div>
-      <Field data-invalid={checked && fileProblem !== undefined}>
+      {missing}
+      <Field data-invalid={fileProblem !== undefined}>
         <FieldLabel htmlFor={`${id}-file`}>Your spreadsheet</FieldLabel>
         <Input
           id={`${id}-file`}
           type="file"
           accept=".csv,text/csv"
           autoFocus
-          aria-invalid={checked && fileProblem !== undefined}
+          aria-invalid={fileProblem !== undefined}
           aria-describedby={[
             `${id}-file-description`,
-            ...(checked && fileProblem ? [`${id}-file-problem`] : []),
+            ...(fileProblem ? [`${id}-file-problem`] : []),
           ].join(" ")}
           onClick={(event) => {
             event.currentTarget.value = "";
@@ -195,23 +205,24 @@ export function OpeningImport({
         <FieldDescription id={`${id}-file-description`}>
           A CSV file with {OPENING_LINE_LIMIT} lines or fewer.
         </FieldDescription>
-        {checked && fileProblem ? (
-          <FieldError id={`${id}-file-problem`}>{fileProblem}</FieldError>
+        {fileProblem ? (
+          <FieldError id={`${id}-file-problem`} role={undefined}>
+            {fileProblem}
+          </FieldError>
         ) : null}
       </Field>
       {read ? <Read read={read} /> : null}
-      {lines && now.length > 0 ? (
+      {asksWay ? (
         <RadioQuestion
           id={`${id}-way`}
           question="What should happen with these lines?"
           options={WAYS}
           value={way}
           onChange={setWay}
-          problem={checked ? wayProblem : undefined}
+          problem={problems.problemOf(`${id}-way`)}
         />
       ) : null}
-      {tooMany ? <FieldError>{tooMany}</FieldError> : null}
-      {children}
+      {missing ? null : children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>
           {pending ? "Saving…" : "Save these lines"}

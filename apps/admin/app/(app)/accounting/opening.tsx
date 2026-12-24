@@ -9,7 +9,8 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { downloadCSV } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, CircleCheck } from "lucide-react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { AlertCircle } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -18,43 +19,54 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps, ReactNode, RefObject, SubmitEvent } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 
 import {
   BOOKS_OVERTAKEN,
   BOOKS_REFUSED,
-  booksAnswersSchema,
 } from "@asym/api/admin/accounting/answer";
 import { OPENING_LINE_LIMIT } from "@asym/api/admin/accounting/opening-package";
 
 import { runDetached } from "../_lib/route-guards";
-import { BOOKS_QUERY_KEY } from "./accounting-api";
 import { counted } from "./bank-words";
-import { BooksForm, ProblemLinks, RadioQuestion, TickBox } from "./books-form";
+import { BooksForm, focusField } from "./books-form";
 import {
   Answered,
   Decisions,
   Limits,
   PreparedChart,
   WaitingFor,
+  changedAnswers,
 } from "./books-preparation";
-import { Day, Moment } from "./moment";
-import { OPENING_QUERY_KEY, loadOpening, saveOpening } from "./opening-api";
+import { Day } from "./moment";
+import { OldBooks, Statement } from "./opening-answers";
+import {
+  OPENING_QUERY_KEY,
+  loadOpening,
+  loadOpeningReview,
+  saveOpening,
+} from "./opening-api";
+import { Between, useBetween } from "./opening-between";
 import { openingFileOf } from "./opening-file";
 import { OpeningFiles } from "./opening-files";
 import { OpeningImport } from "./opening-import";
 import { OpeningLineForm } from "./opening-line-form";
-import { OpeningLines, lineId } from "./opening-lines";
-import { GiftsBefore, OpeningLook } from "./opening-look";
-import { findingWords, fundNames, plainLine } from "./opening-words";
+import { Facts, OpeningLines, lineId } from "./opening-lines";
+import { GiftsBefore, OpenDisputes, OpeningLook } from "./opening-look";
+import {
+  alreadyAdded,
+  lineNow,
+  linesOf,
+  packageOf,
+  sameAnswers,
+  sameLines,
+  samePackage,
+} from "./opening-merge";
+import { SavedVersions, StillMissing } from "./opening-missing";
+import { accountTitle, balanceWords, fundNames } from "./opening-words";
 import { useChange } from "./use-change";
 import { ChartStatus, useChart } from "./use-chart";
 
-import type {
-  AccountingBooksAnswer,
-  BooksAnswers,
-  BooksPreparation,
-} from "@asym/api/admin/accounting/answer";
 import type {
   OpeningReview,
   OpeningReviewLine,
@@ -63,81 +75,27 @@ import type {
   OpeningLine,
   OpeningPackage,
 } from "@asym/api/admin/accounting/opening-package";
-import type { OpeningChange } from "./opening-api";
+import type { OpeningChange, OpeningShown } from "./opening-api";
 import type { ChangeRules } from "./use-change";
 
-const LINKS_SHOWN = 8;
-
-const packageOf = (review: OpeningReview): OpeningPackage => ({
-  oldBooksAfterOpening: review.oldBooksAfterOpening,
-  lines: review.lines.map((line) => plainLine(line)),
-});
-
-const LINE_ORDER = [
-  "account",
-  "fundId",
-  "balance",
-  "closingBalance",
-  "source",
-  "reason",
-  "purpose",
-  "endsOn",
-  "perpetual",
-  "giftId",
-  "giftReference",
-  "fileId",
-] as const satisfies readonly (keyof OpeningLine)[];
-
-const contentOf = ({ oldBooksAfterOpening, lines }: OpeningPackage) =>
-  JSON.stringify([
-    oldBooksAfterOpening,
-    lines.map((line) => LINE_ORDER.map((name) => line[name])),
-  ]);
-
-interface Shown {
-  review: OpeningReview;
-  answers: BooksPreparation["answers"] | null;
-}
-
-const answersOf = (answers: BooksAnswers | null) => {
-  const { openingPackage: _package, ...others } =
-    booksAnswersSchema.safeParse(answers).data ?? {};
-
-  return JSON.stringify(others);
-};
-
-const RULES: ChangeRules<OpeningChange, Shown> = {
+const RULES: ChangeRules<OpeningChange, OpeningShown> = {
   send: saveOpening,
-  latest: (queryClient) => {
-    const review = queryClient.getQueryData<OpeningReview | null>(
-      OPENING_QUERY_KEY,
-    );
+  latest: (queryClient) =>
+    queryClient.getQueryData<OpeningShown | null>(OPENING_QUERY_KEY) ?? null,
+  fateOf: ({ change }, { review, preparation }) => {
+    const later = review.preparation - change.expectedPreparation;
 
-    const books =
-      queryClient.getQueryData<AccountingBooksAnswer>(BOOKS_QUERY_KEY);
-
-    return review
-      ? {
-          review,
-          answers:
-            (books?.state === "found" &&
-              books.books.preparations.find(
-                ({ preparation }) => preparation === review.preparation,
-              )?.answers) ||
-            null,
-        }
-      : null;
-  },
-  fateOf: ({ change }, { review, answers }) => {
-    if (review.preparation <= change.expectedPreparation) {
+    if (later <= 0) {
       return "unknown";
     }
 
-    return review.preparation === change.expectedPreparation + 1 &&
-      review.attested === change.attested &&
-      contentOf(packageOf(review)) ===
-        contentOf(change.answers.openingPackage) &&
-      answersOf(answers) === answersOf(change.answers)
+    if (later > 1) {
+      return "later";
+    }
+
+    return review.attested === change.attested &&
+      samePackage(packageOf(review), change.answers.openingPackage) &&
+      sameAnswers(preparation.answers, change.answers)
       ? "stored"
       : "overtaken";
   },
@@ -145,7 +103,7 @@ const RULES: ChangeRules<OpeningChange, Shown> = {
     attested
       ? {
           refused: "Your statement wasn’t saved",
-          lost: "Your statement isn’t confirmed",
+          lost: "Statement not confirmed",
           saved: "Your statement was saved",
         }
       : {
@@ -154,276 +112,90 @@ const RULES: ChangeRules<OpeningChange, Shown> = {
           saved: "Your change was saved",
         },
   overtaken: BOOKS_OVERTAKEN,
+  staysOpen: true,
 };
 
 type Part = "answers" | "old_books" | "lines" | "statement";
 
-type Editing =
+type Editing = { opened: OpeningShown } & (
+  | { kind: "answers" | "import" | "add" }
+  | { kind: "line" | "remove"; line: number }
+);
+
+type Starting =
   | { kind: "answers" | "import" | "add" }
   | { kind: "line" | "remove"; line: number };
 
-function StillMissing({ id, review }: { id: string; review: OpeningReview }) {
-  const nameOf = fundNames(review);
-  const { findings } = review;
-
-  if (findings.length === 0) {
-    return (
-      <Alert role="note">
-        <CircleCheck aria-hidden="true" />
-        <AlertTitle>These opening balances are complete</AlertTitle>
-        <AlertDescription>
-          {review.attested
-            ? "Someone who may approve them can look them over and start the books."
-            : "Look them over, then state below that they are all the balances."}
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  const placeOf = ({ line, fundId, reason }: (typeof findings)[number]) => {
-    if (line !== null) {
-      return lineId(id, line);
-    }
-
-    if (fundId !== null) {
-      return `${id}-fund-${fundId}`;
-    }
-
-    return reason.startsWith("old_books") ? `${id}-old-books` : `${id}-lines`;
-  };
-
-  const shown = findings.slice(0, LINKS_SHOWN);
-  const others = findings.length - shown.length;
-
+function LineNow({
+  line,
+  review,
+}: {
+  line: OpeningReviewLine;
+  review: OpeningReview;
+}) {
   return (
-    <Alert role="note" variant="warning">
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>
-        {counted(findings.length, "thing is", "things are")} still missing
-      </AlertTitle>
-      <AlertDescription>
-        <ProblemLinks
-          problems={shown.map((finding) => ({
-            id: placeOf(finding),
-            message:
-              finding.line === null
-                ? findingWords(finding, nameOf)
-                : `Line ${finding.line}: ${findingWords(finding, nameOf)}`,
-          }))}
-        />
-        {others > 0 ? (
-          <p>
-            And {counted(others, "other thing")}. Each one stands at its line
-            below.
-          </p>
-        ) : null}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-function SavedVersions({ review }: { review: OpeningReview }) {
-  const [latest, ...earlier] = review.versions;
-
-  return (
-    <div className="flex flex-col gap-1 text-sm text-muted-foreground">
-      {latest ? (
-        <p className="wrap-anywhere">
-          Version {latest.version}, saved <Moment at={latest.savedAt} />
-          {latest.savedByName ? ` by ${latest.savedByName}` : null}. A colleague
-          can go on from here.
-        </p>
-      ) : null}
-      {earlier.length > 0 ? (
-        <details>
-          <summary className="cursor-pointer py-1">Earlier versions</summary>
-          <ol className="flex flex-col gap-0.5 pl-4">
-            {earlier.map(({ preparation, version, savedAt, savedByName }) => (
-              <li key={preparation} className="wrap-anywhere">
-                Version {version}, <Moment at={savedAt} />
-                {savedByName ? ` by ${savedByName}` : null}
-              </li>
-            ))}
-          </ol>
-        </details>
-      ) : null}
+    <div className="flex flex-col wrap-anywhere">
+      <p>
+        It now says: {accountTitle(line)},{" "}
+        {line.fundId === null ? "no fund yet" : fundNames(review)(line.fundId)},{" "}
+        {line.balance === null ? "no amount yet" : balanceWords(line.balance)}.
+      </p>
+      <Facts line={line} files={review.files} />
     </div>
   );
 }
 
-const OLD_BOOKS_ANSWERS = [
-  { value: "none", title: "No, they are closed at that date" },
-  { value: "exist", title: "Yes, they do" },
-];
+function clashOf(
+  editing: Editing | null,
+  { review, preparation }: OpeningShown,
+) {
+  if (editing === null) {
+    return null;
+  }
 
-function OldBooks({
-  id,
-  review,
-  canManage,
-  pending,
-  onSave,
-  children,
-}: {
-  id: string;
-  review: OpeningReview;
-  canManage: boolean;
-  pending: boolean;
-  onSave: (answer: "none" | "exist") => void;
-  children: ReactNode;
-}) {
-  const [answer, setAnswer] = useState<string | undefined>(
-    review.oldBooksAfterOpening ?? undefined,
-  );
+  const { opened } = editing;
 
-  const [checked, setChecked] = useState(false);
+  if (editing.kind === "line" || editing.kind === "remove") {
+    const { place, instead } = lineNow(opened.review, review, editing.line);
+    const line = instead === null ? undefined : review.lines[instead - 1];
 
-  const finding = review.findings.find(({ reason }) =>
-    reason.startsWith("old_books"),
-  );
-
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (pending) {
-      return;
+    if (place !== null) {
+      return null;
     }
 
-    if (answer === "none" || answer === "exist") {
-      onSave(answer);
-    } else {
-      setChecked(true);
-    }
-  };
+    return line ? (
+      <LineNow line={line} review={review} />
+    ) : (
+      <p>This line isn’t here any more, or it says something else now.</p>
+    );
+  }
 
-  return (
-    <section
-      aria-labelledby={`${id}-old-books`}
-      className="flex flex-col gap-3 text-sm"
-    >
-      <h3
-        id={`${id}-old-books`}
-        tabIndex={-1}
-        className="font-medium outline-none"
-      >
-        Your old books
-      </h3>
-      {finding ? (
-        <p className="text-destructive">{findingWords(finding, String)}</p>
-      ) : null}
-      {canManage ? (
-        <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-          <RadioQuestion
-            id={`${id}-old-books-answer`}
-            question="Do the old books hold anything dated on or after the opening?"
-            description="Look for entries, deposits and payments in them from that day on."
-            options={OLD_BOOKS_ANSWERS}
-            value={answer}
-            onChange={setAnswer}
-            problem={
-              checked && answer === undefined ? "Choose an answer." : undefined
-            }
-          />
-          {children}
-          {answer !== undefined && answer === review.oldBooksAfterOpening ? (
-            <p className="text-muted-foreground">
-              This is what your team said.
-            </p>
-          ) : (
-            <Button
-              type="submit"
-              variant="outline"
-              className="self-start"
-              disabled={pending}
-              focusableWhenDisabled
-            >
-              {pending ? "Saving…" : "Save answer"}
-            </Button>
-          )}
-        </form>
-      ) : (
-        <p>
-          {OLD_BOOKS_ANSWERS.find(
-            ({ value }) => value === review.oldBooksAfterOpening,
-          )?.title ?? "Nobody has said yet whether they are closed."}
-        </p>
-      )}
-    </section>
-  );
-}
+  if (editing.kind === "answers") {
+    const changed = changedAnswers(opened.preparation, preparation);
 
-function Statement({
-  id,
-  statement,
-  pending,
-  onSave,
-  children,
-}: {
-  id: string;
-  statement: { text: string; sha256: string };
-  pending: boolean;
-  onSave: () => void;
-  children: ReactNode;
-}) {
-  const [ticked, setTicked] = useState(false);
-  const [checked, setChecked] = useState(false);
+    return changed.length > 0 ? (
+      <>
+        <p>These answers changed. They now say:</p>
+        <ul className="flex list-disc flex-col gap-1 pl-5">
+          {changed.map(([term, words]) => (
+            <li key={term}>
+              {term}: {words}
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : null;
+  }
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (pending) {
-      return;
-    }
-
-    if (ticked) {
-      onSave();
-    } else {
-      setChecked(true);
-    }
-  };
-
-  return (
-    <section
-      aria-labelledby={`${id}-statement`}
-      className="flex flex-col gap-3"
-    >
-      <h3
-        id={`${id}-statement`}
-        tabIndex={-1}
-        className="text-sm font-medium outline-none"
-      >
-        Your statement
-      </h3>
-      <form noValidate onSubmit={submit} className="flex flex-col gap-3">
-        <TickBox
-          id={`${id}-attested`}
-          checked={ticked}
-          onChange={setTicked}
-          problem={
-            checked && !ticked ? BOOKS_REFUSED.attestation_missing : undefined
-          }
-        >
-          {statement.text}
-        </TickBox>
-        {children}
-        <Button
-          type="submit"
-          className="self-start"
-          disabled={pending}
-          focusableWhenDisabled
-        >
-          {pending ? "Saving…" : "Save statement"}
-        </Button>
-      </form>
-    </section>
-  );
+  return null;
 }
 
 const downloadLines = (review: OpeningReview) =>
   downloadCSV(
-    openingFileOf(
-      review.lines.map((line) => plainLine(line)),
-      { funds: review.fundChoices, files: review.files },
-    ),
+    openingFileOf(linesOf(review), {
+      funds: review.fundChoices,
+      files: review.files,
+    }),
     "opening-balances",
   );
 
@@ -440,28 +212,45 @@ const headingAt = (
   },
 });
 
+const LONG_BUTTON =
+  "h-auto min-h-9 max-w-full self-start text-left whitespace-normal";
+
 type OpeningProps = Omit<
   ComponentProps<typeof Decisions>,
   "canApprove" | "children"
 > & { children?: ReactNode };
 
 function OpeningContent({
-  review,
+  shown,
+  canManage,
+  decisions,
   children,
-  ...props
-}: OpeningProps & { review: OpeningReview }) {
-  const { books, preparation, canManage, deciding } = props;
+}: {
+  shown: OpeningShown;
+  canManage: boolean;
+  decisions: OpeningProps | null;
+  children?: ReactNode;
+}) {
+  const { books, preparation, review } = shown;
+  const deciding = decisions?.deciding ?? null;
   const { answers } = preparation;
   const id = useId();
   const reading = useChart();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [savedAt, setSavedAt] = useState<Part>("lines");
+  const [oldBooksSaved, setOldBooksSaved] = useState(0);
   const [focusOn, setFocusOn] = useState("");
   const linesId = `${id}-lines`;
   const place = useMemo(() => headingAt(focusOn, linesId), [focusOn, linesId]);
+  const between = useBetween(`${id}-between`, review);
 
   const close = () => {
     setEditing(null);
+    between.forget();
+
+    if (savedAt === "old_books") {
+      setOldBooksSaved((count) => count + 1);
+    }
 
     requestAnimationFrame(() => {
       const { activeElement, body } = document;
@@ -474,7 +263,7 @@ function OpeningContent({
 
   const { sending, problem, saved, reset } = useChange(
     RULES,
-    { review, answers },
+    shown,
     place,
     close,
   );
@@ -494,22 +283,20 @@ function OpeningContent({
   };
 
   const nameOf = fundNames(review);
-  const lines = review.lines.map((line) => plainLine(line));
+  const lines = linesOf(review);
   const kinds = reading.chart?.kinds ?? null;
   const full = lines.length >= OPENING_LINE_LIMIT;
+  const mayEdit = canManage && decisions !== null && deciding === null;
 
-  const mayEdit =
-    canManage &&
-    deciding === null &&
-    preparation.preparation === review.preparation;
-
-  const edit = (next: Editing) => {
+  const edit = (next: Starting) => {
     reset();
-    setEditing(next);
+    between.forget();
+    setEditing({ ...next, opened: shown });
   };
 
   const leave = () => {
     reset();
+    between.forget();
     setEditing(null);
     requestAnimationFrame(() => place.current?.focus());
   };
@@ -541,40 +328,119 @@ function OpeningContent({
       },
     });
 
-  const saveLines = (next: readonly OpeningLine[], focus = `${id}-lines`) =>
+  const saveLines = (next: readonly OpeningLine[], focus = linesId) =>
     sendPackage("lines", focus, { lines: [...next] });
 
   const problemAt = (part: Part) => (savedAt === part ? problem : null);
+  const clash = clashOf(editing, shown);
 
-  const editorOf = ({ line }: OpeningReviewLine) => {
-    if (!mayEdit || editing === null || !("line" in editing)) {
+  const notice = (action?: ReactNode) =>
+    editing === null ? null : (
+      <Between
+        id={`${id}-between`}
+        review={review}
+        opened={editing.opened.review.preparation}
+        says={clash ?? between.asked}
+        pending={sending.pending}
+        onAgree={between.agree}
+        hint="To leave it like that, cancel."
+      >
+        {action}
+      </Between>
+    );
+
+  const adding = (more: readonly OpeningLine[]) => {
+    const twice =
+      editing === null ? 0 : alreadyAdded(editing.opened.review, review, more);
+
+    return twice > 0 ? (
+      <p>
+        {counted(
+          twice,
+          "line that says the same is",
+          "lines that say the same are",
+        )}{" "}
+        here already. Save yours only if both belong here.
+      </p>
+    ) : null;
+  };
+
+  const importing = (next: readonly OpeningLine[], way: "replace" | "add") => {
+    const changed =
+      editing !== null && !sameLines(editing.opened.review, review) ? (
+        <p>
+          The lines changed. There are {counted(lines.length, "line")} now, and
+          yours would take their place.
+        </p>
+      ) : null;
+
+    if (!between.holds(way === "add" ? adding(next) : changed)) {
+      saveLines(way === "add" ? [...lines, ...next] : next);
+    }
+  };
+
+  const lineEditor = () => {
+    if (
+      !mayEdit ||
+      editing === null ||
+      !("line" in editing) ||
+      kinds === null
+    ) {
       return null;
     }
 
-    if (editing.line !== line || kinds === null) {
-      return null;
-    }
+    const before = linesOf(editing.opened.review)[editing.line - 1] ?? null;
 
-    if (editing.kind === "remove") {
-      return (
+    const { place: now, instead } = lineNow(
+      editing.opened.review,
+      review,
+      editing.line,
+    );
+
+    const target = now ?? instead;
+
+    const remove = () => {
+      if (!sending.pending && !between.holds(clash)) {
+        saveLines(lines.filter((_line, index) => index + 1 !== target));
+      }
+    };
+
+    const editor =
+      editing.kind === "remove" ? (
         <div className="flex flex-col gap-2">
-          <p>Remove line {line} from the opening?</p>
+          <p>Remove line {target ?? editing.line} from the opening?</p>
           {problemAt("lines")}
+          {notice(
+            target === null ? (
+              <p>There is nothing left to remove here.</p>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={sending.pending}
+                focusableWhenDisabled
+                onClick={() => {
+                  between.agree();
+                  remove();
+                }}
+              >
+                Remove it anyway
+              </Button>
+            ),
+          )}
           <div className="flex flex-wrap gap-2">
-            <Button
-              variant="destructive"
-              size="sm"
-              autoFocus
-              disabled={sending.pending}
-              focusableWhenDisabled
-              onClick={() => {
-                if (!sending.pending) {
-                  saveLines(lines.filter((_line, index) => index + 1 !== line));
-                }
-              }}
-            >
-              {sending.pending ? "Removing…" : "Remove line"}
-            </Button>
+            {target === null ? null : (
+              <Button
+                variant="destructive"
+                size="sm"
+                autoFocus
+                disabled={sending.pending}
+                focusableWhenDisabled
+                onClick={remove}
+              >
+                {sending.pending ? "Removing…" : "Remove line"}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -585,33 +451,50 @@ function OpeningContent({
             </Button>
           </div>
         </div>
+      ) : (
+        <OpeningLineForm
+          title={`Change line ${target ?? editing.line}`}
+          line={before}
+          review={review}
+          chart={answers.chart}
+          kinds={kinds}
+          pending={sending.pending}
+          onSave={(next) => {
+            if (!between.holds(clash)) {
+              saveLines(
+                target === null
+                  ? [...lines, next]
+                  : lines.map((one, index) =>
+                      index + 1 === target ? next : one,
+                    ),
+                lineId(id, target ?? lines.length + 1),
+              );
+            }
+          }}
+          onCancel={leave}
+        >
+          {problemAt("lines")}
+          {notice()}
+        </OpeningLineForm>
       );
-    }
 
-    return (
-      <OpeningLineForm
-        title={`Change line ${line}`}
-        line={lines[line - 1] ?? null}
-        review={review}
-        chart={answers.chart}
-        kinds={kinds}
-        pending={sending.pending}
-        onSave={(next) =>
-          saveLines(
-            lines.map((now, index) => (index + 1 === line ? next : now)),
-            lineId(id, line),
-          )
-        }
-        onCancel={leave}
-      >
-        {problemAt("lines")}
-      </OpeningLineForm>
-    );
+    return { line: now, fundId: before?.fundId ?? null, editor };
   };
 
   if (mayEdit && editing?.kind === "answers" && kinds !== null) {
     return (
-      <div onChangeCapture={noteTyping}>
+      <section
+        aria-labelledby={`${id}-answers`}
+        className="flex flex-col gap-6"
+        onChangeCapture={noteTyping}
+      >
+        <h3
+          id={`${id}-answers`}
+          tabIndex={-1}
+          className="text-sm font-medium outline-none"
+        >
+          Change your answers
+        </h3>
         <BooksForm
           books={books}
           kinds={kinds}
@@ -623,35 +506,47 @@ function OpeningContent({
           }}
           pending={sending.pending}
           onPrepare={(next) => {
-            if (next.action === "prepare") {
-              send("answers", `${id}-prepared`, {
-                ...next.body,
-                answers: {
-                  ...next.body.answers,
-                  openingPackage: packageOf(review),
-                },
-              });
+            if (next.action !== "prepare" || between.holds(clash)) {
+              return;
             }
+
+            send("answers", `${id}-prepared`, {
+              answers: {
+                ...next.body.answers,
+                openingPackage: packageOf(review),
+              },
+              attestationSha256: next.body.attestationSha256,
+            });
           }}
           onCancel={leave}
         >
           {problemAt("answers")}
+          {notice()}
         </BooksForm>
-      </div>
+      </section>
     );
   }
+
+  const waits = preparation.waitingFor.filter(
+    (reason) =>
+      reason !== "package_unfinished" && reason !== "attestation_missing",
+  );
 
   return (
     <div className="flex flex-col gap-8" onChangeCapture={noteTyping}>
       {deciding === null ? children : null}
       {saved}
-      <StillMissing id={id} review={review} />
-      <WaitingFor
-        reasons={preparation.waitingFor.filter(
-          (reason) =>
-            reason !== "package_unfinished" && reason !== "attestation_missing",
-        )}
-      />
+      {decisions ? (
+        <>
+          <StillMissing
+            id={id}
+            review={review}
+            waits={waits}
+            canManage={canManage}
+          />
+          <WaitingFor reasons={waits} />
+        </>
+      ) : null}
       <SavedVersions review={review} />
       <ChartStatus {...reading} />
       <div className="flex flex-col gap-3">
@@ -664,6 +559,7 @@ function OpeningContent({
             onClick={() => {
               setFocusOn(`${id}-prepared`);
               edit({ kind: "answers" });
+              focusField(`${id}-answers`);
             }}
           >
             Change these answers
@@ -672,7 +568,7 @@ function OpeningContent({
       </div>
       {review.outsideBooks === "exist" ? (
         <OldBooks
-          key={review.oldBooksAfterOpening}
+          key={oldBooksSaved}
           id={id}
           review={review}
           canManage={mayEdit}
@@ -686,30 +582,28 @@ function OpeningContent({
           {problemAt("old_books")}
         </OldBooks>
       ) : null}
-      <OpeningFiles review={review} canManage={mayEdit} />
+      <OpeningFiles review={review} canManage={canManage} canAdd={mayEdit} />
       <section
-        aria-labelledby={`${id}-lines`}
+        aria-labelledby={linesId}
         className="flex flex-col gap-4 text-sm"
       >
         <div className="flex flex-col gap-1">
-          <h3
-            id={`${id}-lines`}
-            tabIndex={-1}
-            className="font-medium outline-none"
-          >
+          <h3 id={linesId} tabIndex={-1} className="font-medium outline-none">
             Balances on <Day on={answers.openingDate} />
           </h3>
-          <p className="text-muted-foreground">
-            Debits and credits must be equal within each fund. Income and
-            expenses start at zero. Asym never adds a line to make them equal.
-          </p>
+          {decisions ? (
+            <p className="text-muted-foreground">
+              Debits and credits must be equal within each fund. Income and
+              expenses start at zero. Asym never adds a line to make them equal.
+            </p>
+          ) : null}
         </div>
         {editing === null ? problemAt("lines") : null}
         {lines.length === 0 ? <p>No balances yet.</p> : null}
         <OpeningLines
           id={id}
           review={review}
-          editorOf={editorOf}
+          edited={lineEditor()}
           onEdit={
             mayEdit && editing === null && kinds !== null
               ? (line) => {
@@ -727,27 +621,31 @@ function OpeningContent({
           <OpeningLineForm
             title="Add a line"
             line={null}
-            fundId={lines.at(-1)?.fundId ?? undefined}
+            fundId={editing.opened.review.lines.at(-1)?.fundId ?? undefined}
             review={review}
             chart={answers.chart}
             kinds={kinds}
             pending={sending.pending}
-            onSave={(next) =>
-              saveLines([...lines, next], lineId(id, lines.length + 1))
-            }
+            onSave={(next) => {
+              if (!between.holds(adding([next]))) {
+                saveLines([...lines, next], lineId(id, lines.length + 1));
+              }
+            }}
             onCancel={leave}
           >
             {problemAt("lines")}
+            {notice()}
           </OpeningLineForm>
         ) : null}
         {mayEdit && editing?.kind === "import" ? (
           <OpeningImport
             review={review}
             pending={sending.pending}
-            onSave={(next) => saveLines(next)}
+            onSave={importing}
             onCancel={leave}
           >
             {problemAt("lines")}
+            {notice()}
           </OpeningImport>
         ) : null}
         {mayEdit && editing === null && kinds !== null ? (
@@ -758,7 +656,7 @@ function OpeningContent({
               <Button
                 variant="outline"
                 onClick={() => {
-                  setFocusOn(`${id}-lines`);
+                  setFocusOn(linesId);
                   edit({ kind: "add" });
                 }}
               >
@@ -767,8 +665,9 @@ function OpeningContent({
             )}
             <Button
               variant="outline"
+              className={LONG_BUTTON}
               onClick={() => {
-                setFocusOn(`${id}-lines`);
+                setFocusOn(linesId);
                 edit({ kind: "import" });
               }}
             >
@@ -779,7 +678,7 @@ function OpeningContent({
         {mayEdit ? (
           <Button
             variant="ghost"
-            className="self-start"
+            className={LONG_BUTTON}
             onClick={() => downloadLines(review)}
           >
             {lines.length > 0
@@ -789,9 +688,10 @@ function OpeningContent({
         ) : null}
       </section>
       <OpeningLook review={review} nameOf={nameOf} />
+      <OpenDisputes id={id} review={review} />
       <GiftsBefore review={review} nameOf={nameOf} />
       <PreparedChart entries={answers.chart} reading={reading} />
-      <Limits />
+      {decisions ? <Limits /> : null}
       {mayEdit && review.findings.length === 0 && !review.attested ? (
         <Statement
           key={review.contentSha256}
@@ -803,12 +703,13 @@ function OpeningContent({
           {problemAt("statement")}
         </Statement>
       ) : null}
-      {editing === null ? (
+      {editing === null && decisions ? (
         <Decisions
-          {...props}
+          {...decisions}
+          preparation={preparation}
           canApprove={
             reading.chart !== null &&
-            preparation.preparation === review.preparation
+            decisions.preparation.preparation === review.preparation
           }
         >
           {children}
@@ -818,22 +719,26 @@ function OpeningContent({
   );
 }
 
-export function Opening(props: OpeningProps) {
-  const { data, isError, refetch } = useQuery({
-    queryKey: OPENING_QUERY_KEY,
-    queryFn: ({ signal }) => loadOpening(signal),
-    retry: false,
-  });
+function OpeningAnswer({
+  answer: { isError, refetch },
+  meanwhile,
+  children,
+}: {
+  answer: Pick<UseQueryResult, "isError" | "refetch">;
+  meanwhile?: ReactNode;
+  children: ReactNode;
+}) {
+  const waiting = children === null;
 
   return (
     <div className="flex flex-col gap-6">
       {isError ? (
-        <Alert variant={data ? "warning" : "destructive"}>
+        <Alert variant={waiting ? "destructive" : "warning"}>
           <AlertCircle aria-hidden="true" />
           <AlertTitle>
-            {data
-              ? "These balances may be out of date"
-              : "The opening balances couldn’t load"}
+            {waiting
+              ? "The balances couldn’t load"
+              : "These may be out of date"}
           </AlertTitle>
           <AlertDescription>
             <Button
@@ -846,12 +751,63 @@ export function Opening(props: OpeningProps) {
           </AlertDescription>
         </Alert>
       ) : null}
-      {data ? <OpeningContent {...props} review={data} /> : null}
-      {data || isError ? null : (
+      {waiting ? meanwhile : children}
+      {waiting && !isError ? (
         <div role="status" aria-label="Loading the opening balances">
           <Skeleton className="h-40 rounded-lg" />
         </div>
-      )}
+      ) : null}
     </div>
+  );
+}
+
+export function Opening({ children, ...decisions }: OpeningProps) {
+  const answer = useQuery({
+    queryKey: OPENING_QUERY_KEY,
+    queryFn: ({ client, signal }) => loadOpening(client, signal),
+    retry: false,
+  });
+
+  return (
+    <OpeningAnswer answer={answer} meanwhile={children}>
+      {answer.data ? (
+        <OpeningContent
+          shown={answer.data}
+          canManage={decisions.canManage}
+          decisions={decisions}
+        >
+          {children}
+        </OpeningContent>
+      ) : null}
+    </OpeningAnswer>
+  );
+}
+
+export function OpenedWith({
+  books,
+  preparation,
+  canManage,
+}: Pick<OpeningProps, "books" | "preparation" | "canManage">) {
+  const answer = useQuery({
+    queryKey: [
+      ...OPENING_QUERY_KEY,
+      books.legalEntityId,
+      preparation.preparation,
+    ],
+    queryFn: ({ signal }) =>
+      loadOpeningReview(books.legalEntityId, preparation.preparation, signal),
+    retry: false,
+  });
+
+  return (
+    <OpeningAnswer answer={answer}>
+      {answer.data ? (
+        <OpeningContent
+          shown={{ books, preparation, review: answer.data }}
+          canManage={canManage}
+          decisions={null}
+        />
+      ) : null}
+    </OpeningAnswer>
   );
 }

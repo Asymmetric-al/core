@@ -119,6 +119,28 @@ export function Answered({
   );
 }
 
+export function changedAnswers(
+  { answers: before }: BooksPreparation,
+  { answers: now }: BooksPreparation,
+) {
+  const changed: [string, ReactNode][] = QUESTION_ORDER.filter(
+    (question) => before[question] !== now[question],
+  ).map((question) => [
+    QUESTIONS[question].term,
+    optionOf(question, now[question])?.title,
+  ]);
+
+  if (before.openingDate !== now.openingDate) {
+    changed.push(["Opening date", <Day key="date" on={now.openingDate} />]);
+  }
+
+  if (JSON.stringify(before.chart) !== JSON.stringify(now.chart)) {
+    changed.push(["Accounts", `${now.chart.length} accounts, not as before`]);
+  }
+
+  return changed;
+}
+
 export function PreparedChart({
   entries,
   reading,

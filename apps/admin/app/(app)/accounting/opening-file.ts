@@ -6,7 +6,6 @@ import {
 import type { OpeningLine } from "@asym/api/admin/accounting/opening-package";
 import {
   CSV_RECORD_SEPARATOR,
-  CSV_UTF8_BOM,
   csvSafeCell,
   startsFormula,
 } from "@asym/lib/csv";
@@ -375,10 +374,8 @@ export function openingFileOf(
   ]);
 
   return (
-    CSV_UTF8_BOM +
     [OPENING_HEADINGS, ...rows]
       .map((row) => row.map((cell) => csvSafeCell(cell ?? "")).join(","))
-      .join(CSV_RECORD_SEPARATOR) +
-    CSV_RECORD_SEPARATOR
+      .join(CSV_RECORD_SEPARATOR) + CSV_RECORD_SEPARATOR
   );
 }

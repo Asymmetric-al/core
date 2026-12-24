@@ -62,6 +62,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "This gift is dated on or after the opening, so it can’t be in the opening balances.",
   gift_of_other_fund: "This gift didn’t go to this fund.",
   gift_repeated: "Another line already names this gift for this fund.",
+  gift_amount_too_large:
+    "This is more than what was left of the gift in this fund before the opening.",
   lines_missing: "Add the balances.",
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   closing_unbalanced:
@@ -98,6 +100,10 @@ export function findingWords(
 
   if (reason === "difference_without_reason" && amount !== null) {
     return `It opens ${balanceWords(amount)} away from the old books. ${words}`;
+  }
+
+  if (reason === "gift_amount_too_large" && amount !== null) {
+    return `${words} It is ${inDollars(amount)} too much.`;
   }
 
   const said =
@@ -141,12 +147,16 @@ export const questionsOf = (role: AccountRole | null) => ({
   gift: role !== null && GIFT_ROLES.has(role),
 });
 
-export const fundNames =
-  ({ funds, fundChoices }: OpeningReview) =>
-  (fundId: string) =>
-    fundChoices.find((fund) => fund.fundId === fundId)?.fundName ??
-    funds.find((fund) => fund.fundId === fundId)?.fundName ??
-    "A fund without a name here";
+export const fundNames = ({ funds, fundChoices }: OpeningReview) => {
+  const names = new Map(
+    [...funds, ...fundChoices].map(({ fundId, fundName }) => [
+      fundId,
+      fundName,
+    ]),
+  );
+
+  return (fundId: string) => names.get(fundId) ?? "A fund without a name here";
+};
 
 export const plainLine = ({
   line: _line,

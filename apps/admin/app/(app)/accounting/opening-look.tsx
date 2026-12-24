@@ -10,10 +10,13 @@ import {
   TableHeader,
   TableRow,
 } from "@asym/ui/components/shadcn/table";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useId } from "react";
 
 import { inDollars } from "./amounts";
 import { counted } from "./bank-words";
+import { Day } from "./moment";
+import { disputesId } from "./opening-missing";
 import { accountTitle, balanceWords, excessWords } from "./opening-words";
 
 import type { OpeningReview } from "@asym/api/admin/accounting/opening-answer";
@@ -56,11 +59,21 @@ function Row({
 function AgainstOldBooks({ review }: { review: OpeningReview }) {
   const headingId = useId();
 
-  const different = review.lines.filter(
+  const known = review.lines.filter(
+    ({ balance, closingBalance }) =>
+      balance !== null && closingBalance !== null,
+  );
+
+  const different = known.filter(
     ({ balance, closingBalance }) => balance !== closingBalance,
   );
 
-  const same = review.lines.length - different.length;
+  const same = known.length - different.length;
+  const unknown = review.lines.length - known.length;
+
+  const notClosed = review.lines.filter(
+    ({ closingBalance }) => closingBalance === null,
+  ).length;
 
   const closing = review.lines.reduce(
     (sum, { closingBalance }) => sum + (closingBalance ?? 0),
@@ -73,9 +86,12 @@ function AgainstOldBooks({ review }: { review: OpeningReview }) {
         Against your old books
       </h4>
       <p className="text-sm">
-        {counted(same, "line opens", "lines open")} with the balance the old
-        books closed with.{" "}
-        {counted(different.length, "line differs", "lines differ")}.
+        {known.length > 0
+          ? `${counted(same, "line opens", "lines open")} with the balance the old books closed with. ${counted(different.length, "line differs", "lines differ")}. `
+          : null}
+        {unknown > 0
+          ? `${counted(unknown, "line misses", "lines miss")} one of the two amounts.`
+          : null}
       </p>
       {different.length > 0 ? (
         <ul
@@ -85,22 +101,17 @@ function AgainstOldBooks({ review }: { review: OpeningReview }) {
           {different.map((line) => (
             <li key={line.line} className="wrap-anywhere">
               Line {line.line}, {accountTitle(line)}: closed at{" "}
-              {line.closingBalance === null
-                ? "no amount yet"
-                : balanceWords(line.closingBalance)}
-              , opens at{" "}
-              {line.balance === null
-                ? "no amount yet"
-                : balanceWords(line.balance)}
-              . {line.reason ? `Why: ${line.reason}` : "No reason yet."}
+              {balanceWords(line.closingBalance ?? 0)}, opens at{" "}
+              {balanceWords(line.balance ?? 0)}.{" "}
+              {line.reason ? `Why: ${line.reason}` : "No reason yet."}
             </li>
           ))}
         </ul>
       ) : null}
       <p className="text-sm">
         In the closing balances of the old books:{" "}
-        {closing === 0
-          ? "debits and credits are equal."
+        {notClosed > 0
+          ? `${counted(notClosed, "line has", "lines have")} no amount yet.`
           : excessWords(closing).replace(/^./u, (first) => first.toLowerCase())}
       </p>
     </section>
@@ -182,8 +193,9 @@ export function GiftsBefore({ review, nameOf }: LookProps) {
           Gifts Asym holds from before the opening
         </h3>
         <p className="text-sm text-muted-foreground">
-          Asym doesn’t add these for you. They belong in the opening only as far
-          as your balances already include them.
+          What went back to donors before the opening is left out. Asym doesn’t
+          add these gifts for you. They belong in the opening only as far as
+          your balances already include them.
         </p>
       </div>
       <ul
@@ -199,6 +211,60 @@ export function GiftsBefore({ review, nameOf }: LookProps) {
             <span className="tabular-nums">
               {counted(gifts, "gift")}, {inDollars(amount)}
             </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function OpenDisputes({
+  id,
+  review: { openDisputes },
+}: {
+  id: string;
+  review: OpeningReview;
+}) {
+  const headingId = disputesId(id);
+
+  if (openDisputes.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <h3
+          id={headingId}
+          tabIndex={-1}
+          className="text-sm font-medium outline-none"
+        >
+          Open disputes that no line names
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Asym knows of these open disputes on gifts from before the opening.
+          Check whether your balances hold the money each one keeps back, and
+          name the gift on that line. Asym doesn’t add it for you.
+        </p>
+      </div>
+      <ul
+        aria-labelledby={headingId}
+        className="flex flex-col divide-y divide-border text-sm"
+      >
+        {openDisputes.map(({ giftId, giftDate, amount }, index) => (
+          <li
+            key={`${giftId}-${index}`}
+            className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"
+          >
+            <span className="min-w-0 wrap-anywhere">
+              <Link
+                href={`/contributions/${giftId}`}
+                className="underline underline-offset-4"
+              >
+                Open the gift of <Day on={giftDate} />
+              </Link>
+            </span>
+            <span className="tabular-nums">{inDollars(amount)} disputed</span>
           </li>
         ))}
       </ul>
