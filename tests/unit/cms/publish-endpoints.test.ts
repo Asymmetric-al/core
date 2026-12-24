@@ -1251,6 +1251,23 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       expect(mocks.givingFund).not.toHaveBeenCalled();
     });
 
+    it("finds the link on the hero's own button", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+
+      const version = draft([
+        {
+          blockType: "hero",
+          headline: "Hope for every village",
+          primaryCtaLabel: "Give",
+          primaryCtaHref: GIVE,
+        },
+      ]);
+
+      await expect(heads({ version })).resolves.toMatchObject({
+        linksToEmptyGivingList: true,
+      });
+    });
+
     it("finds the link in the text of a page", async () => {
       mocks.givingFund.mockReturnValue([{ fund_id: null }]);
 
