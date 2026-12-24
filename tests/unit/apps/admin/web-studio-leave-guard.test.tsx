@@ -579,4 +579,60 @@ describe("FR-179: Back and Forward ask the same question", () => {
       expect(heardByTheRouter.at(-1)).toBe(LIST);
     },
   );
+
+  it.each([
+    ["a menu", "navigation", "label"],
+    ["an image", "media", "alt"],
+  ] as const)(
+    "leaves one question open when Back follows a link on %s, and it answers for Back",
+    async (_name, collection, name) => {
+      await openBetweenTwoPages({ collection });
+      type(name, "One");
+      await pass(100);
+
+      await followLink();
+      expect(leaveButtons()).toHaveLength(1);
+
+      await traverse(-1);
+      expect(leaveButtons()).toHaveLength(1);
+
+      await answer("Stay on this page");
+      expect(leaveButtons()).toHaveLength(0);
+      expect(field(name).value).toBe("One");
+      expect(heardByTheRouter).toEqual([]);
+      expect(pushed()).toEqual([]);
+
+      await followLink();
+      await traverse(-1);
+      await answer("Leave anyway");
+      expect(leaveButtons()).toHaveLength(0);
+      expect(heardByTheRouter).toEqual([LIST]);
+      expect(pushed()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["within 30 seconds", 29_000, false],
+    ["no longer after 30 seconds", 30_000, true],
+  ])(
+    "lets Next's load after an agreed Back go without the browser's own question %s",
+    async (_name, waited, isAsked) => {
+      await agreeToBack();
+      network.otherwise = failed(503);
+      await pass(waited);
+      navigate();
+      expect(asksBeforeUnload()).toBe(isAsked);
+    },
+  );
+
+  it("asks through the browser again once the last unsaved text was stored after an agreed Back", async () => {
+    await agreeToBack();
+    await pass(3000);
+    expect(network.saves).toHaveLength(1);
+
+    type("title", "Two");
+    await pass(100);
+    navigate();
+    expect(asksBeforeUnload()).toBe(true);
+  });
 });

@@ -10,8 +10,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@asym/ui/components/shadcn/alert-dialog";
-import { useTranslation } from "@payloadcms/ui";
-import { createContext, useCallback, useContext, useState } from "react";
+import { useModal, useTranslation } from "@payloadcms/ui";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useState,
+} from "react";
 
 import { useBackGuard } from "../../../../components/studio/use-back-guard";
 import {
@@ -23,6 +29,8 @@ import type { ReactNode } from "react";
 
 type AskBeforeLeaving = (leave: () => void) => void;
 
+const PAYLOAD_LEAVE_QUESTION = "leave-without-saving";
+
 const LeaveQuestionContext = createContext<AskBeforeLeaving>((leave) =>
   leave(),
 );
@@ -31,7 +39,14 @@ export const useAskBeforeLeaving = () => useContext(LeaveQuestionContext);
 
 export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const { closeModal, modalState } = useModal();
   const [leave, setLeave] = useState<(() => void) | null>(null);
+  const isAsking = leave !== null;
+
+  const [payloadQuestion] = Object.values(modalState).flatMap(
+    ({ isOpen, slug }) =>
+      isOpen && slug.startsWith(PAYLOAD_LEAVE_QUESTION) ? [slug] : [],
+  );
 
   const ask = useCallback<AskBeforeLeaving>((onLeave) => {
     if (hasUnsavedForm()) {
@@ -43,11 +58,17 @@ export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
 
   useBackGuard(hasUnsavedForm, ask, letRouterLoad);
 
+  useLayoutEffect(() => {
+    if (isAsking && payloadQuestion) {
+      closeModal(payloadQuestion);
+    }
+  }, [closeModal, isAsking, payloadQuestion]);
+
   return (
     <LeaveQuestionContext.Provider value={ask}>
       {children}
       <AlertDialog
-        open={leave !== null}
+        open={isAsking}
         onOpenChange={(open) => {
           if (!open) {
             setLeave(null);
