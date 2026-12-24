@@ -10,12 +10,11 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { DataTableColumnHeader } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { cn } from "@asym/ui/lib/utils";
-import { format } from "date-fns";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 
 import { formatCurrency, getGiftTypeIcon } from "./donors-model";
-import { parseDisplayDate } from "./donors-page-dates";
+import { formatGiftDay } from "./donors-page-dates";
 
 import type { Activity, Donor } from "./donor-types";
 
@@ -158,7 +157,7 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       ),
       cell: ({ row }) =>
         row.original.date
-          ? format(parseDisplayDate(row.original.date), "MMM d, yyyy")
+          ? formatGiftDay(row.original.date)
           : "Date unavailable",
     },
     {
