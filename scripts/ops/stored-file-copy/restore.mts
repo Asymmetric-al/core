@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import {
   copyKeyOf,
   idOf,
@@ -13,7 +15,14 @@ import type { FileStore } from "./store.mts";
 import type { TargetStore } from "./target.mts";
 import { eachFile } from "./work.mts";
 
+const PAUSE_BEFORE_SECOND_READ = 250;
+
 type Existing = NonNullable<Awaited<ReturnType<TargetStore["read"]>>>;
+
+const isWhole = (existing: Existing, file: ManifestFile) =>
+  existing.bytes !== null &&
+  sha256Of(existing.bytes) === file.sha256 &&
+  sameMetadata(existing.metadata, file.metadata);
 
 function whyNotReplace(existing: Existing, file: ManifestFile) {
   if (existing.bytes === null && existing.size !== file.bytes) {
@@ -61,7 +70,29 @@ export async function runRestore({
 
   await eachFile(files, signal, async (file) => {
     const store = target(file.bucket);
-    const existing = await store.read(file.key);
+    const first = await store.read(file.key);
+    let existing = first;
+
+    if (apply && first && !isWhole(first, file)) {
+      await sleep(PAUSE_BEFORE_SECOND_READ);
+      existing = await store.read(file.key);
+    }
+
+    if (first && existing === null) {
+      failures.push(
+        `${nameOf(file)}: it was removed while this restore ran; it was not created again`,
+      );
+
+      return;
+    }
+
+    if (first?.bytes && existing?.bytes === null) {
+      failures.push(
+        `${nameOf(file)}: the Storage gave its bytes once and then could not; it was not changed`,
+      );
+
+      return;
+    }
 
     const problem = existing && whyNotReplace(existing, file);
 
@@ -71,13 +102,13 @@ export async function runRestore({
       return;
     }
 
-    const onlyMetadata = existing !== null && existing.bytes !== null;
-
-    if (onlyMetadata && sameMetadata(existing.metadata, file.metadata)) {
+    if (existing && isWhole(existing, file)) {
       present += 1;
 
       return;
     }
+
+    const onlyMetadata = existing !== null && existing.bytes !== null;
 
     if (apply) {
       const stored = await copy.read(copyKeyOf(file));

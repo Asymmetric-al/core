@@ -216,7 +216,12 @@ Without `--apply`, `copy` and `restore` write nothing and say what they would
 do. Each command ends with a failure when something is wrong and names the
 organization ID, the bucket and the key, never what is in a file. `copy` also
 ends with a failure, although it wrote its manifest, when the primary has lost a
-file that the second store still holds: put it back with `restore`.
+file that the second store still holds: put it back with `restore`. For a file
+that no row names, which is every image in `email-assets`, only the first copy
+after the loss says so. Core records no purge for that bucket, so the script
+cannot tell a lost image from one deleted on purpose, and an alarm for a deleted
+one would never end. The second store keeps the file, and `restore` puts it back
+in both cases.
 
 Ctrl+C stops a run after the files it is working on. A second one ends it at
 once. A copy that loses its database session stops too. What it left in the
@@ -254,6 +259,11 @@ run that fails or is stopped before it replaces that file leaves the previous
 manifest the newest. Purged files are removed after that, so a run can also fail
 with its new manifest in place. That manifest is complete for what it names, and
 the next copy removes the rest.
+
+A copy that loses its database session can still have its write of
+`manifests/latest.json` under way, and that write can land after a newer copy's:
+Supabase Storage (measured on storage-api v1.82.1) ignores `If-Match` and
+`If-None-Match` on an S3 upload, so the script cannot prevent it.
 
 A deleted image stays in the copy until `public.media_storage_generations` says
 it is purged; the next copy then removes it. A file that is missing from a

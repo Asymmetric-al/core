@@ -417,6 +417,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
+  read("staff_crm_person_record", id("donorRecord"), STAFF),
   read("staff_donor_intake_gifts", `${id("donorRecord")}, null, 10`, STAFF),
   read(
     "staff_donor_intake_gifts",
