@@ -24343,16 +24343,6 @@ export type Database = {
           status: string;
         }[];
       };
-      stage_data_import_rows: {
-        Args: {
-          p_first_position: number | null;
-          p_import_id: string | null;
-          p_plan_revision: number | null;
-          p_rows: Json | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
       stage_accounting_connection: {
         Args: {
           p_access_expires_at: string | null;
@@ -24366,6 +24356,16 @@ export type Database = {
           p_refresh_expires_at: string | null;
           p_refresh_hard_expires_at: string | null;
           p_sealed_credentials: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      stage_data_import_rows: {
+        Args: {
+          p_first_position: number | null;
+          p_import_id: string | null;
+          p_plan_revision: number | null;
+          p_rows: Json | null;
           p_tenant_id: string;
         };
         Returns: Json;
