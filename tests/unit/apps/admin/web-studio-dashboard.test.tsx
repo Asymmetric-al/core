@@ -599,7 +599,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
 
   const load = async (
     fixture: Awaited<ReturnType<typeof fakePayload>>,
-    open: ReturnType<typeof coreSession>,
+    open: Parameters<typeof loadWebStudioDashboardData>[0]["open"],
   ) =>
     await loadWebStudioDashboardData({
       payload: fixture.payload,
