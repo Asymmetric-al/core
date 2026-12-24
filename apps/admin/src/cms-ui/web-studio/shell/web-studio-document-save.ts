@@ -201,12 +201,14 @@ export function sendDocumentSave(
       autosave ? AUTOSAVE_TIME_LIMIT_MS : null,
     );
 
-    checkSessionPerson();
-
     const isUnanswered = !read || read.response.status >= 500;
 
-    if (metSessionEnd() && (isUnanswered || read.response.status === 401)) {
-      return missSession(isUnanswered);
+    if (isUnanswered || read.response.status === 401) {
+      checkSessionPerson();
+
+      if (metSessionEnd()) {
+        return missSession(isUnanswered);
+      }
     }
 
     if (!read) {
