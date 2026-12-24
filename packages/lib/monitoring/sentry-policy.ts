@@ -178,7 +178,7 @@ function isPlainObject(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
-function scrubQuickBooksQuery<T extends object>(node: T): void {
+function scrubQuickBooksQuery({ node }: { node: object }): void {
   const values: unknown[] = Object.values(node);
 
   const returned = values.some(
@@ -225,7 +225,7 @@ export function scrubInviteFragmentsDeep<T extends object>(
         }
       }
     } else if (isPlainObject(current.node)) {
-      scrubQuickBooksQuery(current.node);
+      scrubQuickBooksQuery(current);
 
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);

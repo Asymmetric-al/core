@@ -164,7 +164,7 @@ function ConnectionContent({
     blockedBy,
   );
 
-  const hasProblem = Boolean(returned || begin.error || unconfirmed);
+  const hasProblem = [returned, begin.error, unconfirmed].some(Boolean);
   const describedBy = hasProblem ? problemsId : undefined;
 
   const start = () => {

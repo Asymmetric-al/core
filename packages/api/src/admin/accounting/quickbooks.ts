@@ -28,7 +28,9 @@ const tokenSchema = z.object({
   token_type: z.string().regex(/^bearer$/iu),
   expires_in: secondsSchema,
   x_refresh_token_expires_in: secondsSchema,
-  x_refresh_token_hard_expires_in: secondsSchema.nullish(),
+  x_refresh_token_hard_expires_in: secondsSchema
+    .nullish()
+    .transform((seconds) => seconds ?? null),
 });
 
 const companySchema = z.object({
@@ -148,9 +150,10 @@ export function createQuickBooksProvider({
         refreshToken: answer.refresh_token,
         accessExpiresAt: after(answer.expires_in),
         refreshExpiresAt: after(answer.x_refresh_token_expires_in),
-        refreshHardExpiresAt: answer.x_refresh_token_hard_expires_in
-          ? after(answer.x_refresh_token_hard_expires_in)
-          : null,
+        refreshHardExpiresAt:
+          answer.x_refresh_token_hard_expires_in === null
+            ? null
+            : after(answer.x_refresh_token_hard_expires_in),
       };
     },
 
