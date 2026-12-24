@@ -82,7 +82,7 @@ const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 
 const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
-const LATER_MIGRATION = "20270357350000_al3702_accounting_periods.sql";
+const LATER_MIGRATION = "20270357339600_al3702_accounting_periods.sql";
 
 const RIGHTS = [
   "field_accounts.manage_assignments",
