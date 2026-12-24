@@ -1,4 +1,4 @@
--- Rollback of 20270357352500_al2671_link_advice.sql:
+-- Rollback of 20270357352650_al2671_link_advice.sql:
 -- private.normalize_site_page_path returns to the definition 20270335010000
 -- wrote and public.web_studio_release_standing to the one 20270357330000
 -- wrote, with their owners and grants unchanged, and
