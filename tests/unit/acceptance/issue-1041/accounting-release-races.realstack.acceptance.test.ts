@@ -21,6 +21,7 @@ import { copyWithTermsOwner, effectsKit } from "./accounting-effects-harness";
 import type { Books } from "./accounting-effects-harness";
 import {
   NOTHING,
+  callReleases,
   release,
   releasing,
   reviewOf,
@@ -248,6 +249,38 @@ describe.skipIf(!ADMIN_URL)(
           },
         ),
     );
+
+    it("shows nothing to a person who lost the right while the review waited", () =>
+      withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2, pid2 }) => {
+        await s1.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('accounting_books:' || $1, 0))",
+          [org.tenant],
+        );
+
+        const waiting = callReleases(
+          s2,
+          org.finance,
+          "read_accounting_release_review",
+          {
+            p_tenant_id: org.tenant,
+            p_legal_entity_id: org.entity,
+            p_period_start: null,
+            p_after_posted_gift_id: null,
+          },
+        );
+
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await role(db, null);
+        await db.query(
+          "UPDATE authz.memberships SET is_active = false, revoked_at = now() WHERE id = $1",
+          [org.finance.assignment],
+        );
+        await commit(s1);
+        await expect(waiting).resolves.toMatchObject({
+          data: null,
+          error: { code: "42501" },
+        });
+      }));
 
     it("releases a shared gift once when two people release at the same moment", () =>
       withTwoReleaseSessions(

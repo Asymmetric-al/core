@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 2.2, 2.3, 3.1 and 3.5 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 1.3, 2.2, 2.3, 3.1 and 3.5 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.

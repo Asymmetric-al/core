@@ -6,6 +6,7 @@
 | `private.accounting_release_limit()`                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_release_candidate(uuid, uuid, tenant_guard.command_context, date, uuid[])` | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_release_evidence(uuid, uuid)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_release_lines(uuid, uuid)`                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_release_closed()`                                                          | DEFINER  | `postgres` (owner)                      |
 | `private.accounting_release_complete()`                                                        | DEFINER  | `postgres` (owner)                      |
 | `private.accounting_intent_released()`                                                         | DEFINER  | `postgres` (owner)                      |
@@ -17,7 +18,7 @@
 | `public.create_accounting_release(uuid, uuid, uuid[], text, text, uuid, uuid)`                 | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_accounting_releases(uuid, uuid, bigint)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_accounting_release(uuid, uuid, uuid)`                                             | INVOKER  | `postgres` (owner), `authenticated`     |
-| `authz.assignment_capabilities(uuid)`                                                          | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `authz.assignment_capabilities(uuid)`                                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
 Migration `20270357316000_al1063_accounting_release.sql` adds four guarded human commands with their `public` wrappers. The three reads need `accounting.view` and write nothing. `create_accounting_release` needs `accounting.release`. It writes one release with its gifts, their posting intents and one evidence record, and one audit row, or nothing. It posts no journal entry and calls nothing outside the database.
 

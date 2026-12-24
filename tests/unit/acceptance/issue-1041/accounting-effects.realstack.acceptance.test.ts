@@ -1675,6 +1675,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_release_candidate",
         "private.accounting_release_complete",
         "private.accounting_release_evidence",
+        "private.accounting_release_lines",
         "tenant_guard.admit_posted_gift_to_accounting",
         "tenant_guard.create_accounting_release",
         "tenant_guard.read_accounting_release",

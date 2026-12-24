@@ -110,7 +110,7 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
   books_not_native: "Asym doesn’t keep the books of this legal entity.",
   before_opening: "This month is before your books opened.",
   period_hard_closed:
-    "This month is hard closed. Reopen it under “Periods”, or leave its gifts out.",
+    "This month is hard closed, so nothing more goes into it. Finance staff and administrators can reopen it under “Periods”.",
   period_soft_closed: "This month is soft closed.",
   release_waits:
     "This month is soft closed. Reopen it under “Periods”, or ask someone who may post to closed months to release it.",
@@ -127,7 +127,8 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
     "Confirm which fund each missionary’s gifts go to first, under “Funds for your missionaries”. You can do that with none assigned yet.",
   policy_choice_not_decided:
     "Decide first, in your rules, whether every operation works in U.S. dollars only.",
-  account_needed: "Your books have no single account for this.",
+  account_needed:
+    "Asym can’t tell which of your accounts this goes to. Asym has to add a way to choose one. There’s nothing for your team to do.",
   account_unknown:
     "Your books have no account for this. Add one under “Chart of accounts”.",
   account_retired:
@@ -161,6 +162,7 @@ const reviewedGiftSchema = z.object({
   date: z.iso.date().nullable(),
   amount: cents,
   currency: z.string(),
+  returned: cents,
 });
 
 export type ReviewedGift = z.infer<typeof reviewedGiftSchema>;
@@ -293,6 +295,7 @@ export const releaseDetailSchema = releaseSummarySchema.extend({
       contributionId: z.string().nullable(),
       date: z.iso.date(),
       amount: cents,
+      returned: cents,
     }),
   ),
   recorded: z.array(recordedLineSchema),

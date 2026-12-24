@@ -348,6 +348,7 @@ DROP TABLE private.accounting_releases;
 DROP FUNCTION private.accounting_intent_released();
 DROP FUNCTION private.accounting_release_complete();
 DROP FUNCTION private.accounting_release_closed();
+DROP FUNCTION private.accounting_release_lines(UUID, UUID);
 DROP FUNCTION private.accounting_release_evidence(UUID, UUID);
 DROP FUNCTION private.accounting_release_candidate(UUID, UUID, tenant_guard.command_context, DATE, UUID[]);
 DROP FUNCTION private.accounting_release_limit();

@@ -80,16 +80,31 @@ describe.skipIf(!ADMIN_URL)(
         ({ state, reason }) => [state, reason],
       );
 
-    const refund = async (gift: string) => {
+    const refund = async (
+      gift: string,
+      kind = "refund_reversal",
+      cents = -100,
+    ) => {
       await role(db, null);
       await db.query(
         `INSERT INTO public.posted_gift_entries
            (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
-         SELECT tenant_id, posted_gift_id, id, legal_entity_id, currency, 'refund_reversal', -100, 're_' || id
+         SELECT tenant_id, posted_gift_id, id, legal_entity_id, currency, $2, $3, $2 || id
            FROM public.posted_gift_lines WHERE posted_gift_id = $1`,
-        [gift],
+        [gift, kind, cents],
       );
     };
+
+    const readRelease = async (org: Books, id: unknown) =>
+      readRow(
+        (
+          await callReleases(db, org.finance, "read_accounting_release", {
+            p_tenant_id: org.tenant,
+            p_legal_entity_id: org.entity,
+            p_release_id: readText(id),
+          })
+        ).data,
+      );
 
     it("shows the gifts of a month with both sides, and releases exactly those", () =>
       inTx(db, async () => {
@@ -779,6 +794,80 @@ describe.skipIf(!ADMIN_URL)(
         await expect(kinds()).resolves.toStrictEqual(["books"]);
         await release(db, org, releasing(org, await reviewOf(db, org)));
         await expect(kinds()).resolves.toStrictEqual(["releases", "books"]);
+      }));
+
+    it("says how much of a gift went back, and still releases the gift as it was posted", () =>
+      inTx(db, async () => {
+        const org = await keptBooks(db);
+        const refunded = await giftIn(db, org, -1, [{ amount: 5000 }], 3);
+        const disputed = await giftIn(db, org, -1, [{ amount: 700 }], 4);
+        const won = await giftIn(db, org, -1, [{ amount: 900 }], 5);
+
+        const returned = async () => {
+          const review = await reviewOf(db, org);
+
+          return listOf(review.gifts).map((gift) => gift.returned);
+        };
+
+        await expect(returned()).resolves.toStrictEqual([0, 0, 0]);
+        await refund(refunded, "refund_reversal", -1500);
+        await refund(disputed, "dispute_reversal", -700);
+        await refund(won, "dispute_reversal", -900);
+        await refund(won, "dispute_reinstatement", 900);
+        await expect(returned()).resolves.toStrictEqual([1500, 700, 0]);
+
+        const review = await reviewOf(db, org);
+        expect(included(review)).toStrictEqual([refunded, disputed, won]);
+        const made = await release(db, org, releasing(org, review));
+        expect(made).toMatchObject({ outcome: "applied" });
+        await settle(db);
+        await refund(won, "refund_reversal", -900);
+        const read = await readRelease(org, made.release_id);
+        expect(read.amount).toBe(6600);
+        expect(listOf(read.gifts)).toMatchObject([
+          { amount: 5000, returned: 1500 },
+          { amount: 700, returned: 700 },
+          { amount: 900, returned: 0 },
+        ]);
+      }));
+
+    it("holds the money that went back in the text the person confirms", () =>
+      inTx(db, async () => {
+        const org = await keptBooks(db);
+        const gift = await giftIn(db, org, -1);
+        await refund(gift);
+        await release(db, org, releasing(org, await reviewOf(db, org)));
+        await role(db, null);
+
+        const { rows } = await db.query(
+          "SELECT review_content::jsonb -> 'returned' AS returned FROM private.accounting_releases WHERE tenant_id = $1",
+          [org.tenant],
+        );
+
+        expect(rows).toStrictEqual([
+          { returned: [{ posted_gift_id: gift, amount: 100 }] },
+        ]);
+      }));
+
+    it("keeps a gift waiting as a correction when its date was decided again", () =>
+      inTx(db, async () => {
+        const org = await keptBooks(db);
+        await giftIn(db, org, -1);
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.contribution_dating_facts
+           SELECT (jsonb_populate_record(f, jsonb_build_object(
+                    'id', gen_random_uuid(), 'idempotency_key', gen_random_uuid(),
+                    'supersedes_dating_fact_id', f.id, 'revision', 2,
+                    'gift_date', $2::text, 'tax_year', extract(year FROM $2::date),
+                    'corrected_by_user_id', $3::text, 'corrected_by_assignment_id', $4::text,
+                    'correction_reason', 'The date was wrong.'))).*
+             FROM public.contribution_dating_facts AS f WHERE f.tenant_id = $1`,
+          [org.tenant, month(-2), org.admin.user, org.admin.assignment],
+        );
+        await expect(left(org, month(-1))).resolves.toStrictEqual([
+          ["waits", "gift_correction"],
+        ]);
       }));
 
     it("lets a gift for another month wait when its accounting date moved", () =>

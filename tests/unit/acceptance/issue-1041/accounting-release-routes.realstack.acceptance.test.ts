@@ -176,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
             "date",
             "amount",
             "currency",
+            "returned",
           ]),
         );
       });
@@ -340,6 +341,51 @@ describe.skipIf(!ADMIN_URL)(
             code: "not_permitted_or_not_found",
           });
         }
+      });
+    });
+
+    it("answers for another organization as if its entity, gift and release did not exist", async () => {
+      await inBooks(async (mine) => {
+        const theirs = await keptBooks(db);
+        const gift = await giftIn(db, theirs, -1, [{ amount: 900 }], 5);
+        await giftIn(db, theirs, -1, [{ amount: 300 }], 6);
+        signIn(theirs.finance);
+
+        const made = releaseCreatedSchema.parse(
+          await (await post(releasing(await reviewed()))).json(),
+        );
+
+        const foreign = `legalEntityId=${theirs.entity}`;
+
+        const addresses = [
+          [GET_REVIEW, `/review?${foreign}`],
+          [GET_REVIEW, `/review?after=${gift}`],
+          [GET_RELEASES, `?${foreign}`],
+          [GET_RELEASE, `/release?releaseId=${made.releaseId}`],
+          [GET_RELEASE, `/release?${foreign}&releaseId=${made.releaseId}`],
+        ] as const;
+
+        for (const [ask, address] of addresses) {
+          const own = await ask(asked(address));
+          expect(own.status, address).toBe(200);
+        }
+
+        signIn(mine.finance);
+
+        for (const [ask, address] of addresses) {
+          const response = await ask(asked(address));
+          expect(response.status, address).toBe(404);
+          await expect(response.json(), address).resolves.toMatchObject({
+            code: "not_permitted_or_not_found",
+          });
+        }
+
+        const taken = await post(
+          releasing(await reviewed(), { postedGiftIds: [gift] }),
+        );
+
+        expect(taken.status).toBe(404);
+        await expect(storedReleases(db, mine.tenant)).resolves.toEqual(NOTHING);
       });
     });
 

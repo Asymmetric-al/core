@@ -205,6 +205,8 @@ describe.skipIf(!ADMIN_URL)(
 
     const INCOMPLETE = "accounting_release_incomplete";
 
+    const CLOSED = "accounting_release_closed";
+
     it("takes the same rows again when nothing about them changed", () =>
       inTx(db, async () => {
         const { graph } = await wholeRelease();
@@ -350,8 +352,53 @@ describe.skipIf(!ADMIN_URL)(
           ),
       ],
       [
-        "a gift in an order nobody reviewed",
+        "lines that differ from the stored effects",
         INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", (content) => ({
+              ...content,
+              lines: listAt(content, "lines").map((line, place) =>
+                place === 0 ? { ...line, amount: 1 } : line,
+              ),
+            })),
+          ),
+      ],
+      [
+        "an account its books don't have",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", (content) => ({
+              ...content,
+              accounts: listAt(content, "accounts").map((account) => ({
+                ...account,
+                account_id: randomUUID(),
+              })),
+            })),
+          ),
+      ],
+      [
+        "accounts for the wrong side",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", (content) => {
+              const [debit, credit] = listAt(content, "accounts");
+
+              return {
+                ...content,
+                accounts: [
+                  { ...debit, role: credit?.role ?? null },
+                  { ...credit, role: debit?.role ?? null },
+                ],
+              };
+            }),
+          ),
+      ],
+      [
+        "a gift in a place above the number of gifts",
+        CLOSED,
         (graph) => ({
           ...graph,
           [RELEASE_GIFTS]: graph[RELEASE_GIFTS].map((row) => ({
@@ -362,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
       ],
       [
         "a gift added after its release was made",
-        "accounting_release_closed",
+        CLOSED,
         (graph) =>
           onRelease(graph, (row) => ({
             ...row,
@@ -380,6 +427,66 @@ describe.skipIf(!ADMIN_URL)(
                 : "worked out",
           }),
         ).resolves.toBe(message);
+      }),
+    );
+
+    it("takes no other gift once the release was judged", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await expect(commitOf(graph)).resolves.toBe("committed");
+        await expect(
+          plant(
+            RELEASE_GIFTS,
+            graph[RELEASE_GIFTS].slice(0, 1).map((row) => ({
+              ...row,
+              ordinal: 3,
+              posting_intent_id: randomUUID(),
+            })),
+          ),
+        ).resolves.toMatchObject({ ok: false, message: CLOSED });
+      }));
+
+    it.each<[string, (graph: Graph) => Graph]>([
+      [
+        "another entity",
+        (graph) => {
+          const entity = randomUUID();
+
+          return onRelease(graph, (row) => ({
+            ...withText(row, "review", (content) => ({
+              ...content,
+              legal_entity_id: entity,
+            })),
+            legal_entity_id: entity,
+          }));
+        },
+      ],
+      [
+        "another currency",
+        (graph) =>
+          onRelease(graph, (row) => ({
+            ...withText(row, "review", (content) => ({
+              ...content,
+              currency: "eur",
+            })),
+            currency: "eur",
+          })),
+      ],
+      [
+        "a gift other than the one admitted",
+        (graph) => ({
+          ...graph,
+          [RELEASE_GIFTS]: graph[RELEASE_GIFTS].map((row) => ({
+            ...row,
+            posted_gift_id: randomUUID(),
+          })),
+        }),
+      ],
+    ])("refuses %s when foreign keys are off", (_, tamper) =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await rows("SET LOCAL session_replication_role = replica");
+        await expect(commitOf(tamper(graph))).resolves.toBe(INCOMPLETE);
       }),
     );
 
@@ -702,11 +809,11 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps one gift in one release", () =>
       inTx(db, async () => {
         const { graph } = await wholeRelease();
-        const [gift, ...others] = graph[RELEASE_GIFTS];
+        const gift = first(graph[RELEASE_GIFTS]);
         await expect(
           commitOf({
             ...graph,
-            [RELEASE_GIFTS]: [gift ?? {}, ...others, { ...gift, ordinal: 3 }],
+            [RELEASE_GIFTS]: [1, 2].map((ordinal) => ({ ...gift, ordinal })),
           }),
         ).resolves.toMatch(/accounting_release_gifts_intent_key/u);
       }));

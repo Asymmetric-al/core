@@ -1,11 +1,12 @@
 {
   "reasons": [
-    "AL-1062, AL-1063: the review of the gifts to release, the release itself and the admission of one gift ask through postgres-owned private invokers whether a gift may go to the books, what a set of gifts would release, how many fit in one release and the evidence text of a release. Each answers for the entered organization and writes nothing."
+    "AL-1062, AL-1063: the review of the gifts to release, the release itself and the admission of one gift ask through postgres-owned private invokers whether a gift may go to the books, what a set of gifts would release, how many fit in one release, both sides of a stored release and the evidence text of a release. Each answers for the entered organization and writes nothing."
   ],
   "entries": [
     "private.accounting_gift_admission(uuid,uuid,uuid) EXECUTE",
     "private.accounting_release_candidate(uuid,uuid,tenant_guard.command_context,date,uuid[]) EXECUTE",
     "private.accounting_release_evidence(uuid,uuid) EXECUTE",
-    "private.accounting_release_limit() EXECUTE"
+    "private.accounting_release_limit() EXECUTE",
+    "private.accounting_release_lines(uuid,uuid) EXECUTE"
   ]
 }

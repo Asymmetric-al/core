@@ -22,12 +22,17 @@
 -- 4. private.accounting_release_candidate(...): what would be released from a set
 --    of gifts, what is left out and why, what holds the whole entity back, both
 --    sides by account and Fund, and the text whose digest the person reviewed.
+--    A gift whose money went back, by a refund or a dispute, is released at the
+--    amount it was posted with. The text says how much went back.
 --    It stores nothing.
 -- 5. private.accounting_releases, accounting_release_gifts and
 --    accounting_evidence_artifacts: a release, its gifts, and the evidence of it.
 --    Nothing changes or removes a row. At commit the database proves, for every
 --    role, that a release has its gifts, totals, mapping coverage and evidence,
---    and that no admitted gift stands outside a release.
+--    that the reviewed lines and accounts are those of the stored effects, and
+--    that no admitted gift stands outside a release. A name of a Fund is not in
+--    the text: a later decision to hide a name could not reach it there. A reader
+--    looks the name up and leaves out that of a missionary's Fund.
 -- 6. Four human commands with their public wrappers. Three read and need
 --    accounting.view. create_accounting_release needs accounting.release, which
 --    authz.assignment_capabilities(uuid) gives to finance staff and tenant
@@ -1233,6 +1238,7 @@ DECLARE
   v_currency TEXT;
   v_count BIGINT;
   v_amount BIGINT;
+  v_returned JSONB;
 BEGIN
   v_source_status := private.accounting_source_admission(
     p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, 'posted_contribution');
@@ -1370,7 +1376,14 @@ BEGIN
         'reason', v_reason,
         'date', v_gift.facts -> 'accounting_date',
         'amount', v_gift.facts -> 'amount',
-        'currency', v_gift.facts -> 'currency'
+        'currency', v_gift.facts -> 'currency',
+        'returned', (
+          SELECT GREATEST(COALESCE(-pg_catalog.sum(e.amount_delta_cents), 0), 0)
+            FROM public.posted_gift_entries AS e
+           WHERE e.tenant_id = p_tenant_id
+             AND e.posted_gift_id = v_asked
+             AND e.entry_kind IN ('refund_reversal', 'refund_reinstatement',
+                                  'dispute_reversal', 'dispute_reinstatement'))
       ) || CASE WHEN v_state = 'in' THEN pg_catalog.jsonb_build_object(
              'revision', v_gift.revision,
              'intent_sha256', pg_catalog.encode(
@@ -1398,8 +1411,13 @@ BEGIN
              'amount', g.gift -> 'amount',
              'intent_sha256', g.gift -> 'intent_sha256',
              'effect_sha256', g.gift -> 'effect_sha256')
-           ORDER BY g.place)
-    INTO v_count, v_amount, v_currency, v_in_order
+           ORDER BY g.place),
+         COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'posted_gift_id', g.gift -> 'posted_gift_id',
+             'amount', g.gift -> 'returned')
+           ORDER BY g.place) FILTER (WHERE (g.gift ->> 'returned')::BIGINT > 0), '[]'::JSONB)
+    INTO v_count, v_amount, v_currency, v_in_order, v_returned
     FROM pg_catalog.jsonb_array_elements(v_gifts) WITH ORDINALITY AS g(gift, place)
    WHERE g.gift ->> 'state' = 'in';
 
@@ -1471,6 +1489,7 @@ BEGIN
     'currency', v_currency,
     'accounts', v_accounts,
     'gifts', v_in_order,
+    'returned', v_returned,
     'lines', (
       SELECT pg_catalog.jsonb_agg(s.line OPERATOR(pg_catalog.-) 'gifts' ORDER BY s.place)
         FROM pg_catalog.jsonb_array_elements(v_sides) WITH ORDINALITY AS s(line, place)),
@@ -1565,21 +1584,71 @@ GRANT EXECUTE ON FUNCTION private.accounting_release_evidence(UUID, UUID) TO ten
 COMMENT ON FUNCTION private.accounting_release_evidence(UUID, UUID) IS
   'The evidence text of a stored release, worked out from its rows. The release writes it and the check at commit works it out again (AL-1063).';
 
+CREATE FUNCTION private.accounting_release_lines(p_tenant_id UUID, p_release_id UUID)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'side', s.side,
+             'role', s.account_role,
+             'fund_id', s.fund_id,
+             'donor_restriction', s.donor_restriction,
+             'purpose', s.purpose,
+             'amount', s.amount,
+             'gifts', s.gifts)
+           ORDER BY s.side DESC, s.account_role COLLATE "C", s.fund_id,
+                    s.purpose COLLATE "C" DESC, s.donor_restriction COLLATE "C")
+    FROM (
+      SELECT CASE WHEN l.debit_amount IS NULL THEN 'credit' ELSE 'debit' END AS side,
+             l.account_role, l.fund_id, l.donor_restriction, l.purpose,
+             pg_catalog.sum(COALESCE(l.debit_amount, l.credit_amount))::BIGINT AS amount,
+             pg_catalog.jsonb_agg(DISTINCT g.posted_gift_id) AS gifts
+        FROM private.accounting_release_gifts AS g
+        JOIN private.accounting_effect_lines AS l
+          ON l.tenant_id = g.tenant_id AND l.posting_intent_id = g.posting_intent_id
+       WHERE g.tenant_id = p_tenant_id
+         AND g.release_id = p_release_id
+       GROUP BY 1, 2, 3, 4, 5
+    ) AS s;
+$$;
+
+ALTER FUNCTION private.accounting_release_lines(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_release_lines(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_release_lines(UUID, UUID) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_release_lines(UUID, UUID) IS
+  'Both sides of a stored release, summed from the stored effect lines of its gifts. The check at commit compares the reviewed text with them, and a release is shown from them (AL-1063).';
+
 CREATE FUNCTION private.accounting_release_closed()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_gift_count INTEGER;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM private.accounting_releases AS r
-     WHERE r.tenant_id = NEW.tenant_id
-       AND r.id = NEW.release_id
-       AND r.released_at = pg_catalog.transaction_timestamp()
-  ) THEN
+  SELECT r.gift_count INTO v_gift_count
+    FROM private.accounting_releases AS r
+   WHERE r.tenant_id = NEW.tenant_id
+     AND r.id = NEW.release_id
+     AND r.released_at = pg_catalog.transaction_timestamp();
+
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'accounting_release_closed'
       USING ERRCODE = '23514';
+  END IF;
+
+  IF TG_TABLE_NAME = 'accounting_release_gifts' THEN
+    IF (NEW.ordinal <= v_gift_count) IS NOT TRUE THEN
+      RAISE EXCEPTION 'accounting_release_closed'
+        USING ERRCODE = '23514';
+    END IF;
   END IF;
 
   RETURN NEW;
@@ -1604,12 +1673,15 @@ DECLARE
   v_gifts JSONB;
   v_sources JSONB;
   v_funds_agree BOOLEAN;
+  v_lines JSONB := private.accounting_release_lines(NEW.tenant_id, NEW.id);
 BEGIN
   SELECT pg_catalog.count(*) = NEW.gift_count
          AND pg_catalog.max(g.ordinal) = NEW.gift_count
          AND pg_catalog.sum(i.amount) = NEW.amount
          AND pg_catalog.bool_and(
-           i.admitted_at = NEW.released_at
+           (i.legal_entity_id, i.currency, i.posted_gift_id)
+             = (NEW.legal_entity_id, NEW.currency, g.posted_gift_id)
+           AND i.admitted_at = NEW.released_at
            AND i.source_family = NEW.source_family
            AND i.policy_version = NEW.policy_version
            AND pg_catalog.date_trunc('month', i.accounting_date::TIMESTAMP)::DATE = NEW.period_start
@@ -1658,6 +1730,22 @@ BEGIN
 
   IF (v_gifts_agree
       AND v_gifts = v_review -> 'gifts'
+      AND v_review -> 'lines' = (
+        SELECT pg_catalog.jsonb_agg(s.line OPERATOR(pg_catalog.-) 'gifts' ORDER BY s.place)
+          FROM pg_catalog.jsonb_array_elements(v_lines) WITH ORDINALITY AS s(line, place))
+      AND v_review -> 'accounts' = (
+        SELECT pg_catalog.jsonb_agg(
+                 pg_catalog.jsonb_build_object(
+                   'role', a.account_role, 'account_id', a.account_id,
+                   'number', a.number, 'name', a.name)
+                 ORDER BY a.account_role COLLATE "C" DESC)
+          FROM private.accounting_accounts AS a
+         WHERE a.tenant_id = NEW.tenant_id
+           AND a.legal_entity_id = NEW.legal_entity_id
+           AND a.native_preparation = NEW.native_preparation
+           AND a.retired_at IS NULL
+           AND v_lines @> pg_catalog.jsonb_build_array(
+             pg_catalog.jsonb_build_object('role', a.account_role)))
       AND v_review @> pg_catalog.jsonb_build_object(
         'tenant_id', NEW.tenant_id,
         'legal_entity_id', NEW.legal_entity_id,
@@ -1944,18 +2032,22 @@ BEGIN
            ORDER BY m.period_start), '[]'::JSONB)
     INTO v_months
     FROM (
-      SELECT pg_catalog.date_trunc('month', g.gift_date::TIMESTAMP)::DATE AS period_start,
-             pg_catalog.count(*) AS posted,
-             pg_catalog.count(i.id) AS released
-        FROM public.posted_gifts AS g
-        LEFT JOIN private.accounting_posting_intents AS i
-          ON i.tenant_id = g.tenant_id
-         AND i.posted_gift_id = g.id
-         AND i.source_event = 'gift_posted'
-       WHERE g.tenant_id = v_ctx.tenant_id
-         AND g.legal_entity_id = v_entity
-         AND g.gift_date >= v_opening
-       GROUP BY 1
+      SELECT p.period_start, p.posted,
+             COALESCE((
+               SELECT pg_catalog.sum(r.gift_count)
+                 FROM private.accounting_releases AS r
+                WHERE r.tenant_id = v_ctx.tenant_id
+                  AND r.legal_entity_id = v_entity
+                  AND r.period_start = p.period_start), 0) AS released
+        FROM (
+          SELECT pg_catalog.date_trunc('month', g.gift_date::TIMESTAMP)::DATE AS period_start,
+                 pg_catalog.count(*) AS posted
+            FROM public.posted_gifts AS g
+           WHERE g.tenant_id = v_ctx.tenant_id
+             AND g.legal_entity_id = v_entity
+             AND g.gift_date >= v_opening
+           GROUP BY 1
+        ) AS p
     ) AS m;
 
   SELECT (m.month ->> 'period_start')::DATE
@@ -2012,6 +2104,11 @@ BEGIN
   SELECT * INTO v_candidate
     FROM private.accounting_release_candidate(
       v_ctx.tenant_id, v_entity, v_ctx, v_period, v_ids);
+
+  IF ('accounting.view' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: the caller does not hold the authority this command requires'
+      USING ERRCODE = '42501';
+  END IF;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
@@ -2071,17 +2168,23 @@ BEGIN
           SELECT g.currency,
                  pg_catalog.count(*) AS posted,
                  pg_catalog.sum(g.amount) AS posted_amount,
-                 pg_catalog.count(i.id) AS released,
-                 COALESCE(pg_catalog.sum(g.amount) FILTER (WHERE i.id IS NOT NULL), 0) AS released_amount,
+                 pg_catalog.max(COALESCE(r.gifts, 0)) AS released,
+                 pg_catalog.max(COALESCE(r.amount, 0)) AS released_amount,
                  pg_catalog.count(*) FILTER (WHERE c.gift ->> 'state' = 'in') AS included,
                  COALESCE(pg_catalog.sum(g.amount) FILTER (WHERE c.gift ->> 'state' = 'in'), 0) AS included_amount,
-                 pg_catalog.count(*) FILTER (WHERE c.gift ->> 'state' <> 'in') AS left_out,
-                 COALESCE(pg_catalog.sum(g.amount) FILTER (WHERE c.gift ->> 'state' <> 'in'), 0) AS left_out_amount
+                 pg_catalog.count(*) FILTER (WHERE c.gift ->> 'state' NOT IN ('in', 'released')) AS left_out,
+                 COALESCE(pg_catalog.sum(g.amount) FILTER (WHERE c.gift ->> 'state' NOT IN ('in', 'released')), 0) AS left_out_amount
             FROM public.posted_gifts AS g
-            LEFT JOIN private.accounting_posting_intents AS i
-              ON i.tenant_id = g.tenant_id
-             AND i.posted_gift_id = g.id
-             AND i.source_event = 'gift_posted'
+            LEFT JOIN (
+              SELECT a.currency, pg_catalog.sum(a.gift_count) AS gifts,
+                     pg_catalog.sum(a.amount) AS amount
+                FROM private.accounting_releases AS a
+               WHERE a.tenant_id = v_ctx.tenant_id
+                 AND a.legal_entity_id = v_entity
+                 AND a.period_start = v_period
+               GROUP BY a.currency
+            ) AS r
+              ON r.currency = g.currency
             LEFT JOIN pg_catalog.jsonb_array_elements(v_candidate.gifts) AS c(gift)
               ON c.gift ->> 'posted_gift_id' = g.id::TEXT
            WHERE g.tenant_id = v_ctx.tenant_id
@@ -2102,6 +2205,7 @@ BEGIN
                  'date', c.gift -> 'date',
                  'amount', c.gift -> 'amount',
                  'currency', c.gift -> 'currency',
+                 'returned', c.gift -> 'returned',
                  'revision', c.gift -> 'revision')
                ORDER BY c.place), '[]'::JSONB)
         FROM pg_catalog.jsonb_array_elements(v_candidate.gifts)
@@ -2499,7 +2603,12 @@ BEGIN
                  'posted_gift_id', g.posted_gift_id,
                  'contribution_id', p.donation_id,
                  'date', i.accounting_date,
-                 'amount', i.amount)
+                 'amount', i.amount,
+                 'returned', COALESCE((
+                   SELECT (b.back ->> 'amount')::BIGINT
+                     FROM pg_catalog.jsonb_array_elements(
+                            v_release.review_content::JSONB -> 'returned') AS b(back)
+                    WHERE b.back ->> 'posted_gift_id' = g.posted_gift_id::TEXT), 0))
                ORDER BY g.ordinal)
         FROM private.accounting_release_gifts AS g
         JOIN private.accounting_posting_intents AS i
@@ -2521,20 +2630,10 @@ BEGIN
                     WHERE f.tenant_id = v_ctx.tenant_id
                       AND f.id = (s.line ->> 'fund_id')::UUID
                       AND f.missionary_id IS NULL
-                      AND f.fund_kind <> 'missionary'),
-                 'gifts', (
-                   SELECT pg_catalog.jsonb_agg(DISTINCT g.posted_gift_id)
-                     FROM private.accounting_release_gifts AS g
-                     JOIN private.accounting_effect_lines AS l
-                       ON l.tenant_id = g.tenant_id AND l.posting_intent_id = g.posting_intent_id
-                    WHERE g.tenant_id = v_ctx.tenant_id
-                      AND g.release_id = v_release.id
-                      AND l.account_role = s.line ->> 'role'
-                      AND l.fund_id::TEXT = s.line ->> 'fund_id'
-                      AND l.purpose IS NOT DISTINCT FROM s.line ->> 'purpose'
-                      AND l.donor_restriction IS NOT DISTINCT FROM s.line ->> 'donor_restriction'))
+                      AND f.fund_kind <> 'missionary'))
                ORDER BY s.place)
-        FROM pg_catalog.jsonb_array_elements(v_release.review_content::JSONB -> 'lines')
+        FROM pg_catalog.jsonb_array_elements(
+               private.accounting_release_lines(v_ctx.tenant_id, v_release.id))
                WITH ORDINALITY AS s(line, place)
     )
   );
