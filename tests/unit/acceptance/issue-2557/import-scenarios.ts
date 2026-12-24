@@ -645,14 +645,15 @@ export function describeImports(
         planRevision: 1,
       };
 
-      const running = saved(await s.commands.confirm(s.caller(), press));
+      const confirmed = await s.commands.confirm(s.caller(), press);
+      const running = saved(confirmed);
 
       s.changePolicy();
 
       for (const again of [press, { ...press, operationId: randomUUID() }]) {
         await expect(s.commands.confirm(s.caller(), again)).resolves.toEqual({
+          ...confirmed,
           outcome: "existing",
-          import: running,
         });
       }
 

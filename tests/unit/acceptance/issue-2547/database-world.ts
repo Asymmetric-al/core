@@ -25,7 +25,9 @@ export const call = async (
   const values = names.map((key) => {
     const value = args[key];
 
-    return key === "p_result" ? JSON.stringify(value) : value;
+    return key === "p_result" || key === "p_outcomes"
+      ? JSON.stringify(value)
+      : value;
   });
 
   const result = await client.query(

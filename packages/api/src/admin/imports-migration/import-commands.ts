@@ -36,6 +36,8 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { parseStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
+import { identifier } from "./telemetry";
+import type { sendJob } from "./telemetry";
 import type { ActivationRegistry } from "./activation-registry";
 
 export interface ImportCommandPorts {
@@ -50,6 +52,10 @@ export interface ImportCaller {
 }
 
 export type CommandResult = Saved | Refused;
+
+export type ConfirmResult =
+  | (Saved & { readonly job: Parameters<typeof sendJob>[0] | undefined })
+  | Refused;
 
 const edit = {
   operationId: z.guid(),
@@ -536,7 +542,7 @@ export function createImportCommands({
       );
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<CommandResult> {
+    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
       const opened = await openImport(
         caller,
         "imports.run",
@@ -559,7 +565,37 @@ export function createImportCommands({
         }
       }
 
-      return await records.confirm(operationId, importId, planRevision);
+      const confirmed = await records.confirm(
+        operationId,
+        importId,
+        planRevision,
+      );
+
+      if (confirmed.outcome === "refused") {
+        return confirmed;
+      }
+
+      const { import: record, outcome, request_id: requestId } = confirmed;
+      const { actingPersonId } = record;
+
+      return {
+        outcome,
+        import: record,
+        job:
+          requestId === null || actingPersonId === undefined
+            ? undefined
+            : {
+                workflowName: "workflows/chunk.requested",
+                tenantId: identifier(record.tenantId),
+                subject: { type: "import", id: identifier(record.id) },
+                dispatchRequestId: identifier(requestId),
+                facts: {
+                  planRevision,
+                  chunk: 1,
+                  actorId: identifier(actingPersonId),
+                },
+              },
+      };
     },
   };
 }

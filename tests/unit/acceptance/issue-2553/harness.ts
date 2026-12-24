@@ -79,6 +79,7 @@ export function stage(world: World, { chunks = 5 }: { chunks?: number } = {}) {
       },
     },
     readAuthority: async () => await Promise.resolve(record.current),
+    openRecords: () => record,
   });
 
   const job: ChunkJob = {
