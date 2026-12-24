@@ -2826,7 +2826,7 @@
   {
     "file": "packages/api/src/receipt-files/staff-route.ts",
     "scope": "production",
-    "line": 430,
+    "line": 432,
     "column": 35,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -9687,7 +9687,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 143,
+    "line": 148,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -9964,6 +9964,16 @@
     "scope": "test",
     "line": 131,
     "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
+    "scope": "test",
+    "line": 149,
+    "column": 5,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",
@@ -12895,7 +12905,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-tasks.test.ts",
     "scope": "test",
-    "line": 294,
+    "line": 296,
     "column": 22,
     "kind": "call",
     "name": "createStub",
@@ -12904,7 +12914,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-tasks.test.ts",
     "scope": "test",
-    "line": 378,
+    "line": 380,
     "column": 22,
     "kind": "call",
     "name": "createStub",
@@ -12913,7 +12923,7 @@
   {
     "file": "tests/unit/packages/api/admin/mission-control-tasks.test.ts",
     "scope": "test",
-    "line": 423,
+    "line": 428,
     "column": 22,
     "kind": "call",
     "name": "createStub",

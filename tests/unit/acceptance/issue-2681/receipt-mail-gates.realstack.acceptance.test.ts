@@ -1242,7 +1242,7 @@ describe.skipIf(!ADMIN_URL)(
               facts_id: r1.id,
               facts_version: 1,
               file_id: pins.receipt_file_id,
-              template_version: 1,
+              template_version: 3,
               sha256: HASH_A,
             },
           ]);

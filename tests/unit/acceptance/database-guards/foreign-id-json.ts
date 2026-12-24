@@ -174,6 +174,19 @@ const jsonArguments = {
       id: idOf(organization, "other task"),
     }),
   },
+  "prepare_native_books.answers": {
+    namesNoRow:
+      "Answers from a closed list and an opening date, and other keys are refused",
+    value: {
+      outside_books: "none",
+      basis: "accrual",
+      currency: "usd",
+      foreign_items: "none",
+      field_offices: "none",
+      fiscal_year_first_month: 1,
+      opening_date: `${new Date().getUTCFullYear()}-01-01`,
+    },
+  },
   "read_accounting_policy.choices": accountingChoices,
   "record_eve_governance_decision.record": {
     names: (organization) => ({
