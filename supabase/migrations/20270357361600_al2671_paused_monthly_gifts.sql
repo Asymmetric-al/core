@@ -39,10 +39,10 @@
 --   FROM pg_catalog.pg_proc AS p
 --  WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.missionary_recurring_support(uuid,uuid[],integer)');
 -- Check ends
--- Version: 20270357361000.
+-- Version: 20270357361600.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-paused-monthly-gifts.md.
--- Down: rollback_20270357361000_al2671_paused_monthly_gifts.sql.
+-- Down: rollback_20270357361600_al2671_paused_monthly_gifts.sql.
 
 BEGIN;
 
