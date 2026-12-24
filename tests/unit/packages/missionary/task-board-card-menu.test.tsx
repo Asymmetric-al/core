@@ -347,3 +347,29 @@ test("a task deleted in the meantime closes the dialog and says so once", async 
     "This task was deleted.",
   ]);
 });
+
+test("focus waits in the dialog while the move runs and returns to Move task after a refusal", async () => {
+  let finish: (refusal: Awaited<ReturnType<typeof savesMove>>) => void = () =>
+    undefined;
+
+  render(
+    <Board
+      answer={() =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      }
+    />,
+  );
+  await choose("Call Anna", "Move to…");
+  const dialog = await screen.findByRole("dialog", { name: "Move task" });
+  await select("Column", "Waiting");
+  moveButton().focus();
+  fireEvent.click(moveButton());
+  await screen.findByRole("button", { name: "Moving…" });
+  expect(document.activeElement).toBe(dialog.querySelector("form"));
+
+  finish({ saved: false, reason: "failed", message: "Not now" });
+  await screen.findByText("Not now");
+  expect(document.activeElement).toBe(moveButton());
+});

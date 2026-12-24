@@ -5,6 +5,7 @@ import { useMissionaryTaskCache } from "@asym/database/hooks";
 import {
   forgetTaskCommand,
   pendingTaskCommands,
+  taskCommandUnread,
 } from "@asym/database/pending-task-commands";
 import type { PendingTaskCommand } from "@asym/database/pending-task-commands";
 import { answeredCode } from "@asym/database/worker-record-state";
@@ -16,7 +17,9 @@ import { fetchJsonResult } from "../http/fetch-result";
 
 const receiptAnswer = z.object({ task: z.looseObject({}).nullable() });
 
-type Learned = "saved" | "deleted_since" | "no_record" | "unknown" | "hidden";
+type Told = "saved" | "deleted_since" | "no_record" | "unknown";
+
+type Learned = Told | "ask_later" | "hidden";
 
 const ASK_LATER: ReadonlySet<number> = new Set([401, 429]);
 
@@ -24,10 +27,7 @@ const STILL_RUNNING_MS = 4000;
 
 const CHECK_FIRST = "Check your tasks before you";
 
-const SAID: Record<
-  PendingTaskCommand["command"],
-  Record<Exclude<Learned, "hidden">, string>
-> = {
+const SAID: Record<PendingTaskCommand["command"], Record<Told, string>> = {
   create: {
     saved: "The task you added was saved.",
     deleted_since: "The task you added was saved, and has been deleted since.",
@@ -67,12 +67,12 @@ async function askReceipt(key: string): Promise<Learned> {
 
   const { error } = result;
 
-  if (
-    error.kind !== "http" ||
-    !isFinalAnswer(error.status) ||
-    ASK_LATER.has(error.status)
-  ) {
+  if (error.kind !== "http" || !isFinalAnswer(error.status)) {
     return "unknown";
+  }
+
+  if (ASK_LATER.has(error.status)) {
+    return "ask_later";
   }
 
   return answeredCode(error.payload) === "receipt_not_found"
@@ -88,8 +88,8 @@ function counted(count: number, one: string, several: string): string[] {
   return [count === 1 ? `1 ${one}` : `${count} ${several}`];
 }
 
-function summaryOf(learned: readonly Learned[]): string {
-  const count = (...kinds: Learned[]) =>
+function summaryOf(learned: readonly Told[]): string {
+  const count = (...kinds: Told[]) =>
     learned.filter((kind) => kinds.includes(kind)).length;
 
   const parts = [
@@ -151,21 +151,28 @@ export async function recoverTaskCommands(
   const answers = await askReceipts(commands);
 
   for (const { command, learned } of answers) {
-    if (learned !== "unknown") {
+    if (learned === "unknown") {
+      taskCommandUnread(command.key);
+    } else if (learned !== "ask_later") {
       forgetTaskCommand(command.key);
     }
   }
 
-  const told = answers.filter(({ learned }) => learned !== "hidden");
+  const told = answers.flatMap(({ command: { command }, learned }) =>
+    learned === "hidden"
+      ? []
+      : [{ command, learned: learned === "ask_later" ? "unknown" : learned }],
+  );
+
   const [first] = told;
 
-  if (!first || first.learned === "hidden") {
+  if (!first) {
     return;
   }
 
   const message =
     told.length === 1
-      ? SAID[first.command.command][first.learned]
+      ? SAID[first.command][first.learned]
       : summaryOf(told.map(({ learned }) => learned));
 
   if (

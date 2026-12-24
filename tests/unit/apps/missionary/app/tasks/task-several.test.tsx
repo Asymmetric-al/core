@@ -94,16 +94,20 @@ function answerWrite(path: string, method: string, body: unknown): Response {
     );
   }
 
+  const saved = {
+    ...task,
+    status: status ?? task.status,
+    row_version: expectedVersion + 1,
+  };
+
   stored =
     method === "DELETE"
       ? stored.filter((candidate) => candidate !== task)
-      : stored.map((candidate) =>
-          candidate === task && status
-            ? { ...task, status, row_version: expectedVersion + 1 }
-            : candidate,
-        );
+      : stored.map((candidate) => (candidate === task ? saved : candidate));
 
-  return Response.json({ ok: true });
+  return method === "DELETE"
+    ? Response.json({ ok: true })
+    : Response.json({ task: saved, rowVersion: saved.row_version });
 }
 
 const row = (title: string) =>
@@ -238,14 +242,12 @@ test("says which task was not deleted and why, and tries it again with its newes
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   const again = screen.getByRole("button", { name: "Try these again" });
   await waitFor(() => expect(document.activeElement).toBe(again));
-  await waitFor(() => {
-    fireEvent.click(again);
-    expect(sent.at(-1)).toBe("DELETE ben  v4");
-  });
+  fireEvent.click(again);
 
   await waitFor(() =>
     expect(screen.queryByText("1 of 2 tasks deleted")).toBeNull(),
   );
+  expect(sent.slice(2)).toEqual(["DELETE ben  v4"]);
   expect(success.mock.calls).toEqual([["1 task deleted"]]);
   expect(row("Thank Cara")).toBeTruthy();
   expect(
@@ -382,3 +384,143 @@ test("Dismiss on the board gives focus to Add task", async () => {
     screen.getByRole("button", { name: "Add task" }),
   );
 });
+
+test("a repeated failure with the same words is announced again", async () => {
+  await openAndChoose("Email Ben");
+  stored = stored.map((task) => ({ ...task, row_version: 4 }));
+  pressFocused("Mark done");
+
+  const first = (await screen.findByText("0 of 1 task marked done")).closest(
+    '[role="alert"]',
+  );
+
+  stored = stored.map((task) => ({ ...task, row_version: 5 }));
+  pressFocused("Try these again");
+  await waitFor(() => expect(sent).toHaveLength(2));
+
+  await waitFor(() => {
+    const again = screen
+      .getByText("0 of 1 task marked done")
+      .closest('[role="alert"]');
+
+    expect(again).not.toBe(first);
+    expect(again?.textContent).toBe(first?.textContent);
+  });
+});
+
+async function select(label: string, option: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: label }));
+  const item = await screen.findByRole("option", { name: option });
+  fireEvent.pointerDown(item, { pointerType: "mouse" });
+  fireEvent.click(item);
+  await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+}
+
+test("a move refused for a newer version is sent once more with that version", async () => {
+  await renderLoaded(<TasksPage />);
+  await chooseOnCard("Email Ben", "Move to…");
+  await screen.findByRole("dialog", { name: "Move task" });
+  await select("Column", "Waiting");
+  stored = stored.map((task) => ({ ...task, row_version: 4 }));
+  pressFocused("Move task");
+  await screen.findByText(/You can move it again from where it is now/);
+  pressFocused("Move task");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent).toEqual(["PATCH ben waiting v1", "PATCH ben waiting v4"]);
+});
+
+test("a task put aside in the meantime closes the move dialog and says why", async () => {
+  const error = vi.spyOn(toast, "error");
+  onTestFinished(() => error.mockRestore());
+  await renderLoaded(<TasksPage />);
+  await chooseOnCard("Email Ben", "Move to…");
+  await screen.findByRole("dialog", { name: "Move task" });
+  await select("Column", "Waiting");
+  stored = stored.map((task) =>
+    task.id === "ben" ? { ...task, status: "deferred", row_version: 4 } : task,
+  );
+  pressFocused("Move task");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(error.mock.calls.map(([message]) => message)).toEqual([
+    "This task was changed in the meantime. It was not moved.",
+  ]);
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Email Ben" })).toBeNull(),
+  );
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Actions for Thank Cara" }),
+    ),
+  );
+});
+
+test.each([
+  {
+    name: "a card of another column",
+    left: [makeTask("cara", "Thank Cara", 3, "waiting")],
+    lands: "Actions for Thank Cara",
+  },
+  { name: "Add task", left: [], lands: "Add task" },
+])(
+  "when the last card of a column is gone, focus goes to $name",
+  async ({ left, lands }) => {
+    stored = [makeTask("ben", "Email Ben", 2), ...left];
+    await renderLoaded(<TasksPage />);
+    await chooseOnCard("Email Ben", "Move to…");
+    await screen.findByRole("dialog", { name: "Move task" });
+    await select("Column", "Done");
+    stored = left;
+    pressFocused("Move task");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Actions for Email Ben" }),
+      ).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: lands }),
+      ),
+    );
+  },
+);
+
+test.each([
+  { view: "List view", status: "Completed", lands: "Actions for Thank Cara" },
+  { view: "Board view", status: "Deferred", lands: "Actions for Thank Cara" },
+  {
+    view: "List view",
+    status: "Completed",
+    lands: "Add task",
+    only: true,
+  },
+  {
+    view: "Board view",
+    status: "Deferred",
+    lands: "Add task",
+    only: true,
+  },
+  { view: "Board view", status: "Waiting", lands: "Actions for Email Ben" },
+])(
+  "$view: after an edit to $status focus goes to $lands",
+  async ({ view, status, lands, only }) => {
+    if (only) {
+      stored = [makeTask("ben", "Email Ben", 2)];
+    }
+
+    await renderLoaded(<TasksPage />);
+    press(view);
+    await chooseOnCard("Email Ben", "Edit task");
+    await screen.findByRole("dialog", { name: "Edit Task" });
+    await select("Status", status);
+    pressFocused("Update Task");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toHaveLength(1);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 600);
+    });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: lands }),
+    );
+  },
+);

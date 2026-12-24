@@ -151,7 +151,12 @@ export function useSeveralTasks({
         setResult(null);
         toast.success(bulkDoneMessage(change, done));
       } else if (isShown.current) {
-        setResult({ change, done, unchanged: left });
+        setResult((earlier) => ({
+          attempt: (earlier?.attempt ?? 0) + 1,
+          change,
+          done,
+          unchanged: left,
+        }));
       } else {
         toast.warning(bulkLeftMessage(change, done, left.length), {
           duration: Infinity,

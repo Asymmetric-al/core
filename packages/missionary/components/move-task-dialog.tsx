@@ -24,6 +24,7 @@ import { TriangleAlert } from "lucide-react";
 import * as React from "react";
 
 import { useOverlaysPaused } from "./paused-overlays";
+import { useParkedSubmit } from "../hooks/use-parked-submit";
 
 import type { Task, TaskStatus } from "../types";
 
@@ -98,6 +99,10 @@ function MoveTaskForm({
   const isHere =
     !pending && chosen.status === task.status && place === homePlace;
 
+  const formRef = React.useRef<HTMLFormElement>(null);
+  const disabled = pending || isHere;
+  const moveRef = useParkedSubmit({ formRef, disabled, pending });
+
   async function submit() {
     if (pending || isHere) {
       return;
@@ -123,7 +128,9 @@ function MoveTaskForm({
 
   return (
     <form
-      className="flex min-w-0 flex-col gap-4"
+      ref={formRef}
+      tabIndex={-1}
+      className="flex min-w-0 flex-col gap-4 outline-none"
       aria-busy={pending}
       onSubmit={(event) => {
         event.preventDefault();
@@ -211,11 +218,7 @@ function MoveTaskForm({
         >
           Cancel
         </Button>
-        <Button
-          type="submit"
-          disabled={pending || isHere}
-          focusableWhenDisabled
-        >
+        <Button ref={moveRef} type="submit" disabled={disabled}>
           {pending ? "Moving…" : "Move task"}
         </Button>
       </DialogFooter>

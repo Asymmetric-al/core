@@ -737,3 +737,55 @@ test("a repeated change that was overtaken is not reported as if it had just hap
     ]);
   });
 });
+
+test.each([
+  { name: "a conflict", answer: changed },
+  {
+    name: "an overtaken change",
+    answer: (task: Task) => saved(task, 2),
+  },
+])(
+  "$name shows the newest version before any new read is answered",
+  async ({ answer }) => {
+    const task = makeTask({ id: "stale" });
+    const { server, result } = await shown([task], BOARD);
+
+    const newest = {
+      ...task,
+      title: "Newer title",
+      status: "in_progress" as const,
+      row_version: 5,
+    };
+
+    server.holdReads = true;
+    server.write = () => answer(newest);
+    await act(async () => {
+      await expect(
+        result.current.moveTask("stale", "waiting", 0),
+      ).resolves.toMatchObject({ reason: "changed" });
+    });
+    await rendered();
+    expect(result.current.tasks).toEqual([newest]);
+    await act(async () => {
+      await result.current.moveTask("stale", "waiting", 0);
+    });
+    expect(server.writes.at(-1)?.body).toMatchObject({ expectedVersion: 5 });
+  },
+);
+
+test("a task that is gone leaves the page before any new read is answered", async () => {
+  const { server, result } = await shown([makeTask({ id: "gone" })], BOARD);
+  server.holdReads = true;
+  server.write = () =>
+    Response.json(
+      { code: "task_not_found", error: "Not found" },
+      { status: 404 },
+    );
+  await act(async () => {
+    await expect(
+      result.current.moveTask("gone", "waiting", 0),
+    ).resolves.toMatchObject({ reason: "gone" });
+  });
+  await rendered();
+  expect(result.current.tasks).toEqual([]);
+});

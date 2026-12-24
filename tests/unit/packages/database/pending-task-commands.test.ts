@@ -33,7 +33,7 @@ beforeEach(() => window.sessionStorage.clear());
 
 afterEach(cleanup);
 
-test("keeps only the organization, assignment, key, command and task ID, for this tab", async () => {
+test("keeps only the organization, assignment, key, command, task ID and how often no answer could be read, for this tab", async () => {
   const pending = await documentIn(HERE);
 
   const command = {
@@ -59,6 +59,7 @@ test("keeps only the organization, assignment, key, command and task ID, for thi
       key: KEY,
       command: "update",
       taskId: "task-1",
+      unread: 0,
     },
   ]);
 });

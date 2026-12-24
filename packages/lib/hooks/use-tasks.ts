@@ -12,6 +12,7 @@ import {
   useMissionaryTaskView,
 } from "@asym/database/hooks";
 import type { MissionaryTaskCache } from "@asym/database/hooks";
+import { TaskSchema } from "@asym/database/missionary-tasks";
 import {
   isBoardStatus,
   loadedTasks,
@@ -51,7 +52,7 @@ import { useAskAgainWhile } from "./use-ask-again-while";
 import { useAuth } from "./use-auth";
 import { calendarStart, useCalendarNow } from "./use-calendar-now";
 import { fetchJsonResult, readErrorMessage } from "../http/fetch-result";
-import type { FetchFailure } from "../http/fetch-result";
+import type { FetchFailure, FetchJsonValue } from "../http/fetch-result";
 
 export type {
   Task,
@@ -146,6 +147,7 @@ export type TaskRefusal = {
   saved: false;
   reason: "not_set_up" | "changed" | "gone" | "failed";
   message: string;
+  newest?: Task;
 };
 
 type TaskWriteResult = { saved: true } | TaskRefusal;
@@ -157,6 +159,12 @@ export type UnchangedTask = {
   reason: TaskRefusal["reason"];
   message: string;
 };
+
+const newestAnswer = z.object({ task: TaskSchema });
+
+function newestIn(answer: FetchJsonValue): Task | undefined {
+  return newestAnswer.safeParse(answer).data?.task;
+}
 
 const GONE_MESSAGE = "This task was deleted in the meantime.";
 
@@ -263,6 +271,7 @@ function failureOf(
       saved: false,
       reason: "changed",
       message: deleting ? DELETE_CHANGED_MESSAGE : error.message,
+      newest: newestIn(error.payload),
     };
   }
 
@@ -276,6 +285,7 @@ function failureOf(
 function overtaken(
   { method, change }: TaskWrite,
   stored: StoredTask | null,
+  answer: FetchJsonValue,
 ): TaskRefusal | null {
   if (method === "DELETE") {
     return null;
@@ -286,7 +296,12 @@ function overtaken(
   }
 
   return stored.status && stored.status !== change.status
-    ? { saved: false, reason: "changed", message: CHANGED_SINCE_MESSAGE }
+    ? {
+        saved: false,
+        reason: "changed",
+        message: CHANGED_SINCE_MESSAGE,
+        newest: newestIn(answer),
+      }
     : null;
 }
 
@@ -361,7 +376,7 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
         }
 
         return {
-          failure: overtaken(request, stored),
+          failure: overtaken(request, stored, answer.data),
           stored: stored ?? undefined,
           made: { from: version, to: rowVersion },
         };
@@ -381,6 +396,14 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
       }
 
       settle(failure === null, stored);
+
+      const newest = failure?.newest;
+
+      if (newest) {
+        cache.changeShown((view) => settleTask(view, newest));
+      } else if (failure?.reason === "gone") {
+        cache.changeShown((view) => removeTask(view, taskId));
+      }
 
       if (lastWrite.current.get(taskId) === refusal) {
         lastWrite.current.delete(taskId);
@@ -583,10 +606,6 @@ function useTaskSource(
 
       const gone = !result.saved && result.reason === "gone";
 
-      if (gone) {
-        cache.changeShown((view) => removeTask(view, task.id));
-      }
-
       if (result.saved || gone) {
         if (!repeated) {
           toast.success(
@@ -713,8 +732,6 @@ function useTaskSource(
         if (result.saved || result.reason !== "gone") {
           return result;
         }
-
-        cache.changeShown((view) => removeTask(view, task.id));
 
         return change === "delete"
           ? { saved: true }

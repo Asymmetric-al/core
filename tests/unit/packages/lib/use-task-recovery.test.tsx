@@ -297,6 +297,38 @@ test("a receipt that cannot be read keeps the entry for the next page", async ()
   expect(spoken(online)).toEqual(["The task you added was saved."]);
 });
 
+test("a receipt that can never be read is asked for on five pages, then goes", async () => {
+  await loseAnswer(await load(HERE));
+  receipt = () => refusal(503, "SESSION_UNAVAILABLE");
+  const said: unknown[] = [];
+
+  for (let page = 0; page < 6; page += 1) {
+    const reloaded = await load(HERE);
+    await reloaded.openPage();
+    said.push(...spoken(reloaded));
+  }
+
+  expect(asked).toHaveLength(5);
+  expect(said).toHaveLength(5);
+  expect(said.at(-1)).toBe(
+    "We couldn’t check whether the task you added was saved. Check your tasks before you add it again.",
+  );
+  expect(window.sessionStorage).toHaveLength(0);
+});
+
+test("an answer that asks to come back later does not use up the five", async () => {
+  await loseAnswer(await load(HERE));
+  receipt = () => refusal(429, "LATER");
+
+  for (let page = 0; page < 6; page += 1) {
+    const reloaded = await load(HERE);
+    await reloaded.openPage();
+  }
+
+  expect(asked).toHaveLength(6);
+  expect(window.sessionStorage).toHaveLength(1);
+});
+
 test("several lost answers are told in one message", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const page = await load(HERE);

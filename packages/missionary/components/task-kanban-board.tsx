@@ -659,6 +659,7 @@ interface TaskKanbanBoardProps {
   onCompleteTask: ((task: Task) => void) | ((task: Task) => Promise<boolean>);
   onDeleteTask: (task: Task) => void;
   onCreateTask?: (status: TaskStatus) => void;
+  emptyFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
 function logTaskMoveError(cause: unknown) {
@@ -678,6 +679,7 @@ export function TaskKanbanBoard({
   onCompleteTask,
   onDeleteTask,
   onCreateTask,
+  emptyFocusRef,
 }: TaskKanbanBoardProps) {
   const reducedMotion = useReducedMotion();
   const [keyboardInteraction, setKeyboardInteraction] = React.useState(false);
@@ -703,6 +705,7 @@ export function TaskKanbanBoard({
   const [moveOpen, setMoveOpen] = React.useState(false);
   const [moveTaskId, setMoveTaskId] = React.useState<string | null>(null);
   const moveSpot = React.useRef<MoveChoice | null>(null);
+  const leavingCard = React.useRef<string | null>(null);
 
   const completionFocus = React.useRef<{
     taskId: string;
@@ -852,6 +855,39 @@ export function TaskKanbanBoard({
       throw error;
     }
   }
+
+  const nearestLeft = React.useCallback((): HTMLElement | null => {
+    const { status, index } = moveSpot.current ?? {
+      status: "not_started",
+      index: 0,
+    };
+
+    const column = tasksByStatus[status];
+
+    const nearest =
+      column[Math.min(index, column.length - 1)] ??
+      COLUMNS.flatMap(({ id }) => tasksByStatus[id])[0];
+
+    return (
+      (nearest && menuButtons.current.get(nearest.id)) ??
+      emptyFocusRef?.current ??
+      null
+    );
+  }, [emptyFocusRef, tasksByStatus]);
+
+  React.useLayoutEffect(() => {
+    const id = leavingCard.current;
+
+    if (id === null || tasks.some((task) => task.id === id)) {
+      return;
+    }
+
+    leavingCard.current = null;
+
+    if (document.activeElement === document.body) {
+      nearestLeft()?.focus();
+    }
+  }, [nearestLeft, tasks]);
 
   const taskToMove = tasks.find(({ id }) => id === moveTaskId) ?? null;
 
@@ -1021,13 +1057,19 @@ export function TaskKanbanBoard({
       return { kind: "not_moved", message: moved.message };
     }
 
-    if (moved.reason === "changed") {
+    const leaves =
+      moved.reason === "gone" ||
+      (moved.newest !== undefined &&
+        !COLUMNS.some(({ id }) => id === moved.newest?.status));
+
+    if (moved.reason === "changed" && !leaves) {
       return {
         kind: "not_moved",
         message: `${MOVE_CHANGED_MESSAGE} You can move it again from where it is now.`,
       };
     }
 
+    leavingCard.current = leaves ? task.id : null;
     setMoveOpen(false);
     reportMoveRefusal(moved);
 
@@ -1035,17 +1077,10 @@ export function TaskKanbanBoard({
   }
 
   function moveFinalFocus(): HTMLElement | null {
-    const spot = moveSpot.current;
-    const own = moveTaskId ? menuButtons.current.get(moveTaskId) : undefined;
-
-    if (own || !spot) {
-      return own ?? null;
-    }
-
-    const column = drag.read().committed[spot.status];
-    const nearest = column[Math.min(spot.index, column.length - 1)];
-
-    return (nearest && menuButtons.current.get(nearest.id)) ?? null;
+    return (
+      (moveTaskId ? menuButtons.current.get(moveTaskId) : undefined) ??
+      nearestLeft()
+    );
   }
 
   function onBoardDragEnd(event: DragEndEvent) {

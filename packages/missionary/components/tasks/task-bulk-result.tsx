@@ -15,6 +15,7 @@ import type {
 import type { Ref } from "react";
 
 export type BulkResult = {
+  attempt: number;
   change: SeveralTasksChange;
   done: number;
   unchanged: UnchangedTask[];
@@ -59,7 +60,7 @@ export function bulkLeftMessage(
 }
 
 export function TaskBulkResult({
-  result: { change, done, unchanged },
+  result: { attempt, change, done, unchanged },
   running,
   canRetry,
   retryRef,
@@ -75,7 +76,7 @@ export function TaskBulkResult({
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <Alert variant="destructive" role="alert">
+      <Alert key={attempt} variant="destructive" role="alert">
         <TriangleAlert aria-hidden />
         <AlertTitle>
           {partlyDoneMessage(change, done, unchanged.length)}

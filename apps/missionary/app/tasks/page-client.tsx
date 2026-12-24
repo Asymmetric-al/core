@@ -240,6 +240,7 @@ type TasksPageActionsProps = {
     value: React.SetStateAction<TaskStatus | undefined>,
   ) => void;
   onNotSetUp: () => void;
+  onTaskSaved: (task: Task | null) => void;
   editFinalFocus: () => HTMLElement | true;
   paused: boolean;
 };
@@ -258,6 +259,7 @@ function TasksPageActions({
   setEditingTask,
   setInitialStatus,
   onNotSetUp,
+  onTaskSaved,
   editFinalFocus,
   paused,
 }: TasksPageActionsProps) {
@@ -313,14 +315,10 @@ function TasksPageActions({
             setInitialStatus(undefined);
           }
         }}
-        onSuccess={() => {
-          Promise.resolve(refresh()).catch(() => undefined);
-        }}
+        onSuccess={onTaskSaved}
         onNotSetUp={onNotSetUp}
         finalFocus={editFinalFocus}
-        onOutOfDate={() => {
-          Promise.resolve(refresh()).catch(() => undefined);
-        }}
+        onOutOfDate={() => onTaskSaved(null)}
         trigger={
           <Button ref={addTaskRef} disabled={paused}>
             <Plus aria-hidden data-icon="inline-start" />
@@ -479,6 +477,7 @@ type TasksContentProps = {
   boardRef: React.RefObject<HTMLDivElement | null>;
   several: ReturnType<typeof useSeveralTasks>;
   handleCreateInStatus: (status: TaskStatus) => void;
+  addTaskRef: React.RefObject<HTMLButtonElement | null>;
   setTaskDialogOpen: (value: React.SetStateAction<boolean>) => void;
   showDeferredInList: () => void;
 };
@@ -534,6 +533,7 @@ function TasksContent({
   boardRef,
   several,
   handleCreateInStatus,
+  addTaskRef,
   setTaskDialogOpen,
   showDeferredInList,
 }: TasksContentProps) {
@@ -647,6 +647,7 @@ function TasksContent({
           onCompleteTask={(task) => handleComplete(task, "board")}
           onDeleteTask={handleDeleteClick}
           onCreateTask={handleCreateInStatus}
+          emptyFocusRef={addTaskRef}
         />
       </motion.div>
     );
@@ -926,10 +927,17 @@ function hasNoTasks(counts: TaskCountsState): boolean {
   );
 }
 
-function nearestFirst(tasks: readonly Task[], task: Task): string[] {
-  const column = tasks.filter(({ status }) => status === task.status);
+function nearestFirst(
+  tasks: readonly Task[],
+  task: Task,
+  viewMode: ViewMode,
+): string[] {
+  const isNear = ({ status }: Task) =>
+    viewMode === "list" || status === task.status;
+
+  const column = tasks.filter(isNear);
   const index = column.findIndex(({ id }) => id === task.id);
-  const elsewhere = tasks.filter(({ status }) => status !== task.status);
+  const elsewhere = tasks.filter((other) => !isNear(other));
 
   return [
     ...column.slice(index),
@@ -985,6 +993,14 @@ function useTasksPageController(
   const deleteReturnFocus = React.useRef<HTMLButtonElement | null>(null);
   const deleteReturnTaskId = React.useRef<string | null>(null);
   const editedTaskId = React.useRef<string | null>(null);
+
+  const editedTask = React.useRef<{
+    id: string;
+    version: number | undefined;
+    nearest: string[];
+    saved: boolean;
+  } | null>(null);
+
   const deleteNeighbourIds = React.useRef<string[]>([]);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const boardRef = React.useRef<HTMLDivElement | null>(null);
@@ -1110,8 +1126,75 @@ function useTasksPageController(
     (control ?? addTaskRef.current)?.focus();
   }, [displayedTasks, viewMode]);
 
+  const firstActionsOf = useCallback(
+    (ids: readonly string[]) => {
+      const lists = viewMode === "board" ? boardRef : listRef;
+
+      const menus = [
+        ...(lists.current?.querySelectorAll<HTMLElement>(
+          "[data-task-actions]",
+        ) ?? []),
+      ];
+
+      for (const id of ids) {
+        const menu = menus.find((button) => button.dataset.taskActions === id);
+
+        if (menu && displayedTasks.some((task) => task.id === id)) {
+          return menu;
+        }
+      }
+
+      return null;
+    },
+    [displayedTasks, viewMode],
+  );
+
+  React.useLayoutEffect(() => {
+    const edited = editedTask.current;
+
+    if (!edited?.saved) {
+      return;
+    }
+
+    const shown = displayedTasks.find(({ id }) => id === edited.id);
+
+    if (shown && shown.row_version === edited.version) {
+      return;
+    }
+
+    edited.saved = false;
+    const active = document.activeElement;
+
+    const focusLost =
+      !active ||
+      active === document.body ||
+      (!shown &&
+        active instanceof HTMLElement &&
+        active.dataset.taskActions === edited.id);
+
+    if (focusLost) {
+      (firstActionsOf(edited.nearest) ?? addTaskRef.current)?.focus();
+    }
+  }, [displayedTasks, firstActionsOf]);
+
+  const handleTaskSaved = (task: Task | null) => {
+    const edited = editedTask.current;
+
+    if (edited && (task === null || task.id === edited.id)) {
+      edited.saved = true;
+    }
+
+    Promise.resolve(refresh()).catch(() => undefined);
+  };
+
   const handleEdit = (task: Task) => {
     editedTaskId.current = task.id;
+    editedTask.current = {
+      id: task.id,
+      version: task.row_version,
+      nearest: nearestFirst(displayedTasks, task, viewMode),
+      saved: false,
+    };
     setEditingTask(task);
     setTaskDialogOpen(true);
   };
@@ -1130,7 +1213,7 @@ function useTasksPageController(
 
     deletionSucceeded.current = false;
     deleteReturnTaskId.current = task.id;
-    deleteNeighbourIds.current = nearestFirst(displayedTasks, task);
+    deleteNeighbourIds.current = nearestFirst(displayedTasks, task, viewMode);
     setDeleteError(null);
     setTaskToDelete(task);
     setDeleteDialogOpen(true);
@@ -1247,30 +1330,19 @@ function useTasksPageController(
     setPriorityFilter,
   ]);
 
-  const firstActionsOf = (ids: readonly string[]) => {
-    const lists = viewMode === "board" ? boardRef : listRef;
-
-    const menus = [
-      ...(lists.current?.querySelectorAll<HTMLElement>("[data-task-actions]") ??
-        []),
-    ];
-
-    for (const id of ids) {
-      const menu = menus.find((button) => button.dataset.taskActions === id);
-
-      if (menu && displayedTasks.some((task) => task.id === id)) {
-        return menu;
-      }
-    }
-
-    return null;
-  };
-
   const editFinalFocus = () => {
     const id = editedTaskId.current;
     editedTaskId.current = null;
 
-    return (id !== null && firstActionsOf([id])) || true;
+    if (id === null) {
+      return true;
+    }
+
+    return (
+      firstActionsOf(editedTask.current?.nearest ?? [id]) ??
+      addTaskRef.current ??
+      true
+    );
   };
 
   const resolveDeleteFinalFocus = () => {
@@ -1332,6 +1404,7 @@ function useTasksPageController(
     boardRef,
     several,
     editFinalFocus,
+    handleTaskSaved,
     handleCreateInStatus,
     deleteDialogOpen,
     taskToDelete,
@@ -1401,6 +1474,7 @@ export function TasksPageView({
     boardRef,
     several,
     editFinalFocus,
+    handleTaskSaved,
     handleCreateInStatus,
     deleteDialogOpen,
     taskToDelete,
@@ -1484,6 +1558,7 @@ export function TasksPageView({
                   setEditingTask={setEditingTask}
                   setInitialStatus={setInitialStatus}
                   onNotSetUp={markNotSetUp}
+                  onTaskSaved={handleTaskSaved}
                   editFinalFocus={editFinalFocus}
                   paused={hidesPage || source.sessionPending}
                 />
@@ -1540,6 +1615,7 @@ export function TasksPageView({
                   boardRef={boardRef}
                   several={several}
                   handleCreateInStatus={handleCreateInStatus}
+                  addTaskRef={addTaskRef}
                   setTaskDialogOpen={setTaskDialogOpen}
                   showDeferredInList={showDeferredInList}
                 />

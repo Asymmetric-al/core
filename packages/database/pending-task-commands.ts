@@ -9,7 +9,10 @@ const pendingTaskCommandSchema = z.object({
   key: z.uuid(),
   command: z.enum(["create", "update", "delete"]),
   taskId: z.string().nullable(),
+  unread: z.number(),
 });
+
+const MOST_UNREAD = 5;
 
 type StoredTaskCommand = z.infer<typeof pendingTaskCommandSchema>;
 
@@ -60,7 +63,10 @@ export function rememberTaskCommand({
 
   const { tenantId, assignmentId } = scope;
   const others = readStored().filter((entry) => entry.key !== key);
-  store([...others, { tenantId, assignmentId, key, command, taskId }]);
+  store([
+    ...others,
+    { tenantId, assignmentId, key, command, taskId, unread: 0 },
+  ]);
 }
 
 export function forgetTaskCommand(key: string): void {
@@ -70,6 +76,16 @@ export function forgetTaskCommand(key: string): void {
   if (kept.length !== entries.length) {
     store(kept);
   }
+}
+
+export function taskCommandUnread(key: string): void {
+  store(
+    readStored()
+      .map((entry) =>
+        entry.key === key ? { ...entry, unread: entry.unread + 1 } : entry,
+      )
+      .filter(({ unread }) => unread < MOST_UNREAD),
+  );
 }
 
 export function taskCommandSucceeded(key: string, taskId: string | null): void {
