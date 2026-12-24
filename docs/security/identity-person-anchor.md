@@ -292,13 +292,6 @@ below record the set as #2256 froze it, not current authorization:
     lexical scan matches `profiles` beside `missionaries.tenant_id` and
     `account_links.tenant_id`, proven by `profilesTenantIdReads(...)` in
     `issue-2256`.
-  - `private.care_worker_is_user` (AL-2899, `20270357170000`): answers whether
-    a login belongs to a worker, so that nobody is on a sealed Member Care case
-    about themselves. Only `tenant_guard` may execute it. It finds the login
-    through `public.account_links` and through the profile the worker row names
-    (`missionaries.profile_id`), filters only `missionaries.tenant_id` and
-    `account_links.tenant_id`, and never reads `profiles.tenant_id`; the
-    lexical scan keeps it.
   - `admin_comment_authors` (AL-2677, WP4b Wave 3,
     `20270144010000_wp4b_wave3_settings_ops.sql`): the moderation list's
     commenter names and avatars (an avatar that is a private `/api/media/`

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -16,6 +17,11 @@ import {
   IN_MIGRATE_JOB,
   migrationBody,
 } from "../issue-2674/harness";
+import {
+  leftovers,
+  removeTenantsAndLogins,
+} from "../issue-2681/money-proofs-lane-harness";
+import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import { fixtureSessionId } from "../shared/provider-session";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -594,9 +600,9 @@ describe.skipIf(!ADMIN_URL)(
           { user_id: id.SECOND, name: "Sol Second" },
         ]);
         await db.query(
-          `update public.missionaries set profile_id =
-             (select p.id from public.profiles p where p.user_id = $1) where id = $2`,
-          [id.COUN, id.WORKER],
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+           values ($1, $2, $3, 'account_claim')`,
+          [id.TA, id.COUN, id.WORKER],
         );
         await expect(openCase("COUN", caseId)).resolves.toMatchObject(
           NOT_FOUND,
@@ -1232,46 +1238,23 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await db.query("begin");
-      await db.query("set local session_replication_role = replica");
+      const committed = {
+        tenants: [id.TA, id.TB].map(readText),
+        users: Object.keys(PEOPLE).map((person) => readText(id[person])),
+      };
 
-      for (const table of [
-        ...TABLES.map((name) => `private.${name}`),
-        "public.account_links",
-        "public.missionaries",
-        "public.parties",
-        "public.legal_entities",
-        "authz.memberships",
-      ]) {
-        await db.query(`delete from ${table} where tenant_id = any($1)`, [
-          [id.TA, id.TB],
-        ]);
+      try {
+        await removeTenantsAndLogins(db, committed);
+
+        const left = await leftovers(db, committed);
+        const { orphans } = await foreignKeyOrphans(db);
+
+        assert.deepEqual(left, {});
+        assert.deepEqual(orphans, []);
+      } finally {
+        await db.end();
+        await other.end();
       }
-
-      await db.query("delete from public.tenants where id = any($1)", [
-        [id.TA, id.TB],
-      ]);
-
-      const users = Object.keys(PEOPLE).map((person) => id[person]);
-
-      await db.query(
-        "delete from private.staff_session_proofs where session_id in (select id from auth.sessions where user_id = any($1))",
-        [users],
-      );
-      await db.query(
-        "delete from private.staff_sessions where session_id in (select id from auth.sessions where user_id = any($1))",
-        [users],
-      );
-      await db.query("delete from auth.sessions where user_id = any($1)", [
-        users,
-      ]);
-      await db.query("delete from public.profiles where user_id = any($1)", [
-        users,
-      ]);
-      await db.query("delete from auth.users where id = any($1)", [users]);
-      await db.query("commit");
-      await db.end();
-      await other.end();
     });
 
     async function waiting(client: Client) {

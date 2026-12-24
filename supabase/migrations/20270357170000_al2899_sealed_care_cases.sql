@@ -310,7 +310,8 @@ CREATE TRIGGER import_person_touch_missionary_id
   FOR EACH ROW
   EXECUTE FUNCTION private.import_person_touch('worker', 'missionary_id', 'refuse');
 
--- 2. The one fact about a person that tenant_guard may not read by itself.
+-- 2. Whether a login is the worker. It runs as its owner, so that no row
+-- policy can hide a link and let a person into a case about themselves.
 
 CREATE FUNCTION private.care_worker_is_user(
   p_tenant_id UUID,
@@ -335,14 +336,6 @@ AS $$
          WHERE m.tenant_id = p_tenant_id
            AND m.id = p_missionary_id
            AND al.user_id = p_user_id
-      )
-      OR EXISTS (
-        SELECT 1
-          FROM public.missionaries AS m
-          JOIN public.profiles AS p ON p.id = m.profile_id
-         WHERE m.tenant_id = p_tenant_id
-           AND m.id = p_missionary_id
-           AND p.user_id = p_user_id
       );
 $$;
 
