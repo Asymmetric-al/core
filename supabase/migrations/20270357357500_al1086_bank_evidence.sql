@@ -24,6 +24,8 @@
 --    withdrawing a statement withdraws only what no other live statement holds.
 --    When an earlier row counts again, it comes back as a new observation of one
 --    live statement that held it, and the others that held it vouch for that one.
+--    So does a row that gets the bank's own reference from a later file: a
+--    successor with the same facts and that reference, held by the same statements.
 --
 -- When two rows are the same. Only within one bank account, and only:
 --   a. when both carry the bank's own reference, the column the person said is
@@ -667,6 +669,7 @@ $$;
 CREATE FUNCTION private.compare_bank_rows(
   p_tenant_id UUID,
   p_bank_account_id UUID,
+  p_replaces_statement_id UUID,
   p_rows JSONB,
   p_left_out INTEGER[]
 )
@@ -745,10 +748,14 @@ BEGIN
              WHEN known.observation_id IS NULL THEN 'new'
              WHEN (known.bank_date, known.direction, known.amount_minor, known.booking_status,
                    known.description)
-                  IS NOT DISTINCT FROM
+                  IS DISTINCT FROM
                   (r.bank_date, r.direction, r.amount_minor, r.booking_status, r.description)
-               THEN 'already'
-             ELSE 'changed'
+               THEN 'changed'
+             WHEN (r.bank_reference IS NOT NULL AND known.bank_reference IS NULL)
+                  OR (r.bank_reference <> known.bank_reference
+                      AND known.statement_id = p_replaces_statement_id)
+               THEN 'referenced'
+             ELSE 'already'
            END,
            known.observation_id,
            CASE WHEN named.observation_id <> equal.observation_id THEN equal.observation_id END
@@ -1346,10 +1353,10 @@ REVOKE ALL ON FUNCTION private.current_bank_rows(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.current_bank_rows(UUID, UUID) TO tenant_guard;
 
-ALTER FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[])
+ALTER FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[]) TO tenant_guard;
 
 ALTER FUNCTION private.bank_rows_let_go(UUID, UUID, UUID[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.bank_rows_let_go(UUID, UUID, UUID[])
@@ -1704,7 +1711,7 @@ BEGIN
   END IF;
 
   v_rows := private.compare_bank_rows(
-    v_ctx.tenant_id, p_bank_account_id, p_rows, p_left_out);
+    v_ctx.tenant_id, p_bank_account_id, p_replaces_statement_id, p_rows, p_left_out);
 
   IF (SELECT pg_catalog.count(DISTINCT r.observation_id) <> pg_catalog.count(r.observation_id)
         FROM pg_catalog.unnest(v_rows) AS r) THEN
@@ -1753,7 +1760,8 @@ BEGIN
     'new_count', (
       SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'new'),
     'already_count', (
-      SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'already'),
+      SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r
+       WHERE r.finding IN ('already', 'referenced')),
     'changed_count', (
       SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'changed'),
     'changed_rows', (
@@ -1785,7 +1793,7 @@ BEGIN
               SELECT r.row_number,
                      r.row_number - pg_catalog.row_number() OVER (ORDER BY r.row_number) AS run
                 FROM pg_catalog.unnest(v_rows) AS r
-               WHERE r.finding = 'already'
+               WHERE r.finding IN ('already', 'referenced')
             ) AS k
            GROUP BY k.run
         ) AS together
@@ -1833,6 +1841,7 @@ DECLARE
   v_first DATE;
   v_last DATE;
   v_kept JSONB;
+  v_referenced UUID[];
   v_gone UUID[];
   v_from UUID[];
   v_from_statement UUID[];
@@ -1952,7 +1961,11 @@ BEGIN
     END IF;
 
     v_rows := private.compare_bank_rows(
-      v_ctx.tenant_id, p_bank_account_id, p_rows, p_left_out);
+      v_ctx.tenant_id, p_bank_account_id, p_replaces_statement_id, p_rows, p_left_out);
+
+    v_referenced := ARRAY(
+      SELECT r.observation_id FROM pg_catalog.unnest(v_rows) AS r
+       WHERE r.finding = 'referenced');
 
     IF (SELECT pg_catalog.count(DISTINCT r.observation_id) <> pg_catalog.count(r.observation_id)
           FROM pg_catalog.unnest(v_rows) AS r) THEN
@@ -2022,7 +2035,7 @@ BEGIN
            v_first, v_last, pg_catalog.count(*),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'new'),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'changed'),
-           pg_catalog.count(*) FILTER (WHERE r.finding = 'already'),
+           pg_catalog.count(*) FILTER (WHERE r.finding IN ('already', 'referenced')),
            p_left_out, p_replaces_statement_id, p_accepts_changes,
            v_now, v_ctx.actor_id, v_ctx.assignment_id
       FROM pg_catalog.unnest(v_rows) AS r
@@ -2054,7 +2067,7 @@ BEGIN
            pg_catalog.gen_random_uuid(), 'statement_import', 'observed', r.booking_status,
            r.bank_date, r.direction, r.amount_minor, r.description, r.bank_reference,
            p_command_id, r.row_number, r.row_sha256, r.row_place,
-           CASE WHEN r.finding = 'changed' THEN r.observation_id END,
+           r.observation_id,
            v_now, v_ctx.actor_id, v_ctx.assignment_id
       FROM pg_catalog.unnest(v_rows) AS r
      WHERE r.finding <> 'already'
@@ -2079,7 +2092,8 @@ BEGIN
      WHERE r.finding = 'already'
     UNION ALL
     SELECT v_ctx.tenant_id, h.statement_id, h.row_number, h.observation_id
-      FROM private.bank_rows_held_again(v_ctx.tenant_id, v_gone, v_from) AS h;
+      FROM private.bank_rows_held_again(
+        v_ctx.tenant_id, v_gone || v_referenced, v_from || v_referenced) AS h;
 
     INSERT INTO public.audit_logs (
       tenant_id, user_id, action, resource_type, resource_id, details
