@@ -222,15 +222,20 @@ export function startSave(key: string, sentText: string | null): number {
   return lastAttempt;
 }
 
-function retryAfterFailure(failures: number, retryAfterMs: number): SaveRetry {
+function retryAfterFailure(
+  failures: number,
+  retryAfterMs: number,
+  askedBefore: number,
+): SaveRetry {
   const now = Date.now();
+  const notBefore = retryAfterMs > 0 ? now + retryAfterMs : askedBefore;
   const step = BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1] ?? 0;
-  const wait = step * (1 - JITTER + Math.random() * 2 * JITTER);
+  const wait = Math.round(step * (1 - JITTER + Math.random() * 2 * JITTER));
 
   return {
-    at: now + Math.max(wait, retryAfterMs),
+    at: Math.max(now + wait, notBefore),
     isAsked: false,
-    notBefore: now + retryAfterMs,
+    notBefore,
   };
 }
 
@@ -274,7 +279,10 @@ function decide(
     isOutcomeUnknown:
       outcome.kind !== "saved" && (isUnknown || current.isOutcomeUnknown),
     outcome,
-    retry: failures > 0 ? retryAfterFailure(failures, retryAfterMs) : NO_RETRY,
+    retry:
+      failures > 0
+        ? retryAfterFailure(failures, retryAfterMs, current.retry.notBefore)
+        : NO_RETRY,
     spoken: spokenAfter(outcome, current.spoken),
   };
 }
@@ -339,6 +347,20 @@ export function settleSave(
       ? settled
       : checkText(key, settled, sentText, current.spoken),
   );
+}
+
+export function holdSave(key: string, attempt: number): boolean {
+  const current = statuses.get(key);
+
+  if (current?.outcome.kind !== "retrying" || Date.now() >= current.retry.at) {
+    return false;
+  }
+
+  const inFlight = new Map(current.inFlight);
+  inFlight.delete(attempt);
+  publish(key, { ...current, inFlight });
+
+  return true;
 }
 
 export function refuseSave(key: string, result: SaveResult): void {
