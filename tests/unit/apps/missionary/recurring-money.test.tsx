@@ -33,7 +33,7 @@ const fixture = vi.hoisted<{
   expected: number;
   support: Record<
     string,
-    string | string[] | Record<string, string | boolean | null> | null
+    string | boolean | string[] | Record<string, string | boolean | null> | null
   >;
 }>(() => ({
   currency: "USD",
@@ -79,6 +79,8 @@ function monthlySupport(path: string, init: RequestInit) {
       });
 }
 
+const olderAnswer = { payment_method: "Visa ending in 4242" };
+
 async function renderRecurring() {
   const client = servePartners(
     "missionary-1",
@@ -117,6 +119,7 @@ async function renderRecurring() {
                 total_expected: fixture.expected,
                 payments_completed: 1,
                 payments_remaining: 1,
+                ...olderAnswer,
               },
             ],
       },
@@ -191,6 +194,79 @@ describe("recurring gift currency", () => {
     expect(screen.getByText(/payments may continue/i)).toBeTruthy();
     expect(screen.queryByText("No upcoming gift")).toBeNull();
   });
+
+  it("shows no payment method, also when the answer still carries one", async () => {
+    const { container } = await renderRecurring();
+
+    expect(screen.getByText("Total Paid")).toBeTruthy();
+    expect(screen.queryByText(/payment method|visa|4242/i)).toBeNull();
+    expect(container.querySelector("svg.lucide-credit-card")).toBeNull();
+  });
+
+  it("shows the pause and the resume date of a gift that also waits for its stop", async () => {
+    onTestFinished(() => {
+      fixture.support = {};
+    });
+    fixture.support = {
+      status: "stop_pending",
+      pause: { resumes_on: "2027-09-01", indefinite: false },
+    };
+    await renderRecurring();
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+    await expect(
+      screen.findByText("Paused — Resumes on Sep 1, 2027"),
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("Stop pending")).toBeTruthy();
+  });
+
+  it.each([
+    ["active", [], /active|next scheduled date|no upcoming gift/i],
+    ["past_due", ["Past due"], /next scheduled date|no upcoming gift/i],
+    ["stop_pending", ["Stop pending"], /payments may continue/i],
+  ])(
+    "says that a %s gift is not being collected, and promises nothing",
+    async (status, badges, untrue) => {
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fixture.support = { status, next_date: null, uncollected: true };
+      await renderRecurring();
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+      const words = await screen.findByText("Not being collected");
+      const card = words.closest('[data-slot="card"]');
+
+      for (const badge of badges) {
+        expect(card?.textContent).toContain(badge);
+      }
+
+      expect(card?.textContent).toContain("$50.00 a month");
+      expect(card?.textContent).not.toMatch(untrue);
+    },
+  );
+
+  it.each<Record<string, boolean>>([{ uncollected: false }, {}])(
+    "shows a gift as active with its next date when the answer says %j about collection",
+    async (collection) => {
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fixture.support = {
+        ...collection,
+        status: "active",
+        next_date: "2027-03-10",
+      };
+      await renderRecurring();
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+      await expect(
+        screen.findByText("Next scheduled date Mar 10, 2027"),
+      ).resolves.toBeTruthy();
+      expect(screen.getByText("Active")).toBeTruthy();
+      expect(screen.queryByText(/not being collected/i)).toBeNull();
+    },
+  );
 
   it.each([
     [
