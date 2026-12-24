@@ -18,6 +18,7 @@ import {
   dayFrom,
   invoiceEvent,
   invoiceFor,
+  monthAfter,
   operation,
   rowsOf,
   skipOp,
@@ -69,6 +70,43 @@ async function giftWithHistory(db: Client) {
   await invoiceEvent(db, gift, "paid", invoiceFor(gift, dayFrom(-20)));
 
   return gift;
+}
+
+function firstGiftFrom(gift: Gift, from: string) {
+  let date = gift.next;
+
+  while (date < from) {
+    date = monthAfter(date, Number(gift.next.slice(8)));
+  }
+
+  return date;
+}
+
+async function skipHeldAtProvider(db: Client, gift: Gift) {
+  const until = seconds(gift.next) + 14 * 86_400;
+  await answerSkip(
+    db,
+    gift,
+    await skipOp(db, gift),
+    shown(gift, { behavior: "void", resumesAt: until }),
+  );
+  await subscriptionEvent(
+    db,
+    gift,
+    { behavior: "void", resumes_at: until },
+    { at: later() },
+  );
+}
+
+async function earlierPausedSubscription(db: Client, gift: Gift) {
+  await rowsOf(
+    db,
+    `INSERT INTO public.recurring_execution_legs
+       (tenant_id,cohort_id,leg_index,binding_epoch,provider_account_id,livemode,sub_id,p_status,is_current)
+     SELECT tenant_id,cohort_id,leg_index+1,binding_epoch,provider_account_id,livemode,sub_id||'Earlier','paused',false
+       FROM public.recurring_execution_legs WHERE cohort_id=$1 AND is_current`,
+    [gift.cohort],
+  );
 }
 
 async function views(db: Client, gift: Gift) {
@@ -334,75 +372,113 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("does not call a gift paused after its pause was lifted at the provider", () =>
-      inTx(db, async () => {
-        const gift = await giftWithHistory(db);
-        await answerHold(db, gift, await pauseOp(db, gift), HELD);
-        await subscriptionEvent(db, gift, null, { at: later() });
-        const check = await lastOp(db, gift, "check_collection");
-        await answerHold(db, gift, check, shown(gift, null));
-
-        const changed = { state: "changed", provider_paused: false };
-        await expect(views(db, gift)).resolves.toMatchObject({
-          list: { next_date: null, pause: changed },
-          opened: { status: "unconfirmed", next_date: null },
-          donor: { next_date: null, pause: changed },
-          partner: { next_date: null, pause: null, uncollected: false },
-          home: { current: { giver_count: 1 }, uncollected: NOBODY },
-        });
-      }));
-
-    it("does not call a gift paused while the donor's skip holds one date", () =>
-      inTx(db, async () => {
-        const gift = await giftWithHistory(db);
-        const until = seconds(gift.next) + 14 * 86_400;
-        await answerSkip(
-          db,
-          gift,
-          await skipOp(db, gift),
-          shown(gift, { behavior: "void", resumesAt: until }),
-        );
-        await subscriptionEvent(
-          db,
-          gift,
-          { behavior: "void", resumes_at: until },
-          { at: later() },
-        );
-
-        await expect(views(db, gift)).resolves.toMatchObject({
-          list: { next_date: gift.following, pause: null },
-          opened: { status: "active", next_date: gift.following },
-          donor: { next_date: gift.following, pause: null },
-          partner: {
-            next_date: gift.following,
-            pause: null,
-            uncollected: false,
-          },
-          home: { current: { giver_count: 1 }, uncollected: NOBODY },
-        });
-      }));
-
     it.each([
-      { name: "holds the collection", status: "active" },
-      { name: "paused the subscription too", status: "paused" },
+      { name: "was lifted", ended: false, earlier: false },
+      { name: "has ended", ended: true, earlier: false },
+      {
+        name: "was lifted, with an earlier subscription still paused,",
+        ended: false,
+        earlier: true,
+      },
     ])(
-      "shows the donor's own pause as theirs while the provider $name",
-      ({ status }) =>
+      "does not call a gift paused after its pause $name at the provider",
+      ({ ended, earlier }) =>
         inTx(db, async () => {
           const gift = await giftWithHistory(db);
           await answerHold(db, gift, await pauseOp(db, gift), HELD);
-          await subscriptionEvent(db, gift, VOID, {
-            status,
-            at: later(),
+          const over = Math.floor(Date.now() / 1000) - 3600;
+          await subscriptionEvent(
+            db,
+            gift,
+            ended ? { behavior: "void", resumes_at: over } : null,
+            { at: later() },
+          );
+          const check = await lastOp(db, gift, "check_collection");
+          await answerHold(
+            db,
+            gift,
+            check,
+            shown(gift, ended ? { behavior: "void", resumesAt: over } : null),
+          );
+
+          if (earlier) {
+            await earlierPausedSubscription(db, gift);
+          }
+
+          const changed = { state: "changed", provider_paused: false };
+          await expect(views(db, gift)).resolves.toMatchObject({
+            list: { next_date: null, pause: changed },
+            opened: { status: "unconfirmed", next_date: null },
+            donor: { next_date: null, pause: changed },
+            partner: { next_date: null, pause: null, uncollected: false },
+            home: { current: { giver_count: 1 }, uncollected: NOBODY },
           });
+        }),
+    );
+
+    it.each([{ earlier: false }, { earlier: true }])(
+      "does not call a gift paused while the donor's skip holds one date (an earlier subscription is paused: $earlier)",
+      ({ earlier }) =>
+        inTx(db, async () => {
+          const gift = await giftWithHistory(db);
+          await skipHeldAtProvider(db, gift);
+
+          if (earlier) {
+            await earlierPausedSubscription(db, gift);
+          }
 
           await expect(views(db, gift)).resolves.toMatchObject({
-            list: { next_date: null, pause: { state: "paused" } },
-            opened: { status: "paused", next_date: null },
-            donor: { next_date: null, pause: { state: "paused" } },
+            list: { next_date: gift.following, pause: null },
+            opened: { status: "active", next_date: gift.following },
+            donor: { next_date: gift.following, pause: null },
             partner: {
-              next_date: null,
-              pause: { resumes_on: null, indefinite: true },
+              next_date: gift.following,
+              pause: null,
+              uncollected: false,
+            },
+            home: { current: { giver_count: 1 }, uncollected: NOBODY },
+          });
+        }),
+    );
+
+    describe.each([
+      { name: "has no end", days: null },
+      { name: "ends in 45 days", days: 45 },
+      { name: "ends in 75 days", days: 75 },
+    ])("while the donor's own pause $name", ({ days }) => {
+      async function pausedByDonor() {
+        const gift = await giftWithHistory(db);
+        const resumesOn = days === null ? null : dayFrom(days);
+        await answerHold(
+          db,
+          gift,
+          await pauseOp(db, gift, { resumesOn }),
+          HELD,
+        );
+
+        return { gift, resumesOn };
+      }
+
+      it("shows it as theirs while the provider holds the collection", () =>
+        inTx(db, async () => {
+          const { gift, resumesOn } = await pausedByDonor();
+          await subscriptionEvent(db, gift, VOID, { at: later() });
+
+          const after =
+            resumesOn === null ? null : firstGiftFrom(gift, resumesOn);
+
+          const theirs = {
+            next_date: after,
+            pause: { state: "paused", resumes_on: resumesOn },
+          };
+
+          await expect(views(db, gift)).resolves.toMatchObject({
+            list: theirs,
+            opened: { status: "paused", next_date: after },
+            donor: theirs,
+            partner: {
+              next_date: after,
+              pause: { resumes_on: resumesOn, indefinite: resumesOn === null },
               uncollected: false,
             },
             home: {
@@ -411,7 +487,28 @@ describe.skipIf(!ADMIN_URL)(
               uncollected: NOBODY,
             },
           });
-        }),
-    );
+        }));
+
+      it.each([
+        { name: "with its collection held", pauseCollection: VOID },
+        { name: "with nothing held", pauseCollection: null },
+      ])(
+        "no reader shows a next date once the subscription itself is paused, $name",
+        ({ pauseCollection }) =>
+          inTx(db, async () => {
+            const { gift } = await pausedByDonor();
+            const before = await views(db, gift);
+
+            await subscriptionEvent(db, gift, pauseCollection, {
+              status: "paused",
+              at: later(),
+            });
+            await expect(views(db, gift)).resolves.toMatchObject(pausedThere);
+
+            await subscriptionEvent(db, gift, VOID, { at: later() + 60 });
+            await expect(views(db, gift)).resolves.toEqual(before);
+          }),
+      );
+    });
   },
 );

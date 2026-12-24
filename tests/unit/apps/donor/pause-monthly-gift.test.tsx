@@ -69,6 +69,7 @@ type GiftRow = Omit<Partial<typeof gift>, "pause" | "next_date" | "skip"> & {
   paused_dates?: string[];
   next_date?: string | null;
   can_edit?: boolean;
+  can_request_stop?: boolean;
 };
 
 const paused = (over: Partial<RecurringPause> = {}): RecurringPause => ({
@@ -853,6 +854,35 @@ test("keeps the past due badge of a gift that is paused at the payment provider"
   expect(badge()).toBe("Past due");
 });
 
+test("shows a recorded stop, not the pause, once the donor stops a gift that is paused at the payment provider", async () => {
+  const row = pausedGift(
+    { state: "changed", provider_paused: true },
+    {
+      ctrl_state: "control_lost",
+      next_date: null,
+      can_pause: false,
+      can_request_stop: true,
+    },
+  );
+
+  await open(row);
+  expect(badge()).toBe("Paused");
+  press("Stop monthly gift");
+  send
+    .mockResolvedValueOnce(
+      Response.json(
+        { revision: 5, status: "stop_pending", outcome: "parked" },
+        { status: 202 },
+      ),
+    )
+    .mockResolvedValueOnce(list(row));
+  press("Record stop request");
+
+  await waitFor(() => expect(badge()).toBe("Stop pending"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+  expect(badge()).toBe("Stop pending");
+});
+
 test("keeps amount and card changes, and never offers a skip, while paused", async () => {
   await open(pausedGift({ resumes_on: null }, { next_date: null }));
 
@@ -1008,31 +1038,39 @@ test.each([
   expect(screen.queryByRole("button", { name: /pause|resume/i })).toBeNull();
 });
 
+async function openForStaff(row: GiftRow) {
+  send.mockResolvedValueOnce(
+    Response.json({
+      commitments: [{ ...row, donor_id: null, needs_proof: false, cases: [] }],
+      canCancel: true,
+      canAdopt: false,
+    }),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecurringCommitmentsPanel />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+  await screen.findByText(/^Commitment /);
+}
+
 test.each(standings)(
   "shows staff a gift as active only while nothing says otherwise %j",
   async (pause, words) => {
-    send.mockResolvedValueOnce(
-      Response.json({
-        commitments: [
-          {
-            ...pausedGift({}, { pause }),
-            donor_id: null,
-            needs_proof: false,
-            cases: [],
-          },
-        ],
-        canCancel: true,
-        canAdopt: false,
-      }),
-    );
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <RecurringCommitmentsPanel />
-      </QueryClientProvider>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
-    await screen.findByText(/^Commitment /);
+    await openForStaff(pausedGift({}, { pause }));
 
     expect(badge()).toBe(words);
   },
 );
+
+test("keeps the past due badge for staff of a gift that is paused at the payment provider", async () => {
+  await openForStaff(
+    pausedGift(
+      { state: "changed", provider_paused: true },
+      { status: "past_due", next_date: null },
+    ),
+  );
+
+  expect(badge()).toBe("Past due");
+});
