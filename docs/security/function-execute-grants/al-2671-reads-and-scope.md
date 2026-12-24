@@ -10,7 +10,7 @@
 | `public.line_based_gift_lines(uuid, uuid[])`                                                                                                                  | DEFINER  | `postgres` (owner), `service_role`  |
 | `public.staff_staged_gift_holds(uuid)`                                                                                                                        | DEFINER  | `postgres` (owner), `authenticated` |
 
-Migration `20270357354500_al2671_reads_and_scope.sql` changes no signature, owner
+Migration `20270357356500_al2671_reads_and_scope.sql` changes no signature, owner
 or grant. `line_based_gift_lines` gets two planner settings, so a page of gifts
 reads only the lines of that page. `staff_staged_gift_holds` answers a payment
 dispute hold only to staff who may apply corrections. The evaluate, activate and
