@@ -571,7 +571,27 @@ describe.skipIf(!ADMIN_URL)(
             (await decide(db, world, await kit.shownTerms(other, theirs))).data,
           ).toEqual(refused("terms_not_found"));
 
+          await kit.gift(world, [
+            { fund: await kit.fund(world), amount: 2550 },
+          ]);
           const second = await addEntity(db, world.tenant);
+          await kit.rows(
+            "select set_config('app.current_tenant_id', $1, true)",
+            [world.tenant],
+          );
+
+          for (const [entity, sets] of [
+            [world.entity, 1],
+            [second, 0],
+          ] as const) {
+            await expect(
+              kit.rows(
+                "select 1 from private.accounting_terms_sets($1,$2,null)",
+                [world.tenant, entity],
+              ),
+            ).resolves.toHaveLength(sets);
+          }
+
           await expect(
             readTerms(db, { ...world, entity: second }, world.admin),
           ).resolves.toMatchObject({
