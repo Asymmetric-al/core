@@ -3,6 +3,7 @@
   "accounting.confirm_policy",
   "accounting.manage_setup",
   "accounting.open_closed_periods",
+  "accounting.release",
   "accounting.view",
   "admin.crm.manage",
   "admin.dashboard.access",

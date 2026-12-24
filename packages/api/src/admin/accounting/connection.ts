@@ -6,9 +6,13 @@ import { z } from "zod";
 import { ensureJsonBody, logApiError } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { BLOCKED } from "./answer";
-import { CONNECTION_REFUSED } from "./connection-answer";
+import {
+  connectionProviderSchema,
+  connectionRefusedWords,
+} from "./connection-answer";
 import {
   leaveCallback,
+  returningFrom,
   scopeCookie,
   scopeCookieName,
   stateOf,
@@ -28,8 +32,10 @@ import type { PolicyBlock } from "./answer";
 import type {
   AccountingConnectionAnswer,
   ConnectResult,
+  ConnectionProvider,
 } from "./connection-answer";
 import type { ConnectionStepFailed, FinishConnectionResult } from "./service";
+import type { Json } from "@asym/database/types";
 import type { NextRequest } from "next/server";
 
 const SCOPE_SECONDS = 600;
@@ -65,9 +71,25 @@ const readReturningAuth: typeof getAuthContext = async (request, options) => {
   });
 };
 
-const stepRefused = (operation: string, result: ConnectionStepFailed) =>
+const providerIn = (body: Json): ConnectionProvider => {
+  const named = z
+    .object({ provider: connectionProviderSchema })
+    .safeParse(body);
+
+  return named.success ? named.data.provider : "quickbooks_online";
+};
+
+const stepRefused = (
+  operation: string,
+  result: ConnectionStepFailed,
+  provider: ConnectionProvider,
+) =>
   result.outcome === "refused"
-    ? refuse(409, result.reason, CONNECTION_REFUSED[result.reason])
+    ? refuse(
+        409,
+        result.reason,
+        connectionRefusedWords(provider, result.reason, result.legalEntityName),
+      )
     : answerFailure(operation, result, CONNECTION_BLOCKED);
 
 function finishedAs(result: FinishConnectionResult): ConnectResult {
@@ -126,11 +148,17 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
         outsideFor(request),
       );
 
+      const provider = returningFrom(request) ?? "quickbooks_online";
+
       return leaveCallback(
         request,
         finishedAs(
-          await service.finishConnection(scopeOf(request.nextUrl.searchParams)),
+          await service.finishConnection(
+            scopeOf(request.nextUrl.searchParams),
+            provider,
+          ),
         ),
+        provider,
         buildTenantPrefix(auth.tenantId, auth.assignment?.staffRole ?? null),
       );
     },
@@ -188,12 +216,16 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
           outsideFor(request),
         );
 
-        const result = await service.beginConnection(
-          await ensureJsonBody(request),
-        );
+        const body = await ensureJsonBody(request);
+        const provider = providerIn(body);
+        const result = await service.beginConnection(body);
 
         if (result.outcome !== "applied") {
-          return stepRefused("admin.accounting.begin_connection", result);
+          return stepRefused(
+            "admin.accounting.begin_connection",
+            result,
+            provider,
+          );
         }
 
         const response = NextResponse.json(result, { headers: NO_STORE });
@@ -201,7 +233,7 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
 
         if (scope) {
           response.cookies.set({
-            ...scopeCookie(request, stateOf(result.authorizationUrl)),
+            ...scopeCookie(request, stateOf(result.authorizationUrl), provider),
             value: `${scope.tenantId}.${scope.assignmentId}`,
             maxAge: SCOPE_SECONDS,
           });
@@ -221,7 +253,11 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
 
       return finished.status === 303
         ? finished
-        : leaveCallback(request, unfinishedAs(finished.status));
+        : leaveCallback(
+            request,
+            unfinishedAs(finished.status),
+            returningFrom(request) ?? "quickbooks_online",
+          );
     },
 
     CONFIRM: withOperation(
@@ -232,13 +268,16 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
           outsideFor(request),
         );
 
-        const result = await service.confirmConnection(
-          await ensureJsonBody(request),
-        );
+        const body = await ensureJsonBody(request);
+        const result = await service.confirmConnection(body);
 
         return "connectionId" in result
           ? NextResponse.json(result, { headers: NO_STORE })
-          : stepRefused("admin.accounting.confirm_connection", result);
+          : stepRefused(
+              "admin.accounting.confirm_connection",
+              result,
+              providerIn(body),
+            );
       },
       { capability: "accounting.manage_setup", roleClasses: ["staff"] },
     ),

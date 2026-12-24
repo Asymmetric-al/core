@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-3702: the two commands for how gifts under a donor's terms are booked read the sets of terms, what waits under each and one posted line that carries a set, through two postgres-owned definers, because the guard does not read what a gift line was given for. Both refuse another organization than the one entered and write nothing. They return the words donors were shown, counts, sums and one line id, never a donor or a gift, and neither words nor money for a Fund that is a missionary's now."
+  ],
+  "entries": [
+    "private.accounting_terms_line(uuid,uuid,uuid,text) EXECUTE",
+    "private.accounting_terms_sets(uuid,uuid,date) EXECUTE"
+  ]
+}

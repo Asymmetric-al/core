@@ -12,7 +12,23 @@ import { createServerClient } from "@supabase/ssr";
 import type { RequestScope } from "@asym/database/request-scope-headers";
 import type { Database } from "@asym/database/types";
 
+import type { CommandClient } from "../posts/command-client";
+
 export type RequestSessionClient = Awaited<ReturnType<typeof createClient>>;
+
+const requestSessions = new WeakSet<RequestSessionClient>();
+
+function ofThisRequest(client: RequestSessionClient): RequestSessionClient {
+  requestSessions.add(client);
+
+  return client;
+}
+
+export function isRequestSessionClient(
+  client: RequestSessionClient,
+): client is RequestSessionClient & CommandClient {
+  return requestSessions.has(client);
+}
 
 /**
  * Whether the request carries a Supabase session the request's own client
@@ -66,15 +82,17 @@ export function createBearerSessionClient(
     );
   }
 
-  return createServerClient<Database>(url, key, {
-    ...sessionCookieClient(policy, { getAll: () => [] }).options,
-    global: {
-      headers: {
-        ...requestScopeHeaders(scope),
-        Authorization: `Bearer ${bearerToken}`,
+  return ofThisRequest(
+    createServerClient<Database>(url, key, {
+      ...sessionCookieClient(policy, { getAll: () => [] }).options,
+      global: {
+        headers: {
+          ...requestScopeHeaders(scope),
+          Authorization: `Bearer ${bearerToken}`,
+        },
       },
-    },
-  });
+    }),
+  );
 }
 
 /**
@@ -91,6 +109,10 @@ export async function createRequestSessionClient(
   request: Request,
   scope: RequestScope | null,
 ): Promise<RequestSessionClient> {
-  return await (createBearerSessionClient(request, scope) ??
-    createClient(scope, {}, sessionCookiePolicyForRequest(request)));
+  return (
+    createBearerSessionClient(request, scope) ??
+    ofThisRequest(
+      await createClient(scope, {}, sessionCookiePolicyForRequest(request)),
+    )
+  );
 }

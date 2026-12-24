@@ -585,6 +585,46 @@ describe("missionary home", () => {
     ).toBeTruthy();
   });
 
+  it("shows the server's count of open tasks", async () => {
+    setup();
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    await expect(
+      within(card).findByRole("link", { name: "1 open task" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("tells a refused task count from a failed one", async () => {
+    setup();
+    countsAnswer = () => Response.json({ error: "Forbidden" }, { status: 403 });
+    await show();
+    const card = screen.getByRole("region", { name: "Needs you" });
+    await waitFor(
+      () =>
+        expect(card.textContent).toContain(
+          "You don’t have access to tasks in this organization.",
+        ),
+      { timeout: 4000 },
+    );
+    expect(card.textContent).not.toContain("Couldn’t check");
+  });
+
+  it("shows the not-set-up page when only the task count says so", async () => {
+    setup();
+    countsAnswer = () =>
+      Response.json(
+        {
+          error: "Not connected",
+          code: "WORKER_RECORD_NOT_SET_UP",
+        },
+        { status: 409 },
+      );
+    await show();
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull(),
+    );
+  });
+
   it("shows recent gifts with the partner's name and the latest published updates", async () => {
     setup();
     await show();

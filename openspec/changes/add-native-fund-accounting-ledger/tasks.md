@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 2.2, 2.3, 3.1 and 3.5 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5 and 6.3 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -33,7 +33,10 @@ Needs the accounting root (#1041).
       move from Native books to other books.
 - [ ] 1.3 Let a release for Core's ledger pass the release fence (#1063) with no
       connection, Posting Profile, Carrier Plan, Provider Delivery Plan or lane.
-      Prove that a QuickBooks and a Xero release still need all of them.
+      Prove that a QuickBooks and a Xero release still need all of them. Built and
+      tested: a person reviews a month's gifts (#1062) and releases them to Core's
+      ledger (#1063), and the database accepts a release for no other destination.
+      Not built: the QuickBooks and Xero releases, and so the proof about them.
 - [ ] 1.4 Read the approval policy that Core already has (#2896), with one approver as
       the default. Apply the list of pairs, the amount and the monthly review where an
       organization asks for two people, and prove the three rules that always hold.
@@ -64,7 +67,8 @@ Needs the accounting policy (#1052).
       also needs #1053 and #696.
 - [ ] 2.3 Hold what depends on a policy that nobody has confirmed, and tell Finance.
       Test both the refusal and the posting. The refusal is built and tested through
-      the one admission every posting will ask; the posting half comes with group 4.
+      the one admission every posting asks. Posting by hand is built and tested; telling
+      Finance what a held gift waits for comes with group 5.
 
 ## 3. Periods and close
 
@@ -73,9 +77,9 @@ groups 5 to 8 book.
 
 - [ ] 3.1 Add the fiscal calendar, soft close and hard close. Hold a release dated in
       a soft-closed period until a person with that permission lets it post. The
-      calendar, the soft close and the one answer every posting will ask about its
+      calendar, the soft close and the one answer every posting asks about its
       date are built and tested; the hard close is not, and the held release comes
-      with the entries of group 4.
+      with the gifts of group 5.
 - [ ] 3.2 Refuse a hard close for each reason in the requirements that applies to the
       activity the books hold, with one test for each reason. Until group 11 ships,
       take the attestation of what is owed on cards instead of the card tests.
@@ -91,16 +95,16 @@ groups 5 to 8 book.
       current period. Adjust the opening net assets of the book for a material error
       from before it, and reopen the years that have closed since. Reopening a
       period with a reason, and what goes out of date with it, is built and tested;
-      the corrections come with the entries of group 4.
+      so are the corrections by hand. Late facts of Giving come with group 5.
 
 ## 4. Entries
 
-- [ ] 4.1 Make the database refuse an entry that is unbalanced, unbalanced within a
+- [x] 4.1 Make the database refuse an entry that is unbalanced, unbalanced within a
       Fund, or changed after posting. Write the audit record in the same
       transaction.
-- [ ] 4.2 Post the same request once, and refuse it when it comes back with other
+- [x] 4.2 Post the same request once, and refuse it when it comes back with other
       content.
-- [ ] 4.3 Correct by an exact reversal or a linked entry only.
+- [x] 4.3 Correct by an exact reversal or a linked entry only.
 - [ ] 4.4 After a restore, check every posted entry again, against its source where it
       has one, before the books post.
 
@@ -152,23 +156,32 @@ and 6.1.
       workpaper. Add the two entries that move a posted gift's amount: from its
       liability to revenue when a condition is met, and from revenue to the
       receivable of a promise. Refuse one that moves more than is there or crosses
-      Funds, and test a refund of a payment that was moved to a promise.
+      Funds, and test a refund of a payment that was moved to a promise. Manual and
+      reversing entries with a preview are built and tested; the gift in kind, the
+      promise and the two entries that move a gift's amount are not. An organization
+      that asks for two people can't post by hand yet: nothing holds an entry until
+      the second person approves it.
 - [ ] 6.4 Import payroll and other journals once each, so that payroll and ordinary
       expenses are in the books. Race an import against a release that books the same
       fact, in both orders.
-- [ ] 6.5 Say on every expense line whether it is program, management or
+- [x] 6.5 Say on every expense line whether it is program, management or
       fundraising, and its Schedule F region when the activity is abroad, so that
-      later statements need no second pass.
+      later statements need no second pass. A cost that serves several of these can
+      wait in a shared-cost pool, and is moved out by hand within its Fund. Each
+      month shows what its pool still holds; the refusal at a hard close comes with
+      3.2, and the allocation with 14.1.
 
 ## 7. Releases from restriction
 
 - [ ] 7.1 Add restrictions by the donor's terms, releases from restriction,
       transfers between Funds with equivalent terms, and authorized loans between
       Funds. Release a gift for a building or equipment when the asset is placed in
-      service.
+      service. The first part lets a person decide, for each distinct set of terms in
+      a Fund, whether it restricts the money, whether it sets a condition and whose
+      money it is; posting by those decisions comes with 5.1.
 - [ ] 7.2 Test a limit on the entry's own date and on every later date. Race a
       release against a transfer, and two releases against one expense.
-- [ ] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
+- [x] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
       gift, its receipt or the missionary's balance.
 
 ## 8. Bank reconciliation
@@ -184,6 +197,7 @@ Needs the bank statement import (#1086).
 - [ ] 9.1 Produce the trial balance, Financial Position and Activities by Fund.
 - [ ] 9.2 Open any figure down to its sources.
 - [ ] 9.3 Export a closed year for the auditor, with the same result each time.
+      Decide what it shows of a region beside a Fund of one worker.
 
 **The later parts start here.** Groups 10 to 12 each take over once what was booked
 by hand and is still owed, and prove that no expense is booked twice.

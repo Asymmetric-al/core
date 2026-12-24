@@ -57,6 +57,7 @@ import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
 import { ReturnNotice } from "./connection-problem";
+import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
@@ -116,6 +117,12 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
     status: "Not available yet",
     icon: PackageCheck,
   },
+};
+
+const RELEASES_IN_ASYM = {
+  description:
+    "Gifts your team released to your books. They aren’t posted yet.",
+  status: "Listed above",
 };
 
 const SOURCES: Record<AccountingSource["source"], string> = {
@@ -247,9 +254,11 @@ function RecordItem({ title, description, status, icon: Icon }: RecordWords) {
 function RecordList({
   authorities,
   booksStatus,
+  keptInAsym,
 }: {
   authorities: readonly AccountingAuthority[];
   booksStatus: string;
+  keptInAsym: boolean;
 }) {
   const headingId = useId();
 
@@ -265,7 +274,13 @@ function RecordList({
       </div>
       <ItemGroup aria-labelledby={headingId} className="gap-3">
         {authorities.map(({ authority }) => (
-          <RecordItem key={authority} {...RECORDS[authority]} />
+          <RecordItem
+            key={authority}
+            {...RECORDS[authority]}
+            {...(keptInAsym && authority === "asym_release"
+              ? RELEASES_IN_ASYM
+              : {})}
+          />
         ))}
         <RecordItem
           title={BOOKS_TITLE}
@@ -513,6 +528,7 @@ function Doorway({
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {inAsym === "books_exist" ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
+      {started ? <DonorTermsSection canDecide={canConfirm} /> : null}
       {known && (!inAsym || connectResult || connecting) ? (
         <ConnectionSection
           canManage={canManage}
@@ -528,6 +544,7 @@ function Doorway({
       <RecordList
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}
+        keptInAsym={inAsym === "books_exist"}
       />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">

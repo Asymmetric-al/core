@@ -38,6 +38,7 @@ async function openAs(browser: Browser, label: string) {
   const context = await browser.newContext({
     baseURL: test.info().project.use.baseURL,
     viewport: { width: 1280, height: 900 },
+    reducedMotion: "reduce",
   });
 
   const page = await context.newPage();
