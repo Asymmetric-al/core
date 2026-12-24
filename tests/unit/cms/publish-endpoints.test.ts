@@ -85,6 +85,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
         "withdraw_site_release",
         "web_studio_site_live_host",
         "web_studio_release_fund_unavailable",
+        "web_studio_release_standing",
       ].includes(command)
     ) {
       const { data, error } = await mocks.rpc(command, args);
@@ -593,18 +594,50 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it.each([true, null])("reports live fund state %s", async (unavailable) => {
-    const fundCheck =
-      unavailable === null
-        ? { data: null, error: { message: "down" } }
-        : { data: true, error: null };
+  it.each([
+    [
+      { served: true, fund_unavailable: true, giving_list_empty: false },
+      {
+        visibility: "giving_off",
+        hasUnavailableFund: true,
+        hasEmptyGivingList: false,
+      },
+    ],
+    [
+      { served: true, fund_unavailable: false, giving_list_empty: true },
+      {
+        visibility: "giving_off",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: true,
+      },
+    ],
+    [
+      { served: false, fund_unavailable: false, giving_list_empty: false },
+      {
+        visibility: "not_shown",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: false,
+      },
+    ],
+    [
+      null,
+      {
+        visibility: "unchecked",
+        hasUnavailableFund: null,
+        hasEmptyGivingList: null,
+      },
+    ],
+  ])("reports what visitors get of a live page: %j", async (row, told) => {
+    const standing = row
+      ? { data: [{ release_id: PAGE_REL, ...row }], error: null }
+      : { data: null, error: { message: "down" } };
 
     const headId = randomUUID();
     const selects: Record<string, string> = {};
     mocks.rpc.mockImplementation(async (name: string) =>
       name === "web_studio_site_live_host"
         ? { data: [{ host: "site-a.example.org" }], error: null }
-        : fundCheck,
+        : standing,
     );
     mocks.from.mockImplementation(async (table, cols) => {
       selects[table] = cols.replaceAll(",", ", ");
@@ -696,12 +729,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_tenant_id: TENANT,
       p_site_id: SITE,
     });
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(mocks.rpc).toHaveBeenCalledWith("web_studio_release_standing", {
+      p_tenant_id: TENANT,
+      p_release_ids: [PAGE_REL],
+    });
+    expect(mocks.rpc).not.toHaveBeenCalledWith(
       "web_studio_release_fund_unavailable",
-      {
-        p_tenant_id: TENANT,
-        p_release_id: PAGE_REL,
-      },
+      expect.anything(),
     );
     await expect(res.json()).resolves.toEqual({
       canPublish: false,
@@ -715,7 +749,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         path: "/about",
         releaseId: PAGE_REL,
         headRevision: 3,
-        hasUnavailableFund: unavailable,
+        ...told,
         reach: "link_only",
         sourceVersionId: PAGE_VER,
         sourceUpdatedAt: null,
@@ -731,6 +765,44 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       ],
     });
+  });
+
+  it("asks a menu's own question about its funds, and says nothing of who sees it", async () => {
+    mocks.rpc.mockResolvedValue({ data: true, error: null });
+    mocks.from.mockImplementation(async (table) => ({
+      data:
+        table === "site_release_heads"
+          ? {
+              id: randomUUID(),
+              status: "live",
+              path: null,
+              release_id: NAV_REL,
+              head_revision: 1,
+              updated_at: "2026-12-01T07:40:00.000Z",
+            }
+          : null,
+      error: null,
+    }));
+
+    const response = await webStudioHeadsEndpoint.handler(
+      await makeReq(
+        `https://admin.test/web-studio/api/web-studio/heads?docKind=navigation&docId=${NAV_DOC}&siteId=${SITE}`,
+        "GET",
+      ),
+    );
+
+    const { head } = z
+      .object({ head: z.looseObject({}) })
+      .parse(await response.json());
+
+    expect(head).toMatchObject({ hasUnavailableFund: true });
+    expect(head).not.toHaveProperty("visibility");
+    expect(mocks.rpc.mock.calls).toEqual([
+      [
+        "web_studio_release_fund_unavailable",
+        { p_tenant_id: TENANT, p_release_id: NAV_REL },
+      ],
+    ]);
   });
 
   it("heads endpoint answers no live name for a Site with none, and 503 when the name cannot be read", async () => {
@@ -1117,8 +1189,26 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
   const publishedAt = "2026-12-16T10:00:00.500+00:00";
   const savedAt = "2026-12-16T10:00:00.000Z";
 
+  const stands = (
+    release: string,
+    row: Partial<
+      Record<"served" | "fund_unavailable" | "giving_list_empty", boolean>
+    > = {},
+  ) => ({
+    release_id: release,
+    served: true,
+    fund_unavailable: false,
+    giving_list_empty: false,
+    ...row,
+  });
+
   function seedHeads() {
     const filters: Record<string, string> = {};
+
+    mocks.rpc.mockResolvedValue({
+      data: [stands(R_LIVE), stands(R_OLDER), stands(R_LINKED)],
+      error: null,
+    });
 
     mocks.from.mockImplementation(async (table, cols) => {
       filters[table] = cols;
@@ -1215,6 +1305,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
     const published = await webStudioPagePublicationEndpoint.handler(req);
     await expect(published.json()).resolves.toEqual({
       states: { [LIVE]: "public", [LINKED]: "shared_by_link" },
+      visibility: { [LIVE]: "shown", [LINKED]: "shown" },
     });
 
     const edited = await webStudioPagePublicationEndpoint.handler(req);
@@ -1223,6 +1314,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         [LIVE]: "older_version_public",
         [LINKED]: "older_version_shared_by_link",
       },
+      visibility: { [LIVE]: "shown", [LINKED]: "shown" },
     });
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1241,7 +1333,10 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
       ],
     });
     const response = await webStudioPagePublicationEndpoint.handler(req);
-    await expect(response.json()).resolves.toEqual({ states: {} });
+    await expect(response.json()).resolves.toEqual({
+      states: {},
+      visibility: {},
+    });
   });
 
   it("answers the editor's state for every page the editor may read, and none for a page it may not", async () => {
@@ -1263,6 +1358,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         [PULLED]: "withdrawn",
         [NEVER]: "editors_only",
       },
+      visibility: { [LIVE]: "shown", [OLDER]: "shown", [LINKED]: "shown" },
     });
     expect(filters.site_release_heads).toBe(
       "doc_id,status,release_id,withdrawal_cause",
@@ -1281,6 +1377,55 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         },
       }),
     );
+  });
+
+  it("adds what visitors get of each live page, and says it is unchecked when that alone fails", async () => {
+    seedHeads();
+    mocks.rpc.mockResolvedValueOnce({
+      data: [
+        stands(R_LIVE, { served: false }),
+        stands(R_OLDER, { fund_unavailable: true }),
+      ],
+      error: null,
+    });
+
+    const ask = async () => {
+      const req = await makeReq(url([LIVE, OLDER, LINKED].join(",")), "GET");
+      req.payload.findVersions = latestVersions();
+      const response = await webStudioPagePublicationEndpoint.handler(req);
+      expect(response.status).toBe(200);
+
+      return z.looseObject({}).parse(await response.json());
+    };
+
+    const states = {
+      [LIVE]: "public",
+      [OLDER]: "older_version_public",
+      [LINKED]: "shared_by_link",
+    };
+
+    await expect(ask()).resolves.toMatchObject({
+      states,
+      visibility: {
+        [LIVE]: "not_shown",
+        [OLDER]: "giving_off",
+        [LINKED]: "unchecked",
+      },
+    });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      "web_studio_release_standing",
+      { p_tenant_id: TENANT, p_release_ids: [R_LIVE, R_OLDER, R_LINKED] },
+    );
+
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "down" } });
+    await expect(ask()).resolves.toMatchObject({
+      states,
+      visibility: {
+        [LIVE]: "unchecked",
+        [OLDER]: "unchecked",
+        [LINKED]: "unchecked",
+      },
+    });
   });
 
   it("refuses a missing, malformed or oversized ID list before reading anything", async () => {

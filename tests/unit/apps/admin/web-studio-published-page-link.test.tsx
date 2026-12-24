@@ -221,6 +221,8 @@ function headResponse(
     withdrawalCause?: "manual" | "worker_restriction";
     head?: null;
     hasUnavailableFund?: boolean | null;
+    hasEmptyGivingList?: boolean | null;
+    visibility?: string;
     siteHost?: string | null;
   } = {},
 ) {
@@ -242,7 +244,10 @@ function headResponse(
             releaseId: overrides.status === "withdrawn" ? null : REL_A,
             withdrawalCause: overrides.withdrawalCause ?? null,
             headRevision: 1,
+            visibility:
+              "visibility" in overrides ? overrides.visibility : "shown",
             hasUnavailableFund: overrides.hasUnavailableFund,
+            hasEmptyGivingList: overrides.hasEmptyGivingList,
             reach: overrides.reach === undefined ? "listed" : overrides.reach,
             sourceVersionId:
               overrides.sourceVersionId === undefined
@@ -407,6 +412,58 @@ describe("Web Studio published page address from Core heads", () => {
     render(editor());
     await expectPublishedLinks("https://site-a.example.org/about");
     expect(screen.getByRole("alert").textContent).toContain("couldn’t check");
+  });
+
+  it("says a published page is not showing to visitors, offers no link to it, and recovers", async () => {
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ visibility: "not_shown", canPublish: true }),
+    );
+    const view = render(editor());
+    await screen.findAllByText("Not showing to visitors");
+    expect(screen.queryByText("Public")).toBeNull();
+    expect(screen.queryByText("Published")).toBeNull();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+    expectNoPublishedLinks();
+
+    fetchMock.mockResolvedValueOnce(headResponse());
+    fixture.info.versionCount += 1;
+    view.rerender(editor());
+    await expectPublishedLinks("https://site-a.example.org/about");
+    expect(screen.queryByText("Not showing to visitors")).toBeNull();
+  });
+
+  it.each([["unchecked"], [undefined], ["a word this screen does not know"]])(
+    "never says Public when the answer about visitors is %s",
+    async (visibility) => {
+      fetchMock.mockResolvedValueOnce(headResponse({ visibility }));
+      render(editor());
+      await screen.findAllByText("Couldn’t check if visitors see it");
+      expect(screen.queryByText("Public")).toBeNull();
+      expect(screen.queryByText("Published")).toBeNull();
+    },
+  );
+
+  it("tells staff that the Give link of a published page leads nowhere useful", async () => {
+    fetchMock.mockResolvedValueOnce(
+      headResponse({
+        visibility: "giving_off",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: true,
+      }),
+    );
+    const view = render(editor());
+    await screen.findAllByText("Public · Giving is off");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Open an organization fund, finish setting up giving, or change the link.",
+    );
+    await expectPublishedLinks("https://site-a.example.org/about");
+
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ hasUnavailableFund: false, hasEmptyGivingList: false }),
+    );
+    fixture.info.versionCount += 1;
+    view.rerender(editor());
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {

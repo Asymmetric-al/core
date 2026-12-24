@@ -2,6 +2,9 @@ import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { readReleaseStandings } from "./page-publication";
+import type { PageVisibility } from "./page-publication";
+
 export type PublishReadClient = SupabaseClient<Database>;
 
 export type WithdrawalCause = "manual" | "worker_restriction";
@@ -10,7 +13,9 @@ export type WebStudioReleaseHeadRead = {
   head: {
     id: string;
     status: "live" | "withdrawn";
+    visibility?: PageVisibility;
     hasUnavailableFund: boolean | null;
+    hasEmptyGivingList?: boolean | null;
     path: string | null;
     releaseId: string | null;
     headRevision: number;
@@ -31,6 +36,11 @@ interface ReleaseHeadMetadata {
   sourceUpdatedAt: string | null;
   publishedAt: string | null;
 }
+
+type LiveReleaseChecks = Pick<
+  NonNullable<WebStudioReleaseHeadRead["head"]>,
+  "visibility" | "hasUnavailableFund" | "hasEmptyGivingList"
+>;
 
 const fundAvailabilityAnswer = z.object({ data: z.boolean(), error: z.null() });
 
@@ -78,6 +88,32 @@ export async function readSiteLiveHost(
   };
 }
 
+async function readLiveReleaseChecks(
+  client: PublishReadClient,
+  input: { tenantId: string; docKind: "page" | "navigation" },
+  releaseId: string,
+): Promise<LiveReleaseChecks> {
+  if (input.docKind === "page") {
+    const standings = await readReleaseStandings(client, {
+      tenantId: input.tenantId,
+      releaseIds: [releaseId],
+    });
+
+    return (
+      standings.get(releaseId.toLowerCase()) ?? { hasUnavailableFund: null }
+    );
+  }
+
+  const checked = fundAvailabilityAnswer.safeParse(
+    await client.rpc("web_studio_release_fund_unavailable", {
+      p_tenant_id: input.tenantId,
+      p_release_id: releaseId,
+    }),
+  );
+
+  return { hasUnavailableFund: checked.success ? checked.data.data : null };
+}
+
 export async function readWebStudioReleaseHead(
   client: PublishReadClient,
   input: {
@@ -115,7 +151,7 @@ export async function readWebStudioReleaseHead(
   }
 
   const rawHead = headRes.data;
-  let hasUnavailableFund: boolean | null = false;
+  let checks: LiveReleaseChecks = { hasUnavailableFund: false };
 
   let releaseInfo: ReleaseHeadMetadata = {
     reach: null,
@@ -125,7 +161,7 @@ export async function readWebStudioReleaseHead(
   };
 
   if (rawHead?.release_id) {
-    const [relRes, fundCheck] = await Promise.all([
+    const [relRes, liveChecks] = await Promise.all([
       client
         .from("site_releases")
         .select("id, reach, doc_version_id, doc_updated_at, published_at")
@@ -133,17 +169,11 @@ export async function readWebStudioReleaseHead(
         .eq("id", rawHead.release_id)
         .maybeSingle(),
       rawHead.status === "live"
-        ? client.rpc("web_studio_release_fund_unavailable", {
-            p_tenant_id: input.tenantId,
-            p_release_id: rawHead.release_id,
-          })
-        : null,
+        ? readLiveReleaseChecks(client, input, rawHead.release_id)
+        : checks,
     ]);
 
-    if (fundCheck) {
-      const checked = fundAvailabilityAnswer.safeParse(fundCheck);
-      hasUnavailableFund = checked.success ? checked.data.data : null;
-    }
+    checks = liveChecks;
 
     if (relRes.error) {
       return { ok: false };
@@ -182,7 +212,7 @@ export async function readWebStudioReleaseHead(
         ? {
             id: rawHead.id.toLowerCase(),
             status: rawHead.status === "live" ? "live" : "withdrawn",
-            hasUnavailableFund,
+            ...checks,
             path: rawHead.path ?? null,
             releaseId:
               rawHead.release_id === null

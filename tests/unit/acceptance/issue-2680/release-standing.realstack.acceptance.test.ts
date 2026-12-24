@@ -1,0 +1,497 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
+
+import { ADMIN_URL, IN_MIGRATE_JOB, asRole, lit } from "./harness";
+import {
+  ADMITTED_PATHS,
+  REFUSED_PATHS,
+  admissionIds,
+  insertRelease,
+  releaseFor,
+  seedAdmission,
+} from "./public-admission-fixture";
+import { claimSql, setProofsSql } from "../issue-2676/site-fixture";
+
+import type { Seeded } from "./public-admission-fixture";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const standingRow = z.strictObject({
+  release_id: z.string(),
+  served: z.boolean(),
+  fund_unavailable: z.boolean(),
+  giving_list_empty: z.boolean(),
+});
+
+const GIVE = "/#support-our-ministry";
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 FR-65: Web Studio is told whether visitors get a live page and can give on it (real database, rolled back)",
+  { timeout: 120_000 },
+  () => {
+    const id = admissionIds();
+
+    const people = {
+      editorA: randomUUID(),
+      editorB: randomUUID(),
+      editorS: randomUUID(),
+      workerA: randomUUID(),
+    };
+
+    const assignments = {
+      editorA: randomUUID(),
+      editorB: randomUUID(),
+      editorS: randomUUID(),
+      workerA: randomUUID(),
+    };
+
+    const tenantOf = {
+      editorA: id.TA,
+      editorB: id.TB,
+      editorS: id.TS,
+      workerA: id.TA,
+    };
+
+    type Person = keyof typeof people;
+
+    const pathOf = new Map<string, { host: string; path: string }>();
+    let db: Client;
+    let seeded: Seeded;
+
+    const caller = (person: Person) => ({
+      sub: person,
+      headers: {
+        "x-asym-tenant": tenantOf[person],
+        "x-asym-assignment": assignments[person],
+      },
+    });
+
+    const uuids = (ids: readonly string[]) =>
+      `array[${ids.map((value) => lit(value)).join(",")}]::uuid[]`;
+
+    const standing = (
+      ids: readonly string[],
+      person: Person = "editorA",
+      tenant = tenantOf[person],
+    ) =>
+      asRole(db, people)(
+        "authenticated",
+        caller(person),
+        `select * from public.web_studio_release_standing(${lit(tenant)}, ${uuids(ids)}) order by release_id`,
+      );
+
+    async function standingOf(release: string) {
+      const answer = await standing([release]);
+
+      expect(answer).toMatchObject({ code: null });
+
+      return standingRow.optional().parse(answer.rows[0]);
+    }
+
+    async function admitted(host: string, path: string) {
+      const answer = await asRole(db, {})(
+        "anon",
+        { headers: { "x-asym-live-fund-links": "1" } },
+        `select release_id from public.admit_public_request_v2(${lit(host)}, ${lit(path)})`,
+      );
+
+      expect(answer).toMatchObject({ code: null });
+
+      return answer.rows[0]?.release_id ?? null;
+    }
+
+    async function publish(
+      path: string,
+      page: Partial<Parameters<typeof insertRelease>[2]> = {},
+      host: string = id.hosts.a,
+    ) {
+      const release = await insertRelease(db, id, {
+        tenant: id.TA,
+        site: id.sites.a,
+        kind: "page",
+        ...page,
+        path,
+      });
+
+      pathOf.set(release, { host, path });
+
+      return release;
+    }
+
+    async function aside(run: () => Promise<void>) {
+      const lasting = [...pathOf];
+      await db.query("savepoint aside");
+
+      try {
+        await run();
+      } finally {
+        await db.query("rollback to savepoint aside");
+        pathOf.clear();
+
+        for (const [release, at] of lasting) {
+          pathOf.set(release, at);
+        }
+      }
+    }
+
+    async function connectPayments() {
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `insert into public.payment_account_bindings
+           (tenant_id, legal_entity_id, version, status, provider_account_ref, livemode, activated_at)
+         values ($1, $1, 1, 'active', 'acct_standing_test', false, now())`,
+        [id.TA],
+      );
+      await db.query("set local session_replication_role = origin");
+    }
+
+    beforeAll(async () => {
+      db = new Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      await db.query("begin");
+      seeded = await seedAdmission(db, id);
+
+      for (const person of [
+        "editorA",
+        "editorB",
+        "editorS",
+        "workerA",
+      ] as const) {
+        await db.query("insert into auth.users (id, email) values ($1, $2)", [
+          people[person],
+          `standing-${people[person]}@example.test`,
+        ]);
+        await db.query("delete from authz.memberships where user_id = $1", [
+          people[person],
+        ]);
+        await db.query(
+          `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active)
+           values ($1, $2, $3, $4, $5, true)`,
+          [
+            assignments[person],
+            people[person],
+            tenantOf[person],
+            ...(person === "workerA"
+              ? ["missionary", null]
+              : ["staff", "development"]),
+          ],
+        );
+      }
+
+      for (const path of [...ADMITTED_PATHS, ...REFUSED_PATHS]) {
+        if (path !== "/withdrawn") {
+          pathOf.set(releaseFor(seeded.releases, path), {
+            host: id.hosts.a,
+            path,
+          });
+        }
+      }
+
+      pathOf.set(releaseFor(seeded.releases, "inactive /"), {
+        host: id.hosts.inactive,
+        path: "/",
+      });
+    });
+
+    afterAll(async () => {
+      await db?.query("rollback").catch(() => undefined);
+      await db?.end();
+    });
+
+    it.each([
+      ["a closed fund it is about", "/p-closed"],
+      ["a hidden fund it names", "/f-hidden"],
+    ])(
+      "says a live page with %s is served, and that a fund on it takes no gifts",
+      async (_name, path) => {
+        await expect(
+          standingOf(releaseFor(seeded.releases, path)),
+        ).resolves.toEqual({
+          release_id: releaseFor(seeded.releases, path),
+          served: true,
+          fund_unavailable: true,
+          giving_list_empty: false,
+        });
+      },
+    );
+
+    it("follows a fund that only a button's full address names, closed and opened again, without a republish", async () => {
+      await aside(async () => {
+        const release = await publish("/button", {
+          body: {
+            blocks: [
+              {
+                buttonHref: `https://${id.hosts.a}/checkout?fund_id=${id.funds.open}`,
+              },
+            ],
+          },
+        });
+
+        const say = async (active: boolean) => {
+          await db.query(
+            "update public.funds set is_active = $2 where id = $1",
+            [id.funds.open, active],
+          );
+          await expect(standingOf(release)).resolves.toMatchObject({
+            served: true,
+            fund_unavailable: !active,
+          });
+        };
+
+        await say(true);
+        await say(false);
+        await say(true);
+      });
+    });
+
+    it.each([
+      ["a person nobody reviewed", "/w-unreviewed"],
+      ["a person who may not be published", "/w-dnp"],
+      ["a restricted person on a listed page", "/w-restricted-listed"],
+      ["a worker who is no longer there", "/w-missing"],
+      ["another organization's fund", "/f-foreign"],
+      ["an inactive Site", "inactive /"],
+    ])("says a live page with %s is not served", async (_name, path) => {
+      await expect(
+        standingOf(releaseFor(seeded.releases, path)),
+      ).resolves.toMatchObject({ served: false });
+    });
+
+    it("says a page is not served while its Site has no active address, and served from the first one that is, main or not", async () => {
+      await aside(async () => {
+        const site = randomUUID();
+        const host = `late.${id.TA}.example.org`;
+
+        await db.query(
+          `insert into public.sites (id, tenant_id, name, is_default, status)
+           values ($1, $2, 'Late', false, 'active')`,
+          [site, id.TA],
+        );
+        const release = await publish("/late", { site }, host);
+
+        await expect(standingOf(release)).resolves.toMatchObject({
+          served: false,
+        });
+        await db.query(claimSql({ host, tenant: id.TA, site, proofs: 5 }));
+        await expect(standingOf(release)).resolves.toMatchObject({
+          served: false,
+        });
+        await db.query(setProofsSql(host, 6));
+        await expect(standingOf(release)).resolves.toMatchObject({
+          served: true,
+        });
+        await expect(admitted(host, "/late")).resolves.toBe(release);
+      });
+    });
+
+    it("answers for every live page what a visitor to its address is answered", async () => {
+      await aside(async () => {
+        await publish("/about-us", { site: id.sites.a3 }, id.hosts.a3);
+        await publish("/a3-only", { site: id.sites.a3 }, id.hosts.a3);
+        await publish("/checkout");
+        await publish("/spanish", { locale: "es" });
+        await publish("/w-highrisk", {
+          subject: { kind: "missionary", worker: id.workers.highRisk },
+        });
+        await publish("/w-highrisk-link", {
+          reach: "link_only",
+          subject: { kind: "missionary", worker: id.workers.highRisk },
+        });
+
+        const answer = await standing([...pathOf.keys()]);
+
+        expect(answer).toMatchObject({ code: null });
+        expect(answer.rows).toHaveLength(pathOf.size);
+
+        const told = Object.fromEntries(
+          answer.rows.map((row) => {
+            const at = pathOf.get(String(row.release_id));
+
+            return [`${at?.host}${at?.path}`, row.served];
+          }),
+        );
+
+        const visited: Record<string, boolean> = {};
+
+        for (const [release, at] of pathOf) {
+          visited[`${at.host}${at.path}`] =
+            (await admitted(at.host, at.path)) === release;
+        }
+
+        expect(told).toEqual(visited);
+        expect(new Set(Object.values(told))).toEqual(new Set([true, false]));
+        expect(told[`${id.hosts.a3}/about-us`]).toBe(true);
+      });
+    });
+
+    describe("the giving section of the home page", () => {
+      const givingOpen = async (person: Person = "editorA", tenant = id.TA) =>
+        (
+          await asRole(db, people)(
+            "authenticated",
+            caller(person),
+            `select public.web_studio_organization_giving_open(${lit(tenant)}) as open`,
+          )
+        ).rows[0]?.open;
+
+      async function listed() {
+        const answer = await asRole(db, {})(
+          "anon",
+          {},
+          `select f.id from public.list_public_organization_funds(${lit(id.hosts.a)}) as f
+            cross join lateral public.checkout_giving_config(${lit(id.hosts.a)},
+              jsonb_build_array(jsonb_build_object('fund_id', f.id)), 'website', null) as c`,
+        );
+
+        expect(answer).toMatchObject({ code: null });
+
+        return answer.rows.length > 0;
+      }
+
+      it("says a page leads to an empty one until a fund is open, listed and able to take gifts, as the visitor's list does", async () => {
+        await aside(async () => {
+          const linking = {
+            path: await publish("/give-path", {
+              body: { blocks: [{ primaryCtaHref: GIVE }] },
+            }),
+            address: await publish("/give-address", {
+              body: {
+                content: {
+                  root: {
+                    children: [
+                      { fields: { url: `https://${id.hosts.a}${GIVE}` } },
+                    ],
+                  },
+                },
+              },
+            }),
+          };
+
+          const other = {
+            none: await publish("/give-none"),
+            words: await publish("/give-words", {
+              body: { title: `Give at "${GIVE}" today` },
+            }),
+            elsewhere: await publish("/give-elsewhere", {
+              body: {
+                blocks: [{ buttonHref: `https://partner.example${GIVE}` }],
+              },
+            }),
+          };
+
+          const check = async (open: boolean) => {
+            for (const [name, release] of Object.entries(linking)) {
+              await expect(standingOf(release), name).resolves.toEqual({
+                release_id: release,
+                served: true,
+                fund_unavailable: false,
+                giving_list_empty: !open,
+              });
+            }
+
+            for (const [name, release] of Object.entries(other)) {
+              await expect(standingOf(release), name).resolves.toMatchObject({
+                giving_list_empty: false,
+              });
+            }
+
+            await expect(givingOpen()).resolves.toBe(open);
+            await expect(listed()).resolves.toBe(open);
+          };
+
+          await check(false);
+          await connectPayments();
+          await check(true);
+
+          for (const [column, shut, back] of [
+            ["is_active", "false", "true"],
+            ["public_visibility", "'direct_link_only'", "'listed'"],
+            ["public_visibility", "'hidden'", "'listed'"],
+          ] as const) {
+            await db.query(
+              `update public.funds set ${column} = ${shut} where id = $1`,
+              [id.funds.open],
+            );
+            await check(false);
+            await db.query(
+              `update public.funds set ${column} = ${back} where id = $1`,
+              [id.funds.open],
+            );
+          }
+
+          await check(true);
+        });
+      });
+
+      it("tells it to nobody outside the organization, and to no one who cannot edit", async () => {
+        await expect(givingOpen("editorA")).resolves.toBe(false);
+        await expect(givingOpen("editorB", id.TA)).resolves.toBeNull();
+        await expect(givingOpen("editorA", id.TB)).resolves.toBeNull();
+        await expect(givingOpen("workerA")).resolves.toBeNull();
+        await expect(
+          asRole(db, {})(
+            "anon",
+            {},
+            `select public.web_studio_organization_giving_open(${lit(id.TA)})`,
+          ),
+        ).resolves.toMatchObject({ code: "42501" });
+      });
+    });
+
+    it("answers nothing about another organization's page, to a caller who cannot edit, for a withdrawn page or for more than 100", async () => {
+      const own = releaseFor(seeded.releases, "/about-us");
+      const foreign = releaseFor(seeded.releases, "b /b-only");
+      const suspended = releaseFor(seeded.releases, "suspended /");
+      const nothing = { code: null, rows: [] };
+
+      await expect(standing([own, foreign, suspended])).resolves.toMatchObject({
+        code: null,
+        rows: [{ release_id: own }],
+      });
+      await expect(standing([foreign], "editorB")).resolves.toMatchObject({
+        code: null,
+        rows: [{ release_id: foreign, served: true }],
+      });
+      await expect(
+        standing([foreign], "editorA", id.TB),
+      ).resolves.toMatchObject(nothing);
+      await expect(standing([own], "editorB")).resolves.toMatchObject(nothing);
+      await expect(standing([own], "workerA")).resolves.toMatchObject(nothing);
+      await expect(standing([suspended], "editorS")).resolves.toMatchObject(
+        nothing,
+      );
+      await expect(standing([seeded.navigationRelease])).resolves.toMatchObject(
+        nothing,
+      );
+
+      const many = (count: number) => [
+        own,
+        ...Array.from({ length: count - 1 }, () => randomUUID()),
+      ];
+
+      await expect(standing(many(100))).resolves.toMatchObject({
+        rows: [{ release_id: own }],
+      });
+      await expect(standing(many(101))).resolves.toMatchObject(nothing);
+      await expect(
+        asRole(db, {})(
+          "anon",
+          {},
+          `select * from public.web_studio_release_standing(${lit(id.TA)}, ${uuids([own])})`,
+        ),
+      ).resolves.toMatchObject({ code: "42501" });
+      await expect(
+        asRole(db, {})(
+          "service_role",
+          {},
+          `select * from public.web_studio_release_standing(${lit(id.TA)}, ${uuids([own])})`,
+        ),
+      ).resolves.toMatchObject({ code: "42501" });
+    });
+  },
+);

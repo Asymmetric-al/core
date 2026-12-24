@@ -1,9 +1,5 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import {
-  pagePublicationState,
-  readPagePublicationHeads,
-} from "@asym/api/cms/publish/page-publication";
 import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
@@ -17,6 +13,7 @@ import {
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { readPagePublication } from "./page-publication";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { pageVersionSave, readPublishDocuments } from "./ports/service-port";
@@ -38,7 +35,6 @@ import type {
   SerializedNavigationPublish,
 } from "./publish-serializer";
 import type { CoreSession } from "./tenancy/core-session";
-import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
 import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
 
@@ -818,12 +814,6 @@ function headsHandler({
 
 const PAGE_PUBLICATION_MAX_IDS = 100;
 
-const latestPageVersionSchema = z.object({
-  id: uuid,
-  parent: z.union([uuid, z.object({ id: uuid })]),
-  updatedAt: z.iso.datetime({ offset: true }),
-});
-
 function parsePageIds(raw: string | null): string[] | null {
   const ids = [
     ...new Set(
@@ -839,53 +829,6 @@ function parsePageIds(raw: string | null): string[] | null {
     ids.every((id) => HEX_UUID.test(id))
     ? ids
     : null;
-}
-
-async function readLatestPageVersions(
-  req: PayloadRequest,
-  tenantId: string,
-  ids: readonly string[],
-): Promise<Map<string, { id: string; updatedAt: string }> | null> {
-  if (!isCallable(req.payload?.findVersions)) {
-    return null;
-  }
-
-  try {
-    const result = await req.payload.findVersions({
-      collection: "pages",
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      select: { parent: true, updatedAt: true },
-      user: req.user,
-      where: {
-        and: [
-          { parent: { in: [...ids] } },
-          { latest: { equals: true } },
-          { "version.tenant": { equals: tenantId } },
-        ],
-      },
-    });
-
-    return new Map(
-      result.docs.flatMap((doc) => {
-        const parsed = latestPageVersionSchema.safeParse(doc);
-
-        if (!parsed.success) {
-          return [];
-        }
-
-        const { parent, id, updatedAt } = parsed.data;
-        const parentId = isString(parent) ? parent : parent.id;
-
-        return [[parentId, { id, updatedAt }]];
-      }),
-    );
-  } catch {
-    return null;
-  }
 }
 
 function pagePublicationHandler({
@@ -923,26 +866,15 @@ function pagePublicationHandler({
       );
     }
 
-    const [heads, latest] = await Promise.all([
-      readPagePublicationHeads(session.client, {
-        tenantId: actor.tenantId,
-        docIds: ids,
-        locale,
-      }),
-      readLatestPageVersions(req, actor.tenantId, ids),
-    ]);
+    const publication = await readPagePublication(req, session, {
+      tenantId: actor.tenantId,
+      ids,
+      locale,
+    });
 
-    if (!heads.ok || !latest) {
-      return json({ error: "Could not read publication state." }, 503);
-    }
-
-    const states: Record<string, PagePublicationState> = {};
-
-    for (const [id, version] of latest) {
-      states[id] = pagePublicationState(heads.value.get(id) ?? null, version);
-    }
-
-    return json({ states });
+    return publication
+      ? json(publication)
+      : json({ error: "Could not read publication state." }, 503);
   };
 }
 

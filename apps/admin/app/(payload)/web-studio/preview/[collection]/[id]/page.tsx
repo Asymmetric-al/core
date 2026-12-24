@@ -7,7 +7,6 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
-import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import { headers } from "next/headers";
 import Image from "next/image";
@@ -17,16 +16,20 @@ import { createPayloadRequest, executeAuthStrategies } from "payload";
 import { z } from "zod";
 
 import type { Metadata } from "next";
+import type { PayloadRequest } from "payload";
 
 import { PreviewDocument } from "./PreviewDocument";
 import { getPayloadClient } from "@/src/cms/get-payload";
+import { readPagePublication } from "@/src/cms/page-publication";
 import {
   buildWebStudioPreviewModel,
   getWebStudioPreviewCollectionLabel,
   isWebStudioPreviewCollection,
 } from "@/src/cms/preview/authenticated-preview";
 import { hideClosedFundButtons } from "@/src/cms/preview/closed-fund-buttons";
+import { openCoreSession } from "@/src/cms/tenancy/core-session";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
+import { PagePublicationStateBadge } from "@/src/cms-ui/web-studio/collections/shared/page-publication-badge";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
 
 type PageProps = {
@@ -76,22 +79,25 @@ function readPreviewMedia(
   };
 }
 
-const previewDocStatusSchema = z.object({
-  _status: z.enum(["draft", "published"]).optional(),
-});
+async function readPreviewPublication(req: PayloadRequest, id: string) {
+  try {
+    const session = await openCoreSession(req);
 
-function previewStatusLabel(
-  status: "draft" | "published" | undefined,
-): string | null {
-  if (status === "published") {
-    return "Published";
+    const publication =
+      session &&
+      (await readPagePublication(req, session, {
+        tenantId: session.tenantId,
+        ids: [id],
+        locale: "en",
+      }));
+
+    return {
+      state: publication?.states[id.toLowerCase()],
+      visibility: publication?.visibility[id.toLowerCase()],
+    };
+  } catch {
+    return { state: undefined, visibility: undefined };
   }
-
-  if (status === "draft") {
-    return "Draft";
-  }
-
-  return null;
 }
 
 /**
@@ -210,18 +216,13 @@ export default async function WebStudioAuthenticatedPreviewPage({
 
   const page = buildWebStudioPreviewModel({ collection, doc });
 
-  const { layout, fundsChecked } = await hideClosedFundButtons(
-    page.layout,
-    authedReq,
-  );
+  const [{ layout, fundsChecked }, publication] = await Promise.all([
+    hideClosedFundButtons(page.layout, authedReq),
+    readPreviewPublication(authedReq, String(doc.id)),
+  ]);
 
   const preview = { ...page, layout };
   const label = getWebStudioPreviewCollectionLabel(collection);
-  const parsedStatus = previewDocStatusSchema.safeParse(doc);
-
-  const status = parsedStatus.success
-    ? previewStatusLabel(parsedStatus.data._status)
-    : null;
 
   return (
     <WebStudioPageScope scope={access.scope}>
@@ -238,7 +239,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
               </h1>
               <div className="flex items-center gap-2">
                 <p className="text-muted-foreground text-sm">{label}</p>
-                {status ? <Badge variant="secondary">{status}</Badge> : null}
+                <PagePublicationStateBadge {...publication} />
               </div>
             </div>
             <ButtonLink

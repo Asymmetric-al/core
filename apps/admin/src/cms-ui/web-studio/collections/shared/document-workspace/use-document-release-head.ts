@@ -9,6 +9,7 @@ import { z } from "zod";
 import { sameInstant } from "../../../../../cms/stale-document";
 
 import type { WebStudioCollectionConfig } from "../../config";
+import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
 
 export type DocumentReleaseHeadStatus =
   | "idle"
@@ -19,7 +20,9 @@ export type DocumentReleaseHeadStatus =
 export type DocumentReleaseHead = {
   id: string;
   status: "live" | "withdrawn";
+  visibility?: PageVisibility;
   hasUnavailableFund?: boolean | null;
+  hasEmptyGivingList?: boolean | null;
   path: string | null;
   releaseId: string | null;
   headRevision: number;
@@ -71,7 +74,12 @@ const releaseHeadValue = z
   .object({
     id: z.string(),
     status: z.enum(["live", "withdrawn"]),
+    visibility: z
+      .enum(["shown", "giving_off", "not_shown", "unchecked"])
+      .optional()
+      .catch(undefined),
     hasUnavailableFund: z.boolean().nullable().optional().catch(null),
+    hasEmptyGivingList: z.boolean().nullable().optional().catch(null),
     path: optionalText,
     releaseId: optionalText,
     headRevision: z.number().catch(0),
@@ -281,6 +289,10 @@ export function useDocumentReleaseHead(
         }
 
         const parsed = decoded.data;
+
+        if (docKind === "page" && parsed.head?.status === "live") {
+          parsed.head.visibility ??= "unchecked";
+        }
 
         setConfirmed({
           key: releaseTargetKey(

@@ -514,9 +514,13 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's name and that its Field Accounts have not started",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
+  web_studio_organization_giving_open:
+    "whether visitors can give to the organization itself",
   web_studio_publish_hosts: "the organization's public web addresses",
   web_studio_release_fund_unavailable:
     "whether a page is about a fund that is closed or hidden",
+  web_studio_release_standing:
+    "whether visitors get a published page and can give on it",
 };
 
 export const PUBLIC_ANSWERS = {

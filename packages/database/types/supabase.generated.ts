@@ -23939,6 +23939,10 @@ export type Database = {
           security_level_source: string;
         }[];
       };
+      web_studio_organization_giving_open: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
+      };
       web_studio_publish_hold: {
         Args: {
           p_doc_id: string | null;
@@ -23956,6 +23960,15 @@ export type Database = {
       web_studio_release_fund_unavailable: {
         Args: { p_release_id: string | null; p_tenant_id: string };
         Returns: boolean;
+      };
+      web_studio_release_standing: {
+        Args: { p_release_ids: string[] | null; p_tenant_id: string };
+        Returns: {
+          fund_unavailable: boolean;
+          giving_list_empty: boolean;
+          release_id: string;
+          served: boolean;
+        }[];
       };
       web_studio_site_live_host: {
         Args: { p_site_id: string | null; p_tenant_id: string };
