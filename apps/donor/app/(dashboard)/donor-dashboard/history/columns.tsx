@@ -19,6 +19,7 @@ import {
   ChevronsUpDown,
   Clock,
   Download,
+  Split,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -175,6 +176,43 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
   );
 }
 
+function GiftPurposes({ tx }: { tx: Transaction }) {
+  if (!tx.purposes) {
+    return null;
+  }
+
+  const feeCoverCents = tx.feeCoverCents ?? 0;
+
+  const lines =
+    feeCoverCents > 0
+      ? [
+          ...tx.purposes,
+          { name: "Processing costs", amountCents: feeCoverCents },
+        ]
+      : tx.purposes;
+
+  return (
+    <ul
+      aria-label="What this gift was for"
+      className="my-1 grid gap-1 text-sm text-foreground xl:max-w-64"
+    >
+      {lines.map(({ name, amountCents }, index) => (
+        <li
+          key={`${index}-${name}`}
+          className="flex justify-between gap-3 whitespace-normal"
+        >
+          <span className="min-w-0 wrap-anywhere">{name}</span>
+          {amountCents === null ? null : (
+            <span className="tabular-nums">
+              {formatGiftMoney(amountCents, tx.currency)}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export const columns: ColumnDef<Transaction>[] = [
   {
     accessorKey: "date",
@@ -201,12 +239,19 @@ export const columns: ColumnDef<Transaction>[] = [
             {tx.recipientAvatar ? (
               <AvatarImage src={tx.recipientAvatar} alt="" />
             ) : null}
-            <AvatarFallback>{initials(tx.recipient)}</AvatarFallback>
+            <AvatarFallback>
+              {tx.purposes ? (
+                <Split aria-hidden className="size-4" />
+              ) : (
+                initials(tx.recipient)
+              )}
+            </AvatarFallback>
           </Avatar>
           <div className="min-w-0">
             <p className="text-sm font-medium whitespace-normal text-foreground wrap-anywhere xl:max-w-64">
               {tx.recipient}
             </p>
+            <GiftPurposes tx={tx} />
             {tx.type === "Recurring" ? (
               <Link
                 href="/donor-dashboard/pledges"

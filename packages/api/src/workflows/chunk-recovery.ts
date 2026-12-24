@@ -1,10 +1,11 @@
 import { z } from "zod";
 
-import { claimChunk } from "./chunk-lease";
+import { claimChunk, isWaiting } from "./chunk-lease";
 import { dispatchWorkflowEvent } from "./dispatch";
 import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { WORKFLOW_CHUNK_EVENT, workflowChunkEvent } from "./events";
 import {
+  dispatchLedgerRequest,
   workflowDispatchEventId,
   workflowDispatchRequestRowSchema,
 } from "./ledger";
@@ -44,6 +45,21 @@ async function recoverChunk(
 
   if (claim.outcome === "abandoned") {
     return "abandoned";
+  }
+
+  if (claim.outcome === "completed") {
+    const { nextRequest } = claim;
+
+    if (nextRequest === null || !isWaiting(nextRequest)) {
+      return "skipped";
+    }
+
+    const { outcome } = await dispatchLedgerRequest(
+      { client, dispatcher },
+      nextRequest,
+    );
+
+    return outcome;
   }
 
   if (claim.outcome !== "claimed") {

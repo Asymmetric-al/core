@@ -277,6 +277,19 @@ const jsonArguments = {
     namesNoRow: "The text of the guide, stored and never looked up",
     value: { title: "Sweep guide", introduction: "", suggestions: [] },
   },
+  "save_workspace_resource_draft.draft": {
+    namesNoRow: "The text of the resource, stored and never looked up",
+    value: {
+      title: "Sweep resource",
+      description: "",
+      link: "",
+      category: "",
+      language: "",
+      format: "",
+      size: "",
+      audience: [],
+    },
+  },
   "set_fund_deductibility.answer": deductibilityAnswer,
   "set_gift_line_deductibility.answer": deductibilityAnswer,
   "set_recurring_pm.card": {

@@ -367,6 +367,7 @@ describe("Mission Control destinations by role", () => {
     ],
     ["sites.manage", ["/settings/sites"]],
     ["workspace_guide.manage", ["/settings/starting-guide"]],
+    ["workspace_resources.manage", ["/settings/resource-library"]],
   ])(
     "offers a holder of %s alone just the pages it opens in Administration (FR-67)",
     (capability, pages) => {

@@ -25,6 +25,7 @@ import {
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
 import type { Database } from "@asym/database/types";
+import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 const MANIFEST_ROWS = z
   .array(
@@ -213,6 +214,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
 
         if (fn === "missionary_task_page") {
           return { data: { tasks: [], next: null }, error: null };
+        }
+
+        if (fn === "missionary_monthly_support") {
+          return { data: NO_MONTHLY_SUPPORT, error: null };
         }
 
         if (fn === "missionary_own_partners") {

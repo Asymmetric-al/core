@@ -78,6 +78,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "imports.commit",
     ...ACCOUNTING,
     "workspace_guide.manage",
+    "workspace_resources.manage",
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: PERMISSIONS_VIEWER,

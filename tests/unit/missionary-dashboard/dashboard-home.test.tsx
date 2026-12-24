@@ -29,6 +29,7 @@ import {
 } from "../apps/missionary/task-server";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
+import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -278,7 +279,10 @@ type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
     monthlyPartnerCount?: number;
-  };
+  } & Pick<
+      NonNullable<MissionaryPortalSnapshot["support"]>,
+      "pausedSupport" | "uncollectedSupport"
+    >;
   recentGifts: (Omit<(typeof snapshot.recentGifts)[number], "currency"> & {
     currency: string | null;
   })[];
@@ -431,6 +435,41 @@ describe("missionary home", () => {
       expect(within(card).queryByRole("link")).toBeNull();
     },
   );
+
+  it("shows paused support beside the total, never inside it", async () => {
+    setup({
+      data: {
+        ...snapshot,
+        support: {
+          ...snapshot.support,
+          recurringMonthlyCents: null,
+          recurringCurrency: null,
+          monthlyPartnerCount: 0,
+          pausedSupport: {
+            partnerCount: 2,
+            monthly: [
+              { currency: "jpy", cents: 3000 },
+              { currency: "usd", cents: 2550 },
+            ],
+          },
+          uncollectedSupport: { partnerCount: 1, monthly: null },
+        },
+      },
+    });
+    await show();
+    const card = screen.getByRole("region", { name: "Monthly support" });
+    expect(
+      within(card).getByText("No partners give monthly support right now."),
+    ).toBeTruthy();
+    expect(
+      within(card).getByText(
+        "Not included: 2 paused (¥3,000 and $25.50 a month), 1 not being collected (amount hidden: anonymous giving).",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(card).queryByText(/committed monthly support yet/),
+    ).toBeNull();
+  });
 
   it("says no partner has committed yet instead of an unavailable amount", async () => {
     setup({

@@ -106,7 +106,7 @@ function MissionaryRow({
                   {label}
                 </span>
                 {meanings.has(value) ? (
-                  <span className="block text-xs text-muted-foreground">
+                  <span className="block text-xs whitespace-normal text-muted-foreground">
                     {meanings.get(value)}
                   </span>
                 ) : null}

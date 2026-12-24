@@ -450,6 +450,23 @@ describe.skipIf(!ADMIN_URL)(
               },
             ],
           });
+          await role(db, null);
+          await db.query(
+            "UPDATE public.funds SET is_active = false WHERE id = $1",
+            [world.fund],
+          );
+          await expect(mappingOf(db, world)).resolves.toMatchObject({
+            missionaries: [
+              { id: present },
+              {
+                id: assignedOne,
+                fund_id: world.fund,
+                needs: "fund_closed",
+                waiting: [],
+              },
+              { id: awaited },
+            ],
+          });
         });
       });
 

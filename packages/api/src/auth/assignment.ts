@@ -19,6 +19,10 @@ export async function GET(request: Request) {
       return unavailable();
     }
 
+    if (context.assignmentDenial === "session_ended") {
+      return await answerEndedStaffSession(request);
+    }
+
     if (context.scopeRefused) {
       const { state } = await readStaffSessionOf(request);
 

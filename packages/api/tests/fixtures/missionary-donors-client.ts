@@ -6,6 +6,7 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "./fake-supabase-client";
+import { NO_MONTHLY_SUPPORT } from "./monthly-support";
 
 export type FakeQueryResult = {
   data: unknown[] | null;
@@ -36,6 +37,10 @@ const activitiesRpcArgsSchema = z
     p_donor_ids: z.array(z.string()),
   })
   .strict();
+
+const monthlySupportRpcArgsSchema = z.strictObject({
+  p_donor_ids: z.array(z.string()),
+});
 
 const pledgesRpcArgsSchema = z.strictObject({
   p_donor_ids: z.array(z.string()),
@@ -186,11 +191,15 @@ export function createDonorListClient(
   results: Record<string, FakeQueryResult>,
   missionaryProfileId: string,
   policyRows: readonly object[],
+  monthlyDonorIds: readonly string[] = [],
 ) {
   const queries: Record<string, RecordedQuery> = {};
   let activityPage: string[] | undefined;
   let partnersRpcArgs: z.infer<typeof partnersRpcArgsSchema> | undefined;
   const pledgesRpcArgs: z.infer<typeof pledgesRpcArgsSchema>[] = [];
+
+  const monthlySupportRpcArgs: z.infer<typeof monthlySupportRpcArgsSchema>[] =
+    [];
 
   const client = createFakeSupabaseClient(async (input, init) => {
     const url = postgrestRequestUrl(input);
@@ -259,6 +268,17 @@ export function createDonorListClient(
         return respondWithResult({ data: rows, error }, null);
       }
 
+      if (name === "missionary_monthly_support") {
+        monthlySupportRpcArgs.push(
+          await parsePostgrestJsonBody(init, monthlySupportRpcArgsSchema),
+        );
+
+        return Response.json({
+          ...NO_MONTHLY_SUPPORT,
+          named_donor_ids: monthlyDonorIds,
+        });
+      }
+
       if (name !== "missionary_own_donor_activities") {
         throw new Error(`Unexpected RPC ${name}`);
       }
@@ -296,6 +316,7 @@ export function createDonorListClient(
 
   return {
     queries,
+    monthlySupportRpcArgs,
     get activityPage() {
       return activityPage;
     },

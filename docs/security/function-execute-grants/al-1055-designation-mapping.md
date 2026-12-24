@@ -14,7 +14,7 @@
 | `public.read_accounting_fund_mapping(uuid, uuid)`                                            | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.activate_accounting_fund_mapping(uuid, uuid, bigint, jsonb, text, uuid, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357277000_al1055_designation_mapping.sql` adds two guarded human commands with their `public` wrappers. `read_accounting_fund_mapping` needs `accounting.view` and writes nothing. `activate_accounting_fund_mapping` needs `accounting.manage_setup` and appends one version, its assignments and one audit row, or nothing. The audit row holds ids, counts and digests, never a name.
+Migration `20270357311000_al1055_designation_mapping.sql` adds two guarded human commands with their `public` wrappers. `read_accounting_fund_mapping` needs `accounting.view` and writes nothing. `activate_accounting_fund_mapping` needs `accounting.manage_setup` and appends one version, its assignments and one audit row, or nothing. The audit row holds ids, counts and digests, never a name.
 
 `private.accounting_mapping_versions` and `private.accounting_mapping_assignments` are never changed or removed: triggers that stay on in replica mode refuse it for every role. `private.accounting_mapping_complete()` is a trigger function that refuses a version whose assignments are not the ones its content names. No request role reads either table, the service role included.
 

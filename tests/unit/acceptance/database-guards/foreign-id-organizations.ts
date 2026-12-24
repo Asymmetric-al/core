@@ -68,6 +68,17 @@ const guideText = ({ marker }: Organization) => ({
   suggestions: [{ heading: "Begin", advice: "Introduce yourself" }],
 });
 
+const resourceText = ({ marker }: Organization) => ({
+  title: `${marker} resource`,
+  description: `${marker} when to use it`,
+  link: "https://help.example.org/letters",
+  category: "Fundraising",
+  language: "English",
+  format: "Web page",
+  size: "",
+  audience: ["missionaries"],
+});
+
 const sortsFirst = () => `00000000${randomUUID().slice(8)}`;
 
 const homeHost = ({ marker }: Organization) =>
@@ -514,6 +525,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       draft: guideText(organization),
       offer_state: "available",
       offered_release: 1,
+    }),
+    "public.workspace_resource_publications": (organization) => ({
+      resource_id: organization.rows.get("public.workspace_resources")?.id,
+      publication_number: 2,
+      resource_text: resourceText(organization),
+      accessible_confirmed: true,
+      sharing_confirmed: true,
+      revision: 4,
+    }),
+    "public.workspace_resource_withdrawals": ({ rows }) => ({
+      resource_id: rows.get("public.workspace_resources")?.id,
+      publication_number: 1,
+      revision: 3,
+    }),
+    "public.workspace_resources": (organization) => ({
+      revision: 4,
+      publication_state: "published",
+      current_publication: 2,
+      draft: resourceText(organization),
+      draft_revision: 1,
     }),
     "public.donor_avatar_uploads": ({ rows, donor }) => ({
       is_current: true,

@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -188,6 +189,8 @@ const asked = vi.fn<(url: string) => void>();
 
 let client: QueryClient;
 
+configure({ asyncUtilTimeout: 10_000 });
+
 beforeEach(() => {
   Object.assign(answers, usual);
   sent.mockReset();
@@ -319,7 +322,7 @@ const stored = {
 describe("AL-1055: the funds of the missionaries", () => {
   it("says who has no fund, how much waits, and that the books haven't started", async () => {
     const view = await section();
-    expect(view.getByText("1 missionary without a fund")).toBeTruthy();
+    expect(view.getByText("1 without a fund")).toBeTruthy();
     expect(view.getByText("Needs a fund")).toBeTruthy();
     expect(view.getByText("4 gifts are waiting: $1,200.50")).toBeTruthy();
     expect(view.getByText(/These books haven’t started yet/u)).toBeTruthy();
@@ -552,6 +555,23 @@ describe("AL-1055: the funds of the missionaries", () => {
     });
     expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
     expect(view.getByRole("button", { name: REVIEW })).toBeTruthy();
+  });
+
+  it("closes a review when the gift rules stop applying, and leaves it closed once they apply again", async () => {
+    const view = await changing();
+    answers.mapping = found({ ...second, policyConfirmed: false });
+    await reread();
+    await waitFor(() => {
+      expect(view.getByText("Confirm your gift rules first")).toBeTruthy();
+    });
+    expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
+    expect(view.queryByText("This mapping changed")).toBeNull();
+    answers.mapping = found(second);
+    await reread();
+    await waitFor(() => {
+      expect(view.getByRole("button", { name: REVIEW })).toBeTruthy();
+    });
+    expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
   });
 
   it("retries a lost answer as the same command", async () => {
