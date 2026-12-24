@@ -85,17 +85,38 @@ export function coreSession(
   live: Record<string, Standing> | "down",
   takenDown?: { rows: TakenDown[]; count?: number } | "down",
   liveCount?: number,
+  withdrawn: readonly string[] | "down" = [],
 ) {
   const pages = live === "down" ? [] : Object.entries(live);
 
   const client = createFakeSupabaseClient(async (input) => {
-    const { pathname } = postgrestRequestUrl(input);
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const status = searchParams.get("status");
 
-    if (live === "down") {
+    if (
+      live === "down" ||
+      (status === "eq.withdrawn" && withdrawn === "down")
+    ) {
       return Response.json({ message: "down" }, { status: 500 });
     }
 
-    if (pathname === "/rest/v1/site_release_heads") {
+    if (
+      pathname === "/rest/v1/site_release_heads" &&
+      status === "eq.withdrawn"
+    ) {
+      const from = Number(searchParams.get("offset") ?? 0);
+
+      return Response.json(
+        Array.from(withdrawn, (id) => ({ doc_id: id })).slice(from),
+        {
+          headers: {
+            "content-range": `${from}-${withdrawn.length}/${withdrawn.length}`,
+          },
+        },
+      );
+    }
+
+    if (pathname === "/rest/v1/site_release_heads" && status === "eq.live") {
       return Response.json(
         pages.map(([id]) => ({ doc_id: id, release_id: id })),
         {

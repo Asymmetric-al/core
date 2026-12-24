@@ -26,6 +26,7 @@ const ACCOUNTING = [
   "accounting.view",
   "accounting.manage_setup",
   "accounting.confirm_policy",
+  "accounting.release",
   "accounting.adjust_closed_periods",
 ] as const;
 

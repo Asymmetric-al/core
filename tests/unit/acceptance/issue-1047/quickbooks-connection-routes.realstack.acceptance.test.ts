@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
     let intuit: FakeIntuit | null = null;
 
     const routes = createConnectionRoutes(() =>
-      intuit ? { provider: intuit.provider, keys: KEYS } : null,
+      intuit ? { providers: [intuit.provider], keys: KEYS } : null,
     );
 
     const caller = staffRequests("caller-token", async (url, request) => {
@@ -458,13 +458,13 @@ describe.skipIf(!ADMIN_URL)(
           expect((await routes.CONFIRM(post("confirm", bad))).status).toBe(400);
         }
 
-        for (const typed of [
-          { realmId: realm },
-          { environment: "sandbox" },
-          { provider: "xero" },
-        ]) {
+        for (const typed of [{ realmId: realm }, { environment: "sandbox" }]) {
           expect((await routes.BEGIN(post("begin", typed))).status).toBe(404);
         }
+
+        expect(
+          (await routes.BEGIN(post("begin", { provider: "xero" }))).status,
+        ).toBe(409);
       });
     });
 

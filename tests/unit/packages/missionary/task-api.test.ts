@@ -59,11 +59,10 @@ describe("missionary task API client", () => {
       ),
     );
 
-    const saved = await saveMissionaryTask(
-      null,
-      WRITE_PAYLOAD,
-      "5f0c2f0a-7f56-4d0c-9d7a-0c8a3b0f1a11",
-    );
+    const saved = await saveMissionaryTask(null, WRITE_PAYLOAD, {
+      key: "5f0c2f0a-7f56-4d0c-9d7a-0c8a3b0f1a11",
+      unsure: false,
+    });
 
     expect(saved?.id).toBe("task-1");
     expect(saved?.donor).toEqual({

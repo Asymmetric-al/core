@@ -94,6 +94,7 @@ const NEW_CAPABILITIES = {
     s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.confirm_policy": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
+  "accounting.release": (s) => s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.adjust_closed_periods": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
   "accounting.open_closed_periods": (s) => s.isTenantAdmin,

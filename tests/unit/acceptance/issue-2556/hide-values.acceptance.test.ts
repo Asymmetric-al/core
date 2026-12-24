@@ -12,8 +12,8 @@ import {
 import {
   hiddenFor,
   hidesValues,
-  hidingCookie,
-} from "../../../../apps/admin/features/data-tools/hide-values";
+} from "../../../../packages/api/src/admin/imports-migration/hide-values";
+import { hidingCookie } from "../../../../apps/admin/features/data-tools/hide-values";
 import { reportDataToolsFailure } from "../../../../apps/admin/features/data-tools/server-failure";
 import { onRequestError } from "../../../../apps/admin/instrumentation";
 import { reportPageLoadFailure } from "../../../../packages/api/src/admin/imports-migration/page-failure";

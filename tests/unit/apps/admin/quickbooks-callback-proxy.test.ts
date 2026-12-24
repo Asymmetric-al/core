@@ -4,7 +4,10 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { proxy } from "../../../../apps/admin/proxy";
-import { QUICKBOOKS_CALLBACK_PATH } from "../../../../packages/api/src/admin/accounting/connection-return";
+import {
+  QUICKBOOKS_CALLBACK_PATH,
+  XERO_CALLBACK_PATH,
+} from "../../../../packages/api/src/admin/accounting/connection-return";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const HOST = "localhost:3030";
@@ -80,52 +83,58 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("the return from QuickBooks when the staff session can’t be used", () => {
-  it.each([
-    [
-      "has ended",
-      () => Response.json({ state: "expired" }),
-      401,
-      "wrong_session",
-    ],
-    [
-      "can’t be checked",
-      () => Response.json({ message: "down" }, { status: 500 }),
-      503,
-      "unavailable",
-    ],
-  ])(
-    "leaves the return address when it %s",
-    async (_label, session, status, result) => {
-      staffSession = session();
-      const other = await open("/api/admin/accounting/connection");
-      expect(other.status).toBe(status);
-      expect(other.headers.get("location")).toBeNull();
+describe.each([
+  ["QuickBooks", QUICKBOOKS_CALLBACK_PATH, ""],
+  ["Xero", XERO_CALLBACK_PATH, "&provider=xero"],
+])(
+  "the return from %s when the staff session can’t be used",
+  (_name, callback, hint) => {
+    it.each([
+      [
+        "has ended",
+        () => Response.json({ state: "expired" }),
+        401,
+        "wrong_session",
+      ],
+      [
+        "can’t be checked",
+        () => Response.json({ message: "down" }, { status: 500 }),
+        503,
+        "unavailable",
+      ],
+    ])(
+      "leaves the return address when it %s",
+      async (_label, session, status, result) => {
+        staffSession = session();
+        const other = await open("/api/admin/accounting/connection");
+        expect(other.status).toBe(status);
+        expect(other.headers.get("location")).toBeNull();
 
-      staffSession = session();
-      const response = await open(`${QUICKBOOKS_CALLBACK_PATH}${RETURNED}`);
-      expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toBe(
-        `http://${HOST}/accounting?connect=${result}`,
-      );
-      expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-      expect(response.cookies.get(SCOPE_COOKIE)).toMatchObject({
-        value: "",
-        maxAge: 0,
-        path: QUICKBOOKS_CALLBACK_PATH,
-        httpOnly: true,
-        sameSite: "lax",
-      });
-      expect(
-        response.cookies
-          .getAll()
-          .map(({ name }) => name)
-          .filter((name) => name !== SCOPE_COOKIE),
-      ).toEqual(other.cookies.getAll().map(({ name }) => name));
-      expect(JSON.stringify([...response.headers])).not.toMatch(
-        /one-time-code|one-time-state|9130347/u,
-      );
-    },
-  );
-});
+        staffSession = session();
+        const response = await open(`${callback}${RETURNED}`);
+        expect(response.status).toBe(303);
+        expect(response.headers.get("location")).toBe(
+          `http://${HOST}/accounting?connect=${result}${hint}`,
+        );
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(response.cookies.get(SCOPE_COOKIE)).toMatchObject({
+          value: "",
+          maxAge: 0,
+          path: callback,
+          httpOnly: true,
+          sameSite: "lax",
+        });
+        expect(
+          response.cookies
+            .getAll()
+            .map(({ name }) => name)
+            .filter((name) => name !== SCOPE_COOKIE),
+        ).toEqual(other.cookies.getAll().map(({ name }) => name));
+        expect(JSON.stringify([...response.headers])).not.toMatch(
+          /one-time-code|one-time-state|9130347/u,
+        );
+      },
+    );
+  },
+);

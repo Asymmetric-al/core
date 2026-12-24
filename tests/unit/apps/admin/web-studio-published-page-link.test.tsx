@@ -456,7 +456,7 @@ describe("Web Studio published page address from Core heads", () => {
     const view = render(editor());
     await screen.findAllByText("Public · Giving is off");
     expect(screen.getByRole("alert").textContent).toContain(
-      "Open an organization fund, finish setting up giving, or change the link.",
+      "Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
     );
     await expectPublishedLinks("https://site-a.example.org/about");
 

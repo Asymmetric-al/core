@@ -13,6 +13,10 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  GIVING_LIST_LINK_CASES,
+  givingListHref,
+} from "../acceptance/issue-2680/giving-list-link-cases";
 
 type Ports = Parameters<typeof createPublishEndpoints>[0];
 
@@ -1187,6 +1191,130 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     ]);
   });
 
+  describe("AL-2671 FR-168: a name nobody could check spoils only the links to it", () => {
+    beforeEach(() => {
+      mocks.hosts.mockReturnValue(["hope.example", "www.hope.example"]);
+      mocks.siteOf.mockImplementation((host) =>
+        host === "www.hope.example" ? "down" : SITE,
+      );
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/team" }]);
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+    });
+
+    it("still names the pages other links miss, and marks the rest as not checked", async () => {
+      await expect(
+        heads({
+          version: draft([
+            button("/give"),
+            button("https://hope.example/about-us"),
+            button("https://www.hope.example/prayer"),
+          ]),
+        }),
+      ).resolves.toMatchObject({
+        missingPagePaths: ["/about-us", "/give", null],
+        linksToEmptyGivingList: false,
+      });
+    });
+
+    it("does not say whether visitors find a page at a sign-in address on that name", async () => {
+      await expect(
+        heads({
+          version: draft([button("https://www.hope.example//%6fperator")]),
+        }),
+      ).resolves.toMatchObject({ missingPagePaths: null });
+    });
+
+    it("has nothing left to check when the address is open on this Site, or when the link opens no page", async () => {
+      await expect(
+        heads({
+          version: draft([
+            button("/give"),
+            button("https://www.hope.example/team"),
+            button("https://www.hope.example/checkout"),
+          ]),
+        }),
+      ).resolves.toMatchObject({ missingPagePaths: ["/give"] });
+    });
+
+    it("still says that the giving list is empty for a link on this Site, and cannot say it for a link to that name alone", async () => {
+      const elsewhere = "https://www.hope.example/#support-our-ministry";
+
+      await expect(
+        heads({
+          version: draft([button("/#support-our-ministry"), button(elsewhere)]),
+        }),
+      ).resolves.toMatchObject({ linksToEmptyGivingList: true });
+
+      await expect(
+        heads({ version: draft([button(elsewhere)]) }),
+      ).resolves.toMatchObject({ linksToEmptyGivingList: null });
+
+      mocks.givingFund.mockReturnValue([{ fund_id: OTHER_PAGE }]);
+      await expect(
+        heads({ version: draft([button(elsewhere)]) }),
+      ).resolves.toMatchObject({ linksToEmptyGivingList: false });
+    });
+  });
+
+  it("AL-2671 FR-167: names a link to an address this Site keeps for signing in, because visitors find no page there", async () => {
+    await expect(
+      heads({
+        version: draft([
+          button("/operator/reports"),
+          button("https://hope.example/choose-organization"),
+          button("/Login"),
+          button("/help/about"),
+          button("https://partner.example/login"),
+        ]),
+      }),
+    ).resolves.toMatchObject({
+      missingPagePaths: ["/Login", "/choose-organization", "/operator/reports"],
+    });
+  });
+
+  it.each([
+    ["/%6fperator", "/operator"],
+    ["/choose%2Dorganization", "/choose-organization"],
+    ["https://hope.example//operator", "/operator"],
+    [
+      "https://hope.example//choose-organization/start",
+      "/choose-organization/start",
+    ],
+    ["/%4Cogin", "/Login"],
+    ["/operator%20", "/operator%20"],
+    ["/operator/Reports_2026/", "/operator/Reports_2026"],
+  ])(
+    "AL-2671 FR-167: names %s by the sign-in address a browser opens",
+    async (href, address) => {
+      await expect(
+        heads({ version: draft([button(href)]) }),
+      ).resolves.toMatchObject({ missingPagePaths: [address] });
+    },
+  );
+
+  it("AL-2671 FR-167: names a sign-in address also while a page published there earlier is still live, because visitors do not get it", async () => {
+    mocks.livePages.mockReturnValue([
+      { doc_id: OTHER_PAGE, path: "/operator" },
+    ]);
+
+    await expect(
+      heads({ version: draft([button("/operator"), button("/%4Fperator")]) }),
+    ).resolves.toMatchObject({ missingPagePaths: ["/Operator", "/operator"] });
+  });
+
+  it("AL-2671 FR-167: takes no page for a sign-in address because its name begins like one", async () => {
+    mocks.livePages.mockReturnValue([
+      { doc_id: OTHER_PAGE, path: "/operators" },
+      { doc_id: randomUUID(), path: "/login-help" },
+    ]);
+
+    await expect(
+      heads({
+        version: draft([button("/%6fperators"), button("/login-help")]),
+      }),
+    ).resolves.toMatchObject({ missingPagePaths: [] });
+  });
+
   it("AL-2671: asks no Site question for a page without a full link to the organization's names", async () => {
     await heads({
       version: draft([button("/give"), button("https://partner.example/x")]),
@@ -1234,6 +1362,21 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
 
       expect(mocks.givingFund).toHaveBeenCalledTimes(2);
     });
+
+    it.each(GIVING_LIST_LINK_CASES.filter(({ publishable }) => publishable))(
+      "FR-168: $href on $page: $opens",
+      async ({ href, opens, page }) => {
+        mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+        await expect(
+          heads({
+            version: draft(
+              [button(givingListHref(href, "hope.example"))],
+              page === "/" ? "home" : page.slice(1),
+            ),
+          }),
+        ).resolves.toMatchObject({ linksToEmptyGivingList: opens });
+      },
+    );
 
     it("does not ask when the page has no such link, or only one to another Site's list", async () => {
       mocks.givingFund.mockReturnValue([{ fund_id: null }]);

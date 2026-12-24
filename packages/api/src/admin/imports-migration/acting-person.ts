@@ -22,8 +22,8 @@ import type { Identifier, TelemetryPorts } from "./telemetry";
 
 const PRODUCT_AREA = "imports-migration";
 
-const AUTHORITY_LOST = "authority_lost" satisfies OutcomeCode;
-const REQUEST_REFUSED = "job_request_refused" satisfies OutcomeCode;
+const AUTHORITY_LOST = "authority_lost" as const satisfies OutcomeCode;
+const REQUEST_REFUSED = "job_request_refused" as const satisfies OutcomeCode;
 
 export type CarrierStop = typeof AUTHORITY_LOST | typeof REQUEST_REFUSED;
 
@@ -39,11 +39,17 @@ export type AuthorityAnswer =
   | { readonly authority: "lost" }
   | { readonly authority: "unknown" };
 
-export interface CarrierPorts {
+export type ImportJob = ChunkJob<OutcomeCode>;
+
+export interface CarrierPorts<Records> {
   readonly readAuthority: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
   ) => Promise<JobAuthority | undefined>;
+  readonly openRecords: (
+    client: ChunkJobClient,
+    chunk: Pick<ChunkWork, "tenantId" | "dispatchRequestId" | "fencingToken">,
+  ) => Records;
   readonly access?: AccessPorts;
   readonly telemetry?: TelemetryPorts;
 }
@@ -113,11 +119,12 @@ function chunkRequest({
   };
 }
 
-export function createActingPersonCarrier({
+export function createActingPersonCarrier<Records>({
   readAuthority,
+  openRecords,
   access,
   telemetry,
-}: CarrierPorts) {
+}: CarrierPorts<Records>) {
   const { decide } = createDataToolsAccess(access);
 
   const checkAuthority = async (
@@ -201,17 +208,22 @@ export function createActingPersonCarrier({
         step: (
           work: ActingWork,
           authority: AccessSubject,
+          records: Records,
         ) => ReturnType<ChunkJob["processChunk"]>,
       ): ChunkJob["processChunk"] =>
-      async ({ client: _client, actorId, ...work }) => {
+      async ({ client, actorId, ...work }) => {
         if (actorId === undefined) {
           throw new NonRetriableError("job_request_refused");
         }
 
-        return await step(work, {
-          tenantId: identifier(work.tenantId),
-          personId: identifier(actorId),
-        });
+        return await step(
+          work,
+          {
+            tenantId: identifier(work.tenantId),
+            personId: identifier(actorId),
+          },
+          openRecords(client, work),
+        );
       },
 
     async handOver({

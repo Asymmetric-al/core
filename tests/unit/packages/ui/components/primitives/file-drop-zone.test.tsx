@@ -225,7 +225,9 @@ const zoneProps = {
   words: WORDS,
 } satisfies FileDropZoneProps;
 
-function mount(props: Pick<FileDropZoneProps, "transfer"> = {}) {
+function mount(
+  props: Pick<FileDropZoneProps, "shownFileName" | "transfer"> = {},
+) {
   const onFileChange = vi.fn<(file: File | null) => void>();
   const all = { ...zoneProps, onFileChange, ...props };
 
@@ -326,6 +328,20 @@ describe("FileDropZone choosing a file", () => {
       screen.getByRole("button", { name: "Pick a file" }),
     );
     expect(spoken).toEqual(["people.csv picked", "people.csv taken away"]);
+  });
+
+  it("shows the caller's words in place of the file's name, also on the remove button", async () => {
+    mount({ shownFileName: "Name not shown" });
+    await pick(closedFile("people.csv"));
+
+    const described = screen
+      .getByRole("button", { name: "Take it away" })
+      .getAttribute("aria-describedby");
+
+    expect(document.querySelector(`[id="${described}"]`)?.textContent).toBe(
+      "Name not shown",
+    );
+    expect(screen.queryByText("people.csv")).toBeNull();
   });
 
   it("shows no word the caller did not give", async () => {

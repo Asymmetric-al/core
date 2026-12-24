@@ -26,6 +26,26 @@ const periodChangeRow = z
     commandId: row.command_id,
   }));
 
+const sharedCostRow = z
+  .object({
+    fund_id: z.string(),
+    fund_name: z.string().nullable(),
+    account_id: z.string(),
+    account_number: z.string().nullable(),
+    account_name: z.string().nullable(),
+    activity_region: z.string(),
+    amount: z.number(),
+  })
+  .transform((row) => ({
+    fundId: row.fund_id,
+    fundName: row.fund_name,
+    accountId: row.account_id,
+    accountNumber: row.account_number,
+    accountName: row.account_name,
+    activityRegion: row.activity_region,
+    amountCents: row.amount,
+  }));
+
 const periodRow = z
   .object({
     period_start: z.string(),
@@ -35,6 +55,7 @@ const periodRow = z
     state: z.string(),
     out_of_date: z.boolean(),
     soft_close_refusal: z.string().nullable(),
+    shared_costs: z.array(sharedCostRow),
     changes: z.array(periodChangeRow),
   })
   .transform((row) => ({
@@ -45,6 +66,7 @@ const periodRow = z
     state: row.state,
     outOfDate: row.out_of_date,
     softCloseRefusal: row.soft_close_refusal,
+    sharedCosts: row.shared_costs,
     changes: row.changes,
   }));
 
