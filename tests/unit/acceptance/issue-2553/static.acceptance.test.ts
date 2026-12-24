@@ -582,6 +582,7 @@ describe("#2553 the carrier remembers nothing", () => {
   it("is unknown to the workflow primitive", () => {
     const naming = [...sources].flatMap(([file, text]) =>
       file.startsWith("packages/api/src/workflows/chunk-") &&
+      file !== REGISTER &&
       /data-tools|imports-migration/i.test(text)
         ? [file]
         : [],

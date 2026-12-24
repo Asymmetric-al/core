@@ -8,12 +8,18 @@ import {
   captureWithoutRequest,
   startTransaction,
 } from "@asym/lib/monitoring/sentry";
+import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError, toApiHttpError } from "../../shared/http-errors";
 import { isText } from "../../shared/json-coerce";
+import { dispatchWorkflowEvent } from "../../workflows/dispatch";
 import { parseWorkflowEnvelopeOrThrow } from "../../workflows/envelope-guard";
-import { WORKFLOW_CHUNK_EVENT } from "../../workflows/events";
+import {
+  WORKFLOW_CHUNK_EVENT,
+  workflowEventEnvelopeSchema,
+} from "../../workflows/events";
+import { workflowDispatchEventId } from "../../workflows/ledger";
 import { FRESH_PROOF_REQUIRED, outcomeCode, OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 
@@ -157,6 +163,23 @@ const jobSchema = z.strictObject({
   dispatchRequestId: identifierSchema.optional(),
   facts: factsSchema,
 });
+
+const storedDate = z.iso.datetime().transform((text) => new Date(text));
+
+const jobEventSchema = workflowEventEnvelopeSchema
+  .extend({
+    context: z.preprocess(
+      (context) => context ?? {},
+      factsSchema.extend({
+        startedAt: storedDate.optional(),
+        finishedAt: storedDate.optional(),
+      }),
+    ),
+  })
+  .transform(({ schemaVersion: _version, context, ...job }) => ({
+    ...job,
+    facts: context,
+  }));
 
 const auditSchema = z.strictObject({
   action: z.enum(["crm_export_created"] satisfies ExportAuditAction[]),
@@ -409,6 +432,41 @@ export function jobPayload(job: z.output<typeof jobSchema>) {
     schemaVersion: 1,
     context: written(facts),
   });
+}
+
+export type Job = z.output<typeof jobSchema>;
+
+export function readJob(event: Json | undefined): Job | undefined {
+  const envelope = jobEventSchema.safeParse(event);
+
+  return envelope.success ? jobSchema.safeParse(envelope.data).data : undefined;
+}
+
+export type JobDispatcher = typeof dispatchWorkflowEvent;
+
+export async function sendJob(
+  job: Job & { readonly dispatchRequestId: Identifier },
+  dispatch: JobDispatcher = dispatchWorkflowEvent,
+): Promise<boolean> {
+  const envelope = jobPayload(job);
+
+  const { dispatched } = await dispatch({
+    name: envelope.workflowName,
+    envelope,
+    dedupeId: workflowDispatchEventId(
+      envelope.workflowName,
+      job.dispatchRequestId,
+    ),
+  });
+
+  if (!dispatched) {
+    console.error(
+      "[imports-migration] job_not_sent",
+      written({ tenantId: job.tenantId, requestId: job.dispatchRequestId }),
+    );
+  }
+
+  return dispatched;
 }
 
 export function safeAudit(

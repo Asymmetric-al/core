@@ -22466,6 +22466,16 @@ export type Database = {
         Args: { p_import_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_data_import_outcomes: {
+        Args: {
+          p_after_row: number | null;
+          p_import_id: string | null;
+          p_limit: number | null;
+          p_outcome: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_data_import_plan: {
         Args: {
           p_import_id: string | null;
@@ -22525,6 +22535,17 @@ export type Database = {
       };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
+        Returns: Json;
+      };
+      read_import_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      read_import_job: {
+        Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
       read_imports_source_namespace: {
@@ -22819,6 +22840,14 @@ export type Database = {
           p_evidence_reference: string | null;
           p_gate_id: string | null;
           p_target: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_outcomes: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_outcomes: Json | null;
         };
         Returns: Json;
       };

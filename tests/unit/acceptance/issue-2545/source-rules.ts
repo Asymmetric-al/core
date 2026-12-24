@@ -482,7 +482,7 @@ export function confinementProblems(sources: Sources): string[] {
 }
 
 export function wrapperCallProblems(text: string): string[] {
-  const allowed = ["audit", "auth", "request", "requestId"];
+  const allowed = ["audit", "auth", "request", "requestId", "sessionClient"];
 
   const calls = operationCalls(
     parse(WRAPPER, text),

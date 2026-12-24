@@ -68,27 +68,31 @@ export type Backend = (
 
 const argumentsSchema = z.record(z.string(), z.json());
 
+export async function answerRpc(
+  backend: Backend,
+  caller: Caller,
+  request: Request,
+): Promise<Response> {
+  const answer = await backend(
+    caller,
+    new URL(request.url).pathname.split("/").at(-1) ?? "",
+    argumentsSchema.parse(await request.json()),
+  );
+
+  return "code" in answer
+    ? Response.json(
+        { code: answer.code, message: "", details: null, hint: null },
+        { status: 400 },
+      )
+    : Response.json(answer.data);
+}
+
 export function clientOf(backend: Backend, caller: Caller) {
   return createClient<Database>("http://127.0.0.1:54321", "test-anon-key", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-      fetch: async (input, init) => {
-        const request = new Request(input, init);
-        const name = new URL(request.url).pathname.split("/").at(-1) ?? "";
-
-        const answer = await backend(
-          caller,
-          name,
-          argumentsSchema.parse(await request.json()),
-        );
-
-        return "code" in answer
-          ? Response.json(
-              { code: answer.code, message: "", details: null, hint: null },
-              { status: 400 },
-            )
-          : Response.json(answer.data);
-      },
+      fetch: async (input, init) =>
+        await answerRpc(backend, caller, new Request(input, init)),
     },
   });
 }
