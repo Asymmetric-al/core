@@ -4,8 +4,10 @@
 --
 -- In its own transaction: the scan takes ShareUpdateExclusiveLock, so receipts
 -- are read and written meanwhile. Every present row passes, because it has the
--- column's default and no pin. It can run again.
+-- column's default and no pin.
 --
+-- Recovery. A second run succeeds and changes nothing. This file has committed
+-- when the read-only check below is true.
 -- Check begins
 --   SELECT COALESCE(pg_catalog.bool_and(convalidated), false) AS committed
 --     FROM pg_catalog.pg_constraint
