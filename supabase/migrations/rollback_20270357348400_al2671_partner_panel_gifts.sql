@@ -1,4 +1,4 @@
--- Down for 20270357345000_al2671_partner_panel_gifts.sql.
+-- Down for 20270357348400_al2671_partner_panel_gifts.sql.
 -- Restores the three readers as they were before that file, drops
 -- private.worker_recurring_lines and reopens the two field policies. Every
 -- application release works with either text, so it can run before or after an

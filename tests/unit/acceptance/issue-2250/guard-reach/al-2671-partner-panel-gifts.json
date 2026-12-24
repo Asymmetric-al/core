@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2671 (20270357345000): tenant_guard.missionary_recurring_support takes the calling worker's recurring lines, those to the worker and those to the worker's own funds, from private.worker_recurring_lines, the rule private.worker_monthly_lines also reads. It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path, so the guard reads public.recurring_lines and public.funds with the rights it already holds. The guard gains no table or column privilege."
+    "AL-2671 (20270357348400): tenant_guard.missionary_recurring_support takes the calling worker's recurring lines, those to the worker and those to the worker's own funds, from private.worker_recurring_lines, the rule private.worker_monthly_lines also reads. It is a postgres-owned STABLE SECURITY INVOKER function with an empty search path, so the guard reads public.recurring_lines and public.funds with the rights it already holds. The guard gains no table or column privilege."
   ],
   "entries": ["private.worker_recurring_lines(uuid,uuid) EXECUTE"]
 }

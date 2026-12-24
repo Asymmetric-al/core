@@ -56,7 +56,7 @@ const MIGRATION =
 const BEFORE_PANEL =
   /CREATE OR REPLACE FUNCTION tenant_guard\.missionary_recurring_support[\s\S]+?\$function\$;/.exec(
     readFileSync(
-      "supabase/migrations/rollback_20270357345000_al2671_partner_panel_gifts.sql",
+      "supabase/migrations/rollback_20270357348400_al2671_partner_panel_gifts.sql",
       "utf-8",
     ),
   )?.[0] ?? "";
