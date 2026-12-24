@@ -6,6 +6,7 @@ import {
   chunkContinuation,
   dispatchRecoveryScan,
 } from "./functions/dispatch-recovery-scan";
+import { fileCleanup } from "./functions/file-cleanup";
 import { importSchedule } from "./functions/import-schedule";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule, receiptResendDispatch } from "./functions/mail-schedule";
@@ -41,6 +42,7 @@ const functions = [
   memberInvitationDispatch,
   receiptFileSchedule,
   mediaPurge,
+  fileCleanup,
 ];
 
 const servePath = jobServePath();

@@ -42,6 +42,10 @@ const PRIVATE_FILES = {
     path: `${organization}/${file}.pdf`,
     type: "application/pdf",
   },
+  "private-files": {
+    path: `${organization}/${file}`,
+    type: "application/pdf",
+  },
   profiles: {
     path: `avatars/${organization}/${randomUUID()}/${file}.jpg`,
     type: "image/jpeg",

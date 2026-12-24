@@ -1,5 +1,6 @@
 "use client";
 
+import { knownCounts, openTaskCount } from "@asym/database/missionary-tasks";
 import { useDonorTasks } from "@asym/lib/hooks";
 import { motion } from "@asym/lib/motion";
 import { LoadMoreTasks } from "@asym/missionary/components/load-more-tasks";
@@ -379,19 +380,18 @@ export function DonorTasksView({
   const activeTasks = openTasks?.tasks ?? NO_TASKS;
   const completedTasks = completed?.tasks ?? NO_TASKS;
 
-  const byStatus =
-    counts === "loading" || counts === "unavailable" ? null : counts.by_status;
+  const known = knownCounts(counts);
 
   const activeTotal = sectionTotal(
     activeTasks.length,
     Boolean(openTasks?.next),
-    byStatus && byStatus.not_started + byStatus.in_progress + byStatus.waiting,
+    known && openTaskCount(known),
   );
 
   const completedTotal = sectionTotal(
     completedTasks.length,
     Boolean(completed?.next),
-    byStatus && byStatus.completed,
+    known && known.by_status.completed,
   );
 
   const focusCheckbox = React.useCallback((task: Task) => {
@@ -577,7 +577,9 @@ export function DonorTasksView({
             <ListTodo aria-hidden />
           </EmptyMedia>
           <EmptyTitle>
-            {(byStatus?.deferred ?? 0) > 0 ? "No open tasks" : "No tasks yet"}
+            {(known?.by_status.deferred ?? 0) > 0
+              ? "No open tasks"
+              : "No tasks yet"}
           </EmptyTitle>
           <EmptyDescription>
             Create a task to track follow-ups with {donorName}.

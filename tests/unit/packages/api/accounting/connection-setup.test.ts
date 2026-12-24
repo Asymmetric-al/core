@@ -14,6 +14,10 @@ const COMPLETE = {
   QUICKBOOKS_ENVIRONMENT: "sandbox",
   QUICKBOOKS_CLIENT_ID: "client",
   QUICKBOOKS_CLIENT_SECRET: "client-secret",
+  XERO_CONNECT_ENABLED: "",
+  XERO_ENVIRONMENT: "",
+  XERO_CLIENT_ID: "",
+  XERO_CLIENT_SECRET: "",
   ACCOUNTING_CREDENTIAL_KEY: "k".repeat(32),
 };
 
@@ -45,13 +49,16 @@ afterEach(() => {
 describe("whether this deployment can reach QuickBooks Online", () => {
   it("can when the switch, the app and the key are all there, and returns to its own address", async () => {
     const outside = await outsideBooks();
-    expect(outside?.provider).toMatchObject({
+    expect(outside?.providers).toHaveLength(1);
+
+    const [provider] = outside?.providers ?? [];
+    expect(provider).toMatchObject({
       provider: "quickbooks_online",
       environment: "sandbox",
       clientId: "client",
     });
 
-    const url = new URL(outside?.provider.authorizationUrl("s") ?? "");
+    const url = new URL(provider?.authorizationUrl("s") ?? "");
     expect(url.searchParams.get("redirect_uri")).toBe(
       `${ORIGIN}/api/admin/accounting/connection/quickbooks/callback`,
     );
@@ -82,5 +89,54 @@ describe("whether this deployment can reach QuickBooks Online", () => {
 
   it("can't from an address Intuit wouldn't return to", async () => {
     await expect(outsideBooks({}, "http://localhost:3999")).resolves.toBeNull();
+  });
+});
+
+const XERO = {
+  QUICKBOOKS_CONNECT_ENABLED: "",
+  XERO_CONNECT_ENABLED: "true",
+  XERO_ENVIRONMENT: "production",
+  XERO_CLIENT_ID: "xero-client",
+  XERO_CLIENT_SECRET: "xero-secret",
+};
+
+describe("whether this deployment can reach Xero", () => {
+  it("can on its own, and returns to Xero's own address", async () => {
+    const outside = await outsideBooks(XERO);
+    expect(outside?.providers).toHaveLength(1);
+
+    const [provider] = outside?.providers ?? [];
+    expect(provider).toMatchObject({
+      provider: "xero",
+      environment: "production",
+      clientId: "xero-client",
+    });
+
+    const url = new URL(provider?.authorizationUrl("s") ?? "");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      `${ORIGIN}/api/admin/accounting/connection/xero/callback`,
+    );
+  });
+
+  it("can beside QuickBooks Online", async () => {
+    const outside = await outsideBooks({
+      ...XERO,
+      QUICKBOOKS_CONNECT_ENABLED: "true",
+    });
+
+    expect(outside?.providers.map(({ provider }) => provider)).toEqual([
+      "quickbooks_online",
+      "xero",
+    ]);
+  });
+
+  it.each([
+    "XERO_CONNECT_ENABLED",
+    "XERO_ENVIRONMENT",
+    "XERO_CLIENT_ID",
+    "XERO_CLIENT_SECRET",
+    "ACCOUNTING_CREDENTIAL_KEY",
+  ])("can't without %s", async (name) => {
+    await expect(outsideBooks({ ...XERO, [name]: "" })).resolves.toBeNull();
   });
 });

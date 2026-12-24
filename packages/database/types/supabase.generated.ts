@@ -19034,6 +19034,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_file_removal: { Args: { p_file_id: string | null }; Returns: Json };
       claim_import_chunk: { Args: { p_phase: string | null }; Returns: Json };
       claim_import_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       claim_media_generation_purges: {
@@ -19185,6 +19186,7 @@ export type Database = {
       confirm_accounting_connection: {
         Args: {
           p_attempt_id: string | null;
+          p_candidate_id: string | null;
           p_command_id: string | null;
           p_correlation_id: string | null;
           p_environment: string | null;
@@ -20080,6 +20082,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      discard_file: {
+        Args: { p_file_id: string | null; p_reason: string | null };
+        Returns: Json;
+      };
       disconnect_tenant_email_settings: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -20294,6 +20300,13 @@ export type Database = {
       due_eve_notification_records: {
         Args: { p_limit: number | null };
         Returns: Json;
+      };
+      due_file_cleanup: {
+        Args: { p_limit: number | null };
+        Returns: {
+          file_id: string;
+          task: string;
+        }[];
       };
       duplicate_email_template: {
         Args: {
@@ -20517,6 +20530,14 @@ export type Database = {
           p_status: string | null;
         };
         Returns: boolean;
+      };
+      finish_file_removal: {
+        Args: {
+          p_attempt: number | null;
+          p_file_id: string | null;
+          p_problem: string | null;
+        };
+        Returns: Json;
       };
       finish_media_purge_run: {
         Args: {
@@ -22055,6 +22076,16 @@ export type Database = {
         Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      place_accounting_login: {
+        Args: {
+          p_attempt_id: string | null;
+          p_correlation_id: string | null;
+          p_login_issued_at: string | null;
+          p_login_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       platform_activate_eve_model_policy: {
         Args: {
           p_audit_id: string | null;
@@ -22835,6 +22866,16 @@ export type Database = {
           p_name: string | null;
           p_reason: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      record_checked_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_id: string | null;
+          p_object_generation: string | null;
+          p_sha256: string | null;
         };
         Returns: Json;
       };
@@ -24571,12 +24612,10 @@ export type Database = {
         Args: {
           p_access_expires_at: string | null;
           p_attempt_id: string | null;
+          p_companies: Json | null;
           p_correlation_id: string | null;
           p_credential_key_id: string | null;
-          p_external_country: string | null;
-          p_external_currency: string | null;
-          p_external_id: string | null;
-          p_external_name: string | null;
+          p_reachable_ids: string[] | null;
           p_refresh_expires_at: string | null;
           p_refresh_hard_expires_at: string | null;
           p_sealed_credentials: string | null;

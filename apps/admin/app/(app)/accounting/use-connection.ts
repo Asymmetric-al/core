@@ -1,5 +1,7 @@
-import { CONNECT_RESULT_PARAM } from "@asym/api/admin/accounting/connection-answer";
-import type { ConnectResult } from "@asym/api/admin/accounting/connection-answer";
+import {
+  CONNECT_PROVIDER_PARAM,
+  CONNECT_RESULT_PARAM,
+} from "@asym/api/admin/accounting/connection-answer";
 import { loadDocument } from "@asym/database/document-reload";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -11,21 +13,22 @@ import { focusSoon } from "./books-form";
 import {
   beginConnection,
   confirmConnection,
-  readConnectResult,
+  readConnectReturn,
 } from "./connection-api";
-import type { ConfirmConnection } from "./connection-api";
+import type { ConfirmConnection, ConnectReturn } from "./connection-api";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
-export function useConnectResult(): [ConnectResult | null, () => void] {
+export function useConnectResult(): [ConnectReturn | null, () => void] {
   const [result, setResult] = useState(() =>
-    readConnectResult(globalThis.location.search),
+    readConnectReturn(globalThis.location.search),
   );
 
   useEffect(() => {
-    if (readConnectResult(window.location.search)) {
+    if (readConnectReturn(window.location.search)) {
       const url = new URL(window.location.href);
       url.searchParams.delete(CONNECT_RESULT_PARAM);
+      url.searchParams.delete(CONNECT_PROVIDER_PARAM);
       window.history.replaceState(window.history.state, "", url);
     }
   }, []);
@@ -72,15 +75,14 @@ export function useConfirmConnection(
   heading: RefObject<HTMLHeadingElement | null>,
 ) {
   const queryClient = useQueryClient();
-  const attempt = useRef({ id: "", attemptId: "" });
+  const attempt = useRef({ id: "", asked: "" });
 
   return useMutation({
     mutationFn: (command: ConfirmConnection) => {
-      if (attempt.current.attemptId !== command.attemptId) {
-        attempt.current = {
-          id: crypto.randomUUID(),
-          attemptId: command.attemptId,
-        };
+      const asked = `${command.attemptId} ${command.company.candidateId ?? ""}`;
+
+      if (attempt.current.asked !== asked) {
+        attempt.current = { id: crypto.randomUUID(), asked };
       }
 
       return confirmConnection(command, attempt.current.id);
@@ -91,7 +93,7 @@ export function useConfirmConnection(
     },
     onError: async (error) => {
       if (!isUnknownOutcome(error)) {
-        attempt.current = { id: "", attemptId: "" };
+        attempt.current = { id: "", asked: "" };
       }
 
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
