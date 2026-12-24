@@ -475,17 +475,17 @@ SET search_path = ''
 AS $$
   SELECT held.capability
     FROM private.file_kinds AS k
-   CROSS JOIN LATERAL pg_catalog.unnest(
+    JOIN pg_catalog.unnest(
            authz.assignment_capabilities(p_ctx.assignment_id)
          ) AS held(capability)
-   WHERE k.kind = p_kind
-     AND held.capability = ANY (
+      ON held.capability = ANY (
            CASE p_action
              WHEN 'add' THEN k.add_by
              WHEN 'read' THEN k.read_by
              WHEN 'hold' THEN k.hold_by
            END
          )
+   WHERE k.kind = p_kind
    ORDER BY held.capability
    LIMIT 1;
 $$;
