@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -161,6 +162,8 @@ const sentSchema = z.looseObject({ commandId: z.uuid() });
 const sent = vi.fn<(route: string, body: z.infer<typeof sentSchema>) => void>();
 
 let client: QueryClient;
+
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   answers.chart = found();

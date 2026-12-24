@@ -697,6 +697,28 @@ function serializeBlock(
   }
 }
 
+const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
+  "primaryCtaHref",
+  "buttonHref",
+  "url",
+]);
+
+export function readLinkAddresses(value: JsonBodyValue, field = ""): string[] {
+  if (isString(value)) {
+    return ADDRESS_FIELDS.has(field) ? [value] : [];
+  }
+
+  if (isJsonBodyArray(value)) {
+    return value.flatMap((item: JsonBodyValue) => readLinkAddresses(item));
+  }
+
+  return isJsonBodyRecord(value)
+    ? Object.entries(value).flatMap(([key, item]) =>
+        readLinkAddresses(item, key),
+      )
+    : [];
+}
+
 export type SerializedPagePublish = {
   slug: string;
   path: string;

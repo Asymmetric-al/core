@@ -27,6 +27,8 @@ const mocks = {
   from: vi.fn<(table: string, columns: string) => Promise<Reply>>(),
   livePages: vi.fn<() => { doc_id: string; path: string }[] | null>(),
   hosts: vi.fn<() => string[] | null>(),
+  siteOf: vi.fn<(host: string) => string | null>(),
+  givingFund: vi.fn<() => { fund_id: string | null }[] | null>(),
 };
 
 const DOWN = () =>
@@ -77,6 +79,39 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
       const livePages = mocks.livePages();
 
       return livePages ? Response.json(livePages) : DOWN();
+    }
+
+    if (command === "admit_public_request_v2") {
+      const { p_host: host } = z
+        .strictObject({ p_host: z.string(), p_path: z.null() })
+        .parse(args);
+
+      const siteId = mocks.siteOf(host);
+
+      if (siteId === "down") {
+        return DOWN();
+      }
+
+      return Response.json(
+        siteId === null
+          ? []
+          : [
+              {
+                tenant_id: TENANT,
+                release_id: null,
+                listed: null,
+                site_id: siteId,
+                generation: 1,
+              },
+            ],
+      );
+    }
+
+    if (command === "web_studio_organization_giving_fund") {
+      z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+      const rows = mocks.givingFund();
+
+      return rows ? Response.json(rows) : DOWN();
     }
 
     if (
@@ -192,6 +227,10 @@ beforeEach(() => {
   });
   mocks.actorFind.mockResolvedValue([]);
   mocks.livePages.mockReturnValue([]);
+  mocks.siteOf.mockImplementation((host) =>
+    host === "hope.example" || host === "www.hope.example" ? SITE : null,
+  );
+  mocks.givingFund.mockReturnValue([{ fund_id: randomUUID() }]);
   mocks.hosts.mockReturnValue([
     "org-a.example",
     "hope.example",
@@ -1115,6 +1154,147 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
+  it("AL-2671: follows a full link only to a name this Site answers at, never to Core's own site, the organization's other Site or a name that answers nobody", async () => {
+    mocks.hosts.mockReturnValue([
+      "hope.example",
+      "www.hope.example",
+      "second.example",
+      "waiting.example",
+      "www.asymmetric.al",
+    ]);
+    mocks.siteOf.mockImplementation((host) => {
+      if (host === "second.example") {
+        return randomUUID();
+      }
+
+      return host === "waiting.example" ? null : SITE;
+    });
+
+    await expect(
+      heads({
+        version: draft([
+          button("https://www.hope.example/team"),
+          button("https://second.example/second-only"),
+          button("https://waiting.example/waiting"),
+          button("https://www.asymmetric.al/pricing"),
+        ]),
+      }),
+    ).resolves.toMatchObject({ missingPagePaths: ["/team"] });
+    expect(mocks.siteOf.mock.calls.flat().sort()).toEqual([
+      "second.example",
+      "waiting.example",
+      "www.hope.example",
+    ]);
+  });
+
+  it("AL-2671: asks no Site question for a page without a full link to the organization's names", async () => {
+    await heads({
+      version: draft([button("/give"), button("https://partner.example/x")]),
+    });
+    expect(mocks.siteOf).not.toHaveBeenCalled();
+  });
+
+  it("AL-2671: lists a link as it is written, because an address with a capital letter or a language in front opens no page", async () => {
+    mocks.livePages.mockReturnValue([
+      { doc_id: OTHER_PAGE, path: "/team" },
+      { doc_id: randomUUID(), path: "/" },
+    ]);
+
+    await expect(
+      heads({
+        version: draft([
+          button("/Team"),
+          button("/team/"),
+          button("/en/team"),
+          button("/home"),
+          button("/About"),
+        ]),
+      }),
+    ).resolves.toMatchObject({
+      missingPagePaths: ["/About", "/Team", "/en/team"],
+    });
+  });
+
+  describe("AL-2671: before a publish, staff are told that “Support our ministry”, which this page links to, is empty", () => {
+    const GIVE = "/#support-our-ministry";
+
+    it.each([
+      ["the list is empty", [{ fund_id: null }], true],
+      ["a gift can be made there", [{ fund_id: OTHER_PAGE }], false],
+      ["nobody could check", null, null],
+      ["the caller is not told", [], null],
+    ])("%s", async (_name, answer, expected) => {
+      mocks.givingFund.mockReturnValue(answer);
+
+      for (const href of [GIVE, `https://hope.example${GIVE}`]) {
+        await expect(
+          heads({ version: draft([button(href)]) }),
+        ).resolves.toMatchObject({ linksToEmptyGivingList: expected });
+      }
+
+      expect(mocks.givingFund).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not ask when the page has no such link, or only one to another Site's list", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+      mocks.siteOf.mockReturnValue(randomUUID());
+
+      await expect(
+        heads({
+          version: draft([
+            button("/"),
+            button(`https://hope.example${GIVE}`),
+            button(`https://partner.example${GIVE}`),
+          ]),
+        }),
+      ).resolves.toMatchObject({ linksToEmptyGivingList: false });
+      expect(mocks.givingFund).not.toHaveBeenCalled();
+    });
+
+    it("finds the link on the hero's own button", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+
+      const version = draft([
+        {
+          blockType: "hero",
+          headline: "Hope for every village",
+          primaryCtaLabel: "Give",
+          primaryCtaHref: GIVE,
+        },
+      ]);
+
+      await expect(heads({ version })).resolves.toMatchObject({
+        linksToEmptyGivingList: true,
+      });
+    });
+
+    it("finds the link in the text of a page", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+
+      const version = draft([
+        {
+          blockType: "rich-text",
+          body: {
+            root: {
+              type: "root",
+              children: [
+                {
+                  type: "link",
+                  fields: { linkType: "custom", url: GIVE },
+                  children: [{ type: "text", text: "Give" }],
+                },
+              ],
+            },
+          },
+        },
+      ]);
+
+      await expect(heads({ version })).resolves.toMatchObject({
+        linksToEmptyGivingList: true,
+      });
+    });
+  });
+
   it("does not list the page's own address, published yet or not, written out or picked", async () => {
     const version = draft([
       button("/about"),
@@ -1165,6 +1345,13 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         mocks.hosts.mockReturnValue(null);
       },
       {},
+    ],
+    [
+      "nobody can say which Site a full link opens",
+      (): void => {
+        mocks.siteOf.mockReturnValue("down");
+      },
+      { version: draft([button("https://hope.example/give")]) },
     ],
     [
       "the saved page cannot be read",

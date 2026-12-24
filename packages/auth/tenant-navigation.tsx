@@ -605,6 +605,20 @@ export function TenantLink({
   );
 }
 
+export function TenantFragmentLink({
+  href,
+  children,
+  ...props
+}: ComponentProps<"a"> & { href: string }) {
+  const toHref = useTenantHref();
+
+  return (
+    <a {...props} href={withAppBasePath(toHref(href))}>
+      {children}
+    </a>
+  );
+}
+
 type AppRouter = ReturnType<typeof useRouter>;
 
 export function useTenantRouter(): AppRouter {

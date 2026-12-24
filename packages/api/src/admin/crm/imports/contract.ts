@@ -9,6 +9,7 @@ import type {
   ImportActivePhase,
   ImportBatchState,
   ImportPhase,
+  ImportReversal,
   ImportRowError,
   ImportSummaryCounts,
   IssueImportUploadArgs,
@@ -100,6 +101,22 @@ export const importSummarySchema: z.ZodType<Summary> = z.object({
 export const importRowErrorSchema: z.ZodType<ImportRowError> = z.object({
   row_no: z.number().int().positive(),
   code: z.string().regex(IMPORT_SAFE_CODE_PATTERN),
+  detail: z
+    .object({
+      field: z.string().optional(),
+      reason: z.string().optional(),
+      value: z.string().optional(),
+      total: z.string().optional(),
+    })
+    .nullable()
+    .default(null),
+});
+
+export const importReversalSchema: z.ZodType<ImportReversal> = z.object({
+  people_archived: z.number().int().nonnegative(),
+  people_kept: z.number().int().nonnegative(),
+  gifts_stay: z.number().int().nonnegative().nullable(),
+  funds_stay: z.number().int().nonnegative().nullable(),
 });
 
 export const activeImportSchema: z.ZodType<ActiveImport> = z.object({
@@ -121,6 +138,10 @@ export const importStatusSchema: z.ZodType<Status> = z.object({
   reverse_until: z.string().nullable(),
   discard_at: z.string().nullable(),
   discarded: z.boolean(),
+  source: z.string().nullable().default(null),
+  created_at: z.string().nullable().default(null),
+  legal_entities: z.record(z.string(), z.string()).default({}),
+  reversal: importReversalSchema.nullable().default(null),
 });
 
 export const importUploadSchema: z.ZodType<Upload> = z.object({
@@ -202,6 +223,8 @@ export type {
   ImportBatchState,
   ImportPhase,
   ImportPostRequest,
+  ImportReversal,
+  ImportRowDetail,
   ImportRowError,
   ImportSummaryCounts,
   IssueImportUploadArgs,

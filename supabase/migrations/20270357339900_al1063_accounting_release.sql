@@ -36,7 +36,7 @@
 -- 6. Four human commands with their public wrappers. Three read and need
 --    accounting.view. create_accounting_release needs accounting.release, which
 --    authz.assignment_capabilities(uuid) gives to finance staff and tenant
---    administrators. The body is that of 20270357339600 with this added.
+--    administrators. The body is that of 20270357348000 with this added.
 -- 7. private.accounting_earlier_activity(...) counts releases.
 --
 -- A release makes no journal entry, sends nothing and writes no file.

@@ -137,7 +137,7 @@ of a Legal Entity in Asym, and since
 and record what the board set aside. `accounting.view` reads both.
 Since AL-1055 (`20270357311000_al1055_designation_mapping.sql`) it also lets
 them choose which Fund those books use for each missionary. Since AL-1047
-(`20270357339500_al1047_quickbooks_connection.sql`) it also covers connecting the
+(`20270357347000_al1047_quickbooks_connection.sql`) it also covers connecting the
 one QuickBooks Online company that keeps the books of a Legal Entity, which also
 needs a fresh sign-in proof and is switched off. It gives no right to send
 anything to that company.
@@ -151,7 +151,7 @@ AL-3702 added `accounting.adjust_closed_periods` (record reconciling and
 adjusting entries in a soft-closed month of a Legal Entity's books in Asym, and
 let a release in) and `accounting.open_closed_periods` (open a hard-closed month
 fully instead of back to soft closed), with
-`20270357339600_al3702_accounting_periods.sql`. Finance staff and tenant
+`20270357348000_al3702_accounting_periods.sql`. Finance staff and tenant
 administrators hold the first, tenant administrators alone the second. Soft
 closing and reopening a month need `accounting.manage_setup`, and reopening a
 hard-closed one also a fresh sign-in proof.
