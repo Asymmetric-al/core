@@ -23,7 +23,10 @@
 -- 4. read_accounting_report_gaps(...): what Asym knows to be missing or unfinished
 --    up to a month, as counts. It is its own read, so a report does not wait for it.
 -- 5. private.accounting_gifts_not_released(...): the count of gifts a release still
---    has to take.
+--    has to take. It is a definer, because the guard does not read what a gift names.
+-- 6. private.accounting_report_figures(...), accounting_report_figure_lines(...) and
+--    accounting_terms_not_decided(...) hold the statements the commands run. They
+--    read as the guard, so its row policies and grants apply.
 --
 -- The state of the months is read in a statement of its own, before the figures.
 -- Nobody can post into a hard-closed month without reopening it, and a reopening
@@ -113,6 +116,352 @@ GRANT EXECUTE ON FUNCTION private.accounting_gifts_not_released(UUID, UUID, DATE
 
 COMMENT ON FUNCTION private.accounting_gifts_not_released(UUID, UUID, DATE, DATE) IS
   'How many posted gifts with a gift date from a day until before another are not released to the books yet. Gifts recorded outside Asym, test payments, and void or written-off gifts do not count (AL-3702).';
+
+CREATE FUNCTION private.accounting_report_figures(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_native_preparation BIGINT,
+  p_first_month DATE,
+  p_last_month DATE
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_report JSONB;
+BEGIN
+  WITH entry AS MATERIALIZED (
+    SELECT e.id, e.entry_date, e.posted_at
+      FROM private.accounting_entries AS e
+     WHERE e.tenant_id = p_tenant_id
+       AND e.legal_entity_id = p_legal_entity_id
+       AND e.native_preparation = p_native_preparation
+       AND e.entry_date < p_last_month + INTERVAL '1 month'
+  ),
+  held AS (
+    SELECT l.account_id, l.fund_id, l.donor_restriction, l.expense_function,
+           COALESCE(pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount))
+             FILTER (WHERE e.entry_date < p_first_month), 0) AS before,
+           COALESCE(pg_catalog.sum(l.debit_amount)
+             FILTER (WHERE e.entry_date >= p_first_month), 0) AS debits,
+           COALESCE(pg_catalog.sum(l.credit_amount)
+             FILTER (WHERE e.entry_date >= p_first_month), 0) AS credits
+      FROM entry AS e
+      JOIN private.accounting_entry_lines AS l
+        ON l.tenant_id = p_tenant_id AND l.entry_id = e.id
+     GROUP BY l.account_id, l.fund_id, l.donor_restriction, l.expense_function
+  ),
+  figure AS MATERIALIZED (
+    SELECT h.* FROM held AS h
+     WHERE h.before <> 0 OR h.debits <> 0 OR h.credits <> 0
+  )
+  SELECT pg_catalog.jsonb_build_object(
+           'outcome', 'found',
+           'period_revision', (
+             SELECT COALESCE(pg_catalog.max(c.sequence), 0)
+               FROM private.accounting_period_changes AS c
+              WHERE c.tenant_id = p_tenant_id
+                AND c.legal_entity_id = p_legal_entity_id
+                AND c.native_preparation = p_native_preparation
+           ),
+           'first_month', p_first_month,
+           'last_month', p_last_month,
+           'mark', pg_catalog.jsonb_build_object(
+             'entry_id', (
+               SELECT e.id FROM entry AS e ORDER BY e.posted_at DESC, e.id DESC LIMIT 1),
+             'entries', (SELECT pg_catalog.count(*) FROM entry)
+           ),
+           'cash_definition', COALESCE((
+             SELECT v.content::JSONB #>> '{choices,native_books,cash_definition}'
+               FROM private.accounting_policy_in_force(
+                 p_tenant_id, p_legal_entity_id, 'posted_contributions') AS v
+           ), 'not_decided'),
+           'roles', (
+             SELECT pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'account_role', r.account_role,
+                        'account_class', r.account_class)
+                      ORDER BY r.place)
+               FROM private.accounting_account_roles() AS r
+           ),
+           'accounts', (
+             SELECT COALESCE(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'account_id', a.account_id,
+                        'account_role', a.account_role,
+                        'number', a.number,
+                        'name', a.name,
+                        'retired', a.retired_at IS NOT NULL)
+                      ORDER BY a.number COLLATE "C"), '[]'::JSONB)
+               FROM private.accounting_accounts AS a
+              WHERE a.tenant_id = p_tenant_id
+                AND a.legal_entity_id = p_legal_entity_id
+                AND a.native_preparation = p_native_preparation
+           ),
+           'funds', (
+             SELECT COALESCE(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'fund_id', u.fund_id,
+                        'name', f.name,
+                        'closed', c.is_active IS FALSE)
+                      ORDER BY pg_catalog.lower(f.name), u.fund_id), '[]'::JSONB)
+               FROM (SELECT DISTINCT g.fund_id FROM figure AS g) AS u
+               LEFT JOIN public.funds AS c
+                 ON c.tenant_id = p_tenant_id
+                AND c.legal_entity_id = p_legal_entity_id
+                AND c.id = u.fund_id
+               LEFT JOIN public.funds AS f
+                 ON f.tenant_id = p_tenant_id
+                AND f.legal_entity_id = p_legal_entity_id
+                AND f.id = u.fund_id
+                AND f.fund_kind <> 'missionary'
+           ),
+           'designations', (
+             SELECT COALESCE(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'designation_id', d.designation_id,
+                        'name', d.name,
+                        'amount', d.amount_cents)
+                      ORDER BY pg_catalog.lower(d.name), d.designation_id), '[]'::JSONB)
+               FROM private.accounting_designations_on(
+                 p_tenant_id, p_legal_entity_id, p_native_preparation,
+                 (p_last_month + INTERVAL '1 month' - INTERVAL '1 day')::DATE) AS d
+           ),
+           'figures', (
+             SELECT COALESCE(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'account_id', g.account_id,
+                        'fund_id', g.fund_id,
+                        'donor_restriction', g.donor_restriction,
+                        'expense_function', g.expense_function,
+                        'before', g.before,
+                        'debits', g.debits,
+                        'credits', g.credits)), '[]'::JSONB)
+               FROM figure AS g
+           ))
+    INTO v_report;
+
+  RETURN v_report;
+END;
+$$;
+
+ALTER FUNCTION private.accounting_report_figures(
+  UUID, UUID, BIGINT, DATE, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_report_figures(
+  UUID, UUID, BIGINT, DATE, DATE)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_report_figures(
+  UUID, UUID, BIGINT, DATE, DATE) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_report_figures(
+  UUID, UUID, BIGINT, DATE, DATE) IS
+  'The figures of a report of books kept in Asym, with the mark, the accounts, the Funds and the number of the last period change, all from one statement. It reads as the role that calls it. A Fund that serves one worker comes back without its name (AL-3702).';
+
+CREATE FUNCTION private.accounting_report_figure_lines(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_native_preparation BIGINT,
+  p_last_month DATE,
+  p_mark_entry_id UUID,
+  p_mark_entries BIGINT,
+  p_first_day DATE,
+  p_last_day DATE,
+  p_chart_roles TEXT[],
+  p_chart_entry_id UUID,
+  p_fund_id UUID,
+  p_donor_restriction TEXT,
+  p_expense_function TEXT,
+  p_after_entry_id UUID,
+  p_after_ordinal INTEGER
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_mark RECORD;
+  v_after RECORD;
+  v_answer JSONB;
+BEGIN
+  SELECT e.posted_at, e.id INTO v_mark
+    FROM private.accounting_entries AS e
+   WHERE e.tenant_id = p_tenant_id
+     AND e.legal_entity_id = p_legal_entity_id
+     AND e.native_preparation = p_native_preparation
+     AND e.id = p_mark_entry_id;
+
+  SELECT e.entry_date, e.posted_at, e.id INTO v_after
+    FROM private.accounting_entries AS e
+   WHERE e.tenant_id = p_tenant_id
+     AND e.legal_entity_id = p_legal_entity_id
+     AND e.native_preparation = p_native_preparation
+     AND e.id = p_after_entry_id;
+
+  IF p_after_entry_id IS NOT NULL AND v_after.id IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'entry_unknown');
+  END IF;
+
+  WITH dated AS MATERIALIZED (
+    SELECT e.id, e.entry_date, e.posted_at, e.origin, e.entry_kind, e.correction,
+           ((e.posted_at, e.id) <= (v_mark.posted_at, v_mark.id)) IS TRUE AS held
+      FROM private.accounting_entries AS e
+     WHERE e.tenant_id = p_tenant_id
+       AND e.legal_entity_id = p_legal_entity_id
+       AND e.native_preparation = p_native_preparation
+       AND e.entry_date < p_last_month + INTERVAL '1 month'
+  ),
+  behind AS MATERIALIZED (
+    SELECT e.id, e.entry_date, e.posted_at, e.origin, e.entry_kind, e.correction,
+           l.ordinal, l.account_id, l.debit_amount, l.credit_amount, l.fund_id,
+           l.donor_restriction, l.expense_function
+      FROM dated AS e
+      JOIN private.accounting_entry_lines AS l
+        ON l.tenant_id = p_tenant_id AND l.entry_id = e.id
+     WHERE e.held
+       AND (p_first_day IS NULL OR e.entry_date >= p_first_day)
+       AND (p_last_day IS NULL OR e.entry_date <= p_last_day)
+       AND (p_chart_roles IS NULL OR l.account_role = ANY (p_chart_roles))
+       AND (p_chart_entry_id IS NULL OR l.account_id = p_chart_entry_id)
+       AND (p_fund_id IS NULL OR l.fund_id = p_fund_id)
+       AND (p_donor_restriction IS NULL OR l.donor_restriction = p_donor_restriction)
+       AND (p_expense_function IS NULL OR l.expense_function = p_expense_function)
+  ),
+  page AS (
+    SELECT b.*
+      FROM behind AS b
+     WHERE p_after_entry_id IS NULL
+        OR (b.entry_date, b.posted_at, b.id, -b.ordinal)
+             < (v_after.entry_date, v_after.posted_at, v_after.id,
+                -COALESCE(p_after_ordinal, 0))
+     ORDER BY b.entry_date DESC, b.posted_at DESC, b.id DESC, b.ordinal
+     LIMIT 51
+  ),
+  counted AS (
+    SELECT pg_catalog.count(*) AS entries,
+           pg_catalog.count(*) FILTER (WHERE d.held) AS held
+      FROM dated AS d
+  ),
+  shown AS (
+    SELECT p.*, pg_catalog.row_number() OVER (
+             ORDER BY p.entry_date DESC, p.posted_at DESC, p.id DESC, p.ordinal) AS place
+      FROM page AS p
+  )
+  SELECT CASE WHEN n.held IS DISTINCT FROM p_mark_entries THEN
+           pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'report_changed')
+         ELSE pg_catalog.jsonb_build_object(
+           'outcome', 'found',
+           'tenant_id', p_tenant_id,
+           'legal_entity_id', p_legal_entity_id,
+           'newer', n.entries - n.held,
+           'count', (SELECT pg_catalog.count(*) FROM behind),
+           'debits', (SELECT COALESCE(pg_catalog.sum(b.debit_amount), 0) FROM behind AS b),
+           'credits', (SELECT COALESCE(pg_catalog.sum(b.credit_amount), 0) FROM behind AS b),
+           'more', (SELECT pg_catalog.count(*) FROM shown) > 50,
+           'lines', (
+             SELECT COALESCE(pg_catalog.jsonb_agg(
+                      pg_catalog.jsonb_build_object(
+                        'entry_id', s.id,
+                        'ordinal', s.ordinal,
+                        'entry_date', s.entry_date,
+                        'entry_kind', s.entry_kind,
+                        'origin', s.origin,
+                        'correction', s.correction,
+                        'account_id', s.account_id,
+                        'account_number', a.number,
+                        'account_name', a.name,
+                        'fund_id', s.fund_id,
+                        'fund_name', f.name,
+                        'donor_restriction', s.donor_restriction,
+                        'expense_function', s.expense_function,
+                        'debit_amount', s.debit_amount,
+                        'credit_amount', s.credit_amount
+                      ) ORDER BY s.place), '[]'::JSONB)
+               FROM shown AS s
+               JOIN private.accounting_accounts AS a
+                 ON a.tenant_id = p_tenant_id AND a.account_id = s.account_id
+               LEFT JOIN public.funds AS f
+                 ON f.tenant_id = p_tenant_id
+                AND f.legal_entity_id = p_legal_entity_id
+                AND f.id = s.fund_id
+                AND f.fund_kind <> 'missionary'
+              WHERE s.place <= 50
+           )
+         ) END
+    INTO v_answer
+    FROM counted AS n;
+
+  RETURN v_answer;
+END;
+$$;
+
+ALTER FUNCTION private.accounting_report_figure_lines(
+  UUID, UUID, BIGINT, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_report_figure_lines(
+  UUID, UUID, BIGINT, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_report_figure_lines(
+  UUID, UUID, BIGINT, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_report_figure_lines(
+  UUID, UUID, BIGINT, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER) IS
+  'The lines behind one figure of a report, fifty at a time, with the total of them all. It reads as the role that calls it. A Fund that serves one worker comes back without its name (AL-3702).';
+
+CREATE FUNCTION private.accounting_terms_not_decided(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_from DATE,
+  p_before DATE
+)
+RETURNS BIGINT
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  RETURN (
+    WITH waiting AS (
+      SELECT s.fund_id, s.terms_key,
+             (SELECT COALESCE(pg_catalog.sum((w.money ->> 'gifts')::BIGINT), 0)
+                FROM pg_catalog.jsonb_array_elements(s.waiting) AS w(money)) AS gifts,
+             d.since
+        FROM (VALUES (p_from, TRUE), (p_before, FALSE)) AS d(day, since)
+       CROSS JOIN LATERAL private.accounting_terms_sets(
+         p_tenant_id, p_legal_entity_id, d.day) AS s
+    )
+    SELECT pg_catalog.count(*)
+      FROM (
+        SELECT w.fund_id, w.terms_key
+          FROM waiting AS w
+         WHERE NOT EXISTS (
+           SELECT 1 FROM private.accounting_terms_decisions AS t
+            WHERE t.tenant_id = p_tenant_id
+              AND t.legal_entity_id = p_legal_entity_id
+              AND t.fund_id = w.fund_id
+              AND t.terms_key = w.terms_key)
+         GROUP BY w.fund_id, w.terms_key
+        HAVING pg_catalog.sum(CASE WHEN w.since THEN w.gifts ELSE -w.gifts END) > 0
+      ) AS u
+  );
+END;
+$$;
+
+ALTER FUNCTION private.accounting_terms_not_decided(
+  UUID, UUID, DATE, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_terms_not_decided(
+  UUID, UUID, DATE, DATE)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_terms_not_decided(
+  UUID, UUID, DATE, DATE) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_terms_not_decided(
+  UUID, UUID, DATE, DATE) IS
+  'How many donors'' terms with gifts in the days from one until before another have no decision yet on how to book them. It reads as the role that calls it and returns one count (AL-3702).';
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -227,121 +576,13 @@ BEGIN
       RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'months_not_in_one_year');
     END IF;
 
-    WITH entry AS MATERIALIZED (
-      SELECT e.id, e.entry_date, e.posted_at
-        FROM private.accounting_entries AS e
-       WHERE e.tenant_id = v_ctx.tenant_id
-         AND e.legal_entity_id = v_entity
-         AND e.native_preparation = v_books.native_preparation
-         AND e.entry_date < v_last + INTERVAL '1 month'
-    ),
-    held AS (
-      SELECT l.account_id, l.fund_id, l.donor_restriction, l.expense_function,
-             COALESCE(pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount))
-               FILTER (WHERE e.entry_date < v_first), 0) AS before,
-             COALESCE(pg_catalog.sum(l.debit_amount)
-               FILTER (WHERE e.entry_date >= v_first), 0) AS debits,
-             COALESCE(pg_catalog.sum(l.credit_amount)
-               FILTER (WHERE e.entry_date >= v_first), 0) AS credits
-        FROM entry AS e
-        JOIN private.accounting_entry_lines AS l
-          ON l.tenant_id = v_ctx.tenant_id AND l.entry_id = e.id
-       GROUP BY l.account_id, l.fund_id, l.donor_restriction, l.expense_function
-    ),
-    figure AS MATERIALIZED (
-      SELECT h.* FROM held AS h
-       WHERE h.before <> 0 OR h.debits <> 0 OR h.credits <> 0
-    )
-    SELECT v_scope OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object(
-             'outcome', 'found',
-             'period_revision', (
-               SELECT COALESCE(pg_catalog.max(c.sequence), 0)
-                 FROM private.accounting_period_changes AS c
-                WHERE c.tenant_id = v_ctx.tenant_id
-                  AND c.legal_entity_id = v_entity
-                  AND c.native_preparation = v_books.native_preparation
-             ),
-             'first_month', v_first,
-             'last_month', v_last,
-             'mark', pg_catalog.jsonb_build_object(
-               'entry_id', (
-                 SELECT e.id FROM entry AS e ORDER BY e.posted_at DESC, e.id DESC LIMIT 1),
-               'entries', (SELECT pg_catalog.count(*) FROM entry)
-             ),
-             'cash_definition', COALESCE((
-               SELECT v.content::JSONB #>> '{choices,native_books,cash_definition}'
-                 FROM private.accounting_policy_in_force(
-                   v_ctx.tenant_id, v_entity, 'posted_contributions') AS v
-             ), 'not_decided'),
-             'roles', (
-               SELECT pg_catalog.jsonb_agg(
-                        pg_catalog.jsonb_build_object(
-                          'account_role', r.account_role,
-                          'account_class', r.account_class)
-                        ORDER BY r.place)
-                 FROM private.accounting_account_roles() AS r
-             ),
-             'accounts', (
-               SELECT COALESCE(pg_catalog.jsonb_agg(
-                        pg_catalog.jsonb_build_object(
-                          'account_id', a.account_id,
-                          'account_role', a.account_role,
-                          'number', a.number,
-                          'name', a.name,
-                          'retired', a.retired_at IS NOT NULL)
-                        ORDER BY a.number COLLATE "C"), '[]'::JSONB)
-                 FROM private.accounting_accounts AS a
-                WHERE a.tenant_id = v_ctx.tenant_id
-                  AND a.legal_entity_id = v_entity
-                  AND a.native_preparation = v_books.native_preparation
-             ),
-             'funds', (
-               SELECT COALESCE(pg_catalog.jsonb_agg(
-                        pg_catalog.jsonb_build_object(
-                          'fund_id', u.fund_id,
-                          'name', f.name,
-                          'closed', c.is_active IS FALSE)
-                        ORDER BY pg_catalog.lower(f.name), u.fund_id), '[]'::JSONB)
-                 FROM (SELECT DISTINCT g.fund_id FROM figure AS g) AS u
-                 LEFT JOIN public.funds AS c
-                   ON c.tenant_id = v_ctx.tenant_id
-                  AND c.legal_entity_id = v_entity
-                  AND c.id = u.fund_id
-                 LEFT JOIN public.funds AS f
-                   ON f.tenant_id = v_ctx.tenant_id
-                  AND f.legal_entity_id = v_entity
-                  AND f.id = u.fund_id
-                  AND f.fund_kind <> 'missionary'
-             ),
-             'designations', (
-               SELECT COALESCE(pg_catalog.jsonb_agg(
-                        pg_catalog.jsonb_build_object(
-                          'designation_id', d.designation_id,
-                          'name', d.name,
-                          'amount', d.amount_cents)
-                        ORDER BY pg_catalog.lower(d.name), d.designation_id), '[]'::JSONB)
-                 FROM private.accounting_designations_on(
-                   v_ctx.tenant_id, v_entity, v_books.native_preparation,
-                   (v_last + INTERVAL '1 month' - INTERVAL '1 day')::DATE) AS d
-             ),
-             'figures', (
-               SELECT COALESCE(pg_catalog.jsonb_agg(
-                        pg_catalog.jsonb_build_object(
-                          'account_id', g.account_id,
-                          'fund_id', g.fund_id,
-                          'donor_restriction', g.donor_restriction,
-                          'expense_function', g.expense_function,
-                          'before', g.before,
-                          'debits', g.debits,
-                          'credits', g.credits)), '[]'::JSONB)
-                 FROM figure AS g
-             ))
-      INTO v_report;
+    v_report := private.accounting_report_figures(
+      v_ctx.tenant_id, v_entity, v_books.native_preparation, v_first, v_last);
 
     EXIT WHEN (v_report ->> 'period_revision')::BIGINT = v_revision;
   END LOOP;
 
-  RETURN v_report OPERATOR(pg_catalog.-) 'period_revision';
+  RETURN v_scope OPERATOR(pg_catalog.||) v_report OPERATOR(pg_catalog.-) 'period_revision';
 END;
 $$;
 
@@ -377,9 +618,6 @@ DECLARE
   v_entity UUID;
   v_problem TEXT;
   v_books RECORD;
-  v_mark RECORD;
-  v_after RECORD;
-  v_answer JSONB;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
 
@@ -417,114 +655,11 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'figure_unknown');
   END IF;
 
-  SELECT e.posted_at, e.id INTO v_mark
-    FROM private.accounting_entries AS e
-   WHERE e.tenant_id = v_ctx.tenant_id
-     AND e.legal_entity_id = v_entity
-     AND e.native_preparation = v_books.native_preparation
-     AND e.id = p_mark_entry_id;
-
-  SELECT e.entry_date, e.posted_at, e.id INTO v_after
-    FROM private.accounting_entries AS e
-   WHERE e.tenant_id = v_ctx.tenant_id
-     AND e.legal_entity_id = v_entity
-     AND e.native_preparation = v_books.native_preparation
-     AND e.id = p_after_entry_id;
-
-  IF p_after_entry_id IS NOT NULL AND v_after.id IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'entry_unknown');
-  END IF;
-
-  WITH dated AS MATERIALIZED (
-    SELECT e.id, e.entry_date, e.posted_at, e.origin, e.entry_kind, e.correction,
-           ((e.posted_at, e.id) <= (v_mark.posted_at, v_mark.id)) IS TRUE AS held
-      FROM private.accounting_entries AS e
-     WHERE e.tenant_id = v_ctx.tenant_id
-       AND e.legal_entity_id = v_entity
-       AND e.native_preparation = v_books.native_preparation
-       AND e.entry_date < p_last_month + INTERVAL '1 month'
-  ),
-  behind AS MATERIALIZED (
-    SELECT e.id, e.entry_date, e.posted_at, e.origin, e.entry_kind, e.correction,
-           l.ordinal, l.account_id, l.debit_amount, l.credit_amount, l.fund_id,
-           l.donor_restriction, l.expense_function
-      FROM dated AS e
-      JOIN private.accounting_entry_lines AS l
-        ON l.tenant_id = v_ctx.tenant_id AND l.entry_id = e.id
-     WHERE e.held
-       AND (p_first_day IS NULL OR e.entry_date >= p_first_day)
-       AND (p_last_day IS NULL OR e.entry_date <= p_last_day)
-       AND (p_chart_roles IS NULL OR l.account_role = ANY (p_chart_roles))
-       AND (p_chart_entry_id IS NULL OR l.account_id = p_chart_entry_id)
-       AND (p_fund_id IS NULL OR l.fund_id = p_fund_id)
-       AND (p_donor_restriction IS NULL OR l.donor_restriction = p_donor_restriction)
-       AND (p_expense_function IS NULL OR l.expense_function = p_expense_function)
-  ),
-  page AS (
-    SELECT b.*
-      FROM behind AS b
-     WHERE p_after_entry_id IS NULL
-        OR (b.entry_date, b.posted_at, b.id, -b.ordinal)
-             < (v_after.entry_date, v_after.posted_at, v_after.id,
-                -COALESCE(p_after_ordinal, 0))
-     ORDER BY b.entry_date DESC, b.posted_at DESC, b.id DESC, b.ordinal
-     LIMIT 51
-  ),
-  counted AS (
-    SELECT pg_catalog.count(*) AS entries,
-           pg_catalog.count(*) FILTER (WHERE d.held) AS held
-      FROM dated AS d
-  ),
-  shown AS (
-    SELECT p.*, pg_catalog.row_number() OVER (
-             ORDER BY p.entry_date DESC, p.posted_at DESC, p.id DESC, p.ordinal) AS place
-      FROM page AS p
-  )
-  SELECT CASE WHEN n.held IS DISTINCT FROM p_mark_entries THEN
-           pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'report_changed')
-         ELSE pg_catalog.jsonb_build_object(
-           'outcome', 'found',
-           'tenant_id', v_ctx.tenant_id,
-           'legal_entity_id', v_entity,
-           'newer', n.entries - n.held,
-           'count', (SELECT pg_catalog.count(*) FROM behind),
-           'debits', (SELECT COALESCE(pg_catalog.sum(b.debit_amount), 0) FROM behind AS b),
-           'credits', (SELECT COALESCE(pg_catalog.sum(b.credit_amount), 0) FROM behind AS b),
-           'more', (SELECT pg_catalog.count(*) FROM shown) > 50,
-           'lines', (
-             SELECT COALESCE(pg_catalog.jsonb_agg(
-                      pg_catalog.jsonb_build_object(
-                        'entry_id', s.id,
-                        'ordinal', s.ordinal,
-                        'entry_date', s.entry_date,
-                        'entry_kind', s.entry_kind,
-                        'origin', s.origin,
-                        'correction', s.correction,
-                        'account_id', s.account_id,
-                        'account_number', a.number,
-                        'account_name', a.name,
-                        'fund_id', s.fund_id,
-                        'fund_name', f.name,
-                        'donor_restriction', s.donor_restriction,
-                        'expense_function', s.expense_function,
-                        'debit_amount', s.debit_amount,
-                        'credit_amount', s.credit_amount
-                      ) ORDER BY s.place), '[]'::JSONB)
-               FROM shown AS s
-               JOIN private.accounting_accounts AS a
-                 ON a.tenant_id = v_ctx.tenant_id AND a.account_id = s.account_id
-               LEFT JOIN public.funds AS f
-                 ON f.tenant_id = v_ctx.tenant_id
-                AND f.legal_entity_id = v_entity
-                AND f.id = s.fund_id
-                AND f.fund_kind <> 'missionary'
-              WHERE s.place <= 50
-           )
-         ) END
-    INTO v_answer
-    FROM counted AS n;
-
-  RETURN v_answer;
+  RETURN private.accounting_report_figure_lines(
+    v_ctx.tenant_id, v_entity, v_books.native_preparation, p_last_month,
+    p_mark_entry_id, p_mark_entries, p_first_day, p_last_day, p_chart_roles,
+    p_chart_entry_id, p_fund_id, p_donor_restriction, p_expense_function,
+    p_after_entry_id, p_after_ordinal);
 END;
 $$;
 
@@ -625,30 +760,8 @@ BEGIN
          AND r.native_preparation = v_books.native_preparation
          AND r.period_start < v_before
     ),
-    'terms_not_decided', (
-      WITH waiting AS (
-        SELECT s.fund_id, s.terms_key,
-               (SELECT COALESCE(pg_catalog.sum((w.money ->> 'gifts')::BIGINT), 0)
-                  FROM pg_catalog.jsonb_array_elements(s.waiting) AS w(money)) AS gifts,
-               d.since
-          FROM (VALUES (v_opening, TRUE), (v_before, FALSE)) AS d(day, since)
-         CROSS JOIN LATERAL private.accounting_terms_sets(
-           v_ctx.tenant_id, v_entity, d.day) AS s
-      )
-      SELECT pg_catalog.count(*)
-        FROM (
-          SELECT w.fund_id, w.terms_key
-            FROM waiting AS w
-           WHERE NOT EXISTS (
-             SELECT 1 FROM private.accounting_terms_decisions AS t
-              WHERE t.tenant_id = v_ctx.tenant_id
-                AND t.legal_entity_id = v_entity
-                AND t.fund_id = w.fund_id
-                AND t.terms_key = w.terms_key)
-           GROUP BY w.fund_id, w.terms_key
-          HAVING pg_catalog.sum(CASE WHEN w.since THEN w.gifts ELSE -w.gifts END) > 0
-        ) AS u
-    ),
+    'terms_not_decided', private.accounting_terms_not_decided(
+      v_ctx.tenant_id, v_entity, v_opening, v_before),
     'shared_cost_months', (
       SELECT pg_catalog.count(*)
         FROM pg_catalog.generate_series(

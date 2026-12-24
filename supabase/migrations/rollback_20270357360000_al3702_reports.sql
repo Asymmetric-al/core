@@ -14,6 +14,10 @@ DROP FUNCTION tenant_guard.read_accounting_report_lines(
   UUID, UUID, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER);
 DROP FUNCTION tenant_guard.read_accounting_report(UUID, UUID, DATE, DATE);
 RESET ROLE;
+DROP FUNCTION private.accounting_terms_not_decided(UUID, UUID, DATE, DATE);
+DROP FUNCTION private.accounting_report_figure_lines(
+  UUID, UUID, BIGINT, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER);
+DROP FUNCTION private.accounting_report_figures(UUID, UUID, BIGINT, DATE, DATE);
 DROP FUNCTION private.accounting_gifts_not_released(UUID, UUID, DATE, DATE);
 
 COMMIT;

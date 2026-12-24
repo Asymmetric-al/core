@@ -1192,12 +1192,12 @@ describe.skipIf(!ADMIN_URL)(
         const functions = async () =>
           (
             await db.query(
-              "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released)' ORDER BY 1",
+              "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released|accounting_report_figure|accounting_terms_not_decided)' ORDER BY 1",
             )
           ).rows;
 
         const before = await functions();
-        expect(before).toHaveLength(7);
+        expect(before).toHaveLength(10);
         await db.query(read(`rollback_${FILE}`));
         await expect(functions()).resolves.toEqual([]);
         await db.query(read(FILE));
