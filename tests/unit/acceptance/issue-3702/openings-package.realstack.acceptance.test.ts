@@ -749,14 +749,19 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
                 ];
               });
 
-              const changed = lines.map((line, index) =>
-                index === place % lines.length
+              const wrong = lines[place % lines.length];
+
+              if (!wrong) {
+                throw new Error("Expected a line to change");
+              }
+
+              const by = wrong.balance + change === 0 ? -change : change;
+
+              const changed = lines.map((line) =>
+                line === wrong
                   ? {
                       ...line,
-                      balance:
-                        line.balance + change === 0
-                          ? line.balance - change
-                          : line.balance + change,
+                      balance: line.balance + by,
                       reason: "Changed on purpose.",
                     }
                   : line,
@@ -766,8 +771,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
               expect(found).toEqual([
                 {
                   reason: "fund_unbalanced",
-                  fund_id: lines[place % lines.length]?.fund_id,
-                  amount: expect.any(Number),
+                  fund_id: wrong.fund_id,
+                  amount: by,
                 },
               ]);
               expect(

@@ -314,7 +314,9 @@ export function readOpeningFile(
 
   const lines = text.value.rows.map(
     ({ ordinal, cells, malformedColumns }: ImportTextRow) => {
-      const say = (message: string) => problems.push({ row: ordinal, message });
+      const say = (message: string) => {
+        problems.push({ row: ordinal, message });
+      };
 
       if (
         malformedColumns.length > 0 ||

@@ -347,6 +347,25 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("refuses books that are to be kept elsewhere from a later day", async () => {
+        await inTx(db, async () => {
+          const { org } = await ready();
+          await role(db, null);
+          await db.query(
+            `INSERT INTO private.accounting_destinations
+               (tenant_id, legal_entity_id, sequence, kind, effective_from)
+             VALUES ($1, $2, 1, 'xero', clock_timestamp() + interval '30 days')`,
+            [org.tenant, org.entity],
+          );
+          expect((await open(db, org)).data).toEqual(
+            refused("earlier_activity"),
+          );
+          expect((await save(db, org, [])).data).toEqual(
+            refused("earlier_activity"),
+          );
+        });
+      });
+
       it("writes no reason, reference, label, name of a person or amount into the audit log", async () => {
         await inTx(db, async () => {
           const { org, lines } = await sampleOpening(db);
@@ -497,6 +516,9 @@ describe.skipIf(!ADMIN_URL)(
         await inTx(db, async () => {
           const org = await preparedOrg(db);
           await start(db, org);
+          await role(db, null);
+          await db.query(SETTLE_ALL);
+          await db.query("SET CONSTRAINTS ALL DEFERRED");
           const fund = await addFund(db, org);
           const bank = await accountFor(db, org, "bank");
 

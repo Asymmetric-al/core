@@ -456,8 +456,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.accounting_native_decisions": ({ marker }) => ({
+      outcome: "approved",
+      reason: `${marker} starts these books`,
+    }),
     "private.accounting_native_preparations": ({ marker, year }) => {
-      const content = JSON.stringify({ note: `${marker} opening` });
+      const content = JSON.stringify({
+        path: "from_nothing",
+        note: `${marker} opening`,
+      });
 
       return {
         fiscal_year_first_month: 1,

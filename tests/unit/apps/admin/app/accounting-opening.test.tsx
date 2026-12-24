@@ -480,8 +480,9 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
-    answer(url, init),
+  vi.stubGlobal(
+    "fetch",
+    async (url: string, init?: RequestInit) => await answer(url, init),
   );
 });
 
@@ -1339,7 +1340,7 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
         world.unread = true;
       }
 
-      return answer(url, init);
+      return await answer(url, init);
     });
     click(view, "Save line");
     await view.findByText("These balances may be out of date");
