@@ -17,6 +17,7 @@ import {
   buildNeedsYou,
   recentGifts,
 } from "../../../../../packages/missionary/components/home/home-model";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 function homeSnapshot(
   snapshot: Awaited<ReturnType<typeof getMissionaryPortalSnapshot>>,
@@ -217,14 +218,15 @@ function fakeClient(
       return Response.json({ tasks: [], next: null });
     }
 
+    if (rpc && name === "missionary_monthly_support") {
+      return Response.json(NO_MONTHLY_SUPPORT);
+    }
+
     if (rpc && name === "missionary_posted_gift_history") {
       return Response.json(posted);
     }
 
-    if (
-      rpc &&
-      !["crm_missionary_labels", "missionary_own_pledge_rows"].includes(name)
-    ) {
+    if (rpc && name !== "crm_missionary_labels") {
       throw new Error(`Unexpected RPC ${name}`);
     }
 

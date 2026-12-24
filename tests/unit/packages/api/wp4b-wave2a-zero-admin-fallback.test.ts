@@ -19,6 +19,7 @@ import {
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
 import type { Json } from "@asym/database/types";
+import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -503,6 +504,10 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
       if (fn === "missionary_task_page") {
         return { data: { tasks: [], next: null }, error: null };
+      }
+
+      if (fn === "missionary_monthly_support") {
+        return { data: NO_MONTHLY_SUPPORT, error: null };
       }
 
       throw new Error(`Unexpected session RPC ${fn}`);

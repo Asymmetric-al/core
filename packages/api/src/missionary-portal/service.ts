@@ -9,7 +9,7 @@ import type {
   MissionaryPortalTask,
   MissionaryPortalTaskRow,
 } from "./model";
-import { byNewestPledge, readOwnPledges } from "./own-pledges";
+import { readMonthlySupport } from "./monthly-support";
 import { isAnonymousToRecipient } from "./redaction";
 import { readTaskPage } from "./task-pages";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
@@ -336,6 +336,7 @@ export async function getMissionaryPortalSnapshot(
     donorsResult,
     openTasks,
     postsResult,
+    monthlySupport,
     donorPolicies,
     missionaryPolicies,
   ] = await Promise.all([
@@ -372,6 +373,7 @@ export async function getMissionaryPortalSnapshot(
       .eq("ministry_assignment_id", rawMissionary.id)
       .order("created_at", { ascending: false })
       .limit(10),
+    readMonthlySupport(input.sessionClient),
     input.assignment
       ? loadPortalFieldPolicy(input.sessionClient, "missionary", "donors")
       : Promise.resolve(null),
@@ -548,20 +550,12 @@ export async function getMissionaryPortalSnapshot(
     };
   });
 
-  const pledges = await readOwnPledges(
-    input.sessionClient,
-    { activeOnly: true },
-    "Unable to load missionary pledges",
-  );
-
-  pledges.sort((a, b) => byNewestPledge(a, b) || b.id.localeCompare(a.id));
-
   const snapshot = buildMissionaryPortalSnapshot({
     profile,
     missionary,
     donations: mergedDonations,
     donors,
-    pledges,
+    monthlySupport,
     tasks: [],
     posts: assertArrayResult(postsResult, "Unable to load ministry updates"),
   });
