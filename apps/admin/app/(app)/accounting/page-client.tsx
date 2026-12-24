@@ -55,6 +55,7 @@ import {
 } from "./accounting-api";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, stateWords } from "./books-words";
+import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
 
@@ -494,6 +495,7 @@ function Doorway({
       <SourceList sources={sources} />
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
+      {started ? <FundMappingSection canManage={canManage} /> : null}
       <RecordList
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}

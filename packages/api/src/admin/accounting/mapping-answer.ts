@@ -61,7 +61,7 @@ export type MappingMissionary = z.infer<typeof mappingMissionarySchema>;
 const mappingFundSchema = z.object({
   id: z.string(),
   name: z.string(),
-  restrictionClass: z.string(),
+  restrictionClass: z.enum(["unrestricted", "purpose_restricted"]),
   isActive: z.boolean(),
 });
 
