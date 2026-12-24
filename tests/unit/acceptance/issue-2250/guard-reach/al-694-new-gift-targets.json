@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-694 (20270357362000): tenant_guard.begin_line_gift, begin_recurring_gift, check_signed_in_repeat_gift and signed_in_gift ask private.new_gift_target whether a fund or worker of the tenant they have entered may take a new gift. It is a postgres-owned STABLE SECURITY INVOKER reader with an empty search path, so it runs with the guard's own column grants and row security. It returns a Legal Entity ID, a currency and one word, never a name or a reason."
+  ],
+  "entries": ["private.new_gift_target(uuid,uuid,uuid) EXECUTE"]
+}

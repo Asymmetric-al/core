@@ -18,7 +18,10 @@ import { monthlyKit } from "./al695-signup-terms-harness";
 
 const MIGRATION = "20270356610000_al695_monthly_signup_purpose.sql";
 
-const LATER = "20270356810000_al695_checkout_terms.sql";
+const LATER_MIGRATIONS = [
+  "20270356810000_al695_checkout_terms.sql",
+  "20270357362000_al694_new_gift_targets.sql",
+];
 
 const DAY = 86_400;
 
@@ -98,7 +101,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const forward = async () => {
       await roundTrip(transactionBody(MIGRATION));
-      await roundTrip(transactionBody(LATER));
+
+      for (const later of LATER_MIGRATIONS) {
+        await roundTrip(transactionBody(later));
+      }
     };
 
     const forget = () =>
@@ -913,7 +919,11 @@ describe.skipIf(!ADMIN_URL)(
         const fund = await wells(A);
         const kept = await kit.signUp(A, [{ fund, cents: 2500 }]);
         const saved = await kit.terms(kept.group);
-        await roundTrip(transactionBody(`rollback_${LATER}`));
+
+        for (const later of LATER_MIGRATIONS.toReversed()) {
+          await roundTrip(transactionBody(`rollback_${later}`));
+        }
+
         const after = await functions();
         await back();
         await expect(kit.terms(kept.group)).resolves.toEqual(saved);
