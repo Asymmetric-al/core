@@ -1,4 +1,4 @@
--- Rollback of 20270357277000_al1055_designation_mapping.sql. Operator use only;
+-- Rollback of 20270357293000_al1055_designation_mapping.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is the
 -- newest applied and after the application that calls these functions is rolled
 -- back. It refuses while any mapping version exists.
