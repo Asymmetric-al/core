@@ -157,6 +157,8 @@ export function InvitationDoorway({
 
   const accept = React.useCallback(
     async (acceptedVerifier: string) => {
+      const askingSession = readSession();
+
       const response = await ownApiFetch("/api/invitations/accept", {
         method: "POST",
         credentials: "same-origin",
@@ -172,7 +174,7 @@ export function InvitationDoorway({
       if (!response.ok) {
         if (response.status === 401 || payload.code === "UNAUTHENTICATED") {
           setNeedsSignIn(true);
-          setRefusedSession(readSession());
+          setRefusedSession(askingSession);
           setErrorMessage(
             "Sign in with the invited email address, then reopen your full invitation link to accept.",
           );

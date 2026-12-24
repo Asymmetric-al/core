@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { loadDocument, reloadDocument } from "./document-reload";
+import { readBrowserSessionSignal } from "./document-session";
 
 /**
  * The one bounded reload every scope guard uses (council on the joined
@@ -245,10 +246,10 @@ export function requestDocumentReload(
 
   reloadBegun = true;
 
-  if (leavingFor === null) {
-    reloadDocument();
-  } else {
+  if (leavingFor !== null && readBrowserSessionSignal() === null) {
     loadDocument(leavingFor);
+  } else {
+    reloadDocument();
   }
 
   return true;

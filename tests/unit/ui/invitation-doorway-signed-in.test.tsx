@@ -13,6 +13,7 @@ import { observeDocumentLoads } from "../apps/donor/donor-policy-navigation-fixt
 const SELECTOR = "abcdefghijklmnopqrstuvwxyz012345";
 const VERIFIER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-abcde";
 const SIGNAL = "abcdefghijklmnopqrstuv";
+const OTHER_SIGNAL = "vutsrqponmlkjihgfedcba";
 const SIGN_OUT = "Sign out and continue";
 
 const AFTER_SIGN_OUT = `/login?reason=signed_out&next=${encodeURIComponent(`/invite/${SELECTOR}`)}`;
@@ -215,8 +216,23 @@ test("offers the sign-in link once the server says that the session is over", as
   expect(signOutButton()).toBeNull();
   expect(signInLink()).toHaveProperty("textContent", "Sign in");
 
-  setSignal("vutsrqponmlkjihgfedcba");
+  setSignal(OTHER_SIGNAL);
   fireEvent.focus(window);
+  expect(signOutButton()).toHaveProperty("disabled", false);
+  expect(signInLink()).toBeNull();
+});
+
+test("offers the way out to an account that signed in while the server refused the session before it", async () => {
+  answers.push(async () => {
+    setSignal(OTHER_SIGNAL);
+
+    return Response.json({ code: "UNAUTHENTICATED" }, { status: 401 });
+  });
+  await open();
+
+  fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
+  await settle();
+
   expect(signOutButton()).toHaveProperty("disabled", false);
   expect(signInLink()).toBeNull();
 });
@@ -304,7 +320,7 @@ test("reloads this page as before when its session ends after a sign-out that fa
 test("reloads this page as before when another session took the place of the one that was signed out", async () => {
   setSignal(SIGNAL);
   answers.push(async () => {
-    setSignal("vutsrqponmlkjihgfedcba");
+    setSignal(OTHER_SIGNAL);
 
     return Response.json({ ok: true });
   });
@@ -317,4 +333,22 @@ test("reloads this page as before when another session took the place of the one
   expect(requestDocumentReload("refused")).toBe(true);
   expect(reload).toHaveBeenCalledOnce();
   expect(loadDocument).not.toHaveBeenCalled();
+});
+
+test("reloads this page as before when another session takes its place while the sign-out is still under way", async () => {
+  setSignal(SIGNAL);
+  const answer = Promise.withResolvers<Response>();
+  answers.push(() => answer.promise);
+  const { loadDocument, reload } = observeDocumentLoads();
+  const requestDocumentReload = await open();
+
+  fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
+  await settle();
+  setSignal(OTHER_SIGNAL);
+  expect(requestDocumentReload("refused")).toBe(true);
+
+  expect(reload).toHaveBeenCalledOnce();
+  await act(async () => answer.resolve(Response.json({ ok: true })));
+  expect(loadDocument).not.toHaveBeenCalled();
+  expect(reload).toHaveBeenCalledOnce();
 });

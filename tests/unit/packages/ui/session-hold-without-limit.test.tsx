@@ -207,6 +207,7 @@ async function openPage(limited = false) {
       act(async () => {
         await ownApiFetch(PROFILE, { method: "POST" }).catch(() => undefined);
       }),
+    read: async () => (await ownApiFetch(PROFILE)).status,
   };
 }
 
@@ -382,6 +383,35 @@ describe.each([
 
     expect(pageOf(field)).toEqual(WIPED);
     expect(shown).not.toContain(true);
+  });
+
+  it("sends a waiting read only for the confirmed person, stays covered with its answer, and drops it once another person signs in", async () => {
+    const { field, read } = await holdMessage(limited);
+    const late = Promise.withResolvers<Response>();
+    const assignment = Promise.withResolvers<Response>();
+    const profiles = [noLimit, () => late.promise];
+    answers.set(PROFILE, () => (profiles.shift() ?? refused)());
+    answers.set(ASSIGNMENT, () => assignment.promise);
+    answers.set(ACTIVITY, () => new Response("", { status: 500 }));
+
+    const first = read();
+    const second = read();
+    await signIn("signal-a2");
+    expect(asked).toEqual([ASSIGNMENT]);
+
+    assignment.resolve(await live());
+    await elapse(0);
+    expect(asked.toSorted()).toEqual(
+      [ASSIGNMENT, ACTIVITY, PROFILE, PROFILE].toSorted(),
+    );
+    await expect(first).resolves.toBe(200);
+    expect(pageOf(field)).toEqual(HELD);
+
+    await signIn("signal-b");
+    late.resolve(Response.json({ name: "Ada" }));
+
+    await expect(second).resolves.toBe(401);
+    expect(pageOf(field)).toEqual(WIPED);
   });
 
   it("is wiped by a sign-out in another tab", async () => {

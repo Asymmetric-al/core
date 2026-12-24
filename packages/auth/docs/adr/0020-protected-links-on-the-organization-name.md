@@ -229,14 +229,16 @@ person meets changes: the provider's mail, the browser's sign-up,
    (`signOutClientSession`) and goes to the surface's sign-in page, with the
    invitation's selector in `next` and nothing else of it. The page's own watch
    may see the end of the session before the sign-out has answered; it then
-   opens that same sign-in page instead of reloading the invitation. The secret
+   opens that same sign-in page instead of reloading the invitation, but only
+   while the browser names no session: another person's sign-in in the meantime
+   reloads the invitation, as before. The secret
    stays in the address fragment, which the page has already taken out of the
    address: it is in no request, storage or log, so the person opens the full
    link again after signing in. The invitation is not read, bound or spent
    until Accept is pressed. Only the browser's own readable session signal
    decides which control is shown, so the page asks the server nothing for it;
-   when Accept is answered `401`, that session no longer counts and the sign-in
-   link is back.
+   when Accept is answered `401`, the session that asked no longer counts and the
+   sign-in link is back.
 
 10. **Change of e-mail (ruling D3).** With the switch on, each surface's
     settings offer it, and `POST <surface base>/api/auth/email-change` takes the
