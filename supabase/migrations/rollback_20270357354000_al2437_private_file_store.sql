@@ -45,7 +45,7 @@ DROP FUNCTION tenant_guard.hold_file(tenant_guard.command_context, TEXT, UUID, T
 DROP FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID);
 DROP FUNCTION tenant_guard.require_file_right(tenant_guard.command_context, TEXT, TEXT);
 DROP FUNCTION tenant_guard.file_right(tenant_guard.command_context, TEXT, TEXT);
-DROP FUNCTION private.stored_object_generation(TEXT, TEXT);
+DROP FUNCTION private.stored_object_generation(UUID, UUID);
 
 DROP VIEW tenant_guard.file_cleanup_anchors;
 DROP TABLE private.file_holds;

@@ -983,25 +983,30 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
     });
   });
 
-  it("reads one organization's objects only, whatever path it is given", async () => {
+  it("tells the generation of a recorded file only to its own organization", async () => {
     const id = await files.kept(A.admin);
 
-    await inRollback(async () => {
-      const generation = async (tenant: string) => {
-        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
-          tenant,
-        ]);
+    const generation = async (tenant: string, file: string) => {
+      const { rows } = await db.query(
+        "SELECT private.stored_object_generation($1, $2) AS found",
+        [tenant, file],
+      );
 
-        const { rows } = await db.query(
-          "SELECT private.stored_object_generation('private-files', $1) AS found",
-          [`${A.tenant}/${id}`],
-        );
+      return readColumn(rows[0], "found");
+    };
 
-        return readColumn(rows[0], "found");
-      };
+    await expect(generation(A.tenant, id)).resolves.toEqual(expect.any(String));
+    await expect(generation(B.tenant, id)).resolves.toBeNull();
 
-      await expect(generation(A.tenant)).resolves.toEqual(expect.any(String));
-      await expect(generation(B.tenant)).resolves.toBeNull();
-    });
+    const { rows } = await db.query(
+      `INSERT INTO storage.objects (id, bucket_id, name)
+       SELECT id, 'private-files', $1 || '/' || id FROM gen_random_uuid() AS id
+       RETURNING id`,
+      [A.tenant],
+    );
+
+    await expect(
+      generation(A.tenant, readText(readColumn(rows[0], "id"))),
+    ).resolves.toBeNull();
   });
 });

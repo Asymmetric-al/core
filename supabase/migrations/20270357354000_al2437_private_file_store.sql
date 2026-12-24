@@ -435,8 +435,8 @@ REVOKE ALL ON tenant_guard.file_cleanup_anchors
 GRANT SELECT ON tenant_guard.file_cleanup_anchors TO service_role;
 
 CREATE FUNCTION private.stored_object_generation(
-  p_bucket TEXT,
-  p_object_key TEXT
+  p_tenant_id UUID,
+  p_file_id UUID
 )
 RETURNS TEXT
 LANGUAGE sql
@@ -449,17 +449,18 @@ AS $$
              || COALESCE(pg_catalog.to_jsonb(o) ->> 'version', o.updated_at::TEXT, ''),
            ',' ORDER BY o.id
          )
-    FROM storage.objects AS o
-   WHERE o.bucket_id = p_bucket
-     AND o.name = p_object_key
-     AND pg_catalog.split_part(p_object_key, '/', 1)
-         = tenant_guard.current_tenant_id()::TEXT;
+    FROM private.stored_files AS f
+    JOIN storage.objects AS o
+      ON o.bucket_id = f.bucket
+     AND o.name = f.object_key
+   WHERE f.tenant_id = p_tenant_id
+     AND f.id = p_file_id;
 $$;
 
-ALTER FUNCTION private.stored_object_generation(TEXT, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.stored_object_generation(TEXT, TEXT)
+ALTER FUNCTION private.stored_object_generation(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.stored_object_generation(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION private.stored_object_generation(TEXT, TEXT) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.stored_object_generation(UUID, UUID) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.file_right(
   p_ctx tenant_guard.command_context,
@@ -605,7 +606,7 @@ BEGIN
     'byte_size', v_file.byte_size,
     'status', v_file.status,
     'object_generation',
-      private.stored_object_generation(v_file.bucket, v_file.object_key)
+      private.stored_object_generation(v_file.tenant_id, v_file.id)
   );
 END;
 $$;
@@ -644,7 +645,7 @@ BEGIN
     RAISE EXCEPTION 'file_not_checked' USING ERRCODE = '55000';
   END IF;
 
-  IF private.stored_object_generation(v_file.bucket, v_file.object_key)
+  IF private.stored_object_generation(v_file.tenant_id, v_file.id)
      IS DISTINCT FROM v_file.object_generation THEN
     RAISE EXCEPTION 'file_changed' USING ERRCODE = '55000';
   END IF;
@@ -896,7 +897,7 @@ BEGIN
   END IF;
 
   IF (
-    private.stored_object_generation(v_file.bucket, v_file.object_key)
+    private.stored_object_generation(v_file.tenant_id, v_file.id)
       = p_object_generation
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'file_changed' USING ERRCODE = '55000';

@@ -6,7 +6,7 @@
 | `private.queue_stored_file_removal()`                                                    | INVOKER  | `postgres` (owner)                     |
 | `private.stored_file_is_kept()`                                                          | INVOKER  | `postgres` (owner)                     |
 | `private.stored_file_is_written_once()`                                                  | INVOKER  | `postgres` (owner)                     |
-| `private.stored_object_generation(text, text)`                                           | DEFINER  | `tenant_guard`, `postgres` (owner)     |
+| `private.stored_object_generation(uuid, uuid)`                                           | DEFINER  | `tenant_guard`, `postgres` (owner)     |
 | `public.claim_file_removal(uuid)`                                                        | INVOKER  | `service_role`, `postgres` (owner)     |
 | `public.discard_file(uuid, text)`                                                        | INVOKER  | `service_role`, `postgres` (owner)     |
 | `public.due_file_cleanup(integer)`                                                       | INVOKER  | `service_role`, `postgres` (owner)     |
