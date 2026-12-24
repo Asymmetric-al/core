@@ -1261,8 +1261,9 @@ async function seedOrganization(
     (
       await db.query(
         `INSERT INTO public.funds
-           (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility)
-         VALUES ($1, $2, $3, 'missionary', $4, 'listed') RETURNING id`,
+           (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility,
+            deductibility_policy)
+         VALUES ($1, $2, $3, 'missionary', $4, 'listed', 'fully_deductible') RETURNING id`,
         [side.tenant, side.entity, `${marker} worker fund`, field.worker],
       )
     ).rows[0],
