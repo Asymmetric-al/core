@@ -90,6 +90,7 @@ export type StoredPayment = {
   target: { kind: "fund" | "missionary"; id: string } | null;
   mode?: "guest" | "signed_in";
   owner?: string;
+  restartOf?: string;
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -299,6 +300,10 @@ export function rememberedPayment(
 
   if (isStoredString(held.owner)) {
     payment.owner = held.owner;
+  }
+
+  if (isStoredString(held.restartOf)) {
+    payment.restartOf = held.restartOf;
   }
 
   return payment;

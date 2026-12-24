@@ -7956,6 +7956,92 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(asked()).toHaveLength(2);
   });
 
+  it("asks about the destination that another tab was first with, not about all of them", async () => {
+    const both = { ...terms, destinations: [ruth, wells] };
+    answers(both, { ...both, restartedAs: [running] });
+    donateAnswers = [{ status: 409, body: { error: "restart_exists" } }];
+    open();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start Clean water again" }),
+    );
+    await give();
+
+    await expect(
+      screen.findByRole("button", { name: "Start another monthly gift" }),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByRole("listitem", { name: /Ruth/ })).toBeNull();
+    expect(screen.queryByText(/one at a time/)).toBeNull();
+  });
+
+  it("leads on in the same tab after a gift was received", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms, { ...terms, restartedAs: [running] });
+    const first = open();
+    await give();
+    await screen.findByText("Your gift was received.");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start another monthly gift" }),
+    );
+    await expect(
+      screen.findByText(/You already started this gift again/),
+    ).resolves.toBeTruthy();
+    first.unmount();
+    newPage();
+    getQueryClient().clear();
+
+    answers({ ...terms, restartedAs: [{ ...running, state: "stopped" }] });
+    donateAnswers = [
+      {
+        status: 200,
+        body: {
+          intakeId: "i-2",
+          clientSecret: "pi_2_secret_def",
+          connectedAccountId: "acct_1",
+          amountCents: 4000,
+          anchorDate: "2027-04-30",
+        },
+      },
+    ];
+    open();
+    await give();
+    await screen.findByText("Your gift was received.");
+    expect(submissions()).toHaveLength(2);
+    expect(submissions()[1]?.body.key).not.toBe(submissions()[0]?.body.key);
+  });
+
+  it("does not take the thanks for one restart for another one's", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms);
+    const first = open();
+    await give();
+    await screen.findByText("Your gift was received.");
+    first.unmount();
+    newPage();
+    getQueryClient().clear();
+
+    answers({ ...terms, groupId: NEXT });
+    open({ link: checkoutTargets.readCheckoutLink({ restart: NEXT }) });
+    await expect(
+      screen.findByRole("button", { name: "Give $40.00 monthly" }),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+  });
+
+  it("reads the gifts again when the donor comes back to the page", async () => {
+    answers({ ...terms, restartedAs: [running] }, terms);
+    open();
+    await screen.findByText(/You already started this gift again/);
+
+    fireEvent(
+      window,
+      Object.assign(new Event("pageshow"), { persisted: true }),
+    );
+    await expect(
+      screen.findByRole("button", { name: "Give $40.00 monthly" }),
+    ).resolves.toBeTruthy();
+  });
+
   it("says why when the old gift changed after the page was read", async () => {
     answers(terms, { state: "unresolved", groupId: OLD });
     donateAnswers = [{ status: 409, body: { error: "restart_not_ready" } }];

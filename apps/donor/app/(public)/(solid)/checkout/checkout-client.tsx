@@ -742,7 +742,7 @@ function FinalView(props: {
   wayBack: WayBack;
   onAgain: () => void;
   anotherPayment: boolean;
-  afterGift?: React.ReactNode;
+  renderAfterGift?: RestartedGift["renderAfterGift"];
   client: CheckoutPageClientProps;
 }) {
   const { surface, siteId, accountOrigin, websiteHome } = props.client;
@@ -801,12 +801,15 @@ function FinalView(props: {
       <div className="flex flex-wrap items-center gap-3">
         {props.outcome.known &&
         !props.anotherPayment &&
-        props.afterGift === undefined ? (
+        props.renderAfterGift === undefined ? (
           <Button type="button" variant="outline" onClick={props.onAgain}>
             Give again
           </Button>
         ) : null}
-        {props.afterGift}
+        {props.renderAfterGift?.({
+          known: props.outcome.known === true && !props.anotherPayment,
+          again: props.onAgain,
+        })}
         {props.wayBack && props.outcome.known && !props.anotherPayment ? (
           <WayBackLink wayBack={props.wayBack} />
         ) : null}
@@ -868,7 +871,7 @@ function GiveForm(props: {
   onBusy?: (busy: boolean) => void;
   onTargetRefused: () => void;
   onRestartRefused?: () => void;
-  afterGift?: React.ReactNode;
+  renderAfterGift?: RestartedGift["renderAfterGift"];
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -1917,6 +1920,10 @@ function GiveForm(props: {
         paymentToRemember.checkoutOwner = props.owner;
       }
 
+      if (restart) {
+        paymentToRemember.restartOf = restart.groupId;
+      }
+
       rememberPayment(tab, paymentToRemember);
 
       if (account !== props.config.account) {
@@ -1967,7 +1974,7 @@ function GiveForm(props: {
       <FinalView
         client={props.client}
         outcome={shown}
-        afterGift={props.afterGift}
+        renderAfterGift={props.renderAfterGift}
         anotherPayment={props.paymentUnknown}
         wayBack={props.wayBack}
         onAgain={() => {
@@ -2296,7 +2303,9 @@ function GiveForm(props: {
 
 function CheckoutGift(
   props: CheckoutPageClientProps &
-    Partial<Pick<RestartedGift, "intro" | "afterGift" | "onRestartRefused">>,
+    Partial<
+      Pick<RestartedGift, "intro" | "renderAfterGift" | "onRestartRefused">
+    >,
 ) {
   const { link } = props;
   const accountSurface = props.surface === "donor_account";
@@ -3068,7 +3077,7 @@ function CheckoutGift(
       <FinalView
         client={props}
         outcome={held}
-        afterGift={props.afterGift}
+        renderAfterGift={props.renderAfterGift}
         anotherPayment={paymentUnknown}
         wayBack={wayBack}
         onAgain={startAgain}
@@ -3148,7 +3157,7 @@ function CheckoutGift(
               onBusy={setGiving}
               onTargetRefused={() => setTargetRefused(true)}
               onRestartRefused={props.onRestartRefused}
-              afterGift={props.afterGift}
+              renderAfterGift={props.renderAfterGift}
             />
           </Elements>
         ) : (

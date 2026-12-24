@@ -7,12 +7,13 @@ import { formatCurrency } from "@asym/lib/utils";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { CheckoutFrame } from "./checkout-frame";
 import {
   forgetPayment,
+  pageGifts,
   rememberedPayment,
   safeStorage,
 } from "./checkout-gift-key";
@@ -29,7 +30,7 @@ type Destination = Ready["destinations"][number];
 export type RestartedGift = {
   link: CheckoutLink;
   intro: ReactNode;
-  afterGift: ReactNode;
+  renderAfterGift: (gift: { known: boolean; again: () => void }) => ReactNode;
   onRestartRefused: () => void;
 };
 
@@ -144,9 +145,11 @@ function SignInNotice({ groupId }: { groupId: string }) {
 
 function AfterGift({
   onShown,
+  next,
   onNext,
 }: {
   onShown: () => void;
+  next: string;
   onNext: (() => void) | null;
 }) {
   const shown = useEffectEvent(onShown);
@@ -165,7 +168,7 @@ function AfterGift({
           className="max-w-full"
           onClick={onNext}
         >
-          {RESTART_WORDS.next}
+          {next}
         </Button>
       ) : null}
       <MonthlyGiftsLink />
@@ -316,10 +319,28 @@ function Intro({
   );
 }
 
+type Step = {
+  count: number;
+  chosen: number | null;
+  refused: boolean;
+};
+
+const FIRST_STEP: Step = { count: 0, chosen: null, refused: false };
+
 function heldDestination(terms: Ready, userId: string) {
-  const held = rememberedPayment(safeStorage("session"));
+  const tab = safeStorage("session");
+  const held = rememberedPayment(tab);
 
   if (held?.mode !== "signed_in" || held.checkoutOwner !== `user:${userId}`) {
+    return null;
+  }
+
+  if (
+    held.restartOf !== terms.groupId &&
+    !pageGifts.mayHavePayment(safeStorage("local"), held.key)
+  ) {
+    forgetPayment(tab);
+
     return null;
   }
 
@@ -335,31 +356,38 @@ function heldDestination(terms: Ready, userId: string) {
 function RestartSteps({
   terms,
   userId,
-  refused,
-  read,
+  step,
+  readAgain,
   refreshGifts,
   renderGift,
 }: {
   terms: Ready;
   userId: string;
-  refused: boolean;
-  read: (afterRefusal: boolean) => void;
+  step: Step;
+  readAgain: (chosen: number | null, refused: boolean) => void;
   refreshGifts: () => void;
   renderGift: RestartCheckoutProps["renderGift"];
 }) {
   const several = terms.destinations.length > 1;
 
   const [held] = useState(() =>
-    refused ? null : heldDestination(terms, userId),
+    step.count === 0 ? heldDestination(terms, userId) : null,
   );
 
-  const [showsHeld, setShowsHeld] = useState(held !== null);
-  const [chosen, setChosen] = useState(held ?? (several ? null : 0));
+  const [chosen, setChosen] = useState(
+    held ?? step.chosen ?? (several ? null : 0),
+  );
+
   const [known, setKnown] = useState<string[]>([]);
-  const [moved, setMoved] = useState(false);
+  const [moved, setMoved] = useState(step.count > 0);
   const destination = chosen === null ? undefined : terms.destinations[chosen];
 
-  if (!destination) {
+  const target = useMemo(
+    () => (destination ? targetOf(destination) : null),
+    [destination],
+  );
+
+  if (!destination || !target) {
     return (
       <Destinations
         terms={terms}
@@ -372,8 +400,6 @@ function RestartSteps({
     );
   }
 
-  const target = targetOf(destination);
-
   const earlier = terms.restartedAs.filter((gift) =>
     gift.targets.includes(target.id),
   );
@@ -382,13 +408,13 @@ function RestartSteps({
 
   if (
     destination.open &&
-    !showsHeld &&
+    held === null &&
     running.some((gift) => !known.includes(gift.groupId))
   ) {
     return (
       <RunningAlready
         gifts={running}
-        focus={moved || refused}
+        focus={moved}
         onAnother={() => {
           setMoved(true);
           setKnown(running.map((gift) => gift.groupId));
@@ -416,32 +442,34 @@ function RestartSteps({
       <Intro
         terms={terms}
         unconfirmed={
-          showsHeld
-            ? []
-            : earlier.filter((gift) => gift.state === "unconfirmed")
+          held === null
+            ? earlier.filter((gift) => gift.state === "unconfirmed")
+            : []
         }
-        checkAgain={refused && known.length === 0}
-        focus={moved || refused}
+        checkAgain={step.refused && known.length === 0}
+        focus={moved}
       />
     ),
-    afterGift: (
+    renderAfterGift: ({ known: received, again }) => (
       <AfterGift
         onShown={refreshGifts}
+        next={several ? RESTART_WORDS.next : RESTART_WORDS.another}
         onNext={
-          several
+          several || received
             ? () => {
-                forgetPayment(safeStorage("session"));
-                setMoved(true);
-                setShowsHeld(false);
-                setKnown([]);
-                setChosen(null);
-                read(false);
+                if (received) {
+                  again();
+                } else {
+                  forgetPayment(safeStorage("session"));
+                }
+
+                readAgain(null, false);
               }
             : null
         }
       />
     ),
-    onRestartRefused: () => read(true),
+    onRestartRefused: () => readAgain(chosen, true),
   });
 }
 
@@ -455,18 +483,19 @@ function OwnRestart({
   renderGift: RestartCheckoutProps["renderGift"];
 }) {
   const { terms, refreshGifts } = useMonthlyRestart(groupId, userId);
-  const [refusals, setRefusals] = useState(0);
+  const [step, setStep] = useState(FIRST_STEP);
   const [reading, setReading] = useState(false);
 
-  const read = (afterRefusal: boolean) => {
-    setReading(afterRefusal);
+  const retry = () => {
+    terms.refetch().catch(() => undefined);
+  };
+
+  const readAgain = (chosen: number | null, refused: boolean) => {
+    setReading(true);
     terms
       .refetch()
       .then(() => {
-        if (afterRefusal) {
-          setRefusals((count) => count + 1);
-        }
-
+        setStep(({ count }) => ({ count: count + 1, chosen, refused }));
         setReading(false);
 
         return null;
@@ -479,7 +508,7 @@ function OwnRestart({
       event.persisted &&
       !document.querySelector("[data-checkout-gift] form")
     ) {
-      read(false);
+      retry();
     }
   });
 
@@ -515,7 +544,7 @@ function OwnRestart({
 
     if (status === 404) {
       return (
-        <Notice text={RESTART_WORDS.refused} focus={refusals > 0}>
+        <Notice text={RESTART_WORDS.refused} focus={step.count > 0}>
           <MonthlyGiftsLink />
         </Notice>
       );
@@ -528,14 +557,14 @@ function OwnRestart({
             ? CHECKOUT_WORDS.unavailable
             : RESTART_WORDS.unread
         }
-        focus={refusals > 0}
+        focus={step.count > 0}
       >
         <Button
           type="button"
           variant="outline"
           disabled={terms.isFetching}
           focusableWhenDisabled
-          onClick={() => read(false)}
+          onClick={retry}
         >
           Try again
         </Button>
@@ -548,7 +577,7 @@ function OwnRestart({
     return (
       <Notice
         text={RESTART_WORDS.notReady[terms.data.state]}
-        focus={refusals > 0}
+        focus={step.count > 0}
       >
         <MonthlyGiftsLink />
       </Notice>
@@ -557,11 +586,11 @@ function OwnRestart({
 
   return (
     <RestartSteps
-      key={refusals}
+      key={step.count}
       terms={terms.data}
       userId={userId}
-      refused={refusals > 0}
-      read={read}
+      step={step}
+      readAgain={readAgain}
       refreshGifts={refreshGifts}
       renderGift={renderGift}
     />
