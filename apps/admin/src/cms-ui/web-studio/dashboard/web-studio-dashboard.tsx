@@ -52,6 +52,7 @@ import type {
   WebStudioDashboardData,
   WebStudioDashboardRecent,
   WebStudioPagesToCheck,
+  WebStudioTakenDown,
 } from "./load-dashboard-data";
 import type { ComponentType, ReactNode } from "react";
 
@@ -197,12 +198,14 @@ function DashboardRow({
   icon: Icon,
   title,
   description,
+  badge,
   trailing,
 }: {
   href: string;
   icon: ComponentType<{ className?: string }>;
   title: ReactNode;
   description: ReactNode;
+  badge?: ReactNode;
   trailing?: ReactNode;
 }) {
   return (
@@ -214,6 +217,7 @@ function DashboardRow({
         <ItemContent className="min-w-0">
           <ItemTitle className="w-full">{title}</ItemTitle>
           <ItemDescription className="truncate">{description}</ItemDescription>
+          {badge}
         </ItemContent>
         {trailing !== undefined &&
         trailing !== null &&
@@ -317,6 +321,59 @@ function PagesToCheck({ items, more, unchecked }: WebStudioPagesToCheck) {
           <p className="text-sm text-muted-foreground">
             {numberFormatter.format(more)} more. The Pages list shows what
             visitors get from each page.
+          </p>
+        ) : null}
+      </div>
+    </DashboardSection>
+  );
+}
+
+function TakenDownForSafety({ items, more, failed }: WebStudioTakenDown) {
+  if (items.length === 0 && more === 0 && !failed) {
+    return null;
+  }
+
+  return (
+    <DashboardSection
+      title="Taken down for worker safety"
+      description="These were public. They stay down until someone publishes them again."
+    >
+      <div className="flex flex-col gap-3">
+        {failed ? (
+          <p className="text-sm text-muted-foreground">
+            We couldn’t check which pages were taken down. Reload to try again.
+          </p>
+        ) : null}
+        {items.length > 0 ? (
+          <ul className="-mx-4 flex flex-col divide-y">
+            {items.map((item) => (
+              <DashboardRow
+                key={item.href}
+                href={item.href}
+                icon={WEB_STUDIO_COLLECTION_CONFIGS[item.collectionSlug].icon}
+                title={<span className="truncate">{item.title}</span>}
+                description={
+                  <>
+                    Taken down{" "}
+                    <ViewerDate
+                      value={item.takenDownAt}
+                      options={UPDATED_OPTIONS}
+                    />
+                  </>
+                }
+                badge={
+                  item.canRepublish ? (
+                    <Badge variant="info">Can be published again</Badge>
+                  ) : null
+                }
+              />
+            ))}
+          </ul>
+        ) : null}
+        {more > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {numberFormatter.format(more)} more. The Pages list marks each such
+            page “Withdrawn automatically”.
           </p>
         ) : null}
       </div>
@@ -439,6 +496,7 @@ export function WebStudioDashboard({
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-5 xl:items-start">
             <div className="flex flex-col gap-6 xl:col-span-2">
               <PagesToCheck {...data.pagesToCheck} />
+              <TakenDownForSafety {...data.takenDown} />
               <YourDocuments initialPages={initialPages} />
               <DashboardSection
                 title="Recently updated"

@@ -74,7 +74,17 @@ type Standing = "shown" | "giving_off" | "not_shown" | "unchecked";
 
 const TENANT = "00000000-0000-4000-8000-0000000000aa";
 
-export function coreSession(live: Record<string, Standing> | "down") {
+type TakenDown = {
+  kind?: "page" | "navigation";
+  id: string;
+  at: string;
+  canRepublish: boolean;
+};
+
+export function coreSession(
+  live: Record<string, Standing> | "down",
+  takenDown?: { rows: TakenDown[]; count?: number } | "down",
+) {
   const pages = live === "down" ? [] : Object.entries(live);
 
   const client = createFakeSupabaseClient(async (input) => {
@@ -109,6 +119,27 @@ export function coreSession(live: Record<string, Standing> | "down") {
       );
     }
 
+    if (pathname === "/rest/v1/rpc/site_pages_withdrawn_for_safety") {
+      if (takenDown === "down") {
+        return Response.json({ message: "down" }, { status: 500 });
+      }
+
+      const rows = takenDown?.rows ?? [];
+      const count = takenDown?.count ?? rows.length;
+
+      return Response.json(
+        rows.map(({ kind = "page", id, at, canRepublish }) => ({
+          doc_kind: kind,
+          doc_id: id,
+          site_id: TENANT,
+          locale: "en",
+          withdrawn_at: at,
+          can_republish: canRepublish,
+        })),
+        { headers: { "content-range": `0-${rows.length}/${count}` } },
+      );
+    }
+
     throw new Error(`Unexpected request: ${pathname}`);
   });
 
@@ -120,11 +151,13 @@ export async function fakePayload({
   failCountFor,
   failEditorsOnlyCount = false,
   failRecentFor = [],
+  deleted = [],
 }: {
   anonymous?: boolean;
   failCountFor?: string;
   failEditorsOnlyCount?: boolean;
   failRecentFor?: string[] | "all";
+  deleted?: string[];
 } = {}) {
   const payload = new BasePayload();
   payload.config = await dashboardConfig();
@@ -170,13 +203,16 @@ export async function fakePayload({
     .spyOn(payload, "find")
     .mockImplementation(async ({ collection, limit, where }) => {
       if (where) {
-        const ids = idFilter.parse(where).id.in ?? [];
+        const ids = (idFilter.parse(where).id.in ?? []).filter(
+          (id) => !deleted.includes(id),
+        );
 
         return {
           ...page(
             ids.slice(0, limit).map((id) => ({
               id,
-              title: `Page ${id.slice(0, 2)}`,
+              [collection === "pages" ? "title" : "label"]:
+                `${collection === "pages" ? "Page" : "Menu"} ${id.slice(0, 2)}`,
               updatedAt: "2026-11-07T21:06:00.000Z",
               _status: "published",
             })),

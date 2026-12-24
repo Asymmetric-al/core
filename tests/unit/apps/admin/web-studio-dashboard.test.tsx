@@ -164,6 +164,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       "pagesToCheck",
       "recent",
       "recentFailedCollections",
+      "takenDown",
     ]);
     const counted = fixture.count.mock.calls.map(([args]) => args.collection);
     expect(counted).not.toContain("principal-links");
@@ -345,6 +346,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
 
 const DATA: WebStudioDashboardData = {
   pagesToCheck: { items: [], more: 0, unchecked: "none" },
+  takenDown: { items: [], more: 0, failed: false },
   recentFailedCollections: 0,
   groups: [
     {
@@ -587,6 +589,169 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
     expect(screen.queryByRole("region", { name: "Administration" })).toBeNull();
     expect(screen.getByText("No documents yet")).toBeTruthy();
   });
+});
+
+describe("AL-2671 FR-82: pages a worker restriction took down", () => {
+  const SECTION = "Taken down for worker safety";
+  const MENU = "8d444444-4444-4444-8444-444444444444";
+  const YESTERDAY = "2026-12-23T12:00:00+00:00";
+  const TODAY = "2026-12-24T12:00:00+00:00";
+
+  const load = async (
+    fixture: Awaited<ReturnType<typeof fakePayload>>,
+    open: ReturnType<typeof coreSession>,
+  ) =>
+    await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open,
+      permissions: { collections: {} },
+    });
+
+  it("lists each page and menu still down by its own title and date, those that can be published again first, and leaves out documents that no longer exist", async () => {
+    const fixture = await fakePayload({ deleted: [LATEST_PAGE] });
+
+    const data = await load(
+      fixture,
+      coreSession(
+        {},
+        {
+          rows: [
+            { id: OTHER_PAGE, at: TODAY, canRepublish: false },
+            { id: LATEST_PAGE, at: TODAY, canRepublish: true },
+            {
+              kind: "navigation",
+              id: MENU,
+              at: YESTERDAY,
+              canRepublish: true,
+            },
+          ],
+        },
+      ),
+    );
+
+    expect(data.takenDown).toEqual({
+      items: [
+        {
+          id: MENU,
+          title: "Menu 8d",
+          href: `/web-studio/collections/navigation/${MENU}`,
+          collectionSlug: "navigation",
+          takenDownAt: YESTERDAY,
+          canRepublish: true,
+        },
+        {
+          id: OTHER_PAGE,
+          title: "Page 6b",
+          href: `/web-studio/collections/pages/${OTHER_PAGE}`,
+          collectionSlug: "pages",
+          takenDownAt: TODAY,
+          canRepublish: false,
+        },
+      ],
+      more: 0,
+      failed: false,
+    });
+    renderDashboard(data);
+    const region = screen.getByRole("region", { name: SECTION });
+
+    expect(
+      within(region)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      [
+        "Menu 8dTaken down Dec 23, 2026Can be published again",
+        `/web-studio/collections/navigation/${MENU}`,
+      ],
+      [
+        "Page 6bTaken down Dec 24, 2026",
+        `/web-studio/collections/pages/${OTHER_PAGE}`,
+      ],
+    ]);
+    expect(region.textContent).toContain(
+      "They stay down until someone publishes them again.",
+    );
+  });
+
+  it("reads the titles on the editor's own access, within the ten reads a load may make", async () => {
+    const fixture = await fakePayload();
+    await load(
+      fixture,
+      coreSession(
+        { [APPEAL_PAGE]: "not_shown" },
+        {
+          rows: [
+            { id: OTHER_PAGE, at: TODAY, canRepublish: false },
+            { kind: "navigation", id: MENU, at: TODAY, canRepublish: false },
+          ],
+        },
+      ),
+    );
+
+    const calls = [...fixture.count.mock.calls, ...fixture.find.mock.calls].map(
+      ([args]) => args,
+    );
+
+    expect(calls.length).toBeLessThanOrEqual(10);
+
+    for (const args of calls) {
+      expect(args.req).toBe(fixture.req);
+      expect(args.overrideAccess).toBe(false);
+    }
+  });
+
+  it("lists six of a long list and says how many more there are, also those the answer left out", async () => {
+    const data = await load(
+      await fakePayload(),
+      coreSession(
+        {},
+        {
+          rows: Array.from({ length: 8 }, (_, index) => ({
+            id: `9${index}111111-1111-4111-8111-111111111111`,
+            at: TODAY,
+            canRepublish: false,
+          })),
+          count: 1200,
+        },
+      ),
+    );
+
+    expect(data.takenDown).toMatchObject({ more: 1194, failed: false });
+    renderDashboard(data);
+    const region = screen.getByRole("region", { name: SECTION });
+
+    expect(within(region).getAllByRole("link")).toHaveLength(6);
+    expect(region.textContent).toContain(
+      "1,194 more. The Pages list marks each such page “Withdrawn automatically”.",
+    );
+  });
+
+  it("shows nothing when nothing is down", () => {
+    renderDashboard(DATA);
+    expect(screen.queryByRole("region", { name: SECTION })).toBeNull();
+  });
+
+  it.each([
+    ["Core does not answer at all", coreSession("down")],
+    ["only this list does not answer", coreSession({}, "down")],
+    ["there is no Core session", async (): Promise<null> => null],
+  ] as const)(
+    "says that it could not check, and reports it once, when %s",
+    async (_, open) => {
+      const fixture = await fakePayload();
+      const data = await load(fixture, open);
+
+      expect(data.takenDown).toEqual({ items: [], more: 0, failed: true });
+      renderDashboard(data);
+      expect(
+        screen.getByRole("region", { name: SECTION }).textContent,
+      ).toContain(
+        "We couldn’t check which pages were taken down. Reload to try again.",
+      );
+      expect(fixture.error).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe("the dashboard's budget and its failures (WP6 rest, pull request 2, invariant 6)", () => {

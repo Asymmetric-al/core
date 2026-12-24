@@ -263,7 +263,7 @@ function resolveConfirmedPublicationState(
     if (input.coreHead.withdrawalCause === "worker_restriction") {
       return {
         description:
-          "Withdrawn automatically because a person it names may no longer be published. Remove or update that reference before publishing again.",
+          "Withdrawn automatically because a person it names may no longer be published. If that has changed, publish it again. If not, remove or update that reference first.",
         label: "Withdrawn automatically",
         tone: "warning",
       };
