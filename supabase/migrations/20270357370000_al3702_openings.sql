@@ -1702,7 +1702,7 @@ BEGIN
                'sha256', pg_catalog.encode(pg_catalog.sha256(
                  pg_catalog.convert_to(t.words, 'UTF8')), 'hex')))
         FROM (VALUES ('none'), ('exist')) AS b(outside_books)
-       CROSS JOIN LATERAL private.native_package_attestation(b.outside_books) AS t(words)
+       CROSS JOIN private.native_package_attestation(b.outside_books) AS t(words)
     ),
     'preparations', (
       SELECT COALESCE(pg_catalog.jsonb_agg(

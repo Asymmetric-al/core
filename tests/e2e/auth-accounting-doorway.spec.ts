@@ -1025,7 +1025,10 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       books.getByText("Not managed in Asym", { exact: true }),
     ).toBeVisible();
     await expect(books.getByText(/^Asym already holds/u)).toBeVisible();
-    await expect(books.getByRole("button")).toHaveCount(0);
+    await expect(books.getByRole("button")).toHaveCount(1);
+    await expect(
+      books.getByRole("button", { name: "Prepare opening balances" }),
+    ).toBeVisible();
     await capture(page, "books-refused");
   });
 

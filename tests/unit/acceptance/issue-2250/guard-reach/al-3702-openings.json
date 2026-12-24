@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-3702: opening books with an organization's own balances asks whether Core holds a gift in a range of dates, why this way to start is closed, whether a package can be stored, what it still lacks, and which lines its entry gets, and reads an entry of up to 500 lines, all through postgres-owned private helpers that write nothing. Each reads the entered organization only, or no rows at all, and answers yes or no, codes, places, amounts or the lines it was given."
+  ],
+  "entries": [
+    "private.accounting_gifts_held(uuid,uuid,date,date) EXECUTE",
+    "private.native_books_path_refusal(uuid,uuid,boolean) EXECUTE",
+    "private.native_entry_request_within(jsonb,integer) EXECUTE",
+    "private.native_opening_lines(jsonb) EXECUTE",
+    "private.native_package_attestation(text) EXECUTE",
+    "private.native_package_findings(uuid,uuid,jsonb) EXECUTE",
+    "private.native_package_lines(jsonb) EXECUTE",
+    "private.native_package_problem(jsonb) EXECUTE"
+  ]
+}

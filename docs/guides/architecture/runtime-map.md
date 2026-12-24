@@ -165,6 +165,11 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                |
 | admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                   |
 | admin      | `/api/admin/accounting/books/approve`                          | Node.js (no `runtime` segment export) | Caller-session approval of a books start (`withOperation`)              |
+| admin      | `/api/admin/accounting/books/opening`                          | Node.js (no `runtime` segment export) | Caller-session opening package, read (`withOperation`)                  |
+| admin      | `/api/admin/accounting/books/opening/files`                    | Node.js (no `runtime` segment export) | Caller-session start of an evidence file (`withOperation`)              |
+| admin      | `/api/admin/accounting/books/opening/files/[fileId]`           | Node.js (no `runtime` segment export) | Caller-session download of an evidence file (`withOperation`)           |
+| admin      | `/api/admin/accounting/books/opening/files/check`              | Node.js (no `runtime` segment export) | Caller-session check of an uploaded file (`withOperation`)              |
+| admin      | `/api/admin/accounting/books/opening/files/keep`               | Node.js (no `runtime` segment export) | Caller-session keeping of an evidence file (`withOperation`)            |
 | admin      | `/api/admin/accounting/chart`                                  | Node.js (no `runtime` segment export) | Caller-session chart of accounts, read (`withOperation`)                |
 | admin      | `/api/admin/accounting/chart/accounts`                         | Node.js (no `runtime` segment export) | Caller-session change of one account (`withOperation`)                  |
 | admin      | `/api/admin/accounting/chart/designations`                     | Node.js (no `runtime` segment export) | Caller-session record of a board designation (`withOperation`)          |

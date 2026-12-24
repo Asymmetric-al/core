@@ -518,6 +518,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
+  read_opening_package:
+    "the balances a legal entity brings into its books in Asym and what they still lack, with how many gifts of each Fund came before them and how much, never whose",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
@@ -643,6 +645,8 @@ export const CHANGES_SOMETHING = {
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   confirm_bank_evidence: "writes down a payment a staff member saw at the bank",
+  keep_opening_file:
+    "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
   withdraw_bank_evidence:
     "takes back a payment a staff member confirmed by hand",

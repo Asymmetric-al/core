@@ -1331,7 +1331,38 @@ const bankFile = ({ marker, staff: actor }: Organization): Row => ({
   upload_ends_at: minutesFromNow(60),
 });
 
+const openingFile = (organization: Organization): Row => ({
+  ...bankFile(organization),
+  kind: "opening_evidence",
+  file_name: "opening-evidence.csv",
+  retention_class: "opening_balance_evidence",
+});
+
 const LATE_ROWS: typeof NAMED_ROWS = [
+  ["opening file to keep", "private.stored_files", openingFile],
+  [
+    "kept opening file",
+    "private.stored_files",
+    (organization) => ({
+      ...openingFile(organization),
+      status: "ready",
+      sha256: hexDigest(),
+      object_generation: "1",
+      ready_at: minutesFromNow(0),
+    }),
+  ],
+  [
+    "live opening file",
+    "private.accounting_opening_files",
+    ({ rows, side, staff: actor, marker }) => ({
+      legal_entity_id: side.entity,
+      file_id: rows.get("kept opening file")?.id,
+      shows: "other_record",
+      label: `${marker} count of the bank`,
+      kept_by: actor.user,
+      kept_by_assignment_id: actor.assignment,
+    }),
+  ],
   ["bank file to import", "private.stored_files", bankFile],
   [
     "kept bank file",

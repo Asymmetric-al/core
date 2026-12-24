@@ -132,7 +132,7 @@ export const FILE_KEEP = withOperation(
     );
 
     return answerChange(
-      "admin.accounting.keep_opening_file",
+      "admin.accounting.keep_opening_evidence",
       await service.keepFile(await ensureJsonBody(request)),
       {
         refused: OPENING_FILE_REFUSED,
