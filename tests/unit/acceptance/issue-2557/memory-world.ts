@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { LEASE_LOST } from "../issue-2547/harness";
+import type { Answer } from "../issue-2547/harness";
+import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { memoryWorld as switchWorld } from "../issue-2552/memory-world";
@@ -23,11 +26,55 @@ const problemSchema = z.object({
   field: text.nullable(),
 });
 
-const rowSchema = z.object({
+const rowSchema = z.looseObject({
   ordinal: whole,
   disposition: text,
   problems: z.array(problemSchema),
 });
+
+const heldSchema = z.object({
+  p_dispatch_request_id: text,
+  p_fencing_token: whole.optional(),
+  p_outcomes: z
+    .array(
+      z.object({
+        row_number: whole,
+        outcome: z.enum(["added", "not_added"]),
+        reason_code: text.nullable(),
+        added_record_id: text.nullable(),
+      }),
+    )
+    .default([]),
+});
+
+const JOB_COMMANDS = new Set([
+  "read_import_job",
+  "read_import_chunk",
+  "record_import_outcomes",
+]);
+
+const CLAIMS = new Set([
+  "acquire_workflow_work_claim",
+  "release_workflow_work_claim",
+]);
+
+const given = (args: JsonObject): Arguments =>
+  Object.fromEntries(
+    Object.entries(args).flatMap(([name, value]) =>
+      value === undefined ? [] : [[name, value]],
+    ),
+  );
+
+const claimed = ({ p_tenant_id: tenant }: Arguments): Answer => ({
+  data: {
+    tenant_id: tenant ?? null,
+    acquired: true,
+    released: true,
+    claim_id: randomUUID(),
+  },
+});
+
+type RowOutcome = z.output<typeof heldSchema>["p_outcomes"][number];
 
 interface Row {
   tenant_id: string;
@@ -49,6 +96,7 @@ interface Row {
   not_written_count: number;
   confirmed_at: string | null;
   confirmed_by: string | null;
+  acting_profile_id: string | null;
 }
 
 interface Plan {
@@ -63,6 +111,7 @@ interface Stored {
   row: Row;
   readonly mappings: { [key: string]: Json }[];
   readonly plans: Plan[];
+  readonly outcomes: Map<number, RowOutcome>;
 }
 
 const NO_PLAN = {
@@ -72,14 +121,15 @@ const NO_PLAN = {
   needs_fixing_count: null,
 };
 
-export function memoryWorld(A?: string): World {
+export function memoryWorld(A?: string, person = randomUUID()): World {
   const switches = switchWorld(A);
+  const workflows = workflowWorld(switches.A, switches.B);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
   const active = new Set<string>();
 
   const people = new Map([
-    [switches.A, randomUUID()],
+    [switches.A, person],
     [switches.B, randomUUID()],
   ]);
 
@@ -154,20 +204,32 @@ export function memoryWorld(A?: string): World {
     });
   };
 
-  const confirm = (
+  const confirm = async (
     tenant: string,
     args: Arguments,
     stored: Stored,
     operation: string,
-  ): Json => {
+  ): Promise<Json> => {
     const { row } = stored;
+    const firstKey = `workflow-chunk/import/${row.id}/${row.plan_revision}/1`;
 
     if (row.plan_revision !== args.p_plan_revision) {
       return { outcome: "changed_elsewhere" };
     }
 
     if (row.confirmed_at !== null) {
-      return answer("existing", stored);
+      const requests = await workflows.requests();
+
+      const waiting = requests.find(
+        ({ idempotency_key: key, status }) =>
+          key === firstKey && status === "pending",
+      );
+
+      return {
+        outcome: "existing",
+        import: { ...row },
+        request_id: waiting?.id ?? null,
+      };
     }
 
     if (row.needs_fixing_count !== 0) {
@@ -178,13 +240,161 @@ export function memoryWorld(A?: string): World {
       return { outcome: "nothing_to_add" };
     }
 
-    return active.has(tenant)
-      ? { outcome: "other_import_running" }
-      : change(stored, operation, {
-          status: "importing",
-          confirmed_at: new Date().toISOString(),
-          confirmed_by: tenant,
-        });
+    if (active.has(tenant)) {
+      return { outcome: "other_import_running" };
+    }
+
+    const actorId = people.get(tenant) ?? "";
+
+    change(stored, operation, {
+      status: "importing",
+      confirmed_at: new Date().toISOString(),
+      confirmed_by: tenant,
+      acting_profile_id: actorId,
+    });
+
+    const request = await workflows.create({
+      tenantId: tenant,
+      productArea: "imports-migration",
+      workflowName: "workflows/chunk.requested",
+      subject: { type: "import", id: row.id },
+      idempotencyKey: firstKey,
+      context: { planRevision: row.plan_revision ?? 0, chunk: 1, actorId },
+    });
+
+    return {
+      outcome: "recorded",
+      import: { ...stored.row },
+      request_id: request?.id ?? null,
+    };
+  };
+
+  const work = async (
+    name: string,
+    args: Arguments,
+  ): Promise<Answer | undefined> => {
+    if (name !== "read_job_imports_switches" && !JOB_COMMANDS.has(name)) {
+      return undefined;
+    }
+
+    const held = heldSchema.parse(args);
+    const requests = await workflows.requests();
+
+    const request = requests.find(
+      ({ id }) => id === held.p_dispatch_request_id,
+    );
+
+    if (request === undefined) {
+      return { data: { outcome: "unknown_anchor" } };
+    }
+
+    const tenant = request.tenant_id;
+
+    if (name === "read_job_imports_switches") {
+      const states = await switches.backend("service", name, {
+        p_dispatch_request_id: switches.requests.get(tenant) ?? "",
+      });
+
+      return "code" in states ? { ...states, message: "" } : states;
+    }
+
+    const stored = imports.get(`${tenant}/${request.subject_id}`);
+
+    if (stored === undefined || stored.row.confirmed_at === null) {
+      return { data: { outcome: "not_found" } };
+    }
+
+    const { row, plans, outcomes } = stored;
+
+    if (name === "read_import_job") {
+      return {
+        data: {
+          outcome: "found",
+          tenant_id: tenant,
+          acting_profile_id: row.acting_profile_id,
+          acting_needs: [{ key: "imports.run" }],
+          profile_id: "staff-import",
+          profile_version: "1",
+        },
+      };
+    }
+
+    const leases = await workflows.leases();
+
+    const lease = leases.find(
+      (each) =>
+        each.dispatch_request_id === request.id &&
+        each.fencing_token === held.p_fencing_token &&
+        each.status === "leased" &&
+        Date.parse(each.lease_expires_at ?? "") > Date.now(),
+    );
+
+    if (lease === undefined) {
+      return LEASE_LOST;
+    }
+
+    if (request.context.actorId !== row.acting_profile_id) {
+      return { data: { outcome: "replaced" } };
+    }
+
+    const size = lease.chunk_size ?? 0;
+    const from = (lease.chunk_key - 1) * size;
+
+    const planned = [
+      ...(plans[(row.plan_revision ?? 0) - 1]?.rows.values() ?? []),
+    ].slice(from, from + size);
+
+    if (name === "read_import_chunk") {
+      return {
+        data: {
+          outcome: "found",
+          tenant_id: tenant,
+          row_count: row.row_count,
+          rows: z
+            .array(z.json())
+            .parse(planned.filter(({ ordinal }) => !outcomes.has(ordinal))),
+        },
+      };
+    }
+
+    if (
+      row.status !== "importing" ||
+      !held.p_outcomes.every(({ row_number: wanted }) =>
+        planned.some(({ ordinal }) => ordinal === wanted),
+      )
+    ) {
+      return { code: "22023", message: "refused" };
+    }
+
+    for (const outcome of held.p_outcomes) {
+      if (!outcomes.has(outcome.row_number)) {
+        outcomes.set(outcome.row_number, outcome);
+      }
+    }
+
+    const written = [...outcomes.values()].filter(
+      ({ outcome }) => outcome === "added",
+    ).length;
+
+    const done = written === row.row_count ? "done" : "needs_attention";
+
+    stored.row = {
+      ...row,
+      revision: row.revision + 1,
+      written_count: written,
+      not_written_count: outcomes.size - written,
+      status: outcomes.size === row.row_count ? done : "importing",
+    };
+
+    return {
+      data: {
+        outcome: "recorded",
+        tenant_id: tenant,
+        status: stored.row.status,
+        written_count: written,
+        not_written_count: outcomes.size - written,
+      },
+    };
   };
 
   const edit = (
@@ -263,6 +473,24 @@ export function memoryWorld(A?: string): World {
         : { outcome: "found", content: plan.content };
     }
 
+    if (name === "read_data_import_outcomes") {
+      return {
+        outcome: "found",
+        rows: [...stored.outcomes.values()]
+          .filter(
+            ({ row_number: number, outcome }) =>
+              outcome === args.p_outcome &&
+              number > whole.parse(args.p_after_row),
+          )
+          .sort((one, other) => one.row_number - other.row_number)
+          .slice(0, whole.parse(args.p_limit))
+          .map(({ row_number: ordinal, reason_code: code }) => ({
+            ordinal,
+            code,
+          })),
+      };
+    }
+
     const planned = plans[(row.plan_revision ?? 0) - 1]?.rows.values() ?? [];
 
     return {
@@ -315,9 +543,11 @@ export function memoryWorld(A?: string): World {
           not_written_count: 0,
           confirmed_at: null,
           confirmed_by: null,
+          acting_profile_id: null,
         },
         mappings: [],
         plans: [],
+        outcomes: new Map(),
       };
 
       imports.set(`${tenant}/${operation}`, stored);
@@ -345,7 +575,7 @@ export function memoryWorld(A?: string): World {
 
     switch (name) {
       case "confirm_data_import": {
-        return confirm(tenant, args, stored, operation);
+        return await confirm(tenant, args, stored, operation);
       }
 
       case "stage_data_import_rows":
@@ -361,16 +591,32 @@ export function memoryWorld(A?: string): World {
 
   return {
     ...switches,
+    work: {
+      ...workflows,
+      rpc: async (name, args) =>
+        CLAIMS.has(name)
+          ? claimed(given(args))
+          : ((await work(name, given(args))) ??
+            (await workflows.rpc(name, args))),
+    },
+    outcomes: async (importId) =>
+      await Promise.resolve(
+        [...imports.values()]
+          .filter(({ row }) => row.id === importId)
+          .flatMap(({ outcomes }) => [...outcomes.values()])
+          .toSorted((first, second) => first.row_number - second.row_number),
+      ),
     personOf: (tenant) => people.get(tenant) ?? randomUUID(),
     recorded: async () =>
       await Promise.resolve(
         z
           .json()
           .parse(
-            [...imports.values()].map(({ row, mappings, plans }) => [
+            [...imports.values()].map(({ row, mappings, plans, outcomes }) => [
               { ...row },
               mappings,
               plans.map(({ content }) => content),
+              [...outcomes.values()],
             ]),
           ),
       ),

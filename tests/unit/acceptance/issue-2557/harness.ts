@@ -10,7 +10,9 @@ import type {
 import type {
   CustodyVerdict,
   FileUpload,
+  ImportedPerson,
   ImportOwners,
+  PersonAnswer,
   PeopleField,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
@@ -18,6 +20,7 @@ import type { Saved } from "../../../../packages/api/src/admin/imports-migration
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import type { Refused } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
 import type { World as SwitchWorld } from "../issue-2552/harness";
@@ -57,7 +60,16 @@ export const PEOPLE_FIELDS: readonly PeopleField[] = [
   },
 ];
 
+export interface StoredOutcome {
+  readonly row_number: number;
+  readonly outcome: "added" | "not_added";
+  readonly reason_code: string | null;
+  readonly added_record_id: string | null;
+}
+
 export interface World extends SwitchWorld {
+  readonly work: WorkflowWorld;
+  readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
@@ -72,6 +84,10 @@ export async function* bodyOf(content: string | Uint8Array) {
   }
 }
 
+interface OwnerAnswers {
+  next?: (person: ImportedPerson) => PersonAnswer | undefined;
+}
+
 export function ownerDoubles() {
   const files = new Map<string, Uint8Array>();
   const byOperation = new Map<string, string>();
@@ -79,6 +95,10 @@ export function ownerDoubles() {
   let state: CustodyVerdict["state"] = "clean";
   let fields = PEOPLE_FIELDS;
   let policyRevision = "policy-1";
+  const asked: ImportedPerson[] = [];
+  const people = new Map<string, string>();
+
+  const answers: OwnerAnswers = {};
 
   const custody: ImportOwners["custody"] = {
     store: async ({ tenantId, operationId, body }: FileUpload) => {
@@ -128,11 +148,30 @@ export function ownerDoubles() {
         policyRevision,
         fields,
       }),
+    addPerson: async (person) => {
+      asked.push(person);
+      await Promise.resolve();
+
+      const given = answers.next?.(person);
+
+      if (given !== undefined) {
+        return given;
+      }
+
+      const known = `${person.actingPerson.tenantId}/${person.identity}`;
+      const personId = people.get(known) ?? randomUUID();
+      people.set(known, personId);
+
+      return { outcome: "added", personId };
+    },
   };
 
   return {
     owners,
     calls,
+    asked,
+    people,
+    answers,
     say(verdict: CustodyVerdict["state"]) {
       state = verdict;
     },
@@ -190,6 +229,7 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
   const commands = createImportCommands(ports);
 
   return {
+    world,
     ...doubles,
     ports,
     commands,
