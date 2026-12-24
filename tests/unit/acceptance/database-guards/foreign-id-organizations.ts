@@ -319,6 +319,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.staged_gift_auto_post_failures": () => ({
       last_sqlstate: "P0001",
     }),
+    "public.contribution_approval_policies": ({ cents }) => ({
+      second_approver_amount_cents: cents,
+    }),
     "public.communication_events": ({ rows }) => ({
       recipient_kind: "party",
       recipient_party_id: rows.get("public.parties")?.id,

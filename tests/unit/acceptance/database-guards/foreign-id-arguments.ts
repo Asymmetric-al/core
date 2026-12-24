@@ -442,6 +442,7 @@ const VALUES = new Map<string, Json>(
     "restrict_worker_publication.alias_is_pseudonym": false,
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
+    "save_contribution_approval_policy.mode": "separation_of_duties",
     "save_ministry_update.visibility": "public",
     "save_mission_control_automation_rule.enabled": false,
     "save_mission_control_automation_rule.mode": "simple",

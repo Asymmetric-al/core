@@ -471,6 +471,12 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Refused after finding the caller's policy: the sent revision is not current",
+    [
+      "public.set_contribution_approval_policy(text, text[], text[], text, boolean, bigint, text)",
+    ],
+  ],
+  [
     "Refused after finding the caller's site: the sent page family is not a real one",
     [
       "public.request_site_publish(uuid, uuid, uuid, uuid, text, text, uuid, uuid, uuid[], uuid[], uuid, timestamp with time zone, text, text, uuid[], uuid[], text[], text[], jsonb, jsonb, timestamp with time zone)",
