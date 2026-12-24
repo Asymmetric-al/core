@@ -80,7 +80,7 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 
-const NEXT_MIGRATION = "20270357272500_al2145_resource_library.sql";
+const NEXT_MIGRATION = "20270357287000_al2145_resource_library.sql";
 
 const RIGHTS = [
   "field_accounts.manage_assignments",

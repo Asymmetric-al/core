@@ -158,7 +158,7 @@ neither asks for a fresh sign-in proof.
 
 AL-2145 added `workspace_resources.manage` (prepare, publish, correct and
 withdraw the resources in the organization's library), with
-`20270357272500_al2145_resource_library.sql`. Tenant administrators hold it. A
+`20270357287000_al2145_resource_library.sql`. Tenant administrators hold it. A
 missionary needs no capability to find or open a published resource, only the
 missionary role in the same organization.
 
