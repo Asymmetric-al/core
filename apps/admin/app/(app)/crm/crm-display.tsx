@@ -1,5 +1,9 @@
 import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
 import { readRefusalKind } from "@asym/database/load-failure";
+import {
+  createLocaleFormatters,
+  SERVER_FORMAT_ENVIRONMENT,
+} from "@asym/lib/hooks/use-locale-format";
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "@asym/ui/components/data-grid-panel";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -121,6 +125,20 @@ export function formatCrmDate(value: string | null | undefined): string | null {
   const date = parseISO(value);
 
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
+}
+
+const utcFormat = createLocaleFormatters(SERVER_FORMAT_ENVIRONMENT, false);
+
+export function formatCrmGiftDay(
+  value: string | null | undefined,
+): string | null {
+  return value && isValid(new Date(value))
+    ? utcFormat.formatDate(value, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : null;
 }
 
 /** "individual" -> "Individual", "at_risk" -> "At risk". */
