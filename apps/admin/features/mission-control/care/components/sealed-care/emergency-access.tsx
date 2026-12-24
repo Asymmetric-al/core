@@ -95,7 +95,7 @@ export function EmergencyAccessDialog({
 export function EmergencyAccessBanner({
   emergency,
 }: {
-  emergency: EmergencyAccess;
+  emergency: EmergencyAccess & { opened?: number };
 }) {
   const end = useEndEmergencyAccess();
   const clock = useEmergencyClock(emergency.expires_at);

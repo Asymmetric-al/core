@@ -62,13 +62,11 @@ export const emergencyReviewSchema = z.object({
   ),
 });
 
-const emergencySchema = z.object({
-  id: z.guid(),
-  expires_at: moment,
+const emergencySchema = z.object({ id: z.guid(), expires_at: moment });
+
+export const startedEmergencySchema = emergencySchema.extend({
   opened: z.int().nonnegative(),
 });
-
-export const startedEmergencySchema = emergencySchema;
 
 const standingSchema = z.enum([...SEALED_CARE_STANDINGS, "emergency"]);
 
@@ -82,7 +80,7 @@ export const sealedCareCasesSchema = z.object({
       standing: standingSchema,
     }),
   ),
-  emergency: emergencySchema.nullable(),
+  emergency: startedEmergencySchema.nullable(),
 });
 
 const sealedCareEntryAnswerSchema = z.object({

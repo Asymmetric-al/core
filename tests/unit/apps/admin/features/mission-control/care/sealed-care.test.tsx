@@ -264,7 +264,7 @@ describe("a sealed case page (AL-2899)", () => {
       ...sealed,
       standing: "emergency",
       can_take_over: true,
-      emergency: { id: USE, expires_at: inAnHour(), opened: 1 },
+      emergency: { id: USE, expires_at: inAnHour() },
       emergency_people: [
         { name: "Ode Outsider", expires_at: inAnHour(), is_you: true },
       ],

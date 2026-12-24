@@ -297,6 +297,27 @@ describe("sealed Member Care routes (AL-2899)", () => {
     },
   );
 
+  it("reads the first page of a case and of its log without a cursor, and no page for half a cursor", async () => {
+    rpc.mockResolvedValueOnce({ data: caseAnswer, error: null });
+    const firstNotes = await ask(readCase, "GET");
+    expect(firstNotes.status).toBe(200);
+    rpc.mockResolvedValueOnce({
+      data: { items: [], has_more: false },
+      error: null,
+    });
+    const firstLog = await ask(readLog, "GET");
+    expect(firstLog.status).toBe(200);
+    expect(rpc.mock.calls).toEqual([
+      ["sealed_care_case", { p_case_id: ID, p_before_no: null }],
+      [
+        "sealed_care_case_log",
+        { p_case_id: ID, p_before: null, p_before_id: null },
+      ],
+    ]);
+    const half = await ask(readLog, "GET", `?id=${OTHER}`);
+    expect(half.status).toBe(404);
+  });
+
   it.each(CALLS.filter(([name]) => name !== "reviews"))(
     "%s: answers an id that is no id like an unknown case, before the database",
     async (_name, handler, method, _search, body) => {

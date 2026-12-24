@@ -28,7 +28,10 @@ const pageSchema = z.object({
 
 const logPageSchema = z.union([
   z.object({ before: z.iso.datetime({ offset: true }), id: z.guid() }),
-  z.object({ before: z.undefined(), id: z.undefined() }),
+  z.object({
+    before: z.undefined().optional(),
+    id: z.undefined().optional(),
+  }),
 ]);
 
 async function caseId(context: CaseRoute | undefined) {
