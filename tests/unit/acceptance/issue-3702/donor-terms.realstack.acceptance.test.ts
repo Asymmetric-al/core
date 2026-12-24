@@ -243,6 +243,12 @@ describe.skipIf(!ADMIN_URL)(
           await expect(kit.lineTerms(gift, world.tenant)).resolves.toEqual([
             answers("without_donor_restrictions", "unconditional", "own"),
           ]);
+
+          const other = await kit.fund(world, { name: "Relief", note: null });
+          const apart = await kit.gift(world, [{ fund: other, amount: 1050 }]);
+          await expect(kit.lineTerms(apart, world.tenant)).resolves.toEqual([
+            OPEN,
+          ]);
         }));
 
       it.each([
@@ -255,6 +261,14 @@ describe.skipIf(!ADMIN_URL)(
           `jsonb_set(purpose_snapshot,'{allocation,state}','"chosen_by_staff"')`,
         ],
         ["no saved purpose", "null"],
+        [
+          "a fund that was a missionary's when the donor gave",
+          `jsonb_set(purpose_snapshot,'{identity,fund_kind}','"missionary"')`,
+        ],
+        [
+          "a missionary the donor gave for",
+          `jsonb_set(purpose_snapshot,'{identity,missionary_id}','"b0000000-0000-4000-8000-000000000001"')`,
+        ],
         [
           "a payment that staff divided",
           `jsonb_set(purpose_snapshot,'{monthly_signup_terms}','{"state":"allocated_by_staff"}')`,
