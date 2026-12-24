@@ -81,8 +81,15 @@ const FIELD_NAMES: Record<FieldName, string> = {
   attested: "Your statement",
 };
 
-export const focusSoon = (target: { current: HTMLElement | null }) =>
-  requestAnimationFrame(() => target.current?.focus());
+export const focusSoon = (
+  target: { current: HTMLElement | null },
+  { onlyIfLost = false } = {},
+) =>
+  requestAnimationFrame(() => {
+    if (!onlyIfLost || document.activeElement === document.body) {
+      target.current?.focus();
+    }
+  });
 
 export function ProblemSummary({
   ref,

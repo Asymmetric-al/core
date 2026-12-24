@@ -527,6 +527,23 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it("closes a review when another missionary's fund closes, because its count of missing funds is old", async () => {
+    const view = await changing();
+    answers.mapping = found({
+      ...second,
+      missionaries: second.missionaries.map((missionary) => ({
+        ...missionary,
+        needs: missionary.id === BEN ? "fund_closed" : missionary.needs,
+      })),
+    });
+    await reread();
+    await waitFor(() => {
+      expect(view.getByText("This mapping changed")).toBeTruthy();
+    });
+    expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("closes a review when a chosen fund closes, and never opens it again by itself", async () => {
     answers.mapping = found(second);
     const view = await section();
