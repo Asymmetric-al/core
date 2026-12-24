@@ -1575,10 +1575,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(proposed.choices).toEqual({ ...START, native_books: NATIVE });
-          expect(readRow(JSON.parse(readText(before?.content)))).toMatchObject({
-            rules_version: 2,
-            not_covered_yet: expect.arrayContaining(["gift_toward_missionary"]),
-          });
+          const confirmed = readRow(JSON.parse(readText(before?.content)));
+          expect(confirmed.rules_version).toBe(2);
+          expect(confirmed.not_covered_yet).toContain("gift_toward_missionary");
           expect(proposed.rules_version).toBe(3);
           expect(proposed.not_covered_yet).not.toContain(
             "gift_toward_missionary",
