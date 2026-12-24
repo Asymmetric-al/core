@@ -109,16 +109,20 @@ function buildOverviewMetrics(stats: DashboardStats): OverviewMetric[] {
   ];
 }
 
-function moduleCountSummary(role: Role, capabilities: readonly string[]) {
-  const inRole = TILES.filter((tile) =>
+function moduleCountSummary(
+  tiles: readonly Tile[],
+  role: Role,
+  capabilities: readonly string[],
+) {
+  const inRole = tiles.filter((tile) =>
     isTileAllowed(tile, role, capabilities),
   );
 
   const notSetUp = inRole.filter((tile) => tile.unavailableReason).length;
-  const outsideRole = TILES.length - inRole.length;
+  const outsideRole = tiles.length - inRole.length;
 
   const parts = [
-    `You can open ${inRole.length - notSetUp} of ${TILES.length} modules.`,
+    `You can open ${inRole.length - notSetUp} of ${tiles.length} modules.`,
   ];
 
   if (notSetUp > 0) {
@@ -315,7 +319,8 @@ function DashboardFiguresUnavailable() {
 }
 
 export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
-  const { role, capabilities } = useMC();
+  const { role, capabilities, granted } = useMC();
+  const tiles = [...TILES, ...granted.map(({ tile }) => tile)];
 
   const [showAllTools, setShowAllTools] = useState(false);
   const [modulesExpanded, setModulesExpanded] = useState(false);
@@ -323,7 +328,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   const modulesHeadingId = useId();
   const modulesListId = useId();
 
-  const visibleTiles = TILES.filter(
+  const visibleTiles = tiles.filter(
     (tile) =>
       isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
   );
@@ -333,7 +338,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
 
   const { actions, workflows } = getHomeTasks(role, capabilities, visibleTiles);
 
-  const allTiles = [...TILES].sort(
+  const allTiles = [...tiles].sort(
     (a, b) =>
       Number(
         Boolean(a.unavailableReason) || !isTileAllowed(a, role, capabilities),
@@ -412,7 +417,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
               </h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <p className="text-xs text-muted-foreground">
-                  {moduleCountSummary(role, capabilities)}
+                  {moduleCountSummary(tiles, role, capabilities)}
                 </p>
                 <ModuleCatalogTrigger />
               </div>

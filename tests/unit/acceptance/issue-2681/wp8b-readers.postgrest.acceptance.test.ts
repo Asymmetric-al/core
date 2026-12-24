@@ -112,7 +112,13 @@ test.runIf(required && !ready)(
   () => expect(ready).toBe(true),
 );
 
-type Reader = "financeA" | "financeB" | "donorA" | "donorB" | "workerA";
+type Reader =
+  | "developmentA"
+  | "financeA"
+  | "financeB"
+  | "donorA"
+  | "donorB"
+  | "workerA";
 
 function isUserId(id: string): id is UUID {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -286,6 +292,7 @@ describe.skipIf(!ready)(
 
       logins.financeA = await signedIn("finance-a");
       logins.financeB = await signedIn("finance-b");
+      logins.developmentA = await signedIn("development-a");
       logins.workerA = await signedIn("worker-a");
       logins.donorA = await signedIn("donor-a");
       logins.donorB = await signedIn("donor-b");
@@ -306,6 +313,16 @@ describe.skipIf(!ready)(
                 `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
              VALUES ($1, $2, 'staff', 'finance', true) RETURNING id`,
                 [loginFor("financeA").id, fx.A.tenant],
+              )
+            ).rows[0],
+          ),
+
+          developmentA: readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
+             VALUES ($1, $2, 'staff', 'development', true) RETURNING id`,
+                [loginFor("developmentA").id, fx.A.tenant],
               )
             ).rows[0],
           ),
@@ -557,9 +574,11 @@ describe.skipIf(!ready)(
           await removeTwoTenants(db, fx);
         }
 
-        const removableUsers = [logins.financeB?.id, logins.donorB?.id].filter(
-          (id): id is UUID => Boolean(id),
-        );
+        const removableUsers = [
+          logins.developmentA?.id,
+          logins.financeB?.id,
+          logins.donorB?.id,
+        ].filter((id): id is UUID => Boolean(id));
 
         if (removableUsers.length > 0) {
           await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
@@ -929,7 +948,7 @@ describe.skipIf(!ready)(
       });
 
       const donorReportA = await buildAdminCrmReport({
-        sessionClient: asScopedSession("financeA"),
+        sessionClient: asScopedSession("developmentA"),
         tenantId: fx.A.tenant,
         params: parseAdminCrmReportParams(
           new URLSearchParams({ slice: "donors" }),
@@ -965,7 +984,6 @@ describe.skipIf(!ready)(
       const financeReport = await buildAdminCrmReport({
         sessionClient: asScopedSession("financeA"),
         tenantId: fx.A.tenant,
-        viewerAudience: "finance",
         params: parseAdminCrmReportParams(
           new URLSearchParams({ slice: "donors" }),
         ),
@@ -1237,47 +1255,64 @@ describe.skipIf(!ready)(
       }
     });
 
-    it("8. A11 identity-restricted export: donor with named defaults whose posted gift was anonymous is redacted in restricted CSV and counted as anonymousGroups in audit", async () => {
-      const groupsA = await buildAdminCrmExportGroups({
-        sessionClient: asScopedSession("financeA"),
-        tenantId: fx.A.tenant,
-        params: parseAdminCrmReportParams(
-          new URLSearchParams({ slice: "donors" }),
-        ),
-      });
-
-      const anonRow = groupsA.rows.find((row) => row.row.id === ids.anonDonor);
-
-      const namedRow = groupsA.rows.find(
-        (row) => row.row.id === ids.namedDonor,
-      );
-
-      expect(anonRow?.anonymous).toBe(true);
-      expect(namedRow?.anonymous).toBe(false);
-
-      const exported = serializeAdminCrmReportCsv(
-        groupsA,
-        {
-          assignmentId: assignments.financeA,
-          userId: loginFor("financeA").id,
+    it("8. A11 identity-restricted export: a donor with named defaults whose posted gift was anonymous is counted for finance and absent, id and name, from everyone else's CSV and audit", async () => {
+      const groupsFor = (who: Reader) =>
+        buildAdminCrmExportGroups({
+          sessionClient: asScopedSession(who),
           tenantId: fx.A.tenant,
-          revision: "v1",
-          membershipRole: "staff",
-          staffRole: "development",
-          isTenantAdmin: false,
-        },
-        policies("mission_control", "crm_report_groups", [
-          { fieldKey: "label" },
-          { fieldKey: "net_amount_cents" },
-          { fieldKey: "gift_count" },
-        ]),
-      );
+          params: {
+            ...parseAdminCrmReportParams(new URLSearchParams()),
+            slice: "donors",
+          },
+        });
 
-      expect(exported.csv).not.toContain("Anonymous Donor");
-      expect(exported.csv).not.toContain(ids.anonDonor);
-      expect(exported.csv).toContain("Named Donor");
-      expect(exported.groupIds).toEqual([`donors:${ids.namedDonor}`]);
-      expect(exported.anonymousGroups).toBe(1);
+      const exportFor = async (
+        who: Reader,
+        staffRole: "development" | "finance",
+      ) =>
+        serializeAdminCrmReportCsv(
+          await groupsFor(who),
+          {
+            assignmentId: assignments[who],
+            userId: loginFor(who).id,
+            tenantId: fx.A.tenant,
+            revision: "v1",
+            membershipRole: "staff",
+            staffRole,
+            isTenantAdmin: false,
+          },
+          policies("mission_control", "crm_report_groups", [
+            { fieldKey: "label" },
+            { fieldKey: "net_amount_cents" },
+            { fieldKey: "gift_count" },
+            { fieldKey: "currency" },
+          ]),
+        );
+
+      const finance = await groupsFor("financeA");
+
+      expect(
+        finance.rows.map(({ anonymous, row }) => [row.id, anonymous]),
+      ).toEqual([
+        [ids.namedDonor, false],
+        [ids.anonDonor, true],
+      ]);
+
+      const named = await exportFor("financeA", "finance");
+      expect(named.csv).toContain("Anonymous Donor");
+      expect(named.groupIds).toEqual([`donors:${ids.namedDonor}`]);
+      expect(named.anonymousGroups).toBe(1);
+
+      const restricted = await exportFor("developmentA", "development");
+      expect(restricted.csv).not.toContain("Anonymous Donor");
+      expect(restricted.csv).not.toContain(ids.anonDonor);
+      expect(restricted.csv).toContain("Named Donor");
+      expect(restricted.csv).toContain('"Anonymous donor","5000","1","USD"');
+      expect(restricted.groupIds).toEqual([
+        `donors:${ids.namedDonor}`,
+        "donors:unassigned",
+      ]);
+      expect(restricted.anonymousGroups).toBe(0);
     });
 
     it("keeps posted staff rows and detail current through approval, direct corrections and refund reinstatement", async () => {

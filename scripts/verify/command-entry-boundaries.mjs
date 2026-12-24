@@ -540,6 +540,12 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
   "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)":
     "115f4e6756d267fc1736c37aeb66e4e43a0b5e37decdb494ab2e72ce1280d51e",
+  "tenant_guard.pause_recurring_gift(p_tenant uuid, p_group uuid, p_starts_on date, p_resumes_on date, p_rev integer, p_key text)":
+    "a97f8503176c84b55855d381acdd94622e5c253b4a8298e1d7762a94cdd5e68d",
+  "tenant_guard.preview_recurring_pause(p_tenant uuid, p_group uuid, p_action text, p_resumes_on date)":
+    "9311d3f8e3580d4fb45c45f0362e118cfb446539c0a5852fcd6e1f759969892e",
+  "tenant_guard.resume_recurring_gift(p_tenant uuid, p_group uuid, p_ends_on date, p_rev integer, p_key text)":
+    "096a5d686ce3ed9fe18c844aebda96f18ec1c3b0fc84c5141805971dd5157c53",
 });
 
 export function protectedEntry(command, frame, outerBlockHasHandler) {

@@ -128,6 +128,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -147,7 +148,9 @@ describe("AL-2671 R49b (FR-110): Sign out and continue, on the doorway", () => {
       });
 
       expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toBe(`${base}/login`);
+      expect(response.headers.get("location")).toBe(
+        `${base}/login?reason=signed_out`,
+      );
       expect(response.headers.get("cache-control")).toBe(
         "private, no-store, no-transform, max-age=0",
       );
@@ -161,6 +164,7 @@ describe("AL-2671 R49b (FR-110): Sign out and continue, on the doorway", () => {
   );
 
   it("sets exactly the cookies the ordinary sign-out sets, a session from before this release included", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const mine = session("mine");
     const old = session("old");
     const cookies = { [SESSION]: mine.value, [PRE_RELEASE]: old.value };
@@ -210,7 +214,9 @@ describe("AL-2671 R49b (FR-110): Sign out and continue, on the doorway", () => {
   it("goes to the sign-in page when nobody is signed in, so pressing twice is harmless", async () => {
     const response = await post();
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/admin/login");
+    expect(response.headers.get("location")).toBe(
+      "/admin/login?reason=signed_out",
+    );
     expect(provider).not.toHaveBeenCalled();
   });
 

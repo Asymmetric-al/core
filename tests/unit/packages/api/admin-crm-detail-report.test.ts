@@ -4,6 +4,7 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { staffGiftReaderRows } from "../../../../packages/api/tests/fixtures/staff-gift-readers";
+import { staffGiverRows } from "../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   standardWorker,
   WORKER_NAMES_SELECT,
@@ -14,6 +15,8 @@ import { z } from "zod";
 import { parseAdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 import { assert, describe, expect, it, vi } from "vitest";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
+import { ownRows } from "./admin/organization-funds-fixture";
+import { staffReportAnswer } from "./admin/staff-report-document";
 import { policies } from "./projection/fixtures";
 
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
@@ -198,14 +201,15 @@ const LOCKED_COLUMN = {
   code: "42501",
   details: null,
   hint: null,
-  message: "permission denied for table posted_gifts",
+  message: "permission denied",
 };
 
 function readsLockedColumn(route: string, params: URLSearchParams) {
   return (
-    route === "posted_gifts" &&
-    (params.has("donor_id") ||
-      /\*|\bdonor_id\b/.test(params.get("select") ?? "*"))
+    route === "donor_activities" ||
+    (["posted_gifts", "donor_pledges"].includes(route) &&
+      (params.has("donor_id") ||
+        /\*|\bdonor_id\b/.test(params.get("select") ?? "*")))
   );
 }
 
@@ -213,6 +217,7 @@ function createSupabaseFixture(
   tables: Record<string, Row[]>,
   donorError?: { code?: string; message: string },
   linkedTables: Record<string, Row[]> = tables,
+  seesGivers = true,
 ) {
   const selects = new Map<string, string[]>();
   const from = vi.fn();
@@ -255,6 +260,12 @@ function createSupabaseFixture(
       return gifts;
     }
 
+    const rows = staffGiverRows(name, tables, args);
+
+    if (rows) {
+      return rows;
+    }
+
     throw new Error(`Unexpected RPC ${name}`);
   });
 
@@ -262,9 +273,39 @@ function createSupabaseFixture(
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
 
+    if (route === "rpc/staff_giving_report_snapshot") {
+      return staffReportAnswer(
+        ownRows(tables, "tenant-1"),
+        await parsePostgrestJsonBody(init, z.json()),
+        { seesGivers },
+      );
+    }
+
     if (route.startsWith("rpc/")) {
       const args = await parsePostgrestJsonBody(init, parameters);
-      const rows = rpc(route.slice(4), args);
+      const reader = route.slice(4);
+      const rows = rpc(reader, args);
+      const columns = searchParams.get("select");
+
+      if (columns !== null) {
+        selects.set(reader, [...(selects.get(reader) ?? []), columns]);
+        const selected = new Set(columns.split(",").map((name) => name.trim()));
+
+        const missing = (searchParams.get("order") ?? "")
+          .split(",")
+          .map((sort) => sort.split(".")[0] ?? "")
+          .find((column) => column !== "" && !selected.has(column));
+
+        if (missing !== undefined) {
+          return Response.json(
+            {
+              code: "42703",
+              message: `column record.${missing} does not exist`,
+            },
+            { status: 400 },
+          );
+        }
+      }
 
       return Response.json(readRows(new QueryBuilder(rows), searchParams));
     }
@@ -412,6 +453,41 @@ describe("Phase 5 CRM donor detail and reports", () => {
       }),
     ).rejects.toMatchObject({ status: 404 });
     expect(client.from.mock.calls).toEqual([["donors"]]);
+  });
+
+  it("lists only the commitments and activities whose giver the caller may see", async () => {
+    const [pledge] = baseTables.donor_pledges;
+    const activity = baseTables.donor_activities[1];
+
+    assert.isDefined(pledge);
+    assert.isDefined(activity);
+
+    const detail = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donor_pledges: [
+          pledge,
+          { ...pledge, id: "pledge-withheld", giver_withheld: true },
+        ],
+        donor_activities: [
+          activity,
+          { ...activity, id: "activity-withheld", giver_withheld: true },
+        ],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.timeline.map((entry) => entry.id).toSorted()).toEqual([
+      "activity:activity-1",
+      "gift:donation-1",
+    ]);
+    expect(detail.support).toMatchObject({
+      activeRecurringCommitments: 1,
+      lifetimeGivingCents: 12_500,
+    });
+    expect(JSON.stringify(detail)).not.toContain("withheld");
   });
 
   it("builds donor care detail without making Twenty payment truth", async () => {
@@ -874,9 +950,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
       "posted_gift_effective_lines_for_staff",
+      "staff_donor_activities",
       "staff_donor_intake_gifts",
       "staff_donor_legacy_gifts",
       "staff_donor_legacy_gifts",
+      "staff_pledge_givers",
       "staff_receipt_delivery_states",
     ]);
     expect(client.selects.get("missionaries")).toEqual([WORKER_NAMES_SELECT]);
@@ -1384,10 +1462,15 @@ describe("Phase 5 CRM donor detail and reports", () => {
         ],
       };
 
-      const report = (search: string | null) =>
+      const report = (search: string | null, seesGivers: boolean) =>
         buildAdminCrmExportGroups({
           tenantId: "tenant-1",
-          sessionClient: createSupabaseFixture(tables).sessionClient,
+          sessionClient: createSupabaseFixture(
+            tables,
+            undefined,
+            tables,
+            seesGivers,
+          ).sessionClient,
           params: {
             slice: "donors",
             filters: { dateFrom: null, dateTo: null, search },
@@ -1396,10 +1479,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
       for (const staffRole of ["finance", "development"] as const) {
         for (const isTenantAdmin of [false, true]) {
-          const seesName = named || staffRole === "finance" || isTenantAdmin;
+          const seesGivers = staffRole === "finance" || isTenantAdmin;
+          const seesName = named || seesGivers;
 
           for (const search of [null, "Ada"]) {
-            const groups = await report(search);
+            const groups = await report(search, seesGivers);
             expect(groups.rows).toHaveLength(1);
 
             const exported = serializeAdminCrmReportCsv(
@@ -1421,15 +1505,12 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
             expect(exported.csv.includes("Ada Donor")).toBe(seesName);
             expect(exported.csv).not.toContain("Other tenant");
-            // The row is in the file unless a search hides it. The audit
-            // row, which every staff member reads, references a donor only
-            // when they made no anonymous choice; one who did is a count, for
-            // every audience (fix check G2, re-check H1).
             expect(exported.rowCount).toBe(!search || seesName ? 1 : 0);
-            expect(exported.groupIds).toHaveLength(named ? 1 : 0);
-            expect(exported.anonymousGroups).toBe(
-              !named && (!search || seesName) ? 1 : 0,
-            );
+            const masked = !named && !seesGivers && !search;
+            const audited = masked ? "donors:unassigned" : "donors:donor-1";
+            expect(exported.groupIds).toEqual(named || masked ? [audited] : []);
+            expect(exported.anonymousGroups).toBe(!named && seesGivers ? 1 : 0);
+            expect(JSON.stringify(groups).includes("donor-1")).toBe(seesName);
           }
         }
       }
@@ -1462,19 +1543,26 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const fields = policies("mission_control", "crm_report_groups", [
       { fieldKey: "label" },
       { fieldKey: "net_amount_cents" },
+      { fieldKey: "currency" },
     ]);
 
     expect(groups.rows).toHaveLength(1);
     const bound = serializeAdminCrmReportCsv(groups, assignment, fields);
     expect(bound.groupIds).toEqual(["funds:fund-1"]);
-    expect(bound.csv).toContain('"General Fund","12500"');
+    expect(bound.csv).toContain('"General Fund","12500","USD"');
     expect(() =>
       serializeAdminCrmReportCsv(
         {
           ...groups,
           rows: groups.rows.map((group) => ({
             ...group,
-            row: { ...group.row, amountCents: group.row.amountCents + 1 },
+            row: {
+              ...group.row,
+              amounts: group.row.amounts.map((amount) => ({
+                ...amount,
+                amountCents: amount.amountCents + 1,
+              })),
+            },
           })),
         },
         assignment,
@@ -1630,6 +1718,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         policies("mission_control", "crm_report_groups", [
           { fieldKey: "label" },
           { fieldKey: "net_amount_cents" },
+          { fieldKey: "currency" },
         ]),
       );
 
@@ -1647,6 +1736,20 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(parse("regions")).toThrow(z.ZodError);
     expect(parse("funds")()).toMatchObject({ slice: "funds" });
   });
+
+  it.each(["dateFrom", "dateTo"])(
+    "refuses a %s the calendar does not have, instead of moving it to the next month",
+    (bound) => {
+      const parse = (date: string) => () =>
+        parseAdminCrmReportParams(new URLSearchParams({ [bound]: date }));
+
+      expect(parse("2026-04-31")).toThrow(z.ZodError);
+      expect(parse("2026-02-29")).toThrow(z.ZodError);
+      expect(parse("2028-02-29")().filters).toMatchObject({
+        [bound]: "2028-02-29",
+      });
+    },
+  );
 
   it("A11: identity-restricted export treats a donor with named defaults whose posted gift in period was anonymous as anonymous and omits their group id from audit", async () => {
     const tables = {
@@ -1708,15 +1811,24 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ],
     };
 
-    const groups = await buildAdminCrmExportGroups({
-      tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables).sessionClient,
-      params: {
-        slice: "donors",
-        filters: { dateFrom: null, dateTo: null, search: null },
-      },
-    });
+    const groupsFor = (seesGivers: boolean) =>
+      buildAdminCrmExportGroups({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture(
+          tables,
+          undefined,
+          tables,
+          seesGivers,
+        ).sessionClient,
+        params: {
+          slice: "donors",
+          filters: { dateFrom: null, dateTo: null, search: null },
+        },
+      });
 
+    const groups = await groupsFor(true);
+    const withheldGroups = await groupsFor(false);
+    expect(JSON.stringify(withheldGroups)).not.toContain("donor-anon-gift");
     const anonGroup = groups.rows.find((r) => r.row.id === "donor-anon-gift");
     const namedGroup = groups.rows.find((r) => r.row.id === "donor-named-gift");
     expect(anonGroup?.anonymous).toBe(true);
@@ -1729,7 +1841,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ]);
 
     const restricted = serializeAdminCrmReportCsv(
-      groups,
+      withheldGroups,
       {
         assignmentId: "membership-dev",
         userId: "user-dev",
@@ -1745,8 +1857,12 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(restricted.csv).not.toContain("Secret Supporter");
     expect(restricted.csv).not.toContain("donor-anon-gift");
     expect(restricted.csv).toContain("Open Supporter");
-    expect(restricted.groupIds).toEqual(["donors:donor-named-gift"]);
-    expect(restricted.anonymousGroups).toBe(1);
+    expect(restricted.csv).toContain("Anonymous donor");
+    expect(restricted.groupIds).toEqual([
+      "donors:donor-named-gift",
+      "donors:unassigned",
+    ]);
+    expect(restricted.anonymousGroups).toBe(0);
 
     const finance = serializeAdminCrmReportCsv(
       groups,
@@ -1850,15 +1966,22 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ],
     };
 
-    const restricted = await buildAdminCrmReport({
-      tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables).sessionClient,
-      params: {
-        slice: "donors",
-        filters: { dateFrom: null, dateTo: null, search: null },
-      },
-      viewerAudience: "identity_restricted",
-    });
+    const report = (seesGivers: boolean, search: string | null = null) =>
+      buildAdminCrmReport({
+        tenantId: "tenant-1",
+        sessionClient: createSupabaseFixture(
+          tables,
+          undefined,
+          tables,
+          seesGivers,
+        ).sessionClient,
+        params: {
+          slice: "donors",
+          filters: { dateFrom: null, dateTo: null, search },
+        },
+      });
+
+    const restricted = await report(false);
 
     expect(JSON.stringify(restricted.rows)).not.toContain(
       "Hidden Imported Donor",
@@ -1883,43 +2006,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
       }),
     ]);
 
-    const defaultAudience = await buildAdminCrmReport({
-      tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables).sessionClient,
-      params: {
-        slice: "donors",
-        filters: { dateFrom: null, dateTo: null, search: null },
-      },
-    });
-
-    expect(JSON.stringify(defaultAudience.rows)).not.toContain(
-      "Hidden Imported Donor",
-    );
-    expect(JSON.stringify(defaultAudience.rows)).not.toContain(
-      "Missing Flag Donor",
-    );
-
-    const hiddenSearch = await buildAdminCrmReport({
-      tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables).sessionClient,
-      params: {
-        slice: "donors",
-        filters: { dateFrom: null, dateTo: null, search: "Hidden Imported" },
-      },
-      viewerAudience: "identity_restricted",
-    });
+    const hiddenSearch = await report(false, "Hidden Imported");
 
     expect(hiddenSearch.rows).toEqual([]);
 
-    const finance = await buildAdminCrmReport({
-      tenantId: "tenant-1",
-      sessionClient: createSupabaseFixture(tables).sessionClient,
-      params: {
-        slice: "donors",
-        filters: { dateFrom: null, dateTo: null, search: null },
-      },
-      viewerAudience: "finance",
-    });
+    const finance = await report(true);
 
     expect(finance.rows.map((row) => row.label)).toEqual([
       "Open Imported Donor",

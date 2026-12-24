@@ -8,8 +8,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { Stripe } from "../../../../packages/api/node_modules/stripe/esm/stripe.esm.node";
 import { proxy as adminProxy } from "../../../../apps/admin/proxy";
 import { createStripeClient } from "../../../../packages/api/src/stripe/client";
 import { createStripeConnectWebhookHandler } from "../../../../packages/api/src/stripe/connect-webhook";
@@ -586,6 +587,98 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
 
     expect(res.status).toBe(200);
     expect(db.rpcCalls.map((c) => c.fn)).toEqual(["claim_provider_event"]);
+  });
+
+  it.each([
+    ["before the event is claimed", [], []],
+    [
+      "after the event is claimed",
+      [
+        {
+          tenant_id: TENANT_A,
+          provider_account_id: "acct_alpha1",
+          livemode: false,
+        },
+      ],
+      ["claim_provider_event", "record_provider_event_failure"],
+    ],
+  ])(
+    "waits ten seconds in all for an account read whose answer never ends, %s, and asks Stripe to send the event again (AL-2671 FR-153)",
+    async (_label, mappings, calls) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+
+      const db = fakeDatabase({ mappings });
+      const provider = fakeProvider({});
+      const { promise: endless } = Promise.withResolvers<never>();
+      const retrieve = provider.client.v2.core.accounts.retrieve;
+      retrieve.mockReturnValue(endless);
+
+      const { rawBody, signature } = signed(thinEvent());
+      let settled = false;
+
+      const answered = handler(db, provider)
+        .POST(request(rawBody, signature))
+        .finally(() => {
+          settled = true;
+        });
+
+      await vi.waitFor(() => {
+        expect(retrieve).toHaveBeenCalledOnce();
+      });
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.waitFor(() => {
+        expect(settled).toBe(true);
+      });
+      const res = await answered;
+
+      expect(res.status).toBe(503);
+      await expect(res.json()).resolves.toMatchObject({
+        outcome: "account_fetch_failed",
+        retry: true,
+      });
+      expect(db.rpcCalls.map((c) => c.fn)).toEqual(calls);
+    },
+  );
+
+  it("gives its own Stripe client the same ten seconds for each answer (AL-2671 FR-153)", async () => {
+    const send = vi
+      .spyOn(
+        Object.getPrototypeOf(Stripe.createNodeHttpClient()),
+        "makeRequest",
+      )
+      .mockResolvedValue({
+        getStatusCode: () => 404,
+        getHeaders: () => ({}),
+        getRawResponse: () => ({}),
+        toStream: () => null,
+        toJSON: async () => ({ error: { message: "No such account" } }),
+      });
+
+    onTestFinished(() => {
+      send.mockRestore();
+    });
+
+    const db = fakeDatabase();
+    const { rawBody, signature } = signed(thinEvent());
+
+    const POST = createStripeConnectWebhookHandler({
+      getWebhookSecret: () => WEBHOOK_SECRET,
+      getSecretKey: () => "sk_test_platform",
+      adminClientFactory: () => ({ client: db.client, error: null }),
+    });
+
+    const res = await POST(request(rawBody, signature));
+    const sent = z.array(z.unknown()).parse(send.mock.lastCall);
+
+    expect(res.status).toBe(503);
+    expect(sent[2]).toMatch(/^\/v2\/core\/accounts\/acct_alpha1/);
+    expect(sent[7]).toBe(10_000);
   });
 
   it("records a retryable failure and asks Stripe to retry when the account cannot be re-read after the claim", async () => {

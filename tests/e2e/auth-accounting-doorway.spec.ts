@@ -9,6 +9,7 @@ import {
   createPerson,
   deletePerson,
   DEMO,
+  SECOND,
   signIn,
   withOwner,
 } from "./helpers/request-scope-reads";
@@ -20,6 +21,7 @@ const runTag = randomUUID().slice(0, 6);
 const screenshots = process.env.E2E_ACCOUNTING_SCREENSHOT_DIR;
 let finance: Person | null = null;
 let development: Person | null = null;
+let booksFinance: Person | null = null;
 
 function requirePerson(person: Person | null) {
   if (!person) {
@@ -85,6 +87,28 @@ async function storedPolicies() {
   });
 }
 
+async function storedBooks() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{
+      preparations: number;
+      decisions: string[];
+      destinations: number;
+    }>(
+      `select
+         (select count(*)::int from private.accounting_native_preparations where tenant_id = $1) as preparations,
+         (select coalesce(array_agg(outcome::text), '{}') from private.accounting_native_decisions where tenant_id = $1) as decisions,
+         (select count(*)::int from private.accounting_destinations where tenant_id = $1) as destinations`,
+      [SECOND],
+    );
+
+    return rows[0];
+  });
+}
+
 async function expectAccessible(page: Page) {
   const { violations } = await new AxeBuilder({ page })
     .include("main")
@@ -94,23 +118,34 @@ async function expectAccessible(page: Page) {
   expect(violations).toEqual([]);
 }
 
+const KEPT_TABLES = [
+  "accounting_destinations",
+  "accounting_native_decisions",
+  "accounting_native_preparations",
+  "accounting_policy_versions",
+] as const;
+
 async function removeRoots() {
   if (env?.dbUrl) {
     await withOwner(env, async (db) => {
       await db.query("begin");
+
+      for (const table of KEPT_TABLES) {
+        await db.query(
+          `alter table private.${table} disable trigger ${table}_no_mutate`,
+        );
+        await db.query(
+          `delete from private.${table} where tenant_id = any($1::uuid[])`,
+          [[DEMO, SECOND]],
+        );
+        await db.query(
+          `alter table private.${table} enable always trigger ${table}_no_mutate`,
+        );
+      }
+
       await db.query(
-        "alter table private.accounting_policy_versions disable trigger accounting_policy_versions_no_mutate",
-      );
-      await db.query(
-        "delete from private.accounting_policy_versions where tenant_id = $1",
-        [DEMO],
-      );
-      await db.query(
-        "alter table private.accounting_policy_versions enable always trigger accounting_policy_versions_no_mutate",
-      );
-      await db.query(
-        "delete from public.accounting_roots where tenant_id = $1",
-        [DEMO],
+        "delete from public.accounting_roots where tenant_id = any($1::uuid[])",
+        [[DEMO, SECOND]],
       );
       await db.query("commit");
     });
@@ -179,6 +214,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     development = await createPerson(env, `acct-dev-${runTag}`, [
       { role: "staff", tenantId: DEMO, staffRole: "development", admin: false },
     ]);
+    booksFinance = await createPerson(env, `acct-books-${runTag}`, [
+      { role: "staff", tenantId: SECOND, staffRole: "finance", admin: false },
+    ]);
 
     const baseURL = test.info().project.use.baseURL;
 
@@ -192,6 +230,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       `/${DEMO}/accounting`,
       "/api/admin/accounting",
       "/api/admin/accounting/policy",
+      "/api/admin/accounting/books",
     ]);
   });
 
@@ -203,6 +242,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await removeRoots();
     await deletePerson(env, finance);
     await deletePerson(env, development);
+    await deletePerson(env, booksFinance);
   });
 
   test("finance staff reach Ready for Accounting from the sidebar, choose nothing, and start setup by keyboard", async ({
@@ -226,7 +266,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(main.getByRole("combobox")).toHaveCount(0);
     await expect(main.getByRole("radiogroup")).toHaveCount(0);
     await expect(
-      main.getByRole("listitem", { name: "Books: Not set up yet" }),
+      main.getByRole("listitem", { name: "Books: Not managed in Asym" }),
     ).toBeVisible();
 
     const sources = main.getByRole("list", {
@@ -260,7 +300,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await page.keyboard.press("Enter");
 
     await expect(
-      main.getByText(/The rules for your gifts are below/),
+      main.getByText(/the rules for your gifts are below/),
     ).toBeVisible();
     await expect(startSetup).toHaveCount(0);
     await expect(
@@ -397,6 +437,152 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       },
     ]);
     await capture(page, "rules-replaced");
+  });
+
+  test("an organization that already has gifts reads why its books can't open from nothing", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const books = page.getByRole("region", {
+      name: "Where your books are kept",
+    });
+
+    await expect(
+      books.getByText("Not managed in Asym", { exact: true }),
+    ).toBeVisible();
+    await expect(books.getByText(/^Asym already holds/u)).toBeVisible();
+    await expect(books.getByRole("button")).toHaveCount(0);
+    await capture(page, "books-refused");
+  });
+
+  test("finance staff prepare books by keyboard, read that they can't start yet, and abandon them", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, booksFinance);
+    await page.goto(`/${SECOND}/accounting`);
+    await page.getByRole("button", { name: "Start setup" }).press("Enter");
+
+    const books = page.getByRole("region", {
+      name: "Where your books are kept",
+    });
+
+    const heading = books.getByRole("heading", { level: 2 });
+
+    const prepare = books.getByRole("button", {
+      name: "Prepare books in Asym",
+    });
+
+    await expect(
+      books.getByText("Not managed in Asym", { exact: true }),
+    ).toBeVisible();
+    await expect(books.getByText(/can’t start them yet/)).toBeVisible();
+    await capture(page, "books-not-managed");
+    await prepare.press("Enter");
+    await expect(heading).toBeFocused();
+
+    const save = books.getByRole("button", { name: "Save preparation" });
+    await save.press("Enter");
+
+    const problems = books
+      .getByRole("alert")
+      .filter({ has: page.locator("a") });
+
+    await expect(problems).toBeFocused();
+    await expect(problems.getByRole("link")).toHaveCount(7);
+    await expectAccessible(page);
+    await capture(page, "books-problems");
+    expect(await storedBooks()).toEqual({
+      preparations: 0,
+      decisions: [],
+      destinations: 0,
+    });
+
+    await problems.getByRole("link").first().press("Enter");
+    await expect(
+      books
+        .getByRole("radiogroup", { name: /already have books/ })
+        .getByRole("radio")
+        .first(),
+    ).toBeFocused();
+
+    for (const [question, answer] of [
+      [/already have books/, "No, it never kept books"],
+      [/accounting basis/, "Accrual"],
+      [/Which currency/, "U.S. dollars"],
+      [/hold, owe or expect/, "No"],
+      [/have field offices/, "No field offices"],
+    ] as const) {
+      await books
+        .getByRole("radiogroup", { name: question })
+        .getByRole("radio", { name: answer, exact: true })
+        .press("Space");
+    }
+
+    await books.getByRole("combobox").press("Enter");
+    await page.getByRole("option", { name: "January" }).press("Enter");
+    await books
+      .getByRole("radiogroup", { name: /should the books open/ })
+      .getByRole("radio")
+      .first()
+      .press("Space");
+    await books.getByRole("checkbox").press("Space");
+    await expect(books.getByRole("alert")).toHaveCount(0);
+    await capture(page, "books-preparing");
+    await save.press("Enter");
+
+    await expect(
+      books.getByText("Prepared, but can’t start yet"),
+    ).toBeVisible();
+    await expect(heading).toBeFocused();
+    await expect(
+      books.getByText("Not managed in Asym", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      books.getByRole("button", { name: "Approve and start" }),
+    ).toHaveCount(0);
+    expect(await storedBooks()).toEqual({
+      preparations: 1,
+      decisions: [],
+      destinations: 0,
+    });
+    await expectAccessible(page);
+    await capture(page, "books-prepared");
+
+    const abandon = books.getByRole("button", { name: "Abandon preparation" });
+    await abandon.press("Enter");
+    const reason = books.getByRole("textbox");
+    await expect(reason).toBeFocused();
+    await abandon.press("Enter");
+
+    const missing = books
+      .getByRole("alert")
+      .filter({ hasText: "Something is missing" });
+
+    await expect(missing).toBeFocused();
+    await missing.getByRole("link").press("Enter");
+    await expect(reason).toBeFocused();
+    await page.keyboard.type("We chose another opening date.");
+    await expect(reason).toHaveValue("We chose another opening date.");
+    await capture(page, "books-abandoning");
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoSidewaysScroll(page);
+    await abandon.press("Enter");
+    await expect(
+      books.getByRole("list", { name: "Abandoned preparations" }),
+    ).toContainText("We chose another opening date.");
+    await expect(heading).toBeFocused();
+    await expect(prepare).toBeVisible();
+    expect(await storedBooks()).toEqual({
+      preparations: 1,
+      decisions: ["abandoned"],
+      destinations: 0,
+    });
+    await expectAccessible(page);
+    await capture(page, "books-abandoned");
   });
 
   test("the page has no accessibility violation and no sideways scroll at 320 pixels", async ({

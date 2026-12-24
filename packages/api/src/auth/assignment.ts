@@ -1,7 +1,7 @@
 import { getAuthContext, requireAuth } from "@asym/auth/context";
 
 import { toErrorResponse } from "../shared/http-errors";
-import { readStaffSessionOf } from "./activity";
+import { answerEndedStaffSession, readStaffSessionOf } from "./activity";
 import { noStoreJson } from "./sign-in-answers";
 
 const unavailable = () => noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
@@ -27,10 +27,7 @@ export async function GET(request: Request) {
       }
 
       if (state === "expired") {
-        return noStoreJson(
-          { code: "SESSION_EXPIRED", error: "Sign in again." },
-          401,
-        );
+        return await answerEndedStaffSession(request);
       }
     }
 

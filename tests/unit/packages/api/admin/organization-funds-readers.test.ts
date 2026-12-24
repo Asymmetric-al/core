@@ -207,12 +207,10 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
 
     const body = summaryFunds.parse(await response.json());
 
-    expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
-    expect(
-      client.rpcCalls.filter(
-        (name) => name === "staff_organization_funds_awaiting_review",
-      ),
-    ).toHaveLength(1);
+    expect(client.rpcCalls.toSorted()).toEqual([
+      "staff_giving_report_snapshot",
+      "staff_organization_funds_awaiting_review",
+    ]);
     expect(serviceClient).not.toHaveBeenCalled();
     expect(client.fromCalls).not.toContain("dashboard_stats");
 
@@ -411,8 +409,8 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     expect(body.giftCount).toBe(row?.giftCount);
     expect(body.netGivingCents).toBe(row?.amountCents);
 
-    expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
-    expect(client.fromCalls).toContain("posted_gifts");
+    expect(client.rpcCalls).toEqual(["staff_giving_report_snapshot"]);
+    expect(client.fromCalls).toEqual(["funds"]);
     expect(serviceClient).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toContain("donor-");
     expect(JSON.stringify(body)).not.toContain("Internal care notes");

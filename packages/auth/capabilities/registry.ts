@@ -73,7 +73,8 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   },
   "accounting.manage_setup": {
     label: "Manage accounting setup",
-    description: "Start accounting setup for a legal entity.",
+    description:
+      "Start accounting setup for a legal entity, and prepare, abandon or approve its books in Asym.",
     domain: "accounting",
     source: "code",
   },
@@ -88,6 +89,20 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     label: "View Field Accounts",
     description:
       "Open Field Accounts and read whether they have started for a legal entity.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.view_assignments": {
+    label: "View support assignments",
+    description:
+      "Read the support assignments of a legal entity and the currency of their Field Accounts.",
+    domain: "field_accounts",
+    source: "code",
+  },
+  "field_accounts.manage_assignments": {
+    label: "Create support assignments",
+    description:
+      "Confirm the currency a legal entity’s Field Accounts use, and create a support assignment with its Field Account.",
     domain: "field_accounts",
     source: "code",
   },

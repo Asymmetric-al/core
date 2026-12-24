@@ -56,8 +56,7 @@ const OPERATOR_COMMANDS = new Set([
   "imports_switches",
 ]);
 
-export function memoryWorld(): World {
-  const A = randomUUID();
+export function memoryWorld(A: string = randomUUID()): World {
   const B = randomUUID();
   const operatorId = randomUUID();
 

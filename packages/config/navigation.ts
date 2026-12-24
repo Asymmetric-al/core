@@ -443,6 +443,13 @@ export const navigation: NavItem[] = [
         keywords: ["organization funds", "fund shortcuts", "restricted funds"],
       },
       {
+        id: "admin-approval-policy",
+        title: "Approval policy",
+        href: "/settings/approval-policy",
+        requiredCapability: "contributions.manage_settings",
+        keywords: ["refunds", "corrections", "approver", "two people"],
+      },
+      {
         id: "admin-sites",
         title: "Sites",
         href: "/settings/sites",
@@ -478,8 +485,9 @@ function hasAccessRule(rule: AccessRule): boolean {
 export function getNavItemsByRole(
   role: Role,
   capabilities?: readonly string[],
+  granted: readonly NavItem[] = [],
 ): NavItem[] {
-  return navigation.flatMap((item): NavItem[] => {
+  return [...navigation, ...granted].flatMap((item): NavItem[] => {
     if (!isAccessAllowed(item, role, capabilities)) {
       return [];
     }
@@ -508,8 +516,9 @@ export function getNavItemsByRole(
 export function getNavSectionsByRole(
   role: Role,
   capabilities?: readonly string[],
+  granted?: readonly NavItem[],
 ): { section: NavSection; label: string | null; items: NavItem[] }[] {
-  const items = getNavItemsByRole(role, capabilities);
+  const items = getNavItemsByRole(role, capabilities, granted);
 
   return NAV_SECTIONS.flatMap((section) => {
     const sectionItems = items.filter((item) => item.section === section);
@@ -527,6 +536,7 @@ export function getNavSectionsByRole(
  */
 export function findNavDestination(
   pathname: string,
+  granted: readonly NavItem[] = [],
 ): { item: NavItem; sub: NavSubItem | null } | null {
   const matches = (href: string) =>
     href === "/"
@@ -536,7 +546,7 @@ export function findNavDestination(
   let best: { item: NavItem; sub: NavSubItem | null; length: number } | null =
     null;
 
-  for (const item of navigation) {
+  for (const item of [...navigation, ...granted]) {
     if (matches(item.href) && item.href.length > (best?.length ?? -1)) {
       best = { item, sub: null, length: item.href.length };
     }

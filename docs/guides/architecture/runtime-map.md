@@ -149,6 +149,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | ---------- | -------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
 | admin      | `/api/admin/accounting`                                        | Node.js (no `runtime` segment export) | Caller-session Accounting doorway and setup (`withOperation`)           |
 | admin      | `/api/admin/accounting/policy`                                 | Node.js (no `runtime` segment export) | Caller-session accounting rules, read and confirm (`withOperation`)     |
+| admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                |
+| admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                   |
+| admin      | `/api/admin/accounting/books/approve`                          | Node.js (no `runtime` segment export) | Caller-session approval of a books start (`withOperation`)              |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |
@@ -163,6 +166,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Caller-session contribution summary (`withOperation`)                   |
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`) |
+| admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)     |
 | admin      | `/api/admin/recurring`                                         | Node.js (no `runtime` segment export) | Caller-token monthly gift list (`withOperation`)                        |
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                    |
@@ -353,6 +357,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/webhooks/stripe-payment-events`                          | Node.js (no `runtime` segment export) | Connected accounts payment events (`W8-R39`), admin client              |
 | donor      | `/api/[...slug]`                                               | Node.js (no `runtime` segment export) | Reserved-address miss: `404`, `no-store`, reads nothing                 |
 | donor      | `/api/account/claim`                                           | Node.js (no `runtime` segment export) | Requests a mailed giving-history link for the login and its entry Site  |
+| donor      | `/api/assignment`                                              | Node.js (no `runtime` segment export) | Whether the page's own assignment is live, asked by held pages          |
 | donor      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | donor      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
@@ -378,8 +383,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/recurring`                                         | Node.js (no `runtime` segment export) | Own monthly gifts, session client                                       |
 | donor      | `/api/donor/recurring/[groupId]/amount`                        | Node.js (no `runtime` segment export) | Own monthly gift amount change, session client                          |
 | donor      | `/api/donor/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Own monthly gift stop, session client                                   |
+| donor      | `/api/donor/recurring/[groupId]/pause`                         | Node.js (no `runtime` segment export) | Own monthly gift pause and its review, session client                   |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/confirm`        | Node.js (no `runtime` segment export) | Own monthly gift card change, Stripe SetupIntent, session client        |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/setup`          | Node.js (no `runtime` segment export) | Own monthly gift card setup, Stripe SetupIntent, session client         |
+| donor      | `/api/donor/recurring/[groupId]/resume`                        | Node.js (no `runtime` segment export) | Own monthly gift resume and its review, session client                  |
 | donor      | `/api/donor/recurring/[groupId]/skip`                          | Node.js (no `runtime` segment export) | Own monthly gift skip, session client                                   |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
 | donor      | `/api/donor/suspended/recurring`                               | Node.js (no `runtime` segment export) | Own live monthly gifts, organization suspended, session client          |
@@ -451,7 +458,7 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/[contributionId]`        | Node.js (no `runtime` segment export) | Caller-session gift detail (`withOperation`)                                                      |
 | admin | `/api/admin/contribution-operations/actions`                 | Node.js (no `runtime` segment export) | Staff approve, relink and queue single receipt resends on their own session using `withOperation` |
 | admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
-| admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                                                   |
+| admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Read and set the approval policy                                                                  |
 | admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |
 | admin | `/api/admin/contribution-operations/posted-changes/preview`  | Node.js (no `runtime` segment export) | Preview how a refund or a new amount is shared over the gift lines                                |
 | admin | `/api/admin/contributions/[contributionId]/deductibility`    | Node.js (no `runtime` segment export) | Caller-token read of what the donor received, by gift line                                        |

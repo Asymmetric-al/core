@@ -105,7 +105,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("#2364 criterion 6: the checkout config read takes only the publishable key, the connected account, the way back and the recipient's public name (AL-2681 part C item 48), and from a refusal only its code and the organization's website for the guest link (AL-2671)", async () => {
+test("#2364 criterion 6: the checkout config read takes only the publishable key, the connected account, the way back, the recipient's public name (AL-2681 part C item 48) and the public words of its funds (AL-695), and from a refusal only its code and the organization's website for the guest link (AL-2671)", async () => {
   const { CheckoutPageClient } =
     await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
 
@@ -126,6 +126,7 @@ test("#2364 criterion 6: the checkout config read takes only the publishable key
   });
   expect([...read].sort()).toEqual([
     "connectedAccountId",
+    "fundTerms",
     "publishableKey",
     "recipientName",
     "wayBackHost",

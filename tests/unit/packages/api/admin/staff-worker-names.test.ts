@@ -32,6 +32,7 @@ import {
   callerFetch,
   callerHeaders,
 } from "./organization-funds-fixture";
+import { staffReportAnswer } from "./staff-report-document";
 
 import { loadDesignationSetData } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET as contributionSheet } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -242,7 +243,6 @@ const NO_ROWS = new Set([
   "contribution_corrections",
   "contribution_operation_audit_events",
   "contribution_receipt_delivery_policies",
-  "donor_activities",
   "donor_merge_candidates",
   "donor_pledges",
   "email_send_logs",
@@ -255,6 +255,8 @@ const NO_ROWS = new Set([
 const NO_ANSWER = new Set([
   "crm_donor_posted_summaries",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_activities",
+  "staff_pledge_givers",
   "staff_receipt_delivery_states",
 ]);
 
@@ -293,9 +295,23 @@ async function answer(url: URL, request: Request): Promise<Response> {
       return Response.json(loginLabels(await request.json()));
     }
 
+    const args: unknown = await request.json();
+
+    if (name === "staff_giving_report_snapshot") {
+      return staffReportAnswer(
+        {
+          donations: tables.get("donations"),
+          missionaries: PEOPLE.flatMap(({ worker }) =>
+            worker.tenant_id === TENANT ? [worker] : [],
+          ),
+        },
+        args,
+      );
+    }
+
     const gifts = staffGiftReaderRows(
       name,
-      await request.json(),
+      args,
       Object.fromEntries(tables),
       TENANT,
     );
@@ -548,7 +564,10 @@ const SURFACES: [string, () => Promise<Shown>][] = [
           PEOPLE.map((at) => {
             const label = rows.find((row) => row.id === at.worker.id)?.label;
 
-            return [at.key, label === "Unassigned" ? null : (label ?? null)];
+            return [
+              at.key,
+              label === "Unnamed missionary" ? null : (label ?? null),
+            ];
           }),
         ),
       };

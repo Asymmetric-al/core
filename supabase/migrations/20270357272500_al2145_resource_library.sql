@@ -27,7 +27,7 @@
 --    curator typed into this form. Core never fetches the address.
 -- 5. The audience is a set of 'staff' and 'missionaries'. A draft may have
 --    none; a publication names at least one. There is no staff reader yet.
--- 6. authz.assignment_capabilities(uuid), replaced whole from 20270313036000
+-- 6. authz.assignment_capabilities(uuid), replaced whole from 20270357270000
 --    with one line added: ('tenant_administration',
 --    'workspace_resources.manage'), as packages/auth/capabilities/bundles.ts
 --    reads.
@@ -1196,6 +1196,8 @@ AS $function$
       ('staff_finance', 'accounting.manage_setup'),
       ('staff_finance', 'accounting.confirm_policy'),
       ('staff_finance', 'field_accounts.view'),
+      ('staff_finance', 'field_accounts.view_assignments'),
+      ('staff_finance', 'field_accounts.manage_assignments'),
 
       ('staff_mobilizer', 'web_studio.edit'),
       ('staff_mobilizer', 'updates.review'),
@@ -1250,6 +1252,8 @@ AS $function$
       ('tenant_administration', 'workspace_guide.manage'),
       ('tenant_administration', 'workspace_resources.manage'),
       ('tenant_administration', 'field_accounts.view'),
+      ('tenant_administration', 'field_accounts.view_assignments'),
+      ('tenant_administration', 'field_accounts.manage_assignments'),
 
       ('missionary_partners', 'partners.add')
   )
@@ -1270,9 +1274,11 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'contributions.retry_crm_post; AL-1041 adds accounting.view and '
   'accounting.manage_setup to finance staff and tenant administrators, and '
   'AL-1052 adds accounting.confirm_policy to the same two; AL-2147 '
-  'adds workspace_guide.manage to tenant administrators, and AL-1134 adds '
-  'field_accounts.view to finance staff and tenant administrators; AL-2145 '
-  'adds workspace_resources.manage to tenant administrators).';
+  'adds workspace_guide.manage to tenant administrators, AL-1134 adds '
+  'field_accounts.view to finance staff and tenant administrators, AL-1136 adds '
+  'field_accounts.view_assignments and field_accounts.manage_assignments to the '
+  'same two, and AL-2145 adds workspace_resources.manage to tenant '
+  'administrators).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)

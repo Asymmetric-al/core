@@ -80,13 +80,68 @@ describe("public CMS page contract", () => {
     ).toBe(
       "/checkout?missionary_id=123e4567-e89b-42d3-a456-426614174111&amount=50&frequency=monthly",
     );
+  });
 
-    expect(
-      resolvePublicCmsCtaHref({
-        fundId: "123e4567-e89b-42d3-a456-426614174222",
-        pageType: "project",
-        rawHref: "https://example.org/manual",
-      }),
-    ).toBe("/checkout?fund_id=123e4567-e89b-42d3-a456-426614174222");
+  describe("the one rule for a page's buttons", () => {
+    const WORKER = "123e4567-e89b-42d3-a456-426614174111";
+    const FUND = "123e4567-e89b-42d3-a456-426614174222";
+
+    const pages = {
+      missionary: { pageType: "missionary_giving", missionaryId: WORKER },
+      project: { pageType: "project", fundId: FUND },
+      standard: { pageType: "standard" },
+    } as const;
+
+    const checkout = {
+      missionary: `/checkout?missionary_id=${WORKER}`,
+      project: `/checkout?fund_id=${FUND}`,
+    } as const;
+
+    it.each(["missionary", "project"] as const)(
+      "sends an untouched Give button on a %s page to that page's own checkout",
+      (family) => {
+        expect(
+          resolvePublicCmsCtaHref({
+            ...pages[family],
+            label: "Give",
+            rawHref: "/give",
+          }),
+        ).toBe(checkout[family]);
+      },
+    );
+
+    it.each(["missionary", "project", "standard"] as const)(
+      "keeps the name and address an editor chose on a %s page",
+      (family) => {
+        for (const [label, rawHref, kept] of [
+          ["Give", "/about", "/about"],
+          ["Donate", "/give", "/give"],
+          ["Give monthly", "/give", "/give"],
+          ["Give", "/give/monthly", "/give/monthly"],
+          ["Give", "/give?fund_id=1", "/give?fund_id=1"],
+          ["Give", "https://example.org/give", "https://example.org/give"],
+          [null, "/give", "/give"],
+          ["Give", "//evil.example", null],
+          ["Give", null, null],
+        ] as const) {
+          expect(
+            resolvePublicCmsCtaHref({ ...pages[family], label, rawHref }),
+            `${label} ${rawHref}`,
+          ).toBe(kept);
+        }
+      },
+    );
+
+    it("gives a standard page no checkout, even when it still holds a worker and a fund", () => {
+      expect(
+        resolvePublicCmsCtaHref({
+          pageType: "standard",
+          missionaryId: WORKER,
+          fundId: FUND,
+          label: "Give",
+          rawHref: "/give",
+        }),
+      ).toBe("/give");
+    });
   });
 });

@@ -5,7 +5,6 @@ export const ACCOUNTING_AUTHORITIES = [
   { authority: "payment_processor", status: "not_available" },
   { authority: "bank", status: "not_set_up" },
   { authority: "asym_release", status: "not_available" },
-  { authority: "books", status: "not_set_up" },
 ] as const;
 
 const accountingAuthoritySchema = z.object({
@@ -14,7 +13,6 @@ const accountingAuthoritySchema = z.object({
     "payment_processor",
     "bank",
     "asym_release",
-    "books",
   ]),
   status: z.enum(["not_available", "not_set_up"]),
 });
@@ -217,3 +215,151 @@ export const policyConfirmedSchema = z.object({
 });
 
 export type PolicyConfirmed = z.infer<typeof policyConfirmedSchema>;
+
+export const BOOKS_STATES = ["not_managed", "external", "native"] as const;
+
+export const BOOKS_REASON_LIMIT = 500;
+
+export const BOOKS_YES_NO = ["none", "exist"] as const;
+
+export const BOOKS_FIELD_OFFICES = [
+  "none",
+  "all_usd",
+  "not_confirmed",
+] as const;
+
+export const booksAnswersSchema = z.strictObject({
+  outsideBooks: z.enum(BOOKS_YES_NO),
+  basis: z.enum(["accrual", "other"]),
+  currency: z.enum(["usd", "other"]),
+  foreignItems: z.enum(BOOKS_YES_NO),
+  fieldOffices: z.enum(BOOKS_FIELD_OFFICES),
+  fiscalYearFirstMonth: z.number().int().min(1).max(12),
+  openingDate: z.iso.date(),
+});
+
+export type BooksAnswers = z.infer<typeof booksAnswersSchema>;
+
+export const booksRefusalSchema = z.enum([
+  "answers_malformed",
+  "existing_books",
+  "basis_not_accrual",
+  "currency_not_usd",
+  "foreign_items",
+  "field_office_not_confirmed",
+  "opening_date_not_fiscal_year_start",
+  "opening_date_not_offered",
+  "attestation_missing",
+  "preparation_open",
+  "native_books_started",
+  "external_books_current",
+  "earlier_activity",
+  "preparation_out_of_date",
+  "opening_date_not_reached",
+  "second_person_needed",
+  "books_not_usable_yet",
+  "acceptance_missing",
+  "reason_missing",
+  "reason_too_long",
+]);
+
+export type BooksRefusal = z.infer<typeof booksRefusalSchema>;
+
+export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
+  answers_malformed:
+    "These answers can’t be used. Reload the page and try again.",
+  existing_books:
+    "This legal entity already has books, so its books in Asym must open with the closing balances of those books. Asym can’t do that yet. You’ll need a final trial balance and a list of what’s still open.",
+  basis_not_accrual:
+    "Asym will keep books on the accrual basis only. Keep these books where they are.",
+  currency_not_usd:
+    "Asym will keep books in U.S. dollars only. Keep these books where they are.",
+  foreign_items:
+    "Asym can’t keep books for a legal entity that holds, owes or is owed money in another currency.",
+  field_office_not_confirmed:
+    "First confirm that every field office keeps its money in U.S. dollars only.",
+  opening_date_not_fiscal_year_start:
+    "Books must open on the first day of a fiscal year.",
+  opening_date_not_offered:
+    "Books can open only on the first day of this fiscal year or the next one.",
+  attestation_missing: "Tick the box to confirm this.",
+  preparation_open:
+    "These books are already being prepared. Finish or abandon that first.",
+  native_books_started: "Asym already keeps these books.",
+  external_books_current:
+    "This legal entity’s books are kept in other accounting software. Asym can’t move them yet.",
+  earlier_activity:
+    "Asym already holds gifts or earlier books for this legal entity, so its books can’t open at zero. They’ll need an opening prepared from those records, and Asym can’t do that yet.",
+  preparation_out_of_date:
+    "What Asym asks has changed since this was prepared. Abandon it and prepare the books again.",
+  opening_date_not_reached: "The opening date hasn’t come yet.",
+  second_person_needed:
+    "Your organization asks for two people. Someone other than the person who prepared these books must approve them.",
+  books_not_usable_yet:
+    "Asym can prepare these books now, but it can’t start them yet. It still has to be able to record entries, close periods and give you reports.",
+  acceptance_missing: "Tick the box to approve the opening.",
+  reason_missing: "Give a reason.",
+  reason_too_long: `Keep the reason to ${BOOKS_REASON_LIMIT} characters or fewer.`,
+};
+
+export const BOOKS_CHANGED =
+  "These books changed since you opened this page. Check them again before you continue.";
+
+export const BOOKS_OVERTAKEN =
+  "Somebody else changed these books first, so your request wasn’t used. Check what they say now.";
+
+export const booksActivitySchema = z.enum(["gifts", "books"]);
+
+const booksPreparationSchema = z.object({
+  preparation: z.number().int().positive(),
+  answers: booksAnswersSchema,
+  attestation: z.string().min(1),
+  acceptance: z.string().min(1),
+  contentSha256: z.string().length(64),
+  attestedAt: z.string(),
+  attestedByName: z.string().nullable(),
+  waitingFor: z.array(booksRefusalSchema),
+  decision: z
+    .object({
+      outcome: z.enum(["approved", "abandoned"]),
+      reason: z.string(),
+      decidedAt: z.string(),
+      decidedByName: z.string().nullable(),
+    })
+    .nullable(),
+});
+
+export type BooksPreparation = z.infer<typeof booksPreparationSchema>;
+
+export const accountingBooksSchema = z.object({
+  legalEntityId: z.string(),
+  state: z.enum(BOOKS_STATES),
+  kind: z.enum(["quickbooks_online", "xero", "core_ledger"]).nullable(),
+  effectiveFrom: z.string().nullable(),
+  today: z.iso.date(),
+  earlierActivity: z.array(booksActivitySchema),
+  refusal: booksRefusalSchema.nullable(),
+  canStart: z.boolean(),
+  attestation: z.object({
+    text: z.string().min(1),
+    sha256: z.string().length(64),
+  }),
+  preparations: z.array(booksPreparationSchema),
+});
+
+export type AccountingBooks = z.infer<typeof accountingBooksSchema>;
+
+export const accountingBooksAnswerSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("found"), books: accountingBooksSchema }),
+  z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),
+]);
+
+export type AccountingBooksAnswer = z.infer<typeof accountingBooksAnswerSchema>;
+
+export const booksChangedSchema = z.object({
+  outcome: z.enum(["applied", "exact_replay"]),
+  legalEntityId: z.string(),
+  preparation: z.number().int().positive(),
+});
+
+export type BooksChanged = z.infer<typeof booksChangedSchema>;

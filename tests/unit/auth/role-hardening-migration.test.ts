@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -31,12 +31,35 @@ describe("auth role hardening migration artifacts", () => {
     expect(sql).not.toContain("raw_user_meta_data->>'role'");
   });
 
-  it("keeps canonical schema trigger donor-enforced", async () => {
-    const schemaSql = await read(path.join("supabase", "schema.sql"));
-    const handleNewUser = extractHandleNewUser(schemaSql);
+  it("keeps the handle_new_user in force, the newest migration's, from setting a role from sign-up metadata or anywhere else", async () => {
+    const dir = path.join("supabase", "migrations");
 
-    expect(handleNewUser).toContain("'donor'");
+    const files = (await readdir(path.join(repoRoot, dir)))
+      .filter((name) => /^\d{14}_.+\.sql$/.test(name))
+      .toSorted();
+
+    let newest = "";
+
+    for (const name of files) {
+      const sql = await read(path.join(dir, name));
+
+      if (
+        /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.handle_new_user\s*\(/m.test(
+          sql,
+        )
+      ) {
+        newest = sql;
+      }
+    }
+
+    const handleNewUser =
+      /^CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)[\s\S]*?\n\$function\$;/m.exec(
+        newest,
+      )?.[0] ?? "";
+
+    expect(handleNewUser).toContain("INSERT INTO public.profiles");
     expect(handleNewUser).not.toContain("raw_user_meta_data->>'role'");
+    expect(handleNewUser).not.toMatch(/\b(?:role|tenant_id)\b/);
   });
 
   it("keeps init migration trigger donor-enforced", async () => {

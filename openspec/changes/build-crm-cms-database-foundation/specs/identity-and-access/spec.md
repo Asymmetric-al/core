@@ -84,3 +84,105 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 - **WHEN** an open page cannot learn whether its assignment is live
 - **THEN** the page stays open
 - **AND** an answer whose last part arrived more than 2 seconds after it was asked for is not shown until the assignment is confirmed
+
+### Requirement: Typed Work Survives An Expired Session For The Same Person Only
+
+When a session with a Core time limit expires while a page of Mission Control, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the expiry, or was still waiting when the session ended, MUST NOT be sent by itself after the return.
+
+#### Scenario: The same person signs in again
+
+- **GIVEN** a person has typed half a note when their session expires
+- **WHEN** they sign in again in another tab
+- **THEN** the page shows the note as they left it, with the cursor where it was
+- **AND** saving it once records it once
+
+#### Scenario: A login without a time limit
+
+- **GIVEN** a donor or a missionary whose login has no staff membership, and so no Core time limit
+- **WHEN** their session ends
+- **THEN** no cover is shown, and unsaved typing is not promised to survive
+
+#### Scenario: Another person signs in at the same browser
+
+- **GIVEN** a page is covered with one person's unsaved typing
+- **WHEN** another person signs in
+- **THEN** the page never shows the typing to them
+- **AND** the typing is gone from the page
+
+#### Scenario: An automatic save met the expiry
+
+- **GIVEN** a page's automatic save was refused, or got no answer, because the session ended
+- **WHEN** the same person signs in again
+- **THEN** the page keeps what they typed
+- **AND** sends none of it until they edit or save it
+
+#### Scenario: A change was waiting its turn when the session ended
+
+- **GIVEN** a person pressed Publish while an earlier save of the same post was still under way
+- **WHEN** the session ends before that save is answered and the same person signs in again
+- **THEN** the post is not published
+- **AND** the page says that the last change may not have been saved
+
+### Requirement: A Covered Page Takes No Input
+
+While a page is covered, no key, press, focus change, paste or drop MUST reach anything outside the cover, and focus MUST stay in the cover or return to it. The cover's own controls MUST keep working by pointer, by keyboard and with a screen reader.
+
+#### Scenario: A press beside the cover, then Escape
+
+- **GIVEN** a page is covered while a dialog on it holds unsaved typing
+- **WHEN** the person presses beside the cover and then presses Escape
+- **THEN** the cover and the dialog under it both stay open
+- **AND** the typing is there when the same person signs in again
+
+#### Scenario: Back while a page is covered
+
+- **GIVEN** a page is covered and the person reached it from another page of the same app
+- **WHEN** the person presses the browser's Back button
+- **THEN** the covered page keeps its address and its typing, and the earlier page is not shown under the cover
+
+### Requirement: A Save That Met The Expiry Is Told
+
+When a change was refused or left unconfirmed because the session ended, the cover MUST say that it may not have been saved, and the page MUST say so again after the same person returns. Both MUST be announced to screen readers. The page MUST NOT say it when no change was refused or left unconfirmed.
+
+#### Scenario: Save is pressed after the session has expired
+
+- **GIVEN** a person's session has expired while they typed a note
+- **WHEN** they press Save
+- **THEN** the cover says that the last change may not have been saved
+- **AND** the page says so again after they sign in again
+- **AND** nothing is saved until they press Save again
+
+### Requirement: Kept Typing Is Discarded And Never Stored
+
+Typing kept behind a cover MUST be discarded when another person signs in, when a person signs out in any tab, when the person chooses to discard it, and after 12 hours. It MUST NOT be written to browser storage, a cookie, an address or a log.
+
+#### Scenario: A person signs out in another tab
+
+- **GIVEN** a page holds unsaved typing
+- **WHEN** the person signs out in another tab
+- **THEN** the page is wiped at once
+- **AND** it is wiped even when a request that was under way is told, after the sign-out, that the session expired
+
+### Requirement: Sign-In Says Why The Session Ended
+
+The sign-in page MUST say whether the session expired or the person signed out, and MUST ignore any other reason.
+
+#### Scenario: A session expired
+
+- **GIVEN** a person's session has expired
+- **WHEN** they open a page that needs a session
+- **THEN** the sign-in page says that the session expired
+- **AND** signing in returns them to the page they asked for
+
+#### Scenario: A person signs out
+
+- **GIVEN** a person is signed in
+- **WHEN** they press Sign out and it succeeds
+- **THEN** the sign-in page they land on says that they signed out
+- **AND** when it fails, they stay where they are and are told that it failed
+
+#### Scenario: An answer about an ended session arrives after the next sign-in
+
+- **GIVEN** a person's session has expired and they have signed in again
+- **WHEN** the answer to a session check of the expired session arrives late
+- **THEN** the new session goes on unchanged

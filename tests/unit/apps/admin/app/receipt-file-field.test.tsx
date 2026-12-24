@@ -153,6 +153,10 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       "Waiting for a replacement PDF with the current public names.",
     ],
     [
+      "awaiting_answer",
+      "Waiting: say what the donor received, and the receipt is made by itself.",
+    ],
+    [
       "awaiting_render",
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
     ],

@@ -6,12 +6,15 @@ import {
   UUID_PATTERN,
   noStoreJson,
 } from "./contract";
-import { currenciesOf } from "./summary";
 import { requireCrmAccess } from "../../crm/auth/access";
 import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { CRM_LOOKUP_CHUNK_SIZE } from "../crm/member-labels";
-import { buildAdminCrmReportGiftSets } from "../crm/reports/service";
+import {
+  singleCurrencyAmount,
+  summarizeCurrencies,
+} from "../crm/reports/currency-policy";
+import { reportCompleteness, toAmount } from "../crm/reports/service";
+import { readStaffReportSnapshot } from "../crm/reports/snapshot";
 
 import type {
   OperationContext,
@@ -59,36 +62,6 @@ async function readOrganizationFund(
   return fund;
 }
 
-async function readPostedDonationIds(
-  sessionClient: RequestSessionClient,
-  tenantId: string,
-  postedGiftIds: string[],
-): Promise<Map<string, string>> {
-  const donationByPostedGift = new Map<string, string>();
-
-  for (
-    let start = 0;
-    start < postedGiftIds.length;
-    start += CRM_LOOKUP_CHUNK_SIZE
-  ) {
-    const { data, error } = await sessionClient
-      .from("posted_gifts")
-      .select("id, donation_id")
-      .eq("tenant_id", tenantId)
-      .in("id", postedGiftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE));
-
-    assertRead(error, "Failed to load the posted gifts.");
-
-    for (const row of data ?? []) {
-      if (row.donation_id) {
-        donationByPostedGift.set(row.id, row.donation_id);
-      }
-    }
-  }
-
-  return donationByPostedGift;
-}
-
 export async function buildOrganizationFundGifts(input: {
   sessionClient: RequestSessionClient;
   tenantId: string;
@@ -102,63 +75,36 @@ export async function buildOrganizationFundGifts(input: {
       )
     : null;
 
-  const { giftSets, report } = await buildAdminCrmReportGiftSets({
-    params: {
-      filters: {
-        dateFrom: null,
-        dateTo: null,
-        fundKind: "organization",
-        search: null,
-      },
-      slice: "funds",
+  const snapshot = await readStaffReportSnapshot({
+    filters: {
+      dateFrom: null,
+      dateTo: null,
+      fundKind: "organization",
+      search: null,
     },
+    fundId: fund?.id ?? null,
+    purpose: "members",
     sessionClient: input.sessionClient,
-    tenantId: input.tenantId,
+    slice: "funds",
   });
 
-  const rows = fund
-    ? report.rows.filter((row) => row.id === fund.id)
-    : report.rows;
-
-  const giftIds = new Set(
-    rows.flatMap((row) => [...(giftSets.byRow.get(row.id) ?? [])]),
-  );
-
-  const postedGiftIds = [...giftIds].filter((id) => giftSets.posted.has(id));
-
-  const donationByPostedGift = await readPostedDonationIds(
-    input.sessionClient,
-    input.tenantId,
-    postedGiftIds,
-  );
-
-  const donationIds = new Set<string>();
-
-  for (const id of giftIds) {
-    const donationId = giftSets.posted.has(id)
-      ? donationByPostedGift.get(id)
-      : id;
-
-    if (donationId) {
-      donationIds.add(donationId);
-    }
+  if (!snapshot.members) {
+    throw new Error("The giving report left out the gifts behind the fund.");
   }
 
-  const currencies = [
-    ...new Set(rows.flatMap((row) => currenciesOf(row.metadata))),
-  ].sort();
-
-  const amountCents = rows.reduce((sum, row) => sum + row.amountCents, 0);
+  const completeness = reportCompleteness(snapshot);
+  const amounts = snapshot.totals.amounts.map(toAmount);
 
   return {
     completeness: {
-      ...report.completeness,
+      ...completeness,
       complete:
-        report.completeness.complete &&
-        postedGiftIds.every((id) => donationByPostedGift.has(id)),
+        completeness.complete && snapshot.members.gifts_without_donation === 0,
     },
-    currencies,
-    donationIds: [...donationIds].sort(),
+    currencies: summarizeCurrencies(amounts).currencies.map((code) =>
+      code.toLowerCase(),
+    ),
+    donationIds: snapshot.members.donation_ids,
     fund: fund
       ? {
           id: fund.id,
@@ -167,8 +113,8 @@ export async function buildOrganizationFundGifts(input: {
           restrictionClass: fund.restriction_class,
         }
       : null,
-    giftCount: giftIds.size,
-    netGivingCents: currencies.length > 1 ? null : amountCents,
+    giftCount: snapshot.totals.gift_count,
+    netGivingCents: singleCurrencyAmount(amounts),
   };
 }
 

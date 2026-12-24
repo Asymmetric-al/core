@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
@@ -20,6 +21,7 @@ import {
   holdsLegacyGift,
   toWorkerLegacyGift,
 } from "../../../../../packages/api/src/shared/effective-legacy-gifts";
+import { staffReportAnswer } from "../admin/staff-report-document";
 import {
   StrictTableQuery,
   strictTableClient,
@@ -74,7 +76,6 @@ function createFakeClient(
 
       if (
         name === "missionary_posted_gift_history" ||
-        name === "posted_gift_effective_lines_for_staff" ||
         name === "missionary_own_pledge_rows"
       ) {
         return answer(name, []);
@@ -133,6 +134,13 @@ function createFakeClient(
     }
 
     const params = url.searchParams;
+
+    if (name === "staff_giving_report_snapshot") {
+      return staffReportAnswer(
+        tables,
+        await parsePostgrestJsonBody(init, z.json()),
+      );
+    }
 
     if (
       name === "missionaries" &&

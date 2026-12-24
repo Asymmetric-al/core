@@ -8,6 +8,7 @@ import {
   replayOffSignInScreens,
   scrubInviteFragmentFromUrl,
 } from "@asym/lib/monitoring/sentry-policy";
+import { hearTraversalsFirst } from "@asym/ui/lib/traversals";
 import {
   addIntegration,
   browserSessionIntegration,
@@ -19,6 +20,8 @@ import {
 import { listenForBack } from "@/components/studio/back-listener";
 
 captureAndStripInviteFragment();
+
+hearTraversalsFirst();
 
 listenForBack();
 

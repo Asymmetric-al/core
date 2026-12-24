@@ -28,6 +28,12 @@ const ACCOUNTING = [
   "accounting.confirm_policy",
 ] as const;
 
+const FIELD_ACCOUNTS = [
+  "field_accounts.view",
+  "field_accounts.view_assignments",
+  "field_accounts.manage_assignments",
+] as const;
+
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
 
 const PERMISSIONS_PROPOSER = [
@@ -56,7 +62,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     ...STAFF_CONTENT,
     ...FINANCE_STAFF,
     ...ACCOUNTING,
-    "field_accounts.view",
+    ...FIELD_ACCOUNTS,
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...DONOR_CARE],
   staff_development: [...STAFF_CONTENT, ...DONOR_CARE, "web_studio.publish"],
@@ -73,7 +79,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     ...ACCOUNTING,
     "workspace_guide.manage",
     "workspace_resources.manage",
-    "field_accounts.view",
+    ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: PERMISSIONS_VIEWER,
   permissions_proposer: PERMISSIONS_PROPOSER,

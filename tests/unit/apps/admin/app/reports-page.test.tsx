@@ -310,7 +310,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
 
     expect(view.getByRole("note").textContent).toContain(
-      "only the most recent 50000 gifts",
+      "only the most recent 50,000 gifts",
     );
     expect(view.queryByRole("figure")).toBeNull();
     expect(
@@ -1104,6 +1104,18 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     });
     expect(view.getByText("Could not load reports")).toBeTruthy();
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
+  });
+
+  it("says a period is too large to add up, with no figure beside it", async () => {
+    const tooLarge =
+      "This period holds too much giving to add up at once. Choose a shorter period.";
+
+    reportResponse = Response.json({ error: tooLarge }, { status: 422 });
+
+    const view = await renderWithUrl(<ReportsPage />);
+
+    expect(view.getByText(tooLarge)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/\$\d/);
   });
 
   it("does not keep mock report data or fake AI generation in the page source", () => {

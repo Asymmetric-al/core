@@ -111,6 +111,8 @@ AS $function$
       ('staff_finance', 'accounting.manage_setup'),
       ('staff_finance', 'accounting.confirm_policy'),
       ('staff_finance', 'field_accounts.view'),
+      ('staff_finance', 'field_accounts.view_assignments'),
+      ('staff_finance', 'field_accounts.manage_assignments'),
 
       ('staff_mobilizer', 'web_studio.edit'),
       ('staff_mobilizer', 'updates.review'),
@@ -164,6 +166,8 @@ AS $function$
       ('tenant_administration', 'accounting.confirm_policy'),
       ('tenant_administration', 'workspace_guide.manage'),
       ('tenant_administration', 'field_accounts.view'),
+      ('tenant_administration', 'field_accounts.view_assignments'),
+      ('tenant_administration', 'field_accounts.manage_assignments'),
 
       ('missionary_partners', 'partners.add')
   )
@@ -184,8 +188,10 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'contributions.retry_crm_post; AL-1041 adds accounting.view and '
   'accounting.manage_setup to finance staff and tenant administrators, and '
   'AL-1052 adds accounting.confirm_policy to the same two; AL-2147 '
-  'adds workspace_guide.manage to tenant administrators, and AL-1134 adds '
-  'field_accounts.view to finance staff and tenant administrators).';
+  'adds workspace_guide.manage to tenant administrators, AL-1134 adds '
+  'field_accounts.view to finance staff and tenant administrators, and AL-1136 '
+  'adds field_accounts.view_assignments and field_accounts.manage_assignments '
+  'to the same two).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)

@@ -27,6 +27,11 @@ export type RecurringProviderRequest = AccountRequest & {
   remainingMs?: () => number;
 };
 
+export type RecurringCollectionPause = {
+  behavior: "void" | "keep_as_draft" | "mark_uncollectible";
+  resumesAt: number | null;
+} | null;
+
 export type RecurringProviderAnswer =
   | {
       result: "succeeded";
@@ -39,8 +44,13 @@ export type RecurringProviderAnswer =
       items?: { lineId: string; itemId: string; priceId: string | null }[];
       status?: string;
       paymentMethod?: RecurringPaymentSummary;
+      pauseCollection?: RecurringCollectionPause;
     }
-  | { result: "refused" | "not_performed" | "unknown"; errorCode: string };
+  | {
+      result: "refused" | "not_performed" | "unknown";
+      errorCode: string;
+      pauseCollection?: RecurringCollectionPause;
+    };
 
 type ProviderOperation = (
   input: RecurringProviderRequest,
@@ -53,6 +63,9 @@ export type RecurringProviderAdapter = {
   cancelSubscription: ProviderOperation;
   disableInvoiceAutoAdvance: ProviderOperation;
   skipOccurrence: ProviderOperation;
+  pauseCollection: ProviderOperation;
+  resumeCollection: ProviderOperation;
+  checkCollection: ProviderOperation;
 };
 
 type InvoiceRequest = AccountRequest & { invoiceId: string };
@@ -155,6 +168,42 @@ const line = z.object({
   is_fee_cover: z.boolean(),
 });
 
+const pause = z.object({
+  state: z.enum([
+    "requested",
+    "paused",
+    "uncertain",
+    "failed",
+    "resume_requested",
+    "resume_uncertain",
+    "resume_blocked",
+    "changed",
+  ]),
+  starts_on: z.iso.date().nullable(),
+  resumes_on: z.iso.date().nullable(),
+  first_date: z.iso.date().nullish(),
+  reason: z.string().nullish(),
+});
+
+export type RecurringPause = z.infer<typeof pause>;
+
+export const RecurringPausePreview = z.object({
+  action: z.enum(["pause", "resume"]),
+  revision: z.int().nonnegative(),
+  starts_on: z.iso.date().nullable(),
+  resumes_on: z.iso.date().nullable(),
+  ends_on: z.iso.date().nullable(),
+  today_goes_through: z.boolean(),
+  today_stays_paused: z.boolean(),
+  first_paused: z.iso.date().nullable(),
+  paused_count: z.int().nonnegative().nullable(),
+  paused_dates: z.array(z.iso.date()),
+  next_dates: z.array(z.iso.date()),
+  final_date: z.iso.date().nullable(),
+});
+
+export type RecurringPausePreviewRow = z.infer<typeof RecurringPausePreview>;
+
 const commitment = z.object({
   group_id: z.uuid(),
   status,
@@ -175,6 +224,8 @@ const commitment = z.object({
     })
     .nullish(),
   skipped_dates: z.array(z.iso.date()).optional(),
+  paused_dates: z.array(z.iso.date()).optional(),
+  pause: pause.nullish(),
   invoice_status: invoiceStatus.nullable(),
 });
 
@@ -182,6 +233,8 @@ export const VerifiedDonorCommitment = commitment.extend({
   unverified: z.never().optional(),
   can_edit: z.boolean().optional(),
   can_skip: z.boolean().optional(),
+  can_pause: z.boolean().optional(),
+  can_resume: z.boolean().optional(),
   following_date: z.iso.date().nullish(),
   can_request_stop: z.boolean().optional(),
   card_change: z
@@ -234,6 +287,7 @@ export const StaffCommitment = commitment.extend({
   donor_label: z.string().trim().min(1).nullish(),
   has_failed_invoice: z.boolean().optional(),
   needs_proof: z.boolean(),
+  is_anonymous: z.boolean().nullish(),
   cases: z.array(
     z.object({
       case_id: z.uuid(),
@@ -242,6 +296,7 @@ export const StaffCommitment = commitment.extend({
         "retry_fired_anyway",
         "unexpected_period",
         "skipped_date_paid",
+        "paused_date_paid",
       ]),
       expected_cents: z.int().nonnegative().nullable(),
       paid_cents: z.int().nonnegative(),
@@ -274,6 +329,12 @@ export const MissionarySupportLine = z.object({
   status,
   next_date: z.iso.date().nullable(),
   skipped_next: z.iso.date().nullish(),
+  pause: z
+    .object({
+      resumes_on: z.iso.date().nullable(),
+      indefinite: z.boolean(),
+    })
+    .nullish(),
   skipped_dates: z.array(z.iso.date()).optional(),
   invoice_status: invoiceStatus.nullable(),
 });

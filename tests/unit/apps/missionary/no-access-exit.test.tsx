@@ -105,9 +105,12 @@ test("keeps the exit pending, reports failure, and allows a retry", async () => 
   await act(async () => {
     retry.resolve(Response.json({ ok: true }));
   });
-  expect(loadDocument).toHaveBeenCalledExactlyOnceWith("/login", {
-    replace: false,
-  });
+  expect(loadDocument).toHaveBeenCalledExactlyOnceWith(
+    "/login?reason=signed_out",
+    {
+      replace: false,
+    },
+  );
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -136,9 +139,12 @@ test("leaves successful redirect and session cleanup with the existing operation
       success.resolve(Response.json({ ok: true }));
     });
     expect(cleaned).toHaveBeenCalledOnce();
-    expect(loadDocument).toHaveBeenCalledExactlyOnceWith("/login", {
-      replace: false,
-    });
+    expect(loadDocument).toHaveBeenCalledExactlyOnceWith(
+      "/login?reason=signed_out",
+      {
+        replace: false,
+      },
+    );
   } finally {
     unregister();
   }

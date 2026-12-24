@@ -3,8 +3,11 @@
 export {
   useDonorRecurring,
   useMonthlyChange,
+  useMonthlyPauseReview,
   type MonthlyCardSetup,
+  type MonthlyChange,
   type MonthlyGiftSource,
+  type MonthlyPauseChoice,
 } from "./donor-recurring";
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
@@ -120,6 +123,7 @@ export {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
+  type MissionControlAttentionDestination,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 
