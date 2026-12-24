@@ -1,7 +1,10 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { copyOfDatabase } from "../issue-1041/accounting-effects-harness";
+import {
+  copyOfDatabase,
+  enter,
+} from "../issue-1041/accounting-effects-harness";
 import {
   giftIn,
   included,
@@ -173,12 +176,36 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("never makes a gift toward the same missionary wait for the release", () =>
+    it("keeps the mapping as it is while one gift is admitted by itself", () =>
+      withTwoSessions(async ({ mission: { org }, gift, s1 }) => {
+        await enter(s1, org.tenant);
+
+        const { rows } = await s1.query(
+          "SELECT outcome FROM private.accounting_gift_admission($1, $2, $3)",
+          [org.tenant, org.entity, gift],
+        );
+
+        expect(rows).toStrictEqual([{ outcome: "ready" }]);
+
+        const { rows: free } = await db.query(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS free",
+          [`accounting_mapping:${org.tenant}`],
+        );
+
+        expect(free).toStrictEqual([{ free: false }]);
+        await commit(s1);
+      }));
+
+    it("never makes a gift toward the same missionary, or a change to the missionary, wait for the release", () =>
       withTwoSessions(async ({ mission: { org, ada }, s1, s2 }) => {
         const args = releasing(org, await reviewOf(s1, org));
         await expect(release(s1, org, args)).resolves.toMatchObject(APPLIED);
         await role(s2, null);
         await s2.query("SET LOCAL lock_timeout = '2s'");
+        await s2.query(
+          "SELECT id FROM public.missionaries WHERE id = $1 FOR UPDATE",
+          [ada],
+        );
         await giftIn(s2, org, -1, [{ amount: 900, missionary: ada }], 8);
         await commit(s2);
         await commit(s1);

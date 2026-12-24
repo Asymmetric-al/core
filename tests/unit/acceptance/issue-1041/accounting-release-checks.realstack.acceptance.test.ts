@@ -1122,8 +1122,9 @@ describe.skipIf(!ADMIN_URL)(
           readRow(JSON.parse(readText(one.effect_content))),
         );
 
-        const lines = listAt(effect, "lines").map((line) =>
-          line.side === "debit" ? { ...line, fund_id: null } : line,
+        const lines = listAt(effect, "lines").map(
+          ({ missionary_id: _missionary, ...line }) =>
+            line.side === "debit" ? { ...line, fund_id: null } : line,
         );
 
         const effectText = JSON.stringify({

@@ -816,35 +816,42 @@ describe.skipIf(!ADMIN_URL)(
         edit: (row: JsonObject) => JsonObject,
       ) => rows.map((row) => (row.missionary_id === null ? row : edit(row)));
 
-      const rewritten = async (
-        graph: Graph,
-        table: typeof INTENTS | typeof ENTRIES,
-        column: "effect" | "content",
-        swap: (text: string) => string,
-      ) => {
-        const name = column === "effect" ? "effect_content" : "content";
-
-        const digest = column === "effect" ? "effect_sha256" : "content_sha256";
-
-        const row = only(graph[table]);
-        const text = swap(readText(row[name]));
-
+      const digestOf = async (text: string) => {
         const { rows } = await db.query(
           "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex') AS digest",
           [text],
         );
 
-        return {
-          ...graph,
-          [table]: [
-            {
-              ...row,
-              [name]: text,
-              [digest]: readText(readRow(rows[0]).digest),
-            },
-          ],
-        };
+        return readText(readRow(rows[0]).digest);
       };
+
+      const withItsDigests = async (graph: Graph) => {
+        let text = JSON.stringify(graph);
+
+        for (const [table, name, digest] of [
+          [INTENTS, "intent_content", "intent_sha256"],
+          [INTENTS, "effect_content", "effect_sha256"],
+          [INTENTS, "coverage_content", "coverage_sha256"],
+          [RELEASES, "review_content", "review_sha256"],
+          [RELEASES, "mapping_coverage_content", "mapping_coverage_sha256"],
+          [ENTRIES, "content", "content_sha256"],
+          [EVIDENCE, "content", "content_sha256"],
+        ] as const) {
+          const now: Graph = JSON.parse(text);
+          const row = only(now[table]);
+          text = text.replaceAll(
+            readText(row[digest]),
+            await digestOf(readText(row[name])),
+          );
+        }
+
+        const whole: Graph = JSON.parse(text);
+
+        return whole;
+      };
+
+      const swapped = (graph: Graph, from: string, to: string): Graph =>
+        JSON.parse(JSON.stringify(graph).replaceAll(from, to));
 
       async function graphOf() {
         const mission = await missionBooks(db);
@@ -869,86 +876,48 @@ describe.skipIf(!ADMIN_URL)(
           const { graph, ada, ben } = await graphOf();
           const named = instead === "ben" ? ben : null;
 
-          const planted = await rewritten(
-            {
-              ...graph,
-              [ENTRY_LINES]: edited(graph[ENTRY_LINES], (row) => ({
-                ...row,
-                missionary_id: named,
-              })),
-            },
-            ENTRIES,
-            "content",
-            (text) =>
-              text.replace(
-                `"missionary_id": "${ada}"`,
-                `"missionary_id": ${named === null ? "null" : `"${named}"`}`,
-              ),
-          );
+          const entry = only(graph[ENTRIES]);
+
+          const planted = await withItsDigests({
+            ...graph,
+            [ENTRY_LINES]: edited(graph[ENTRY_LINES], (row) => ({
+              ...row,
+              missionary_id: named,
+            })),
+            [ENTRIES]: [
+              {
+                ...entry,
+                content: readText(entry.content).replace(
+                  `"missionary_id": "${ada}"`,
+                  `"missionary_id": ${JSON.stringify(named)}`,
+                ),
+              },
+            ],
+          });
 
           await expect(commitOf(db, planted)).resolves.toBe(refusal);
         }),
       );
 
-      it("refuses an effect that names another missionary than its gift", () =>
+      it("refuses an effect that names another missionary than its gift, also one with the same program Fund", () =>
         inTx(db, async () => {
           const { graph, ada, ben } = await graphOf();
 
-          const planted = await rewritten(
-            {
-              ...graph,
-              [LINES]: edited(graph[LINES], (row) => ({
-                ...row,
-                missionary_id: ben,
-              })),
-            },
-            INTENTS,
-            "effect",
-            (text) => text.replaceAll(ada, ben),
-          );
-
-          await expect(commitOf(db, planted)).resolves.toBe(
-            "accounting_effect_incomplete",
-          );
+          await expect(
+            commitOf(db, await withItsDigests(swapped(graph, ada, ben))),
+          ).resolves.toBe("accounting_effect_incomplete");
         }));
 
       it("refuses a Fund that the mapping of the release doesn't give the missionary", () =>
         inTx(db, async () => {
           const { graph, org, program } = await graphOf();
-          const swap = (text: string) => text.replaceAll(program, org.fund);
 
-          const digestOf = async (text: string) => {
-            const { rows } = await db.query(
-              "SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex') AS digest",
-              [text],
-            );
-
-            return readText(readRow(rows[0]).digest);
-          };
-
-          let text = swap(JSON.stringify(graph));
-
-          for (const [table, name, digest] of [
-            [INTENTS, "intent_content", "intent_sha256"],
-            [INTENTS, "effect_content", "effect_sha256"],
-            [INTENTS, "coverage_content", "coverage_sha256"],
-            [RELEASES, "review_content", "review_sha256"],
-            [RELEASES, "mapping_coverage_content", "mapping_coverage_sha256"],
-            [ENTRIES, "content", "content_sha256"],
-            [EVIDENCE, "content", "content_sha256"],
-          ] as const) {
-            const now: Graph = JSON.parse(text);
-            const row = only(now[table]);
-            text = text.replaceAll(
-              readText(row[digest]),
-              await digestOf(readText(row[name])),
-            );
-          }
-
-          const planted: Graph = JSON.parse(text);
-          await expect(commitOf(db, planted)).resolves.toBe(
-            "accounting_release_incomplete",
-          );
+          await expect(
+            commitOf(
+              db,
+              await withItsDigests(swapped(graph, program, org.fund)),
+            ),
+          ).resolves.toBe("accounting_release_incomplete");
         }));
 
       it("refuses a missionary on a debit, on fee cover and on an opening", () =>
