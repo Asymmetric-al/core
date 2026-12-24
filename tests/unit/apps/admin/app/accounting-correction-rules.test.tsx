@@ -250,9 +250,9 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
   it("links each unanswered question from the summary, by keyboard, and sends nothing", async () => {
     const view = show();
     fireEvent.click(await confirmButton(view));
-    const title = await view.findByText("The rules aren’t confirmed yet");
+    await view.findByText("The rules aren’t confirmed yet");
     await waitFor(() =>
-      expect(document.activeElement?.contains(title)).toBe(true),
+      expect(document.activeElement).toBe(view.getByRole("alert")),
     );
 
     for (const [link, group] of [
@@ -465,6 +465,18 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
         "Finance staff and administrators of this organization can change these rules.",
       ),
     ).toBeTruthy();
+    expect(view.queryByRole("button")).toBeNull();
+  });
+
+  it("asks a person who can only look nothing before there are rules", async () => {
+    const view = show(false);
+    await view.findByText("Not confirmed yet");
+    expect(
+      view.getByText(
+        "Finance staff and administrators of this organization can confirm these rules.",
+      ),
+    ).toBeTruthy();
+    expect(view.queryByRole("radio")).toBeNull();
     expect(view.queryByRole("button")).toBeNull();
   });
 
