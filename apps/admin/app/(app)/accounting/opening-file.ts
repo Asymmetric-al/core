@@ -9,8 +9,9 @@ import {
   csvSafeCell,
   startsFormula,
 } from "@asym/lib/csv";
+import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import { proposeSeparator, readText } from "@asym/lib/import/text";
-import type { ImportTargetProfile, ImportTextRow } from "@asym/lib/import/text";
+import type { ImportTextRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import { centsOf, plainAmount } from "./amounts";
@@ -53,20 +54,11 @@ const COLUMNS: readonly Column[] = [
 
 export const OPENING_HEADINGS = COLUMNS.map((column) => HEADINGS[column]);
 
-const PROFILE: ImportTargetProfile = {
-  id: "opening-lines",
-  version: "1",
-  purpose: "Lines of an opening package",
-  fields: [],
-  bounds: {
-    maxRows: OPENING_LINE_LIMIT,
-    maxSlots: OPENING_LINE_LIMIT * 40,
-    maxCellBytes: 4096,
-    maxColumns: 40,
-  },
-};
+const PROFILE = importProfiles.current("opening-lines");
 
-export const OPENING_FILE_BYTES = 2 * 1024 * 1024;
+const TOO_LONG = `This file has more than ${OPENING_LINE_LIMIT} lines.`;
+
+export const OPENING_FILE_BYTES = PROFILE.maxFileBytes.csv;
 
 export interface OpeningNames {
   readonly funds: readonly {
@@ -274,8 +266,18 @@ export function readOpeningFile(
   bytes: Uint8Array,
   names: OpeningNames,
 ): OpeningFileRead {
+  const check = checkImportFile(
+    PROFILE,
+    { type: "csv", sizeBytes: bytes.byteLength },
+    [],
+  );
+
+  if (!check.ok) {
+    return unreadable("This file is larger than 2 MB.");
+  }
+
   const source = { sourceRef: "opening-lines", sourceDigest: "", bytes };
-  const separator = proposeSeparator(source, { fileType: "csv" });
+  const separator = proposeSeparator(source, { fileType: check.type });
 
   if (!separator.ok) {
     return unreadable(
@@ -286,13 +288,13 @@ export function readOpeningFile(
   const text = readText(
     source,
     { separator: separator.value ?? ",", headerRow: 1 },
-    PROFILE,
+    check.target,
   );
 
   if (!text.ok) {
     return unreadable(
       text.code === "rows_exceeded"
-        ? `This file has more than ${OPENING_LINE_LIMIT} lines.`
+        ? TOO_LONG
         : "Asym can’t read this file. Save it as CSV with UTF-8 and try again.",
     );
   }
@@ -303,6 +305,10 @@ export function readOpeningFile(
 
   if (places === undefined) {
     return unreadable(wrong);
+  }
+
+  if (text.value.rows.length > OPENING_LINE_LIMIT) {
+    return unreadable(TOO_LONG);
   }
 
   if (text.value.rows.length === 0) {

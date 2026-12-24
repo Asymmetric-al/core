@@ -142,6 +142,15 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
     expect(answer.state === "unreadable" ? answer.message : "").toMatch(why);
   });
 
+  it("refuses a file that is larger than the limit", () => {
+    expect(readOpeningFile(new Uint8Array(2 * 1024 * 1024 + 1), names)).toEqual(
+      {
+        state: "unreadable",
+        message: "This file is larger than 2 MB.",
+      },
+    );
+  });
+
   it("holds 500 lines and refuses 501", () => {
     const rows = (count: number) => [
       OPENING_HEADINGS.join(","),
@@ -150,6 +159,12 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
 
     const full = read(...rows(500));
     expect(full.state === "read" ? full.lines : []).toHaveLength(500);
-    expect(read(...rows(501))).toMatchObject({ state: "unreadable" });
+
+    for (const count of [501, 502]) {
+      expect(read(...rows(count))).toEqual({
+        state: "unreadable",
+        message: "This file has more than 500 lines.",
+      });
+    }
   });
 });
