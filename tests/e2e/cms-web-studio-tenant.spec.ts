@@ -2057,7 +2057,7 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
 
   try {
     await page.goto(`${base}/web-studio/collections/navigation`);
-    await markDocument(page);
+    await expect(page).toHaveURL(/[?&]limit=10/);
     await page
       .getByRole("link", { name: `Back ${stamp}` })
       .first()
