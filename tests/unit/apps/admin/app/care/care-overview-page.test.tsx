@@ -26,6 +26,10 @@ function showDashboard(fetchDashboard: () => Promise<Response>) {
       return Promise.resolve(Response.json({ user: null }));
     }
 
+    if (url === "/api/admin/member-care/emergency-access/reviews") {
+      return Promise.resolve(Response.json({ reviews: [] }));
+    }
+
     if (url !== "/api/admin/member-care/dashboard") {
       throw new Error("Unexpected dashboard request");
     }

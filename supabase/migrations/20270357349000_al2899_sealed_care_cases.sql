@@ -960,20 +960,16 @@ BEGIN
          ), '[]'::JSONB)
     INTO v_items
     FROM (
-      SELECT DISTINCT ON (told.emergency_id, told.own_case_id) told.*
+      SELECT DISTINCT ON (told.emergency_id, CASE WHEN told.audience = 'participant' THEN told.case_id END) told.*
         FROM (
           SELECT r.id, r.emergency_id, r.case_id, r.taken_over_at, c.purpose,
                  e.user_id, e.reason, e.started_at, e.expires_at, e.ended_at,
-                 who.audience,
-                 CASE WHEN who.audience = 'participant' THEN r.case_id END AS own_case_id
+                 tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) AS audience
             FROM private.sealed_care_emergency_reviews AS r
             JOIN private.sealed_care_emergencies AS e
               ON e.tenant_id = r.tenant_id AND e.id = r.emergency_id
             LEFT JOIN private.sealed_care_cases AS c
               ON c.tenant_id = r.tenant_id AND c.id = r.case_id
-           CROSS JOIN LATERAL (
-             SELECT tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) AS audience
-           ) AS who
            WHERE r.tenant_id = v_ctx.tenant_id
              AND r.reviewed_at IS NULL
         ) AS told
@@ -992,7 +988,7 @@ BEGIN
                  AND pt.left_at IS NULL
             )
           )
-       ORDER BY told.emergency_id, told.own_case_id, told.id
+       ORDER BY told.emergency_id, CASE WHEN told.audience = 'participant' THEN told.case_id END, told.id
     ) AS item;
 
   RETURN pg_catalog.jsonb_build_object('reviews', v_items);
@@ -1577,6 +1573,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_note TEXT;
   v_review_ids UUID[];
+  v_settled RECORD;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
@@ -1626,7 +1623,7 @@ BEGIN
     RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
   END IF;
 
-  WITH settled AS (
+  FOR v_settled IN
     UPDATE private.sealed_care_emergency_reviews AS r
        SET reviewed_at = pg_catalog.clock_timestamp(),
            reviewed_by = v_ctx.actor_id,
@@ -1638,10 +1635,10 @@ BEGIN
          OR tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) = 'carer'
        )
     RETURNING r.tenant_id, r.case_id, r.emergency_id
-  )
-  INSERT INTO private.sealed_care_log (tenant_id, case_id, emergency_id, actor_user_id, action)
-  SELECT settled.tenant_id, settled.case_id, settled.emergency_id, v_ctx.actor_id, 'emergency_reviewed'
-    FROM settled;
+  LOOP
+    INSERT INTO private.sealed_care_log (tenant_id, case_id, emergency_id, actor_user_id, action)
+    VALUES (v_settled.tenant_id, v_settled.case_id, v_settled.emergency_id, v_ctx.actor_id, 'emergency_reviewed');
+  END LOOP;
 
   RETURN pg_catalog.jsonb_build_object('changed', true);
 END;
