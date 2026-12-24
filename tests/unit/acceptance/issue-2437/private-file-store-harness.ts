@@ -122,9 +122,6 @@ export async function removeTestKind(db: pg.Client) {
 
   await db.query("COMMIT");
   await db.query("DELETE FROM private.file_removals");
-  await db.query(
-    "SELECT set_config('storage.allow_delete_query', 'true', FALSE)",
-  );
   await db.query("DELETE FROM storage.objects WHERE bucket_id = $1", [
     KIND_ROW.bucket,
   ]);
@@ -134,6 +131,10 @@ export async function removeTestKind(db: pg.Client) {
 }
 
 export async function plantTestKind(db: pg.Client) {
+  await db.query(
+    "SELECT set_config('storage.allow_delete_query', 'true', FALSE)",
+  );
+
   const { rows } = await db.query(
     "SELECT 1 FROM private.file_kinds WHERE kind = $1",
     [KIND],

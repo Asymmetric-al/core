@@ -438,6 +438,23 @@ describe.skipIf(!READY)("AL-2437: private files on real Storage", () => {
     });
   });
 
+  it("lets Core's own server key neither change nor delete the record of an opening", async () => {
+    const file = await kept();
+    await contentsFor(reader, file.fileId);
+    const before = await files.openings(file.fileId);
+    const records = () => admin.from("audit_logs");
+
+    for (const { error } of [
+      await records().update({ action: "x" }).eq("resource_id", file.fileId),
+      await records().delete().eq("resource_id", file.fileId),
+    ]) {
+      expect(error?.code).toBe("42501");
+    }
+
+    expect(before).toHaveLength(1);
+    await expect(files.openings(file.fileId)).resolves.toEqual(before);
+  });
+
   it("clears an abandoned upload, also what its link puts back, and leaves a kept file", async () => {
     const abandoned = await sent();
     const used = await kept();

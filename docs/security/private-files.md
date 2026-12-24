@@ -60,7 +60,8 @@ Every opening that `tenant_guard.open_file` allows or refuses writes one row in
 `public.audit_logs`, in the transaction that answers: who, under which
 membership, when, which file, its kind, the purpose, and the refusal if there
 was one. The row holds no file name, no address and no link. The roles that
-requests and jobs use cannot change or delete it.
+requests and jobs use cannot change or delete it, `service_role` included: the
+migration takes that right away, for every row in `public.audit_logs`.
 
 - A refusal is an answer, `{"opened": false, "refusal": "…"}`, and not an error,
   because an error would undo the record. A command must return that answer

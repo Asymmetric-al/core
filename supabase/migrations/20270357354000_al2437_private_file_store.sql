@@ -32,9 +32,11 @@
 --    independent source obligation and hold remains separately attributable"
 --    (AC29-D12-01).
 -- 5. tenant_guard.open_file writes one public.audit_logs row for every opening
---    it allows or refuses, in the transaction that answers. No role that
---    requests or jobs use can change or delete a row there. It answers a
+--    it allows or refuses, in the transaction that answers. It answers a
 --    refusal and does not raise one, because an error would undo the record.
+--    This file takes UPDATE, DELETE and TRUNCATE on public.audit_logs from
+--    service_role, which Supabase's default grants gave it: no role that
+--    requests or jobs use can then change or delete a record.
 -- 6. Deleting an unkept row queues its bytes in private.file_removals. An
 --    upload link outlives its row, so the bytes are deleted at once, once more
 --    after the link has ended, and a last time one day later for an upload that
@@ -49,7 +51,8 @@
 -- 8. The private bucket private-files, with no storage.objects policy.
 --
 -- Expand only: new tables, view, functions, bucket and grants. Nothing that the
--- running release uses is changed.
+-- running release uses is changed: with service_role it only reads and inserts
+-- audit rows, and no function that runs as service_role changes one.
 --
 -- Locks: every table is new and empty. The foreign keys to public.tenants take
 -- SHARE ROW EXCLUSIVE on it until COMMIT, without a scan. lock_timeout is 5s.
@@ -1321,6 +1324,8 @@ ALTER FUNCTION public.finish_file_removal(UUID, INTEGER, TEXT) OWNER TO postgres
 REVOKE ALL ON FUNCTION public.finish_file_removal(UUID, INTEGER, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.finish_file_removal(UUID, INTEGER, TEXT) TO service_role;
+
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_logs FROM service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
