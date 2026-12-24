@@ -30,6 +30,7 @@ import {
 import type { CallerName } from "./private-reads-fixture";
 
 const MIGRATION = "20270356510000_al3552_staff_gift_giver_readers.sql";
+const LATER_PAGE = "20270357290000_al2671_staff_worker_names.sql";
 
 const PAGE =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
@@ -475,14 +476,15 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount;
 
-      const installed = await definition();
-      expect(installed).toContain("public.staff_pledge_givers()");
-
       await during(
         async () => {
-          await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
+          await db.query(migrationBody(`${MIG}/rollback_${LATER_PAGE}`));
         },
         async () => {
+          const installed = await definition();
+          expect(installed).toContain("public.staff_pledge_givers()");
+
+          await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
           await expect(left()).resolves.toBe(0);
           await expect(definition()).resolves.not.toContain(
             "staff_pledge_givers",
