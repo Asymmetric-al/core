@@ -41,9 +41,16 @@ interface Row {
   [column: string]: Json | undefined;
 }
 
+interface Asked {
+  name: string;
+  body: unknown;
+}
+
 interface Workspace {
   partner?: Row;
-  posted?: Row[];
+  partners?: Row[];
+  asked?: Asked[];
+  withPostedGift?: string[] | "unavailable";
   older?: Row[] | "unavailable";
   activities?: Row[];
   hidden?: string[];
@@ -91,6 +98,14 @@ const named: Row = {
   has_active_pledge: false,
 };
 
+const givenTwice: Row = {
+  ...named,
+  total_given: 9000,
+  first_gift_date: "2025-02-03",
+  last_gift_date: "2026-12-10T00:00:00+00:00",
+  last_gift_amount: 5000,
+};
+
 const hiddenFromWorker: Row = {
   ...named,
   name: null,
@@ -99,26 +114,6 @@ const hiddenFromWorker: Row = {
   location: null,
   named_to_worker: false,
 };
-
-function postedLine(cents: number, overrides: Row = {}): Row {
-  return {
-    tenant_id: TENANT,
-    posted_gift_id: "a0000000-0000-4000-8000-000000000001",
-    donation_id: "b0000000-0000-4000-8000-000000000001",
-    fund_id: null,
-    missionary_id: WORKER,
-    legal_entity_id: "c0000000-0000-4000-8000-000000000001",
-    donor_id: PARTNER,
-    is_anonymous: false,
-    gift_date: "2026-12-10",
-    currency: "usd",
-    effective_amount_cents: cents,
-    fee_cover_amount_cents: 0,
-    recorded_outside_asym: false,
-    posted_at: "2026-12-10T00:00:00Z",
-    ...overrides,
-  };
-}
 
 function olderGift(overrides: Row = {}): Row {
   return {
@@ -141,7 +136,9 @@ function olderGift(overrides: Row = {}): Row {
 
 function workspaceClient({
   partner = named,
-  posted = [],
+  partners = [partner],
+  asked = [],
+  withPostedGift = [],
   older = [],
   activities = [],
   hidden = [],
@@ -151,9 +148,14 @@ function workspaceClient({
       "rpc/missionary_own_workspace_record",
       [{ id: WORKER, tenant_id: TENANT }],
     ],
-    ["rpc/missionary_own_partners", [partner]],
+    ["rpc/missionary_own_partners", partners],
     ["rpc/missionary_own_donor_activities", activities],
-    ["rpc/missionary_posted_effective_lines", posted],
+    [
+      "rpc/missionary_partners_with_gifts",
+      withPostedGift === "unavailable"
+        ? []
+        : withPostedGift.map((donor_id) => ({ donor_id })),
+    ],
     ["rpc/missionary_own_legacy_gifts", older === "unavailable" ? [] : older],
     ["rpc/missionary_own_pledge_rows", []],
     [
@@ -174,6 +176,7 @@ function workspaceClient({
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = pathname.replace("/rest/v1/", "");
+    asked.push({ name, body: init?.body });
 
     if (name === "rpc/missionary_monthly_support") {
       return Response.json(NO_MONTHLY_SUPPORT);
@@ -182,7 +185,11 @@ function workspaceClient({
     const rows = tables.get(name);
     assert.isDefined(rows, `unexpected read of ${name}`);
 
-    if (name === "rpc/missionary_own_legacy_gifts" && older === "unavailable") {
+    if (
+      (name === "rpc/missionary_own_legacy_gifts" && older === "unavailable") ||
+      (name === "rpc/missionary_partners_with_gifts" &&
+        withPostedGift === "unavailable")
+    ) {
       return Response.json(
         { code: "57014", message: `statement timeout for ${PARTNER}` },
         { status: 500 },
@@ -228,7 +235,7 @@ function workspaceClient({
   });
 }
 
-async function readPartner(workspace: Workspace) {
+async function readPartners(workspace: Workspace) {
   const { donors } = await getMissionaryDonorRows({
     sessionClient: workspaceClient(workspace),
     assignmentId: "44444444-4444-4444-8444-444444444444",
@@ -236,7 +243,11 @@ async function readPartner(workspace: Workspace) {
     tenantId: TENANT,
   });
 
-  const [row] = donors;
+  return donors;
+}
+
+async function readPartner(workspace: Workspace) {
+  const [row] = await readPartners(workspace);
   assert.isDefined(row);
 
   return row;
@@ -315,7 +326,7 @@ const NOTHING_TO_SHOW = {
 
 describe("what Partners says about a partner's gifts, from the server's own reader (FR-99)", () => {
   it.each<[string, Workspace]>([
-    ["a posted gift refunded in full", { posted: [postedLine(0)] }],
+    ["a posted gift refunded in full", { withPostedGift: [PARTNER] }],
     ["a completed gift in the older format", { older: [olderGift()] }],
     [
       "an older-format gift refunded in full",
@@ -348,13 +359,13 @@ describe("what Partners says about a partner's gifts, from the server's own read
   });
 
   it("names the empty Giving tab without claiming there were no gifts", async () => {
-    await expect(openPartner({ posted: [postedLine(0)] })).resolves.toEqual(
+    await expect(openPartner({ withPostedGift: [PARTNER] })).resolves.toEqual(
       NOTHING_TO_SHOW,
     );
   });
 
   it("gives the date of a posted gift still in effect", async () => {
-    await expect(openPartner({ posted: [postedLine(5000)] })).resolves.toEqual({
+    await expect(openPartner({ partner: givenTwice })).resolves.toEqual({
       ...NOTHING_TO_SHOW,
       lastGift: "Dec 10, 2026",
     });
@@ -397,29 +408,48 @@ describe("what Partners says about a partner's gifts, from the server's own read
     await expect(openPartner(workspace)).resolves.toEqual(NO_GIFTS);
   });
 
-  it.each<[string, Workspace]>([
-    [
-      "posted",
-      { posted: [postedLine(5000, { donor_id: null, is_anonymous: true })] },
-    ],
-    [
-      "posted, with one line still naming them",
+  it("answers the same as for no gifts when a named partner's only older-format gift was given anonymously, so the gift stays hidden", async () => {
+    await expect(
+      readPartner({ older: [olderGift({ donor_id: null })] }),
+    ).resolves.toEqual(await readPartner({}));
+  });
+
+  it.each([
+    ["", []],
+    [", also when the first gift date itself is hidden", ["first_gift_date"]],
+  ])("dates a partner from the first posted gift%s", async (_label, hidden) => {
+    await expect(
+      readPartner({ partner: givenTwice, hidden }),
+    ).resolves.toMatchObject({
+      joined_date: "2025-02-03",
+      last_gift_date: "2026-12-10T00:00:00+00:00",
+      has_gift_history: true,
+    });
+  });
+
+  it("asks which partners have a gift only for those without a gift date", async () => {
+    const quiet = "d0000000-0000-4000-8000-000000000002";
+    const asked: Asked[] = [];
+
+    await readPartners({
+      partners: [givenTwice, { ...named, id: quiet, name: "Quiet Partner" }],
+      asked,
+    });
+
+    expect(asked.filter(({ name }) => name.endsWith("_with_gifts"))).toEqual([
       {
-        posted: [
-          postedLine(0),
-          postedLine(0, { donor_id: null, is_anonymous: true }),
-        ],
+        name: "rpc/missionary_partners_with_gifts",
+        body: JSON.stringify({ p_donor_ids: [quiet] }),
       },
-    ],
-    ["older-format", { older: [olderGift({ donor_id: null })] }],
-  ])(
-    "answers the same as for no gifts when a named partner's only gift was given anonymously (%s), so the gift stays hidden",
-    async (_label, workspace) => {
-      await expect(readPartner(workspace)).resolves.toEqual(
-        await readPartner({}),
-      );
-    },
-  );
+    ]);
+
+    asked.length = 0;
+    await readPartners({ partners: [givenTwice], asked });
+
+    expect(
+      asked.filter(({ name }) => /_with_gifts|_legacy_gifts/u.test(name)),
+    ).toEqual([]);
+  });
 
   it("still lists the partner when older-format gifts can't be read, with the history unknown", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -440,16 +470,42 @@ describe("what Partners says about a partner's gifts, from the server's own read
     );
   });
 
+  it("still lists the partner when posted gifts can't be read, with the history unknown", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      readPartner({ withPostedGift: "unavailable" }),
+    ).resolves.toEqual({
+      ...(await readPartner({})),
+      has_gift_history: null,
+    });
+    expect(logged.mock.calls).toEqual([
+      [
+        "[missionary.partners.gift-history] Request failed",
+        expect.objectContaining({ code: "57014" }),
+      ],
+    ]);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(PARTNER);
+  });
+
+  it("still knows of an older-format gift when posted gifts can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      readPartner({ withPostedGift: "unavailable", older: [olderGift()] }),
+    ).resolves.toMatchObject({ has_gift_history: true });
+  });
+
   it("still knows of a posted gift when older-format gifts can't be read", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      readPartner({ older: "unavailable", posted: [postedLine(0)] }),
+      readPartner({ older: "unavailable", withPostedGift: [PARTNER] }),
     ).resolves.toMatchObject({ has_gift_history: true });
   });
 
   it("keeps an anonymous partner's wording, and answers the same with and without gifts", async () => {
-    const gifts = { posted: [postedLine(0)], older: [olderGift()] };
+    const gifts = { withPostedGift: [PARTNER], older: [olderGift()] };
 
     await expect(
       readPartner({ partner: hiddenFromWorker, ...gifts }),
@@ -466,7 +522,7 @@ describe("what Partners says about a partner's gifts, from the server's own read
     const hidden = ["last_gift_date"];
 
     await expect(
-      readPartner({ hidden, posted: [postedLine(0)] }),
+      readPartner({ hidden, withPostedGift: [PARTNER] }),
     ).resolves.toEqual(await readPartner({ hidden }));
     await expect(openPartner({ hidden })).resolves.toEqual(NOTHING_TO_SHOW);
   });

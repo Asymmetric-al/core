@@ -361,6 +361,37 @@ describe("buildNeedsYou and the task counts", () => {
   it("claims nothing about tasks while the counts are on their way", () => {
     expect(itemsWith("loading")).toEqual([]);
   });
+
+  it.each([
+    [
+      TWO_OVERDUE,
+      [
+        "2 overdue tasks",
+        "Couldn’t check for gifts to thank",
+        "Couldn’t check follow requests",
+      ],
+    ],
+    [
+      "unavailable" as const,
+      [
+        "Couldn’t check for overdue tasks",
+        "Couldn’t check for gifts to thank",
+        "Couldn’t check follow requests",
+      ],
+    ],
+  ])(
+    "keeps overdue tasks above gifts that couldn’t be checked",
+    (tasks, titles) => {
+      const items = buildNeedsYou({
+        snapshot: snapshot({ recentGifts: null }),
+        tasks,
+        followRequestCount: null,
+        now: NOW,
+      });
+
+      expect(items.map((item) => item.title)).toEqual(titles);
+    },
+  );
 });
 
 describe("recentGifts", () => {

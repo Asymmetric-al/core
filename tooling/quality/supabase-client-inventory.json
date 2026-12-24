@@ -11175,7 +11175,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 142,
+    "line": 137,
     "column": 1,
     "kind": "wrapper",
     "name": "workspaceClient",
@@ -11184,7 +11184,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 174,
+    "line": 176,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11193,7 +11193,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 233,
+    "line": 240,
     "column": 20,
     "kind": "call",
     "name": "workspaceClient",
@@ -17156,7 +17156,7 @@
   {
     "file": "tests/unit/packages/api/field-policies/reader.test.ts",
     "scope": "test",
-    "line": 31,
+    "line": 32,
     "column": 23,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17904,6 +17904,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
+    "scope": "test",
+    "line": 103,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
     "scope": "test",
     "line": 31,
@@ -17951,7 +17960,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
     "scope": "test",
-    "line": 158,
+    "line": 165,
     "column": 38,
     "kind": "call",
     "name": "client",
@@ -18341,7 +18350,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 661,
+    "line": 662,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -18350,7 +18359,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 999,
+    "line": 1000,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -18359,7 +18368,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1089,
+    "line": 1090,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -18368,7 +18377,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1140,
+    "line": 1141,
     "column": 42,
     "kind": "call",
     "name": "createFakeClient",
@@ -18377,7 +18386,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1168,
+    "line": 1169,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -18386,7 +18395,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1252,
+    "line": 1253,
     "column": 47,
     "kind": "call",
     "name": "createFakeClient",
@@ -18395,7 +18404,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1288,
+    "line": 1289,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -18404,7 +18413,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1346,
+    "line": 1347,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -18413,7 +18422,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1390,
+    "line": 1391,
     "column": 26,
     "kind": "call",
     "name": "createFakeClient",
@@ -18422,7 +18431,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1475,
+    "line": 1476,
     "column": 36,
     "kind": "call",
     "name": "createFakeClient",
@@ -18431,7 +18440,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1509,
+    "line": 1510,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -18440,7 +18449,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1556,
+    "line": 1557,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -18449,7 +18458,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1614,
+    "line": 1615,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -18458,7 +18467,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1780,
+    "line": 1781,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -18467,7 +18476,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1907,
+    "line": 1908,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -18476,7 +18485,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1987,
+    "line": 1988,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -19055,7 +19064,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 536,
+    "line": 537,
     "column": 5,
     "kind": "wrapper",
     "name": "portalClient",
@@ -19064,7 +19073,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 537,
+    "line": 538,
     "column": 14,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19073,7 +19082,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 569,
+    "line": 570,
     "column": 36,
     "kind": "call",
     "name": "portalClient",
@@ -19082,7 +19091,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 614,
+    "line": 615,
     "column": 28,
     "kind": "call",
     "name": "portalClient",
@@ -19091,7 +19100,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 642,
+    "line": 643,
     "column": 26,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19100,7 +19109,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 661,
+    "line": 662,
     "column": 26,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19109,7 +19118,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 687,
+    "line": 688,
     "column": 28,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19118,7 +19127,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 702,
+    "line": 703,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19127,7 +19136,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 730,
+    "line": 731,
     "column": 28,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19136,7 +19145,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 751,
+    "line": 752,
     "column": 26,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19145,7 +19154,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 801,
+    "line": 802,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19154,7 +19163,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 873,
+    "line": 874,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19163,7 +19172,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 917,
+    "line": 918,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19172,7 +19181,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 968,
+    "line": 969,
     "column": 43,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19181,7 +19190,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 984,
+    "line": 985,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19190,7 +19199,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1064,
+    "line": 1040,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19199,7 +19208,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1083,
+    "line": 1059,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19208,7 +19217,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1133,
+    "line": 1109,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19217,7 +19226,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1147,
+    "line": 1123,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19226,7 +19235,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1178,
+    "line": 1154,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19235,7 +19244,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1221,
+    "line": 1197,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19244,7 +19253,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1279,
+    "line": 1255,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19253,7 +19262,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1321,
+    "line": 1297,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19262,7 +19271,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1420,
+    "line": 1396,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19271,7 +19280,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1550,
+    "line": 1526,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19280,7 +19289,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1590,
+    "line": 1566,
     "column": 43,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19289,7 +19298,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1608,
+    "line": 1584,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19298,7 +19307,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1695,
+    "line": 1671,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19307,7 +19316,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1714,
+    "line": 1690,
     "column": 49,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19316,7 +19325,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1744,
+    "line": 1720,
     "column": 9,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19325,7 +19334,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1756,
+    "line": 1732,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19334,7 +19343,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1772,
+    "line": 1748,
     "column": 40,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19343,7 +19352,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1813,
+    "line": 1789,
     "column": 43,
     "kind": "call",
     "name": "createTypedTestClient",
