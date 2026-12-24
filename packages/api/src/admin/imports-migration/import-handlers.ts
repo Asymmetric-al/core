@@ -1,11 +1,9 @@
-import type { AuthenticatedContext } from "@asym/auth/context";
-import type { Json, JsonObject, RpcClient } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
-import { accessSubject } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import {
   FILE_HEADERS,
@@ -43,10 +41,8 @@ export interface ImportHandlerPorts extends ImportCommandPorts {
   readonly dispatch?: Parameters<typeof sendJob>[1];
 }
 
-export interface ImportRequest {
-  readonly auth: AuthenticatedContext;
+export interface ImportRequest extends ImportCaller {
   readonly request: NextRequest;
-  readonly client: RpcClient;
 }
 
 const IMPORT_ADDRESS = /^\/api\/admin\/data-tools\/imports\/([^/]+)/;
@@ -92,11 +88,6 @@ function requireAccepted<Answer extends Refusable>(
 
 const importIdOf = ({ nextUrl }: NextRequest) =>
   IMPORT_ADDRESS.exec(nextUrl.pathname)?.[1] ?? "";
-
-const callerOf = ({ auth, client }: ImportRequest): ImportCaller => ({
-  subject: accessSubject(auth),
-  client,
-});
 
 function foundImport(request: NextRequest): string {
   const importId = importIdOf(request);
@@ -192,14 +183,12 @@ export function createImportHandlers({
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      return savedAs(
-        await commands[command](callerOf(asked), { ...given, importId }),
-      );
+      return savedAs(await commands[command](asked, { ...given, importId }));
     };
 
   return {
     async kinds(asked: ImportRequest): Promise<NextResponse> {
-      const kinds = await queries.offeredKinds(callerOf(asked));
+      const kinds = await queries.offeredKinds(asked);
 
       return answerWith({
         kinds: kinds.map(({ kind, label }) => ({ kind, label })),
@@ -207,18 +196,15 @@ export function createImportHandlers({
     },
 
     async start(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(
-        await commands.start(callerOf(asked), await givenIn(asked.request)),
-      );
+      return savedAs(await commands.start(asked, await givenIn(asked.request)));
     },
 
     async view(asked: ImportRequest): Promise<NextResponse> {
-      const caller = callerOf(asked);
-      const view = await queries.readImport(caller, foundImport(asked.request));
+      const view = await queries.readImport(asked, foundImport(asked.request));
       requireAccepted(view);
 
       return answerWith(
-        shownImport(view, await hidesValues(asked.request, caller.subject)),
+        shownImport(view, await hidesValues(asked.request, asked.subject)),
       );
     },
 
@@ -253,7 +239,7 @@ export function createImportHandlers({
 
       return savedAs(
         await commands.recordUpload(
-          callerOf(asked),
+          asked,
           {
             ...given.data,
             importId,
@@ -266,7 +252,6 @@ export function createImportHandlers({
     },
 
     async fileStart(asked: ImportRequest): Promise<NextResponse> {
-      const caller = callerOf(asked);
       const importId = foundImport(asked.request);
 
       const separator = separatorSchema
@@ -278,7 +263,7 @@ export function createImportHandlers({
       }
 
       const start = await queries.readFileStart(
-        caller,
+        asked,
         separator.data === null
           ? { importId }
           : { importId, separator: separator.data },
@@ -286,7 +271,7 @@ export function createImportHandlers({
 
       requireAccepted(start);
 
-      const hidden = await hidesValues(asked.request, caller.subject);
+      const hidden = await hidesValues(asked.request, asked.subject);
 
       return answerWith({
         separator: start.separator,
@@ -303,7 +288,7 @@ export function createImportHandlers({
     plan: change("buildPlan"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
-      const page = await queries.readProblems(callerOf(asked), {
+      const page = await queries.readProblems(asked, {
         importId: foundImport(asked.request),
         afterRow: afterRowOf(asked.request),
       });
@@ -323,7 +308,7 @@ export function createImportHandlers({
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      const confirmed = await commands.confirm(callerOf(asked), {
+      const confirmed = await commands.confirm(asked, {
         ...given,
         importId,
       });
@@ -340,7 +325,7 @@ export function createImportHandlers({
     },
 
     async outcomes(asked: ImportRequest): Promise<NextResponse> {
-      const page = await queries.readOutcomes(callerOf(asked), {
+      const page = await queries.readOutcomes(asked, {
         importId: foundImport(asked.request),
         outcome: asked.request.nextUrl.searchParams.get("outcome"),
         afterRow: afterRowOf(asked.request),
