@@ -137,11 +137,13 @@ function MissingPagesNotice({ paths }: { paths: string[] | null }) {
 
   return (
     <Alert variant="warning">
-      <AlertDescription className="wrap-anywhere">
-        {`This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}`}
-        {corrected.length > 0
-          ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
-          : null}
+      <AlertDescription>
+        <span className="wrap-anywhere">
+          {`This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}`}
+          {corrected.length > 0
+            ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
+            : null}
+        </span>
       </AlertDescription>
     </Alert>
   );
