@@ -222,6 +222,7 @@ function headResponse(
     head?: null;
     hasUnavailableFund?: boolean | null;
     hasEmptyGivingList?: boolean | null;
+    isSubjectGivingOff?: boolean | null;
     visibility?: string;
     siteHost?: string | null;
   } = {},
@@ -248,6 +249,7 @@ function headResponse(
               "visibility" in overrides ? overrides.visibility : "shown",
             hasUnavailableFund: overrides.hasUnavailableFund,
             hasEmptyGivingList: overrides.hasEmptyGivingList,
+            isSubjectGivingOff: overrides.isSubjectGivingOff,
             reach: overrides.reach === undefined ? "listed" : overrides.reach,
             sourceVersionId:
               overrides.sourceVersionId === undefined
@@ -465,6 +467,34 @@ describe("Web Studio published page address from Core heads", () => {
     view.rerender(editor());
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
+
+  it.each([
+    [
+      false,
+      "Visitors can’t give to the person or fund this page is about right now. Finish setting up giving.",
+    ],
+    [
+      true,
+      "A fund in the published version is closed or hidden. Visitors can’t give to it. Check the fund or update the link before publishing again.",
+    ],
+  ])(
+    "says once why nobody can give on a page about a person or a fund (fund closed: %s)",
+    async (hasUnavailableFund, words) => {
+      fetchMock.mockResolvedValueOnce(
+        headResponse({
+          visibility: "giving_off",
+          hasUnavailableFund,
+          hasEmptyGivingList: false,
+          isSubjectGivingOff: true,
+        }),
+      );
+      render(editor());
+      await screen.findAllByText("Public · Giving is off");
+      expect(
+        screen.getAllByRole("alert").map((alert) => alert.textContent),
+      ).toEqual([words]);
+    },
+  );
 
   it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {
     fetchMock.mockImplementationOnce(async () =>

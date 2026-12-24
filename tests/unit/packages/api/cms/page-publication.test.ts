@@ -34,6 +34,7 @@ type StandingRow = {
   served: boolean;
   fund_unavailable: boolean;
   giving_list_empty: boolean;
+  subject_giving_off: boolean;
 };
 
 const stands = (
@@ -44,6 +45,7 @@ const stands = (
   served: true,
   fund_unavailable: false,
   giving_list_empty: false,
+  subject_giving_off: false,
   ...row,
 });
 
@@ -306,6 +308,9 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     await expect(visibilityOf({ giving_list_empty: true })).resolves.toBe(
       "giving_off",
     );
+    await expect(visibilityOf({ subject_giving_off: true })).resolves.toBe(
+      "giving_off",
+    );
 
     for (const fund_unavailable of [true, false]) {
       await expect(
@@ -361,11 +366,13 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
       visibility: "shown",
       hasUnavailableFund: false,
       hasEmptyGivingList: false,
+      isSubjectGivingOff: false,
     });
     expect(standings.get(String(ids[200]))).toEqual({
       visibility: "unchecked",
       hasUnavailableFund: null,
       hasEmptyGivingList: null,
+      isSubjectGivingOff: null,
     });
   });
 

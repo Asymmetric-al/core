@@ -635,27 +635,59 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it.each([
     [
-      { served: true, fund_unavailable: true, giving_list_empty: false },
+      {
+        served: true,
+        fund_unavailable: true,
+        giving_list_empty: false,
+        subject_giving_off: false,
+      },
       {
         visibility: "giving_off",
         hasUnavailableFund: true,
         hasEmptyGivingList: false,
+        isSubjectGivingOff: false,
       },
     ],
     [
-      { served: true, fund_unavailable: false, giving_list_empty: true },
+      {
+        served: true,
+        fund_unavailable: false,
+        giving_list_empty: true,
+        subject_giving_off: false,
+      },
       {
         visibility: "giving_off",
         hasUnavailableFund: false,
         hasEmptyGivingList: true,
+        isSubjectGivingOff: false,
       },
     ],
     [
-      { served: false, fund_unavailable: false, giving_list_empty: false },
+      {
+        served: true,
+        fund_unavailable: false,
+        giving_list_empty: false,
+        subject_giving_off: true,
+      },
+      {
+        visibility: "giving_off",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: false,
+        isSubjectGivingOff: true,
+      },
+    ],
+    [
+      {
+        served: false,
+        fund_unavailable: false,
+        giving_list_empty: false,
+        subject_giving_off: false,
+      },
       {
         visibility: "not_shown",
         hasUnavailableFund: false,
         hasEmptyGivingList: false,
+        isSubjectGivingOff: false,
       },
     ],
     [
@@ -664,6 +696,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         visibility: "unchecked",
         hasUnavailableFund: null,
         hasEmptyGivingList: null,
+        isSubjectGivingOff: null,
       },
     ],
   ])("reports what visitors get of a live page: %j", async (row, told) => {
@@ -1369,6 +1402,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
     served: true,
     fund_unavailable: false,
     giving_list_empty: false,
+    subject_giving_off: false,
     ...row,
   });
 

@@ -23,6 +23,7 @@ export type DocumentReleaseHead = {
   visibility?: PageVisibility;
   hasUnavailableFund?: boolean | null;
   hasEmptyGivingList?: boolean | null;
+  isSubjectGivingOff?: boolean | null;
   path: string | null;
   releaseId: string | null;
   headRevision: number;
@@ -81,6 +82,7 @@ const releaseHeadValue = z
       .catch(undefined),
     hasUnavailableFund: z.boolean().nullable().optional().catch(null),
     hasEmptyGivingList: z.boolean().nullable().optional().catch(null),
+    isSubjectGivingOff: z.boolean().nullable().optional().catch(null),
     path: optionalText,
     releaseId: optionalText,
     headRevision: z.number().catch(0),
