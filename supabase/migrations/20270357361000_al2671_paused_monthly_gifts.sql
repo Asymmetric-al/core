@@ -5,10 +5,11 @@
 --     provider reports the subscription as paused, or holds its collection and
 --     Core did not ask for that.
 --   * private.recurring_schedule_facts(uuid, uuid, date), replaced: a paused
---     subscription reads "changed", as a pause of its collection already does,
---     unless the donor's own pause holds. "changed" carries the new key
---     provider_paused. A pause or resume that the provider did not confirm has
---     no next date. A skip is still shown.
+--     subscription reads "changed" and has no next date, also while the donor's
+--     own pause holds, because Core cannot resume such a subscription. A hold
+--     that Core asked for is still the donor's own pause, with its planned
+--     date. "changed" carries the new key provider_paused. A pause or resume
+--     that the provider did not confirm has no next date. A skip is still shown.
 --   * public.staff_gift_commitment(uuid), replaced: an active gift reads paused
 --     while it is paused at the provider and until its resume is confirmed, and
 --     unconfirmed while that is not known.
@@ -129,7 +130,9 @@ BEGIN
        LIMIT 1;
     END IF;
     v_state := CASE
-      WHEN private.recurring_hold_changed(p_tenant, p_cohort) THEN 'changed'
+      WHEN private.recurring_hold_changed(p_tenant, p_cohort) OR EXISTS (
+        SELECT FROM public.recurring_execution_legs AS l
+         WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND l.is_current AND l.p_status = 'paused') THEN 'changed'
       WHEN v_invoice IS NOT NULL THEN CASE
         WHEN o.request_kind = 'resume_collection' THEN CASE WHEN v_invoice = 'void' THEN 'resume_blocked' END
         WHEN v_invoice <> 'void' AND (o.req_params ->> 'first_date')::date >= v_today - 14 THEN 'failed' END
@@ -145,11 +148,6 @@ BEGIN
       WHEN o.status IN ('refused', 'dead_letter') OR (v_auto AND o.last_error = ANY (v_blocked)) THEN 'resume_blocked'
       WHEN r.id IS NOT NULL THEN 'paused'
       ELSE 'resume_requested' END;
-    IF (v_state IN ('paused', 'resume_blocked')) IS NOT TRUE AND EXISTS (
-      SELECT FROM public.recurring_execution_legs AS l
-       WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND l.is_current AND l.p_status = 'paused') THEN
-      v_state := 'changed';
-    END IF;
     IF v_state = 'changed' OR (v_state IN ('paused', 'resume_blocked') AND r.resumes_on IS NULL) THEN
       v_next := NULL;
     ELSIF v_state IS NOT NULL AND v_state NOT IN ('requested', 'uncertain', 'failed') THEN
