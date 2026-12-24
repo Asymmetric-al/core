@@ -70,6 +70,17 @@ const guideText = ({ marker }: Organization) => ({
   suggestions: [{ heading: "Begin", advice: "Introduce yourself" }],
 });
 
+const resourceText = ({ marker }: Organization) => ({
+  title: `${marker} resource`,
+  description: `${marker} when to use it`,
+  link: "https://help.example.org/letters",
+  category: "Fundraising",
+  language: "English",
+  format: "Web page",
+  size: "",
+  audience: ["missionaries"],
+});
+
 const sortsFirst = () => `00000000${randomUUID().slice(8)}`;
 
 const homeHost = ({ marker }: Organization) =>
@@ -279,9 +290,39 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "private.accounting_account_commands": ({ rows, marker }) => ({
+      command_id: rows.get("private.accounting_accounts")?.account_id,
+      account_id: rows.get("private.accounting_accounts")?.account_id,
+      action: "add",
+      expected_revision: 0,
+      account_role: "bank",
+      number: "1000",
+      name: "Bank account",
+      reason: `${marker} added this account`,
+      revision: 1,
+    }),
+    "private.accounting_accounts": () => ({
+      account_role: "bank",
+      number: "1000",
+      name: "Bank account",
+      revision: 1,
+    }),
+    "private.accounting_board_designations": ({ marker, cents }) => ({
+      revision: 1,
+      name: `${marker} reserve`,
+      amount_cents: cents,
+      decided_by: `${marker} board`,
+      decided_on: "2026-01-15",
+      reason: `${marker} set this aside`,
+    }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",
       covered_by_ordinal: 1,
+    }),
+    "private.accounting_destinations": () => ({
+      kind: "core_ledger",
+      native_preparation: 1,
+      native_outcome: "approved",
     }),
     "private.accounting_effect_lines": ({ cents }) => ({
       account_role: "processor_clearing",
@@ -530,6 +571,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       draft: guideText(organization),
       offer_state: "available",
       offered_release: 1,
+    }),
+    "public.workspace_resource_publications": (organization) => ({
+      resource_id: organization.rows.get("public.workspace_resources")?.id,
+      publication_number: 2,
+      resource_text: resourceText(organization),
+      accessible_confirmed: true,
+      sharing_confirmed: true,
+      revision: 4,
+    }),
+    "public.workspace_resource_withdrawals": ({ rows }) => ({
+      resource_id: rows.get("public.workspace_resources")?.id,
+      publication_number: 1,
+      revision: 3,
+    }),
+    "public.workspace_resources": (organization) => ({
+      revision: 4,
+      publication_state: "published",
+      current_publication: 2,
+      draft: resourceText(organization),
+      draft_revision: 1,
     }),
     "public.donor_avatar_uploads": ({ rows, donor }) => ({
       is_current: true,
@@ -982,6 +1043,19 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   [
+    "task receipt",
+    "public.crm_command_logs",
+    ({ rows, missionary }) => ({
+      actor_user_id: missionary.user,
+      idempotency_key: randomUUID(),
+      request_id: randomUUID(),
+      action: "missionary.task.edit",
+      resource_type: "missionary_task",
+      resource_id: rows.get("other task")?.id,
+      status: "succeeded",
+    }),
+  ],
+  [
     "closed fund",
     "public.funds",
     ({ side, marker }) => ({
@@ -1169,6 +1243,61 @@ async function seedMembership(
       )
     ).rows[0],
   );
+}
+
+async function insertFundMapping(db: pg.Client, organization: Organization) {
+  const { side, rows, marker } = organization;
+
+  const destination = {
+    destination: "core_ledger",
+    source_family: "posted_contributions",
+    contract_version: 1,
+  };
+
+  const assignment = {
+    missionary_id: seededRow(organization, "public.missionaries").id,
+    fund_id: seededRow(organization, "closed fund").id,
+  };
+
+  const content = JSON.stringify({
+    ...destination,
+    policy: { version: 1 },
+    note: `${marker} mapping`,
+    assignments: [assignment],
+  });
+
+  const inserted = await db.query(
+    `WITH new_version AS (
+       INSERT INTO private.accounting_mapping_versions
+         (tenant_id, legal_entity_id, destination, source_family, version, replaces_version,
+          contract_version, policy_version, content, content_sha256, effective_from,
+          activated_at, activated_by, activated_by_assignment_id, command_id)
+       VALUES ($1, $2, $3, $4, 1, 0, $5, 1, $6, $7, now(), now(), $8, $9, $10)
+       RETURNING *
+     ), new_assignment AS (
+       INSERT INTO private.accounting_mapping_assignments
+         (tenant_id, legal_entity_id, destination, source_family, version, missionary_id, fund_id)
+       VALUES ($1, $2, $3, $4, 1, $11, $12)
+       RETURNING *
+     )
+     SELECT to_jsonb(new_version) AS version, to_jsonb(new_assignment) AS assignment
+       FROM new_version, new_assignment`,
+    [
+      side.tenant,
+      side.entity,
+      ...Object.values(destination),
+      content,
+      createHash("sha256").update(content).digest("hex"),
+      organization.staff.user,
+      organization.staff.assignment,
+      randomUUID(),
+      ...Object.values(assignment),
+    ],
+  );
+
+  const { version, assignment: assigned } = readRow(inserted.rows[0]);
+  rows.set("private.accounting_mapping_versions", readRow(version));
+  rows.set("private.accounting_mapping_assignments", readRow(assigned));
 }
 
 async function postGift(
@@ -1497,6 +1626,7 @@ async function seedOrganization(
   };
 
   await insertNamed(NAMED_ROWS);
+  await insertFundMapping(db, organization);
 
   let refusals = new Map<string, string>();
   let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));
@@ -1542,6 +1672,17 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
+  await db.query(
+    `INSERT INTO private.accounting_accounts
+       (tenant_id, legal_entity_id, native_preparation, account_id, account_role,
+        number, name, revision, changed_at, changed_by)
+     SELECT a.tenant_id, a.legal_entity_id, a.native_preparation, gen_random_uuid(),
+            r.account_role, r.starter_number, r.starter_name, 1, a.changed_at, a.changed_by
+       FROM private.accounting_accounts AS a
+      CROSS JOIN private.accounting_account_roles() AS r
+      WHERE a.tenant_id = $1 AND r.account_role <> a.account_role`,
+    [side.tenant],
+  );
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],

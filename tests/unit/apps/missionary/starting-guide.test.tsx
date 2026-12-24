@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -55,6 +58,20 @@ beforeEach(() => {
         return await answers.entry();
       }
 
+      case "/api/missionary/resources/entry": {
+        return Response.json({ state: "not_offered" });
+      }
+
+      case "/api/missionary/resources": {
+        return Response.json({
+          offered: false,
+          resources: [],
+          categories: [],
+          total: 0,
+          next: null,
+        });
+      }
+
       case "/api/missionary/starting-guide": {
         return await answers.guide();
       }
@@ -84,9 +101,11 @@ afterEach(() => {
 function show(page: React.ReactNode, pathname = "/resources") {
   return render(
     <PathnameContext value={pathname}>
-      <QueryClientProvider client={client}>
-        <main>{page}</main>
-      </QueryClientProvider>
+      <SearchParamsContext value={new URLSearchParams()}>
+        <QueryClientProvider client={client}>
+          <main>{page}</main>
+        </QueryClientProvider>
+      </SearchParamsContext>
     </PathnameContext>,
   );
 }

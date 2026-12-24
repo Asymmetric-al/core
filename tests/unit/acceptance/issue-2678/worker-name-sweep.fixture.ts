@@ -284,6 +284,17 @@ export function sweepFixtureSql(ids: SweepIds) {
   return ORGS.flatMap((org) => orgSql(org, ids[org])).join(";\n");
 }
 
+export function booksSql(o: OrgIds) {
+  const finance = o.staff.finance;
+
+  return [
+    `insert into public.accounting_roots (tenant_id, legal_entity_id, start_command_id, started_by, started_by_assignment_id)
+     values (${q(o.tenant)}, ${q(o.entity)}, gen_random_uuid(), ${q(finance.user)}, ${q(finance.membership)})`,
+    `insert into private.accounting_native_preparations (tenant_id, legal_entity_id, preparation, fiscal_year_first_month, opening_date, content, content_sha256, attested_at, attested_by, attested_by_assignment_id, command_id)
+     values (${q(o.tenant)}, ${q(o.entity)}, 1, 1, '${SWEEP_YEAR}-01-01', '{}', encode(sha256(convert_to('{}', 'UTF8')), 'hex'), now(), ${q(finance.user)}, ${q(finance.membership)}, gen_random_uuid())`,
+  ];
+}
+
 function workerAndFundTargets(o: OrgIds) {
   const workers = LEVELS.map((l) => o.workers[l]);
 

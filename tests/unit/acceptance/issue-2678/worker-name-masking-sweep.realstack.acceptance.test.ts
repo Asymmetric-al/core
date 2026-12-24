@@ -17,6 +17,7 @@ import {
   ORGS,
   STAFF_ROLES,
   SWEEP_YEAR,
+  booksSql,
   commentSql,
   correctionSql,
   everyWord,
@@ -725,6 +726,23 @@ const READERS = {
           `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
       ),
     },
+  "tenant_guard.read_accounting_fund_mapping(uuid,uuid)": {
+    audience: "public",
+    calls: asStaff(
+      (o) =>
+        `select public.read_accounting_fund_mapping(${t(o)}, '${ids[o].entity}') as r`,
+      { capability: "accounting.view" },
+      (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+    ),
+    cross: (org, x) =>
+      [`${t(x)}, '${ids[x].entity}'`, `${t(org)}, '${ids[x].entity}'`].flatMap(
+        (args) =>
+          crossAs(
+            { kind: "staff", role: "finance" },
+            () => `select public.read_accounting_fund_mapping(${args}) as r`,
+          )(org, x),
+      ),
+  },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -823,6 +841,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_chart(uuid,uuid)":
+    "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
@@ -977,7 +997,11 @@ describe.skipIf(!ADMIN_URL)(
 
         stagedGift[org] = readText(readColumn(staged.rows[0], "id"));
 
-        for (const sql of [...recurringSql(o), ...commentSql(o)]) {
+        for (const sql of [
+          ...recurringSql(o),
+          ...commentSql(o),
+          ...booksSql(o),
+        ]) {
           await db.query(sql);
         }
 

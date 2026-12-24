@@ -43,13 +43,15 @@ import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   AFTER_NEXT_OPENING,
   ANSWERS,
+  LAST_OPENING,
+  NEXT_OPENING,
+  OPENING,
+} from "./native-books-answers";
+import {
   BOOKS_CALLS,
   DECISIONS,
   DESTINATIONS,
-  LAST_OPENING,
-  NEXT_OPENING,
   NOTHING,
-  OPENING,
   PREPARATIONS,
   TABLES,
   abandon,
@@ -63,6 +65,7 @@ import {
   booksSql,
   callBooks,
   callWithProof,
+  confirmNativePolicy,
   insertOutsideBooks,
   payOnline,
   postGift,
@@ -205,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
           preparations: [
             {
               preparation: 1,
-              waiting_for: ["books_not_usable_yet"],
+              waiting_for: ["policy_not_confirmed", "books_not_usable_yet"],
               decision: null,
             },
           ],
@@ -430,6 +433,7 @@ describe.skipIf(!ADMIN_URL)(
             org.finance.assignment,
           ],
         );
+        await confirmNativePolicy(db, org);
         expect((await start(db, org)).data).toMatchObject({
           outcome: "applied",
         });
@@ -536,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await prepare(db, prepared)).data).toMatchObject({
             outcome: "applied",
           });
+          await confirmNativePolicy(db, prepared);
           await role(db, null);
           await seed(freshSide);
           await seed(side);
@@ -649,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
         });
         await expect(booksOf(db, second)).resolves.toMatchObject(UNTOUCHED);
+        await confirmNativePolicy(db, org);
         expect((await start(db, org)).data).toMatchObject({
           outcome: "applied",
         });
@@ -665,6 +671,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(booksOf(db, org)).resolves.toMatchObject({
           preparations: [{ decision: { outcome: "approved" } }],
         });
+        await confirmNativePolicy(db, second);
         expect((await start(db, second)).data).toMatchObject({
           outcome: "applied",
         });
@@ -716,6 +723,7 @@ describe.skipIf(!ADMIN_URL)(
         await inTx(db, async () => {
           const { org, side } = await startedSide(db);
           await prepare(db, org);
+          await confirmNativePolicy(db, org);
           await start(db, org);
           await role(db, null);
           await seed(side);
@@ -738,6 +746,7 @@ describe.skipIf(!ADMIN_URL)(
       const { org, side } = await startedSide(db);
       await setTaxTimeZone(db, org.entity, "UTC");
       await prepare(db, org);
+      await confirmNativePolicy(db, org);
       expect((await start(db, org)).data).toMatchObject({ outcome: "applied" });
       await role(db, null);
 
@@ -1194,6 +1203,7 @@ describe.skipIf(!ADMIN_URL)(
           { p_preparation: 2 },
         ]);
         await prepare(db, org);
+        await confirmNativePolicy(db, org);
         await whileBooksCanStart(db, async () => {
           await repeat("approve_native_books", await approval(db, org), [
             { p_reason: "Another" },
@@ -1395,6 +1405,7 @@ describe.skipIf(!ADMIN_URL)(
         await seedTodaysRecords(db, await startedOrg(db));
         const before = await rowCounts(db);
         await prepare(db, org);
+        await confirmNativePolicy(db, org);
         await start(db, org);
         const after = await rowCounts(db);
 
@@ -1403,7 +1414,14 @@ describe.skipIf(!ADMIN_URL)(
             .filter((name) => after[name] !== before[name])
             .filter((name) => !name.includes("staff_session"))
             .toSorted(),
-        ).toEqual([...TABLES, "public.audit_logs"].toSorted());
+        ).toEqual(
+          [
+            ...TABLES,
+            "private.accounting_accounts",
+            "private.accounting_policy_versions",
+            "public.audit_logs",
+          ].toSorted(),
+        );
       });
     });
 
@@ -1411,6 +1429,7 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await preparedOrg(db);
         await start(db, org);
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
 
         for (const table of TABLES) {
           const before = await rowsOf(db, table, [org.tenant]);
@@ -1673,19 +1692,26 @@ describe.skipIf(!ADMIN_URL)(
         const { rows } = await db.query<{ name: string }>(
           `SELECT n.nspname || '.' || p.proname AS name
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-            WHERE p.prosrc ~ '(accounting_destinations|accounting_native_|accounting_books_state|accounting_books:)'
+            WHERE p.prosrc ~ '(accounting_destinations|accounting_native_(preparations|decisions)|accounting_books_state|accounting_books:)'
             ORDER BY 1`,
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
+          "private.accounting_mapping_books",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
+          "private.native_policy_asked",
+          "private.native_posting_admission",
           "tenant_guard.abandon_native_books",
+          "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
+          "tenant_guard.change_accounting_account",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
+          "tenant_guard.read_accounting_chart",
+          "tenant_guard.record_board_designation",
         ]);
       });
     });

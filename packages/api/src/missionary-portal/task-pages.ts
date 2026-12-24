@@ -8,7 +8,6 @@ import {
   taskStatusSchema,
   taskTypeSchema,
 } from "./task-fields";
-import type { TaskPlace, TaskStatusValue } from "./task-fields";
 import { ApiHttpError } from "../shared/api-http-error";
 import { toApiHttpError } from "../shared/http-errors";
 
@@ -72,6 +71,7 @@ const cardSchema = z.object({
   completed_at: z.string().nullable(),
   created_at: z.string().nullable(),
   updated_at: z.string().nullable(),
+  row_version: z.number(),
   donor_named: z.boolean(),
   donor_name: z.string().nullable(),
   donor_email: z.string().nullable(),
@@ -160,7 +160,10 @@ function toPage(page: z.infer<typeof pageSchema>): TaskPage {
   };
 }
 
-function taskFailure(error: { code?: string; message: string }) {
+export function taskFailure(
+  error: { code?: string; message: string },
+  fallback = LOAD_FAILED,
+) {
   if (error.code === "22023") {
     return new ApiHttpError(400, "Invalid request.", undefined, undefined, {
       cause: error,
@@ -177,7 +180,7 @@ function taskFailure(error: { code?: string; message: string }) {
     );
   }
 
-  return toApiHttpError(error, LOAD_FAILED);
+  return toApiHttpError(error, fallback);
 }
 
 async function callTaskPage(
@@ -272,33 +275,4 @@ export async function readTaskCounts(
   }
 
   return counts.data;
-}
-
-export async function readTaskSortKey(
-  sessionClient: RequestSessionClient,
-  status: TaskStatusValue,
-  taskId: string | null,
-  place: TaskPlace,
-): Promise<number> {
-  const { data, error } = await sessionClient.rpc(
-    "missionary_task_sort_key",
-    rpcArgs("missionary_task_sort_key", {
-      p_status: status,
-      p_task_id: taskId,
-      p_before_id: place.before_id,
-      p_after_id: place.after_id,
-    }),
-  );
-
-  if (error) {
-    throw taskFailure(error);
-  }
-
-  const key = z.number().safeParse(data);
-
-  if (!key.success) {
-    throw new ApiHttpError(500, "Unable to place the missionary task");
-  }
-
-  return key.data;
 }

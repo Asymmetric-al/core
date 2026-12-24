@@ -125,7 +125,10 @@
       adjustments with no fallback use.
 - [ ] 3.3 Add Accounting Reporting Targets, Designation Mapping Versions,
       exact-once resolution, grouped-coverage proof, Mapping Coverage
-      Manifests, and drift detection.
+      Manifests, and drift detection. - Built with #1055 for Core's own ledger: mapping versions, exact-once
+      resolution and the coverage manifest of a set of gifts. Not built:
+      QuickBooks and Xero targets, reporting targets, grouped coverage and
+      drift detection.
 
 ## 4. QBO And Xero Destination Plans
 

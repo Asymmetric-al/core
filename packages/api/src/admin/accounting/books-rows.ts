@@ -36,6 +36,21 @@ const preparationRow = z
         field_offices: z.string(),
         fiscal_year_first_month: z.number(),
         opening_date: z.string(),
+        chart: z
+          .array(
+            z
+              .strictObject({
+                account_role: z.string(),
+                number: z.string(),
+                name: z.string(),
+              })
+              .transform((row) => ({
+                accountRole: row.account_role,
+                number: row.number,
+                name: row.name,
+              })),
+          )
+          .default([]),
       }),
       attestation: z.string(),
       acceptance: z.string(),
@@ -60,6 +75,7 @@ const preparationRow = z
       fieldOffices: content.answers.field_offices,
       fiscalYearFirstMonth: content.answers.fiscal_year_first_month,
       openingDate: content.answers.opening_date,
+      chart: content.answers.chart,
     },
     attestation: content.attestation,
     acceptance: content.acceptance,
@@ -126,4 +142,9 @@ export const booksAnswersArgument = (answers: BooksAnswers) => ({
   field_offices: answers.fieldOffices,
   fiscal_year_first_month: answers.fiscalYearFirstMonth,
   opening_date: answers.openingDate,
+  chart: answers.chart.map(({ accountRole, number, name }) => ({
+    account_role: accountRole,
+    number,
+    name,
+  })),
 });

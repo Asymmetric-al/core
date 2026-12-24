@@ -97,6 +97,7 @@ const NAMED_ROW = new Map<string, string | null>(
     release_id: "public.site_releases",
     requirement_id: "public.member_care_requirements",
     resend_of: "public.email_send_logs",
+    resource_id: "public.workspace_resources",
     revision_id: "public.ministry_profile_revisions",
     route_id: "public.support_inbound_routes",
     rule_id: "public.mission_control_automation_rules",
@@ -120,10 +121,15 @@ const NAMED_ROW = new Map<string, string | null>(
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
+    "missionary_task_command.expected_version":
+      "public.missionary_tasks:row_version",
+    "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
+    "read_offered_resources.after_id": "public.workspace_resources",
+    "read_workspace_resources.after_id": "public.workspace_resources",
     "record_data_import_file.file_id": null,
     "resume_recurring_gift.group": "paused gift",
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -186,6 +192,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "admit_own_media_finalize.asset_id": "missionary photo",
+    "change_accounting_account.chart_entry_id":
+      "private.accounting_accounts:account_id",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -206,6 +214,8 @@ const NAMED_ROW = new Map<string, string | null>(
       "public.staged_gifts:updated_at",
     "relink_staged_gift_donor.expected_updated_at":
       "public.staged_gifts:updated_at",
+    "record_board_designation.designation_id":
+      "private.accounting_board_designations:designation_id",
     "review_staged_gift_allocations.expected_updated_at":
       "public.staged_gifts:updated_at",
   }),
@@ -218,11 +228,15 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "activate_accounting_fund_mapping.command_id":
+      "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
     "add_partner.request_id": "public.crm_command_logs:request_id",
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
     "approve_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "change_accounting_account.command_id":
+      "private.accounting_account_commands:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -233,18 +247,29 @@ const NEW_ROW_ID = new Map(
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "missionary_task_command.command_id":
+      "public.crm_command_logs:idempotency_key",
+    "missionary_task_command.request_id": "public.crm_command_logs:request_id",
     "prepare_native_books.command_id":
       "private.accounting_native_preparations:command_id",
     "publish_workspace_guide.command_id":
       "public.workspace_guide_releases:command_id",
+    "record_board_designation.command_id":
+      "private.accounting_board_designations:command_id",
+    "publish_workspace_resource.command_id":
+      "public.workspace_resource_publications:command_id",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
+    "save_workspace_resource_draft.command_id":
+      "public.workspace_resources:draft_command_id",
     "start_accounting_setup.command_id":
       "public.accounting_roots:start_command_id",
+    "withdraw_workspace_resource.command_id":
+      "public.workspace_resource_withdrawals:command_id",
     "start_data_import.operation_id": "public.imports_migration_imports:id",
     "open_data_import_plan.operation_id":
       "public.imports_migration_plan_revisions:operation_id",
@@ -419,6 +444,10 @@ const VALUES = new Map<string, Json>(
     ).toISOString(),
     "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
     "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "change_accounting_account.action": "change",
+    "change_accounting_account.chart_role": "bank",
+    "change_accounting_account.name": "Main bank account",
+    "change_accounting_account.number": "1000",
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
@@ -454,6 +483,7 @@ const VALUES = new Map<string, Json>(
     "missionary_posted_lines_page.after_line": 1,
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
+    "missionary_task_command.operation": "update",
     "missionary_task_sort_key.status": "not_started",
     "open_data_import_plan.content": JSON.stringify({
       schemaVersion: 2,
@@ -468,8 +498,18 @@ const VALUES = new Map<string, Json>(
     "preview_posted_gift_split.revision": 0,
     "preview_recurring_pause.action": "pause",
     "preview_recurring_pause.resumes_on": null,
+    "publish_workspace_resource.expected_revision": 4,
     "read_contribution_change_approvals.by_donation": false,
+    "read_offered_resources.after_title": "a",
+    "read_offered_resources.category": null,
+    "read_offered_resources.search": null,
+    "read_workspace_resources.after_title": "a",
+    "read_workspace_resources.search": null,
     "react_to_ministry_update.kind": "like",
+    "record_board_designation.amount_cents": 200_000,
+    "record_board_designation.decided_by": "The board",
+    "record_board_designation.decided_on": "2026-02-15",
+    "record_board_designation.name": "Building reserve",
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",
@@ -485,6 +525,7 @@ const VALUES = new Map<string, Json>(
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",
     "save_ministry_update.visibility": "public",
+    "save_workspace_resource_draft.expected_revision": 4,
     "save_mission_control_automation_rule.enabled": false,
     "save_mission_control_automation_rule.mode": "simple",
     "save_mission_control_automation_rule.run_mode": "review_first",

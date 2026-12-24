@@ -53,7 +53,10 @@ function offlineRequest(path: string, init?: RequestInit) {
 
   const changed = target?.status === "completed" ? "not_started" : "completed";
 
-  if (target && init?.body === JSON.stringify({ status: changed })) {
+  if (
+    target &&
+    init?.body === JSON.stringify({ status: changed, expectedVersion: 1 })
+  ) {
     return new Promise<Response>((resolve) => {
       store.settle.push((ok) => {
         if (!ok) {
@@ -96,6 +99,7 @@ function task(
     donor_id: "donor-anna",
     priority: "none",
     sort_key: created,
+    row_version: 1,
     is_auto_generated: false,
     completed_at: status === "completed" ? "2026-10-01T00:00:00.000Z" : null,
     created_at: "2026-10-01T00:00:00.000Z",
