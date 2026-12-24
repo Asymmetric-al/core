@@ -414,8 +414,13 @@ describe("what Partners says about a partner's gifts, from the server's own read
     ).resolves.toEqual(await readPartner({}));
   });
 
-  it("dates a partner from the first posted gift", async () => {
-    await expect(readPartner({ partner: givenTwice })).resolves.toMatchObject({
+  it.each([
+    ["", []],
+    [", also when the first gift date itself is hidden", ["first_gift_date"]],
+  ])("dates a partner from the first posted gift%s", async (_label, hidden) => {
+    await expect(
+      readPartner({ partner: givenTwice, hidden }),
+    ).resolves.toMatchObject({
       joined_date: "2025-02-03",
       last_gift_date: "2026-12-10T00:00:00+00:00",
       has_gift_history: true,
