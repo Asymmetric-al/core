@@ -673,6 +673,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       separator: ",",
       columns: "[]",
     }),
+    "public.imports_migration_plan_decisions": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      row_number: rows.get("public.imports_migration_staged_rows")?.row_number,
+      choice: "leave_out",
+      reason_code: "sweep_reason",
+    }),
     "public.imports_migration_plan_revisions": ({ rows }) => ({
       ...importStaging(rows),
       mapping_version: 1,

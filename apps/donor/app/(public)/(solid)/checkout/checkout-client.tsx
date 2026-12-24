@@ -85,6 +85,7 @@ import {
   recipientLine,
   repeatPromptWords,
   repeatRecipient,
+  unpaidAndUnavailable,
 } from "./checkout-words";
 import type {
   CheckoutJsonRecord,
@@ -148,7 +149,6 @@ type Outcome = {
   known?: boolean;
   signIn?: boolean;
   signInOnly?: boolean;
-  cancelled?: boolean;
   key?: string;
   wayBack?: boolean;
   guestHost?: string;
@@ -260,7 +260,6 @@ function outcomeOf(payment: HeldPayment): Outcome {
     notice: paymentStateNotice(payment),
     final: FINAL_STATES.has(payment.status),
     known: payment.status === "succeeded",
-    cancelled: payment.status === "canceled",
   };
 }
 
@@ -1791,6 +1790,7 @@ function GiveForm(props: {
           known: completed,
           signIn: response.status === 401,
           signInOnly: mayHavePayment,
+          wayBack: refusal.error === "target_not_found",
           refusal,
         };
 
@@ -2731,6 +2731,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   ) : null;
 
   let unavailableWords: string;
+  let nothingCharged = false;
 
   if (
     sessionUnread ||
@@ -2739,11 +2740,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   ) {
     unavailableWords = CHECKOUT_WORDS.unavailableUnconfirmed;
   } else if (held) {
-    unavailableWords = held.cancelled
-      ? CHECKOUT_WORDS.paymentCancelledUnavailable
-      : held.notice.text;
+    const unpaid = unpaidAndUnavailable(held.notice);
+    unavailableWords = unpaid ?? held.notice.text;
+    nothingCharged = unpaid !== null;
   } else {
     unavailableWords = CHECKOUT_WORDS.unavailable;
+    nothingCharged = true;
   }
 
   const startAgain = () => {
@@ -2789,6 +2791,27 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       pageNotice = unavailableWords;
     } else if (stripeFailed && !signInFirst) {
       pageNotice = held ? CHECKOUT_WORDS.lostConnection : unavailableWords;
+    }
+  }
+
+  let nextStep: React.ReactNode = null;
+
+  if (nothingCharged && pageNotice === unavailableWords) {
+    if (props.websiteHost) {
+      nextStep = (
+        <WayBackLink
+          wayBack={{
+            host: props.websiteHost,
+            href: wayBackHref(props.websiteHost, link.returnUrl) ?? "",
+          }}
+        />
+      );
+    } else if (email) {
+      nextStep = (
+        <TenantLink className="text-sm underline" href="/donor-dashboard">
+          Go to your Donor Portal
+        </TenantLink>
+      );
     }
   }
 
@@ -2935,7 +2958,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             </label>
           </div>
         ) : null}
-        {giveSignedInLink}
+        {config.state === "unavailable" ? null : giveSignedInLink}
       </>
     );
   }
@@ -2982,7 +3005,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       noAccountNotice ??
       (pageNotice ? (
         <Alert role="none" variant="destructive">
-          <AlertDescription>{pageNotice}</AlertDescription>
+          <AlertDescription>
+            <p>{pageNotice}</p>
+            {nextStep ? <div className="mt-3">{nextStep}</div> : null}
+          </AlertDescription>
         </Alert>
       ) : null);
 

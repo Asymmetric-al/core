@@ -198,7 +198,15 @@ Needs the bank statement import (#1086).
 ## 9. Reports and the auditor's export
 
 - [ ] 9.1 Produce the trial balance, Financial Position and Activities by Fund.
-- [ ] 9.2 Open any figure down to its sources.
+      All three are built and tested as working reports, also over gifts that a
+      release posted: income of both kinds, a conditional gift, money held only as an
+      agent, and fees the donor covered. Without the hard close of 3.1 none of them
+      can be more. Refunds, disputes and corrections aren't in the figures until 5.1
+      and 5.3 post them; until then each report counts the posted gifts they touch.
+- [x] 9.2 Open any figure down to its sources. Every figure of these three that comes
+      from entries opens its lines, a line opens its entry, and the entry of a posted
+      gift leads to the gift in Contributions. An entry by hand is itself the source,
+      with its reason and reference.
 - [ ] 9.3 Export a closed year for the auditor, with the same result each time.
       Decide what it shows of a region beside a Fund of one worker.
 

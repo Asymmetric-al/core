@@ -58,10 +58,12 @@ import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
 import { ReturnNotice } from "./connection-problem";
+import { ACCOUNTING_BLOCKS, NoAccess } from "./doorway-states";
 import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { reportHref } from "./reports/report-address";
 import { StartedBooks } from "./started-books";
 import { useBankStatus } from "./use-bank";
 import { useConnectResult } from "./use-connection";
@@ -79,8 +81,6 @@ import type {
 const TITLE = "Accounting";
 
 const BOOKS_TITLE = "Books";
-
-const DESCRIPTION = "See what’s ready for your accounting books.";
 
 interface RecordWords {
   title: string;
@@ -151,20 +151,6 @@ const SOURCE_LABELS: Partial<Record<AccountingSource["status"], string>> = {
   partly_ready: "Partly connected",
 };
 
-const BLOCKS: Record<AccountingBlock, { title: string; description: string }> =
-  {
-    legal_entity_missing: {
-      title: "No legal entity yet",
-      description:
-        "Accounting is kept for a legal entity, and your organization has none yet. Contact support to add yours.",
-    },
-    multi_entity_not_ready: {
-      title: "One legal entity only for now",
-      description:
-        "Your organization has more than one legal entity. Accounting can’t keep them apart yet, so setup isn’t available.",
-    },
-  };
-
 function Shell({
   actions,
   children,
@@ -175,33 +161,12 @@ function Shell({
   return (
     <PageShell
       title={TITLE}
-      description={DESCRIPTION}
+      description="See what’s ready for your accounting books."
       density="compact"
       actions={actions}
     >
       {children}
     </PageShell>
-  );
-}
-
-function NoAccess() {
-  return (
-    <Shell>
-      <Alert role="note">
-        <AlertTitle>No access to Accounting</AlertTitle>
-        <AlertDescription>
-          <p>
-            Your active assignment can’t open Accounting. Ask an administrator
-            of this organization.
-          </p>
-          <div className="pt-2">
-            <ButtonLink variant="outline" render={<Link href="/" />}>
-              Go to home
-            </ButtonLink>
-          </div>
-        </AlertDescription>
-      </Alert>
-    </Shell>
   );
 }
 
@@ -215,7 +180,7 @@ function Loading() {
 }
 
 function Blocked({ reason }: { reason: AccountingBlock }) {
-  const { title, description } = BLOCKS[reason];
+  const { title, description } = ACCOUNTING_BLOCKS[reason];
   const [connectResult] = useConnectResult();
 
   return (
@@ -343,6 +308,33 @@ function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
           );
         })}
       </ItemGroup>
+    </section>
+  );
+}
+
+function ReportsLink({ legalEntityId }: { legalEntityId: string }) {
+  const headingId = useId();
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-lg font-semibold tracking-tight">
+          Reports
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Trial balance, financial position and activities by fund. Every figure
+          opens the lines behind it.
+        </p>
+      </div>
+      <ButtonLink
+        variant="outline"
+        render={<Link href={reportHref({ entity: legalEntityId })} />}
+      >
+        Open reports
+      </ButtonLink>
     </section>
   );
 }
@@ -531,7 +523,12 @@ function Doorway({
       </section>
       <SourceList sources={sources} />
       {started ? <Books answer={books} canManage={canManage} /> : null}
-      {inAsym === "books_exist" ? <StartedBooks canManage={canManage} /> : null}
+      {inAsym === "books_exist" ? (
+        <>
+          <ReportsLink legalEntityId={legalEntity.id} />
+          <StartedBooks canManage={canManage} />
+        </>
+      ) : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
       {started ? <DonorTermsSection canDecide={canConfirm} /> : null}
       {known && (!inAsym || connectResult || connecting) ? (

@@ -100,7 +100,12 @@ describe.skipIf(!ADMIN_URL)("#2557 the import job on a real database", () => {
 
     const { id: request } = z
       .object({ id: z.string() })
-      .parse(requests.find(({ subject_id: subject }) => subject === s.id));
+      .parse(
+        requests.find(
+          ({ subject_id: subject, subject_type: type }) =>
+            type === "import" && subject === s.id,
+        ),
+      );
 
     return { world, s, request };
   };
@@ -129,7 +134,7 @@ describe.skipIf(!ADMIN_URL)("#2557 the import job on a real database", () => {
       `select r.product_area, r.workflow_name, r.idempotency_key, r.context, r.status,
               r.xmin::text = i.xmin::text as together
          from ${LEDGER} r join ${IMPORTS} i on i.id::text = r.subject_id
-        where i.id = $1`,
+        where i.id = $1 and r.subject_type = 'import'`,
       [s.id],
     );
 
@@ -242,7 +247,12 @@ describe.skipIf(!ADMIN_URL)("#2557 the import job on a real database", () => {
 
     const { id: secondRequest } = z
       .object({ id: z.string() })
-      .parse(requests.find(({ subject_id: subject }) => subject === second.id));
+      .parse(
+        requests.find(
+          ({ subject_id: subject, subject_type: type }) =>
+            type === "import" && subject === second.id,
+        ),
+      );
 
     const token = await claim(world, secondRequest, 2);
 

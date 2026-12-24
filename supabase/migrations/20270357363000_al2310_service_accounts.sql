@@ -28,10 +28,12 @@
 -- row here must also end a person's agents in those two commands.
 --
 -- Locks: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants and
--- authz.memberships while the empty tables are created. The audit columns take
--- ACCESS EXCLUSIVE on public.audit_logs and come last, so that lock is held for
--- one statement; a column without a default or a check reads and rewrites no
--- row. lock_timeout = '5s' stops rather than queue behind traffic.
+-- authz.memberships and hold it until this file commits: reads go on, writes
+-- to both wait. The audit columns take ACCESS EXCLUSIVE on public.audit_logs
+-- and come last, so that lock is held for one statement; a column without a
+-- default or a check reads and rewrites no row. While that lock is waited for,
+-- at most 5 seconds, the first two are held. lock_timeout = '5s' stops rather
+-- than queue behind traffic.
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:

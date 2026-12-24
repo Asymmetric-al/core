@@ -186,6 +186,8 @@ The owner's side is the answer of `authz.assignment_capabilities(owner_membershi
 
 Every reason gives an empty ceiling. So do a reference that names an earlier owner, a grant row that is malformed or belongs elsewhere, a key on either side that the registry does not know, and a failure to read the owner's rights or the clock.
 
+The owner's rights come from the database and the registry from the deployed app. So a new right that reaches the database first empties the agents of every owner who holds it, until the app is deployed.
+
 `authz.assignment_capabilities` reads the membership only and still answers for a suspended or closed organization. That is why the account's reader also returns the organization's status.
 
 The database ends a membership by setting `revoked_at` and `is_active` together, so an ended owner reads as `owner_revoked`. A change of role or team moves the person to another membership row and ends the old one, so their agents hold nothing. That is not final. Membership rows are reused: when the owner gets the old role back, or leaves and is invited to it again, the same row is live again, and so is every agent it owns, with nobody touching the agent.
