@@ -35,6 +35,7 @@ import {
   confirmNativePolicy,
   prepare,
   rowsOf,
+  setTaxTimeZone,
 } from "../issue-3702/native-books-harness";
 
 export const VERSIONS = "private.accounting_mapping_versions";
@@ -139,6 +140,7 @@ export async function preparedWorld(
   { confirmed = true }: { confirmed?: boolean } = {},
 ): Promise<World> {
   const world = await effectsKit(db).books({ confirmed: false });
+  await setTaxTimeZone(db, world.entity, "UTC");
 
   if (readRow((await prepare(db, world)).data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");

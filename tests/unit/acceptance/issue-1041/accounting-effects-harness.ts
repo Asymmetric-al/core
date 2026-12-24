@@ -98,8 +98,8 @@ export interface Books extends Side {
   admin: Staff;
 }
 
-export function effectsKit(db: Client) {
-  const kit = ledgerKit(db);
+export function effectsKit(db: Client, eventTime?: () => number) {
+  const kit = ledgerKit(db, eventTime);
 
   async function books({
     ready = true,

@@ -86,6 +86,8 @@ const sha256 = (text: string) =>
 
 const listed = (value: unknown) => readRows(Array.isArray(value) ? value : []);
 
+const onOpeningDay = () => Date.parse(OPENING) / 1000;
+
 const ownFund = (fund: string) => ({
   outcome: "resolved",
   fund,
@@ -120,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
     const giftTo = async (
       world: World,
       ...lines: Parameters<ReturnType<typeof effectsKit>["gift"]>[1] & object
-    ) => await effectsKit(db).gift(world, lines);
+    ) => await effectsKit(db, onOpeningDay).gift(world, lines);
 
     beforeAll(() => db.connect());
 
