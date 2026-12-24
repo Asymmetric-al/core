@@ -7,7 +7,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION public.web_studio_release_standing(uuid, uuid[]);
-DROP FUNCTION public.web_studio_organization_giving_open(uuid);
+DROP FUNCTION public.web_studio_organization_giving_fund(uuid);
 
 COMMIT;
 

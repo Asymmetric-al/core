@@ -330,14 +330,17 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the giving section of the home page", () => {
-      const givingOpen = async (person: Person = "editorA", tenant = id.TA) =>
-        (
-          await asRole(db, people)(
-            "authenticated",
-            caller(person),
-            `select public.web_studio_organization_giving_open(${lit(tenant)}) as open`,
-          )
-        ).rows[0]?.open;
+      const givingFund = async (person: Person = "editorA", tenant = id.TA) => {
+        const answer = await asRole(db, people)(
+          "authenticated",
+          caller(person),
+          `select * from public.web_studio_organization_giving_fund(${lit(tenant)})`,
+        );
+
+        expect(answer).toMatchObject({ code: null });
+
+        return answer.rows;
+      };
 
       async function listed() {
         const answer = await asRole(db, {})(
@@ -400,7 +403,9 @@ describe.skipIf(!ADMIN_URL)(
               });
             }
 
-            await expect(givingOpen()).resolves.toBe(open);
+            await expect(givingFund()).resolves.toEqual([
+              { fund_id: open ? id.funds.open : null },
+            ]);
             await expect(listed()).resolves.toBe(open);
           };
 
@@ -429,15 +434,17 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("tells it to nobody outside the organization, and to no one who cannot edit", async () => {
-        await expect(givingOpen("editorA")).resolves.toBe(false);
-        await expect(givingOpen("editorB", id.TA)).resolves.toBeNull();
-        await expect(givingOpen("editorA", id.TB)).resolves.toBeNull();
-        await expect(givingOpen("workerA")).resolves.toBeNull();
+        await expect(givingFund("editorA")).resolves.toEqual([
+          { fund_id: null },
+        ]);
+        await expect(givingFund("editorB", id.TA)).resolves.toEqual([]);
+        await expect(givingFund("editorA", id.TB)).resolves.toEqual([]);
+        await expect(givingFund("workerA")).resolves.toEqual([]);
         await expect(
           asRole(db, {})(
             "anon",
             {},
-            `select public.web_studio_organization_giving_open(${lit(id.TA)})`,
+            `select * from public.web_studio_organization_giving_fund(${lit(id.TA)})`,
           ),
         ).resolves.toMatchObject({ code: "42501" });
       });

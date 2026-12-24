@@ -23947,9 +23947,11 @@ export type Database = {
           security_level_source: string;
         }[];
       };
-      web_studio_organization_giving_open: {
+      web_studio_organization_giving_fund: {
         Args: { p_tenant_id: string };
-        Returns: boolean;
+        Returns: {
+          fund_id: string;
+        }[];
       };
       web_studio_publish_hold: {
         Args: {

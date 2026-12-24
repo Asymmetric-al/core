@@ -22,10 +22,12 @@
 --                      link is looked for as a whole text value of the saved
 --                      page: the path, or the full address at an active name
 --                      of the Site.
--- 2. web_studio_organization_giving_open(p_tenant_id): that list has a fund.
---    These are the funds public.list_public_organization_funds lists and
+-- 2. web_studio_organization_giving_fund(p_tenant_id) answers one row: a fund
+--    of that list, or NULL when the list is empty. These are the funds
+--    public.list_public_organization_funds lists and
 --    public.checkout_giving_config takes a gift for. Both facts belong to the
---    organization, so no address is asked for. NULL without the capability.
+--    organization, so no address is asked for. No row without the capability,
+--    so "not told" never reads as "empty".
 --
 -- The switches of the donor app itself (GUEST_GIVING_ENABLED and
 -- PUBLIC_RELEASES_ENABLED) are not in the database, and no answer includes them.
@@ -34,28 +36,28 @@
 -- row is read or written.
 --
 -- Recovery. This file runs in one transaction. A second run fails at its first
--- CREATE, public.web_studio_organization_giving_open (42723). The check is true
+-- CREATE, public.web_studio_organization_giving_fund (42723). The check is true
 -- only once this file has committed. Then follow docs/ops/release-job.md, "If
 -- the migration committed but its ledger row is missing".
 -- Check begins
--- SELECT pg_catalog.to_regprocedure('public.web_studio_organization_giving_open(uuid)') IS NOT NULL
+-- SELECT pg_catalog.to_regprocedure('public.web_studio_organization_giving_fund(uuid)') IS NOT NULL
 --    AND pg_catalog.to_regprocedure('public.web_studio_release_standing(uuid,uuid[])') IS NOT NULL
 --     AS committed;
 -- Check ends
 -- Version: 20270357300000.
 --
--- Grants: docs/security/function-execute-grants/al-2671-release-standing.md.
+-- Grants: docs/security/function-execute-grants/al-2671-r38d-release-standing.md.
 -- Down: rollback_20270357300000_al2671_release_standing.sql.
 
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
-CREATE FUNCTION public.web_studio_organization_giving_open(p_tenant_id uuid)
-RETURNS boolean
+CREATE FUNCTION public.web_studio_organization_giving_fund(p_tenant_id uuid)
+RETURNS TABLE (fund_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT EXISTS (
-    SELECT 1
+  SELECT (
+    SELECT f.id
       FROM public.funds AS f
      CROSS JOIN LATERAL private.giving_config_for(
              p_tenant_id,
@@ -69,14 +71,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
        AND f.is_active IS TRUE
        AND f.public_visibility = 'listed'
        AND NOT f.is_reserved_fee_cover
+     LIMIT 1
   )
   WHERE p_tenant_id = authz.current_tenant_id()
     AND authz.assignment_holds('web_studio.edit');
 $$;
-ALTER FUNCTION public.web_studio_organization_giving_open(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.web_studio_organization_giving_open(uuid)
+ALTER FUNCTION public.web_studio_organization_giving_fund(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.web_studio_organization_giving_fund(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.web_studio_organization_giving_open(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.web_studio_organization_giving_fund(uuid) TO authenticated;
 
 CREATE FUNCTION public.web_studio_release_standing(p_tenant_id uuid, p_release_ids uuid[])
 RETURNS TABLE (release_id uuid, served boolean, fund_unavailable boolean, giving_list_empty boolean)
@@ -105,7 +108,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       FROM (SELECT DISTINCT l.site_id FROM live AS l) AS s
   ),
   giving AS MATERIALIZED (
-    SELECT public.web_studio_organization_giving_open(p_tenant_id) AS open
+    SELECT f.fund_id IS NOT NULL AS open
+      FROM public.web_studio_organization_giving_fund(p_tenant_id) AS f
   )
   SELECT l.release_id,
          pg_catalog.cardinality(s.hosts) > 0
