@@ -172,7 +172,13 @@ export async function serveImports(
   baseURL: string,
   persona: Persona,
 ) {
-  const s = stage(memoryWorld(TENANTS.demo, PROFILE));
+  const s = stage(
+    memoryWorld(TENANTS.demo, PROFILE, {
+      assignmentId: ASSIGNMENT,
+      userId: USER,
+    }),
+  );
+
   await turnOn(s.world);
 
   const box = s.planBox;
