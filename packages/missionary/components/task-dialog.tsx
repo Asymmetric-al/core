@@ -305,15 +305,17 @@ function useMissionaryTaskForm(options: {
 
         onClose?.();
       } catch (error: unknown) {
-        console.error("Error saving task:", error);
+        const isRefusal = error instanceof TaskRouteRefusedError;
+        console.error(
+          "Error saving task:",
+          isRefusal
+            ? { status: error.status, code: error.code }
+            : { name: error instanceof Error ? error.name : "unknown" },
+        );
 
         const newest =
-          error instanceof TaskRouteRefusedError &&
-          error.code === "task_changed"
-            ? error.newest
-            : null;
+          isRefusal && error.code === "task_changed" ? error.newest : null;
 
-        const isRefusal = error instanceof TaskRouteRefusedError;
         const isUnanswered = !isRefusal || !error.settled;
         const closed = isClosed();
 

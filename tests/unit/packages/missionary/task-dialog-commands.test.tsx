@@ -267,6 +267,25 @@ test("after a save on the newest version, the same task opens again as it was sa
   });
 });
 
+test("a refused save is logged without the title or the description", async () => {
+  await open(task);
+  answers = [
+    () => refusedAs({ code: "task_changed", error: CHANGED, task: newest }),
+  ];
+  type("Call Ana on Friday");
+  await save("Update Task");
+
+  const logged = vi
+    .mocked(console.error)
+    .mock.calls.flat()
+    .map((part: unknown) => JSON.stringify(part))
+    .join(" ");
+
+  expect(logged).toContain("task_changed");
+  expect(logged).not.toContain(newest.title);
+  expect(logged).not.toContain("Second note");
+});
+
 test("a dialog the page closes forgets that the task was changed", async () => {
   const view = render(<TaskDialog open task={task} />);
   answers = [

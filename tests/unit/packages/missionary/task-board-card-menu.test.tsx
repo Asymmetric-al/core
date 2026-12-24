@@ -315,6 +315,11 @@ test.each([
       ["anna", "waiting", 0],
       ["anna", "waiting", 0],
     ]);
+    await waitFor(() =>
+      expect(heard.filter((words) => words.includes("Waiting"))).toEqual([
+        "Moved Call Anna to Waiting, position 1 of 3.",
+      ]),
+    );
   },
 );
 
