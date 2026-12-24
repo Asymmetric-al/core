@@ -384,7 +384,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
   describe("FR-80: a page that links to pages nobody can open", () => {
     const openDialog = async (
-      missingPagePaths?: string[] | null,
+      missingPagePaths?: (string | null)[] | null,
       linksToEmptyGivingList?: boolean | null,
     ) => {
       render(
@@ -449,6 +449,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         ["/About", "/Our-Team", "/give"],
         "This page links to /About, /Our-Team, and /give, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links. Page addresses have no capital letters, so write /about and /our-team.",
       ],
+      [
+        ["/%20Team", "/i%6Edex"],
+        "This page links to /%20Team and /i%6Edex, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links.",
+      ],
+      [
+        ["/give", null],
+        "This page links to /give, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. We couldn’t check every link on this page, so check the others after you publish.",
+      ],
     ])("names %j and still publishes", async (paths, text) => {
       const dialog = await openDialog(paths);
 
@@ -456,21 +464,24 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       await publishes(dialog);
     });
 
-    it("says when the links could not be checked, and still publishes", async () => {
-      const dialog = await openDialog(null);
+    it.each([[null], [[null]]])(
+      "says when the links could not be checked (%j), and still publishes",
+      async (paths) => {
+        const dialog = await openDialog(paths);
 
-      expect(
-        within(dialog).getByText(
-          "We couldn’t check whether the pages this page links to are published. Check its links after you publish.",
-        ),
-      ).toBeTruthy();
-      await publishes(dialog);
-    });
+        expect(
+          within(dialog).getByText(
+            "We couldn’t check whether the pages this page links to are published. Check its links after you publish.",
+          ),
+        ).toBeTruthy();
+        await publishes(dialog);
+      },
+    );
 
     it.each([
       [
         true,
-        "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Open an organization fund, finish setting up giving, or change the link.",
+        "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
       ],
       [
         null,
@@ -518,6 +529,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
       expect(read(["/give"])).toEqual(["/give"]);
       expect(read([])).toEqual([]);
+      expect(read(["/give", null])).toEqual(["/give", null]);
       expect(read(null)).toBeNull();
       expect(read("/give")).toBeNull();
       expect(read(undefined)).toBeUndefined();

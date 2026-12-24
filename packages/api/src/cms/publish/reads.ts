@@ -53,6 +53,11 @@ const liveHostRpcAnswerSchema = z.object({
   error: z.null(),
 });
 
+const givingFundAnswer = z.object({
+  data: z.tuple([z.object({ fund_id: z.guid().nullable() })]),
+  error: z.null(),
+});
+
 function parseWithdrawalCause(
   value: string | null | undefined,
 ): WithdrawalCause | null {
@@ -90,6 +95,19 @@ export async function readSiteLiveHost(
     ok: true,
     host: host !== undefined && host !== null && host !== "" ? host : null,
   };
+}
+
+export async function readGivingListEmpty(
+  client: PublishReadClient,
+  input: { tenantId: string },
+): Promise<boolean | null> {
+  const answer = givingFundAnswer.safeParse(
+    await client.rpc("web_studio_organization_giving_fund", {
+      p_tenant_id: input.tenantId,
+    }),
+  );
+
+  return answer.success ? answer.data.data[0].fund_id === null : null;
 }
 
 async function readLiveReleaseChecks(

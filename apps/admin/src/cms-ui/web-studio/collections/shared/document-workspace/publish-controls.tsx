@@ -102,13 +102,19 @@ async function readErrorMessage(
 }
 
 export const EMPTY_GIVING_LIST_MESSAGE =
-  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Open an organization fund, finish setting up giving, or change the link.";
+  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.";
 
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
-function MissingPagesNotice({ paths }: { paths: string[] | null }) {
-  if (paths === null) {
-    return (
+function MissingPagesNotice({
+  missing,
+}: {
+  missing: (string | null)[] | null;
+}) {
+  const paths = missing?.filter((path) => path !== null) ?? [];
+
+  if (paths.length === 0) {
+    return missing?.length === 0 ? null : (
       <Alert variant="warning">
         <AlertDescription>
           We couldn’t check whether the pages this page links to are published.
@@ -116,10 +122,6 @@ function MissingPagesNotice({ paths }: { paths: string[] | null }) {
         </AlertDescription>
       </Alert>
     );
-  }
-
-  if (paths.length === 0) {
-    return null;
   }
 
   const names = LINKED_PAGES.format(
@@ -132,7 +134,7 @@ function MissingPagesNotice({ paths }: { paths: string[] | null }) {
       : ["aren’t", "Publish those pages or change the links."];
 
   const corrected = paths
-    .filter((path) => path !== path.toLowerCase())
+    .filter((path) => path !== path.toLowerCase() && !path.includes("%"))
     .map((path) => path.toLowerCase());
 
   return (
@@ -142,6 +144,9 @@ function MissingPagesNotice({ paths }: { paths: string[] | null }) {
           {`This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}`}
           {corrected.length > 0
             ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
+            : null}
+          {missing?.includes(null)
+            ? " We couldn’t check every link on this page, so check the others after you publish."
             : null}
         </span>
       </AlertDescription>
@@ -581,7 +586,7 @@ export function DocumentPublishControls({
               </div>
             ) : null}
             {headState.missingPagePaths === undefined ? null : (
-              <MissingPagesNotice paths={headState.missingPagePaths} />
+              <MissingPagesNotice missing={headState.missingPagePaths} />
             )}
             {headState.linksToEmptyGivingList === undefined ? null : (
               <GivingListNotice empty={headState.linksToEmptyGivingList} />
