@@ -3,6 +3,7 @@ import type {
   VerifiedDonorCommitmentRow,
 } from "@asym/api/donate/recurring-contract";
 import type {
+  DonorPortalDonation,
   DonorPortalGiftMissionary,
   DonorPortalSnapshot,
   DonorWallet,
@@ -488,15 +489,31 @@ export function giveHref(missionaryId: string) {
   return `/checkout?missionary_id=${encodeURIComponent(missionaryId)}`;
 }
 
+function giftMissionaries(
+  gift: DonorPortalDonation,
+): DonorPortalGiftMissionary[] {
+  if (gift.purposes) {
+    return gift.purposes.flatMap(({ id, name, type }) =>
+      type === "missionary" && id !== null
+        ? [{ id, name, avatarUrl: null }]
+        : [],
+    );
+  }
+
+  return gift.missionary ? [gift.missionary] : [];
+}
+
 /** The missionary the donor most recently gave to, for "Give again". */
 export function lastSupported(
   snapshot: DonorPortalSnapshot | undefined,
 ): DonorPortalGiftMissionary | null {
   const latest = [...(snapshot?.donations ?? [])]
-    .filter((gift) => isSettledGift(gift.status) && gift.missionary !== null)
+    .filter(
+      (gift) => isSettledGift(gift.status) && giftMissionaries(gift).length > 0,
+    )
     .sort((a, b) => b.date.localeCompare(a.date))[0];
 
-  return latest?.missionary ?? null;
+  return (latest && giftMissionaries(latest)[0]) ?? null;
 }
 
 /** The missionaries a donor gives to now (recurring) or gave to this year. */
@@ -519,11 +536,15 @@ export function supportedMissionaries(
 
   for (const gift of snapshot?.donations ?? []) {
     if (
-      gift.missionary &&
       isSettledGift(gift.status) &&
       makeDisplayDate(gift.date).getFullYear() === year
     ) {
-      seen.set(gift.missionary.id, gift.missionary);
+      for (const missionary of giftMissionaries(gift)) {
+        const avatarUrl =
+          missionary.avatarUrl ?? seen.get(missionary.id)?.avatarUrl ?? null;
+
+        seen.set(missionary.id, { ...missionary, avatarUrl });
+      }
     }
   }
 
