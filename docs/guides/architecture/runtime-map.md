@@ -153,6 +153,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                |
 | admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                   |
 | admin      | `/api/admin/accounting/books/approve`                          | Node.js (no `runtime` segment export) | Caller-session approval of a books start (`withOperation`)              |
+| admin      | `/api/admin/accounting/connection`                             | Node.js (no `runtime` segment export) | Caller-session outside company, read (`withOperation`)                  |
+| admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)            |
+| admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)              |
+| admin      | `/api/admin/accounting/connection/quickbooks/callback`         | Node.js (no `runtime` segment export) | Caller-session return from QuickBooks (`withOperation`)                 |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |

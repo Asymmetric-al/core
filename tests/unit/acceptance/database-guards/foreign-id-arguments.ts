@@ -115,6 +115,16 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
+    "confirm_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "consume_accounting_connection.state_sha256":
+      "private.accounting_connection_attempts:state_sha256",
+    "reject_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "stage_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "stage_accounting_connection.credential_key_id": null,
+    "stage_accounting_connection.external_id": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
@@ -223,6 +233,8 @@ const NEW_ROW_ID = new Map(
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
     "approve_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "confirm_accounting_connection.command_id":
+      "private.accounting_destination_connections:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -411,6 +423,10 @@ const VALUES = new Map<string, Json>(
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
+    "begin_accounting_connection.provider": "quickbooks_online",
+    "begin_accounting_connection.scopes": ["com.intuit.quickbooks.accounting"],
+    "begin_accounting_connection.state_sha256": "a".repeat(64),
+    "reject_accounting_connection.reason": "declined",
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
     "correct_posted_gift.action": "fund_correction",
     "correct_posted_gift.revision": 0,

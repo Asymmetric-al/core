@@ -21,7 +21,7 @@ export function outsideBooksFor(request: Request): OutsideBooks | null {
   const origin = coreSurfaceOrigin("admin");
 
   if (
-    !enabled ||
+    enabled !== true ||
     !environment ||
     !clientId ||
     !clientSecret ||

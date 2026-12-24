@@ -1686,6 +1686,8 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.abandon_native_books",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
+          "tenant_guard.begin_accounting_connection",
+          "tenant_guard.confirm_accounting_connection",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
         ]);

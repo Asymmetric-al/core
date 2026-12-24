@@ -271,6 +271,31 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "private.accounting_connection_attempts": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+      setup_revision: 1,
+      state_sha256: hexDigest(),
+      status: "started",
+      expires_at: minutesFromNow(10),
+    }),
+    "private.accounting_destination_connections": ({ marker }) => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      external_id: hexDigest().slice(0, 16),
+      external_name: `${marker} company`,
+    }),
+    "private.accounting_grant_credentials": ({ marker }) => ({
+      generation: 1,
+      sealed_credentials: `${marker} sealed`,
+      key_id: "sweep",
+    }),
+    "private.accounting_provider_grants": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+    }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",
       covered_by_ordinal: 1,

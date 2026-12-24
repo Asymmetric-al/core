@@ -508,6 +508,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
+  read_accounting_connection:
+    "which outside company keeps a legal entity's books and who connected it, never a credential",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_fund_mapping:
@@ -559,6 +561,8 @@ export const CHANGES_SOMETHING = {
   approve_native_books: "starts a legal entity's books in Asym",
   attach_recurring_setup: RECURRING,
   authorize_receipt_resend: "allows a receipt to be sent again",
+  begin_accounting_connection:
+    "starts a sign-in at the software that keeps a legal entity's books",
   begin_payment_account_onboarding: "opens a payment account",
   cancel_recurring: RECURRING,
   cancel_recurring_staff: RECURRING,
@@ -566,8 +570,12 @@ export const CHANGES_SOMETHING = {
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,
+  confirm_accounting_connection:
+    "makes an outside company the books of a legal entity",
   confirm_accounting_policy:
     "confirms how a legal entity's gifts are recorded in its books",
+  consume_accounting_connection:
+    "uses up a sign-in at accounting software",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_field_support_assignment:
@@ -591,6 +599,8 @@ export const CHANGES_SOMETHING = {
   prepare_recurring_pm_setup: RECURRING,
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
+  reject_accounting_connection:
+    "ends a sign-in at accounting software",
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",
   request_gift_refund: "asks for a refund",
@@ -618,6 +628,8 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
+  stage_accounting_connection:
+    "keeps the outside company a person signed in to until they confirm it",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
