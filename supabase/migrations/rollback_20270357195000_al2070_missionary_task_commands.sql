@@ -14,8 +14,10 @@ SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION public.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid);
 DROP FUNCTION public.missionary_task_receipt(uuid, uuid);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid);
 DROP FUNCTION tenant_guard.missionary_task_receipt(uuid, uuid);
+RESET ROLE;
 DROP FUNCTION private.missionary_task_now(uuid, uuid, uuid);
 DROP POLICY "missionary task receipts no signed-in read" ON public.crm_command_logs;
 
