@@ -1621,6 +1621,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     for (const [result, title] of [
       ["declined", "The sign-in wasn’t used"],
       ["review", "This sign-in is over"],
+      ["replay", "This sign-in is over"],
       ["unavailable", "The sign-in isn’t confirmed"],
     ] as const) {
       await open(result);
@@ -1631,10 +1632,10 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectWholeTitle(page, "The sign-in didn’t start");
 
     for (const [how, title] of [
-      ["refused", "The company wasn’t connected"],
+      ["refused", "The connection wasn’t made"],
       ["lost", "Connection not confirmed"],
-      ["overtaken", "Another company is connected"],
-      ["unseen", "The company was connected"],
+      ["overtaken", "Another one is connected"],
+      ["unseen", "The connection was made"],
     ] as const) {
       confirm = how;
       connection = connectionStandIn(entity);
@@ -1654,9 +1655,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       route.fulfill({ status: 500, json: { error: "Down" } }),
     );
     await open("review");
-    await expectWholeTitle(page, "The company isn’t shown yet");
+    await expectWholeTitle(page, "The sign-in isn’t shown yet");
     await expect(
-      page.getByRole("group", { name: "The company isn’t shown yet" }),
+      page.getByRole("group", { name: "The sign-in isn’t shown yet" }),
     ).toBeFocused();
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);

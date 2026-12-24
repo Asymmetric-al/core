@@ -58,7 +58,12 @@ export const EITHER_HOW =
 
 const NOT_USED = "The sign-in wasn’t used";
 
+const IS_OVER = "This sign-in is over";
+
 export const NOT_LOADED = "not_loaded";
+
+export const mayHaveArrived = (result: ConnectReturn["result"]) =>
+  result === "review" || result === "unavailable" || result === "replay";
 
 export function resultWords(
   { result, provider }: ConnectReturn,
@@ -67,7 +72,7 @@ export function resultWords(
 ): { title: string; description: string } | null {
   const { place, company } = PROVIDER_WORDS[provider];
 
-  if (result === "review" || result === "unavailable") {
+  if (mayHaveArrived(result)) {
     if (answer !== NOT_LOADED && answer.connection) {
       return null;
     }
@@ -87,14 +92,14 @@ export function resultWords(
   if (result === "review") {
     if (answer === NOT_LOADED) {
       return {
-        title: `The ${company} isn’t shown yet`,
+        title: "The sign-in isn’t shown yet",
         description: `You signed in at ${place}, but this page couldn’t load the ${company} for you to check. Refresh this page.`,
       };
     }
 
     return answer.canConnect
       ? {
-          title: "This sign-in is over",
+          title: IS_OVER,
           description: "It ended or was replaced by a later one. Start again.",
         }
       : null;
@@ -113,7 +118,7 @@ export function resultWords(
   }
 
   return {
-    title: NOT_USED,
+    title: result === "replay" ? IS_OVER : NOT_USED,
     description:
       result === "not_permitted_or_not_found"
         ? NOT_ALLOWED

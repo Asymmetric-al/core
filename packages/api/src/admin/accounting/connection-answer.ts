@@ -143,8 +143,6 @@ const XERO_REFUSED: Record<ConnectionRefusal, string> = {
   declined: "Access wasn’t allowed in Xero. You can start again.",
   provider_error:
     "Xero didn’t complete the sign-in. Wait a moment, then start again.",
-  replaced:
-    "A later Xero sign-in replaced this one. Continue with that one, or start again.",
   login_not_available:
     "This Xero sign-in can’t be used here. Sign in to Xero as another person who may manage that organization.",
   connected_company_unreached:

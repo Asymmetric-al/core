@@ -32,6 +32,7 @@ import {
   NOT_LOADED,
   PROVIDERS,
   PROVIDER_WORDS,
+  mayHaveArrived,
   resultWords,
 } from "./connection-words";
 import { Moment } from "./moment";
@@ -63,7 +64,7 @@ function confirmWords(
     return null;
   }
 
-  const title = `The ${PROVIDER_WORDS[asked.provider].company} wasn’t connected`;
+  const title = "The connection wasn’t made";
 
   if (!isUnknownOutcome(error)) {
     return {
@@ -91,7 +92,7 @@ function confirmWords(
     connection.companyIdEnding === asked.company.companyIdEnding
     ? null
     : {
-        title: `Another ${company} is connected`,
+        title: "Another one is connected",
         description: `The ${company} below was connected in the meantime. The one you checked wasn’t connected.`,
       };
 }
@@ -109,7 +110,7 @@ function ConnectedUnseen({ provider }: { provider: ConnectionProvider }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle>The {company} was connected</AlertTitle>
+      <AlertTitle>The connection was made</AlertTitle>
       <AlertDescription>
         This page couldn’t refresh, so it doesn’t show the {company} yet.
       </AlertDescription>
@@ -374,8 +375,9 @@ export function ConnectionSection({
 
   useEffect(() => {
     if (returned.current && !isPending) {
-      const choice =
-        returned.current.result === "review" ? choiceHeading.current : null;
+      const choice = mayHaveArrived(returned.current.result)
+        ? choiceHeading.current
+        : null;
 
       returned.current = null;
       (choice ?? heading.current)?.focus();
@@ -397,6 +399,14 @@ export function ConnectionSection({
     read && isAnswered(confirm, (read.candidate ?? read.choice)?.attemptId)
       ? { ...read, candidate: null, choice: null }
       : read;
+
+  const justConnected =
+    shown &&
+    confirm.variables &&
+    !confirm.isPending &&
+    !confirmWords(confirm.error, confirm.variables, shown, blockedBy)
+      ? shown.connection
+      : null;
 
   const name = titleOf(shown ?? { providers: result ? [result.provider] : [] });
 
@@ -431,6 +441,11 @@ export function ConnectionSection({
           For a legal entity that keeps its books in {name}.
         </p>
       </div>
+      <p role="status" className="sr-only">
+        {justConnected
+          ? `The ${PROVIDER_WORDS[justConnected.provider].company} was connected.`
+          : null}
+      </p>
       {unloaded ? (
         <Problem title={unloaded.title}>{unloaded.description}</Problem>
       ) : null}

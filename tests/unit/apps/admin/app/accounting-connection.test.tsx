@@ -554,7 +554,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.connection = down;
     press(view, CONNECT);
     await expect(
-      view.findByText("The company was connected"),
+      view.findByText("The connection was made"),
     ).resolves.toBeTruthy();
     await focused();
     expect(view.getByText("Connected, setup not finished")).toBeTruthy();
@@ -566,7 +566,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.connection = found(connected);
     press(view, "Try again");
     await expect(view.findByText("Live company")).resolves.toBeTruthy();
-    expect(view.queryByText("The company was connected")).toBeNull();
+    expect(view.queryByText("The connection was made")).toBeNull();
   });
 
   it("doesn't offer a refused company again when the reload fails", async () => {
@@ -629,7 +629,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
       meanwhile();
       press(view, CONNECT);
       const alert = within(await view.findByRole("alert"));
-      expect(alert.getByText("The company wasn’t connected")).toBeTruthy();
+      expect(alert.getByText("The connection wasn’t made")).toBeTruthy();
       expect(alert.getByText(words)).toBeTruthy();
       expect(view.queryByText(/try again/iu)).toBeNull();
       expect(view.queryByRole("button")).toBeNull();
@@ -717,7 +717,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.connection = found(overtaken);
     press(view, CONNECT);
     const alert = within(await view.findByRole("alert"));
-    expect(alert.getByText("The company wasn’t connected")).toBeTruthy();
+    expect(alert.getByText("The connection wasn’t made")).toBeTruthy();
     expect(alert.getByText(CONNECTION_REFUSED.books_exist)).toBeTruthy();
     await expect(
       view.findByText("Connected, setup not finished"),
@@ -732,7 +732,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.connection = found(overtaken);
     press(view, CONNECT);
     await expect(
-      view.findByText("Another company is connected"),
+      view.findByText("Another one is connected"),
     ).resolves.toBeTruthy();
     expect(
       view.getByText(/The one you checked wasn’t connected/u),
@@ -837,7 +837,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.booksDown = true;
     const page = show("?connect=review");
     await expect(
-      page.findByText("The company isn’t shown yet"),
+      page.findByText("The sign-in isn’t shown yet"),
     ).resolves.toBeTruthy();
   });
 
@@ -958,10 +958,15 @@ describe("AL-1048: connecting one exact Xero organization", () => {
     const view = await section(undefined, "Xero");
     press(view, CONNECT_XERO);
     expect(view.getAllByText(NO_CHOICE)).toHaveLength(1);
-    expect(view.getByRole("alert").textContent).toBe(NO_CHOICE);
-    expect(
-      view.getByRole("radiogroup", { name: LEGEND, description: NO_CHOICE }),
-    ).toBeTruthy();
+
+    const question = view.getByRole("radiogroup", {
+      name: LEGEND,
+      description: NO_CHOICE,
+    });
+
+    await waitFor(() =>
+      expect(question.contains(document.activeElement)).toBe(true),
+    );
     expect(sent).not.toHaveBeenCalled();
 
     pick(view, "33cc44dd");
@@ -1066,7 +1071,7 @@ describe("AL-1048: connecting one exact Xero organization", () => {
     pick(view, "33cc44dd");
     press(view, CONNECT_XERO);
     await expect(
-      view.findByText("Another organization is connected"),
+      view.findByText("Another one is connected"),
     ).resolves.toBeTruthy();
     expect(view.getByText("Ends in 11aa22bb")).toBeTruthy();
   });
@@ -1078,7 +1083,7 @@ describe("AL-1048: connecting one exact Xero organization", () => {
     answers.connection = down;
     press(view, CONNECT_XERO);
     await expect(
-      view.findByText("The organization was connected"),
+      view.findByText("The connection was made"),
     ).resolves.toBeTruthy();
     expect(view.queryByRole("radio")).toBeNull();
     expect(
@@ -1097,7 +1102,7 @@ describe("AL-1048: connecting one exact Xero organization", () => {
     press(before, CONNECT_XERO);
     await expect(page.findByText(words)).resolves.toBeTruthy();
     const view = within(page.getByRole("region", { name: EITHER }));
-    expect(view.getByText("The organization wasn’t connected")).toBeTruthy();
+    expect(view.getByText("The connection wasn’t made")).toBeTruthy();
     expect(view.queryByRole("radio")).toBeNull();
     expect(view.getByRole("button", { name: SIGN_IN })).toBeTruthy();
     expect(view.getByRole("button", { name: "Sign in to Xero" })).toBeTruthy();
@@ -1114,6 +1119,51 @@ describe("AL-1048: connecting one exact Xero organization", () => {
     press(view, "Use QuickBooks instead");
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
     expect(lastBody()).toMatchObject({ provider: "quickbooks_online" });
+  });
+
+  it.each([
+    [
+      "the organizations to choose from",
+      choosing,
+      "Choose the Xero organization",
+    ],
+    ["the organization to check", oneAllowed, "Xero"],
+    ["the organization that is connected", inXero(namesake), "Xero"],
+  ])(
+    "shows %s, and no warning, when the way back was loaded twice",
+    async (_label, answer, focusedWords) => {
+      answers.connection = found(answer);
+      const view = await section("?connect=replay&provider=xero", "Xero");
+      await focused(focusedWords);
+      expect(view.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("says that a sign-in is over when it was used and nothing came of it", async () => {
+    answers.connection = found(either);
+    const view = await section("?connect=replay&provider=xero", EITHER);
+    const alert = within(view.getByRole("alert"));
+    expect(alert.getByText("This sign-in is over")).toBeTruthy();
+    expect(alert.getByText(/was already used/u)).toBeTruthy();
+  });
+
+  it("tells a screen reader that the organization was connected", async () => {
+    answers.connection = found(choosing);
+    const view = await section("?connect=review&provider=xero", "Xero");
+    const status = view.getByRole("status");
+    expect(status.textContent).toBe("");
+    pick(view, "33cc44dd");
+    answers.connection = found(inXero(namesake));
+    press(view, CONNECT_XERO);
+    await waitFor(() =>
+      expect(status.textContent).toBe("The organization was connected."),
+    );
+  });
+
+  it("names no provider when a later sign-in, at either one, replaced this one", () => {
+    expect(connectionRefusedWords("xero", "replaced")).toBe(
+      CONNECTION_REFUSED.replaced,
+    );
   });
 
   it.each(connectionRefusalSchema.options)(
@@ -1136,7 +1186,7 @@ describe("AL-1048: connecting one exact Xero organization", () => {
     const page = show("?connect=review&provider=xero");
 
     const notice = await page.findByRole("group", {
-      name: "The organization isn’t shown yet",
+      name: "The sign-in isn’t shown yet",
       description: /You signed in at Xero/u,
     });
 

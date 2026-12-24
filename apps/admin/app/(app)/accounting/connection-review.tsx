@@ -6,7 +6,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { RadioQuestion } from "./books-form";
+import { RadioQuestion, focusField } from "./books-form";
 import type { ReviewedCompany } from "./connection-api";
 import { PROVIDERS, PROVIDER_WORDS } from "./connection-words";
 import { Moment } from "./moment";
@@ -164,6 +164,7 @@ export function CompanyReview({
                 onConnect(chosen);
               } else {
                 setMissing(true);
+                focusField(id);
               }
             }}
             aria-describedby={describedBy}
