@@ -129,22 +129,52 @@ describe("FR-186: page data that arrives after the person typed", () => {
     expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
   });
 
-  it("shows the saved text when the person comes back, before any page data arrives", async () => {
-    const { leave, returnTo } = await openStudioEditor();
+  it.each([
+    ["was only hidden", "leave"],
+    ["was taken out and is built anew", "leaveForGood"],
+  ] as const)(
+    "shows the saved text when the person comes back, before new page data arrives, when the form %s",
+    async (_name, leaving) => {
+      const { pageDataArrives, returnTo, ...studio } = await openStudioEditor();
+      await typeUntilSaved(network, "Mine");
+      await pass(1000);
+
+      await studio[leaving]();
+      await returnTo();
+      expect(field("title").value).toBe("Mine");
+      expect(payloadForm().modified).toBe(false);
+
+      type("summary", "More");
+      await pass(100);
+      await pageDataArrives({
+        updatedAt: FIRST_SAVE,
+        values: { title: "Mine" },
+      });
+      expect(field("summary").value).toBe("More");
+
+      await pass(4000);
+      expect(network.saves.at(-1)?.body).toMatchObject({
+        summary: "More",
+        title: "Mine",
+      });
+      expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
+      expect(document.body.textContent).not.toContain(
+        "Your changes are not being saved",
+      );
+    },
+  );
+
+  it("shows a newer version, not the text saved here, when somebody saved in between", async () => {
+    const { leaveForGood, returnTo } = await openStudioEditor();
     await typeUntilSaved(network, "Mine");
     await pass(1000);
 
-    await leave();
-    await returnTo();
-    expect(field("title").value).toBe("Mine");
+    await leaveForGood();
+    await returnTo({ updatedAt: COLLEAGUE, values: { title: "Theirs" } });
+    expect(field("title").value).toBe("Theirs");
 
-    type("summary", "More");
-    await pass(4000);
-    expect(network.saves.at(-1)?.body).toMatchObject({
-      summary: "More",
-      title: "Mine",
-    });
-    expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
+    await typeUntilSaved(network, "Theirs and mine");
+    expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
   });
 
   it("takes the newer version once the person has undone the typed text", async () => {
@@ -165,16 +195,17 @@ describe("FR-186: page data that arrives after the person typed", () => {
   });
 
   it.each([
-    ["without new page data", undefined],
-    ["with new page data", {}],
-  ])(
+    ["without new page data", "leave", undefined],
+    ["with new page data", "leave", {}],
+    ["in a form built anew", "leaveForGood", undefined],
+  ] as const)(
     "does not bring back text the person chose to leave, %s",
-    async (_name, pageData) => {
-      const { leave, returnTo } = await openStudioEditor();
+    async (_name, leaving, pageData) => {
+      const { returnTo, ...studio } = await openStudioEditor();
       type("title", "Given up");
       await pass(100);
 
-      await leave();
+      await studio[leaving]();
       await returnTo(pageData);
       expect(field("title").value).toBe("The title");
       expect(payloadForm().modified).toBe(false);

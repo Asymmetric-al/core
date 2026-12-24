@@ -312,7 +312,7 @@ describe("FR-179: Back and Forward ask the same question", () => {
 
   afterEach(() => window.removeEventListener("popstate", hear));
 
-  async function traverse(steps: number) {
+  async function traverse(steps: number, settle = () => pass(300)) {
     window.history.go(steps);
 
     for (let turn = 0; turn < 8; turn += 1) {
@@ -321,7 +321,7 @@ describe("FR-179: Back and Forward ask the same question", () => {
       });
     }
 
-    await pass(300);
+    await settle();
   }
 
   async function openBetweenTwoPages(
@@ -610,6 +610,37 @@ describe("FR-179: Back and Forward ask the same question", () => {
       expect(pushed()).toEqual([]);
     },
   );
+
+  it("keeps the focus in the question that is left, though Payload hands it back to the link a moment after closing its own", async () => {
+    await openBetweenTwoPages({ collection: "navigation" });
+    type("label", "One");
+    await pass(100);
+    await followLink();
+
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      queueMicrotask(() => draw(performance.now()));
+
+      return 1;
+    });
+
+    const closing = new MutationObserver(() => {
+      closing.disconnect();
+      setTimeout(() => screen.getByText("Another page").focus(), 0);
+    });
+
+    for (const payloadQuestion of document.querySelectorAll("dialog")) {
+      closing.observe(payloadQuestion, { attributeFilter: ["class"] });
+    }
+
+    await traverse(-1, async () => {
+      for (let waited = 0; waited < 300; waited += 5) {
+        await pass(5);
+      }
+    });
+    expect(
+      screen.getByRole("alertdialog").contains(document.activeElement),
+    ).toBe(true);
+  });
 
   it.each([
     ["within 30 seconds", 29_000, false],

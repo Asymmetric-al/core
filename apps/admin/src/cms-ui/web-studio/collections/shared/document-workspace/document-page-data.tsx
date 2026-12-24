@@ -12,15 +12,10 @@ import {
   passOverPageData,
   takePageData,
 } from "../../../shell/web-studio-loaded-save";
+import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
 
-import type { FormState } from "payload";
+import type { RecordedText } from "../../../shell/web-studio-saved-texts";
 import type { RefObject } from "react";
-
-type RecordedText = {
-  readonly fields: FormState;
-  readonly isSending: boolean;
-  readonly savedAt: string | null;
-};
 
 export type DocumentText = {
   readonly documentId: number | string | undefined;
@@ -116,9 +111,17 @@ export function DocumentPageData({
 }: {
   textRef: RefObject<DocumentText>;
 }): null {
-  const { id, initialData, initialState, isInitializing, isStale, setIsStale } =
-    useDocumentInfo();
+  const {
+    collectionSlug,
+    id,
+    initialData,
+    initialState,
+    isInitializing,
+    isStale,
+    setIsStale,
+  } = useDocumentInfo();
 
+  const savedTexts = useSavedTexts();
   const [, runEffectsNow] = useReducer((runs: number) => runs + 1, 0);
   const pageData = isInitializing ? undefined : initialState;
 
@@ -136,7 +139,9 @@ export function DocumentPageData({
         ? last.typed
         : null;
 
-    const stored = isSameDocument ? last.stored : null;
+    const stored = isSameDocument
+      ? last.stored
+      : savedTexts.read(`${collectionSlug}/${id}`);
 
     const kept =
       typed ??
@@ -184,9 +189,14 @@ export function DocumentPageData({
 
   useLayoutEffect(
     () => () => {
+      const { documentId, stored } = textRef.current;
       textRef.current = { ...textRef.current, hasLeft: true };
+
+      if (documentId !== undefined && stored) {
+        savedTexts.remember(`${collectionSlug}/${documentId}`, stored);
+      }
     },
-    [textRef],
+    [collectionSlug, savedTexts, textRef],
   );
 
   useEffect(() => {

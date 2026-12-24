@@ -511,6 +511,7 @@ type EditorOptions = {
   collection?: StudioCollection;
   fields?: FormState;
   isLeft?: boolean;
+  isTakenOut?: boolean;
   isNew?: boolean;
   pageData?: PageData;
   payloadOnly?: boolean;
@@ -694,8 +695,12 @@ export async function openStudioEditor(options: EditorOptions = {}) {
     defaultOptions: { queries: { retry: false } },
   });
 
-  const studio = ({ isLeft = false, ...shown }: EditorOptions) => {
-    const editor = (
+  const studio = ({
+    isLeft = false,
+    isTakenOut = false,
+    ...shown
+  }: EditorOptions) => {
+    const editor = isTakenOut ? null : (
       <Activity mode={isLeft ? "hidden" : "visible"}>
         <Editor {...shown} />
       </Activity>
@@ -773,8 +778,13 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   return {
     ...view,
     leave: () => show({ isLeft: true }),
+    leaveForGood: async () => {
+      await show({ isLeft: true });
+      await show({ isTakenOut: true });
+    },
     pageDataArrives: (pageData: PageData) => show({ pageData }),
-    returnTo: (pageData = shown.pageData) => show({ isLeft: false, pageData }),
+    returnTo: (pageData = shown.pageData) =>
+      show({ isLeft: false, isTakenOut: false, pageData }),
   };
 }
 
