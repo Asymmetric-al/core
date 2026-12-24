@@ -196,7 +196,7 @@ export function ReportTable({
       viewportProps={{
         role: "region",
         "aria-label": caption,
-        className: "print:overflow-visible!",
+        className: "print:h-auto print:overflow-visible!",
       }}
     >
       <Table>
