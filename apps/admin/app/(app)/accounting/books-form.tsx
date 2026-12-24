@@ -88,7 +88,7 @@ export function ProblemSummary({
   return (
     <Alert ref={ref} tabIndex={-1} variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {problems.map(({ id, message }) => (
@@ -231,31 +231,33 @@ function MonthField({
       <FieldLabel htmlFor={id}>
         In which month does its fiscal year start?
       </FieldLabel>
-      <Select
-        value={value === null ? null : String(value)}
-        items={months}
-        onValueChange={(next) => {
-          if (next) {
-            onChange(Number(next));
-          }
-        }}
-      >
-        <SelectTrigger
-          id={id}
-          className="w-full sm:w-56"
-          aria-invalid={problem !== undefined}
-          aria-describedby={problem ? `${id}-problem` : undefined}
+      <div className="sm:max-w-56">
+        <Select
+          value={value === null ? null : String(value)}
+          items={months}
+          onValueChange={(next) => {
+            if (next) {
+              onChange(Number(next));
+            }
+          }}
         >
-          <SelectValue placeholder="Choose a month" />
-        </SelectTrigger>
-        <SelectContent>
-          {months.map((month) => (
-            <SelectItem key={month.value} value={month.value}>
-              {month.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            id={id}
+            className="w-full"
+            aria-invalid={problem !== undefined}
+            aria-describedby={problem ? `${id}-problem` : undefined}
+          >
+            <SelectValue placeholder="Choose a month" />
+          </SelectTrigger>
+          <SelectContent>
+            {months.map((month) => (
+              <SelectItem key={month.value} value={month.value}>
+                {month.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
     </Field>
   );
@@ -371,7 +373,7 @@ export function BooksForm({
       {problems.length > 0 ? (
         <ProblemSummary
           ref={summary}
-          title="These books can’t be prepared yet"
+          title="Can’t prepare these books yet"
           problems={problems.map(({ field, message }) => ({
             id: `${id}-${field}`,
             message: `${FIELD_NAMES[field]}: ${message}`,

@@ -335,7 +335,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     await fill(view);
     answers.books = json(found({ preparations: [prepared] }));
     click(view, "Save preparation");
-    await view.findByText("Prepared, but Asym can’t start these books yet");
+    await view.findByText("Prepared, but can’t start yet");
     expect(sent).toHaveBeenCalledOnce();
     expect(sent.mock.calls[0]).toEqual([
       `${URL}/books`,
@@ -545,9 +545,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     answers.write = lost;
     click(view, "Save preparation");
 
-    const title = await view.findByText(
-      "We don’t know if the preparation was saved",
-    );
+    const title = await view.findByText("The preparation isn’t confirmed");
 
     expect(
       view
@@ -577,7 +575,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     const view = await approving();
     answers.write = lost;
     click(view, "Approve and start");
-    const title = await view.findByText("We don’t know if the books started");
+    const title = await view.findByText("Your approval isn’t confirmed");
     const form = view.getByRole("form", { name: "Start these books in Asym?" });
     expect(form.contains(title)).toBe(true);
     expect(view.getByRole("textbox")).toHaveProperty(
@@ -596,10 +594,8 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     };
 
     click(view, "Save preparation");
-    await view.findByText("Prepared, but Asym can’t start these books yet");
-    expect(
-      view.queryByText("We don’t know if the preparation was saved"),
-    ).toBeNull();
+    await view.findByText("Prepared, but can’t start yet");
+    expect(view.queryByText("The preparation isn’t confirmed")).toBeNull();
     await focused();
   });
 
@@ -757,7 +753,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     expect(new Set(commandIds()).size).toBe(1);
     answers.books = json(found({ preparations: [prepared] }));
     await reread();
-    await view.findByText("Prepared, but Asym can’t start these books yet");
+    await view.findByText("Prepared, but can’t start yet");
     expect(view.queryByText("Your preparation was saved")).toBeNull();
   });
 
@@ -765,7 +761,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     const view = await approving();
     answers.books = unread;
     click(view, "Approve and start");
-    await view.findByText("The books started, and Asym keeps them now");
+    await view.findByText("Asym keeps these books now");
     expect(view.queryByRole("form")).toBeNull();
     await focused();
     click(view, "Approve and start");
@@ -847,7 +843,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     answers.books = json({ error: "No" }, { status: 503 });
     const view = await section();
     await expect(
-      view.findByText("Where your books are kept couldn’t load"),
+      view.findByText("This section couldn’t load"),
     ).resolves.toBeTruthy();
     expect(view.queryByText("Not managed in Asym")).toBeNull();
     expect(
