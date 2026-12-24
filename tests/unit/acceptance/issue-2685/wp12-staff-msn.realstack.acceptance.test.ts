@@ -32,11 +32,16 @@ import type { Tables } from "@asym/database/types";
 import type { Attempt, Side, Staff } from "../issue-2681/wp8a-rest1-harness";
 import type { Monthly } from "./monthly-commitment-fixture";
 
-async function visibleDonor(db: pg.Client, side: Side, name: string) {
+async function visibleDonor(
+  db: pg.Client,
+  side: Side,
+  name: string,
+  assignedTo: string | null = null,
+) {
   const donor = await existingDonor(db, side, { name });
   await db.query(
-    `UPDATE public.donors SET giving_preferences='{"defaultAnonymousToRecipient": false}'::jsonb WHERE id=$1`,
-    [donor],
+    `UPDATE public.donors SET giving_preferences='{"defaultAnonymousToRecipient": false}'::jsonb, ministry_assignment_id=$2 WHERE id=$1`,
+    [donor, assignedTo],
   );
 
   return donor;
@@ -758,9 +763,16 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         const { A } = await seedTwoTenants(db);
         const me = await missionaryCaller(db, A);
         const someoneElse = await worker(db, A, "standard");
-        const named = await visibleDonor(db, A, "Named partner");
+        const named = await visibleDonor(db, A, "Named partner", me.worker);
+
         const quiet = await existingDonor(db, A, { name: "Quiet partner" });
-        const restricted = await visibleDonor(db, A, "Restricted partner");
+
+        const restricted = await visibleDonor(
+          db,
+          A,
+          "Restricted partner",
+          me.worker,
+        );
 
         await role(db, null);
         await db.query(
@@ -850,7 +862,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const me = await missionaryCaller(db, A);
-        const donor = await visibleDonor(db, A, "Lapsed partner");
+        const donor = await visibleDonor(db, A, "Lapsed partner", me.worker);
 
         const c = await commitment(db, A, {
           donor,

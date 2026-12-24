@@ -3,19 +3,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import type { mapMissionaryTask } from "./model";
-import { listMissionaryTasks, writeMissionaryTask } from "./service";
+import { listMissionaryTasks } from "./service";
+import { readCommandKey, sendTaskCommand } from "./task-commands";
 import {
   taskPlaceSchema,
   taskPrioritySchema,
   taskStatusSchema,
   taskTypeSchema,
 } from "./task-fields";
-import {
-  readTaskBoard,
-  readTaskPage,
-  readTaskSortKey,
-  taskPageQuerySchema,
-} from "./task-pages";
+import { readTaskBoard, readTaskPage, taskPageQuerySchema } from "./task-pages";
 import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
@@ -80,31 +76,17 @@ export const GET = createMissionaryTasksGetHandler();
 
 export function createTaskPost(readAuth = getAuthContext) {
   return withOperation(
-    async ({ sessionClient, auth, request }) => {
-      const ctx = auth;
-      const scope = missionaryScope(ctx);
+    async ({ sessionClient, auth, request, requestId }) => {
+      const scope = missionaryScope(auth);
+      const key = readCommandKey(request);
 
-      const { place, sort_key, ...input } = createTaskSchema.parse(
+      const { place, ...patch } = createTaskSchema.parse(
         await ensureJsonBody(request),
       );
 
-      const task = await writeMissionaryTask(
+      const { task } = await sendTaskCommand(
         { sessionClient, ...scope },
-        "create",
-        null,
-        {
-          ...input,
-          sort_key:
-            sort_key ??
-            (await readTaskSortKey(
-              sessionClient,
-              input.status,
-              null,
-              place ?? { before_id: null, after_id: null },
-            )),
-          completed_at:
-            input.status === "completed" ? new Date().toISOString() : null,
-        },
+        { key, requestId, operation: "create", patch, place },
       );
 
       return NextResponse.json({ task }, { status: 201 });

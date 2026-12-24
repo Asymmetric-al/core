@@ -6,6 +6,8 @@ import {
   ChunkLeaseError,
   claimChunk,
   completeChunk,
+  isWaiting,
+  pauseChunk,
   renewChunk,
   stopChunk,
 } from "./chunk-lease";
@@ -23,13 +25,18 @@ import type {
 
 import type { WorkflowReader } from "./ledger-client";
 
-type ChunkJobClient = ReturnType<typeof requireWorkflowAdminClient>;
+export type ChunkJobClient = ReturnType<typeof requireWorkflowAdminClient>;
+
+export const CHUNK_RETRIES = 4;
+
+const PAUSE_SECONDS = 30;
 
 export interface ChunkRef {
   tenantId: string;
   subject: { type: string; id: string };
   planRevision: number;
   chunk: number;
+  actorId?: string;
 }
 
 export interface ChunkLimits {
@@ -39,7 +46,8 @@ export interface ChunkLimits {
 
 export type ChunkBoundary<Reason extends string> =
   | { proceed: true }
-  | { proceed: false; reason: Reason };
+  | { proceed: false; reason: Reason; actorId?: string }
+  | { proceed: false; paused: true };
 
 export interface ChunkWork extends ChunkRef, ChunkRequestRef, ChunkLimits {
   client: ChunkJobClient;
@@ -50,9 +58,10 @@ export interface ChunkWork extends ChunkRef, ChunkRequestRef, ChunkLimits {
 
 export interface ChunkJob<Reason extends string = string> {
   subjectType: string;
+  mismatchReason?: Reason;
   limits: (ref: ChunkRef, client: ChunkJobClient) => Promise<ChunkLimits>;
   boundaryCheck: (
-    ref: ChunkRef,
+    ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
   ) => Promise<ChunkBoundary<Reason>>;
   processChunk: (
@@ -67,7 +76,8 @@ export interface ChunkJobDeps<Reason extends string = string> {
 }
 
 export type ChunkOutcome<Reason extends string = string> =
-  | { outcome: "stopped"; reason: Reason }
+  | { outcome: "stopped"; reason: Reason; actorId?: string }
+  | { outcome: "paused" }
   | { outcome: "not_acquired" }
   | { outcome: "abandoned" }
   | { outcome: "lease_lost" }
@@ -84,17 +94,25 @@ export function chunkDispatchRequest({
   subject,
   planRevision,
   chunk = 1,
+  actorId,
+  resumeId,
 }: Omit<ChunkRef, "chunk"> & {
   productArea: string;
   chunk?: number;
+  resumeId?: string;
 }): CreateDispatchRequestInput {
+  const key = `workflow-chunk/${subject.type}/${subject.id}/${planRevision}/${chunk}`;
+
   return {
     tenantId,
     productArea,
     workflowName: WORKFLOW_CHUNK_EVENT,
     subject,
-    idempotencyKey: `workflow-chunk/${subject.type}/${subject.id}/${planRevision}/${chunk}`,
-    context: { planRevision, chunk },
+    idempotencyKey: resumeId === undefined ? key : `${key}/${resumeId}`,
+    context:
+      actorId === undefined
+        ? { planRevision, chunk }
+        : { planRevision, chunk, actorId },
   };
 }
 
@@ -141,6 +159,7 @@ async function readStoredChunk(
     subject,
     planRevision: context.planRevision,
     chunk: context.chunk,
+    actorId: context.actorId,
   };
 }
 
@@ -152,7 +171,7 @@ async function dispatchNext<Reason extends string>(
     return "none";
   }
 
-  if (nextRequest.status !== "pending" && nextRequest.status !== "failed") {
+  if (!isWaiting(nextRequest)) {
     return nextRequest.status === "dispatched" ? "dispatched" : "failed";
   }
 
@@ -174,10 +193,24 @@ async function runChunk<Reason extends string>(
   const { client } = deps;
   const boundary = await job.boundaryCheck(ref, client);
 
+  if ("paused" in boundary) {
+    if (attempt < CHUNK_RETRIES) {
+      throw new RetryAfterError("workflow_chunk_paused", PAUSE_SECONDS * 1000);
+    }
+
+    await pauseChunk(client, ref, PAUSE_SECONDS, heldToken);
+
+    return { outcome: "paused" };
+  }
+
   if (!boundary.proceed) {
     await stopChunk(client, ref, heldToken);
 
-    return { outcome: "stopped", reason: boundary.reason };
+    const { reason, actorId } = boundary;
+
+    return actorId === undefined
+      ? { outcome: "stopped", reason }
+      : { outcome: "stopped", reason, actorId };
   }
 
   const limits = await job.limits(ref, client);
@@ -276,9 +309,12 @@ export async function runChunkEvent<Reason extends string>(
       stored.subject.type !== subject.type ||
       stored.subject.id !== subject.id ||
       stored.planRevision !== context.planRevision ||
-      stored.chunk !== context.chunk
+      stored.chunk !== context.chunk ||
+      stored.actorId !== context.actorId
     ) {
-      throw new NonRetriableError("workflow_chunk_request_mismatch");
+      throw new NonRetriableError(
+        job.mismatchReason ?? "workflow_chunk_request_mismatch",
+      );
     }
 
     return await runChunk(deps, job, stored, context.fence, attempt);

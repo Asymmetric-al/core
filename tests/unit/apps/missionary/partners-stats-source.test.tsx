@@ -17,6 +17,11 @@ type SupportSnapshot = {
   recurringMonthlyCents: number | null;
   recurringCurrency: string | null;
   monthlyPartnerCount: number;
+  unnamedMonthlyPartnerCount?: number;
+  pausedSupport?: {
+    partnerCount: number;
+    monthly: { currency: string; cents: number }[] | null;
+  };
 };
 
 const currencyState = vi.hoisted(() => {
@@ -33,25 +38,19 @@ beforeEach(() => {
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";
   currencyState.support.monthlyPartnerCount = 7;
+  delete currencyState.support.unnamedMonthlyPartnerCount;
+  delete currencyState.support.pausedSupport;
 });
 
 function Stats() {
   const view = useDonorsPageViewFields();
 
-  return (
-    <PartnerStats
-      view={{
-        ...view,
-        summary: {
-          ...view.summary,
-          monthlyPledgeTotal: 68_167,
-        },
-      }}
-    />
-  );
+  return <PartnerStats view={view} />;
 }
 
-async function renderStats() {
+async function renderStats(
+  portal: () => Promise<Response> | null = () => null,
+) {
   const rows = Array.from({ length: 15 }, (_, index): Donor => ({
     ...partner,
     id: String(index),
@@ -60,14 +59,23 @@ async function renderStats() {
     total_given: index === 0 ? 2_487_700 : 0,
   }));
 
-  const client = servePartners("stats", rows);
+  const failing = portal();
+
+  const client = servePartners("stats", rows, (request) =>
+    failing && request === "/api/missionary/portal" ? failing : undefined,
+  );
+
   client.setQueryDefaults(["missionary", "portal"], {
     staleTime: Infinity,
     retry: false,
   });
-  client.setQueryData(["missionary", "portal"], {
-    support: currencyState.support,
-  });
+
+  if (!failing) {
+    client.setQueryData(["missionary", "portal"], {
+      support: currencyState.support,
+    });
+  }
+
   await act(async () =>
     render(
       <QueryClientProvider client={client}>
@@ -93,7 +101,7 @@ describe("Partners summary", () => {
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
-  it("neither blames the currency nor claims there are no monthly gifts when the count is zero, because the count leaves out newer recurring gifts (FR-99, FR-04)", async () => {
+  it("neither blames the currency nor claims there are no monthly gifts when the count is zero, because the count leaves out a gift whose giver is still unconfirmed (FR-99, FR-04)", async () => {
     currencyState.support.recurringMonthlyCents = null;
     currencyState.support.recurringCurrency = null;
     currencyState.support.monthlyPartnerCount = 0;
@@ -140,5 +148,52 @@ describe("Partners summary", () => {
     const monthly = screen.getByRole("button", { name: /Monthly partners/ });
     expect(monthly.textContent).toContain("7");
     expect(monthly.textContent).toContain("$706.67 a month committed");
+  });
+
+  it("says how many monthly partners the list cannot name, because the list below holds fewer", async () => {
+    currencyState.support.unnamedMonthlyPartnerCount = 2;
+    await renderStats();
+    expect(
+      screen.getByRole("button", { name: /Monthly partners/ }).textContent,
+    ).toBe("Monthly partners7$706.67 a month committed · Includes 2 anonymous");
+  });
+
+  it("shows paused support beside the total, and says nothing when none is paused", async () => {
+    currencyState.support.pausedSupport = {
+      partnerCount: 1,
+      monthly: [{ currency: "usd", cents: 2500 }],
+    };
+    await renderStats();
+    expect(
+      screen.getByRole("button", { name: /Monthly partners/ }).textContent,
+    ).toBe(
+      "Monthly partners7$706.67 a month committedNot included: 1 paused ($25.00 a month).",
+    );
+    cleanup();
+
+    currencyState.support.pausedSupport = { partnerCount: 0, monthly: [] };
+    await renderStats();
+    expect(document.body.textContent).not.toMatch(/not included|paused/iu);
+  });
+
+  it("does not mention anonymous partners when every monthly partner is in the list", async () => {
+    currencyState.support.unnamedMonthlyPartnerCount = 0;
+    await renderStats();
+    expect(document.body.textContent).not.toMatch(/anonymous/iu);
+  });
+
+  it("shows that the monthly figures did not load, never zero or the list's own count", async () => {
+    await renderStats(() =>
+      Promise.resolve(Response.json({ error: "Fixture" }, { status: 500 })),
+    );
+
+    const monthly = await screen.findByRole("button", {
+      name: /Monthly partners Unavailable/,
+    });
+
+    expect(monthly.textContent).toContain(
+      "We couldn’t load your monthly partners.",
+    );
+    expect(monthly.textContent).not.toMatch(/\d|currenc/u);
   });
 });

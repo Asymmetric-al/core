@@ -4,11 +4,7 @@ import "./staff-idle-limit.css";
 
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
-import {
-  appPathname,
-  reloadDocument,
-  withAppBasePath,
-} from "@asym/database/document-reload";
+import { reloadDocument } from "@asym/database/document-reload";
 import { requestDocumentReload } from "@asym/database/document-reload-claim";
 import { retireDocumentScope } from "@asym/database/document-scope";
 import { holdTypedPage } from "@asym/database/held-page";
@@ -39,22 +35,30 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./shadcn/alert-dialog";
-import { Button, ButtonLink } from "./shadcn/button";
+import { HeldPageDialog, UNVERIFIED } from "./held-page-dialog";
+import { Button } from "./shadcn/button";
 import { hasCodeText } from "../lib/api-body";
 import { runDetached } from "../lib/detached";
 import { isNumeric, isObjectValue } from "../lib/guards";
 import { shieldPageWhile } from "../lib/page-shield";
 import {
-  UnconfirmedChangeNote,
-  useUnconfirmedChangeToast,
-} from "./unconfirmed-change";
+  anchorAt,
+  clockTime,
+  deadlineOf,
+  documentRequestSent,
+  minutesLeft,
+  sentNow,
+  serverNow,
+  timeOf,
+} from "../lib/staff-session-clock";
+import type { Anchor, Sent } from "../lib/staff-session-clock";
+import { useUnconfirmedChangeToast } from "./unconfirmed-change";
 
 export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
 export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
 export const STAFF_WARNING_BEFORE_MS = 5 * 60_000;
 export const STAFF_REREAD_WAIT_MS = 10_000;
 const SIGN_OUT_FAILED = "Unable to sign out. Please try again.";
-const UNVERIFIED = "Unable to verify your session. Trying again.";
 
 const PERSON_INPUTS = [
   "pointerdown",
@@ -69,16 +73,6 @@ type Warning = {
   endsAt: number;
   onDeviceAt: number;
 } | null;
-
-function timeOf(value: string | null | undefined): number | null {
-  if (!value) {
-    return null;
-  }
-
-  const time = Date.parse(value);
-
-  return Number.isFinite(time) ? time : null;
-}
 
 const STAFF_ACTIVITY_SENDING_KEY = "asym-staff-activity-sending";
 const STAFF_ACKNOWLEDGED_KEY = "asym-staff-end-acknowledged";
@@ -153,17 +147,6 @@ export function lastSentAt(now: number, own: number): number {
   return last;
 }
 
-function clockTime(at: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(at);
-}
-
-function minutesLeft(endsAt: number, now: number): number {
-  return Math.max(1, Math.ceil((endsAt - now) / 60_000));
-}
-
 type SessionStatus =
   | "live"
   | "checking"
@@ -185,44 +168,6 @@ function focusedElement(): HTMLElement | null {
 
 const CONCEALED = "data-staff-session-concealed";
 const ENDED = "data-staff-session-ended";
-
-type Sent = { wall: number; elapsed: number };
-
-type Anchor = Sent & { server: number };
-
-function sentNow(): Sent {
-  return { wall: Date.now(), elapsed: performance.now() };
-}
-
-function documentRequestSent(): Sent | null {
-  try {
-    const [entry] = performance.getEntriesByType("navigation");
-
-    const elapsed =
-      entry !== undefined &&
-      "requestStart" in entry &&
-      isNumeric(entry.requestStart)
-        ? entry.requestStart
-        : 0;
-
-    const wall = Date.now() - (performance.now() - elapsed);
-
-    return Number.isFinite(wall) ? { wall, elapsed } : null;
-  } catch {
-    return null;
-  }
-}
-
-function deadlineOf(deadlines: StaffDeadlines): number {
-  return Math.min(
-    Date.parse(deadlines.idleEndsAt),
-    timeOf(deadlines.endsAt) ?? Infinity,
-  );
-}
-
-function anchorAt(checkedAt: string, sent: Sent): Anchor {
-  return { server: Date.parse(checkedAt), ...sent };
-}
 
 const subscribeNever = () => () => undefined;
 
@@ -256,73 +201,10 @@ function warningDescription(
     : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`;
 }
 
-function signInHref(): string {
-  const { pathname, search } = window.location;
-
-  const params = new URLSearchParams({
-    reason: "expired",
-    next: `${appPathname(pathname)}${search}`,
-  });
-
-  return `${withAppBasePath("/login")}?${params}`;
-}
-
-function HeldPageDialog({ unverified }: { unverified: boolean }) {
-  const signIn = useRef<HTMLAnchorElement>(null);
-
-  return (
-    <AlertDialog open>
-      <AlertDialogContent
-        initialFocus={signIn}
-        finalFocus={false}
-        portalProps={{
-          container: document.body,
-          className: "staff-session-status-portal",
-        }}
-      >
-        <AlertDialogHeader>
-          <AlertDialogTitle>Your session has ended</AlertDialogTitle>
-          <AlertDialogDescription render={<div />}>
-            <p>
-              What you were typing is still on this page. Sign in again in a new
-              tab, as yourself, and it comes back here. It is discarded after 12
-              hours, or if someone else signs in.
-            </p>
-            <UnconfirmedChangeNote />
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <p role="status" className="text-sm text-muted-foreground">
-          {unverified ? UNVERIFIED : ""}
-        </p>
-        <AlertDialogFooter>
-          <Button variant="outline" onClick={retireDocumentScope}>
-            Discard this page
-          </Button>
-          <ButtonLink
-            ref={signIn}
-            href={signInHref()}
-            target="_blank"
-            rel="noopener"
-          >
-            Sign in again
-          </ButtonLink>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 const kept = new WeakMap<
   StaffDeadlines,
   { deadlines: StaffDeadlines; anchor: Anchor }
 >();
-
-function serverNow(anchor: Anchor): number {
-  return (
-    anchor.server +
-    Math.max(Date.now() - anchor.wall, performance.now() - anchor.elapsed)
-  );
-}
 
 export function StaffIdleLimit({
   deadlines,

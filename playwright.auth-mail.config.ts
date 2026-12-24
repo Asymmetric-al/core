@@ -164,6 +164,7 @@ export default defineConfig({
     "**/auth-worker-not-set-up.spec.ts",
     "**/auth-members-invitations.spec.ts",
     "**/auth-sites-settings.spec.ts",
+    "**/auth-resource-library.spec.ts",
     "**/auth-starting-guide.spec.ts",
     "**/auth-operator-area.spec.ts",
     "**/auth-session-cookie.spec.ts",

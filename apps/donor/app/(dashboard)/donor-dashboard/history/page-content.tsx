@@ -11,7 +11,10 @@ import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
-import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import {
+  DataTableResponsive,
+  DEFAULT_PAGE_SIZES,
+} from "@asym/ui/components/shadcn/data-table";
 import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
 import type {
   Row,
@@ -65,6 +68,7 @@ import {
   formatGiftMoney,
   giftCurrencyTotals,
   isSettledGift,
+  originalGiftUnits,
   settledGiftCents,
 } from "@/lib/gift-status";
 
@@ -73,6 +77,8 @@ const MonthlyGivingChart = dynamic(() => import("./monthly-giving-chart"), {
   ssr: false,
   loading: () => <Skeleton className="size-full" />,
 });
+
+const LARGEST_PAGE = Math.max(...DEFAULT_PAGE_SIZES);
 
 type HistoryFiltersState = {
   searchTerm: string;
@@ -267,10 +273,22 @@ export function yearSummary(
   const byRecipient = new Map<string, number>();
 
   for (const t of paid) {
-    byRecipient.set(
-      t.recipient,
-      (byRecipient.get(t.recipient) ?? 0) + settledGiftCents(t),
-    );
+    const originalCents = originalGiftUnits(t);
+    const settledCents = settledGiftCents(t);
+
+    for (const { name, amountCents, keptCents } of t.purposes ?? [
+      {
+        name: t.recipient,
+        amountCents: originalCents,
+        keptCents: settledCents,
+      },
+    ]) {
+      byRecipient.set(
+        name,
+        (byRecipient.get(name) ?? 0) +
+          (keptCents ?? ((amountCents ?? 0) * settledCents) / originalCents),
+      );
+    }
   }
 
   const names = [...byRecipient.entries()]
@@ -671,7 +689,7 @@ export function HistoryTransactionsCard({
           virtualization: {
             enabled: true,
             estimateSize: 72,
-            overscan: 8,
+            overscan: LARGEST_PAGE,
             containerHeight: 640,
           },
         }}
@@ -808,6 +826,10 @@ export function DonorHistoryView({
           normalizedSearch.length === 0 ||
           t.recipient.toLowerCase().includes(normalizedSearch) ||
           (t.fund?.toLowerCase().includes(normalizedSearch) ?? false) ||
+          (t.purposes?.some((purpose) =>
+            purpose.name.toLowerCase().includes(normalizedSearch),
+          ) ??
+            false) ||
           t.id.toLowerCase().includes(normalizedSearch);
 
         const matchesType = typeFilter === "All" || t.type === typeFilter;

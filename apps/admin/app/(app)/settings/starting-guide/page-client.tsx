@@ -1,7 +1,6 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import { StartingGuideContent } from "@asym/missionary/components/starting-guide-content";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
@@ -27,10 +26,11 @@ import {
 } from "@asym/ui/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
+import { Moment, useWarnBeforeUnload } from "../editor-parts";
 import {
   STARTING_GUIDE_QUERY_KEY,
   isNoAccess,
@@ -84,17 +84,6 @@ const FAILED: Record<GuideRequest["kind"], string> = {
   disable: "The guide wasn’t disabled",
 };
 
-const TIME_FORMAT: Intl.DateTimeFormatOptions = {
-  dateStyle: "medium",
-  timeStyle: "short",
-};
-
-function Moment({ at }: { at: string }) {
-  const { formatDateTime } = useLocaleFormat();
-
-  return <time dateTime={at}>{formatDateTime(at, TIME_FORMAT)}</time>;
-}
-
 function Shell({ children }: { children: ReactNode }) {
   return (
     <PageShell
@@ -123,19 +112,6 @@ function NoAccess() {
       </Alert>
     </Shell>
   );
-}
-
-function useWarnBeforeUnload(when: boolean) {
-  useEffect(() => {
-    if (!when) {
-      return () => undefined;
-    }
-
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [when]);
 }
 
 function Standing({ standing }: { standing: GuideStanding }) {

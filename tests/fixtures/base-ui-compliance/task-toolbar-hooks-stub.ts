@@ -160,7 +160,7 @@ function useFixtureSource() {
 
       return true;
     },
-    deleteTask: async (id: string) => {
+    deleteTask: async ({ id }: Pick<Task, "id">) => {
       record("delete");
 
       if (snapshot.deleteMode === "false") {

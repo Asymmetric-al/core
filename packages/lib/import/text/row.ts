@@ -69,10 +69,34 @@ function conflicts(effects: readonly ImportPlanEffect[]): ImportPlanProblem[] {
     : [];
 }
 
+function missing(
+  { cells }: ImportTextRow,
+  mapped: ReadonlyMap<number, MappedColumn>,
+  required: readonly string[],
+): ImportPlanProblem[] {
+  return required.flatMap((key) => {
+    const columns = [...mapped].flatMap(([column, { field }]) =>
+      field.key === key ? [column] : [],
+    );
+
+    return columns.every((column) => isBlank(cells[column - 1] ?? ""))
+      ? [
+          {
+            code: "missing_value",
+            column: Math.min(...columns),
+            field: key,
+            value: "",
+          },
+        ]
+      : [];
+  });
+}
+
 export function planRow(
   row: ImportTextRow,
   width: number,
   mapped: ReadonlyMap<number, MappedColumn>,
+  required: readonly string[] = [],
 ): ImportPlanRow {
   const malformed = new Set(row.malformedColumns);
   const problems: ImportPlanProblem[] = [];
@@ -126,7 +150,10 @@ export function planRow(
     effects.push(effect);
   }
 
-  problems.push(...[...singles.values()].flatMap(conflicts));
+  problems.push(
+    ...[...singles.values()].flatMap(conflicts),
+    ...missing(row, mapped, required),
+  );
 
   const clean = problems.length === 0;
 

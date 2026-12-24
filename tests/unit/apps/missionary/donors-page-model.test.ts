@@ -4,7 +4,6 @@ import { ANONYMOUS_DONOR_LABEL } from "../../../../packages/api/src/missionary-p
 
 import {
   createDefaultDonorsFilters,
-  createDonorsPageSummary,
   formatDonorAddress,
   getDonorCallHref,
   getDonorCallUnavailableReason,
@@ -79,51 +78,6 @@ function createDonor(overrides: Partial<Donor>): Donor {
 }
 
 describe("donors page model helpers", () => {
-  it("keeps counts without inventing currency for lifetime or incomplete roster totals", () => {
-    const donors = [
-      createDonor({
-        id: "active-monthly",
-        status: "Active",
-        total_given: 100,
-        has_active_pledge: true,
-        recurring_donations: [
-          createRecurringDonation({ amount: 90, frequency: "Monthly" }),
-        ],
-      }),
-      createDonor({
-        id: "risk-quarterly",
-        status: "At Risk",
-        total_given: 250,
-        has_active_pledge: true,
-        recurring_donations: [
-          createRecurringDonation({
-            amount: 120,
-            currency: "JPY",
-            frequency: "Quarterly",
-          }),
-        ],
-      }),
-      createDonor({
-        id: "lapsed-yearly",
-        status: "Lapsed",
-        total_given: 650,
-        has_active_pledge: true,
-        recurring_donations: [
-          createRecurringDonation({ amount: 1200, frequency: "Yearly" }),
-        ],
-      }),
-      createDonor({
-        id: "new-no-pledge",
-        status: "New",
-      }),
-    ];
-
-    expect(createDonorsPageSummary(donors)).toEqual({
-      activePledgeCount: 3,
-      monthlyPledgeTotal: null,
-    });
-  });
-
   it("represents the cleared filter state used by Clear All", () => {
     const filters = createDefaultDonorsFilters();
 

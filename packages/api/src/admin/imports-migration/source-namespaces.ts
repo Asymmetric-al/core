@@ -41,12 +41,15 @@ export type RegisterResult =
     }
   | Refused;
 
-interface Reply {
+export interface Reply {
   readonly data: Json | null;
   readonly error: { readonly code: string; readonly hint: string } | null;
 }
 
-function failureCode({ code, hint }: NonNullable<Reply["error"]>): OutcomeCode {
+export function failureCode({
+  code,
+  hint,
+}: NonNullable<Reply["error"]>): OutcomeCode {
   if (hint === "SESSION_EXPIRED" || code.startsWith("PGRST3")) {
     return "sign_in_needed";
   }

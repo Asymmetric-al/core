@@ -302,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("lists the tenant's people, households, churches, organizations, workers and pledges in the service's row shape, and never another tenant's (D-18, AL-2678 WP5-Expand: the worker's name comes from its Party's account-linked login; red: 42883)", () =>
+    it("lists the tenant's people, households, churches, organizations, workers and pledges in the service's row shape, and never another tenant's (D-18, AL-2678 WP5-Expand: the worker's name comes from its Party, not from the linked login; red: 42883)", () =>
       tx(async () => {
         const jordan = await donor("Jordan Lee");
 
@@ -411,12 +411,12 @@ describe.skipIf(!ADMIN_URL)(
           domain: "organizations",
         });
         expect(byId[`missionary:${id.worker}`]).toMatchObject({
-          displayName: "Sam Ortiz",
+          displayName: "Worker Party",
           domain: "people",
           donorId: null,
           secondaryLabel: "Missionary",
           location: "Kampala",
-          dedupeKey: "person:sam-ortiz",
+          dedupeKey: "person:worker-party",
         });
         expect(byId[`commitment:${id.pledge}`]).toMatchObject({
           displayName: "Jordan Lee pledge",
@@ -518,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(ids({ search: "person" })).resolves.toEqual([person]);
       }));
 
-    it("names a worker with no profile 'Missionary' and one whose profile is no member 'Former member'; links a pledge only to a donor of this tenant; leaks no finance identifier (D-18, AL-2678 WP5-Expand: a worker's profile is its Party's account-linked login)", () =>
+    it("names a worker with no login, and one whose login is no member, from the Party; links a pledge only to a donor of this tenant; leaks no finance identifier (D-18, FR-35)", () =>
       tx(async () => {
         const jordan = await donor("Jordan Lee", { spouse: "Pat Lee" });
         const elsewhere = await donor("Elsewhere", {}, id.U);
@@ -529,8 +529,8 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const party = randomUUID();
           await db.query(
-            "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Worker')",
-            [party, id.T],
+            "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
+            [party, id.T, `Worker ${worker}`],
           );
           await db.query(
             "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
@@ -558,10 +558,10 @@ describe.skipIf(!ADMIN_URL)(
           readRequiredRow(page.rows.find((r) => r.id === rid));
 
         expect(row(`missionary:${id.noProfile}`).displayName).toBe(
-          "Missionary",
+          "Worker noProfile",
         );
         expect(row(`missionary:${id.former}`).displayName).toBe(
-          "Former member",
+          "Worker former",
         );
         expect(row(`person:${jordan}`).donorId).toBe(jordan);
         expect(row(`household:${jordan}`).donorId).toBe(jordan);

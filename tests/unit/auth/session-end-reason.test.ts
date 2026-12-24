@@ -31,8 +31,8 @@ const START = Date.parse("2026-12-20T10:00:00Z");
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
-function sessionCookie(sessionId?: string) {
-  const exp = Math.floor(Date.now() / 1000) + 3600;
+function sessionOf(sessionId?: string, lifetime = 3600) {
+  const exp = Math.floor(Date.now() / 1000) + lifetime;
 
   const token = [
     part({ alg: "HS256", typ: "JWT" }),
@@ -40,17 +40,20 @@ function sessionCookie(sessionId?: string) {
     "c2ln",
   ].join(".");
 
-  const session = part({
+  return {
     access_token: token,
     refresh_token: "refresh",
     token_type: "bearer",
-    expires_in: 3600,
+    expires_in: lifetime,
     expires_at: exp,
     user: { id: "user" },
-  });
-
-  return { name: SESSION, value: `base64-${session}` };
+  };
 }
+
+const sessionCookie = (sessionId?: string, lifetime?: number) => ({
+  name: SESSION,
+  value: `base64-${part(sessionOf(sessionId, lifetime))}`,
+});
 
 function policy() {
   const made = sessionCookiePolicy(
@@ -83,21 +86,41 @@ const gate = createAuthMiddleware({
 
 let staffSession = "expired";
 let signOutStatus = 204;
+let endedAtProvider: string[] | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: START });
   staffSession = "expired";
   signOutStatus = 204;
+  endedAtProvider = null;
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { url } = new Request(input, init);
+      const request = new Request(input, init);
+      const { url } = request;
+      const token = request.headers.get("authorization") ?? "";
 
       if (url.includes("/auth/v1/user")) {
-        return Response.json({ id: "user", aud: "authenticated" });
+        return endedAtProvider?.includes(token)
+          ? Response.json(
+              { code: "session_not_found", message: "no such session" },
+              {
+                status: 403,
+                headers: { "x-supabase-api-version": "2024-01-01" },
+              },
+            )
+          : Response.json({ id: "user", aud: "authenticated" });
+      }
+
+      if (url.includes("/auth/v1/token?grant_type=refresh_token")) {
+        return Response.json(sessionOf("session-a"));
       }
 
       if (url.includes("/auth/v1/logout")) {
+        if (signOutStatus === 204) {
+          endedAtProvider?.push(token);
+        }
+
         return new Response(signOutStatus === 204 ? null : "{}", {
           status: signOutStatus,
         });
@@ -161,11 +184,27 @@ const location = (response: Response) => {
   return `${url.pathname}${url.search}`;
 };
 
+function browserAfter(...answers: Response[]) {
+  const jar: Record<string, string> = {};
+
+  for (const line of answers.flatMap(({ headers }) => headers.getSetCookie())) {
+    const [, name = "", value = ""] = /^([^=]+)=([^;]*)/.exec(line) ?? [];
+
+    if (/max-age=0(?:;|$)/i.test(line)) {
+      Reflect.deleteProperty(jar, name);
+    } else {
+      jar[name] = value;
+    }
+  }
+
+  return jar;
+}
+
 describe("the answer that ends an expired staff session", () => {
   it("names the session it ended in a readable cookie, written before the session cookies are cleared", async () => {
-    const response = await openWithSession("/api/admin/domains");
+    const response = await openWithSession("/crm");
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(307);
     expect(response.cookies.get(MARKER)).toMatchObject({
       value: `expired.${await signalOf("session-a")}.${START}`,
       path: "/",
@@ -211,13 +250,157 @@ describe("the answer that ends an expired staff session", () => {
     expect(location(response)).toBe("/login?reason=expired&next=%2Faccount");
   });
 
-  it("writes no marker for a cookie that names no session", async () => {
+  it("writes no marker for a cookie that names no session, and clears it, so the page still learns of the end", async () => {
     const response = await open("/api/admin/domains", {
       [SESSION]: sessionCookie().value,
     });
 
     expect(response.status).toBe(401);
     expect(response.cookies.get(MARKER)).toBeUndefined();
+    expect(response.cookies.get(SESSION)?.maxAge).toBe(0);
+  });
+});
+
+describe("an API request that meets an expired staff session", () => {
+  beforeEach(() => {
+    endedAtProvider = [];
+  });
+
+  const cookiesOf = async (sessionId: string) => ({
+    [SESSION]: sessionCookie(sessionId).value,
+    "asym-session": await signalOf(sessionId),
+  });
+
+  const namesWritten = (response: Response) =>
+    response.headers.getSetCookie().map((line) => line.split("=")[0]);
+
+  const forwarded = (response: Response) =>
+    response.headers.get("x-middleware-request-cookie") ?? "";
+
+  const refusal = async (sessionId = "session-a") => {
+    const cookies = await cookiesOf(sessionId);
+    const answer = await open("/api/admin/domains", cookies);
+
+    return { answer, jar: { ...cookies, ...browserAfter(answer) } };
+  };
+
+  it.each([
+    ["an API route", "/api/admin/domains"],
+    ["Web Studio's API", "/web-studio/api/pages"],
+    ["Eve", "/eve/v1/session"],
+  ])(
+    "is told by %s which session ended, and keeps its session cookies",
+    async (_label, path) => {
+      const response = await openWithSession(path);
+
+      expect(response.status).toBe(401);
+      expect(response.cookies.get(MARKER)?.value).toBe(
+        `expired.${await signalOf("session-a")}.${START}`,
+      );
+      expect(namesWritten(response)).toEqual([MARKER]);
+    },
+  );
+
+  it.each([
+    ["ended the session", 204, 1, "/login?next=%2Fcrm&reason=expired"],
+    ["could not end the session", 500, 0, "/login?reason=expired&next=%2Fcrm"],
+  ])(
+    "gains nothing from the cookies that stay, when the provider %s",
+    async (_label, status, ended, signIn) => {
+      signOutStatus = status;
+      const { jar } = await refusal();
+      expect(endedAtProvider).toHaveLength(ended);
+
+      const later = [
+        await open("/api/admin/domains", jar),
+        await open("/api/auth/activity", jar, {
+          "x-asym-activity": "1",
+          "sec-fetch-site": "same-origin",
+        }),
+      ];
+
+      for (const answer of later) {
+        expect(answer.status === 401 || forwarded(answer) !== "").toBe(true);
+        expect(forwarded(answer)).not.toContain(jar[SESSION]);
+        expect(namesWritten(answer)).not.toContain(SESSION);
+      }
+
+      const page = await open("/crm", jar);
+      expect(page.status).toBe(307);
+      expect(location(page)).toBe(signIn);
+      expect(page.cookies.get(SESSION)?.maxAge).toBe(0);
+      expect(page.cookies.get("asym-session")?.maxAge).toBe(0);
+    },
+  );
+
+  it.each([
+    ["the refusal itself", async () => (await refusal()).answer],
+    [
+      "the answer to the request after it",
+      async () => await open("/api/admin/domains", (await refusal()).jar),
+    ],
+  ])(
+    "does not sign the person out again when %s arrives after the next sign-in",
+    async (_label, answered) => {
+      const late = await answered();
+      const next = await cookiesOf("session-b");
+
+      const signIn = new Response(null, {
+        headers: Object.entries(next).map(([name, value]): [string, string] => [
+          "set-cookie",
+          `${name}=${value}`,
+        ]),
+      });
+
+      expect(browserAfter(signIn, late)).toMatchObject(next);
+    },
+  );
+
+  it.each([
+    ["nothing says why it ended", async () => ({})],
+    [
+      "the person signed out",
+      async () => ({
+        [SIGN_OUT_MARKER]: `signed_out.${await signalOf("session-a")}.${START}`,
+      }),
+    ],
+    [
+      "only an earlier session expired",
+      async () => ({
+        [MARKER]: `expired.${await signalOf("session-0")}.${START}`,
+      }),
+    ],
+  ])(
+    "still clears the cookies of a session the provider no longer has, when %s",
+    async (_label, marker) => {
+      const { jar } = await refusal();
+
+      const response = await open("/api/admin/domains", {
+        [SESSION]: jar[SESSION] ?? "",
+        "asym-session": jar["asym-session"] ?? "",
+        ...(await marker()),
+      });
+
+      expect(response.cookies.get(SESSION)?.maxAge).toBe(0);
+      expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
+    },
+  );
+});
+
+describe("a session that lives on although a marker names it", () => {
+  it("still gets its renewed cookies with an API answer", async () => {
+    staffSession = "unrestricted";
+    const signal = await signalOf("session-a");
+
+    const response = await open("/api/admin/domains", {
+      [SESSION]: sessionCookie("session-a", 1).value,
+      "asym-session": signal,
+      [MARKER]: `expired.${signal}.${START}`,
+    });
+
+    expect(response.cookies.get(SESSION)?.value).toBe(
+      sessionCookie("session-a").value,
+    );
   });
 });
 
@@ -324,22 +507,6 @@ const press = async (cookie: string) =>
 
 const signedIn = async (sessionId = "session-a") =>
   `${SESSION}=${sessionCookie(sessionId).value}; asym-session=${await signalOf(sessionId)}`;
-
-function browserAfter(...answers: Response[]) {
-  const jar: Record<string, string> = {};
-
-  for (const line of answers.flatMap(({ headers }) => headers.getSetCookie())) {
-    const [, name = "", value = ""] = /^([^=]+)=([^;]*)/.exec(line) ?? [];
-
-    if (/max-age=0(?:;|$)/i.test(line)) {
-      Reflect.deleteProperty(jar, name);
-    } else {
-      jar[name] = value;
-    }
-  }
-
-  return jar;
-}
 
 const endToldBy = (jar: Record<string, string>) =>
   readSessionEnd(

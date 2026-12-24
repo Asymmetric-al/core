@@ -76,6 +76,7 @@ const written = z.looseObject({
 });
 
 let writes: z.output<typeof written>[] = [];
+let reviewState: "draft" | "submitted" = "submitted";
 let answerWrite: () => Response | Promise<Response>;
 let cookieStore: EventTarget;
 
@@ -128,7 +129,12 @@ async function answer(request: Request): Promise<Response> {
     }
 
     case "/api/profile": {
-      return Response.json({ profile: PROFILE });
+      return Response.json({
+        profile: {
+          ...PROFILE,
+          public_revision: { id: "revision-one", state: reviewState },
+        },
+      });
     }
 
     case "/api/follower-requests": {
@@ -151,6 +157,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
   writes = [];
+  reviewState = "submitted";
   answerWrite = saved;
   cookieStore = new EventTarget();
   Object.defineProperty(window, "cookieStore", {
@@ -705,6 +712,86 @@ describe("a person's own save that met the end of the session", () => {
       page.saveNow();
       await page.finish(outcome);
       expect(writes.map(({ location }) => location)).toEqual(["Paris", "Rome"]);
+    },
+  );
+
+  it("still sends the waiting profile save when a submit pressed meanwhile is refused by the checks", async () => {
+    const page = await saveThenChange();
+    page.saveNow();
+    await act(async () => {
+      await page.current().handleSubmitPublicProfile();
+    });
+    expect(page.current().publicProfileNotice).toBe(
+      "Your public profile is already waiting for review.",
+    );
+    await page.finish(saved);
+    expect(writes.map(({ location }) => location)).toEqual(["Paris", "Rome"]);
+  });
+
+  async function discardDuringSave() {
+    const page = await saveThenChange();
+    act(() => page.current().handleDiscard());
+
+    return page;
+  }
+
+  it("does not send a profile save asked for after Discard, when the session ended before the discarded one stopped", async () => {
+    const page = await discardDuringSave();
+    act(() => page.current().updateProfile("location", "Rome"));
+    page.saveNow();
+    await page.expire();
+    await page.comeBack();
+    await page.finish(failed);
+    expect(writes.map(({ location }) => location)).toEqual(["Paris"]);
+    expect(page.hasUnconfirmedChange()).toBe(true);
+    expect(page.current().profile.location).toBe("Rome");
+
+    await act(async () => {
+      await page.current().handleSave();
+    });
+    expect(writes.map(({ location }) => location)).toEqual(["Paris", "Rome"]);
+  });
+
+  it.each([
+    {
+      reason: "the phone number is not one",
+      field: "phone",
+      held: "abc",
+      stopped: "abc",
+      press: "handleSave",
+    },
+    {
+      reason: "nothing is left to publish",
+      field: "ministryFocus",
+      held: "Clean water",
+      stopped: "",
+      press: "handleSubmitPublicProfile",
+    },
+  ] as const)(
+    "sends a profile save at the first press after the return, when one asked for after Discard was stopped because $reason",
+    async ({ field, held, stopped, press }) => {
+      reviewState = "draft";
+      const page = await discardDuringSave();
+      act(() => page.current().updateProfile("location", "Rome"));
+      act(() => page.current().updateProfile(field, held));
+      const pressed: Promise<void>[] = [];
+      act(() => {
+        pressed.push(page.current()[press]());
+      });
+      act(() => page.current().updateProfile(field, stopped));
+      await page.finish(failed);
+      await Promise.all(pressed);
+      expect(writes.map(({ location }) => location)).toEqual(["Paris"]);
+      expect(page.current().isSaving).toBe(false);
+
+      await page.expire();
+      await page.comeBack();
+      act(() => page.current().updateProfile(field, ""));
+      await act(async () => {
+        await page.current().handleSave();
+      });
+      expect(writes.map(({ location }) => location)).toEqual(["Paris", "Rome"]);
+      expect(page.current().hasChanges).toBe(false);
     },
   );
 

@@ -10,7 +10,7 @@ export const GUIDE_LIMITS = {
 
 export const characterCount = (text: string) => text.match(/./gsu)?.length ?? 0;
 
-const readableText = (limit: number) =>
+export const readableText = (limit: number) =>
   z
     .string()
     .refine(

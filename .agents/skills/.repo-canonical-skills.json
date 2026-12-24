@@ -28,6 +28,7 @@
     "bro",
     "build-eval",
     "cache-components",
+    "chart-integrity",
     "check-compiler-errors",
     "claude-api",
     "cms-migration",
@@ -389,6 +390,11 @@
     ],
     "cache-components": [
       "SKILL.md"
+    ],
+    "chart-integrity": [
+      "LICENSE",
+      "SKILL.md",
+      "references/upstream.md"
     ],
     "check-compiler-errors": [
       "SKILL.md",
