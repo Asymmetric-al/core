@@ -315,6 +315,14 @@ function supportsScrollIntoView(
   return typeof node.scrollIntoView === "function";
 }
 
+function bringToReader(node: HTMLElement) {
+  node.focus({ preventScroll: true });
+
+  if (supportsScrollIntoView(node)) {
+    node.scrollIntoView({ block: "start" });
+  }
+}
+
 function heldOf(
   intent:
     | {
@@ -763,11 +771,7 @@ function FinalView(props: {
       return;
     }
 
-    node.focus({ preventScroll: true });
-
-    if (supportsScrollIntoView(node)) {
-      node.scrollIntoView({ block: "start" });
-    }
+    bringToReader(node);
   }, []);
 
   return (
@@ -1763,6 +1767,13 @@ function GiveForm(props: {
           Promise.resolve(pageGifts.markKnown(shared, key)).catch(
             () => undefined,
           );
+        } else if (refusal.error === "target_not_found" && !mayHavePayment) {
+          Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
+            () => undefined,
+          );
+          props.onTargetRefused();
+
+          return;
         } else if (refusal.error === "gift_closed") {
           setEarlierSchedule(null);
           onEarlierTerms(null);
@@ -1771,12 +1782,6 @@ function GiveForm(props: {
           );
         } else {
           pageGifts.release(key);
-        }
-
-        if (refusal.error === "target_not_found" && !mayHavePayment) {
-          props.onTargetRefused();
-
-          return;
         }
 
         const guestHost =
@@ -2299,8 +2304,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [targetRefused, setTargetRefused] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (targetRefused) {
-      noticeRef.current?.focus();
+    if (targetRefused && noticeRef.current) {
+      bringToReader(noticeRef.current);
     }
   }, [targetRefused]);
 
@@ -3090,16 +3095,19 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               paymentUnknown={paymentUnknown}
               onFinal={setFormFinal}
               onBusy={setGiving}
-              onTargetRefused={() => setTargetRefused(true)}
+              onTargetRefused={() => {
+                setHeld(null);
+                setTargetRefused(true);
+              }}
             />
           </Elements>
         ) : (
           <div
             ref={noticeRef}
-            role="alert"
+            role={targetRefused ? "status" : "alert"}
             aria-atomic="true"
             tabIndex={-1}
-            className="empty:absolute"
+            className="scroll-mt-28 empty:absolute"
           >
             {alertFallback}
           </div>
