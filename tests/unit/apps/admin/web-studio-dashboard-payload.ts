@@ -95,11 +95,13 @@ export function coreSession(
       pathname === "/rest/v1/site_release_heads" &&
       status === "eq.withdrawn"
     ) {
+      const from = Number(searchParams.get("offset") ?? 0);
+
       return Response.json(
-        Array.from(withdrawn, (id) => ({ doc_id: id })),
+        Array.from(withdrawn, (id) => ({ doc_id: id })).slice(from),
         {
           headers: {
-            "content-range": `0-${withdrawn.length}/${withdrawn.length}`,
+            "content-range": `${from}-${withdrawn.length}/${withdrawn.length}`,
           },
         },
       );
