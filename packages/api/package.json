@@ -124,6 +124,8 @@
     "./admin/accounting/books": "./src/admin/accounting/books.ts",
     "./admin/accounting/chart": "./src/admin/accounting/chart.ts",
     "./admin/accounting/chart-answer": "./src/admin/accounting/chart-answer.ts",
+    "./admin/accounting/entries": "./src/admin/accounting/entries.ts",
+    "./admin/accounting/entries-answer": "./src/admin/accounting/entries-answer.ts",
     "./admin/accounting/native-choices": "./src/admin/accounting/native-choices.ts",
     "./admin/accounting/mapping": "./src/admin/accounting/mapping.ts",
     "./admin/accounting/mapping-answer": "./src/admin/accounting/mapping-answer.ts",

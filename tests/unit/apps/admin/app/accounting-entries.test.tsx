@@ -1,0 +1,781 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { Entries } from "../../../../../apps/admin/app/(app)/accounting/entries";
+import { amountsOf } from "../../../../../apps/admin/app/(app)/accounting/entries-words";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import type {
+  Account,
+  AccountingChart,
+} from "../../../../../packages/api/src/admin/accounting/chart-answer";
+import {
+  ENTRY_CHANGED,
+  ENTRY_REFUSED,
+} from "../../../../../packages/api/src/admin/accounting/entries-answer";
+import type {
+  AccountingEntries,
+  EntryDetail,
+  EntryPreview,
+  ListedEntry,
+} from "../../../../../packages/api/src/admin/accounting/entries-answer";
+import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
+
+const ROUTE = "/api/admin/accounting/entries";
+
+const REASON = "Why are you making this entry?";
+
+const TODAY = "2026-04-10";
+
+const SHA = "a".repeat(64);
+
+const FUND = "eeeeeeee-0000-4000-8000-000000000000";
+
+const FIRST = "ffffffff-0000-4000-8000-000000000001";
+
+const SECOND = "ffffffff-0000-4000-8000-000000000002";
+
+const BANK = "bbbbbbbb-0000-4000-8000-000000000000";
+
+const EXPENSE = "bbbbbbbb-0000-4000-8000-000000000003";
+
+const INTEREST: Account = {
+  accountId: "cccccccc-0000-4000-8000-000000000000",
+  accountRole: "other_income",
+  number: "4200",
+  name: "Interest",
+  revision: 1,
+  retiredAt: null,
+  kindIsFixed: false,
+};
+
+const chart: AccountingChart = {
+  ...NO_BOOKS,
+  state: "native",
+  today: TODAY,
+  accounts: [
+    ...ACCOUNTS,
+    INTEREST,
+    {
+      ...INTEREST,
+      accountId: "cccccccc-0000-4000-8000-000000000001",
+      accountRole: "bank",
+      number: "1099",
+      name: "Old bank",
+      retiredAt: "2026-01-01T00:00:00Z",
+    },
+  ],
+  funds: [
+    {
+      fundId: FUND,
+      name: "Clean water",
+      restrictionClass: "purpose_restricted",
+      isActive: true,
+    },
+  ],
+  policy: { confirmed: true, notDecided: [] },
+};
+
+const listed: ListedEntry = {
+  entryId: FIRST,
+  entryDate: "2026-03-05",
+  entryKind: "ordinary",
+  origin: "by_hand",
+  amountCents: 12_500,
+  reason: "Rent for the office.",
+  reference: "INV-204",
+  correction: null,
+  correctsEntryId: null,
+  correctedByEntryId: null,
+  postedAt: "2026-03-06T10:00:00Z",
+  postedByName: "Ada Finance",
+};
+
+const shown: AccountingEntries = {
+  legalEntityId: ENTITY,
+  state: "native",
+  today: TODAY,
+  rolesByHand: [
+    { accountRole: "bank", donorRestrictions: ["not_applicable"] },
+    {
+      accountRole: "expense",
+      donorRestrictions: ["without_donor_restrictions"],
+    },
+    {
+      accountRole: "other_income",
+      donorRestrictions: [
+        "with_donor_restrictions",
+        "without_donor_restrictions",
+      ],
+    },
+  ],
+  entries: [listed],
+  more: false,
+};
+
+const LINES = {
+  lines: [
+    {
+      ordinal: 1,
+      accountNumber: "5000",
+      accountName: "Expenses",
+      fundName: "Clean water",
+      donorRestriction: "without_donor_restrictions" as const,
+      debitCents: 12_500,
+      creditCents: null,
+    },
+    {
+      ordinal: 2,
+      accountNumber: "1000",
+      accountName: "Bank account",
+      fundName: "Clean water",
+      donorRestriction: "not_applicable" as const,
+      debitCents: null,
+      creditCents: 12_500,
+    },
+  ],
+  funds: [
+    {
+      fundId: FUND,
+      fundName: "Clean water",
+      debitCents: 12_500,
+      creditCents: 12_500,
+    },
+  ],
+};
+
+const { correctedByEntryId: _, ...words } = listed;
+
+const detail: EntryDetail = {
+  ...words,
+  ...LINES,
+  legalEntityId: ENTITY,
+  correctedBy: null,
+  contentSha256: SHA,
+};
+
+const preview: EntryPreview = {
+  ...LINES,
+  previewSha256: SHA,
+  amountCents: 12_500,
+  refusals: [],
+};
+
+type Answer = () => Promise<Response>;
+
+const json =
+  (...answer: Parameters<typeof Response.json>): Answer =>
+  () =>
+    Promise.resolve(Response.json(...answer));
+
+const found = (extra: Partial<AccountingEntries> = {}) =>
+  json({ state: "found", entries: { ...shown, ...extra } });
+
+const entry = (extra: Partial<EntryDetail> = {}) =>
+  json({ entry: { ...detail, ...extra } });
+
+const checked = (extra: Partial<EntryPreview> = {}) =>
+  json({ state: "found", preview: { ...preview, ...extra } });
+
+const failed = json({ error: "No" }, { status: 503 });
+
+const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+const applied = json({
+  outcome: "applied",
+  legalEntityId: ENTITY,
+  entryId: SECOND,
+});
+
+const periods = json({
+  state: "found",
+  periods: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: TODAY,
+    revision: 0,
+    twoPeople: false,
+    mayOpenFully: false,
+    periods: ["2026-03", "2026-04", "2026-05"].map((start, index) => ({
+      periodStart: `${start}-01`,
+      periodEnd: `${start}-28`,
+      fiscalYearStart: "2026-01-01",
+      numberInYear: index + 3,
+      state: "open",
+      outOfDate: false,
+      softCloseRefusal: null,
+      changes: [],
+    })),
+  },
+});
+
+const answers = {
+  list: found(),
+  entry: entry(),
+  check: checked(),
+  post: applied,
+};
+
+const read = vi.fn<(url: string) => void>();
+
+const sentSchema = z.looseObject({ commandId: z.uuid().optional() });
+
+const sent = vi.fn<(url: string, body: z.infer<typeof sentSchema>) => void>();
+
+let client: QueryClient;
+
+beforeEach(() => {
+  Object.assign(answers, {
+    list: found(),
+    entry: entry(),
+    check: checked(),
+    post: applied,
+  });
+  read.mockReset();
+  sent.mockReset();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
+
+      return url.endsWith("/preview") ? answers.check() : answers.post();
+    }
+
+    if (url.endsWith("/periods")) {
+      return periods();
+    }
+
+    read(url);
+
+    return url.startsWith(`${ROUTE}/`) ? answers.entry() : answers.list();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+const mount = (canManage = true) =>
+  render(
+    <QueryClientProvider client={client}>
+      <Entries chart={chart} canManage={canManage} />
+    </QueryClientProvider>,
+  );
+
+type View = ReturnType<typeof mount>;
+
+const click = (view: View, name: string | RegExp) =>
+  fireEvent.click(view.getByRole("button", { name }));
+
+const type = (view: View, label: string, value: string, place = 0) => {
+  const field = view.getAllByLabelText(label)[place];
+
+  if (!field) {
+    throw new Error(`Expected ${label}`);
+  }
+
+  fireEvent.change(field, { target: { value } });
+};
+
+async function choose(view: View, label: string, option: string, place = 0) {
+  const trigger = view.getAllByLabelText(label)[place];
+
+  if (!trigger) {
+    throw new Error(`Expected ${label}`);
+  }
+
+  await act(async () => {
+    fireEvent.click(trigger);
+  });
+
+  const item = await within(document.body).findByRole("option", {
+    name: option,
+  });
+
+  await act(async () => {
+    fireEvent.pointerDown(item);
+    fireEvent.click(item);
+  });
+}
+
+const problems = (view: View) =>
+  view.getAllByRole("link").map(({ textContent }) => textContent);
+
+const posts = () =>
+  sent.mock.calls.filter(([url]) => url === ROUTE).map(([, body]) => body);
+
+const focused = (name: string) =>
+  waitFor(() => {
+    expect(document.activeElement?.textContent).toBe(name);
+  });
+
+const writing = async () => {
+  const view = mount();
+  await view.findByText("Rent for the office.");
+  click(view, "New entry");
+  await choose(view, "Account", "5000 Expenses", 0);
+  await choose(view, "Fund", "Clean water", 0);
+  await choose(view, "Account", "1000 Bank account", 1);
+  await choose(view, "Fund", "Clean water", 1);
+  type(view, "Debit", "125", 0);
+  type(view, "Credit", "$125.00", 1);
+  type(view, REASON, "Rent for\nthe office.");
+
+  return view;
+};
+
+const checking = async () => {
+  const view = await writing();
+  click(view, "Check entry");
+  await view.findByRole("heading", { name: "Check this entry" });
+
+  return view;
+};
+
+const opening = async (canManage = true) => {
+  const view = mount(canManage);
+  await view.findByText("Rent for the office.");
+  click(view, /^Open the entry of/u);
+
+  return view;
+};
+
+describe("AL-3702: the entries of books kept in Asym", () => {
+  it("lists entries with their date, total, reason and correction", async () => {
+    answers.list = found({
+      entries: [
+        { ...listed, correctedByEntryId: SECOND },
+        {
+          ...listed,
+          entryId: SECOND,
+          entryKind: "adjusting",
+          correction: "reversal",
+          correctsEntryId: FIRST,
+        },
+      ],
+    });
+    const view = mount();
+    expect(
+      view.getByRole("status", { name: "Loading your entries" }),
+    ).toBeTruthy();
+    const list = await view.findByRole("list", { name: "Entries" });
+
+    const rows = within(list)
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent);
+
+    expect(rows).toEqual([
+      expect.stringMatching(/Corrected\$125\.00.*Rent.*INV-204/u),
+      expect.stringMatching(/AdjustingReversal\$125\.00/u),
+    ]);
+    expect(view.container.textContent).not.toMatch(/by_hand|entry_|_/u);
+  });
+
+  it("asks for the entries of one month, Fund and account, and says when none match", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    answers.list = found({ entries: [] });
+    await choose(view, "Month", "March 2026");
+    await view.findByText("No entry matches these choices.");
+    await choose(view, "Fund", "Clean water");
+    await choose(view, "Account", "1000 Bank account");
+    await waitFor(() => {
+      expect(read).toHaveBeenLastCalledWith(
+        `${ROUTE}?periodStart=2026-03-01&fundId=${FUND}&accountId=${BANK}`,
+      );
+    });
+    answers.list = found();
+    await choose(view, "Month", "All months");
+    await choose(view, "Fund", "All funds");
+    await choose(view, "Account", "All accounts");
+    await view.findByText("Rent for the office.");
+    expect(read).toHaveBeenCalledWith(ROUTE);
+  });
+
+  it("offers no month that hasn't come", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    await act(async () => {
+      fireEvent.click(view.getByLabelText("Month"));
+    });
+
+    const options = await within(document.body).findAllByRole("option");
+
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      "All months",
+      "April 2026",
+      "March 2026",
+    ]);
+  });
+
+  it("shows older entries after the last one it has", async () => {
+    answers.list = found({ more: true });
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    answers.list = found({
+      entries: [{ ...listed, entryId: SECOND, reason: "An older one." }],
+    });
+    click(view, "Show older entries");
+    await view.findByText("An older one.");
+    expect(read).toHaveBeenLastCalledWith(`${ROUTE}?afterEntryId=${FIRST}`);
+    expect(view.getByText("Rent for the office.")).toBeTruthy();
+    expect(view.queryByText("Show older entries")).toBeNull();
+  });
+
+  it("says when there are none, and when they could not load", async () => {
+    answers.list = failed;
+    const view = mount();
+    await view.findByText("Your entries couldn’t load");
+    answers.list = found({ entries: [] });
+    click(view, "Try again");
+    await view.findByText("These books have no entries yet.");
+    answers.list = failed;
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+    );
+    await expect(
+      view.findByText("These entries may be old"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("gives people who can only look the entries and no way to post", async () => {
+    const view = await opening(false);
+    await view.findByRole("table");
+    expect(
+      view.queryByRole("button", { name: /Reverse|correction/u }),
+    ).toBeNull();
+    click(view, "Back to all entries");
+    expect(view.queryByRole("button", { name: "New entry" })).toBeNull();
+    expect(
+      view.getByText(/administrators of this organization can post/u),
+    ).toBeTruthy();
+  });
+});
+
+describe("AL-3702: an entry by hand", () => {
+  it("says where gifts come from and what not to write, and offers open accounts an entry can use", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "New entry");
+    const form = view.getByRole("form", { name: "New entry" });
+    expect(form.textContent).toMatch(/Gifts are recorded in Contributions/u);
+    expect(form.textContent).toMatch(/Don’t write the names of workers/u);
+    expect(document.activeElement).toBe(view.getByLabelText("Date"));
+    await act(async () => {
+      fireEvent.click(view.getAllByLabelText("Account")[0] ?? form);
+    });
+
+    const options = await within(document.body).findAllByRole("option");
+
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      "1000 Bank account",
+      "5000 Expenses",
+      "4200 Interest",
+    ]);
+  });
+
+  it("names every missing answer once, and sends nothing", async () => {
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "New entry");
+    await choose(view, "Account", "4200 Interest", 1);
+    type(view, "Date", "2026-04-11");
+    type(view, "Reference (optional)", "x".repeat(101));
+    type(view, "Debit", "0", 0);
+    type(view, "Debit", "5", 1);
+    type(view, "Credit", "5", 1);
+    click(view, "Check entry");
+    expect(problems(view)).toEqual([
+      ENTRY_REFUSED.date_in_future,
+      ENTRY_REFUSED.reference_too_long,
+      "Line 1: Choose an account.",
+      "Line 1: Choose a fund.",
+      "Line 1: Enter one amount, as a debit or as a credit.",
+      "Line 2: Say whether donors restricted it.",
+      "Line 2: Choose a fund.",
+      "Line 2: Enter one amount, as a debit or as a credit.",
+      ENTRY_REFUSED.reason_missing,
+    ]);
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("alert");
+    });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("adds a line in the same Fund, and removes one", async () => {
+    const view = await writing();
+    expect(view.queryByRole("button", { name: /^Remove line/u })).toBeNull();
+    click(view, "Add line");
+    expect(document.activeElement).toBe(view.getAllByLabelText("Account")[2]);
+    expect(view.getAllByLabelText("Fund")[2]?.textContent).toContain(
+      "Clean water",
+    );
+    click(view, "Remove line 1");
+    expect(view.getAllByLabelText("Debit")).toHaveLength(2);
+    expect(document.activeElement?.textContent).toBe("Add line");
+  });
+
+  it("checks first, then posts exactly what was checked, and opens the entry", async () => {
+    const view = await checking();
+    await focused("Check this entry");
+
+    const asked = {
+      entryDate: TODAY,
+      entryKind: "ordinary",
+      reason: "Rent for the office.",
+      reference: null,
+      correction: null,
+      lines: [
+        {
+          accountId: EXPENSE,
+          fundId: FUND,
+          donorRestriction: null,
+          debitCents: 12_500,
+          creditCents: null,
+        },
+        {
+          accountId: BANK,
+          fundId: FUND,
+          donorRestriction: null,
+          debitCents: null,
+          creditCents: 12_500,
+        },
+      ],
+    };
+
+    expect(sent.mock.calls).toEqual([
+      [`${ROUTE}/preview`, { legalEntityId: ENTITY, entry: asked }],
+    ]);
+    const table = within(view.getByRole("table"));
+    expect(table.getByText("Total, Clean water")).toBeTruthy();
+    expect(view.getByText(/Nothing is posted yet/u)).toBeTruthy();
+    answers.entry = entry({ entryId: SECOND });
+    click(view, "Post entry");
+    await view.findByText("The entry was posted");
+    expect(posts()).toEqual([
+      {
+        legalEntityId: ENTITY,
+        entry: asked,
+        previewSha256: SHA,
+        commandId: posts()[0]?.commandId,
+      },
+    ]);
+    expect(read).toHaveBeenCalledWith(`${ROUTE}/${SECOND}`);
+    await focused("Entries");
+    expect(view.getByText(/by Ada Finance/u)).toBeTruthy();
+  });
+
+  it("shows all that would refuse it, offers no posting, and keeps what was typed", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "period_soft_closed",
+          line: null,
+          fundId: null,
+          entryId: null,
+        },
+        { reason: "account_retired", line: 2, fundId: null, entryId: null },
+        { reason: "fund_unbalanced", line: null, fundId: FUND, entryId: null },
+      ],
+    });
+    const view = await checking();
+    const alert = within(view.getByRole("alert"));
+    expect(alert.getByText("This can’t be posted yet")).toBeTruthy();
+    expect(
+      alert.getAllByRole("listitem").map(({ textContent }) => textContent),
+    ).toEqual([
+      ENTRY_REFUSED.period_soft_closed,
+      `Line 2: ${ENTRY_REFUSED.account_retired}`,
+      `Clean water: ${ENTRY_REFUSED.fund_unbalanced}`,
+    ]);
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    click(view, "Change it");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(view.getByLabelText("Date"));
+    });
+    expect(view.getByLabelText(REASON)).toHaveProperty(
+      "value",
+      "Rent for\nthe office.",
+    );
+    expect(view.getAllByLabelText("Debit")[0]).toHaveProperty("value", "125");
+  });
+
+  it("says that the check failed, and keeps the form", async () => {
+    const view = await writing();
+    answers.check = failed;
+    click(view, "Check entry");
+    await view.findByText("The entry wasn’t checked");
+    answers.check = checked();
+    click(view, "Check entry");
+    await expect(
+      view.findByRole("heading", { name: "Check this entry" }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("repeats a lost posting exactly", async () => {
+    const view = await checking();
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    expect(view.getByText(/won’t be posted twice/u)).toBeTruthy();
+    answers.post = applied;
+    click(view, "Post entry");
+    await view.findByText("The entry was posted");
+    const [first, second] = posts();
+    expect(second).toEqual(first);
+  });
+
+  it("asks to check again once something changed, and posts what it then shows", async () => {
+    const view = await checking();
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Post entry");
+    await view.findByText("The entry wasn’t posted");
+    expect(view.getByText(ENTRY_CHANGED)).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.check = checked({ previewSha256: "b".repeat(64) });
+    answers.post = applied;
+    click(view, "Check again");
+    await focused("Check this entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    const [first, second] = posts();
+    expect(second).toMatchObject({ previewSha256: "b".repeat(64) });
+    expect(second?.commandId).not.toBe(first?.commandId);
+  });
+});
+
+describe("AL-3702: one entry and its correction", () => {
+  it("shows its lines, who posted it, when, and why", async () => {
+    const view = await opening();
+    const table = await view.findByRole("table");
+    expect(table.textContent).toMatch(
+      /5000 ExpensesClean water · Without donor restrictions\$125\.00/u,
+    );
+    expect(table.textContent).toContain("1000 Bank accountClean water$125.00");
+    expect(view.getByText(/by Ada Finance/u)).toBeTruthy();
+    expect(view.getByText("INV-204")).toBeTruthy();
+    click(view, "Back to all entries");
+    await focused("Entries");
+    expect(view.getByRole("list", { name: "Entries" })).toBeTruthy();
+  });
+
+  it("reverses an entry with a date from the original on, and asks for no lines", async () => {
+    const view = await opening();
+    fireEvent.click(await view.findByRole("button", { name: "Reverse entry" }));
+    expect(view.queryByRole("button", { name: "Add line" })).toBeNull();
+    type(view, "Date", "2026-03-04");
+    type(view, REASON, "Booked twice.");
+    click(view, "Check entry");
+    expect(problems(view)).toEqual([
+      "Use the date of the entry you reverse, or a later one.",
+    ]);
+    type(view, "Date", "2026-03-05");
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toEqual({
+      legalEntityId: ENTITY,
+      entry: {
+        entryDate: "2026-03-05",
+        entryKind: "ordinary",
+        reason: "Booked twice.",
+        reference: null,
+        correction: "reversal",
+        correctsEntryId: FIRST,
+      },
+    });
+    click(view, "Cancel");
+    await view.findByRole("button", { name: "Reverse entry" });
+  });
+
+  it("links a further entry to the one it corrects", async () => {
+    const view = await opening();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Post a correction" }),
+    );
+    expect(view.getByRole("form", { name: "Post a correction" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Add line" })).toBeTruthy();
+  });
+
+  it("offers no second correction, and leads to the one there is", async () => {
+    answers.entry = entry({
+      correctedBy: { entryId: SECOND, correction: "reversal" },
+    });
+    const view = await opening();
+    await view.findByText("This entry was reversed.");
+    expect(view.queryByRole("button", { name: "Reverse entry" })).toBeNull();
+    answers.entry = entry({
+      entryId: SECOND,
+      correction: "reversal",
+      correctsEntryId: FIRST,
+    });
+    click(view, "Open the reversal");
+    await view.findByRole("button", { name: "Open the entry it corrects" });
+    expect(read).toHaveBeenLastCalledWith(`${ROUTE}/${SECOND}`);
+  });
+
+  it("sends the correction of a source's entry to its source", async () => {
+    answers.entry = entry({
+      origin: "source_fact",
+      reason: null,
+      postedByName: null,
+    });
+    const view = await opening();
+    await view.findByText(ENTRY_REFUSED.entry_from_source);
+    expect(
+      view.queryByRole("button", { name: /Reverse|correction/u }),
+    ).toBeNull();
+  });
+
+  it("says that the entry could not load, and loads it again on request", async () => {
+    answers.entry = failed;
+    const view = await opening();
+    await view.findByText("This entry couldn’t load");
+    answers.entry = entry();
+    click(view, "Try again");
+    await expect(view.findByRole("table")).resolves.toBeTruthy();
+  });
+});
+
+describe("AL-3702: the amount of a line", () => {
+  const line = {
+    key: "1",
+    accountId: "",
+    fundId: "",
+    donorRestriction: "",
+    debit: "",
+    credit: "",
+  };
+
+  it.each([
+    ["1.05", "", { debitCents: 105, creditCents: null }],
+    ["", "2", { debitCents: null, creditCents: 200 }],
+    [
+      "99,999,999,999.99",
+      "",
+      { debitCents: 9_999_999_999_999, creditCents: null },
+    ],
+    ["100000000000", "", null],
+    ["", "", null],
+    ["0", "", null],
+    ["1", "1", null],
+    ["-1", "", null],
+  ])("reads debit “%s” and credit “%s”", (debit, credit, amounts) => {
+    expect(amountsOf({ ...line, debit, credit })).toEqual(amounts);
+  });
+});

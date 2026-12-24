@@ -18,6 +18,15 @@ import {
   booksRefusedRow,
   booksStaleRow,
 } from "./books-rows";
+import { askedEntrySchema } from "./entries-answer";
+import {
+  accountingEntriesRow,
+  entryArgument,
+  entryDetailRow,
+  entryPostedRow,
+  entryPreviewRow,
+  entryRefusedRow,
+} from "./entries-rows";
 import { mappingChangeSchema } from "./mapping-answer";
 import {
   fundMappingRow,
@@ -72,6 +81,13 @@ import type {
   ChartRefusal,
   DesignationRecorded,
 } from "./chart-answer";
+import type {
+  AccountingEntries,
+  EntryDetail,
+  EntryPosted,
+  EntryPreview,
+  EntryRefusal,
+} from "./entries-answer";
 import type {
   FundMapping,
   MappingActivated,
@@ -192,6 +208,27 @@ export type AccountingPeriodsResult =
 
 export type ChangePeriodResult = ChangeResult<PeriodChanged, PeriodRefusal>;
 
+export type AccountingEntriesResult =
+  | { readonly outcome: "found"; readonly entries: AccountingEntries }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type EntryDetailResult =
+  | { readonly outcome: "found"; readonly entry: EntryDetail }
+  | { readonly outcome: "entry_unknown" }
+  | NotFound
+  | Unavailable;
+
+export type EntryPreviewResult =
+  | { readonly outcome: "found"; readonly preview: EntryPreview }
+  | { readonly outcome: "invalid" }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type PostEntryResult = ChangeResult<EntryPosted, EntryRefusal>;
+
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
   reason: "setup_not_started",
@@ -303,6 +340,22 @@ const periodCommandSchema = z.object({
   commandId: z.uuid(),
 });
 
+const entriesScopeSchema = scopeSchema.extend({
+  periodStart: z.iso.date().optional(),
+  fundId: z.guid().optional(),
+  accountId: z.guid().optional(),
+  afterEntryId: z.guid().optional(),
+});
+
+const entryScopeSchema = scopeSchema.extend({ entryId: z.guid() });
+
+const previewCommandSchema = z.object({ entry: askedEntrySchema });
+
+const postingCommandSchema = previewCommandSchema.extend({
+  previewSha256: sha256Schema,
+  commandId: z.uuid(),
+});
+
 const nativeChoicesQuery = z
   .string()
   .transform((text, context) => {
@@ -388,6 +441,14 @@ function failureOf(error: {
     ? { outcome: "unavailable", cause: error }
     : { outcome: "unconfirmed", cause: error };
 }
+
+const readFailureOf = (error: {
+  code: string;
+  hint: string;
+}): NotFound | Unavailable =>
+  error.code === "42501" && !error.hint
+    ? NOT_FOUND
+    : { outcome: "unavailable", cause: error };
 
 function confirmationOf(data: Json): ConfirmPolicyResult {
   const refusal = refusalOf(data);
@@ -1082,6 +1143,144 @@ export function createAccountingOperationsService(
       return error
         ? failureOf(error)
         : changeOf(data, periodRefusedRow, periodChangedRow);
+    },
+
+    async getEntries(input: Json): Promise<AccountingEntriesResult> {
+      const scope = entriesScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_entries", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+        p_period_start: scope.data.periodStart ?? null,
+        p_fund_id: scope.data.fundId ?? null,
+        p_chart_entry_id: scope.data.accountId ?? null,
+        p_after_entry_id: scope.data.afterEntryId ?? null,
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      if (entryRefusedRow.safeParse(data).success) {
+        return NOT_FOUND;
+      }
+
+      const row = accountingEntriesRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", entries: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async getEntry(input: Json): Promise<EntryDetailResult> {
+      const scope = entryScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_entry", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+        p_entry_id: scope.data.entryId,
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      if (refusalOf(data)) {
+        return NOT_FOUND;
+      }
+
+      if (entryRefusedRow.safeParse(data).success) {
+        return { outcome: "entry_unknown" };
+      }
+
+      const row = entryDetailRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", entry: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async previewEntry(input: Json): Promise<EntryPreviewResult> {
+      const asked = commandOf(
+        previewCommandSchema,
+        Object.keys(previewCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc("preview_accounting_entry", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_entry: entryArgument(asked.command.entry),
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      const row = entryPreviewRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", preview: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async postEntry(input: Json): Promise<PostEntryResult> {
+      const asked = commandOf(
+        postingCommandSchema,
+        Object.keys(postingCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc("post_accounting_entry", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_entry: entryArgument(command.entry),
+        p_preview_sha256: command.previewSha256,
+        p_command_id: command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, entryRefusedRow, entryPostedRow);
     },
   };
 }

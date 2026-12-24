@@ -21,6 +21,7 @@ export function ChangeForm({
   description,
   reasonLabel,
   submitLabel,
+  pendingLabel = "Saving…",
   destructive = false,
   pending,
   problems: given,
@@ -34,6 +35,7 @@ export function ChangeForm({
   description?: string;
   reasonLabel: string;
   submitLabel: string;
+  pendingLabel?: string;
   destructive?: boolean;
   pending: boolean;
   problems: readonly MaybeProblem[];
@@ -116,7 +118,7 @@ export function ChangeForm({
           disabled={pending}
           focusableWhenDisabled
         >
-          {pending ? "Saving…" : submitLabel}
+          {pending ? pendingLabel : submitLabel}
         </Button>
         <Button
           type="button"

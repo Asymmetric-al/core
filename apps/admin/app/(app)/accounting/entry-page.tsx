@@ -1,0 +1,194 @@
+"use client";
+
+import { ENTRY_REFUSED } from "@asym/api/admin/accounting/entries-answer";
+import type { EntryDetail } from "@asym/api/admin/accounting/entries-answer";
+import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { CircleCheck } from "lucide-react";
+import { useId } from "react";
+import type { ReactNode } from "react";
+
+import { inDollars } from "./amounts";
+import { CORRECTION_WORDS, KIND_WORDS } from "./entries-words";
+import { EntryLines } from "./entry-lines";
+import { Day, Moment } from "./moment";
+import { ReadingStatus, useEntry } from "./use-entries";
+
+import type { Writing } from "./entry-form";
+
+const TITLES = {
+  loading: "Loading this entry",
+  failed: "This entry couldn’t load",
+  old: "This may be out of date",
+};
+
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd className="wrap-anywhere">{children}</dd>
+    </div>
+  );
+}
+
+function EntryFacts({ entry }: { entry: EntryDetail }) {
+  return (
+    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+      <Fact term="Total">
+        <span className="tabular-nums">{inDollars(entry.amountCents)}</span>
+      </Fact>
+      <Fact term="Kind">{KIND_WORDS[entry.entryKind]}</Fact>
+      {entry.reason ? <Fact term="Why">{entry.reason}</Fact> : null}
+      {entry.reference ? <Fact term="Reference">{entry.reference}</Fact> : null}
+      <Fact term="Posted">
+        <Moment at={entry.postedAt} />
+        {entry.postedByName ? ` by ${entry.postedByName}` : null}
+      </Fact>
+    </dl>
+  );
+}
+
+function Corrections({
+  entry,
+  canManage,
+  onOpen,
+  onCorrect,
+}: {
+  entry: EntryDetail;
+  canManage: boolean;
+  onOpen: (entryId: string) => void;
+  onCorrect: (writing: Writing) => void;
+}) {
+  const { correctsEntryId, correctedBy } = entry;
+
+  if (entry.origin === "source_fact") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {ENTRY_REFUSED.entry_from_source}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      {correctedBy ? (
+        <p>
+          {correctedBy.correction === "reversal"
+            ? "This entry was reversed."
+            : "Another entry corrects this one."}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {correctsEntryId ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpen(correctsEntryId)}
+          >
+            Open the entry it corrects
+          </Button>
+        ) : null}
+        {correctedBy ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpen(correctedBy.entryId)}
+          >
+            {correctedBy.correction === "reversal"
+              ? "Open the reversal"
+              : "Open the correction"}
+          </Button>
+        ) : null}
+        {canManage && !correctedBy ? (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                onCorrect({ correction: "reversal", original: entry })
+              }
+            >
+              Reverse entry
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                onCorrect({ correction: "adjustment", original: entry })
+              }
+            >
+              Post a correction
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function EntryPage({
+  entryId,
+  justPosted,
+  canManage,
+  onOpen,
+  onCorrect,
+  onBack,
+}: {
+  entryId: string;
+  justPosted: boolean;
+  canManage: boolean;
+  onOpen: (entryId: string) => void;
+  onCorrect: (writing: Writing) => void;
+  onBack: () => void;
+}) {
+  const headingId = useId();
+  const { entry, failed, retry } = useEntry(entryId);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={onBack}
+      >
+        Back to all entries
+      </Button>
+      {justPosted ? (
+        <Alert role="status">
+          <CircleCheck aria-hidden="true" />
+          <AlertTitle>The entry was posted</AlertTitle>
+        </Alert>
+      ) : null}
+      <ReadingStatus
+        titles={TITLES}
+        shown={entry !== null}
+        failed={failed}
+        retry={retry}
+      />
+      {entry ? (
+        <section aria-labelledby={headingId} className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={headingId} className="text-sm font-medium">
+              Entry of <Day on={entry.entryDate} />
+            </h3>
+            {entry.correction ? (
+              <Badge variant="outline">
+                {CORRECTION_WORDS[entry.correction]}
+              </Badge>
+            ) : null}
+          </div>
+          <EntryFacts entry={entry} />
+          <EntryLines lines={entry.lines} funds={entry.funds} />
+          <Corrections
+            entry={entry}
+            canManage={canManage}
+            onOpen={onOpen}
+            onCorrect={onCorrect}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}

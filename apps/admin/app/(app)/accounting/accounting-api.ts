@@ -15,6 +15,13 @@ import {
   accountingChartAnswerSchema,
   designationRecordedSchema,
 } from "@asym/api/admin/accounting/chart-answer";
+import {
+  accountingEntriesAnswerSchema,
+  entryDetailAnswerSchema,
+  entryPostedSchema,
+  entryPreviewAnswerSchema,
+} from "@asym/api/admin/accounting/entries-answer";
+import type { AskedEntry } from "@asym/api/admin/accounting/entries-answer";
 import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
 import {
   accountingPeriodsAnswerSchema,
@@ -339,6 +346,112 @@ export async function changePeriod(body: PeriodAsked, commandId: string) {
     {
       refused: "Your change to the month wasn’t saved.",
       unknown: `We couldn’t tell whether the month was changed. ${RETRY}`,
+    },
+  );
+}
+
+const ENTRIES_ROUTE = `${ROUTE}/entries`;
+
+export const ENTRIES_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "entries"] as const;
+
+export interface EntryFilters {
+  periodStart?: string;
+  fundId?: string;
+  accountId?: string;
+}
+
+export async function loadEntries(
+  filters: EntryFilters,
+  afterEntryId: string | null,
+  signal?: AbortSignal,
+) {
+  const words = {
+    refused: "Your entries couldn’t be read.",
+    unread: "Your entries couldn’t be read.",
+  };
+
+  const query = new URLSearchParams({ ...filters });
+
+  if (afterEntryId !== null) {
+    query.set("afterEntryId", afterEntryId);
+  }
+
+  const answer = await readRoute(
+    () =>
+      ownApiFetch(
+        query.size > 0 ? `${ENTRIES_ROUTE}?${query}` : ENTRIES_ROUTE,
+        { signal },
+      ),
+    accountingEntriesAnswerSchema,
+    words,
+  );
+
+  if (answer.state === "blocked") {
+    throw new Error(words.refused);
+  }
+
+  return answer.entries;
+}
+
+export async function loadEntry(entryId: string, signal?: AbortSignal) {
+  const { entry } = await readRoute(
+    () => ownApiFetch(`${ENTRIES_ROUTE}/${entryId}`, { signal }),
+    entryDetailAnswerSchema,
+    {
+      refused: "This entry couldn’t be read.",
+      unread: "This entry couldn’t be read.",
+    },
+  );
+
+  return entry;
+}
+
+export interface EntryToCheck {
+  legalEntityId: string;
+  entry: AskedEntry;
+}
+
+export interface EntryToPost extends EntryToCheck {
+  previewSha256: string;
+}
+
+export async function checkEntry(body: EntryToCheck) {
+  const words = {
+    refused: "This entry couldn’t be checked. Try again.",
+    unread: "This entry couldn’t be checked. Try again.",
+  };
+
+  const answer = await readRoute(
+    () =>
+      ownApiFetch(`${ENTRIES_ROUTE}/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    entryPreviewAnswerSchema,
+    words,
+  );
+
+  if (answer.state === "blocked") {
+    throw new Error(words.refused);
+  }
+
+  return answer.preview;
+}
+
+export function postEntry(body: EntryToPost, commandId: string) {
+  return writeRoute(
+    () =>
+      ownApiFetch(ENTRIES_ROUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, commandId }),
+      }),
+    entryPostedSchema,
+    {
+      refused: "Your entry wasn’t posted.",
+      unknown:
+        "We couldn’t tell whether the entry was posted. Post it again as it is: it won’t be posted twice. Before you change it, look for it in the list.",
     },
   );
 }

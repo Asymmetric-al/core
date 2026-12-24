@@ -114,6 +114,23 @@ const noPeriods = json({
   },
 });
 
+const noEntries = json({
+  state: "found",
+  entries: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: "2026-12-24",
+    rolesByHand: [],
+    entries: [],
+    more: false,
+  },
+});
+
+const BESIDE = new Map([
+  ["/api/admin/accounting/periods", noPeriods],
+  ["/api/admin/accounting/entries", noEntries],
+]);
+
 const answers = { chart: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
@@ -135,7 +152,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     if (init?.method !== "POST") {
-      return url.endsWith("/periods") ? noPeriods() : answers.chart();
+      return (BESIDE.get(url) ?? answers.chart)();
     }
 
     sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));

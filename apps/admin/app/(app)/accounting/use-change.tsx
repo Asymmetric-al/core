@@ -29,8 +29,8 @@ export interface ChangeTitles {
   saved: string;
 }
 
-export interface ChangeRules<Change, Shown> {
-  send: (change: Change, commandId: string) => Promise<void>;
+export interface ChangeRules<Change, Shown, Answer = void> {
+  send: (change: Change, commandId: string) => Promise<Answer>;
   latest: (queryClient: QueryClient) => Shown | null;
   fateOf: (sent: Sent<Change>, shown: Shown) => Fate;
   titlesOf: (change: Change) => ChangeTitles;
@@ -81,11 +81,11 @@ function SavedUnseen({ title }: { title: string }) {
   );
 }
 
-export function useChange<Change, Shown>(
-  rules: ChangeRules<Change, Shown>,
+export function useChange<Change, Shown, Answer = void>(
+  rules: ChangeRules<Change, Shown, Answer>,
   shown: Shown,
   heading: RefObject<HTMLHeadingElement | null>,
-  close: () => void,
+  close: (answer: Answer | null) => void,
 ) {
   const queryClient = useQueryClient();
   const attempt = useRef({ id: "", content: "" });
@@ -97,8 +97,8 @@ export function useChange<Change, Shown>(
     return latest === null ? "unknown" : rules.fateOf(sent, latest);
   };
 
-  const finish = () => {
-    close();
+  const finish = (answer: Answer | null) => {
+    close(answer);
     heading.current?.focus();
   };
 
@@ -109,12 +109,12 @@ export function useChange<Change, Shown>(
   const mutation = useMutation({
     mutationFn: ({ change, commandId }: Sent<Change>) =>
       rules.send(change, commandId),
-    onSuccess: async (_, sent) => {
+    onSuccess: async (answer, sent) => {
       if ((await fateNow(sent)) !== "unknown") {
         forget();
       }
 
-      finish();
+      finish(answer);
     },
     onError: async (error, sent) => {
       if (!isUnknownOutcome(error)) {
@@ -123,7 +123,7 @@ export function useChange<Change, Shown>(
 
       if ((await fateNow(sent)) !== "unknown") {
         forget();
-        finish();
+        finish(null);
       }
     },
   });
@@ -157,6 +157,7 @@ export function useChange<Change, Shown>(
   return {
     send,
     pending: mutation.isPending,
+    refused: mutation.status === "error" && !isUnknownOutcome(mutation.error),
     reset: mutation.reset,
     problem,
     savedUnseen,

@@ -328,7 +328,7 @@ export const plantedSpending = (
   { bank, expense }: Pick<Books, "bank" | "expense">,
   fund: string,
   cents = 12_500,
-): PlantedLine[] => [
+): [PlantedLine, PlantedLine] => [
   {
     account: expense,
     fund,

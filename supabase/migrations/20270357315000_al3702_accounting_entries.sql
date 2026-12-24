@@ -1124,7 +1124,6 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  c_page CONSTANT INTEGER := 50;
   v_ctx tenant_guard.command_context;
   v_entity UUID;
   v_problem TEXT;
@@ -1204,7 +1203,7 @@ BEGIN
               OR (e.entry_date, e.posted_at, e.id)
                  < (v_after.entry_date, v_after.posted_at, v_after.id))
        ORDER BY e.entry_date DESC, e.posted_at DESC, e.id DESC
-       LIMIT c_page + 1
+       LIMIT 51
     ) AS s;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -1223,9 +1222,9 @@ BEGIN
         FROM private.accounting_account_roles() AS r
        WHERE private.native_entry_role_problem(r.account_role, 'by_hand') IS NULL
     ),
-    'entries', CASE WHEN pg_catalog.jsonb_array_length(v_entries) > c_page
-      THEN v_entries - c_page ELSE v_entries END,
-    'more', pg_catalog.jsonb_array_length(v_entries) > c_page
+    'entries', CASE WHEN pg_catalog.jsonb_array_length(v_entries) > 50
+      THEN v_entries - 50 ELSE v_entries END,
+    'more', pg_catalog.jsonb_array_length(v_entries) > 50
   );
 END;
 $$;

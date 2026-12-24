@@ -21615,6 +21615,17 @@ export type Database = {
         };
         Returns: boolean;
       };
+      post_accounting_entry: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_entry: Json | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       post_author_photo: {
         Args: {
           p_post: Omit<
@@ -21778,6 +21789,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_accounting_entry: {
+        Args: {
+          p_entry: Json | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_posted_gift_split: {
         Args: {
           p_action: string | null;
@@ -21889,6 +21908,25 @@ export type Database = {
       };
       read_accounting_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_entries: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_chart_entry_id: string | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_entry: {
+        Args: {
+          p_entry_id: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_accounting_fund_mapping: {

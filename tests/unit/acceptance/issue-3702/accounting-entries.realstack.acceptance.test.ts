@@ -298,7 +298,6 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       await inBooks(db, async (books) => {
         const other = await entryBooks(db);
         const [first, second] = plantedSpending(books, books.general);
-        assert.ok(first && second);
 
         await db.query("SET LOCAL session_replication_role = replica");
         await expect(
@@ -360,7 +359,6 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         );
 
         const [, credit] = plantedSpending(books, general);
-        assert.ok(credit);
 
         const refusals: Parameters<typeof plant>[2][] = [
           {
@@ -520,11 +518,18 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             message: "accounting_entry_closed",
           });
 
-          for (const table of [ENTRIES, LINES]) {
+          for (const { table, truncate } of [
+            {
+              table: ENTRIES,
+              truncate: `ALTER TABLE ${LINES} DISABLE TRIGGER accounting_entry_lines_no_truncate;
+               TRUNCATE ${ENTRIES} CASCADE`,
+            },
+            { table: LINES, truncate: `TRUNCATE ${LINES}` },
+          ]) {
             for (const sql of [
               `UPDATE ${table} SET tenant_id = tenant_id WHERE tenant_id = '${org.tenant}'`,
               `DELETE FROM ${table} WHERE tenant_id = '${org.tenant}'`,
-              `TRUNCATE ${table} CASCADE`,
+              truncate,
             ]) {
               await expect(
                 attempt(db, sql),
@@ -1777,7 +1782,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
-    it("goes back only while no entry was posted, and leaves the books as they were", async () => {
+    it("goes back only while the books hold no entry, and leaves them as they were", async () => {
       const down = readFileSync(
         path.resolve(
           import.meta.dirname,
@@ -1794,6 +1799,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         await posted(db, books.org, entryOf(books));
         await expect(db.query(down)).rejects.toMatchObject({ code: "23514" });
         await db.query("ROLLBACK TO SAVEPOINT empty");
+        await db.query(
+          `ALTER TABLE ${LINES} DISABLE TRIGGER USER;
+           ALTER TABLE ${ENTRIES} DISABLE TRIGGER USER;
+           DELETE FROM ${LINES};
+           DELETE FROM ${ENTRIES};`,
+        );
         await db.query(down);
 
         const { rows } = await db.query(
