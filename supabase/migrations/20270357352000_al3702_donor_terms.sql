@@ -19,7 +19,8 @@
 --    no second record of a donor's terms (books-of-record). It names them by
 --    their digest and by one posted line that carries them, which never changes.
 -- 3. private.accounting_gift_line_terms(...), replaced: it answers from the
---    decision in force for exactly that line's set, and NULL without one. The
+--    decision in force for exactly that line's set, with the set and the version
+--    of the decision, and NULL without one. The
 --    answer for a fee-cover line stays. It never reads the class the
 --    organization gave its Fund.
 -- 4. private.accounting_terms_sets(...): the sets of a Legal Entity with the
@@ -194,7 +195,9 @@ RETURNS TABLE (
   posted_gift_line_id UUID,
   donor_restriction TEXT,
   support_condition TEXT,
-  held_as TEXT
+  held_as TEXT,
+  terms_key TEXT,
+  terms_version BIGINT
 )
 LANGUAGE sql
 STABLE
@@ -207,10 +210,12 @@ AS $$
                         THEN 'not_applicable' END
               ELSE d.donor_restriction END,
          d.support_condition,
-         d.held_as
+         d.held_as,
+         d.terms_key,
+         d.version
     FROM public.posted_gift_lines AS l
     LEFT JOIN LATERAL (
-      SELECT v.donor_restriction, v.support_condition, v.held_as
+      SELECT v.donor_restriction, v.support_condition, v.held_as, v.terms_key, v.version
         FROM private.accounting_terms_decisions AS v
        WHERE NOT l.is_fee_cover
          AND l.missionary_id IS NULL

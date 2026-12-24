@@ -25,3 +25,5 @@ Migration `20270357351000_al1063_accounting_release.sql` adds four guarded human
 No request role reads the three new tables, the service role included. The trigger functions are definers and nobody may call them. They refuse, for every role that writes, a release that is not whole, a row added to a release that was made before, and a posting intent without a release.
 
 The migration replaces seven standing functions with the same owner, mode and grantees: `private.accounting_books_position`, `private.accounting_gift_kind`, `private.accounting_gift_content`, `private.accounting_posting_intent_complete`, `private.accounting_earlier_activity`, `tenant_guard.admit_posted_gift_to_accounting` and `authz.assignment_capabilities(uuid)`. The list of the last one grows by `accounting.release`.
+
+It drops and creates `private.accounting_gift_line_terms(uuid, uuid)` again, because the function now also returns the key of the donor terms and the version of the decision on them. Its owner, mode and grantees stay: a definer that only `postgres` may call. `private.accounting_release_complete` calls it at commit.

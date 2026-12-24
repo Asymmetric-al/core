@@ -17,4 +17,4 @@ Migration `20270357352000_al3702_donor_terms.sql` adds two guarded human command
 
 `private.accounting_terms_sets` and `private.accounting_terms_line` are definers because the guard does not read what a gift line was given for. Both refuse an organization other than the one entered. The first counts and sums, the second returns one line id; neither names a donor or a gift. For a Fund that is a missionary's now, the reader shows no name, words, money or reason, and the command takes no decision.
 
-`private.accounting_gift_line_terms` keeps its signature, owner and grants. It answers from the newest decision on exactly a line's terms, and with nothing while there is none.
+`private.accounting_gift_line_terms` keeps its signature, owner and grants. It answers from the newest decision on exactly a line's terms, with the key of the terms and the version of the decision, and with nothing while there is none.

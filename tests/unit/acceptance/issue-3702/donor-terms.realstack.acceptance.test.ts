@@ -11,8 +11,22 @@ import {
 } from "../issue-1041/accounting-doorway-harness";
 import {
   admit,
+  copyOfDatabase,
   copyWithBooksOwner,
 } from "../issue-1041/accounting-effects-harness";
+import {
+  NOTHING,
+  RELEASES,
+  callReleases,
+  included,
+  listOf,
+  mapFunds,
+  release,
+  releasing,
+  reviewOf,
+  settle,
+  storedReleases,
+} from "../issue-1041/accounting-release-harness";
 import {
   askWithProof,
   confirm,
@@ -35,6 +49,7 @@ import {
   worker,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { monthlyKit } from "../issue-2685/al695-signup-terms-harness";
+import { booksSince } from "./accounting-periods-harness";
 import {
   DECISIONS,
   NO_WORDS,
@@ -1042,6 +1057,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.map(({ name }) => name)).toEqual([
           "private.accounting_gift_kind",
           "private.accounting_gift_line_terms",
+          "private.accounting_release_complete",
           "private.accounting_terms_line",
           "private.accounting_terms_sets",
           "public.decide_accounting_donor_terms",
@@ -1126,6 +1142,9 @@ describe.skipIf(!ADMIN_URL)(
       await expect(admit(db, work)).resolves.toMatchObject(APPLIED);
       const intent = await kit.intentOf(gift);
       const lines = await kit.linesOf(gift);
+      await expect(kit.termsUsedOf(gift)).resolves.toEqual([
+        { fee: false, named: true, key: terms.key, version: 1 },
+      ]);
       await expect(restrictionOf(gift)).resolves.toContain(
         "with_donor_restrictions",
       );
@@ -1169,6 +1188,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(restrictionOf(gift)).resolves.toContain(
           "with_donor_restrictions",
         );
+        await expect(termsKit(db).termsUsedOf(gift)).resolves.toEqual([
+          { fee: false, named: true, key: terms.key, version: 1 },
+        ]);
       });
     });
 
@@ -1280,6 +1302,239 @@ describe.skipIf(!ADMIN_URL)(
         message: "read_committed_required",
       });
       await db.query("ROLLBACK");
+    });
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-1063: a release keeps which decision on the donor's terms it used",
+  () => {
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>>;
+    let db: Client;
+
+    beforeAll(async () => {
+      copy = await copyOfDatabase();
+      db = new Client({ connectionString: copy.url });
+      await db.connect();
+    }, 300_000);
+
+    afterAll(async () => {
+      await db.end();
+      await copy.drop();
+    }, 60_000);
+
+    const keptWorld = async () => {
+      const kit = termsKit(db);
+      const world = await kit.books({ confirmed: false });
+      await booksSince(db, 3, world);
+      await mapFunds(db, world);
+      const fund = await kit.fund(world);
+      const terms = await kit.shownTerms(world, fund);
+      const gift = await kit.gift(world, [{ fund, amount: 2550 }]);
+
+      return { kit, world, terms, gift };
+    };
+
+    const RESTRICTING = {
+      p_donor_restriction: RESTRICTED.donor_restriction,
+    };
+
+    const reviewedTerms = async (tenant: string) => {
+      await role(db, null);
+
+      const { rows } = await db.query<{ terms: unknown }>(
+        `SELECT review_content::jsonb -> 'terms' AS terms FROM ${RELEASES} WHERE tenant_id = $1`,
+        [tenant],
+      );
+
+      return rows.map(({ terms }) => terms);
+    };
+
+    it("walks a gift the whole way: posted, waiting, decided, reviewed, released, frozen", () =>
+      inTx(db, async () => {
+        const { kit, world, terms, gift } = await keptWorld();
+        const waiting = await reviewOf(db, world);
+        expect(waiting.review_sha256).toBeNull();
+        expect(listOf(waiting.gifts)).toMatchObject([
+          {
+            posted_gift_id: gift,
+            state: "waits",
+            reason: "gift_with_undecided_terms",
+          },
+        ]);
+
+        await decide(db, world, terms, RESTRICTING);
+        const review = await reviewOf(db, world);
+        expect(included(review)).toEqual([gift]);
+        const made = await release(db, world, releasing(world, review));
+        expect(made).toMatchObject(APPLIED);
+        await settle(db);
+
+        const used = [{ fee: false, named: true, key: terms.key, version: 1 }];
+        await expect(kit.termsUsedOf(gift)).resolves.toEqual(used);
+
+        const [line] = await kit.postedLines(gift);
+
+        const shown = [
+          [
+            {
+              posted_gift_line_id: line?.id,
+              terms_key: terms.key,
+              terms_version: 1,
+            },
+          ],
+        ];
+
+        await expect(reviewedTerms(world.tenant)).resolves.toEqual(shown);
+
+        const read = async () =>
+          await callReleases(db, world.finance, "read_accounting_release", {
+            p_tenant_id: world.tenant,
+            p_legal_entity_id: world.entity,
+            p_release_id: "release_id" in made ? readText(made.release_id) : "",
+          });
+
+        const before = await read();
+        expect(before).toMatchObject({ data: { outcome: "found" } });
+        const intent = await kit.intentOf(gift);
+
+        expect(
+          (await decide(db, world, terms, { p_expected_version: 1 })).data,
+        ).toMatchObject({ ...APPLIED, version: 2 });
+        await expect(kit.intentOf(gift)).resolves.toEqual(intent);
+        await expect(kit.termsUsedOf(gift)).resolves.toEqual(used);
+        await expect(reviewedTerms(world.tenant)).resolves.toEqual(shown);
+        await expect(read()).resolves.toEqual(before);
+
+        const audits = await kit.rows(
+          "select details from public.audit_logs where tenant_id=$1 and action='accounting_release_created'",
+          [world.tenant],
+        );
+
+        expect(audits).toHaveLength(1);
+
+        for (const answer of [waiting, review, made, before, audits]) {
+          const said = JSON.stringify(answer);
+          expect(said).not.toContain(terms.key);
+          expect(said).not.toContain("terms_key");
+          expect(said).not.toContain("terms_version");
+        }
+      }));
+
+    it("takes no old review after a decision was changed there and back", () =>
+      inTx(db, async () => {
+        const { kit, world, terms, gift } = await keptWorld();
+        await decide(db, world, terms, RESTRICTING);
+        const old = await reviewOf(db, world);
+        await decide(db, world, terms, { p_expected_version: 1 });
+        expect(
+          (
+            await decide(
+              db,
+              world,
+              terms,
+              { ...RESTRICTING, p_expected_version: 2 },
+              world.admin,
+            )
+          ).data,
+        ).toMatchObject({ ...APPLIED, version: 3 });
+
+        await expect(
+          release(db, world, releasing(world, old)),
+        ).resolves.toEqual({ outcome: "stale" });
+        await expect(storedReleases(db, world.tenant)).resolves.toEqual(
+          NOTHING,
+        );
+
+        const fresh = await reviewOf(db, world);
+        expect(fresh.recorded).toEqual(old.recorded);
+        await expect(
+          release(db, world, releasing(world, fresh)),
+        ).resolves.toMatchObject(APPLIED);
+        await settle(db);
+        await expect(kit.termsUsedOf(gift)).resolves.toEqual([
+          { fee: false, named: true, key: terms.key, version: 3 },
+        ]);
+      }));
+
+    it("names no decision on a fee-cover line", () =>
+      inTx(db, async () => {
+        const { kit, world } = await keptWorld();
+        const fee = await feeFund(db, world);
+
+        const { posted_gift_id: gift } = await kit.approve(
+          await kit.stage(world, world.admin, {
+            lines: [{ amount: 3900 }, { amount: 100, fund: fee, fee: true }],
+          }),
+        );
+
+        await decide(db, world, { fund: world.fund, key: NO_WORDS });
+        const review = await reviewOf(db, world);
+        expect(included(review)).toEqual([gift]);
+        await expect(
+          release(db, world, releasing(world, review)),
+        ).resolves.toMatchObject(APPLIED);
+        await settle(db);
+        await expect(kit.termsUsedOf(gift)).resolves.toEqual([
+          { fee: false, named: true, key: NO_WORDS, version: 1 },
+          { fee: true, named: true, key: null, version: null },
+        ]);
+        await expect(reviewedTerms(world.tenant)).resolves.toMatchObject([
+          [
+            { terms_key: NO_WORDS, terms_version: 1 },
+            { terms_key: null, terms_version: null },
+          ],
+        ]);
+      }));
+
+    it("makes a release wait for a decision that is being written, and takes no review from before it", async () => {
+      const s1 = new Client({ connectionString: copy.url });
+      const s2 = new Client({ connectionString: copy.url });
+      await Promise.all([s1.connect(), s2.connect()]);
+
+      try {
+        await db.query("BEGIN");
+        const { world, terms, gift } = await keptWorld();
+        await decide(db, world, terms, RESTRICTING);
+        await role(db, null);
+        await db.query("COMMIT");
+
+        await db.query("BEGIN");
+        await decide(db, world, terms, { p_expected_version: 1 });
+        await role(db, null);
+        const old = await reviewOf(db, world);
+        await role(db, null);
+        await db.query("COMMIT");
+
+        await Promise.all([s1.query("BEGIN"), s2.query("BEGIN")]);
+        const pid = await pidOf(s2);
+
+        expect(
+          (
+            await decide(s1, world, terms, {
+              ...RESTRICTING,
+              p_expected_version: 2,
+            })
+          ).data,
+        ).toMatchObject({ ...APPLIED, version: 3 });
+
+        const late = release(s2, world, releasing(world, old));
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await launch(s1, "COMMIT");
+        await expect(late).resolves.toEqual({ outcome: "stale" });
+
+        await expect(
+          release(s2, world, releasing(world, await reviewOf(s2, world))),
+        ).resolves.toMatchObject(APPLIED);
+        await role(s2, null);
+        await s2.query("COMMIT");
+
+        await expect(termsKit(db).termsUsedOf(gift)).resolves.toEqual([
+          { fee: false, named: true, key: terms.key, version: 3 },
+        ]);
+      } finally {
+        await Promise.all([s1.end(), s2.end()]);
+      }
     });
   },
 );

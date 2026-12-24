@@ -365,6 +365,28 @@ describe.skipIf(!ADMIN_URL)(
           ),
       ],
       [
+        "a decision on the terms other than the one its gifts were admitted under",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", (content) => ({
+              ...content,
+              terms: listAt(content, "terms").map((line) => ({
+                ...line,
+                terms_version: 2,
+              })),
+            })),
+          ),
+      ],
+      [
+        "gifts whose decisions the review never showed",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", ({ terms: _terms, ...content }) => content),
+          ),
+      ],
+      [
         "an account its books don't have",
         INCOMPLETE,
         (graph) =>
@@ -427,6 +449,124 @@ describe.skipIf(!ADMIN_URL)(
                 : "worked out",
           }),
         ).resolves.toBe(message);
+      }),
+    );
+
+    const withDecisions = (
+      graph: Graph,
+      edit: (line: JsonObject) => JsonObject,
+    ): Graph => {
+      const textOf = (row: JsonObject, column: string) =>
+        toJsonObject(readRow(JSON.parse(readText(row[`${column}_content`]))));
+
+      const intents = graph[INTENTS].map((row): JsonObject => {
+        const content = textOf(row, "intent");
+        const eligibility = objectAt(content, "eligibility");
+
+        const intent = JSON.stringify({
+          ...content,
+          eligibility: {
+            ...eligibility,
+            lines: listAt(eligibility, "lines").map((line) => edit(line)),
+          },
+        });
+
+        const effect = JSON.stringify({
+          ...textOf(row, "effect"),
+          intent_sha256: sha256(intent),
+        });
+
+        const coverage = JSON.stringify({
+          ...textOf(row, "coverage"),
+          intent_sha256: sha256(intent),
+          effect_sha256: sha256(effect),
+        });
+
+        return {
+          ...row,
+          intent_content: intent,
+          intent_sha256: sha256(intent),
+          effect_content: effect,
+          effect_sha256: sha256(effect),
+          coverage_content: coverage,
+          coverage_sha256: sha256(coverage),
+        };
+      });
+
+      const digestsOf = (match: (row: JsonObject) => boolean) => {
+        const row = intents.find((intent) => match(intent));
+
+        if (!row) {
+          throw new Error("Expected the gift's intent");
+        }
+
+        return row;
+      };
+
+      return onRelease({ ...graph, [INTENTS]: intents }, (row) =>
+        withText(
+          withText(row, "review", (content) => ({
+            ...content,
+            gifts: listAt(content, "gifts").map((gift) => {
+              const intent = digestsOf(
+                ({ posted_gift_id: posted }) => posted === gift.posted_gift_id,
+              );
+
+              return {
+                ...gift,
+                intent_sha256: intent.intent_sha256 ?? null,
+                effect_sha256: intent.effect_sha256 ?? null,
+              };
+            }),
+            terms: listAt(content, "terms").map((line) => edit(line)),
+          })),
+          "mapping_coverage",
+          (content) => ({
+            ...content,
+            sources: listAt(content, "sources").map((source) => {
+              const intent = digestsOf(
+                ({ id }) => id === source.posting_intent_id,
+              );
+
+              return {
+                ...source,
+                effect_sha256: intent.effect_sha256 ?? null,
+                coverage_sha256: intent.coverage_sha256 ?? null,
+              };
+            }),
+          }),
+        ),
+      );
+    };
+
+    it.each<[string, string, (line: JsonObject) => JsonObject]>([
+      ["the decisions as they were", "committed", (line) => line],
+      [
+        "a decision that is not in force",
+        INCOMPLETE,
+        (line) => ({ ...line, terms_version: 2 }),
+      ],
+      [
+        "the decision of other terms",
+        INCOMPLETE,
+        (line) => ({ ...line, terms_key: "d".repeat(64) }),
+      ],
+      [
+        "no decision",
+        "accounting_effect_incomplete",
+        (line) => ({ ...line, terms_version: null }),
+      ],
+      [
+        "words in place of their digest",
+        "accounting_effect_incomplete",
+        (line) => ({ ...line, terms_key: "Clean water" }),
+      ],
+    ])("judges a release whose texts all name %s", (_, message, edit) =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await expect(commitOf(withDecisions(graph, edit))).resolves.toBe(
+          message,
+        );
       }),
     );
 

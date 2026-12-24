@@ -9,10 +9,14 @@
 --    release depends on the person. private.native_period_admission decides that.
 -- 2. The builder of #1053 puts a Fund on every line of an effect for Native
 --    books: one debit for each Fund of the gift. Such an effect names its
---    destination and is builder version 2. Without a destination the builder
---    writes the same bytes as before, so a stored effect keeps its digest, and
---    the check at commit holds each shape to its own rules. In version 2 debits
---    equal credits within each Fund.
+--    destination and is builder version 2. Without a destination the effect keeps
+--    the shape it had, and the check at commit holds each shape to its own rules.
+--    In version 2 debits equal credits within each Fund.
+--    The intent is version 2 now: each of its lines names the donor terms it
+--    belongs to, by their key, and the version of the decision on them that was
+--    used. A fee-cover line has neither. private.accounting_gift_line_terms(...)
+--    returns both, so it is dropped and created here. It still decides nothing.
+--    An intent of version 1 stays as it is; no caller could store one yet.
 --    private.accounting_gift_kind(...) keeps every rule. An OFFSET 0 makes it ask
 --    private.deductibility_in_force once for each line; PostgreSQL asked it again
 --    at each mention, more than twenty times, which made up most of a review.
@@ -24,12 +28,17 @@
 --    sides by account and Fund, and the text whose digest the person reviewed.
 --    A gift whose money went back, by a refund or a dispute, is released at the
 --    amount it was posted with. The text says how much went back.
+--    The text also names, for each line, the terms and the version of the decision
+--    on them. So a decision changed there and back makes an open review stale.
+--    The key of the terms is a digest of the words. It stays in the private rows
+--    and texts, and no answer to a person, audit row or log has it.
 --    It stores nothing.
 -- 5. private.accounting_releases, accounting_release_gifts and
 --    accounting_evidence_artifacts: a release, its gifts, and the evidence of it.
 --    Nothing changes or removes a row. At commit the database proves, for every
 --    role, that a release has its gifts, totals, mapping coverage and evidence,
---    that the reviewed lines and accounts are those of the stored effects, and
+--    that the reviewed lines and accounts are those of the stored effects, that
+--    the review and the intents name the decisions on donor terms in force, and
 --    that no admitted gift stands outside a release. A name of a Fund is not in
 --    the text: a later decision to hide a name could not reach it there. A reader
 --    looks the name up and leaves out that of a missionary's Fund.
@@ -269,6 +278,42 @@ AS $$
      AND p_accounting_date IS NOT NULL;
 $$;
 
+DROP FUNCTION private.accounting_gift_line_terms(UUID, UUID);
+CREATE FUNCTION private.accounting_gift_line_terms(
+  p_tenant_id UUID,
+  p_posted_gift_id UUID
+)
+RETURNS TABLE (
+  posted_gift_line_id UUID,
+  donor_restriction TEXT,
+  support_condition TEXT,
+  held_as TEXT,
+  terms_key TEXT,
+  terms_version BIGINT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT l.id,
+         CASE WHEN l.is_fee_cover
+                   AND l.purpose_snapshot #>> '{donor_terms,state}' = 'not_applicable'
+              THEN 'not_applicable' END,
+         NULL::TEXT,
+         NULL::TEXT,
+         NULL::TEXT,
+         NULL::BIGINT
+    FROM public.posted_gift_lines AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.posted_gift_id = p_posted_gift_id;
+$$;
+
+ALTER FUNCTION private.accounting_gift_line_terms(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_gift_line_terms(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.accounting_gift_line_terms(UUID, UUID) TO postgres;
+
 CREATE OR REPLACE FUNCTION private.accounting_gift_kind(
   p_tenant_id UUID,
   p_posted_gift_id UUID,
@@ -416,6 +461,8 @@ BEGIN
                      AND t.donor_restriction IN ('with_donor_restrictions', 'without_donor_restrictions')
                      AND t.support_condition IN ('conditional', 'unconditional')
                      AND t.held_as IN ('own', 'agent')
+                     AND t.terms_key IS NOT NULL
+                     AND t.terms_version IS NOT NULL
            END IS TRUE),
          COALESCE(pg_catalog.bool_or(t.support_condition = 'conditional'), false),
          COALESCE(pg_catalog.bool_or(t.held_as = 'agent'), false),
@@ -428,7 +475,9 @@ BEGIN
              'fund_id', l.fund_id,
              'donor_restriction', t.donor_restriction,
              'deductibility_policy', d.policy,
-             'deductibility_source', d.source)
+             'deductibility_source', d.source,
+             'terms_key', t.terms_key,
+             'terms_version', t.terms_version)
            ORDER BY l.line_number)
     INTO v_answers, v_answered, v_toward_missionary, v_terms_known, v_conditional, v_agent, lines
     FROM public.posted_gift_lines AS l
@@ -556,7 +605,7 @@ BEGIN
            (SELECT pg_catalog.array_agg(k.name ORDER BY k.name COLLATE "C")
               FROM pg_catalog.jsonb_object_keys(l.line) AS k(name)) = ARRAY[
              'amount', 'deductibility_policy', 'deductibility_source', 'donor_restriction', 'fund_id',
-             'is_fee_cover', 'line_number', 'posted_gift_line_id']
+             'is_fee_cover', 'line_number', 'posted_gift_line_id', 'terms_key', 'terms_version']
            AND l.line ->> 'posted_gift_line_id' IS NOT NULL
            AND l.line ->> 'fund_id' IS NOT NULL
            AND pg_catalog.jsonb_typeof(l.line -> 'line_number') = 'number'
@@ -565,10 +614,14 @@ BEGIN
                    l.line ->> 'donor_restriction' = 'not_applicable'
                    AND l.line ->> 'deductibility_policy' = 'not_applicable'
                    AND l.line ->> 'deductibility_source' = 'fee_cover'
+                   AND l.line ->> 'terms_key' IS NULL
+                   AND l.line ->> 'terms_version' IS NULL
                  WHEN 'false'::JSONB THEN
                    l.line ->> 'donor_restriction' IN ('with_donor_restrictions', 'without_donor_restrictions')
                    AND l.line ->> 'deductibility_policy' = 'fully_deductible'
                    AND l.line ->> 'deductibility_source' IN ('line', 'fund', 'legal_entity', 'tenant')
+                   AND l.line ->> 'terms_key' ~ '^(no_words_saved|[0-9a-f]{64})$'
+                   AND l.line ->> 'terms_version' ~ '^[1-9][0-9]*$'
                END
            AND CASE WHEN pg_catalog.jsonb_typeof(l.line -> 'amount') = 'number'
                     THEN (l.line ->> 'amount')::NUMERIC > 0
@@ -637,7 +690,9 @@ BEGIN
            pg_catalog.jsonb_build_object(
              'posted_gift_line_id', o.line -> 'posted_gift_line_id',
              'deductibility_policy', o.line -> 'deductibility_policy',
-             'deductibility_source', o.line -> 'deductibility_source')
+             'deductibility_source', o.line -> 'deductibility_source',
+             'terms_key', o.line -> 'terms_key',
+             'terms_version', o.line -> 'terms_version')
            ORDER BY o.ordinal),
          pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
@@ -669,7 +724,7 @@ BEGIN
     ) AS o;
 
   intent := pg_catalog.jsonb_build_object(
-    'intent_version', 1,
+    'intent_version', 2,
     'tenant_id', p_facts -> 'tenant_id',
     'legal_entity_id', p_facts -> 'legal_entity_id',
     'source', pg_catalog.jsonb_build_object(
@@ -829,6 +884,24 @@ BEGIN
                    AND l.debit_amount IS NOT NULL
                    AND l.fund_id IS NOT NULL)
           END
+      AND v_intent -> 'intent_version' = '2'::JSONB
+      AND pg_catalog.jsonb_array_length(v_intent #> '{eligibility,lines}')
+        = pg_catalog.jsonb_array_length(v_units)
+      AND NOT EXISTS (
+        SELECT 1
+          FROM public.posted_gift_lines AS g
+          LEFT JOIN pg_catalog.jsonb_array_elements(v_intent #> '{eligibility,lines}') AS a(answer)
+            ON a.answer ->> 'posted_gift_line_id' = g.id::TEXT
+         WHERE g.tenant_id = NEW.tenant_id
+           AND g.posted_gift_id = NEW.posted_gift_id
+           AND (a.answer IS NOT NULL
+                AND CASE WHEN g.is_fee_cover
+                      THEN a.answer ->> 'terms_key' IS NULL
+                        AND a.answer ->> 'terms_version' IS NULL
+                      ELSE a.answer ->> 'terms_key' ~ '^(no_words_saved|[0-9a-f]{64})$'
+                        AND a.answer ->> 'terms_version' ~ '^[1-9][0-9]*$'
+                    END) IS NOT TRUE
+      )
       AND v_effect ->> 'currency' = NEW.currency
       AND v_coverage ->> 'intent_sha256' = NEW.intent_sha256
       AND v_coverage ->> 'effect_sha256' = NEW.effect_sha256
@@ -1239,6 +1312,7 @@ DECLARE
   v_count BIGINT;
   v_amount BIGINT;
   v_returned JSONB;
+  v_terms JSONB := '[]';
 BEGIN
   v_source_status := private.accounting_source_admission(
     p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, 'posted_contribution');
@@ -1395,6 +1469,15 @@ BEGIN
     IF v_state = 'in' THEN
       v_effects := v_effects || pg_catalog.jsonb_build_object(
         v_asked::TEXT, v_gift.effect::JSONB -> 'lines');
+
+      SELECT v_terms || pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'posted_gift_line_id', l.line -> 'posted_gift_line_id',
+                 'terms_key', l.line -> 'terms_key',
+                 'terms_version', l.line -> 'terms_version')
+               ORDER BY (l.line ->> 'line_number')::INTEGER)
+        INTO v_terms
+        FROM pg_catalog.jsonb_array_elements(v_gift.lines) AS l(line);
     END IF;
   END LOOP;
 
@@ -1490,6 +1573,7 @@ BEGIN
     'accounts', v_accounts,
     'gifts', v_in_order,
     'returned', v_returned,
+    'terms', v_terms,
     'lines', (
       SELECT pg_catalog.jsonb_agg(s.line OPERATOR(pg_catalog.-) 'gifts' ORDER BY s.place)
         FROM pg_catalog.jsonb_array_elements(v_sides) WITH ORDINALITY AS s(line, place)),
@@ -1673,6 +1757,8 @@ DECLARE
   v_gifts JSONB;
   v_sources JSONB;
   v_funds_agree BOOLEAN;
+  v_terms_in_force BOOLEAN;
+  v_terms JSONB;
   v_lines JSONB := private.accounting_release_lines(NEW.tenant_id, NEW.id);
 BEGIN
   SELECT pg_catalog.count(*) = NEW.gift_count
@@ -1728,7 +1814,39 @@ BEGIN
    WHERE g.tenant_id = NEW.tenant_id
      AND g.release_id = NEW.id;
 
+  SELECT pg_catalog.bool_and(
+           (l.credit_amount IS NOT NULL
+            AND t.donor_restriction = l.donor_restriction
+            AND a.answer ->> 'terms_key' IS NOT DISTINCT FROM t.terms_key
+            AND a.answer ->> 'terms_version' IS NOT DISTINCT FROM t.terms_version::TEXT) IS TRUE),
+         pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'posted_gift_line_id', a.answer -> 'posted_gift_line_id',
+             'terms_key', a.answer -> 'terms_key',
+             'terms_version', a.answer -> 'terms_version')
+           ORDER BY g.ordinal, a.place)
+    INTO v_terms_in_force, v_terms
+    FROM private.accounting_release_gifts AS g
+    JOIN private.accounting_posting_intents AS i
+      ON i.tenant_id = g.tenant_id AND i.id = g.posting_intent_id
+   CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+           i.intent_content::JSONB #> '{eligibility,lines}') WITH ORDINALITY AS a(answer, place)
+    LEFT JOIN private.accounting_coverage_units AS c
+      ON c.tenant_id = i.tenant_id
+     AND c.posting_intent_id = i.id
+     AND c.posted_gift_line_id = (a.answer ->> 'posted_gift_line_id')::UUID
+    LEFT JOIN private.accounting_effect_lines AS l
+      ON l.tenant_id = c.tenant_id
+     AND l.posting_intent_id = c.posting_intent_id
+     AND l.ordinal = c.covered_by_ordinal
+    LEFT JOIN LATERAL private.accounting_gift_line_terms(i.tenant_id, i.posted_gift_id) AS t
+      ON t.posted_gift_line_id = c.posted_gift_line_id
+   WHERE g.tenant_id = NEW.tenant_id
+     AND g.release_id = NEW.id;
+
   IF (v_gifts_agree
+      AND v_terms_in_force
+      AND v_terms = v_review -> 'terms'
       AND v_gifts = v_review -> 'gifts'
       AND v_review -> 'lines' = (
         SELECT pg_catalog.jsonb_agg(s.line OPERATOR(pg_catalog.-) 'gifts' ORDER BY s.place)

@@ -32,14 +32,16 @@ export const TABLES = [INTENTS, LINES, UNITS] as const;
 
 const TERMS_OWNER = `
 CREATE OR REPLACE FUNCTION private.accounting_gift_line_terms(p_tenant_id UUID, p_posted_gift_id UUID)
-RETURNS TABLE (posted_gift_line_id UUID, donor_restriction TEXT, support_condition TEXT, held_as TEXT)
+RETURNS TABLE (posted_gift_line_id UUID, donor_restriction TEXT, support_condition TEXT, held_as TEXT, terms_key TEXT, terms_version BIGINT)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
   SELECT l.id,
          CASE WHEN l.is_fee_cover THEN 'not_applicable'
               ELSE COALESCE(t.given ->> 'restriction', 'without_donor_restrictions') END,
          CASE WHEN NOT l.is_fee_cover THEN COALESCE(t.given ->> 'condition', 'unconditional') END,
-         CASE WHEN NOT l.is_fee_cover THEN COALESCE(t.given ->> 'held_as', 'own') END
+         CASE WHEN NOT l.is_fee_cover THEN COALESCE(t.given ->> 'held_as', 'own') END,
+         CASE WHEN NOT l.is_fee_cover THEN 'no_words_saved' END,
+         CASE WHEN NOT l.is_fee_cover THEN COALESCE((t.given ->> 'version')::BIGINT, 1) END
     FROM public.posted_gift_lines AS l
    CROSS JOIN LATERAL (
      SELECT COALESCE(NULLIF(pg_catalog.current_setting('fixture.terms', true), ''), '{}')::JSONB
@@ -101,6 +103,8 @@ async function copyWith(...owners: string[]) {
 
 export const copyWithSourceOwners = () =>
   copyWith(TERMS_OWNER, BOOKS_OWNER, RELEASED_ELSEWHERE);
+
+export const copyOfDatabase = () => copyWith();
 
 export const copyWithTermsOwner = () => copyWith(TERMS_OWNER);
 
@@ -233,6 +237,20 @@ export function effectsKit(db: Client, eventTime?: () => number) {
     return readRow(row);
   }
 
+  async function termsUsedOf(posted: string) {
+    return readRows(
+      await kit.rows(
+        `select l.is_fee_cover fee, a.answer ? 'terms_key' as named,
+                a.answer ->> 'terms_key' as key, (a.answer ->> 'terms_version')::int as version
+           from ${INTENTS} i
+          cross join lateral jsonb_array_elements(i.intent_content::jsonb #> '{eligibility,lines}') as a(answer)
+           join public.posted_gift_lines l on l.id = (a.answer ->> 'posted_gift_line_id')::uuid
+          where i.posted_gift_id=$1 order by l.line_number`,
+        [posted],
+      ),
+    );
+  }
+
   const linesOf = (posted: string) =>
     kit.rows(
       `select l.ordinal, l.line_key, l.account_role, l.debit_amount::text debit, l.credit_amount::text credit,
@@ -273,6 +291,7 @@ export function effectsKit(db: Client, eventTime?: () => number) {
     answerLine,
     storedFor,
     intentOf,
+    termsUsedOf,
     linesOf,
     unitsOf,
     postedLines,

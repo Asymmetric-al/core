@@ -386,7 +386,9 @@ export async function admitGift(db: Client, world: World, gift: string) {
         `SELECT id AS posted_gift_line_id, line_number, amount::int AS amount, is_fee_cover, fund_id,
                 CASE WHEN is_fee_cover THEN 'not_applicable' ELSE 'without_donor_restrictions' END AS donor_restriction,
                 CASE WHEN is_fee_cover THEN 'not_applicable' ELSE 'fully_deductible' END AS deductibility_policy,
-                CASE WHEN is_fee_cover THEN 'fee_cover' ELSE 'legal_entity' END AS deductibility_source
+                CASE WHEN is_fee_cover THEN 'fee_cover' ELSE 'legal_entity' END AS deductibility_source,
+                CASE WHEN NOT is_fee_cover THEN 'no_words_saved' END AS terms_key,
+                CASE WHEN NOT is_fee_cover THEN 1 END AS terms_version
            FROM public.posted_gift_lines WHERE posted_gift_id = $1 ORDER BY line_number`,
         [gift],
       )
