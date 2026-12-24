@@ -8,6 +8,7 @@ import type { RequestSessionClient } from "../../../../../packages/api/src/share
 import {
   checkPrivateFile,
   openPrivateFile,
+  readUploadedPrivateFile,
   startPrivateFile,
 } from "../../../../../packages/api/src/storage/media-store";
 
@@ -48,6 +49,12 @@ const uses: [string, (session: RequestSessionClient) => Promise<void>][] = [
     "check",
     async (session) => {
       await checkPrivateFile(session, KIND, FILE);
+    },
+  ],
+  [
+    "read",
+    async (session) => {
+      await readUploadedPrivateFile(session, KIND, FILE);
     },
   ],
   [

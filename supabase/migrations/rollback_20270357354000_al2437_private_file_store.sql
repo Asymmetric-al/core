@@ -42,7 +42,7 @@ DROP FUNCTION tenant_guard.keep_file(tenant_guard.command_context, TEXT, UUID);
 DROP FUNCTION tenant_guard.open_file(tenant_guard.command_context, TEXT, UUID, TEXT);
 DROP FUNCTION tenant_guard.record_file_opening(tenant_guard.command_context, TEXT, UUID, TEXT, TEXT);
 DROP FUNCTION tenant_guard.hold_file(tenant_guard.command_context, TEXT, UUID, TEXT);
-DROP FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID);
+DROP FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID, TEXT);
 DROP FUNCTION tenant_guard.require_file_right(tenant_guard.command_context, TEXT, TEXT);
 DROP FUNCTION tenant_guard.file_right(tenant_guard.command_context, TEXT, TEXT);
 DROP FUNCTION private.stored_object_generation(UUID, UUID);

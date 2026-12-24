@@ -63,10 +63,10 @@ const COMMANDS = [
     takes: "p_file_id uuid",
     types: "uuid",
     gives: "p_file_id",
-    body: `PERFORM tenant_guard.keep_file(v_ctx, '${KIND}', p_file_id);
+    body: `v_kept := pg_catalog.to_jsonb(tenant_guard.keep_file(v_ctx, '${KIND}', p_file_id));
            INSERT INTO private.al2437_uses (tenant_id, kind, file_id)
            VALUES (v_ctx.tenant_id, '${KIND}', p_file_id);
-           RETURN pg_catalog.to_jsonb(p_file_id);`,
+           RETURN v_kept;`,
   },
   {
     name: "open",
@@ -91,10 +91,10 @@ const COMMANDS = [
   },
   {
     name: "release",
-    takes: "p_hold uuid",
-    types: "uuid",
-    gives: "p_hold",
-    body: `PERFORM tenant_guard.release_file_hold(v_ctx, '${KIND}', p_hold);
+    takes: "p_hold uuid, p_reason text",
+    types: "uuid, text",
+    gives: "p_hold, p_reason",
+    body: `PERFORM tenant_guard.release_file_hold(v_ctx, '${KIND}', p_hold, p_reason);
            RETURN pg_catalog.to_jsonb(p_hold);`,
   },
 ] as const;
@@ -175,7 +175,7 @@ export async function plantTestKind(db: pg.Client) {
       `SET ROLE tenant_guard;
        CREATE FUNCTION tenant_guard.al2437_${name}(p_tenant_id uuid, ${takes})
        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
-       DECLARE v_ctx tenant_guard.command_context;
+       DECLARE v_ctx tenant_guard.command_context; v_kept jsonb;
        BEGIN
          v_ctx := tenant_guard.begin_human_command(p_tenant_id);
          ${body}
@@ -239,8 +239,8 @@ export function filesFor(db: pg.Client) {
       human(actor, "al2437_open_other($1)", [id]),
     hold: (actor: ImportActor, id: string, reason = "Audit of March") =>
       human(actor, "al2437_hold($1, $2)", [id, reason]),
-    release: (actor: ImportActor, id: string) =>
-      human(actor, "al2437_release($1)", [id]),
+    release: (actor: ImportActor, id: string, reason = "Audit finished") =>
+      human(actor, "al2437_release($1, $2)", [id, reason]),
     discard: (id: string, reason: string) =>
       worker("discard_file($1, $2)", [id, reason]),
     claim: (id: string) => worker("claim_file_removal($1)", [id]),

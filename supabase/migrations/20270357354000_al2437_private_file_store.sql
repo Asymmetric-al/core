@@ -185,6 +185,7 @@ CREATE TABLE private.file_holds (
   released_by UUID,
   released_by_assignment_id UUID,
   released_at TIMESTAMPTZ,
+  release_reason TEXT,
   CONSTRAINT file_holds_file_fk FOREIGN KEY (tenant_id, kind, file_id)
     REFERENCES private.stored_files (tenant_id, kind, id) ON DELETE RESTRICT,
   CONSTRAINT file_holds_reason_check CHECK (
@@ -193,8 +194,15 @@ CREATE TABLE private.file_holds (
   ),
   CONSTRAINT file_holds_release_check CHECK (
     pg_catalog.num_nonnulls(
-      released_by, released_by_assignment_id, released_at
-    ) IN (0, 3)
+      released_by, released_by_assignment_id, released_at, release_reason
+    ) IN (0, 4)
+  ),
+  CONSTRAINT file_holds_release_reason_check CHECK (
+    release_reason IS NULL
+    OR (
+      pg_catalog.char_length(release_reason) BETWEEN 1 AND 500
+      AND release_reason ~ '[^[:space:]]'
+    )
   )
 );
 
@@ -212,7 +220,9 @@ GRANT SELECT ON TABLE private.file_holds TO tenant_guard;
 GRANT INSERT (
   tenant_id, kind, file_id, reason, placed_by, placed_by_assignment_id
 ) ON TABLE private.file_holds TO tenant_guard;
-GRANT UPDATE (released_by, released_by_assignment_id, released_at)
+GRANT UPDATE (
+  released_by, released_by_assignment_id, released_at, release_reason
+)
   ON TABLE private.file_holds TO tenant_guard;
 
 CREATE POLICY tenant_guard_isolation
@@ -475,17 +485,17 @@ SET search_path = ''
 AS $$
   SELECT held.capability
     FROM private.file_kinds AS k
-   CROSS JOIN LATERAL pg_catalog.unnest(
+    JOIN pg_catalog.unnest(
            authz.assignment_capabilities(p_ctx.assignment_id)
          ) AS held(capability)
-   WHERE k.kind = p_kind
-     AND held.capability = ANY (
+      ON held.capability = ANY (
            CASE p_action
              WHEN 'add' THEN k.add_by
              WHEN 'read' THEN k.read_by
              WHEN 'hold' THEN k.hold_by
            END
          )
+   WHERE k.kind = p_kind
    ORDER BY held.capability
    LIMIT 1;
 $$;
@@ -598,6 +608,10 @@ BEGIN
     RAISE EXCEPTION 'File not found' USING ERRCODE = 'P0002';
   END IF;
 
+  IF v_file.status NOT IN ('uploading', 'checked') THEN
+    RETURN pg_catalog.jsonb_build_object('status', v_file.status);
+  END IF;
+
   RETURN pg_catalog.jsonb_build_object(
     'file_id', v_file.id,
     'bucket', v_file.bucket,
@@ -605,6 +619,7 @@ BEGIN
     'content_type', v_file.content_type,
     'byte_size', v_file.byte_size,
     'status', v_file.status,
+    'sha256', v_file.sha256,
     'object_generation',
       private.stored_object_generation(v_file.tenant_id, v_file.id)
   );
@@ -616,7 +631,7 @@ CREATE FUNCTION tenant_guard.keep_file(
   p_kind TEXT,
   p_file_id UUID
 )
-RETURNS VOID
+RETURNS JSONB
 LANGUAGE plpgsql
 VOLATILE
 SECURITY INVOKER
@@ -655,6 +670,12 @@ BEGIN
          ready_at = pg_catalog.clock_timestamp()
    WHERE f.tenant_id = p_ctx.tenant_id
      AND f.id = p_file_id;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'content_type', v_file.content_type,
+    'byte_size', v_file.byte_size,
+    'sha256', v_file.sha256
+  );
 END;
 $$;
 
@@ -800,7 +821,8 @@ $$;
 CREATE FUNCTION tenant_guard.release_file_hold(
   p_ctx tenant_guard.command_context,
   p_kind TEXT,
-  p_hold_id UUID
+  p_hold_id UUID,
+  p_reason TEXT
 )
 RETURNS VOID
 LANGUAGE plpgsql
@@ -811,10 +833,18 @@ AS $$
 BEGIN
   PERFORM tenant_guard.require_file_right(p_ctx, p_kind, 'hold');
 
+  IF (
+    pg_catalog.char_length(p_reason) BETWEEN 1 AND 500
+    AND p_reason ~ '[^[:space:]]'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'hold_reason_not_allowed' USING ERRCODE = '22023';
+  END IF;
+
   UPDATE private.file_holds AS h
      SET released_by = p_ctx.actor_id,
          released_by_assignment_id = p_ctx.assignment_id,
-         released_at = pg_catalog.clock_timestamp()
+         released_at = pg_catalog.clock_timestamp(),
+         release_reason = p_reason
    WHERE h.tenant_id = p_ctx.tenant_id
      AND h.kind = p_kind
      AND h.id = p_hold_id
@@ -834,7 +864,7 @@ ALTER FUNCTION tenant_guard.keep_file(tenant_guard.command_context, TEXT, UUID) 
 ALTER FUNCTION tenant_guard.record_file_opening(tenant_guard.command_context, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
 ALTER FUNCTION tenant_guard.open_file(tenant_guard.command_context, TEXT, UUID, TEXT) OWNER TO postgres;
 ALTER FUNCTION tenant_guard.hold_file(tenant_guard.command_context, TEXT, UUID, TEXT) OWNER TO postgres;
-ALTER FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID) OWNER TO postgres;
+ALTER FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID, TEXT) OWNER TO postgres;
 
 REVOKE ALL ON FUNCTION tenant_guard.file_right(tenant_guard.command_context, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION tenant_guard.require_file_right(tenant_guard.command_context, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -844,7 +874,7 @@ REVOKE ALL ON FUNCTION tenant_guard.keep_file(tenant_guard.command_context, TEXT
 REVOKE ALL ON FUNCTION tenant_guard.record_file_opening(tenant_guard.command_context, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION tenant_guard.open_file(tenant_guard.command_context, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION tenant_guard.hold_file(tenant_guard.command_context, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-REVOKE ALL ON FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 GRANT EXECUTE ON FUNCTION tenant_guard.file_right(tenant_guard.command_context, TEXT, TEXT) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION tenant_guard.require_file_right(tenant_guard.command_context, TEXT, TEXT) TO tenant_guard;
@@ -854,7 +884,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.keep_file(tenant_guard.command_context, T
 GRANT EXECUTE ON FUNCTION tenant_guard.record_file_opening(tenant_guard.command_context, TEXT, UUID, TEXT, TEXT) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION tenant_guard.open_file(tenant_guard.command_context, TEXT, UUID, TEXT) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION tenant_guard.hold_file(tenant_guard.command_context, TEXT, UUID, TEXT) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.release_file_hold(tenant_guard.command_context, TEXT, UUID, TEXT) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

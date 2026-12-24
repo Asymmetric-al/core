@@ -96,9 +96,24 @@ export interface Summary {
   unchanged: number;
 }
 
+export interface ImportRowDetail {
+  field?: string;
+  reason?: string;
+  value?: string;
+  total?: string;
+}
+
 export interface ImportRowError {
   row_no: number;
   code: string;
+  detail: ImportRowDetail | null;
+}
+
+export interface ImportReversal {
+  people_archived: number;
+  people_kept: number;
+  gifts_stay: number | null;
+  funds_stay: number | null;
 }
 
 export interface Status {
@@ -116,6 +131,10 @@ export interface Status {
   reverse_until: string | null;
   discard_at: string | null;
   discarded: boolean;
+  source: string | null;
+  created_at: string | null;
+  legal_entities: Record<string, string>;
+  reversal: ImportReversal | null;
 }
 
 export interface ActiveImport {
@@ -146,6 +165,7 @@ export interface Parsed {
   raw_hash: string;
   row: FileRow | null;
   code: string | null;
+  detail?: ImportRowDetail;
 }
 
 export interface PurgeDue {

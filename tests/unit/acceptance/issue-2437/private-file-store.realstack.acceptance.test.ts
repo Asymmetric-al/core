@@ -575,6 +575,7 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
     const holdsOn = async (id: string) => {
       const { rows } = await db.query(
         `SELECT reason, placed_by, placed_by_assignment_id, released_by,
+                  release_reason,
                   released_at IS NOT NULL AS released
              FROM private.file_holds WHERE file_id = $1 ORDER BY placed_at`,
         [id],
@@ -592,7 +593,7 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
 
       answer(await files.hold(A.secondAdmin, id, "Court order"));
 
-      answer(await files.release(A.secondAdmin, first));
+      answer(await files.release(A.secondAdmin, first, "Audit closed"));
 
       await expect(holdsOn(id)).resolves.toEqual([
         {
@@ -600,6 +601,7 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
           placed_by: A.admin.user,
           placed_by_assignment_id: A.admin.assignment,
           released_by: A.secondAdmin.user,
+          release_reason: "Audit closed",
           released: true,
         },
         {
@@ -607,6 +609,7 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
           placed_by: A.secondAdmin.user,
           placed_by_assignment_id: A.secondAdmin.assignment,
           released_by: null,
+          release_reason: null,
           released: false,
         },
       ]);
@@ -630,7 +633,7 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
 
       for (const sql of [
         "UPDATE private.file_holds SET reason = 'x' WHERE id = $1",
-        "UPDATE private.file_holds SET reason = 'x', released_at = now(), released_by = placed_by, released_by_assignment_id = placed_by_assignment_id WHERE id = $1",
+        "UPDATE private.file_holds SET reason = 'x', released_at = now(), release_reason = 'x', released_by = placed_by, released_by_assignment_id = placed_by_assignment_id WHERE id = $1",
         "DELETE FROM private.file_holds WHERE id = $1",
       ]) {
         await expect(errorOf(db, sql, [hold])).resolves.toBe(
@@ -638,6 +641,34 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
         );
       }
     });
+
+    it.each(["", "   ", "x".repeat(501), null])(
+      "end only with a reason, not with %j",
+      async (reason) => {
+        const id = await files.kept(A.admin);
+        const hold = readText(answer(await files.hold(A.admin, id)));
+
+        expect(
+          refusal(
+            await files.human(A.admin, "al2437_release($1, $2)", [
+              hold,
+              reason,
+            ]),
+          ),
+        ).toBe("22023: hold_reason_not_allowed");
+        await expect(
+          errorOf(
+            db,
+            `UPDATE private.file_holds
+                SET released_at = now(), released_by = placed_by,
+                    released_by_assignment_id = placed_by_assignment_id,
+                    release_reason = $2
+              WHERE id = $1`,
+            [hold, reason],
+          ),
+        ).resolves.toMatch(/^23514: /);
+      },
+    );
 
     it("need a kept file and a reason, and tell a reader nothing", async () => {
       const checked = await files.checked(A.admin);
@@ -651,6 +682,31 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
       const before = answer(await files.open(A.finance, id));
       answer(await files.hold(A.admin, id));
       expect(answer(await files.open(A.finance, id))).toEqual(before);
+    });
+  });
+
+  describe("the facts of a kept file", () => {
+    it("answers its uploader outside an opening with its status only", async () => {
+      const id = await files.kept(A.admin);
+
+      expect(answer(await files.pending(A.admin, id))).toEqual({
+        status: "ready",
+      });
+      await expect(files.openings(id)).resolves.toEqual([]);
+    });
+
+    it("gives the feature that keeps it the recorded facts", async () => {
+      const id = await files.checked(A.admin);
+
+      expect(answer(await files.pending(A.admin, id))).toMatchObject({
+        status: "checked",
+        sha256: SHA,
+      });
+      expect(answer(await files.keep(A.admin, id))).toEqual({
+        content_type: CSV_TYPE,
+        byte_size: 100,
+        sha256: SHA,
+      });
     });
   });
 

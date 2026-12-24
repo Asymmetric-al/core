@@ -12,6 +12,7 @@ import {
   runCheckPrivateFile,
   runCleanUpPrivateFiles,
   runOpenPrivateFile,
+  runReadUploadedPrivateFile,
   runStartPrivateFile,
 } from "../../../../packages/api/src/storage/private-file-store";
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
@@ -329,6 +330,29 @@ describe.skipIf(!READY)("AL-2437: private files on real Storage", () => {
     await check(manager, file.fileId);
     expect((await keep(manager, file.fileId)).error).toBeNull();
     await expect(contentsFor(reader, file.fileId)).resolves.toEqual(BYTES);
+  });
+
+  it("reads a checked file for its uploader until it is kept", async () => {
+    const file = await sent();
+    await check(manager, file.fileId);
+
+    const read = async (person: Person) =>
+      await runReadUploadedPrivateFile(
+        admin,
+        sessionOf(person),
+        RULE,
+        file.fileId,
+      );
+
+    const { bytes } = await read(manager);
+    expect(new Uint8Array(bytes)).toEqual(BYTES);
+    await expect(read(reader)).rejects.toMatchObject({ status: 403 });
+    await expect(read(stranger)).rejects.toMatchObject({ status: 404 });
+
+    expect((await keep(manager, file.fileId)).error).toBeNull();
+    await expect(read(manager)).rejects.toMatchObject({
+      code: "file_already_kept",
+    });
   });
 
   it("refuses to keep a file that Storage replaced after the check", async () => {

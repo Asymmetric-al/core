@@ -47,6 +47,7 @@ export type DocumentReleaseHeadPayload = {
   latestVersionId: string | null;
   latestVersionUpdatedAt?: string | null;
   missingPagePaths?: string[] | null;
+  linksToEmptyGivingList?: boolean | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
   siteNavigations: SiteNavigationSummary[];
@@ -110,6 +111,7 @@ export const releaseHeadPayload = z.object({
   latestVersionId: optionalText,
   latestVersionUpdatedAt: z.string().nullish().catch(undefined),
   missingPagePaths: z.array(z.string()).nullable().optional().catch(null),
+  linksToEmptyGivingList: z.boolean().nullable().optional().catch(null),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,
   siteNavigations: z
