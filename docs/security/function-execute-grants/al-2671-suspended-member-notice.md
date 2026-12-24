@@ -5,7 +5,7 @@
 | `public.current_user_in_suspended_organization(text)` | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.current_user_never_staff()`                   | DEFINER  | `postgres` (owner), `authenticated` |
 
-Migration `20270357363100_al2671_suspended_member_notice.sql` adds two reads. Both are `STABLE`, `postgres`-owned definers with an empty search path, keyed on `auth.uid()`. They take no person and no organization, name neither, and read no request header. For both, `PUBLIC`, `anon`, `authenticated` and `service_role` are revoked by name before the one grant.
+Migration `20270357363170_al2671_suspended_member_notice.sql` adds two reads. Both are `STABLE`, `postgres`-owned definers with an empty search path, keyed on `auth.uid()`. They take no person and no organization, name neither, and read no request header. For both, `PUBLIC`, `anon`, `authenticated` and `service_role` are revoked by name before the one grant.
 
 `current_user_in_suspended_organization` answers `true` or `false`: whether the signed-in caller holds a live `staff` or `missionary` membership, the one named in its argument, in a `suspended` organization. It answers `false` without a signed-in caller, for a membership that has ended, for an organization in any other state, for any other role, and while the caller needs a new staff sign-in, by the rule of `tenant_guard.begin_human_command`.
 
