@@ -11985,7 +11985,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1871,
+    "line": 1875,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11994,7 +11994,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2022,
+    "line": 2026,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -12003,7 +12003,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2088,
+    "line": 2092,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -13916,7 +13916,7 @@
   {
     "file": "tests/unit/packages/api/admin/gift-review-follow-ups.test.ts",
     "scope": "test",
-    "line": 80,
+    "line": 84,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
