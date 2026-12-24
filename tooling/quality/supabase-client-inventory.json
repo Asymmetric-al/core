@@ -256,7 +256,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 739,
+    "line": 742,
     "column": 8,
     "kind": "call",
     "name": "detailReaderOf",
@@ -868,7 +868,7 @@
   {
     "file": "packages/api/src/admin/support-hub/route-helpers.ts",
     "scope": "production",
-    "line": 140,
+    "line": 134,
     "column": 31,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -1021,7 +1021,7 @@
   {
     "file": "packages/api/src/auth/activity.ts",
     "scope": "production",
-    "line": 45,
+    "line": 48,
     "column": 36,
     "kind": "call",
     "name": "createClient",
@@ -1420,7 +1420,7 @@
   {
     "file": "packages/api/src/donor-portal/statements.ts",
     "scope": "production",
-    "line": 59,
+    "line": 89,
     "column": 13,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -3946,7 +3946,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 221,
+    "line": 228,
     "column": 19,
     "kind": "factory",
     "name": "createServerClient",
@@ -3956,7 +3956,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 223,
+    "line": 230,
     "column": 19,
     "kind": "factory",
     "name": "createClient",
@@ -3966,7 +3966,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 240,
+    "line": 247,
     "column": 1,
     "kind": "wrapper",
     "name": "createBearerSupabaseClient",
@@ -3975,7 +3975,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 249,
+    "line": 256,
     "column": 10,
     "kind": "factory",
     "name": "createClient",
@@ -4058,7 +4058,7 @@
   {
     "file": "packages/auth/middleware.ts",
     "scope": "production",
-    "line": 832,
+    "line": 844,
     "column": 22,
     "kind": "factory",
     "name": "createServerClient",
@@ -4068,7 +4068,7 @@
   {
     "file": "packages/auth/middleware.ts",
     "scope": "production",
-    "line": 969,
+    "line": 978,
     "column": 13,
     "kind": "call",
     "name": "userRoleLookup",
@@ -4077,7 +4077,7 @@
   {
     "file": "packages/auth/middleware.ts",
     "scope": "production",
-    "line": 997,
+    "line": 1006,
     "column": 17,
     "kind": "call",
     "name": "userRoleLookup",
@@ -4086,7 +4086,7 @@
   {
     "file": "packages/auth/middleware.ts",
     "scope": "production",
-    "line": 1312,
+    "line": 1321,
     "column": 13,
     "kind": "call",
     "name": "userRoleLookup",
@@ -5237,7 +5237,7 @@
   {
     "file": "tests/integration/api-contract/missionary-portal.live.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 59,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5246,7 +5246,7 @@
   {
     "file": "tests/integration/api-contract/missionary-portal.live.test.ts",
     "scope": "test",
-    "line": 64,
+    "line": 63,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5255,7 +5255,7 @@
   {
     "file": "tests/integration/api-contract/missionary-portal.live.test.ts",
     "scope": "test",
-    "line": 68,
+    "line": 67,
     "column": 31,
     "kind": "call",
     "name": "userClient",
@@ -5793,7 +5793,7 @@
   {
     "file": "tests/unit/acceptance/issue-1041/accounting-doorway-harness.ts",
     "scope": "test",
-    "line": 98,
+    "line": 103,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -5811,9 +5811,29 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
+    "scope": "test",
+    "line": 117,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1133/field-accounts-harness.ts",
     "scope": "test",
-    "line": 69,
+    "line": 102,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2145/resource-library-service.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 17,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -5898,7 +5918,7 @@
   {
     "file": "tests/unit/acceptance/issue-2547/harness.ts",
     "scope": "test",
-    "line": 76,
+    "line": 120,
     "column": 1,
     "kind": "wrapper",
     "name": "clientOf",
@@ -5907,7 +5927,7 @@
   {
     "file": "tests/unit/acceptance/issue-2547/harness.ts",
     "scope": "test",
-    "line": 77,
+    "line": 121,
     "column": 10,
     "kind": "factory",
     "name": "createClient",
@@ -5917,7 +5937,7 @@
   {
     "file": "tests/unit/acceptance/issue-2547/harness.ts",
     "scope": "test",
-    "line": 221,
+    "line": 289,
     "column": 15,
     "kind": "call",
     "name": "clientOf",
@@ -5926,7 +5946,7 @@
   {
     "file": "tests/unit/acceptance/issue-2547/harness.ts",
     "scope": "test",
-    "line": 235,
+    "line": 303,
     "column": 15,
     "kind": "call",
     "name": "clientOf",
@@ -5935,7 +5955,7 @@
   {
     "file": "tests/unit/acceptance/issue-2547/harness.ts",
     "scope": "test",
-    "line": 266,
+    "line": 334,
     "column": 15,
     "kind": "call",
     "name": "clientOf",
@@ -5944,7 +5964,7 @@
   {
     "file": "tests/unit/acceptance/issue-2547/memory-world.ts",
     "scope": "test",
-    "line": 112,
+    "line": 121,
     "column": 1,
     "kind": "wrapper",
     "name": "memoryWorld",
@@ -6549,6 +6569,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-2671/split-gift-purposes.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 147,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2671/worker-task-list-row-cap.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 128,
@@ -6596,7 +6626,7 @@
   {
     "file": "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 168,
+    "line": 178,
     "column": 16,
     "kind": "factory",
     "name": "createClient",
@@ -7052,7 +7082,7 @@
   {
     "file": "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 32,
+    "line": 30,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
@@ -9970,9 +10000,19 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/chart-of-accounts-harness.ts",
+    "scope": "test",
+    "line": 110,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
     "scope": "test",
-    "line": 149,
+    "line": 154,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
@@ -12970,7 +13010,7 @@
   {
     "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
     "scope": "test",
-    "line": 381,
+    "line": 382,
     "column": 1,
     "kind": "wrapper",
     "name": "serviceKeyClient",
@@ -12979,7 +13019,7 @@
   {
     "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
     "scope": "test",
-    "line": 382,
+    "line": 383,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -12988,7 +13028,7 @@
   {
     "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
     "scope": "test",
-    "line": 580,
+    "line": 581,
     "column": 24,
     "kind": "call",
     "name": "serviceKeyClient",
@@ -12997,7 +13037,7 @@
   {
     "file": "tests/unit/packages/api/admin/staff-worker-names.test.ts",
     "scope": "test",
-    "line": 604,
+    "line": 605,
     "column": 9,
     "kind": "call",
     "name": "serviceKeyClient",
@@ -16670,7 +16710,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/selected-authority.test.ts",
     "scope": "test",
-    "line": 196,
+    "line": 200,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
@@ -16707,7 +16747,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/workspace-routes.test.ts",
     "scope": "test",
-    "line": 247,
+    "line": 248,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
@@ -22007,7 +22047,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 249,
+    "line": 251,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22016,7 +22056,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 478,
+    "line": 480,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22025,7 +22065,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 577,
+    "line": 579,
     "column": 28,
     "kind": "wrapper",
     "name": "rpcErrorClient",
@@ -22034,7 +22074,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 582,
+    "line": 584,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -22044,7 +22084,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 589,
+    "line": 591,
     "column": 34,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -22053,7 +22093,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 604,
+    "line": 606,
     "column": 29,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -22062,7 +22102,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 734,
+    "line": 725,
     "column": 26,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22071,7 +22111,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 781,
+    "line": 757,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
