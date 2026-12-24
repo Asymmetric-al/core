@@ -5,14 +5,8 @@ import {
   REVIEW_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@asym/ui/components/shadcn/table";
+import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -92,81 +86,98 @@ const Wrapped = ({ children }: { children: ReactNode }) => (
   <span className="block whitespace-normal wrap-anywhere">{children}</span>
 );
 
+const QUARTER = { headerClassName: "w-1/4", cellClassName: "w-1/4" };
+
+const COLUMNS: ColumnDef<Change>[] = [
+  {
+    id: "field",
+    header: REVIEW_WORDS.field,
+    meta: QUARTER,
+    cell: ({ row: { original } }) => (
+      <Wrapped>
+        <span className="font-medium">{original.label}</span>
+      </Wrapped>
+    ),
+  },
+  {
+    id: "now",
+    header: CHANGE_WORDS.now,
+    meta: QUARTER,
+    cell: ({ row: { original } }) => (
+      <Wrapped>
+        <Value>{original.now}</Value>
+      </Wrapped>
+    ),
+  },
+  {
+    id: "in-your-file",
+    header: CHANGE_WORDS.inYourFile,
+    meta: QUARTER,
+    cell: ({ row: { original } }) => (
+      <Wrapped>
+        <Value>{original.inYourFile}</Value>
+      </Wrapped>
+    ),
+  },
+  {
+    id: "result",
+    header: CHANGE_WORDS.result,
+    meta: QUARTER,
+    cell: ({ row: { original } }) => (
+      <Wrapped>
+        <Result {...original} />
+      </Wrapped>
+    ),
+  },
+];
+
+const PLAIN_TABLE = {
+  enableRowSelection: false,
+  enableColumnVisibility: false,
+  enablePagination: false,
+  manualPagination: true,
+  enableFilters: false,
+  enableSorting: false,
+  enableKeyboardNavigation: false,
+  enableViewToggle: false,
+  mobileBreakpoint: 1024,
+};
+
+const NARROW = {
+  renderCard: ({ original }: { original: Change }) => (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="font-medium wrap-anywhere">{original.label}</span>
+      <span>
+        {CHANGE_WORDS.now}: <Value>{original.now}</Value>
+      </span>
+      <span>
+        {CHANGE_WORDS.inYourFile}: <Value>{original.inYourFile}</Value>
+      </span>
+      <span>
+        {CHANGE_WORDS.result}: <Result {...original} />
+      </span>
+    </div>
+  ),
+};
+
 export function Changes({
   label,
   changes,
 }: {
   label: string;
-  changes: readonly Change[];
+  changes: Change[];
 }) {
   if (changes.length === 0) {
     return <p>{REVIEW_WORDS.noChange}</p>;
   }
 
   return (
-    <>
-      <div className="hidden @2xl:block">
-        <Table aria-label={label}>
-          <TableHeader>
-            <TableRow>
-              {[
-                REVIEW_WORDS.field,
-                CHANGE_WORDS.now,
-                CHANGE_WORDS.inYourFile,
-                CHANGE_WORDS.result,
-              ].map((name) => (
-                <TableHead key={name} scope="col">
-                  {name}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {changes.map((change) => (
-              <TableRow key={change.label}>
-                <TableHead scope="row" className="w-1/4">
-                  <Wrapped>{change.label}</Wrapped>
-                </TableHead>
-                <TableCell className="w-1/4">
-                  <Wrapped>
-                    <Value>{change.now}</Value>
-                  </Wrapped>
-                </TableCell>
-                <TableCell className="w-1/4">
-                  <Wrapped>
-                    <Value>{change.inYourFile}</Value>
-                  </Wrapped>
-                </TableCell>
-                <TableCell className="w-1/4">
-                  <Wrapped>
-                    <Result {...change} />
-                  </Wrapped>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <ul
-        aria-label={label}
-        data-slot="narrow-changes"
-        className="flex flex-col gap-3 @2xl:hidden"
-      >
-        {changes.map((change) => (
-          <li key={change.label} className="flex min-w-0 flex-col gap-1">
-            <span className="font-medium wrap-anywhere">{change.label}</span>
-            <span>
-              {CHANGE_WORDS.now}: <Value>{change.now}</Value>
-            </span>
-            <span>
-              {CHANGE_WORDS.inYourFile}: <Value>{change.inYourFile}</Value>
-            </span>
-            <span>
-              {CHANGE_WORDS.result}: <Result {...change} />
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
+    <DataTableResponsive
+      label={label}
+      columns={COLUMNS}
+      data={changes}
+      config={PLAIN_TABLE}
+      mobileCardConfig={NARROW}
+    />
   );
 }

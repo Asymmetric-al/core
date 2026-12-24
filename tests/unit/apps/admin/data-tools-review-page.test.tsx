@@ -30,8 +30,15 @@ const SEARCH = "Search these rows";
 
 let server: ReviewServer;
 
+const screenIs = (narrow: boolean) => {
+  vi.stubGlobal("matchMedia", () =>
+    Object.assign(new EventTarget(), { matches: narrow }),
+  );
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
+  screenIs(false);
   server = reviewServer();
 });
 
@@ -41,6 +48,7 @@ afterEach(async () => {
   server.observer.disconnect();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const link = (name: RegExp | string) => screen.getByRole("link", { name });
@@ -444,10 +452,56 @@ describe("#2561 the differences", () => {
     ]);
     expect(rowNamed(2).textContent).toContain("Ana Reyes");
     expect(rowNamed(2).textContent).toContain("Same details");
+  });
 
-    const narrow = rowNamed(2).querySelector('[data-slot="narrow-changes"]');
-    expect(narrow?.textContent).toContain("Now: Empty");
-    expect(narrow?.textContent).toContain("Result: Removed");
+  it("puts the three under each other with their names on a narrow screen", async () => {
+    screenIs(true);
+    server.shows(importWith({ fill_in: 1 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          plainRow(2, "fill_in", {
+            changes: [
+              {
+                label: "City",
+                now: "Oslo",
+                inYourFile: null,
+                result: null,
+                note: null,
+              },
+            ],
+          }),
+        ]),
+      ),
+    );
+    await openReview(server, "?group=fill_in");
+
+    expect(within(rowNamed(2)).queryByRole("table")).toBeNull();
+    expect(rowNamed(2).textContent).toContain(
+      "CityNow: OsloIn your file: EmptyResult: Removed",
+    );
+  });
+
+  it("shows every changed field of a row, however many", async () => {
+    server.shows(importWith({ fill_in: 1 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          plainRow(2, "fill_in", {
+            changes: Array.from({ length: 12 }, (_value, index) => ({
+              label: `Field ${index + 1}`,
+              now: null,
+              inYourFile: "555",
+              result: "555",
+              note: null,
+            })),
+          }),
+        ]),
+      ),
+    );
+    await openReview(server, "?group=fill_in");
+
+    expect(within(rowNamed(2)).getAllByRole("row")).toHaveLength(13);
   });
 
   it("shows a row of 200 columns in part, isolates its text, and opens the rest", async () => {
