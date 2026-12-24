@@ -198,6 +198,13 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
+          const shown = await termsOf(db, world);
+          expect(shown.sets).toHaveLength(1);
+          expect(shown).toMatchObject({
+            sets: [{ waiting: usd(1, 3900) }],
+            other_waiting: [],
+          });
+
           await decide(db, world, { fund: world.fund, key: NO_WORDS });
           await expect(kit.lineTerms(posted, world.tenant)).resolves.toEqual([
             answers("without_donor_restrictions", "unconditional", "own"),
@@ -472,6 +479,22 @@ describe.skipIf(!ADMIN_URL)(
             { amountCents: 1300 },
           );
           await kit.importedGift({ ...world, fund }, [100]);
+          const manual = await kit.importedGift({ ...world, fund }, [100]);
+          const voided = await kit.gift(world, [line]);
+          await kit.rows("set constraints all immediate");
+          await kit.rows(
+            "alter table public.posted_gifts disable trigger posted_gifts_no_mutate",
+          );
+          await kit.rows(
+            "update public.posted_gifts set posting_kind='manual', recorded_outside_asym=false, receipt_eligibility='eligible', receipt_ineligibility_reason=null where id=$1",
+            [manual.id],
+          );
+          await kit.rows(
+            `insert into public.posted_gift_successors
+               (tenant_id,posted_gift_id,revision,command_id,command_digest,action,reason,actor_user_id,actor_assignment_id)
+             values ($1,$2,1,gen_random_uuid(),decode(repeat('00',32),'hex'),'imported_void','fixture',$3,$4)`,
+            [world.tenant, voided, world.admin.user, world.admin.assignment],
+          );
           await expect(termsOf(db, world)).resolves.toMatchObject({
             sets: [{ waiting: usd(2, 3850) }],
             other_waiting: [],

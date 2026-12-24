@@ -19,6 +19,7 @@ const GUARDED_COMMANDS = [
   "change_membership_role",
   "confirm_accounting_policy",
   "create_site",
+  "decide_accounting_donor_terms",
   "designate_home",
   "invite_member",
   "invite_worker",
