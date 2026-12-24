@@ -652,19 +652,26 @@ function textFrom(
     : text;
 }
 
-function accountReader(facts: BankAccountFacts) {
-  let ending = facts.last4;
+function accountReader({ last4 }: BankAccountFacts) {
+  let first: string | undefined;
 
   return (cell: string) => {
-    const digits = cell.replaceAll(/\D/gu, "").slice(-4);
-
     if (cell.trim() === "") {
       return true;
     }
 
-    ending ??= digits;
+    if (last4 !== null && cell.replaceAll(/\D/gu, "").slice(-4) !== last4) {
+      return false;
+    }
 
-    return digits === ending;
+    const name = cell
+      .normalize("NFKC")
+      .toLowerCase()
+      .replaceAll(/[^\p{L}\p{N}]/gu, "");
+
+    first ??= name;
+
+    return name === first;
   };
 }
 
