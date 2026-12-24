@@ -224,6 +224,7 @@ The sign-in page MUST say whether the session expired or the person signed out, 
 - **GIVEN** a person is signed in
 - **WHEN** they press Sign out and it succeeds
 - **THEN** the sign-in page they land on says that they signed out
+- **AND** that page opens once, after the server has answered, also when the page has already noticed that its session ended
 - **AND** when it fails, they stay where they are and are told that it failed
 
 #### Scenario: A request was already let in when the session expired
