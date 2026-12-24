@@ -2215,7 +2215,9 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       expect(linksOf()).toEqual([[`Back to ${WEBSITE}`, `https://${WEBSITE}`]]);
       expect(screen.queryByTestId("payment-element")).toBeNull();
       expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
-      expect(notice.closest('[role="alert"]')).toBe(document.activeElement);
+      await waitFor(() =>
+        expect(notice.closest('[role="alert"]')).toBe(document.activeElement),
+      );
       expect(donates()).toHaveLength(1);
       expect(stripe.confirms).toEqual([]);
     });
@@ -2233,9 +2235,14 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         { status: 409, body: { error: "payment_unconfirmed" } },
         { status: 400, body: { error: "target_not_found" } },
       ];
+      const refresh = Promise.withResolvers<() => void>();
+      turnstile.onRefresh = refresh.resolve;
       render(<CheckoutPageClient {...websiteProps(null)} />);
       await fillAndGive();
       await alerted();
+      const deliverChallenge = await refresh.promise;
+      await waitFor(() => expect(inert(giveButton())).toBe(false));
+      await act(async () => deliverChallenge());
       fireEvent.click(giveButton());
       await waitFor(() => expect(donates()).toHaveLength(2));
       await waitFor(() => expect(inert(giveButton())).toBe(false));
