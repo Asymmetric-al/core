@@ -554,6 +554,64 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     }
   });
 
+  it("adds the groups up to the file's rows even without the recount", async () => {
+    const { id } = await reviewed();
+    await db.query("begin");
+
+    try {
+      await db.query(
+        `alter table ${IMPORTS} disable trigger imports_migration_imports_guard`,
+      );
+      await expect(
+        db.query(
+          `update ${IMPORTS} set held_count = held_count + 1 where id = $1`,
+          [id],
+        ),
+      ).rejects.toMatchObject({
+        constraint: "imports_migration_imports_review_counts_check",
+      });
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  it("takes a decision only for rows of the reason it names", async () => {
+    const { s, id, member } = await reviewed(["Mailbox", "Taken"]);
+
+    for (const rows of [[3], [2, 3]]) {
+      await db.query("begin");
+      await expect(
+        human(member, "decide_data_import_rows", {
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_choice: "leave_out",
+          p_reason_code: "shared_mailbox",
+          p_rows: rows,
+        })(db),
+      ).resolves.toMatchObject(CHANGED);
+      await db.query("commit");
+    }
+
+    await expect(readImport(s, id)).resolves.toMatchObject({
+      plan: { groups: { needs_decision: 2, left_out: 0 } },
+    });
+  });
+
+  it("changes no row of the plan after Confirm", async () => {
+    const { id, member } = await reviewed(["Mailbox", "Fresh"]);
+    const rewrite = `update ${ROWS} set planned = 'new', decision = 'add_as_new' where import_id = $1 and row_number = 2`;
+
+    await db.query("begin");
+    await expect(decide(member, id)(db)).resolves.toMatchObject(RECORDED);
+    await db.query("commit");
+    await expect(attempt(rewrite, [id])).resolves.toBe("");
+
+    await db.query("begin");
+    await expect(confirm(member, id)(db)).resolves.toMatchObject(RECORDED);
+    await db.query("commit");
+    await expect(attempt(rewrite, [id])).resolves.toBe("23514");
+  });
+
   it("changes no decision that was stored", async () => {
     const { id, member } = await reviewed(["Mailbox"]);
     await db.query("begin");
