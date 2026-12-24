@@ -96,7 +96,7 @@ export function ProblemSummary({
   return (
     <Alert ref={ref} tabIndex={-1} variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle wrap>{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <ul className="flex list-disc flex-col gap-1 pl-5">
           {problems.map(({ id, message }) => (
@@ -239,7 +239,7 @@ function MonthField({
       <FieldLabel htmlFor={id}>
         In which month does its fiscal year start?
       </FieldLabel>
-      <div className="sm:w-56">
+      <div className="sm:max-w-56">
         <Select
           value={value === null ? null : String(value)}
           items={months}
@@ -405,7 +405,7 @@ export function BooksForm({
       {checked && now.length + wrongAccounts.length > 0 ? (
         <ProblemSummary
           ref={summary}
-          title="These books can’t be prepared yet"
+          title="Can’t prepare these books yet"
           problems={[
             ...problems.map(({ field, message }) => ({
               id: `${id}-${field}`,

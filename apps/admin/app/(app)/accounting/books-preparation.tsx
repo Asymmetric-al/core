@@ -177,9 +177,9 @@ function WaitingFor({ preparation }: { preparation: BooksPreparation }) {
       ) : (
         <AlertCircle aria-hidden="true" />
       )}
-      <AlertTitle wrap>
+      <AlertTitle>
         {ready
-          ? "Prepared, but Asym can’t start these books yet"
+          ? "Prepared, but can’t start yet"
           : "These books can’t start yet"}
       </AlertTitle>
       <AlertDescription>

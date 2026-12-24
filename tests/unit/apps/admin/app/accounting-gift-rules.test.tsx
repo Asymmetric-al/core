@@ -628,7 +628,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     server.start = withNative;
     server.versions = [{ choices: START, reason: null }];
     const view = show();
-    await view.findByText("Your books in Asym need more answers");
+    await view.findByText("More answers are needed");
     fireEvent.click(view.getByRole("button", { name: "Change rules" }));
     expect(
       view.getByText(/now also hold your answers for books kept in Asym/u),

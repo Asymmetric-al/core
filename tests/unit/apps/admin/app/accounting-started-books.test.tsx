@@ -346,7 +346,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     await view.findByText("Theirs");
     answers.write = stale;
     click(view, "Save account");
-    await view.findByText("Your change to the account wasn’t saved");
+    await view.findByText("Your change wasn’t saved");
     expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 3 });
     expect(view.getByText(CHART_CHANGED)).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
@@ -371,7 +371,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     await view.findByText("Retired accounts");
     answers.write = stale;
     click(view, "Retire account");
-    await view.findByText("Your request to retire the account wasn’t used");
+    await view.findByText("Your request wasn’t used");
     expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 3 });
     expect(view.getByText(CHART_CHANGED)).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
@@ -411,13 +411,13 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     const view = await changing();
     answers.write = lost;
     click(view, "Save account");
-    await view.findByText("We don’t know if the account was changed");
+    await view.findByText("Your change isn’t confirmed");
     answers.write = json(
       { code: "account_number_taken", error: "Taken." },
       { status: 409 },
     );
     click(view, "Save account");
-    await view.findByText("Your change to the account wasn’t saved");
+    await view.findByText("Your change wasn’t saved");
     click(view, "Save account");
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(3);
@@ -434,7 +434,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
       accounts: [...ACCOUNTS, { ...SECOND_BANK, name: "Theirs", revision: 4 }],
     });
     click(view, "Save account");
-    await view.findByText("Your change to the account wasn’t saved");
+    await view.findByText("Your change wasn’t saved");
     expect(view.getByText(CHART_CHANGED)).toBeTruthy();
     expect(view.getByText("Theirs")).toBeTruthy();
     await focused("Chart of accounts");
@@ -484,7 +484,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     );
 
     expect(view.getByRole("status")).toBeTruthy();
-    await view.findByText("Your chart of accounts couldn’t load");
+    await view.findByText("Your accounts couldn’t load");
     expect(view.queryByText("Chart of accounts")).toBeNull();
     answers.chart = found();
     click(view, "Try again");
@@ -495,12 +495,12 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     const view = await show();
     answers.chart = json({ error: "No" }, { status: 503 });
     await reread();
-    await view.findByText("These accounts may be out of date");
+    await view.findByText("This may be out of date");
     expect(view.getByText("Field bank")).toBeTruthy();
     answers.chart = found();
     click(view, "Try again");
     await waitFor(() => {
-      expect(view.queryByText("These accounts may be out of date")).toBeNull();
+      expect(view.queryByText("This may be out of date")).toBeNull();
     });
   });
 

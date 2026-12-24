@@ -36,10 +36,8 @@ export function ChartStatus({
     return (
       <Alert variant={chart ? "warning" : "destructive"}>
         <AlertCircle aria-hidden="true" />
-        <AlertTitle wrap>
-          {chart
-            ? "These accounts may be out of date"
-            : "Your chart of accounts couldn’t load"}
+        <AlertTitle>
+          {chart ? "This may be out of date" : "Your accounts couldn’t load"}
         </AlertTitle>
         <AlertDescription>
           <Button type="button" variant="outline" size="sm" onClick={retry}>

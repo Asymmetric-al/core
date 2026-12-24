@@ -23,7 +23,7 @@ function StillToDecide({ policy }: Pick<AccountingChart, "policy">) {
   return (
     <Alert role="note">
       <Hourglass aria-hidden="true" />
-      <AlertTitle wrap>Some of your rules aren’t decided yet</AlertTitle>
+      <AlertTitle>Some rules aren’t decided yet</AlertTitle>
       <AlertDescription>
         <p>Anything that needs one of these waits until you decide it:</p>
         <ul className="list-disc gap-x-8 pl-5 sm:columns-2">

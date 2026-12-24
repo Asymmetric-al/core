@@ -3,7 +3,7 @@
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any account or designation exists, while a preparation carries a
 -- chart, and while a policy version holds choices for Native books. It restores the
--- six functions of 20270350100000 and 20270277030000 that the migration replaced.
+-- six functions of 20270357110000 and 20270277030000 that the migration replaced.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

@@ -61,18 +61,18 @@ const TITLES: Record<
 > = {
   prepare: {
     refused: "Your preparation wasn’t saved",
-    lost: "We don’t know if the preparation was saved",
+    lost: "The preparation isn’t confirmed",
     saved: "Your preparation was saved",
   },
   abandon: {
-    refused: "Your request to abandon the preparation wasn’t used",
-    lost: "We don’t know if the preparation was abandoned",
+    refused: "Your request wasn’t used",
+    lost: "Your request isn’t confirmed",
     saved: "The preparation was abandoned",
   },
   approve: {
     refused: "Your approval wasn’t used",
-    lost: "We don’t know if the books started",
-    saved: "The books started, and Asym keeps them now",
+    lost: "Your approval isn’t confirmed",
+    saved: "Asym keeps these books now",
   },
 };
 
@@ -177,9 +177,7 @@ function ChangeProblem({
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle wrap>
-        {lost && fate === "unknown" ? unknown : refused}
-      </AlertTitle>
+      <AlertTitle>{lost && fate === "unknown" ? unknown : refused}</AlertTitle>
       <AlertDescription>
         {fate === "unknown" ? said : BOOKS_OVERTAKEN}
       </AlertDescription>
@@ -191,7 +189,7 @@ function SavedUnseen({ change }: { change: BooksChange }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle wrap>{TITLES[change.action].saved}</AlertTitle>
+      <AlertTitle>{TITLES[change.action].saved}</AlertTitle>
       <AlertDescription>
         This page couldn’t load the change, so what you see below is older.
       </AlertDescription>
@@ -223,11 +221,10 @@ function Started({ books }: { books: AccountingBooks }) {
       {books.earlierActivity.includes("gifts") ? (
         <Alert role="note">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle wrap>
-            Asym holds gifts dated before the opening
-          </AlertTitle>
+          <AlertTitle>Gifts from before the opening</AlertTitle>
           <AlertDescription>
-            The books opened at zero, so the opening includes none of them.
+            Asym holds gifts dated before the opening. The books opened at zero,
+            so the opening includes none of them.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -490,10 +487,8 @@ export function Books({
       {answer.isError ? (
         <Alert variant={data ? "warning" : "destructive"}>
           <AlertCircle aria-hidden="true" />
-          <AlertTitle wrap>
-            {data
-              ? "This may be out of date"
-              : "Where your books are kept couldn’t load"}
+          <AlertTitle>
+            {data ? "This may be out of date" : "This section couldn’t load"}
           </AlertTitle>
           <AlertDescription>
             <Button

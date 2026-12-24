@@ -39,23 +39,23 @@ const TITLES: Record<
   { refused: string; lost: string; saved: string }
 > = {
   add: {
-    refused: "Your new account wasn’t saved",
-    lost: "We don’t know if the account was added",
+    refused: "Your account wasn’t added",
+    lost: "The new account isn’t confirmed",
     saved: "The account was added",
   },
   change: {
-    refused: "Your change to the account wasn’t saved",
-    lost: "We don’t know if the account was changed",
+    refused: "Your change wasn’t saved",
+    lost: "Your change isn’t confirmed",
     saved: "The account was changed",
   },
   retire: {
-    refused: "Your request to retire the account wasn’t used",
-    lost: "We don’t know if the account was retired",
+    refused: "Your request wasn’t used",
+    lost: "Your request isn’t confirmed",
     saved: "The account was retired",
   },
   designate: {
     refused: "Your designation wasn’t saved",
-    lost: "We don’t know if the designation was saved",
+    lost: "The designation isn’t confirmed",
     saved: "The designation was saved",
   },
 };
@@ -138,9 +138,7 @@ function ChangeProblem({
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle wrap>
-        {lost && fate === "unknown" ? unknown : refused}
-      </AlertTitle>
+      <AlertTitle>{lost && fate === "unknown" ? unknown : refused}</AlertTitle>
       <AlertDescription>
         {fate === "overtaken" ? CHART_CHANGED : said}
       </AlertDescription>
@@ -152,7 +150,7 @@ function SavedUnseen({ kind }: { kind: ChartChange["kind"] }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle wrap>{TITLES[kind].saved}</AlertTitle>
+      <AlertTitle>{TITLES[kind].saved}</AlertTitle>
       <AlertDescription>
         This page couldn’t load the change, so what you see below is older.
       </AlertDescription>
