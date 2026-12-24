@@ -18,6 +18,7 @@
  *   reconciles per-kind only while that kind has no pending op (I6).
  */
 
+import { watchWaitingChange } from "@asym/database/session-hold";
 import {
   useCallback,
   useEffect,
@@ -105,6 +106,7 @@ interface StoreEntry {
   transport: EngagementTransport;
   /** Error callback captured from the most recent toggle() caller. */
   callbacks: EntryCallbacks;
+  hasLapsed: Partial<Record<ReactionKind, () => boolean>>;
 }
 
 const engagementStore = new Map<string, StoreEntry>();
@@ -170,6 +172,7 @@ function ensureEntry(
       listeners: new Set(),
       transport: httpEngagementTransport,
       callbacks: {},
+      hasLapsed: {},
     };
     engagementStore.set(updateId, entry);
   }
@@ -265,6 +268,12 @@ async function runReactionOps(
     // Coalescing (I2): at most ONE follow-up per settle, and only when the
     // desired state still differs from what the server just confirmed.
     active = startNextReactionOp(updateId, entry, kind);
+
+    if (active !== null && entry.hasLapsed[kind]?.()) {
+      dispatchEvent(updateId, entry, { type: "operationFailed", kind });
+
+      return;
+    }
   }
 }
 
@@ -383,6 +392,7 @@ export function useEngagement(
       const entry = ensureEntry(updateId, baselineRef.current);
       entry.transport = transportRef.current;
       entry.callbacks = { onError: onErrorRef.current };
+      entry.hasLapsed[kind] = watchWaitingChange();
       dispatchEvent(updateId, entry, { type: "toggle", kind });
       launchIfNeeded(updateId, entry, kind);
     },

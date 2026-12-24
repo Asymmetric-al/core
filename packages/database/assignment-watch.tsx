@@ -11,6 +11,7 @@ import {
   useDocumentScope,
 } from "./document-scope";
 import { confirmSlowReadsWith, ownApiFetch } from "./own-api";
+import { isSessionHeld } from "./session-hold";
 
 const ASSIGNMENT_PATH = "/api/assignment";
 const POLL_MS = 2500;
@@ -27,7 +28,7 @@ const liveAssignmentSchema = z.object({
 
 let seenAsAdministrator = false;
 
-async function askIfLive(stopped?: AbortSignal): Promise<boolean> {
+export async function askIfLive(stopped?: AbortSignal): Promise<boolean> {
   const scope = getDocumentScope();
 
   if (!scope) {
@@ -117,6 +118,13 @@ function watchAssignment(): () => void {
 
   async function ask() {
     stop();
+
+    if (isSessionHeld()) {
+      showPage();
+      nextAsk = setTimeout(() => runDetached(ask()), POLL_MS);
+
+      return;
+    }
 
     const asked = new AbortController();
     question = asked;

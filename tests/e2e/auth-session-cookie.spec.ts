@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
 import type { APIResponse, Page, Request } from "@playwright/test";
 
@@ -11,8 +13,21 @@ import {
   warmUpRoutes,
 } from "./helpers/auth-mail";
 import type { AuthMailMembership } from "./helpers/auth-mail";
-import { withOwner } from "./helpers/request-scope-reads";
+import {
+  createPerson,
+  deletePerson,
+  SEEDED,
+  SEEDED_PASSWORD,
+  withOwner,
+} from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
+
+declare global {
+  interface Window {
+    noteSeen?: (text: string) => void;
+  }
+}
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
 
@@ -58,6 +73,9 @@ const env = readAuthMailEnv();
 const PASSWORD = "n6 session cookie phrase";
 const SESSION = /^sb-[^.]+-auth-token(?:\.\d+)?$/;
 
+const SIGNED_OUT_HERE =
+  "You signed out in this browser. Unsaved changes on open pages were not kept.";
+
 test.beforeAll(async () => {
   const { project } = test.info();
   const surface = SURFACES.get(project.name);
@@ -71,11 +89,11 @@ test.beforeAll(async () => {
   }
 });
 
-async function signIn(page: Page, email: string) {
+async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.goto("/login");
   await waitForHydratedForm(page);
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
@@ -179,6 +197,35 @@ function isUsersReadRequest(request: Request): boolean {
     new URL(request.url()).pathname.endsWith("/api/admin/users")
   );
 }
+
+let readsUnderWay = new Set<Request>();
+
+test.beforeEach(({ page }) => {
+  const underWay = new Set<Request>();
+  readsUnderWay = underWay;
+  let openingDocument = false;
+
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) {
+      underWay.add(request);
+    }
+  });
+  page.on("response", (response) => {
+    const redirects = response.status() >= 300 && response.status() < 400;
+    openingDocument ||= response.request().isNavigationRequest() && !redirects;
+  });
+  page.on("requestfinished", (request) => underWay.delete(request));
+  page.on("requestfailed", (request) => underWay.delete(request));
+  page.on("framenavigated", (frame) => {
+    if (openingDocument && frame === page.mainFrame()) {
+      for (const request of underWay) {
+        underWay.delete(request);
+      }
+
+      openingDocument = false;
+    }
+  });
+});
 
 test("signed in, no page script can read the session: the cookie is HttpOnly, SameSite=Lax, Path=/ and host-only (on loopback HTTP, so without Secure or __Host-, which the unit suite proves over HTTPS), the page sees only the opaque tab signal, and the person and profile come from Core's route (AL-2671 N6 PR 1)", async ({
   page,
@@ -308,6 +355,10 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
     ]);
 
     expect(ended.status()).toBe(200);
+    await expect(
+      second.getByText(SIGNED_OUT_HERE),
+      "sign-in says why, on every surface",
+    ).toBeVisible({ timeout: 20_000 });
     expect(
       (await page.context().cookies()).some(
         (cookie) => SESSION.test(cookie.name) || cookie.name === "asym-session",
@@ -561,5 +612,673 @@ test("an unattended staff session expires on the next read of a page a tenant ad
     expect(expired.headers()["cache-control"]).toContain("no-store");
   } finally {
     await deleteUser(stackEnv, user);
+  }
+});
+
+const UNCONFIRMED_CHANGE = "Your last change may not have been saved";
+
+const heldNotice = (page: Page) =>
+  page.getByRole("alertdialog", { name: "Your session has ended" });
+
+const unconfirmedToast = (page: Page) =>
+  page
+    .getByRole("region", { name: /^Notifications/ })
+    .getByRole("listitem")
+    .filter({ hasText: UNCONFIRMED_CHANGE });
+
+const ACTIVITY = "**/api/auth/activity";
+const ASSIGNMENT = "**/api/assignment";
+
+const stopActivitySignals = (page: Page) =>
+  page.route(ACTIVITY, (route) => route.abort());
+
+const SAVES = /^\/api\/(?!auth\/|csp-report)/;
+
+const refuseAssignmentReads = (page: Page) =>
+  page.route(ASSIGNMENT, (route) => route.abort());
+
+async function stopAssignmentReads(page: Page) {
+  await refuseAssignmentReads(page);
+  await page.waitForEvent(
+    "requestfailed",
+    (request) => new URL(request.url()).pathname === "/api/assignment",
+  );
+}
+
+async function allowSessionReads(page: Page) {
+  await page.unroute(ASSIGNMENT);
+  await page.unroute(ACTIVITY);
+}
+
+async function expireStaffSessions(userId: string) {
+  if (!env) {
+    throw new Error("Needs a local Supabase stack.");
+  }
+
+  await expect
+    .poll(() => [...readsUnderWay].map((request) => request.url()), {
+      message: "the page's own requests are answered before the session ends",
+    })
+    .toEqual([]);
+
+  await withOwner(env, async (db) => {
+    const aged = await db.query(
+      "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+      [userId],
+    );
+
+    expect(aged.rowCount).toBeGreaterThan(0);
+  });
+}
+
+async function comeBackInANewTab(
+  page: Page,
+  { email, password }: { email: string; password: string },
+): Promise<Page> {
+  const link = heldNotice(page).getByRole("link", { name: "Sign in again" });
+  await expect(link).toBeFocused();
+
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    link.press("Enter"),
+  ]);
+
+  await expect(tab).toHaveURL((url) => url.pathname === "/login");
+  await waitForHydratedForm(tab);
+  await tab.getByLabel("Email").fill(email);
+  await tab.getByLabel("Password", { exact: true }).fill(password);
+  await tab.getByRole("button", { name: "Sign in" }).click();
+  await expect(tab).toHaveURL((url) => url.pathname !== "/login");
+  await page.bringToFront();
+  await expect(heldNotice(page)).toBeHidden();
+
+  return tab;
+}
+
+test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
+  const NOTES = `${TENANT_HOME}/crm/notes`;
+  const BODY = "Rang her on Tuesday; she asked for";
+  let author: Person | null = null;
+  let colleague: Person | null = null;
+  let title = "";
+
+  const requirePeople = () => {
+    if (!env || !author || !colleague) {
+      throw new Error("Expected two CRM staff fixtures");
+    }
+
+    return { stackEnv: env, author, colleague };
+  };
+
+  const savedNotes = () =>
+    withOwner(requirePeople().stackEnv, async (db) => {
+      const { rows } = await db.query<{ body: string }>(
+        "select body from public.crm_notes where tenant_id=$1 and title=$2",
+        [AUTH_MAIL_TENANT_ID, title],
+      );
+
+      return rows.map((row) => row.body);
+    });
+
+  test.beforeEach(async () => {
+    const { project } = test.info();
+    test.skip(project.name !== "auth-mail-admin", "Mission Control only.");
+    test.skip(!env, "Needs a local Supabase stack.");
+
+    if (!env || !project.use.baseURL) {
+      throw new Error("Expected the admin auth-mail project");
+    }
+
+    await warmUpRoutes(project.use.baseURL, [
+      "/login",
+      NOTES,
+      "/api/admin/crm/notes",
+      "/api/assignment",
+    ]);
+
+    const membership = {
+      role: "staff" as const,
+      tenantId: AUTH_MAIL_TENANT_ID,
+      staffRole: "development" as const,
+      admin: true,
+    };
+
+    author = await createPerson(env, "held-author", [membership]);
+    colleague = await createPerson(env, "held-other", [membership]);
+    title = `Held note ${author.userId}`;
+  });
+
+  test.afterEach(async () => {
+    if (!env?.dbUrl) {
+      return;
+    }
+
+    await withOwner(env, async (db) => {
+      await db.query(
+        "delete from public.crm_command_logs where tenant_id=$1 and resource_id in (select id::text from public.crm_notes where tenant_id=$1 and title=$2)",
+        [AUTH_MAIL_TENANT_ID, title],
+      );
+      await db.query(
+        "delete from public.crm_notes where tenant_id=$1 and title=$2",
+        [AUTH_MAIL_TENANT_ID, title],
+      );
+    });
+    await deletePerson(env, author);
+    await deletePerson(env, colleague);
+    author = null;
+    colleague = null;
+  });
+
+  async function halfTypeANote(page: Page) {
+    const { author: person } = requirePeople();
+    await signIn(page, person.email, person.password);
+    await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
+
+    const [list] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/admin/crm/notes" &&
+          response.request().method() === "GET",
+      ),
+      page.goto(NOTES),
+    ]);
+
+    expect(list.status(), "the page reads its list once it is ready").toBe(200);
+    await page.getByLabel("Title").pressSequentially(title);
+    await page.getByLabel("Body").pressSequentially(BODY);
+  }
+
+  const expireTheSession = () =>
+    expireStaffSessions(requirePeople().author.userId);
+
+  async function reportWhereTheNoteIsSeen(page: Page) {
+    const seen: string[] = [];
+    await page.exposeFunction("noteSeen", (text: string) => {
+      seen.push(text);
+    });
+    await page.evaluate(() => {
+      const look = () => {
+        for (const field of document.querySelectorAll("textarea")) {
+          if (field.value !== "" && field.checkVisibility()) {
+            window.noteSeen?.(field.value);
+          }
+        }
+
+        requestAnimationFrame(look);
+      };
+
+      look();
+    });
+
+    return seen;
+  }
+
+  test("a half-typed note is covered when the session expires, comes back to the same person after they sign in in a new tab, and is saved exactly once", async ({
+    page,
+  }) => {
+    await stopActivitySignals(page);
+    await halfTypeANote(page);
+    await stopAssignmentReads(page);
+    await expireTheSession();
+
+    const [refused] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/admin/crm/notes" &&
+          response.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "Save note" }).click(),
+    ]);
+
+    expect(refused.status()).toBe(401);
+    await expect(heldNotice(page)).toBeVisible();
+    await allowSessionReads(page);
+    await expect(page.getByLabel("Body")).toBeHidden();
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+    expect(await savedNotes()).toEqual([]);
+
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+
+    const tab = await comeBackInANewTab(page, requirePeople().author);
+    await expect(tab).toHaveURL((url) => url.pathname === NOTES);
+    await expect(page.getByLabel("Title")).toHaveValue(title);
+    await expect(page.getByLabel("Body")).toBeVisible();
+    await expect(page.getByLabel("Body")).toHaveValue(BODY);
+    await expect(unconfirmedToast(page)).toBeVisible();
+    expect(await savedNotes(), "nothing was sent again by itself").toEqual([]);
+
+    await unconfirmedToast(page)
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await expect(unconfirmedToast(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Save note" }).click();
+    await expect(page.getByText("CRM note saved")).toBeVisible();
+    expect(await savedNotes()).toEqual([BODY]);
+  });
+
+  test("sign-in opened from the cover says why the session ended", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+    await expireTheSession();
+
+    const [tab] = await Promise.all([
+      page.waitForEvent("popup"),
+      heldNotice(page).getByRole("link", { name: "Sign in again" }).click(),
+    ]);
+
+    await expect(
+      tab.getByText(
+        "Your session ended for security. Sign in again to continue.",
+      ),
+    ).toBeVisible();
+  });
+
+  async function pressBesideTheCover(page: Page) {
+    const focusIn = (part: string) =>
+      page.evaluate(
+        (selector) =>
+          document.activeElement !== null &&
+          document.activeElement.closest(selector) !== null,
+        part,
+      );
+
+    const expectFocusKeptInTheCover = async (when: string) => {
+      expect(
+        await focusIn(".staff-session-status-portal"),
+        `never on the page beneath, ${when}`,
+      ).toBe(true);
+      await expect
+        .poll(() => focusIn('[role="alertdialog"]'), {
+          message: `back in the cover, ${when}`,
+        })
+        .toBe(true);
+    };
+
+    await page.mouse.click(20, 20);
+    await expectFocusKeptInTheCover("after a click beside it");
+
+    for (const key of ["Escape", "Space", "ControlOrMeta+k", "/", "Escape"]) {
+      await page.keyboard.press(key);
+    }
+
+    await page.mouse.dblclick(20, 20);
+    await page.keyboard.press("Escape");
+
+    for (const key of ["Tab", "Tab", "Tab", "Shift+Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      await expectFocusKeptInTheCover(`after ${key}`);
+    }
+
+    await expect(heldNotice(page)).toBeVisible();
+    await heldNotice(page).getByRole("link", { name: "Sign in again" }).focus();
+  }
+
+  test("a note typed in the CRM record drawer outlives clicks, keys and Back while the page is covered", async ({
+    page,
+  }) => {
+    const { author: person } = requirePeople();
+    await signIn(page, person.email, person.password);
+    await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
+    await page.goto(NOTES);
+    await waitForHydratedForm(page);
+    await page.locator('a[href$="/crm"]:visible').first().click();
+    await expect(page).toHaveURL(
+      (url) => url.pathname === `${TENANT_HOME}/crm`,
+    );
+    const actions = page.getByRole("button", { name: /^CRM actions for / });
+    const record = page.getByRole("row").filter({ has: actions }).first();
+    await record.getByRole("cell").nth(1).click();
+    const drawer = page.getByRole("dialog");
+    const field = drawer.getByPlaceholder("Log a note, call, or meeting…");
+    await expect(field).toBeVisible();
+    await expect(page).toHaveURL((url) => url.searchParams.has("donor"));
+    const address = page.url();
+    await field.pressSequentially(BODY);
+    await expireTheSession();
+    await expect(heldNotice(page)).toBeVisible();
+    await pressBesideTheCover(page);
+    await page.goBack();
+    await expect(page).toHaveURL(address);
+    await comeBackInANewTab(page, person);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue(BODY);
+    await expect(page).toHaveURL(address);
+  });
+
+  test.describe("on a care record", () => {
+    let carer: Person | null = null;
+    let subject: Person | null = null;
+    const subjectId = randomUUID();
+
+    test.beforeEach(async () => {
+      const { stackEnv } = requirePeople();
+      const tenantId = AUTH_MAIL_TENANT_ID;
+
+      carer = await createPerson(stackEnv, "held-carer", [
+        { role: "staff", tenantId, staffRole: "member_care", admin: false },
+      ]);
+      subject = await createPerson(stackEnv, "held-subject", [
+        { role: "missionary", tenantId },
+      ]);
+
+      const { name, userId } = subject;
+      await withOwner(stackEnv, async (db) => {
+        await db.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
+          [subjectId, tenantId, name],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, health_status, manual_attention, party_id)
+           select $1, tenant_id, $2, 'Nairobi', id, 'healthy', false, $1
+             from public.legal_entities
+            where tenant_id = $3`,
+          [subjectId, userId, tenantId],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
+          [tenantId, userId, subjectId],
+        );
+      });
+    });
+
+    test.afterEach(async () => {
+      if (!env || !carer || !subject) {
+        return;
+      }
+
+      await withOwner(env, async (db) => {
+        await db.query("delete from public.account_links where party_id=$1", [
+          subjectId,
+        ]);
+        await db.query("delete from public.missionaries where id=$1", [
+          subjectId,
+        ]);
+        await db.query("delete from public.parties where id=$1", [subjectId]);
+      });
+      await deletePerson(env, carer);
+      await deletePerson(env, subject);
+      carer = null;
+      subject = null;
+    });
+
+    async function openTheCareRecord(page: Page): Promise<Person> {
+      if (!carer) {
+        throw new Error("Expected a member care fixture");
+      }
+
+      await signIn(page, carer.email, carer.password);
+      await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
+      await page.goto(`${TENANT_HOME}/care/directory/${subjectId}`);
+
+      return carer;
+    }
+
+    test("what was typed in an open dialog outlives clicks and keys while the page is covered", async ({
+      page,
+    }) => {
+      const person = await openTheCareRecord(page);
+      await page
+        .getByRole("button", { name: /log contact/i })
+        .first()
+        .click();
+      const field = page.getByRole("dialog").locator("textarea").first();
+      await field.pressSequentially(BODY);
+      await expireStaffSessions(person.userId);
+      await expect(heldNotice(page)).toBeVisible();
+      await expect(field).toBeHidden();
+      await expect(heldNotice(page).getByRole("alert")).toHaveCount(0);
+      await pressBesideTheCover(page);
+      await comeBackInANewTab(page, person);
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue(BODY);
+      await expect(field).toBeFocused();
+      await expect(unconfirmedToast(page)).toHaveCount(0);
+    });
+
+    test("rich text that was only pasted is kept like typed text", async ({
+      page,
+      context,
+    }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      const person = await openTheCareRecord(page);
+      await page.getByRole("tab", { name: /care thread/i }).click();
+      const editor = page.getByRole("textbox", { name: "Care thread update" });
+      await editor.click();
+      await page.evaluate((text) => navigator.clipboard.writeText(text), BODY);
+      await page.keyboard.press("ControlOrMeta+v");
+      await expect(editor).toHaveText(BODY);
+      await expireStaffSessions(person.userId);
+      await expect(heldNotice(page)).toBeVisible();
+      await expect(editor).toBeHidden();
+      await comeBackInANewTab(page, person);
+      await expect(editor).toBeVisible();
+      await expect(editor).toHaveText(BODY);
+    });
+  });
+
+  test("another person who signs in never sees the half-typed note, and it is gone from the page", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+    await expireTheSession();
+    await expect(heldNotice(page)).toBeVisible();
+    const seen = await reportWhereTheNoteIsSeen(page);
+
+    const tab = await page.context().newPage();
+    const { colleague: other } = requirePeople();
+    await signIn(tab, other.email, other.password);
+    await expect(tab).toHaveURL((url) => url.pathname === TENANT_HOME);
+    await page.bringToFront();
+
+    await expect(heldNotice(page)).toBeHidden();
+    await waitForHydratedForm(page);
+    await expect(page.getByLabel("Body")).toBeVisible();
+    await expect(page.getByLabel("Body")).toHaveValue("");
+    await expect(page.getByLabel("Title")).toHaveValue("");
+    expect(seen).toEqual([]);
+    expect(await savedNotes()).toEqual([]);
+  });
+
+  test("a sign-out in another tab wipes the half-typed note at once, and sign-in says why", async ({
+    page,
+  }) => {
+    await halfTypeANote(page);
+
+    const tab = await page.context().newPage();
+    await tab.goto(TENANT_HOME);
+    await waitForHydratedForm(tab);
+    await tab
+      .getByRole("button", {
+        name: /^(account menu for .+|.*open profile menu)$/i,
+      })
+      .click();
+    await tab.getByRole("menuitem", { name: "Sign out", exact: true }).click();
+    await expect(tab).toHaveURL(/^https?:\/\/[^/]+\/login\?reason=signed_out$/);
+    await expect(tab.getByText(SIGNED_OUT_HERE)).toBeVisible();
+
+    await page.bringToFront();
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/login(?:\?|$)/);
+    await expect(page.getByText(SIGNED_OUT_HERE)).toBeVisible();
+    await expect(page.locator("textarea")).toHaveCount(0);
+    expect(await savedNotes()).toEqual([]);
+  });
+});
+
+test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR-74)", () => {
+  const FIELDS = new Map([
+    [
+      "auth-mail-donor",
+      {
+        path: "/donor-dashboard/settings",
+        field: (page: Page) => page.locator("#settings-last-name"),
+        save: /^save/i,
+        stopReads: refuseAssignmentReads,
+      },
+    ],
+    [
+      "auth-mail-missionary",
+      {
+        path: `${TENANT_HOME}/profile`,
+        field: (page: Page) => page.getByLabel("Location"),
+        save: /^save/i,
+        stopReads: stopAssignmentReads,
+      },
+    ],
+  ]);
+
+  function requireOtherSurface(projectName: string) {
+    const surface = FIELDS.get(projectName);
+    test.skip(!surface, "The donor portal and the missionary workspace only.");
+    test.skip(!env, "Needs a local Supabase stack.");
+
+    if (!surface) {
+      throw new Error("Expected skipped surface context.");
+    }
+
+    return surface;
+  }
+
+  test("is told in the cover and again after the same person is back, and is not sent again", async ({
+    page,
+  }, testInfo) => {
+    const surface = requireOtherSurface(testInfo.project.name);
+    const { email, userId } = SEEDED.owner;
+    await signIn(page, email, SEEDED_PASSWORD);
+    await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    await stopActivitySignals(page);
+    await page.goto(surface.path);
+    const field = surface.field(page);
+    await expect(field).toBeVisible();
+    const before = await field.inputValue();
+    const after = `${before} held`;
+    await field.press("End");
+    await field.pressSequentially(" held");
+    await expect(field).toHaveValue(after);
+
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+
+      if (request.method() !== "GET" && SAVES.test(pathname)) {
+        writes.push(`${request.method()} ${pathname}`);
+      }
+    });
+    await surface.stopReads(page);
+    await expireStaffSessions(userId);
+    await page.getByRole("button", { name: surface.save }).first().click();
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+    await allowSessionReads(page);
+    await comeBackInANewTab(page, { email, password: SEEDED_PASSWORD });
+
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue(after);
+    await expect(unconfirmedToast(page)).toBeVisible();
+    expect(writes).toHaveLength(1);
+  });
+});
+
+test("an update's autosave that met the expiry is not sent again until the missionary types (AL-2671, FR-74)", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const { surface, stackEnv } = requireSurfaceRun(
+    testInfo.project.name,
+    baseURL,
+  );
+
+  test.skip(
+    surface.membership.role !== "missionary",
+    "Only the missionary workspace saves drafts by itself.",
+  );
+
+  const { email, userId } = SEEDED.owner;
+  const id = randomUUID();
+  const first = `Held update ${id}`;
+  const AUTOSAVE_MS = 35_000;
+  const ANSWERED = { timeout: AUTOSAVE_MS * 3 };
+
+  const stored = () =>
+    withOwner(stackEnv, async (db) => {
+      const { rows } = await db.query<{ content: string }>(
+        "select content from public.posts where id=$1",
+        [id],
+      );
+
+      return rows[0]?.content;
+    });
+
+  await withOwner(stackEnv, (db) =>
+    db.query(
+      `insert into public.posts (id, tenant_id, author_user_id, ministry_assignment_id, content, status, visibility)
+       values ($1, $2, $3, $3, $4, 'draft', 'public')`,
+      [id, AUTH_MAIL_TENANT_ID, userId, `<p>${first}</p>`],
+    ),
+  );
+
+  try {
+    await signIn(page, email, SEEDED_PASSWORD);
+    await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    await stopActivitySignals(page);
+    await page.goto(`${TENANT_HOME}/feed`);
+    await page.getByRole("tab", { name: /^Drafts/ }).click();
+    await page
+      .getByRole("tabpanel")
+      .getByRole("button", { name: /^Keep writing/ })
+      .first()
+      .click();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await expect(editor).toContainText(first);
+
+    const answers: number[] = [];
+    const sent: string[] = [];
+
+    const savesTheUpdate = (request: Request) =>
+      `${request.method()} ${new URL(request.url()).pathname}` ===
+      `PATCH /api/posts/${id}`;
+
+    page.on("request", (request) => {
+      if (savesTheUpdate(request)) {
+        sent.push(request.url());
+      }
+    });
+    page.on("response", (response) => {
+      if (savesTheUpdate(response.request())) {
+        answers.push(response.status());
+      }
+    });
+    await editor.pressSequentially("before ");
+    await stopAssignmentReads(page);
+    await expireStaffSessions(userId);
+    await expect.poll(() => answers, ANSWERED).toEqual([401]);
+    await expect(heldNotice(page).getByRole("alert")).toContainText(
+      UNCONFIRMED_CHANGE,
+    );
+    await allowSessionReads(page);
+    await comeBackInANewTab(page, { email, password: SEEDED_PASSWORD });
+
+    await expect(editor).toContainText("before");
+    await expect(unconfirmedToast(page)).toBeVisible();
+    await page.evaluate(
+      (ms) =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ms);
+        }),
+      AUTOSAVE_MS,
+    );
+    expect(sent, "nothing was sent again by itself").toHaveLength(1);
+    expect(await stored()).not.toContain("before");
+
+    await editor.pressSequentially("after ");
+    await expect.poll(stored, ANSWERED).toContain("after");
+    expect(await stored()).toContain("before");
+  } finally {
+    await withOwner(stackEnv, (db) =>
+      db.query("delete from public.posts where id=$1", [id]),
+    );
   }
 });
