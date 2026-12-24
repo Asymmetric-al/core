@@ -147,8 +147,9 @@ test("2884 F5: the first read refused while Add task is open hides the dialog un
 test("2884 F5: under the notice the edit dialog is out of the accessibility tree, and when the page comes back it is the same task with what was typed (red: the edit dialog stayed open over the notice)", async () => {
   const refuse = await openPage();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Edit Call partner" }),
+    await screen.findByRole("button", { name: "Actions for Call partner" }),
   );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit task" }));
   await screen.findByRole("dialog", { name: "Edit Task" });
   fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
     target: { value: "Call the Lees" },
@@ -204,8 +205,9 @@ test("pauses an edit when the session becomes unavailable and keeps the title fo
   const { result } = await readLoadedTasks();
   const page = renderWithQueries(<ShownPage source={result.current} />);
   fireEvent.click(
-    await screen.findByRole("button", { name: "Edit Call partner" }),
+    await screen.findByRole("button", { name: "Actions for Call partner" }),
   );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit task" }));
   await screen.findByRole("dialog", { name: "Edit Task" });
   fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
     target: { value: "Call the Lees" },

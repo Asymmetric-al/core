@@ -7,6 +7,7 @@ import {
 import { siteConfig } from "@asym/config/site-client";
 import { crossAppHref } from "@asym/database/document-reload";
 import { usePendingFollowRequestCount } from "@asym/database/hooks";
+import { knownCounts } from "@asym/database/missionary-tasks";
 import { useTaskCounts } from "@asym/lib/hooks";
 import {
   Avatar,
@@ -56,7 +57,7 @@ export function AppSidebar({
   const isMissionary = role === "missionary";
   const resources = useResourcesOffered({ enabled: isMissionary });
   const groups = getNavGroups(role, { resources });
-  const taskCounts = useTaskCounts({ enabled: isMissionary });
+  const taskCounts = knownCounts(useTaskCounts({ enabled: isMissionary }));
 
   const followRequests =
     usePendingFollowRequestCount({ enabled: isMissionary }).data ?? 0;
@@ -65,11 +66,7 @@ export function AppSidebar({
   // updates. The spoken name says it in full and contains the visible words.
   const cues = new Map<string, { shown: string; spoken: string }>();
 
-  if (
-    taskCounts !== "loading" &&
-    taskCounts !== "unavailable" &&
-    taskCounts.overdue > 0
-  ) {
+  if (taskCounts && taskCounts.overdue > 0) {
     const overdue = `${taskCounts.overdue} overdue`;
     cues.set("/tasks", { shown: overdue, spoken: overdue });
   }

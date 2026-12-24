@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
+import { useMissionaryTaskCache } from "@asym/database/hooks";
 import { QueryProvider } from "@asym/database/providers";
 import { useDonorTasks, useTaskCounts, useTasks } from "@asym/lib/hooks";
 import type { TaskQuery } from "@asym/lib/hooks/use-tasks";
@@ -296,4 +297,33 @@ test("counts a task against the person's own day, and against the new day after 
   expect(asked.searchParams.get("dayEnd")).toBe(
     new Date(2026, 10, 3).toISOString(),
   );
+});
+
+test("a reader that is switched off does not break the count for one that is on", async () => {
+  const server = serveTaskApi([created]);
+
+  const { result } = renderHook(
+    () => ({
+      shown: useTaskCounts(),
+      off: useTaskCounts({ enabled: false }),
+      cache: useMissionaryTaskCache(),
+    }),
+    { wrapper: QueryProvider },
+  );
+
+  await waitFor(() =>
+    expect(result.current.shown).toMatchObject({
+      by_status: { not_started: 1 },
+    }),
+  );
+  server.tasks = [];
+  await act(async () => {
+    await result.current.cache.readAgain();
+  });
+  await waitFor(() =>
+    expect(result.current.shown).toMatchObject({
+      by_status: { not_started: 0 },
+    }),
+  );
+  expect(console.error).not.toHaveBeenCalled();
 });

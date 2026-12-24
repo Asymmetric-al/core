@@ -208,7 +208,7 @@ test("moves focus to Add task when the only row is completed", async () => {
   await expect(screen.findByText("All caught up")).resolves.toBeTruthy();
 });
 
-test("moves focus to the next row's actions after Mark Complete in the row menu", async () => {
+test("moves focus to the next row's actions after Mark done in the row menu", async () => {
   const view = await renderLoaded(<TasksPage />);
   showList();
 
@@ -218,9 +218,7 @@ test("moves focus to the next row's actions after Mark Complete in the row menu"
 
   trigger.focus();
   fireEvent.click(trigger);
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Mark Complete" }),
-  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Mark done" }));
   expect(tasks.completeTask).toHaveBeenCalledWith(ben.id);
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -252,7 +250,7 @@ async function markBenCompleteFromMenuWithFocusOn(
   const menu = await screen.findByRole("menu");
 
   const markComplete = within(menu).getByRole("menuitem", {
-    name: "Mark Complete",
+    name: "Mark done",
   });
 
   const focused = focusTarget({ trigger, menu });
@@ -268,7 +266,7 @@ test.each([
   ["the trigger", ({ trigger }: { trigger: HTMLElement }) => trigger],
   ["the menu", ({ menu }: { menu: HTMLElement }) => menu],
 ])(
-  "moves focus to the next row's actions after Mark Complete in the row menu while focus is on %s",
+  "moves focus to the next row's actions after Mark done in the row menu while focus is on %s",
   async (_where, focusTarget) => {
     const view = await renderLoaded(<TasksPage />);
     showList();

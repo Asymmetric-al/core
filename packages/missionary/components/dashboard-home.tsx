@@ -183,7 +183,8 @@ function DashboardHomeContent({
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
     isWorkerRecordNotSetUpError(metrics.error) ||
-    isWorkerRecordNotSetUpError(followRequests.error);
+    isWorkerRecordNotSetUpError(followRequests.error) ||
+    tasks === "not_set_up";
 
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
 
@@ -284,7 +285,7 @@ function DashboardHomeContent({
 
   const needsYouCard = (
     <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-1">
-      <NeedsYouCard items={needsYou} checkingTasks={tasks === "loading"} />
+      <NeedsYouCard items={needsYou} tasks={tasks} />
     </div>
   );
 

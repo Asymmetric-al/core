@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-2437 (20270357354000), under ADR-0241:23-24: every command for a private file runs through one of the nine postgres-owned SECURITY INVOKER helpers, which only the guard may execute. Each checks the caller's right to the kind of file and works inside the entered organization, whose policies hold on the tables behind them, so the guard gains no reach outside it. private.stored_object_generation is SECURITY DEFINER because the guard may not read storage.objects: it answers one opaque generation for one recorded file of one organization, and no name, owner or content. The guard's table privileges on private.file_kinds, private.stored_files, private.file_holds and private.file_removals are the least these commands use."
+  ],
+  "entries": [
+    "private.stored_object_generation(uuid,uuid) EXECUTE",
+    "tenant_guard.file_right(tenant_guard.command_context,text,text) EXECUTE",
+    "tenant_guard.hold_file(tenant_guard.command_context,text,uuid,text) EXECUTE",
+    "tenant_guard.keep_file(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.open_file(tenant_guard.command_context,text,uuid,text) EXECUTE",
+    "tenant_guard.pending_file(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.record_file_opening(tenant_guard.command_context,text,uuid,text,text) EXECUTE",
+    "tenant_guard.release_file_hold(tenant_guard.command_context,text,uuid,text) EXECUTE",
+    "tenant_guard.require_file_right(tenant_guard.command_context,text,text) EXECUTE",
+    "tenant_guard.start_file(tenant_guard.command_context,text,text,text,bigint) EXECUTE"
+  ]
+}
