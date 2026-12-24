@@ -307,6 +307,31 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
     }),
+    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        origin: "by_hand",
+        entry_kind: "ordinary",
+        entry_date: `${year}-02-01`,
+        amount: cents,
+        reason: `${marker} paid the rent`,
+        policy_sha256: digest,
+        request_sha256: digest,
+        content,
+        content_sha256: digest,
+        posted_at: "now",
+        posted_by: actor.user,
+        posted_by_assignment_id: actor.assignment,
+      };
+    },
+    "private.accounting_entry_lines": ({ cents }) => ({
+      ordinal: 1,
+      account_role: "bank",
+      debit_amount: cents,
+      donor_restriction: "not_applicable",
+    }),
     "private.accounting_period_changes": ({ marker, year }) => ({
       sequence: 1,
       period_start: `${year}-01-01`,

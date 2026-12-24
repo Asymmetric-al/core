@@ -512,6 +512,12 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  preview_accounting_entry:
+    "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
+  read_accounting_entries:
+    "the dates, amounts and reasons of the entries in a legal entity's books and who posted each, never a donor or a gift",
+  read_accounting_entry:
+    "one entry of a legal entity's books, its accounts, funds and amounts and who posted it, never a donor or a gift",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_periods:
@@ -593,6 +599,8 @@ export const CHANGES_SOMETHING = {
   platform_eve_retention_claim_artifact: REPLAY,
   platform_eve_retention_finalize_artifact: REPLAY,
   platform_eve_retention_release_artifact: REPLAY,
+  post_accounting_entry:
+    "posts an entry to a legal entity's books in Asym, once",
   prepare_eve_replay_artifact: REPLAY,
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
