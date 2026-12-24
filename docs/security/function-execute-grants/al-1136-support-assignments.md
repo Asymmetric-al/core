@@ -8,7 +8,7 @@
 | `public.create_field_support_assignment(uuid, uuid, text, text, bigint, boolean, uuid, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `authz.assignment_capabilities(uuid)`                                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357160000_al1136_support_assignments.sql` adds two guarded human commands with their `public` wrappers. `read_field_support_assignments` needs `field_accounts.view_assignments` and writes nothing. `create_field_support_assignment` needs `field_accounts.manage_assignments`. In one transaction it appends a support assignment, its one Field Account, on the first use the confirmed currency of the Legal Entity, and one audit row for each effect, or nothing at all.
+Migration `20270357270000_al1136_support_assignments.sql` adds two guarded human commands with their `public` wrappers. `read_field_support_assignments` needs `field_accounts.view_assignments` and writes nothing. `create_field_support_assignment` needs `field_accounts.manage_assignments`. In one transaction it appends a support assignment, its one Field Account, on the first use the confirmed currency of the Legal Entity, and one audit row for each effect, or nothing at all.
 
 Both answer only for the Legal Entities the caller's assignment holds. An entity of another organization, one that does not exist and one the assignment does not hold get the same answer. The audit rows carry IDs and the currency, never the name of the assignment: it can be a worker's, and every staff member can read the audit log.
 

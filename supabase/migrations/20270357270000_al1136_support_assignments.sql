@@ -42,7 +42,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.field_accounts') IS NOT NULL;
--- Down: rollback_20270357160000_al1136_support_assignments.sql, which refuses
+-- Down: rollback_20270357270000_al1136_support_assignments.sql, which refuses
 -- while any of the three tables holds a row.
 
 BEGIN;

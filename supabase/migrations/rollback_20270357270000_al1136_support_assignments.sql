@@ -1,4 +1,4 @@
--- Rollback of 20270357160000_al1136_support_assignments.sql. Operator use
+-- Rollback of 20270357270000_al1136_support_assignments.sql. Operator use
 -- only; the migration runner never applies it. Run it only while that
 -- migration is the newest applied and after the application that calls these
 -- functions is rolled back. It refuses while any support assignment, field

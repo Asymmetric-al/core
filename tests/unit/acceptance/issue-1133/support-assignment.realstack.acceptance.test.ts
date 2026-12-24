@@ -78,7 +78,7 @@ const MIGRATIONS = path.resolve(
   "../../../../supabase/migrations",
 );
 
-const MIGRATION = "20270357160000_al1136_support_assignments.sql";
+const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 
 const RIGHTS = [
   "field_accounts.manage_assignments",

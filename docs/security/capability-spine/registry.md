@@ -151,7 +151,7 @@ AL-1136 added `field_accounts.view_assignments` (read the support assignments
 of the Legal Entities the assignment holds, and the currency of their Field
 Accounts) and `field_accounts.manage_assignments` (confirm that currency once
 for a Legal Entity, and create a support assignment with its Field Account),
-with `20270357160000_al1136_support_assignments.sql`. The same two subjects
+with `20270357270000_al1136_support_assignments.sql`. The same two subjects
 hold them. Neither moves money, shows an amount or gives anyone access, so
 neither asks for a fresh sign-in proof.
 
