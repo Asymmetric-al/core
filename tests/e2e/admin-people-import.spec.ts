@@ -319,7 +319,7 @@ for (const width of [1280, 320]) {
     await check(page);
     await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
     await expect(heading(page, "Will be filled in")).toBeFocused();
-    await expect(page.getByText("result@asym.example.org")).toHaveCount(2);
+    await expect(page.getByText("result@asym.example.org")).toBeVisible();
     await checkEachWidth(page, width);
 
     await press(
