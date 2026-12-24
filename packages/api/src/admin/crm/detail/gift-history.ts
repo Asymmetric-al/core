@@ -16,7 +16,7 @@ import type {
   SharedContributionDonorInput,
 } from "../../contribution-shared/row-contract";
 
-import type { PersonPostedGift } from "./giving-record";
+import type { CrmPersonPostedGift } from "./person-record";
 import type { CorrectionApprovalPolicy } from "../../contribution-operations/approval-policy";
 import type { StaffReceiptDeliveryAnswer } from "../../contribution-shared/receipt-delivery-state";
 import type {
@@ -173,7 +173,7 @@ export function buildCrmGiftHistoryRow(
 }
 
 export interface BuildCrmPostedGiftHistoryRowInput {
-  gift: PersonPostedGift;
+  gift: CrmPersonPostedGift;
   donor: SharedContributionDonorInput;
   funds: Map<string, DesignationFundInput>;
   fundNames: Map<string, string | null>;
@@ -184,8 +184,8 @@ export function buildCrmPostedGiftHistoryRow(
   input: BuildCrmPostedGiftHistoryRowInput,
 ): CrmGiftHistoryRow {
   const { gift } = input;
-  const voided = gift.currentCents <= 0;
-  const amountCents = voided ? gift.postedCents : gift.currentCents;
+  const voided = gift.current_cents <= 0;
+  const amountCents = voided ? gift.posted_cents : gift.current_cents;
   const [firstLine] = gift.lines;
   const fundId = firstLine?.fund_id ?? null;
   const missionaryId = firstLine?.missionary_id ?? null;
@@ -198,11 +198,11 @@ export function buildCrmPostedGiftHistoryRow(
     amount: amountCents,
     currency: gift.currency,
     status: "completed",
-    gift_date: gift.giftDate,
+    gift_date: gift.gift_date,
     refund_amount: 0,
     refunded_at: null,
-    created_at: gift.postedAt,
-    updated_at: gift.postedAt,
+    created_at: gift.posted_at,
+    updated_at: gift.posted_at,
   };
 
   const designationSet =
@@ -215,11 +215,11 @@ export function buildCrmPostedGiftHistoryRow(
             fund_id: fundId,
             missionary_id: missionaryId,
           },
-          effectiveAmountCents: gift.currentCents,
+          effectiveAmountCents: gift.current_cents,
           allocations: gift.lines.map((line, index) => ({
             id: `${gift.id}:${index + 1}`,
             line_number: index + 1,
-            amount: Math.max(0, line.effective_amount_cents),
+            amount: line.cents,
             fund_id: line.fund_id,
             missionary_id: line.missionary_id,
             memo: null,
@@ -252,7 +252,7 @@ export function buildCrmPostedGiftHistoryRow(
     ? { ...built, paymentStatus: "reversed" as const }
     : built;
 
-  if (gift.recordedOutsideAsym) {
+  if (gift.recorded_outside_asym) {
     shared.receiptStatus = "not_sent";
     shared.receiptSuppressed = true;
   }
@@ -279,7 +279,7 @@ export function buildCrmPostedGiftHistoryRow(
     postedOnly: true,
   };
 
-  if (gift.recordedOutsideAsym) {
+  if (gift.recorded_outside_asym) {
     row.recordedOutsideAsym = true;
   }
 
