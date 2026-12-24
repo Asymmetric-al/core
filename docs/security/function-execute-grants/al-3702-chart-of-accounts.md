@@ -28,7 +28,7 @@
 | `public.change_accounting_account(uuid, uuid, text, uuid, bigint, text, text, text, text, uuid, uuid)`              | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.record_board_designation(uuid, uuid, uuid, bigint, text, bigint, text, date, text, uuid, uuid)`             | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357310000_al3702_chart_of_accounts.sql` adds three guarded human commands with their `public` wrappers. `read_accounting_chart` needs `accounting.view` and writes nothing. `change_accounting_account` and `record_board_designation` need `accounting.manage_setup`. Each writes its own row and one audit row, or nothing.
+Migration `20270357275000_al3702_chart_of_accounts.sql` adds three guarded human commands with their `public` wrappers. `read_accounting_chart` needs `accounting.view` and writes nothing. `change_accounting_account` and `record_board_designation` need `accounting.manage_setup`. Each writes its own row and one audit row, or nothing.
 
 The migration replaces six standing functions with the same owner, mode and grantees: `private.native_books_opening`, `private.native_books_waiting_for`, `private.accounting_policy_content`, `tenant_guard.approve_native_books`, `tenant_guard.read_accounting_policy` and `tenant_guard.confirm_accounting_policy`.
 

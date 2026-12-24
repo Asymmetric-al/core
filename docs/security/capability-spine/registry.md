@@ -129,7 +129,7 @@ fact, a release or an external provider. Since AL-3702
 (`20270357110000_al3702_accounting_destinations.sql`)
 `accounting.manage_setup` also lets them prepare, abandon or approve the books
 of a Legal Entity in Asym, and since
-`20270357310000_al3702_chart_of_accounts.sql` change the accounts of those books
+`20270357275000_al3702_chart_of_accounts.sql` change the accounts of those books
 and record what the board set aside. `accounting.view` reads both.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
