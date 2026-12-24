@@ -16,8 +16,8 @@
 --    the plan it was made for.
 -- 4. The human lane (imports.commit): request_data_import_plan.
 -- 5. The review lane (service_role only, through a public wrapper anchored on the
---    assignment of the person who asks): read_import_review_rows and
---    decide_import_review_rows. Both check that the assignment is that person's, live
+--    assignment of the person who asks): read_import_review_rows,
+--    read_import_review_records and decide_import_review_rows. Each checks that the assignment is that person's, live
 --    and holds imports.commit. They hold match facts: which record a row matches, why,
 --    and what would change. The server gives those to a person only after the owner of
 --    the record said that this person may see it, so no client role may call them.
@@ -30,7 +30,8 @@
 --    the same number as the job, and it and finish_data_import_plan refuse while a check
 --    runs or once the job made a plan, stage_data_import_rows leaves the plan of a job alone,
 --    confirm_data_import refuses while a row needs a decision, read_import_chunk gives
---    the commit job New rows only, and record_import_outcomes ends an import with its
+--    the commit job New rows only, read_data_import says if the check has opened its plan,
+--    and record_import_outcomes ends an import with its
 --    last New row.
 --
 -- A new check drops the present plan at once. So Confirm finds no plan while a check
@@ -45,6 +46,8 @@
 -- matched record and the revision of that record are the same, when all rows with that
 -- content were decided the same way, and when the new plan has no more of them.
 -- Otherwise all of them need a decision again.
+--
+-- Each of these decisions stays the decision of the person who made it.
 --
 -- A decision names the decision it replaces, so two people never overwrite each other.
 --
@@ -139,6 +142,7 @@ ALTER TABLE public.imports_migration_staged_rows
   ADD COLUMN match_planned text CHECK (match_planned IN ('fill_in', 'no_change', 'kept')),
   ADD COLUMN changes jsonb CHECK (pg_catalog.jsonb_typeof(changes) = 'array'),
   ADD COLUMN refused_choice text CHECK (refused_choice IN ('add_as_new', 'use_match')),
+  ADD COLUMN refused_fields jsonb CHECK (pg_catalog.jsonb_typeof(refused_fields) = 'array'),
   ADD COLUMN decision text CHECK (decision IN ('add_as_new', 'use_match', 'leave_out')),
   DROP CONSTRAINT imports_migration_staged_rows_planned_check,
   ADD CONSTRAINT imports_migration_staged_rows_planned_check
@@ -152,6 +156,7 @@ ALTER TABLE public.imports_migration_staged_rows
     CHECK (pg_catalog.num_nonnulls(record_id, record_revision) <> 1
            AND pg_catalog.num_nonnulls(match_planned, changes)
                = CASE WHEN record_id IS NULL OR refused_choice IS NOT DISTINCT FROM 'use_match' THEN 0 ELSE 2 END
+           AND pg_catalog.num_nonnulls(refused_choice, refused_fields) <> 1
            AND (refused_choice IS NULL OR (reason_code IS NOT NULL AND record_id IS NOT NULL
                                            AND decision IS DISTINCT FROM refused_choice))
            AND (matched_by IS NULL OR (record_id IS NOT NULL AND reason_code IS NULL))),
@@ -173,7 +178,7 @@ ALTER TABLE public.imports_migration_staged_rows
 CREATE INDEX imports_migration_staged_rows_group_idx
   ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, planned, row_number);
 CREATE INDEX imports_migration_staged_rows_content_idx
-  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, content_key);
+  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, content_key, row_number);
 
 CREATE TABLE public.imports_migration_plan_decisions (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -391,10 +396,10 @@ BEGIN
 
   IF OLD.reason_code IS NULL OR NEW.decision IS NULL
      OR (NEW.content, NEW.reason_code, NEW.record_id, NEW.record_revision, NEW.matched_by,
-         NEW.match_planned, NEW.changes, NEW.refused_choice)
+         NEW.match_planned, NEW.changes, NEW.refused_choice, NEW.refused_fields)
         IS DISTINCT FROM
         (OLD.content, OLD.reason_code, OLD.record_id, OLD.record_revision, OLD.matched_by,
-         OLD.match_planned, OLD.changes, OLD.refused_choice)
+         OLD.match_planned, OLD.changes, OLD.refused_choice, OLD.refused_fields)
      OR NOT EXISTS (
        SELECT FROM public.imports_migration_imports AS i
         WHERE i.tenant_id = NEW.tenant_id
@@ -429,7 +434,7 @@ SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
        field.category::public.field_sensitivity_category
   FROM (VALUES
     ('imports_migration_imports', 'internal', ARRAY['last_plan_revision', 'reviewed_plan_revision', 'needs_decision_count', 'fill_in_count', 'no_change_count', 'kept_count', 'left_out_count', 'held_count', 'checking_revision', 'checking_operation_id', 'checking_profile_id', 'checking_actor_id', 'checking_started_at', 'checking_stopped']),
-    ('imports_migration_staged_rows', 'internal', ARRAY['reason_code', 'record_id', 'record_revision', 'matched_by', 'match_planned', 'refused_choice', 'decision']),
+    ('imports_migration_staged_rows', 'internal', ARRAY['reason_code', 'record_id', 'record_revision', 'matched_by', 'match_planned', 'refused_choice', 'refused_fields', 'decision']),
     ('imports_migration_staged_rows', 'contact', ARRAY['file_source_id', 'content_key']),
     ('imports_migration_staged_rows', 'care', ARRAY['changes']),
     ('imports_migration_plan_decisions', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'plan_revision', 'row_number', 'revision', 'choice', 'reason_code', 'actor_id', 'operation_id', 'carried_from', 'recorded_at', 'retention_class'])
@@ -1035,6 +1040,54 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
+  p_tenant_id uuid,
+  p_import_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'import', pg_catalog.to_jsonb(v_import),
+    'check_opened', EXISTS (
+      SELECT FROM public.imports_migration_plan_revisions AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.revision = v_import.checking_revision),
+    'mapping', (
+      SELECT pg_catalog.jsonb_build_object(
+               'version', m.version, 'header_row', m.header_row, 'separator', m.separator,
+               'text_encoding', m.text_encoding, 'columns', m.columns, 'confirmed', m.confirmed)
+        FROM public.imports_migration_mapping_versions AS m
+       WHERE m.tenant_id = v_import.tenant_id
+         AND m.environment = v_import.environment
+         AND m.import_id = v_import.id
+         AND m.version = v_import.mapping_version));
 END;
 $$;
 
@@ -1644,6 +1697,7 @@ CREATE FUNCTION tenant_guard.read_import_review_rows(
   p_reason_code text,
   p_problem_code text,
   p_search text,
+  p_outcome text,
   p_after_row integer,
   p_limit integer
 )
@@ -1681,6 +1735,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
+    'confirmed', v_import.confirmed_at IS NOT NULL,
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
@@ -1696,9 +1751,11 @@ BEGIN
                  'match_planned', page.match_planned,
                  'changes', page.changes,
                  'refused_choice', page.refused_choice,
+                 'refused_fields', page.refused_fields,
                  'decision', page.decision,
                  'decision_id', last.revision,
-                 'decided_by_viewer', last.actor_id = v_ctx.actor_id)
+                 'decided_by_viewer', last.actor_id = v_ctx.actor_id,
+                 'outcome_code', written.reason_code)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
           SELECT s.*
@@ -1719,6 +1776,13 @@ BEGIN
                                        ELSE s.content -> 'effects' END, '[]'::jsonb)) AS c (cell)
                 WHERE pg_catalog.strpos(
                         pg_catalog.lower(c.cell ->> 'value'), pg_catalog.lower(p_search)) > 0))
+             AND (p_outcome IS NULL OR EXISTS (
+               SELECT FROM public.imports_migration_row_outcomes AS o
+                WHERE o.tenant_id = s.tenant_id
+                  AND o.environment = s.environment
+                  AND o.import_id = s.import_id
+                  AND o.row_number = s.row_number
+                  AND o.outcome = p_outcome))
            ORDER BY s.row_number
            LIMIT least(greatest(p_limit, 1), 1000)
         ) AS page
@@ -1732,13 +1796,93 @@ BEGIN
              AND d.row_number = page.row_number
            ORDER BY d.revision DESC
            LIMIT 1
-        ) AS last ON true));
+        ) AS last ON true
+        LEFT JOIN public.imports_migration_row_outcomes AS written
+          ON written.tenant_id = page.tenant_id
+         AND written.environment = page.environment
+         AND written.import_id = page.import_id
+         AND written.row_number = page.row_number));
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, integer, integer)
+REVOKE ALL ON FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, integer, integer) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer) TO service_role;
+
+CREATE FUNCTION tenant_guard.read_import_review_records(
+  p_tenant_id uuid,
+  p_membership_id uuid,
+  p_actor_user_id uuid,
+  p_import_id uuid,
+  p_plan_revision integer,
+  p_group text,
+  p_outcome text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  IF v_import.plan_revision IS NULL OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'records', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'record_id', r.record_id,
+               'reason_code', r.reason_code,
+               'refused_choice', r.refused_choice,
+               'rows', r.found,
+               'last_row', r.last_row)), '[]'::jsonb)
+        FROM (
+          SELECT s.record_id, s.reason_code, s.refused_choice, pg_catalog.count(*) AS found,
+                 pg_catalog.max(s.row_number) AS last_row
+            FROM public.imports_migration_staged_rows AS s
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND s.planned = p_group
+             AND (p_outcome IS NULL OR EXISTS (
+               SELECT FROM public.imports_migration_row_outcomes AS o
+                WHERE o.tenant_id = s.tenant_id
+                  AND o.environment = s.environment
+                  AND o.import_id = s.import_id
+                  AND o.row_number = s.row_number
+                  AND o.outcome = p_outcome))
+           GROUP BY s.record_id, s.reason_code, s.refused_choice
+        ) AS r));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_import_review_records(uuid, uuid, uuid, uuid, integer, text, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_review_records(uuid, uuid, uuid, uuid, integer, text, text) TO service_role;
 
 CREATE FUNCTION tenant_guard.read_import_plan_job(
   p_tenant_id uuid,
@@ -2021,7 +2165,7 @@ BEGIN
     SELECT g.*
       FROM pg_catalog.jsonb_to_recordset(p_rows) AS g (
              row_number integer, planned text, reason_code text, record_id uuid, record_revision text,
-             matched_by text, match_planned text, changes jsonb, refused_choice text, problems jsonb)
+             matched_by text, match_planned text, changes jsonb, refused_choice text, refused_fields jsonb, problems jsonb)
   ), asked AS (
     SELECT g.row_number, s.content_key, g.reason_code, g.record_id, g.record_revision, g.refused_choice
       FROM given AS g
@@ -2033,21 +2177,12 @@ BEGIN
        AND s.row_number = g.row_number
      WHERE g.planned = 'needs_decision'
   ), reviewed AS MATERIALIZED (
-    SELECT q.*, b.choice, (
-             SELECT d.actor_id
-               FROM public.imports_migration_plan_decisions AS d
-              WHERE d.tenant_id = v_import.tenant_id
-                AND d.environment = v_import.environment
-                AND d.import_id = v_import.id
-                AND d.plan_revision = v_import.reviewed_plan_revision
-                AND d.row_number = b.first_row
-              ORDER BY d.revision DESC
-              LIMIT 1) AS actor_id
+    SELECT q.*, b.choice, b.rows_before, n.rows_now
       FROM (SELECT DISTINCT a.content_key, a.reason_code, a.record_id, a.record_revision, a.refused_choice
               FROM asked AS a) AS q
      CROSS JOIN LATERAL (
-       SELECT pg_catalog.min(e.decision) AS choice, pg_catalog.min(e.row_number) AS first_row,
-              pg_catalog.count(*) AS found
+       SELECT pg_catalog.min(e.decision) AS choice,
+              pg_catalog.array_agg(e.row_number ORDER BY e.row_number) AS rows_before
          FROM public.imports_migration_staged_rows AS e
         WHERE e.tenant_id = v_import.tenant_id
           AND e.environment = v_import.environment
@@ -2060,24 +2195,36 @@ BEGIN
        HAVING pg_catalog.count(e.decision) = pg_catalog.count(*)
           AND pg_catalog.min(e.decision) = pg_catalog.max(e.decision)
      ) AS b
+     CROSS JOIN LATERAL (
+       SELECT pg_catalog.array_agg(w.row_number ORDER BY w.row_number) AS rows_now
+         FROM public.imports_migration_staged_rows AS w
+        WHERE w.tenant_id = v_import.tenant_id
+          AND w.environment = v_import.environment
+          AND w.import_id = v_import.id
+          AND w.plan_revision = v_import.checking_revision
+          AND w.content_key = q.content_key
+     ) AS n
      WHERE b.choice IS DISTINCT FROM q.refused_choice
-       AND b.found >= (
-         SELECT pg_catalog.count(*)
-           FROM public.imports_migration_staged_rows AS n
-          WHERE n.tenant_id = v_import.tenant_id
-            AND n.environment = v_import.environment
-            AND n.import_id = v_import.id
-            AND n.plan_revision = v_import.checking_revision
-            AND n.content_key = q.content_key)
+       AND pg_catalog.cardinality(b.rows_before) >= pg_catalog.cardinality(n.rows_now)
   ), carried AS (
-    SELECT a.row_number, r.choice, r.actor_id
-      FROM asked AS a
-      JOIN reviewed AS r
-        ON r.content_key = a.content_key
-       AND r.reason_code = a.reason_code
-       AND r.record_id IS NOT DISTINCT FROM a.record_id
-       AND r.record_revision IS NOT DISTINCT FROM a.record_revision
-       AND r.refused_choice IS NOT DISTINCT FROM a.refused_choice
+    SELECT a.row_number, r.choice, (
+             SELECT d.actor_id
+               FROM public.imports_migration_plan_decisions AS d
+              WHERE d.tenant_id = v_import.tenant_id
+                AND d.environment = v_import.environment
+                AND d.import_id = v_import.id
+                AND d.plan_revision = v_import.reviewed_plan_revision
+                AND d.row_number = r.rows_before[p.place]
+              ORDER BY d.revision DESC
+              LIMIT 1) AS actor_id
+      FROM reviewed AS r
+     CROSS JOIN LATERAL pg_catalog.unnest(r.rows_now) WITH ORDINALITY AS p (row_number, place)
+      JOIN asked AS a
+        ON a.row_number = p.row_number
+       AND a.reason_code = r.reason_code
+       AND a.record_id IS NOT DISTINCT FROM r.record_id
+       AND a.record_revision IS NOT DISTINCT FROM r.record_revision
+       AND a.refused_choice IS NOT DISTINCT FROM r.refused_choice
   ), changed AS (
     UPDATE public.imports_migration_staged_rows AS s
        SET planned = CASE c.choice WHEN 'add_as_new' THEN 'new'
@@ -2092,6 +2239,7 @@ BEGIN
            match_planned = g.match_planned,
            changes = g.changes,
            refused_choice = g.refused_choice,
+           refused_fields = g.refused_fields,
            content = CASE WHEN g.planned = 'needs_fixing'
                           THEN s.content || pg_catalog.jsonb_build_object(
                                  'disposition', 'needs_correction', 'effects', '[]'::jsonb,
@@ -2303,6 +2451,7 @@ CREATE FUNCTION public.read_import_review_rows(
   p_reason_code text,
   p_problem_code text,
   p_search text,
+  p_outcome text,
   p_after_row integer,
   p_limit integer
 )
@@ -2323,14 +2472,48 @@ BEGIN
     RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
   END IF;
 
-  RETURN tenant_guard.read_import_review_rows(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_group, p_reason_code, p_problem_code, p_search, p_after_row, p_limit);
+  RETURN tenant_guard.read_import_review_rows(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_group, p_reason_code, p_problem_code, p_search, p_outcome, p_after_row, p_limit);
 END;
 $$;
 
-ALTER FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer)
+ALTER FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer) TO service_role;
+
+CREATE FUNCTION public.read_import_review_records(
+  p_membership_id uuid,
+  p_actor_user_id uuid,
+  p_import_id uuid,
+  p_plan_revision integer,
+  p_group text,
+  p_outcome text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN tenant_guard.read_import_review_records(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_group, p_outcome);
+END;
+$$;
+
+ALTER FUNCTION public.read_import_review_records(uuid, uuid, uuid, integer, text, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_import_review_records(uuid, uuid, uuid, integer, text, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.read_import_review_records(uuid, uuid, uuid, integer, text, text) TO service_role;
 
 CREATE FUNCTION public.read_import_plan_job(
   p_dispatch_request_id uuid

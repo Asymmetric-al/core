@@ -8740,6 +8740,7 @@ export type Database = {
           record_id: string | null;
           record_revision: string | null;
           refused_choice: string | null;
+          refused_fields: Json | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
           tenant_id: string;
@@ -8762,6 +8763,7 @@ export type Database = {
           record_id?: string | null;
           record_revision?: string | null;
           refused_choice?: string | null;
+          refused_fields?: Json | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
           tenant_id: string;
@@ -8783,6 +8785,7 @@ export type Database = {
           record_id?: string | null;
           record_revision?: string | null;
           refused_choice?: string | null;
+          refused_fields?: Json | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number?: number;
           tenant_id?: string;
@@ -20694,18 +20697,18 @@ export type Database = {
         };
         Returns: boolean;
       };
-      finish_import_plan: {
-        Args: {
-          p_dispatch_request_id: string | null;
-          p_fencing_token: number | null;
-        };
-        Returns: Json;
-      };
       finish_file_removal: {
         Args: {
           p_attempt: number | null;
           p_file_id: string | null;
           p_problem: string | null;
+        };
+        Returns: Json;
+      };
+      finish_import_plan: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -22863,6 +22866,17 @@ export type Database = {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
+      read_import_review_records: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_group: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_outcome: string | null;
+          p_plan_revision: number | null;
+        };
+        Returns: Json;
+      };
       read_import_review_rows: {
         Args: {
           p_actor_user_id: string | null;
@@ -22871,6 +22885,7 @@ export type Database = {
           p_import_id: string | null;
           p_limit: number | null;
           p_membership_id: string | null;
+          p_outcome: string | null;
           p_plan_revision: number | null;
           p_problem_code: string | null;
           p_reason_code: string | null;

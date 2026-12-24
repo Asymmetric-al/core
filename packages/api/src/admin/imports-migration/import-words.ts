@@ -93,6 +93,11 @@ export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
   leave_out: "Leave out",
 };
 
+export const KEPT_WORDS = "The value in Asym stays.";
+
+export const CORRECT_FOR_CHOICE =
+  "To use this choice, correct the row in your file.";
+
 export const MATCHED_BY_WORDS = {
   source_id: "Same source ID",
   owner_rule: "Same details",
@@ -272,6 +277,18 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
   return count === 1
     ? "1 more row is about a person you can't open."
     : `${whole(count)} more rows are about people you can't open.`;
+};
+
+const inWords = new Intl.ListFormat("en-US");
+
+export const choiceNotPossible = (fields: readonly string[]): string => {
+  if (fields.length === 0) {
+    return "The values in this row can't be used for this choice.";
+  }
+
+  return fields.length === 1
+    ? `The value for ${fields[0]} can't be used for this choice.`
+    : `The values for ${inWords.format(fields)} can't be used for this choice.`;
 };
 
 export const addPeople = (count: number): string =>

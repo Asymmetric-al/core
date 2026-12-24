@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import type { RowsView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
@@ -52,6 +53,7 @@ const NO_ROWS = {
   rows: [],
   nextAfterRow: undefined,
   notOpen: undefined,
+  reasons: undefined,
 };
 
 const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
@@ -413,7 +415,7 @@ export function describeReview(
 
         const during = {
           status: { code: "checking_file", label: "Checking file" },
-          check: { state: "running" },
+          check: { state: "running", working: false },
           plan: undefined,
           groups: [],
           confirm: undefined,
@@ -421,7 +423,10 @@ export function describeReview(
 
         await expect(view(s, id)).resolves.toMatchObject(during);
         await deliver(world.work, s.planJob, s.planBox, nextEvent(s));
-        await expect(view(s, id)).resolves.toMatchObject(during);
+        await expect(view(s, id)).resolves.toMatchObject({
+          ...during,
+          check: { state: "running", working: true },
+        });
         await expect(confirm(s, id)).resolves.toEqual(
           refused("changed_elsewhere"),
         );
@@ -437,6 +442,9 @@ export function describeReview(
           check: undefined,
           confirm: `Add ${CHUNK_ROWS + 1} people`,
         });
+
+        await startCheck(s, target(await readImport(s, id)));
+        await expect(view(back, id)).resolves.toMatchObject(during);
         expect(s.asked).toEqual([]);
       });
 
@@ -878,6 +886,68 @@ export function describeReview(
         }
       });
 
+      it("brings each decision back with the person who made it", async () => {
+        const s = stage(world);
+        knownPeople(s);
+
+        const [header = "", line = "", other = ""] = fileOf([
+          "Mailbox",
+          "Mailbox",
+        ]).split("\n");
+
+        const { id } = await toReview(
+          s,
+          [header, line, other, line, line].join("\n"),
+          1,
+        );
+
+        const colleague = await colleagueOf(s);
+
+        for (const [person, row] of [
+          [colleague, 2],
+          [s.caller(), 3],
+          [s.caller(), 4],
+          [colleague, 5],
+        ] as const) {
+          saved(
+            await s.commands.decideRow(person, oneRow(id, row, "leave_out")),
+          );
+        }
+
+        await checkFile(s, id, [header, other, line, line, line].join("\n"));
+
+        const review = s.ports.openReview?.(s.caller().assignment);
+
+        const { rows } = z
+          .object({
+            rows: z.array(
+              z.object({ row: z.int(), decided_by_viewer: z.boolean() }),
+            ),
+          })
+          .parse(
+            (
+              await review?.readRows({
+                p_import_id: id,
+                p_plan_revision: 2,
+                p_group: "left_out",
+                p_reason_code: null,
+                p_problem_code: null,
+                p_search: null,
+                p_outcome: null,
+                p_after_row: 0,
+                p_limit: 10,
+              })
+            )?.data,
+          );
+
+        expect(rows.map((row) => [row.row, row.decided_by_viewer])).toEqual([
+          [2, true],
+          [3, false],
+          [4, true],
+          [5, false],
+        ]);
+      });
+
       it("asks again about rows of one content when only some of them were decided", async () => {
         const s = stage(world);
         knownPeople(s);
@@ -917,6 +987,34 @@ export function describeReview(
         expect(
           rows.map(({ choices }) => choices?.map(({ choice }) => choice)),
         ).toEqual([["use_match", "leave_out"]]);
+      });
+
+      it("counts a row whose choice is not possible only for somebody who may see it", async () => {
+        const { s, people, id } = await reviewed([
+          "Stuck",
+          "Stuck",
+          "Unfit",
+          "Loose",
+        ]);
+
+        people.hide("Stuck2x");
+        await expect(
+          s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "shared_mailbox", "use_match"),
+          ),
+        ).resolves.toMatchObject({ decided: 1, others: 0, notPossible: 1 });
+        await expect(
+          s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "uncertain_match", "use_match"),
+          ),
+        ).resolves.toMatchObject({
+          outcome: "existing",
+          decided: 0,
+          others: 0,
+          notPossible: 1,
+        });
       });
 
       it("does not call a decision the person had already seen a decision of somebody else meanwhile", async () => {
@@ -1035,6 +1133,22 @@ export function describeReview(
           [4, ["add_as_new", "use_match", "leave_out"]],
           [5, ["add_as_new", "leave_out"]],
         ]);
+
+        const notPossible = (choice: string, label: string) => [
+          {
+            choice,
+            label,
+            happened: "The value for Email can't be used for this choice.",
+            nextStep: "To use this choice, correct the row in your file.",
+          },
+        ];
+
+        expect(rows.map((row) => row.notPossible)).toEqual([
+          notPossible("add_as_new", "Add as a new person"),
+          notPossible("use_match", "Use the person in Asym"),
+          [],
+          [],
+        ]);
         await expect(numbersIn(s, id, "needs_fixing")).resolves.toEqual([6, 7]);
 
         for (const [row, choice] of [
@@ -1051,7 +1165,7 @@ export function describeReview(
             s.caller(),
             await ofReason(s, id, "shared_mailbox", "use_match"),
           ),
-        ).resolves.toMatchObject({ decided: 2 });
+        ).resolves.toMatchObject({ decided: 2, others: 0, notPossible: 1 });
         await expect(numbersIn(s, id, "needs_decision")).resolves.toEqual([
           3, 5,
         ]);
@@ -1113,14 +1227,24 @@ export function describeReview(
                 now: NOW_VALUE,
                 inYourFile: "filled2x@file.example.org",
                 result: "result@asym.example.org",
+                note: undefined,
               },
             ],
             decision: undefined,
             choices: undefined,
+            notPossible: undefined,
           },
         ]);
         await expect(allRows(s, id, { group: "kept" })).resolves.toMatchObject([
-          { changes: [{ now: NOW_VALUE, result: NOW_VALUE }] },
+          {
+            changes: [
+              {
+                now: NOW_VALUE,
+                result: NOW_VALUE,
+                note: "The value in Asym stays.",
+              },
+            ],
+          },
         ]);
         await expect(
           allRows(s, id, { group: "needs_decision" }),
@@ -1187,7 +1311,7 @@ export function describeReview(
             [7],
             cannotOpen(1, "row needs somebody who can open this person."),
           ],
-          ["new", [4, 11], undefined],
+          ["new", [11], cannotOpen(1, one)],
         ] as const) {
           const page = found(await readPage(s, id, { group }));
 
@@ -1201,18 +1325,6 @@ export function describeReview(
             readPage(s, id, { group, search: "x" }),
           ).resolves.toMatchObject({ notOpen: undefined });
         }
-
-        await expect(allRows(s, id, { group: "new" })).resolves.toMatchObject([
-          {
-            row: 4,
-            reason: undefined,
-            match: undefined,
-            changes: undefined,
-            decision: undefined,
-            choices: undefined,
-          },
-          { row: 11 },
-        ]);
 
         const after = await view(s, id);
         expect(after.groups).toEqual(before.groups);
@@ -1288,29 +1400,386 @@ export function describeReview(
         }
       });
 
-      it("tells by no filter that a new row was once held against a person the viewer may not see", async () => {
-        const { s, people, id } = await reviewed(["Mailbox", "Loose"]);
+      it.each(["add_as_new", "use_match", "leave_out"])(
+        "tells a second viewer nothing about a hidden row when a colleague decides it: %s",
+        async (choice) => {
+          const { s, people, id } = await reviewed([
+            "Mailbox",
+            "Mailbox",
+            "Fresh",
+          ]);
+
+          const colleague = s.caller();
+
+          const seen = async () => {
+            const listed: Json[] = [];
+            let unseen = 0;
+
+            for (const group of REVIEW_GROUPS) {
+              const page = found(await readPage(s, id, { group }));
+              unseen += page.notOpen?.rows ?? 0;
+
+              for (const asked of [
+                { group },
+                { group, search: "mailbox2x" },
+                { group, reason: "shared_mailbox" },
+              ]) {
+                const rows = await allRows(s, id, asked);
+                listed.push(z.json().parse(rows.map(({ row }) => row)));
+              }
+            }
+
+            return { listed, unseen };
+          };
+
+          people.hide("Mailbox2x");
+          const before = await seen();
+          people.show("Mailbox2x");
+          saved(await s.commands.decideRow(colleague, oneRow(id, 2, choice)));
+          people.hide("Mailbox2x");
+
+          expect(before.unseen).toBe(1);
+          await expect(seen()).resolves.toEqual(before);
+        },
+      );
+
+      it("leaves a row the viewer may not see out of the results too, and counts it", async () => {
+        const { s, people, id } = await reviewed([
+          "Mailbox",
+          "Mailbox",
+          "Fresh",
+          "Fresh",
+        ]);
+
+        saved(
+          await s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "shared_mailbox", "add_as_new"),
+          ),
+        );
+
+        s.answers.next = ({ origin }) =>
+          [3, 5].includes(origin.row)
+            ? { outcome: "refused", code: "person_exists" }
+            : undefined;
+
+        await runImport(s, await confirm(s, id));
+
+        const results = async (outcome: string) => {
+          const page = await s.queries.readOutcomes(s.caller(), {
+            importId: id,
+            outcome,
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          return [page.rows.map(({ row }) => row), page.notOpen];
+        };
+
+        await expect(results("added")).resolves.toEqual([[2, 4], undefined]);
+        await expect(results("not_added")).resolves.toEqual([
+          [3, 5],
+          undefined,
+        ]);
+
+        people.hide("Mailbox2x");
+        people.hide("Mailbox3x");
+
+        const notOpen = {
+          rows: 1,
+          label: "1 more row is about a person you can't open.",
+        };
+
+        await expect(results("added")).resolves.toEqual([[4], notOpen]);
+        await expect(results("not_added")).resolves.toEqual([[5], notOpen]);
+      });
+
+      it("offers a next page after every full page, with hidden rows and without", async () => {
+        const pages: Json[] = [];
+
+        for (const hiddenRows of [0, 2]) {
+          const kinds = many("Same", 100 + hiddenRows);
+          const { s, people, id } = await reviewed(kinds);
+
+          for (let row = 2; row < 2 + hiddenRows; row += 1) {
+            people.hide(nameAt(kinds, row));
+          }
+
+          const { rows, nextAfterRow, notOpen } = found(
+            await readPage(s, id, { group: "no_change" }),
+          );
+
+          pages.push([rows.length, nextAfterRow ?? 0, notOpen?.rows ?? 0]);
+          await expect(
+            readPage(s, id, { group: "no_change", afterRow: 101 + hiddenRows }),
+          ).resolves.toEqual({
+            ...NO_ROWS,
+            notOpen:
+              hiddenRows === 0
+                ? undefined
+                : {
+                    rows: 2,
+                    label: "2 more rows are about people you can't open.",
+                  },
+          });
+        }
+
+        expect(pages).toEqual([
+          [100, 101, 0],
+          [100, 103, 0],
+        ]);
+      });
+
+      it("finds a row that comes after many hidden ones", async () => {
+        const kinds: readonly KindName[] = [
+          "Loose",
+          ...many("Mailbox", 120),
+          "Loose",
+        ];
+
+        const { s, people, id } = await reviewed(kinds);
+
+        for (let row = 3; row <= 122; row += 1) {
+          people.hide(nameAt(kinds, row));
+        }
+
+        await expect(
+          readPage(s, id, { group: "needs_decision" }),
+        ).resolves.toMatchObject({
+          rows: [{ row: 2 }, { row: 123 }],
+          nextAfterRow: undefined,
+          notOpen: { rows: 120 },
+        });
+      });
+
+      it("counts for each reason the rows this viewer may decide, and what each choice would decide", async () => {
+        const { s, people, id } = await reviewed([
+          "Mailbox",
+          "Mailbox",
+          "Mailbox",
+          "Unfit",
+          "Stuck",
+          "Taken",
+          "Loose",
+          "Mailbox",
+          "Taken",
+        ]);
+
+        people.hide("Mailbox2x");
+        people.hide("Taken7x");
+        people.hide("Taken10x");
+        saved(
+          await s.commands.decideRow(s.caller(), oneRow(id, 3, "leave_out")),
+        );
+
+        const page = found(await readPage(s, id, { group: "needs_decision" }));
+
+        const choices = (asNew: number, asMatch: number, out: number) => [
+          { choice: "add_as_new", label: "Add as a new person", rows: asNew },
+          {
+            choice: "use_match",
+            label: "Use the person in Asym",
+            rows: asMatch,
+          },
+          { choice: "leave_out", label: "Leave out", rows: out },
+        ];
+
+        expect(page.reasons).toEqual([
+          {
+            code: "shared_mailbox",
+            happened: "More than one person uses this email address.",
+            nextStep: "Decide if this person is already in Asym.",
+            rows: 4,
+            choices: choices(3, 3, 4),
+          },
+          {
+            code: "uncertain_match",
+            happened: "This person may already be in Asym.",
+            nextStep: "Decide if this is the same person.",
+            rows: 1,
+            choices: choices(1, 0, 1),
+          },
+        ]);
+
+        for (const { code, choices: offered } of page.reasons ?? []) {
+          for (const { choice, rows } of offered ?? []) {
+            const {
+              s: other,
+              people: known,
+              id: copy,
+            } = await reviewed([
+              "Mailbox",
+              "Mailbox",
+              "Mailbox",
+              "Unfit",
+              "Stuck",
+              "Taken",
+              "Loose",
+              "Mailbox",
+              "Taken",
+            ]);
+
+            known.hide("Mailbox2x");
+            saved(
+              await other.commands.decideRow(
+                other.caller(),
+                oneRow(copy, 3, "leave_out"),
+              ),
+            );
+            await expect(
+              other.commands.decideReason(
+                other.caller(),
+                await ofReason(other, copy, code, choice),
+              ),
+              `${code}, ${choice}`,
+            ).resolves.toMatchObject({ decided: rows });
+          }
+        }
+
+        for (const asked of [
+          { group: "needs_decision", afterRow: 5 },
+          { group: "needs_decision", reason: "shared_mailbox" },
+          { group: "needs_decision", search: "x" },
+          { group: "left_out" },
+        ]) {
+          await expect(readPage(s, id, asked)).resolves.toMatchObject({
+            reasons: undefined,
+          });
+        }
+
+        s.take("imports.prepare");
+        expect(
+          found(await readPage(s, id, { group: "needs_decision" })).reasons,
+        ).toMatchObject([
+          { code: "shared_mailbox", rows: 4, choices: undefined },
+          { code: "uncertain_match", rows: 1, choices: undefined },
+        ]);
+      });
+
+      it("offers a choice only to somebody who may prepare, and only before Confirm", async () => {
+        const { s, id } = await reviewed(["Unfit", "Mailbox", "Fresh"]);
 
         for (const row of [2, 3]) {
           saved(
             await s.commands.decideRow(
               s.caller(),
-              oneRow(id, row, "add_as_new"),
+              oneRow(id, row, "leave_out"),
             ),
           );
         }
 
-        people.hide("Mailbox2x");
-        await expect(numbersIn(s, id, "new")).resolves.toEqual([2, 3]);
+        const offered = async () => {
+          const rows = await allRows(s, id, { group: "left_out" });
 
-        for (const [reason, listed] of [
-          ["shared_mailbox", []],
-          ["uncertain_match", [3]],
-        ] as const) {
-          const rows = await allRows(s, id, { group: "new", reason });
+          return rows.map(({ choices, notPossible, decision: made }) => [
+            choices?.length,
+            notPossible?.length,
+            made?.choice,
+          ]);
+        };
 
-          expect(rows.map(({ row }) => row)).toEqual(listed);
+        await expect(offered()).resolves.toEqual([
+          [2, 1, "leave_out"],
+          [3, 0, "leave_out"],
+        ]);
+        saved(await confirm(s, id));
+        await expect(offered()).resolves.toEqual([
+          [undefined, undefined, "leave_out"],
+          [undefined, undefined, "leave_out"],
+        ]);
+
+        const { s: other, id: open } = await reviewed(["Unfit"]);
+        other.take("imports.prepare");
+        await expect(
+          allRows(other, open, { group: "needs_decision" }),
+        ).resolves.toMatchObject([
+          {
+            reason: { code: "shared_mailbox" },
+            choices: undefined,
+            notPossible: undefined,
+          },
+        ]);
+      });
+
+      it("reads the end of a long group without reading its rows again, and asks about 1,000 people at most", async () => {
+        const kinds = [...many("Same", 1200), ...many("Fresh", 101)];
+        const { s, people, id } = await reviewed(kinds);
+
+        for (let row = 2; row <= 1200; row += 1) {
+          people.hide(nameAt(kinds, row));
         }
+
+        const read: string[] = [];
+        const asked: number[] = [];
+
+        const queries = createImportQueries({
+          ...s.ports,
+          owners: {
+            ...s.owners,
+            sightOf: async (viewer, records) => {
+              asked.push(records.length);
+
+              return await s.owners.sightOf(viewer, records);
+            },
+          },
+          openReview: (person) => {
+            const review = s.ports.openReview?.(person);
+
+            if (review === undefined) {
+              throw new Error("No review");
+            }
+
+            return {
+              ...review,
+              readRows: async (args) => {
+                read.push(`rows after ${args.p_after_row}`);
+
+                return await review.readRows(args);
+              },
+              readRecords: async (args) => {
+                read.push("records");
+
+                return await review.readRecords(args);
+              },
+            };
+          },
+        });
+
+        const page = async (group: ReviewGroup, afterRow: number) =>
+          found(
+            await queries.readRows(s.caller(), {
+              importId: id,
+              planRevision: 1,
+              group,
+              afterRow,
+            }),
+          );
+
+        await expect(page("new", 1301)).resolves.toMatchObject({
+          rows: { length: 1 },
+          notOpen: undefined,
+        });
+        expect(asked).toEqual([]);
+        expect(read).toEqual(["rows after 1301", "records"]);
+        read.splice(0);
+
+        await expect(page("no_change", 1200)).resolves.toMatchObject({
+          rows: { length: 1 },
+          notOpen: { rows: 1199 },
+        });
+        expect(read).toEqual(["rows after 1200", "records"]);
+        expect(Math.max(...asked)).toBe(1000);
+
+        people.hide(nameAt(kinds, 1201));
+        read.splice(0);
+        await expect(page("no_change", 0)).resolves.toMatchObject({
+          rows: [],
+          nextAfterRow: undefined,
+          notOpen: { rows: 1200 },
+        });
+        expect(read).toEqual(["rows after 0", "records"]);
       });
 
       it("searches the whole group in the file's own words, and never in what Asym knows", async () => {

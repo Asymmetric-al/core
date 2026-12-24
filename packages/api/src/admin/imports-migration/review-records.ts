@@ -1,15 +1,21 @@
 import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
-import { MATCH_REASONS } from "./import-owners";
+import { MATCH_REASONS, PERSON_REFUSALS } from "./import-owners";
 import { answered, problemSchema, savedSchema } from "./import-records";
-import type { ProblemCode, Saved } from "./import-records";
+import type { ProblemCode, RowOutcome, Saved } from "./import-records";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
-const reviewRowSchema = z.object({
+const matchSchema = z.object({
+  reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
+  record_id: z.guid().nullable(),
+  refused_choice: z.enum(ROW_CHOICES).nullable(),
+});
+
+const reviewRowSchema = matchSchema.extend({
   row: z.int().positive(),
   group: z.enum(REVIEW_GROUPS),
   cells: z.array(
@@ -20,8 +26,6 @@ const reviewRowSchema = z.object({
     }),
   ),
   problems: z.array(problemSchema),
-  reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
-  record_id: z.guid().nullable(),
   matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
   changes: z
@@ -36,10 +40,11 @@ const reviewRowSchema = z.object({
       ]),
     )
     .nullable(),
-  refused_choice: z.enum(ROW_CHOICES).nullable(),
+  refused_fields: z.array(z.string()).nullable(),
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),
+  outcome_code: z.enum(PERSON_REFUSALS).catch("owner_refused").nullable(),
 });
 
 export type ReviewRow = z.output<typeof reviewRowSchema>;
@@ -47,8 +52,24 @@ export type ReviewRow = z.output<typeof reviewRowSchema>;
 const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
+  confirmed: z.boolean(),
   rows: z.array(reviewRowSchema),
 });
+
+const reviewRecordsSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  records: z.array(
+    matchSchema.extend({
+      rows: z.int().positive(),
+      last_row: z.int().positive(),
+    }),
+  ),
+});
+
+export type ReviewRecord = z.output<
+  typeof reviewRecordsSchema
+>["records"][number];
 
 const decidedSchema = savedSchema.extend({
   tenant_id: z.guid(),
@@ -62,9 +83,15 @@ export interface RowsWanted {
   readonly reason?: string | undefined;
   readonly problem?: ProblemCode | undefined;
   readonly search?: string | undefined;
+  readonly outcome?: RowOutcome | undefined;
   readonly afterRow: number;
   readonly limit: number;
 }
+
+export type RecordsWanted = Pick<
+  RowsWanted,
+  "importId" | "outcome" | "planRevision"
+> & { readonly group: ReviewGroup };
 
 export interface RowsDecided {
   readonly operationId: string;
@@ -82,7 +109,7 @@ export const ROWS_AT_ONCE = 1000;
 export const choicesOf = ({
   record_id: recordId,
   refused_choice: refusedChoice,
-}: ReviewRow): readonly RowChoice[] =>
+}: Pick<ReviewRow, "record_id" | "refused_choice">): readonly RowChoice[] =>
   ROW_CHOICES.filter(
     (choice) =>
       choice !== refusedChoice && (choice !== "use_match" || recordId !== null),
@@ -108,8 +135,22 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_reason_code: wanted.reason ?? null,
             p_problem_code: wanted.problem ?? null,
             p_search: wanted.search ?? null,
+            p_outcome: wanted.outcome ?? null,
             p_after_row: wanted.afterRow,
             p_limit: wanted.limit,
+          }),
+        ),
+      ),
+
+    readRecords: async (wanted: RecordsWanted) =>
+      own(
+        answered(
+          reviewRecordsSchema,
+          await review.readRecords({
+            p_import_id: wanted.importId,
+            p_plan_revision: wanted.planRevision,
+            p_group: wanted.group,
+            p_outcome: wanted.outcome ?? null,
           }),
         ),
       ),

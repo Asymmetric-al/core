@@ -69,7 +69,11 @@ export interface MadeDecision {
 }
 
 export type DecidedResult =
-  | (Saved & { readonly decided: number; readonly others: number })
+  | (Saved & {
+      readonly decided: number;
+      readonly others: number;
+      readonly notPossible: number;
+    })
   | (Refused & { readonly present?: MadeDecision });
 
 export type JobResult =
@@ -647,7 +651,7 @@ export function createImportCommands({
       });
 
       if (decided.outcome !== "refused") {
-        return { ...decided, others: 0 };
+        return { ...decided, others: 0, notPossible: 0 };
       }
 
       const now =
@@ -696,6 +700,7 @@ export function createImportCommands({
       let saved: Saved = { outcome: "existing", import: opened.found.import };
       let decided = 0;
       let others = 0;
+      let notPossible = 0;
 
       for await (const page of reviewPages(
         review,
@@ -719,12 +724,15 @@ export function createImportCommands({
 
         others += since.filter((row) => row.decided_by_viewer === false).length;
 
-        const rows = visible
-          .filter(
-            (row) =>
-              row.group === "needs_decision" && choicesOf(row).includes(choice),
-          )
+        const undecided = visible.filter(
+          ({ group }) => group === "needs_decision",
+        );
+
+        const rows = undecided
+          .filter((row) => choicesOf(row).includes(choice))
           .map(({ row }) => row);
+
+        notPossible += undecided.length - rows.length;
 
         if (rows.length > 0) {
           const part = await review.decideRows({
@@ -748,7 +756,13 @@ export function createImportCommands({
         }
       }
 
-      return { outcome: saved.outcome, import: saved.import, decided, others };
+      return {
+        outcome: saved.outcome,
+        import: saved.import,
+        decided,
+        others,
+        notPossible,
+      };
     },
 
     async confirm(caller: ImportCaller, given: Json): Promise<JobResult> {

@@ -170,6 +170,9 @@ export function knownPeople(s: Stage) {
     };
 
   return {
+    show: (name: string) => {
+      hidden.delete(recordIdOf(name));
+    },
     changeRecord: (name: string) => {
       revisions.set(recordIdOf(name), "r2");
     },

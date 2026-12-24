@@ -117,12 +117,34 @@ describe("#2561 the routes of the review", () => {
         {
           row: 8,
           match: { how: "Same details" },
-          changes: [{ now: NOW_VALUE }],
+          changes: [{ now: NOW_VALUE, note: null }],
         },
       ],
       nextAfterRow: null,
       notOpen: null,
+      reasons: null,
     });
+
+    const waiting = rowsAnswer.parse(
+      await (await rows("planRevision=1&group=needs_decision")).json(),
+    );
+
+    expect(waiting.reasons).toMatchObject([
+      { code: "shared_mailbox", rows: 3 },
+      { code: "email_in_use", rows: 1 },
+      { code: "uncertain_match", rows: 1 },
+    ]);
+    expect(waiting.rows.map(({ notPossible }) => notPossible?.length)).toEqual([
+      0, 0, 0, 1, 1,
+    ]);
+
+    const kept = rowsAnswer.parse(
+      await (await rows("planRevision=1&group=kept")).json(),
+    );
+
+    expect(kept.rows).toMatchObject([
+      { changes: [{ note: "The value in Asym stays." }] },
+    ]);
   });
 
   it("decides one row, or every row of one reason, and nothing wider", async () => {
@@ -147,7 +169,7 @@ describe("#2561 the routes of the review", () => {
           })
         ).json(),
       ),
-    ).toMatchObject({ decided: 1, others: 0 });
+    ).toMatchObject({ decided: 1, others: 0, notPossible: 0 });
 
     for (const body of [
       { choice: "leave_out" },

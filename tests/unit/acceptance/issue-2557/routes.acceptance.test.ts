@@ -17,9 +17,11 @@ import {
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../../packages/api/src/admin/imports-migration/import-handlers";
 import {
+  assignmentId,
   callerHeaders,
   offlineCaller,
   tenantId,
+  userId,
 } from "../../../../packages/api/tests/unit/offline-supabase";
 import {
   GET as readColumnsStart,
@@ -148,7 +150,7 @@ const edit = (revision: number) => ({
 });
 
 describe("#2557 import routes", () => {
-  const world = () => memoryWorld(tenantId, PROFILE);
+  const world = () => memoryWorld(tenantId, PROFILE, { assignmentId, userId });
   let s: Stage;
   let later: (() => Promise<boolean>)[];
   let hidden: boolean;
@@ -324,7 +326,7 @@ describe("#2557 import routes", () => {
         get(`imports/${id}/outcomes?outcome=added`),
         outcomesAnswer,
       ),
-    ).resolves.toEqual({ rows: [], nextAfterRow: null });
+    ).resolves.toEqual({ rows: [], nextAfterRow: null, notOpen: null });
   });
 
   it("starts the job after the answer, once, and answers a repeated Confirm alike", async () => {

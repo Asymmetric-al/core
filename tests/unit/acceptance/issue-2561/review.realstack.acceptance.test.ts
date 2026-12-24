@@ -77,6 +77,7 @@ const WORKER_FUNCTIONS = [
 
 const REVIEW_FUNCTIONS = [
   "decide_import_review_rows",
+  "read_import_review_records",
   "read_import_review_rows",
 ];
 
@@ -344,6 +345,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     match_planned: null,
     changes: null,
     refused_choice: null,
+    refused_fields: null,
     problems: null,
   };
 
@@ -823,6 +825,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_reason_code: null,
         p_problem_code: null,
         p_search: null,
+        p_outcome: null,
         p_after_row: 0,
         p_limit: 10,
       };
@@ -831,8 +834,36 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         await asServiceWithin(client, "read_import_review_rows", args);
     };
 
+    const readRecords = (person: Member): Step => {
+      const args = {
+        ...actingAs(person),
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_group: "needs_decision",
+        p_outcome: null,
+      };
+
+      return async (client) =>
+        await asServiceWithin(client, "read_import_review_records", args);
+    };
+
     await expect(committed(read(member))).resolves.toMatchObject({
       data: { outcome: "found", tenant_id: world.A, rows: [{ row: 2 }] },
+    });
+    await expect(committed(readRecords(member))).resolves.toEqual({
+      data: {
+        outcome: "found",
+        tenant_id: world.A,
+        records: [
+          {
+            record_id: recordIdOf("Mailbox2x"),
+            reason_code: "shared_mailbox",
+            refused_choice: null,
+            rows: 1,
+            last_row: 2,
+          },
+        ],
+      },
     });
 
     for (const person of [
@@ -846,12 +877,18 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       await expect(committed(read(person))).resolves.toMatchObject({
         code: "42501",
       });
+      await expect(committed(readRecords(person))).resolves.toMatchObject({
+        code: "42501",
+      });
       await expect(committed(decide(person, id))).resolves.toMatchObject({
         code: "42501",
       });
     }
 
     await expect(committed(read(stranger))).resolves.toEqual({
+      data: { outcome: "not_found" },
+    });
+    await expect(committed(readRecords(stranger))).resolves.toEqual({
       data: { outcome: "not_found" },
     });
     await expect(committed(decide(stranger, id))).resolves.toEqual({

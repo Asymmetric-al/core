@@ -41,6 +41,7 @@ const recordedSchema = z.array(
     match_planned: text.nullable(),
     changes: z.array(z.json()).nullable(),
     refused_choice: text.nullable(),
+    refused_fields: z.array(text).nullable(),
     problems: contentSchema.shape.problems.nullable(),
   }),
 );
@@ -120,6 +121,10 @@ export interface Reviewed {
   readonly mappings: readonly JsonObject[];
   readonly plans: Map<number, Plan>;
   readonly decisions: Decision[];
+  readonly outcomes: ReadonlyMap<
+    number,
+    { readonly outcome: string; readonly reason_code: string | null }
+  >;
 }
 
 const NO_MATCH: Match = {
@@ -130,6 +135,7 @@ const NO_MATCH: Match = {
   match_planned: null,
   changes: null,
   refused_choice: null,
+  refused_fields: null,
 };
 
 export function countsOf({ rows }: Plan) {
@@ -224,7 +230,7 @@ export function rowsOf(
   args: Arguments,
   viewer: string,
 ): Json {
-  const { row, plans } = reviewed;
+  const { row, plans, outcomes } = reviewed;
   const revision = row.plan_revision;
 
   if (
@@ -249,6 +255,8 @@ export function rowsOf(
           staged.content.problems.some(
             ({ code }) => code === args.p_problem_code,
           )) &&
+        (args.p_outcome === null ||
+          outcomes.get(staged.content.ordinal)?.outcome === args.p_outcome) &&
         (search === undefined ||
           cellsOf(staged).some(({ value }) =>
             value.toLowerCase().includes(search),
@@ -259,6 +267,7 @@ export function rowsOf(
   return z.json().parse({
     outcome: "found",
     tenant_id: row.tenant_id,
+    confirmed: row.confirmed_at !== null,
     rows: wanted.map((staged) => {
       const last = lastDecision(
         reviewed,
@@ -277,12 +286,58 @@ export function rowsOf(
         match_planned: staged.match_planned,
         changes: staged.changes,
         refused_choice: staged.refused_choice,
+        refused_fields: staged.refused_fields,
         decision: staged.decision,
         decision_id: last?.revision ?? null,
         decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
+        outcome_code: outcomes.get(staged.content.ordinal)?.reason_code ?? null,
       };
     }),
   });
+}
+
+export function recordsOf(
+  { row, plans, outcomes }: Reviewed,
+  args: Arguments,
+): Json {
+  if (
+    row.plan_revision === null ||
+    row.plan_revision !== args.p_plan_revision
+  ) {
+    return { outcome: "changed_elsewhere" };
+  }
+
+  const records = new Map<string, { [name: string]: Json; rows: number }>();
+
+  for (const [number, staged] of plans.get(row.plan_revision)?.rows ?? []) {
+    if (
+      staged.planned === args.p_group &&
+      (args.p_outcome === null ||
+        outcomes.get(number)?.outcome === args.p_outcome)
+    ) {
+      const {
+        record_id: id,
+        reason_code: reason,
+        refused_choice: refusedChoice,
+      } = staged;
+
+      const key = JSON.stringify([id, reason, refusedChoice]);
+
+      records.set(key, {
+        record_id: id,
+        reason_code: reason,
+        refused_choice: refusedChoice,
+        rows: (records.get(key)?.rows ?? 0) + 1,
+        last_row: number,
+      });
+    }
+  }
+
+  return {
+    outcome: "found",
+    tenant_id: row.tenant_id,
+    records: [...records.values()],
+  };
 }
 
 interface Held {
@@ -321,22 +376,25 @@ function carriedChoice(
   const [first] = before;
   const choice = first?.decision;
 
+  const same = [...plan.rows.values()].filter(
+    ({ content_key: key }) => key === staged.content_key,
+  );
+
   if (
     choice === undefined ||
     choice === null ||
     choice === given.refused_choice ||
     before.some(({ decision }) => decision !== choice) ||
-    before.length <
-      [...plan.rows.values()].filter(
-        ({ content_key: key }) => key === staged.content_key,
-      ).length
+    before.length < same.length
   ) {
     return null;
   }
 
+  const earlier = before[same.indexOf(staged)];
+
   const made = decisions.findLast(
     ({ plan_revision: revision, row_number: number }) =>
-      revision === from && number === first?.content.ordinal,
+      revision === from && number === earlier?.content.ordinal,
   );
 
   return { choice, actorId: made?.actor_id ?? "", from };

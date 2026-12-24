@@ -134,6 +134,7 @@ export const outcomes = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().outcomes({
       subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
       request,
       client: sessionClient,
     }),

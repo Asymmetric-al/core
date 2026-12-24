@@ -21,7 +21,8 @@ $unused$;
 
 DROP FUNCTION public.request_data_import_plan(uuid, uuid, uuid, integer);
 DROP FUNCTION public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean);
-DROP FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer);
+DROP FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer);
+DROP FUNCTION public.read_import_review_records(uuid, uuid, uuid, integer, text, text);
 DROP FUNCTION public.read_import_plan_job(uuid);
 DROP FUNCTION public.read_import_plan_chunk(uuid, bigint);
 DROP FUNCTION public.open_import_plan(uuid, bigint, text);
@@ -35,7 +36,8 @@ SET LOCAL ROLE tenant_guard;
 
 DROP FUNCTION tenant_guard.request_data_import_plan(uuid, uuid, uuid, integer);
 DROP FUNCTION tenant_guard.decide_import_review_rows(uuid, uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean);
-DROP FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, integer, integer);
+DROP FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer);
+DROP FUNCTION tenant_guard.read_import_review_records(uuid, uuid, uuid, uuid, integer, text, text);
 DROP FUNCTION tenant_guard.read_import_plan_job(uuid, uuid);
 DROP FUNCTION tenant_guard.read_import_plan_chunk(uuid, uuid, bigint);
 DROP FUNCTION tenant_guard.open_import_plan(uuid, uuid, bigint, text);
@@ -526,6 +528,48 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
+  p_tenant_id uuid,
+  p_import_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'import', pg_catalog.to_jsonb(v_import),
+    'mapping', (
+      SELECT pg_catalog.jsonb_build_object(
+               'version', m.version, 'header_row', m.header_row, 'separator', m.separator,
+               'text_encoding', m.text_encoding, 'columns', m.columns, 'confirmed', m.confirmed)
+        FROM public.imports_migration_mapping_versions AS m
+       WHERE m.tenant_id = v_import.tenant_id
+         AND m.environment = v_import.environment
+         AND m.import_id = v_import.id
+         AND m.version = v_import.mapping_version));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -799,7 +843,7 @@ DELETE FROM public.field_policies
               'checking_started_at', 'checking_stopped'))
         OR (record_type = 'imports_migration_staged_rows'
             AND field_key IN ('reason_code', 'record_id', 'record_revision', 'matched_by', 'match_planned',
-              'refused_choice', 'decision', 'file_source_id', 'content_key', 'changes')));
+              'refused_choice', 'refused_fields', 'decision', 'file_source_id', 'content_key', 'changes')));
 
 DROP FUNCTION tenant_guard.hold_import_plan(uuid, uuid, bigint, boolean);
 DROP TABLE public.imports_migration_plan_decisions;
@@ -828,6 +872,7 @@ ALTER TABLE public.imports_migration_staged_rows
             AND content ->> 'disposition'
                 = CASE planned WHEN 'new' THEN 'proposed' ELSE 'needs_correction' END) IS TRUE),
   DROP COLUMN decision,
+  DROP COLUMN refused_fields,
   DROP COLUMN refused_choice,
   DROP COLUMN changes,
   DROP COLUMN match_planned,

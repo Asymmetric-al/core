@@ -297,7 +297,11 @@ describe("#2561 the check of the rows in the background", () => {
     shows({
       ...WITH_COLUMNS,
       status: { code: "checking_file", label: "Checking file" },
-      check: { state: "running", startedAt: "2027-01-01T08:00:00.000Z" },
+      check: {
+        state: "running",
+        startedAt: "2027-01-01T08:00:00.000Z",
+        working: true,
+      },
     });
     await open();
 

@@ -229,7 +229,10 @@ export interface ReviewPerson {
 }
 
 type ReviewArgs<
-  Name extends "decide_import_review_rows" | "read_import_review_rows",
+  Name extends
+    | "decide_import_review_rows"
+    | "read_import_review_records"
+    | "read_import_review_rows",
 > = Omit<RpcArgs<Name>, "p_membership_id" | "p_actor_user_id">;
 
 export function openImportReview(
@@ -245,6 +248,15 @@ export function openImportReview(
       return await database.rpc(
         "read_import_review_rows",
         rpcArgs("read_import_review_rows", { ...args, ...person }),
+      );
+    },
+
+    readRecords: async (args: ReviewArgs<"read_import_review_records">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_review_records",
+        rpcArgs("read_import_review_records", { ...args, ...person }),
       );
     },
 

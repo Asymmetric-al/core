@@ -33,6 +33,11 @@ interface MatchedRecord {
 
 type WriteChoice = Exclude<RowChoice, "leave_out">;
 
+interface RefusedChoice {
+  readonly choice: WriteChoice;
+  readonly fields: readonly string[];
+}
+
 export type GroupedRow =
   | { readonly planned: "needs_fixing"; readonly fields: readonly string[] }
   | { readonly planned: "held" | "left_out" | "new" }
@@ -41,7 +46,7 @@ export type GroupedRow =
       readonly reason: MatchReason;
       readonly record: RecordVersion | undefined;
       readonly matched: MatchedRecord | undefined;
-      readonly refusedChoice: WriteChoice | undefined;
+      readonly refused: RefusedChoice | undefined;
     }
   | {
       readonly planned: MatchGroup;
@@ -66,12 +71,14 @@ export const isWrittenAsNew = ({ match }: MatchAnswer): boolean =>
 const refusedChoiceOf = (
   asNew: ValidationAnswer | undefined,
   asMatch: ValidationAnswer | undefined,
-): WriteChoice | undefined => {
+): RefusedChoice | undefined => {
   if (asNew?.outcome === "refused") {
-    return "add_as_new";
+    return { choice: "add_as_new", fields: asNew.fields };
   }
 
-  return asMatch?.outcome === "refused" ? "use_match" : undefined;
+  return asMatch?.outcome === "refused"
+    ? { choice: "use_match", fields: asMatch.fields }
+    : undefined;
 };
 
 export function groupRow(
@@ -120,7 +127,7 @@ export function groupRow(
       reason: match.reason,
       record,
       matched,
-      refusedChoice: refusedChoiceOf(asNew, asMatch),
+      refused: refusedChoiceOf(asNew, asMatch),
     };
   }
 

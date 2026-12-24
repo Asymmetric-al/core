@@ -454,6 +454,7 @@ export function describeImportJob(
         outcome: "found",
         rows: [],
         nextAfterRow: undefined,
+        notOpen: undefined,
       });
       await s.start();
       await s.drain();
@@ -468,6 +469,7 @@ export function describeImportJob(
           },
         ],
         nextAfterRow: undefined,
+        notOpen: undefined,
       });
 
       const first = z

@@ -2,6 +2,8 @@ import type { AccessSubject } from "./data-tools-access";
 import type { ImportOwners, RecordSight } from "./import-owners";
 import type {
   createReviewRecords,
+  RecordsWanted,
+  ReviewRecord,
   ReviewRow,
   RowsWanted,
 } from "./review-records";
@@ -23,15 +25,22 @@ export async function readSights(
     return new Map();
   }
 
-  const sights = await owners.sightOf(viewer, ids);
+  const known = new Map<string, RecordSight>();
 
-  if (sights.length !== ids.length) {
-    throw new Error("unexpected_failure");
+  for (let first = 0; first < ids.length; first += ROWS_AT_ONCE) {
+    const part = ids.slice(first, first + ROWS_AT_ONCE);
+    const sights = await owners.sightOf(viewer, part);
+
+    if (sights.length !== part.length) {
+      throw new Error("unexpected_failure");
+    }
+
+    for (const [index, id] of part.entries()) {
+      known.set(id, sights[index] ?? { sight: "hidden" });
+    }
   }
 
-  return new Map(
-    ids.map((id, index) => [id, sights[index] ?? { sight: "hidden" }]),
-  );
+  return known;
 }
 
 export const seesMatch = (
@@ -43,19 +52,57 @@ export const isListed = (
   row: Pick<ReviewRow, "group" | "reason_code" | "record_id">,
   sights: Sights,
 ): boolean =>
-  row.group === "new" ||
-  (seesMatch(row, sights) &&
-    (row.group !== "left_out" || row.reason_code !== null));
+  seesMatch(row, sights) &&
+  (row.group !== "left_out" || row.reason_code !== null);
+
+type Review = ReturnType<typeof createReviewRecords>;
+
+export interface GroupSight {
+  readonly outcome: "found";
+  readonly visible: readonly ReviewRecord[];
+  readonly lastRow: number;
+  readonly notListed: number;
+}
+
+export async function readGroupSight(
+  { readRecords }: Pick<Review, "readRecords">,
+  owners: Pick<ImportOwners, "sightOf"> | undefined,
+  viewer: AccessSubject,
+  wanted: RecordsWanted,
+): Promise<GroupSight | Refused> {
+  const read = await readRecords(wanted);
+
+  if (read.outcome === "refused") {
+    return read;
+  }
+
+  const sights = await readSights(owners, viewer, read.records);
+  const visible: ReviewRecord[] = [];
+  let lastRow = 0;
+  let notListed = 0;
+
+  for (const record of read.records) {
+    if (isListed({ ...record, group: wanted.group }, sights)) {
+      visible.push(record);
+      lastRow = Math.max(lastRow, record.last_row);
+    } else {
+      notListed += record.rows;
+    }
+  }
+
+  return { outcome: "found", visible, lastRow, notListed };
+}
 
 interface ReviewPage {
   readonly outcome: "found";
+  readonly confirmed: boolean;
   readonly rows: readonly ReviewRow[];
   readonly sights: Sights;
   readonly isLast: boolean;
 }
 
 export async function* reviewPages(
-  { readRows }: Pick<ReturnType<typeof createReviewRecords>, "readRows">,
+  { readRows }: Pick<Review, "readRows">,
   owners: Pick<ImportOwners, "sightOf"> | undefined,
   viewer: AccessSubject,
   {
@@ -82,6 +129,7 @@ export async function* reviewPages(
 
     yield {
       outcome: "found",
+      confirmed: read.confirmed,
       rows: read.rows,
       sights: await readSights(owners, viewer, read.rows),
       isLast,

@@ -17,6 +17,7 @@ import {
   NO_CHECK,
   NO_PLAN,
   planChunk,
+  recordsOf,
   rowsOf,
 } from "./memory-plan";
 import type { PlannedImport, Reviewed } from "./memory-plan";
@@ -56,6 +57,7 @@ const PLAN_COMMANDS = new Set([
 ]);
 
 const REVIEW_COMMANDS = new Set([
+  "read_import_review_records",
   "read_import_review_rows",
   "decide_import_review_rows",
 ]);
@@ -247,6 +249,10 @@ export function memoryWorld(
 
     if (name === "read_import_review_rows") {
       return { data: rowsOf(stored, args, user) };
+    }
+
+    if (name === "read_import_review_records") {
+      return { data: recordsOf(stored, args) };
     }
 
     if (!(await isOn(tenant, stored.row.kind))) {
@@ -638,6 +644,7 @@ export function memoryWorld(
       return {
         outcome: "found",
         import: { ...row },
+        check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
       };
     }
@@ -648,24 +655,6 @@ export function memoryWorld(
       return plan === undefined
         ? { outcome: "not_found" }
         : { outcome: "found", content: plan.content };
-    }
-
-    if (name === "read_data_import_outcomes") {
-      return {
-        outcome: "found",
-        rows: [...stored.outcomes.values()]
-          .filter(
-            ({ row_number: number, outcome }) =>
-              outcome === args.p_outcome &&
-              number > whole.parse(args.p_after_row),
-          )
-          .sort((one, other) => one.row_number - other.row_number)
-          .slice(0, whole.parse(args.p_limit))
-          .map(({ row_number: ordinal, reason_code: code }) => ({
-            ordinal,
-            code,
-          })),
-      };
     }
 
     const planned = plans.get(row.plan_revision ?? 0)?.rows.values() ?? [];

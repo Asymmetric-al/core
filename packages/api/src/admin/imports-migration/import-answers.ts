@@ -80,7 +80,11 @@ export const importAnswer = z.object({
   confirmed: z.boolean(),
   check: z
     .discriminatedUnion("state", [
-      z.object({ state: z.literal("running"), startedAt: z.string() }),
+      z.object({
+        state: z.literal("running"),
+        startedAt: z.string(),
+        working: z.boolean(),
+      }),
       adviceSchema.extend({ state: z.literal("stopped") }),
     ])
     .nullable(),
@@ -138,6 +142,8 @@ export const problemsAnswer = z.object({
 
 export type ProblemsAnswer = z.output<typeof problemsAnswer>;
 
+const notOpenSchema = z.object({ rows: count, label: z.string() });
+
 export const rowsAnswer = z.object({
   hidden: z.boolean(),
   rows: z.array(
@@ -159,15 +165,26 @@ export const rowsAnswer = z.object({
             now: z.string().nullable(),
             inYourFile: z.string().nullable(),
             result: z.string().nullable(),
+            note: z.string().nullable(),
           }),
         )
         .nullable(),
       decision: decisionSchema.nullable(),
       choices: z.array(offeredSchema).nullable(),
+      notPossible: z.array(offeredSchema.extend(adviceSchema.shape)).nullable(),
     }),
   ),
   nextAfterRow: row.nullable(),
-  notOpen: z.object({ rows: count, label: z.string() }).nullable(),
+  notOpen: notOpenSchema.nullable(),
+  reasons: z
+    .array(
+      adviceSchema.extend({
+        code: z.string(),
+        rows: count,
+        choices: z.array(offeredSchema.extend({ rows: count })).nullable(),
+      }),
+    )
+    .nullable(),
 });
 
 export type RowsAnswer = z.output<typeof rowsAnswer>;
@@ -175,6 +192,7 @@ export type RowsAnswer = z.output<typeof rowsAnswer>;
 export const decidedAnswer = savedAnswer.extend({
   decided: count,
   others: count,
+  notPossible: count,
 });
 
 export type DecidedAnswer = z.output<typeof decidedAnswer>;
@@ -188,6 +206,7 @@ export const outcomesAnswer = z.object({
     }),
   ),
   nextAfterRow: row.nullable(),
+  notOpen: notOpenSchema.nullable(),
 });
 
 export type OutcomesAnswer = z.output<typeof outcomesAnswer>;

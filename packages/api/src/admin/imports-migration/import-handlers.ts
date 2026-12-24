@@ -204,6 +204,7 @@ const shownRow =
     reason,
     decision,
     choices,
+    notPossible,
     problems,
     ...row
   }: RowsView["rows"][number]): RowsAnswer["rows"][number] => ({
@@ -218,14 +219,16 @@ const shownRow =
     changes:
       hidden || changes === undefined
         ? null
-        : changes.map(({ label, now, inYourFile, result }) => ({
+        : changes.map(({ label, now, inYourFile, result, note }) => ({
             label,
             now: now ?? null,
             inYourFile: inYourFile ?? null,
             result: result ?? null,
+            note: note ?? null,
           })),
     decision: decision ?? null,
     choices: choices === undefined ? null : [...choices],
+    notPossible: notPossible === undefined ? null : [...notPossible],
   });
 
 export function createImportHandlers({
@@ -407,7 +410,12 @@ export function createImportHandlers({
         hidden,
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
-        notOpen: page.notOpen ?? null,
+        notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
+        reasons:
+          page.reasons?.map(({ choices, ...reason }) => ({
+            ...reason,
+            choices: choices?.map((choice) => ({ ...choice })) ?? null,
+          })) ?? null,
       } satisfies RowsAnswer);
     },
 
@@ -429,13 +437,14 @@ export function createImportHandlers({
         revision: result.import.revision,
         decided: result.decided,
         others: result.others,
+        notPossible: result.notPossible,
       } satisfies DecidedAnswer);
     },
 
     plan: startJob("buildPlan"),
     confirm: startJob("confirm"),
 
-    async outcomes(asked: ImportRequest): Promise<NextResponse> {
+    async outcomes(asked: ReviewRequest): Promise<NextResponse> {
       const page = await queries.readOutcomes(asked, {
         importId: foundImport(asked.request),
         outcome: asked.request.nextUrl.searchParams.get("outcome"),
@@ -451,6 +460,7 @@ export function createImportHandlers({
           nextStep: nextStep ?? null,
         })),
         nextAfterRow: page.nextAfterRow ?? null,
+        notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
       } satisfies OutcomesAnswer);
     },
   };
