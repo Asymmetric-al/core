@@ -1941,15 +1941,23 @@ describe.skipIf(!ADMIN_URL)(
             : await answer(),
         );
 
-        for (const page of [
-          await homeGET(request(owner, "portal")),
-          await donorsGET(request(owner, "donors")),
-        ]) {
-          const text = await page.text();
-          expect(page.status, text).toBeGreaterThanOrEqual(500);
-          expect(text).not.toContain("monthlyPartnerCount");
-          expect(text).not.toContain("has_active_pledge");
-        }
+        const home = await homeGET(request(owner, "portal"));
+        const homeText = await home.text();
+        expect(home.status, homeText).toBe(200);
+        expect(
+          z
+            .object({ portal: z.object({ support: z.looseObject({}) }) })
+            .parse(JSON.parse(homeText)).portal.support,
+        ).toMatchObject({
+          monthlyPartnerCount: null,
+          recurringMonthlyCents: null,
+          recurringCurrency: null,
+        });
+
+        const partners = await donorsGET(request(owner, "donors"));
+        const partnersText = await partners.text();
+        expect(partners.status, partnersText).toBeGreaterThanOrEqual(500);
+        expect(partnersText).not.toContain("has_active_pledge");
       }));
 
     it("creates two postgres-owned functions, one of them for signed-in callers only", async () => {

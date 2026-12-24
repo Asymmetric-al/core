@@ -18066,6 +18066,18 @@ export type Database = {
         Args: { p_tenant_id: string; p_user_id: string | null };
         Returns: string[];
       };
+      add_bank_account: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_currency: string | null;
+          p_label: string | null;
+          p_last4: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       add_partner: {
         Args: {
           p_frequency: string | null;
@@ -18878,6 +18890,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      check_bank_statement: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_file_id: string | null;
+          p_file_sha256: string | null;
+          p_left_out: number[] | null;
+          p_legal_entity_id: string | null;
+          p_replaces_statement_id: string | null;
+          p_rows: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       check_correction_receipt_claim_current: {
         Args: {
           p_adjustment_id: string | null;
@@ -19217,6 +19242,21 @@ export type Database = {
           p_legal_entity_id: string | null;
           p_reason: string | null;
           p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      confirm_bank_evidence: {
+        Args: {
+          p_amount_minor: number | null;
+          p_bank_account_id: string | null;
+          p_bank_date: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_direction: string | null;
+          p_explanation: string | null;
+          p_legal_entity_id: string | null;
+          p_replaces_observation_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -20654,6 +20694,25 @@ export type Database = {
         };
         Returns: boolean;
       };
+      import_bank_statement: {
+        Args: {
+          p_accepts_changes: boolean | null;
+          p_bank_account_id: string | null;
+          p_command_id: string | null;
+          p_comparison_sha256: string | null;
+          p_correlation_id: string | null;
+          p_file_byte_size: number | null;
+          p_file_id: string | null;
+          p_file_sha256: string | null;
+          p_left_out: number[] | null;
+          p_legal_entity_id: string | null;
+          p_reading: Json | null;
+          p_replaces_statement_id: string | null;
+          p_rows: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
       inbound_email_ensure_routing_review: {
         Args: {
@@ -21560,6 +21619,12 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      missionary_partners_with_gifts: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+        }[];
+      };
       missionary_posted_effective_lines: {
         Args: { p_date_from?: string | null };
         Returns: {
@@ -21999,6 +22064,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      open_bank_statement_file: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
       open_data_import_plan: {
         Args: {
           p_content: string | null;
@@ -22079,6 +22148,10 @@ export type Database = {
           p_held_token: number | null;
           p_pause_seconds: number | null;
         };
+        Returns: Json;
+      };
+      pending_bank_statement_file: {
+        Args: { p_file_id: string | null };
         Returns: Json;
       };
       pin_organization_fund: {
@@ -22589,6 +22662,19 @@ export type Database = {
         Returns: Json;
       };
       read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
+      read_bank_evidence: {
+        Args: {
+          p_bank_account_id: string | null;
+          p_before_date: string | null;
+          p_before_observation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_statement_id: string | null;
+          p_tenant_id: string;
+          p_with_earlier: boolean | null;
+        };
+        Returns: Json;
+      };
       read_contribution_approval_policy: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
@@ -24674,6 +24760,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_bank_statement_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_name: string | null;
+        };
+        Returns: Json;
+      };
       start_care_media_upload: {
         Args: {
           p_byte_size: number | null;
@@ -25385,6 +25479,28 @@ export type Database = {
           observed_at: string;
           record_name: string;
         }[];
+      };
+      withdraw_bank_evidence: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_observation_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      withdraw_bank_statement: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_statement_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       withdraw_ministry_update: {
         Args: {
