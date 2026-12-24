@@ -866,6 +866,10 @@ const SERVES_NO_WORKER_NAME = {
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
+    "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+  "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
+    "rows of the bank statement the caller just gave it",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
@@ -890,6 +894,8 @@ const SERVES_NO_WORKER_NAME = {
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_connection(uuid,uuid)":
     "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
+  "tenant_guard.confirm_accounting_connection(uuid,uuid,uuid,uuid,text,text,uuid,uuid)":
+    "a legal entity's name, when its company is out of the sign-in's reach",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",

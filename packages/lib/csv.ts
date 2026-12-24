@@ -55,6 +55,16 @@ function isCsvObject(value: CsvCell): value is Extract<Json, object> {
   return typeof value === "object" && value !== null;
 }
 
+export function startsFormula(text: string): boolean {
+  let index = 0;
+
+  while (SPREADSHEET_IGNORABLE_LEADING_CHARS.has(text.charAt(index))) {
+    index += 1;
+  }
+
+  return FORMULA_TRIGGER_CHARS.has(text.charAt(index));
+}
+
 /**
  * Serialize a single value into a safe, RFC 4180 CSV field.
  *
@@ -85,17 +95,7 @@ export function csvSafeCell(value: CsvCell): string {
     raw = String(value);
   }
 
-  let formulaProbeIndex = 0;
-
-  while (
-    SPREADSHEET_IGNORABLE_LEADING_CHARS.has(raw.charAt(formulaProbeIndex))
-  ) {
-    formulaProbeIndex += 1;
-  }
-
-  const neutralized = FORMULA_TRIGGER_CHARS.has(raw.charAt(formulaProbeIndex))
-    ? `'${raw}`
-    : raw;
+  const neutralized = startsFormula(raw) ? `'${raw}` : raw;
 
   return `"${neutralized.replaceAll('"', '""')}"`;
 }

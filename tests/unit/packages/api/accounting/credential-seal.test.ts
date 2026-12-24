@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import {
+  loginDigest,
   openCredentials,
   sealCredentials,
 } from "../../../../../packages/api/src/admin/accounting/credential-seal";
@@ -87,5 +90,24 @@ describe("the encrypted credentials of an accounting provider", () => {
     expect(
       openCredentials({ sealed: "", keyId }, context, { current: OLD }),
     ).toBeNull();
+  });
+});
+
+describe("the digest of an accounting provider's login", () => {
+  const app = { provider: "xero", clientId: "client" } as const;
+  const login = "1a2b3c4d-0000-4000-8000-000000000001";
+
+  it("is one value for one login of one app, whatever the credential key", () => {
+    const digest = loginDigest(app, login);
+    expect(digest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(loginDigest(app, login)).toBe(digest);
+    expect(loginDigest({ ...app, clientId: "other" }, login)).not.toBe(digest);
+    expect(loginDigest(app, login.replace("1a", "2a"))).not.toBe(digest);
+  });
+
+  it("isn't the plain digest of the login", () => {
+    expect(loginDigest(app, login)).not.toBe(
+      createHash("sha256").update(login).digest("hex"),
+    );
   });
 });

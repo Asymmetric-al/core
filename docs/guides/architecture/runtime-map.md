@@ -150,6 +150,17 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting`                                        | Node.js (no `runtime` segment export) | Caller-session Accounting doorway and setup (`withOperation`)           |
 | admin      | `/api/admin/accounting/mapping`                                | Node.js (no `runtime` segment export) | Caller-session funds of missionaries, read and use (`withOperation`)    |
 | admin      | `/api/admin/accounting/policy`                                 | Node.js (no `runtime` segment export) | Caller-session accounting rules, read and confirm (`withOperation`)     |
+| admin      | `/api/admin/accounting/bank`                                   | Node.js (no `runtime` segment export) | Caller-session bank activity, read (`withOperation`)                    |
+| admin      | `/api/admin/accounting/bank/accounts`                          | Node.js (no `runtime` segment export) | Caller-session bank account, added (`withOperation`)                    |
+| admin      | `/api/admin/accounting/bank/confirmations`                     | Node.js (no `runtime` segment export) | Caller-session bank activity confirmed by hand (`withOperation`)        |
+| admin      | `/api/admin/accounting/bank/confirmations/withdraw`            | Node.js (no `runtime` segment export) | Caller-session withdrawal of a confirmation (`withOperation`)           |
+| admin      | `/api/admin/accounting/bank/files`                             | Node.js (no `runtime` segment export) | Caller-session upload link for a statement's file (`withOperation`)     |
+| admin      | `/api/admin/accounting/bank/files/[fileId]`                    | Node.js (no `runtime` segment export) | Caller-session download of a kept statement's file (`withOperation`)    |
+| admin      | `/api/admin/accounting/bank/files/check`                       | Node.js (no `runtime` segment export) | Caller-session check of an uploaded file (`withOperation`)              |
+| admin      | `/api/admin/accounting/bank/statements`                        | Node.js (no `runtime` segment export) | Caller-session import of a bank statement (`withOperation`)             |
+| admin      | `/api/admin/accounting/bank/statements/check`                  | Node.js (no `runtime` segment export) | Caller-session look at an import before it happens (`withOperation`)    |
+| admin      | `/api/admin/accounting/bank/statements/columns`                | Node.js (no `runtime` segment export) | Caller-session reading of a file's columns (`withOperation`)            |
+| admin      | `/api/admin/accounting/bank/statements/withdraw`               | Node.js (no `runtime` segment export) | Caller-session withdrawal of a statement (`withOperation`)              |
 | admin      | `/api/admin/accounting/terms`                                  | Node.js (no `runtime` segment export) | Caller-session donor terms, read and decide (`withOperation`)           |
 | admin      | `/api/admin/accounting/books`                                  | Node.js (no `runtime` segment export) | Caller-session books, read and prepare (`withOperation`)                |
 | admin      | `/api/admin/accounting/books/abandon`                          | Node.js (no `runtime` segment export) | Caller-session end of a preparation (`withOperation`)                   |
@@ -168,6 +179,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)            |
 | admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)              |
 | admin      | `/api/admin/accounting/connection/quickbooks/callback`         | Node.js (no `runtime` segment export) | Caller-session return from QuickBooks (`withOperation`)                 |
+| admin      | `/api/admin/accounting/connection/xero/callback`               | Node.js (no `runtime` segment export) | Caller-session return from Xero (`withOperation`)                       |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |

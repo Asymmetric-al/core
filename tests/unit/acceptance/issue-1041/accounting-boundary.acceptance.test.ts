@@ -8,8 +8,13 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
+const BANK_SERVICES = [
+  "packages/api/src/admin/accounting/bank-service.ts",
+  "packages/api/src/admin/accounting/bank-statement-service.ts",
+];
+
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_period_changes|native_period|accounting_entry_(lines|closed|complete)|native_entry|(read|preview|post)_accounting_entr|read_accounting_periods|change_accounting_period|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect|accounting_release|accounting_evidence_artifacts|accounting_terms_|accounting_line_terms|(read|decide)_accounting_donor_terms|native_expense_problems|native_shared_cost_left/u;
+  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_period_changes|native_period|accounting_entry_(lines|closed|complete)|native_entry|(read|preview|post)_accounting_entr|read_accounting_periods|change_accounting_period|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect|accounting_release|accounting_evidence_artifacts|accounting_terms_|accounting_line_terms|(read|decide)_accounting_donor_terms|native_expense_problems|native_shared_cost_left|accounting_connection_candidates|place_accounting_login|tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations|read_bank_evidence|add_bank_account|(check|import|withdraw)_bank_statement|(start|pending|open)_bank_statement_file|(confirm|withdraw)_bank_evidence/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -33,9 +38,11 @@ function filesNamingTheDatabase() {
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting table and commands in the service alone, besides the generated types", () => {
+  it("names the accounting tables and commands in the services alone, besides the kind of its file and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
+      ...BANK_SERVICES,
       SERVICE,
+      "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
     ]);
   });
@@ -44,7 +51,7 @@ describe("AL-1041: one way in to Accounting", () => {
     const service = read(SERVICE);
 
     expect(service).not.toMatch(
-      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_period_changes|private\.accounting_entr|accounting_entry_lines|accounting_mapping_|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_release_gifts|accounting_evidence_artifacts|accounting_terms_/u,
+      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_period_changes|private\.accounting_entr|accounting_entry_lines|accounting_mapping_|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_release_gifts|accounting_evidence_artifacts|accounting_terms_|accounting_connection_candidates/u,
     );
     expect(service).not.toContain(".from(");
     expect(
@@ -53,6 +60,7 @@ describe("AL-1041: one way in to Accounting", () => {
         ?.map((call) => call.replace(/\s+/u, "")),
     ).toStrictEqual([
       '.rpc("reject_accounting_connection"',
+      '.rpc("place_accounting_login"',
       '.rpc("read_accounting_doorway"',
       '.rpc("start_accounting_setup"',
       '.rpc("read_accounting_policy"',
@@ -83,6 +91,28 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("confirm_accounting_connection"',
       '.rpc("read_accounting_donor_terms"',
       '.rpc("decide_accounting_donor_terms"',
+    ]);
+  });
+
+  it("never touches a bank table from the bank services, only their seven commands", () => {
+    const services = BANK_SERVICES.map(read).join("\n");
+
+    expect(services).not.toMatch(
+      /tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations/u,
+    );
+    expect(services).not.toContain(".from(");
+    expect(
+      services
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
+      '.rpc("read_bank_evidence"',
+      '.rpc("add_bank_account"',
+      '.rpc("withdraw_bank_statement"',
+      '.rpc("confirm_bank_evidence"',
+      '.rpc("withdraw_bank_evidence"',
+      '.rpc("check_bank_statement"',
+      '.rpc("import_bank_statement"',
     ]);
   });
 
@@ -138,6 +168,33 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
+      ["bank", "GET"],
+      ["bank/accounts", "ACCOUNT as POST"],
+      ["bank/confirmations", "CONFIRMATION as POST"],
+      ["bank/confirmations/withdraw", "WITHDRAWAL as POST"],
+      ["bank/statements/withdraw", "STATEMENT_WITHDRAWAL as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/bank";`);
+    }
+
+    for (const [route, exported] of [
+      ["bank/files", "FILE as POST"],
+      ["bank/files/check", "FILE_CHECK as POST"],
+      ["bank/files/[fileId]", "FILE_DOWNLOAD as GET"],
+      ["bank/statements", "STATEMENT as POST"],
+      ["bank/statements/check", "CHECK as POST"],
+      ["bank/statements/columns", "COLUMNS as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/bank-statements";`,
+      );
+    }
+
+    for (const [route, exported] of [
       ["entries", "GET, POST"],
       ["entries/preview", "PREVIEW as POST"],
       ["entries/[entryId]", "ENTRY as GET"],
@@ -154,6 +211,7 @@ describe("AL-1041: one way in to Accounting", () => {
       ["connection/begin", "BEGIN as POST"],
       ["connection/confirm", "CONFIRM as POST"],
       ["connection/quickbooks/callback", "CALLBACK as GET"],
+      ["connection/xero/callback", "CALLBACK as GET"],
     ]) {
       expect(
         read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
@@ -163,6 +221,12 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const file of [
+      "bank.ts",
+      "bank-reading.ts",
+      "bank-answer.ts",
+      "bank-rows.ts",
+      "bank-statements.ts",
+      "bank-words.ts",
       "entries.ts",
       "entries-rows.ts",
       "index.ts",
@@ -188,7 +252,7 @@ describe("AL-1041: one way in to Accounting", () => {
       );
     }
 
-    for (const file of ["credential-seal.ts", "quickbooks.ts"]) {
+    for (const file of ["credential-seal.ts", "quickbooks.ts", "xero.ts"]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
         /\.rpc\(|(?<!\bBuffer)\.from\(|supabase/u,
       );
@@ -200,6 +264,16 @@ describe("AL-1041: one way in to Accounting", () => {
       "accounting-api.ts",
       "accounts.tsx",
       "amounts.ts",
+      "bank-api.ts",
+      "bank-forms.tsx",
+      "bank-import-columns.tsx",
+      "bank-import-look.tsx",
+      "bank-import.tsx",
+      "bank-reading-words.ts",
+      "bank-rows.tsx",
+      "bank-statements.tsx",
+      "bank-words.ts",
+      "bank.tsx",
       "books-form.tsx",
       "books-funds.tsx",
       "books-preparation.tsx",
@@ -250,6 +324,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "rule-list.tsx",
       "started-books.tsx",
       "text-field.tsx",
+      "use-bank.ts",
       "use-change.tsx",
       "use-chart-change.tsx",
       "use-chart.tsx",
@@ -266,6 +341,7 @@ describe("AL-1041: one way in to Accounting", () => {
     expect(new Set(page.match(/@asym\/api\/[a-z/-]+/gu))).toStrictEqual(
       new Set([
         "@asym/api/admin/accounting/answer",
+        "@asym/api/admin/accounting/bank-answer",
         "@asym/api/admin/accounting/chart-answer",
         "@asym/api/admin/accounting/connection-answer",
         "@asym/api/admin/accounting/entries-answer",
@@ -273,6 +349,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/mapping-answer",
         "@asym/api/admin/accounting/terms-answer",
         "@asym/api/admin/accounting/periods-answer",
+        "@asym/api/money",
         "@asym/api/admin/accounting/native-choices",
         "@asym/api/admin/accounting/releases-answer",
       ]),

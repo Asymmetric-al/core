@@ -2862,7 +2862,16 @@
   {
     "file": "packages/api/src/shared/request-session-client.ts",
     "scope": "production",
-    "line": 50,
+    "line": 21,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "ofThisRequest",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/shared/request-session-client.ts",
+    "scope": "production",
+    "line": 66,
     "column": 1,
     "kind": "wrapper",
     "name": "createBearerSessionClient",
@@ -2871,8 +2880,17 @@
   {
     "file": "packages/api/src/shared/request-session-client.ts",
     "scope": "production",
-    "line": 69,
+    "line": 85,
     "column": 10,
+    "kind": "call",
+    "name": "ofThisRequest",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/shared/request-session-client.ts",
+    "scope": "production",
+    "line": 86,
+    "column": 5,
     "kind": "factory",
     "name": "createServerClient",
     "database": "generated",
@@ -2881,7 +2899,7 @@
   {
     "file": "packages/api/src/shared/request-session-client.ts",
     "scope": "production",
-    "line": 90,
+    "line": 108,
     "column": 1,
     "kind": "wrapper",
     "name": "createRequestSessionClient",
@@ -2890,8 +2908,8 @@
   {
     "file": "packages/api/src/shared/request-session-client.ts",
     "scope": "production",
-    "line": 94,
-    "column": 17,
+    "line": 113,
+    "column": 5,
     "kind": "call",
     "name": "createBearerSessionClient",
     "database": "generated"
@@ -2899,8 +2917,17 @@
   {
     "file": "packages/api/src/shared/request-session-client.ts",
     "scope": "production",
-    "line": 95,
+    "line": 114,
     "column": 5,
+    "kind": "call",
+    "name": "ofThisRequest",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/shared/request-session-client.ts",
+    "scope": "production",
+    "line": 115,
+    "column": 13,
     "kind": "call",
     "name": "createClient",
     "database": "generated"
@@ -2962,7 +2989,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 424,
+    "line": 434,
     "column": 1,
     "kind": "wrapper",
     "name": "requireMediaAdminClient",
@@ -2971,7 +2998,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 425,
+    "line": 435,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
@@ -2980,7 +3007,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 927,
+    "line": 937,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -2989,7 +3016,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1184,
+    "line": 1194,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -2998,7 +3025,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1719,
+    "line": 1729,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3007,7 +3034,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2076,
+    "line": 2086,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3016,7 +3043,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2269,
+    "line": 2279,
     "column": 45,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3025,7 +3052,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2286,
+    "line": 2296,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3034,7 +3061,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2304,
+    "line": 2314,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3043,7 +3070,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2324,
+    "line": 2334,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3052,7 +3079,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2338,
+    "line": 2348,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3061,8 +3088,53 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2366,
+    "line": 2376,
     "column": 18,
+    "kind": "call",
+    "name": "requireMediaAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/storage/media-store.ts",
+    "scope": "production",
+    "line": 2408,
+    "column": 5,
+    "kind": "call",
+    "name": "requireMediaAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/storage/media-store.ts",
+    "scope": "production",
+    "line": 2425,
+    "column": 5,
+    "kind": "call",
+    "name": "requireMediaAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/storage/media-store.ts",
+    "scope": "production",
+    "line": 2442,
+    "column": 5,
+    "kind": "call",
+    "name": "requireMediaAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/storage/media-store.ts",
+    "scope": "production",
+    "line": 2459,
+    "column": 5,
+    "kind": "call",
+    "name": "requireMediaAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/storage/media-store.ts",
+    "scope": "production",
+    "line": 2469,
+    "column": 39,
     "kind": "call",
     "name": "requireMediaAdminClient",
     "database": "generated"
@@ -5868,7 +5940,7 @@
   {
     "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
     "scope": "test",
-    "line": 172,
+    "line": 185,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
@@ -5880,6 +5952,16 @@
     "scope": "test",
     "line": 117,
     "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-1086/bank-evidence-harness.ts",
+    "scope": "test",
+    "line": 527,
+    "column": 20,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",
@@ -5978,6 +6060,97 @@
     "column": 19,
     "kind": "call",
     "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 73,
+    "column": 18,
+    "kind": "wrapper",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 74,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 79,
+    "column": 17,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 81,
+    "column": 21,
+    "kind": "wrapper",
+    "name": "browserOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 82,
+    "column": 5,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 89,
+    "column": 37,
+    "kind": "call",
+    "name": "browserOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 108,
+    "column": 28,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 293,
+    "column": 17,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 294,
+    "column": 21,
+    "kind": "call",
+    "name": "browserOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 295,
+    "column": 36,
+    "kind": "call",
+    "name": "browserOf",
     "database": "generated"
   },
   {
@@ -8194,7 +8367,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 89,
+    "line": 93,
     "column": 14,
     "kind": "factory",
     "name": "createClient",
@@ -8204,7 +8377,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 109,
+    "line": 113,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
@@ -8214,7 +8387,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 127,
+    "line": 131,
     "column": 29,
     "kind": "factory",
     "name": "createClient",
@@ -8224,7 +8397,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/private-files.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 210,
+    "line": 214,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -16963,6 +17136,60 @@
     "name": "createServerClient",
     "database": "other",
     "generic": "ObservedDatabase"
+  },
+  {
+    "file": "tests/unit/packages/api/files/private-file-session.test.ts",
+    "scope": "test",
+    "line": 72,
+    "column": 24,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/files/private-file-session.test.ts",
+    "scope": "test",
+    "line": 81,
+    "column": 21,
+    "kind": "call",
+    "name": "createBearerSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/files/private-file-store.test.ts",
+    "scope": "test",
+    "line": 148,
+    "column": 18,
+    "kind": "wrapper",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/files/private-file-store.test.ts",
+    "scope": "test",
+    "line": 149,
+    "column": 5,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/files/private-file-store.test.ts",
+    "scope": "test",
+    "line": 168,
+    "column": 12,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/files/private-file-store.test.ts",
+    "scope": "test",
+    "line": 169,
+    "column": 46,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/giving-receipt-record.test.ts",

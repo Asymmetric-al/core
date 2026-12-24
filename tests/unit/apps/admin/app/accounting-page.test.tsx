@@ -20,6 +20,7 @@ import {
   accountingSourceSchema,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { AccountingSource } from "../../../../../packages/api/src/admin/accounting/answer";
+import type { BankEvidence } from "../../../../../packages/api/src/admin/accounting/bank-answer";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -51,6 +52,19 @@ function found(started = false, statuses: Statuses = {}) {
   };
 }
 
+const bankWith = (accounts: BankEvidence["accounts"]) =>
+  Response.json({
+    state: "found",
+    evidence: {
+      legalEntityId: ENTITY,
+      today: "2026-12-22",
+      accounts,
+      statements: [],
+      observations: [],
+      hasMore: false,
+    } satisfies BankEvidence,
+  });
+
 const answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
   read: () => Promise.resolve(Response.json(found())),
@@ -58,6 +72,7 @@ const answers = {
     Promise.resolve(
       Response.json({ state: "blocked", reason: "setup_not_started" }),
     ),
+  bank: () => Promise.resolve(bankWith([])),
   write: () =>
     Promise.resolve(
       Response.json({
@@ -104,6 +119,10 @@ function show() {
 
     if (url === `${URL}/policy` || url === `${URL}/books`) {
       return await answers.policy();
+    }
+
+    if (url.startsWith(`${URL}/bank?`)) {
+      return await answers.bank();
     }
 
     requests(url, init);
@@ -164,6 +183,7 @@ describe("AL-1041: the Accounting page", () => {
   it("shows five separate records, each with its state in words", async () => {
     const view = show();
     const list = await view.findByRole("list", { name: "Accounting records" });
+    await within(list).findByRole("listitem", { name: "Bank: Not set up yet" });
 
     expect(
       within(list)
@@ -176,6 +196,30 @@ describe("AL-1041: the Accounting page", () => {
       "Asym releases: Not available yet",
       "Books: Not managed in Asym",
     ]);
+  });
+
+  it.each([
+    [
+      "Set up",
+      () =>
+        Promise.resolve(
+          bankWith([
+            {
+              bankAccountId: "bbbbbbbb-0000-4000-8000-00000000000a",
+              label: "Operating",
+              last4: "4821",
+              currency: "usd",
+            },
+          ]),
+        ),
+    ],
+    ["Couldn’t check", refused(500, "x")],
+  ])("says %s for the bank as its own answer shows", async (words, bank) => {
+    answers.bank = bank;
+    const view = show();
+    await expect(
+      view.findByRole("listitem", { name: `Bank: ${words}` }),
+    ).resolves.toBeTruthy();
   });
 
   it.each([false, true])(
