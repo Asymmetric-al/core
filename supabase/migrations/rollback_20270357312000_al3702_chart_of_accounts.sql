@@ -1,4 +1,4 @@
--- Rollback of 20270357298000_al3702_chart_of_accounts.sql. Operator use only; the
+-- Rollback of 20270357312000_al3702_chart_of_accounts.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any account, request about one or designation exists, while a preparation carries a
