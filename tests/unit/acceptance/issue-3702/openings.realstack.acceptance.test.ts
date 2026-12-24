@@ -522,6 +522,31 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
+      it.each([
+        ["accounting_gift_disputes", "$1, $2"],
+        ["accounting_gift_changes_since", "$1, $2, DATE '2026-01-01'"],
+        ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
+      ])(
+        "answers %s only for the organization that is entered",
+        async (name, given) => {
+          await inTx(db, async () => {
+            const { org } = await ready();
+            const other = await ready();
+            await role(db, null);
+            await db.query(
+              "SELECT set_config('app.current_tenant_id', $1, true)",
+              [other.org.tenant],
+            );
+            await expect(
+              db.query(`SELECT * FROM private.${name}(${given})`, [
+                org.tenant,
+                org.entity,
+              ]),
+            ).rejects.toThrow("another organization is entered");
+          });
+        },
+      );
+
       it("doesn't count a refund that failed", async () => {
         await inTx(db, async () => {
           const { org, side, gift } = await inNewYork();

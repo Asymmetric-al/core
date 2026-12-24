@@ -28,11 +28,13 @@ DROP FUNCTION public.keep_opening_file(UUID, UUID, UUID, TEXT, TEXT, UUID);
 DROP FUNCTION public.start_opening_file(TEXT, TEXT, BIGINT);
 DROP FUNCTION public.pending_opening_file(UUID);
 DROP FUNCTION public.open_opening_file(UUID);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.read_opening_package(UUID, UUID, BIGINT);
 DROP FUNCTION tenant_guard.keep_opening_file(UUID, UUID, UUID, TEXT, TEXT, UUID);
 DROP FUNCTION tenant_guard.start_opening_file(UUID, TEXT, TEXT, BIGINT);
 DROP FUNCTION tenant_guard.pending_opening_file(UUID, UUID);
 DROP FUNCTION tenant_guard.open_opening_file(UUID, UUID);
+RESET ROLE;
 
 DROP TRIGGER accounting_entries_opening ON private.accounting_entries;
 DROP TRIGGER accounting_native_decisions_opening ON private.accounting_native_decisions;
