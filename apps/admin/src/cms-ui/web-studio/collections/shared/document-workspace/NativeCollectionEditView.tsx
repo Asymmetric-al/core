@@ -1048,9 +1048,12 @@ function NativeDocumentFormBridge({
 
   return (
     <>
+      <DocumentLeaveGuard
+        isUnsaved={modified}
+        payloadAsksOnLinks={!studioConfig.hasDrafts}
+      />
       {studioConfig.hasDrafts ? (
         <>
-          <DocumentLeaveGuard />
           <DocumentUndoneText status={saveStatus} />
           <DocumentSaveAnnouncer
             isPaused={needsFixes(saveState)}
