@@ -230,12 +230,23 @@ const CALLS = [
   ],
 ] as const;
 
+const session = { fresh: true };
+
 type Handler = (typeof CALLS)[number][1];
 
 async function database(url: URL, request: Request): Promise<Response> {
   const name = url.pathname.slice("/rest/v1/rpc/".length);
 
   if (name === "check_staff_session") {
+    if (!session.fresh) {
+      return Response.json({
+        state: "active",
+        user_id: carer.userId,
+        session_id: "session",
+        proof: null,
+      });
+    }
+
     return await staffRpc(url, request, carer.userId, TENANT, rpc);
   }
 
@@ -276,6 +287,7 @@ async function ask(
 
 beforeEach(() => {
   rpc.mockReset();
+  session.fresh = true;
   serve();
 });
 
@@ -347,6 +359,22 @@ describe("sealed Member Care routes (AL-2899)", () => {
       expect(rpc).not.toHaveBeenCalled();
     },
   );
+
+  it("asks for a fresh sign-in before emergency access, and for nothing else", async () => {
+    session.fresh = false;
+    const refused = await ask(startEmergency, "POST", "", { reason: REASON });
+    expect(refused.status).toBe(403);
+    expect(answered.parse(await refused.json()).code).toBe(
+      "FRESH_PROOF_REQUIRED",
+    );
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValue({
+      data: { cases: [], emergency: null },
+      error: null,
+    });
+    const read = await ask(readCases, "GET");
+    expect(read.status).toBe(200);
+  });
 
   it.each([
     ["SEALED_CARE_OWN_RECORD", 403, "your own record"],

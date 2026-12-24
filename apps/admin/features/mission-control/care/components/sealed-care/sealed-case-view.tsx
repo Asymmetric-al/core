@@ -206,6 +206,7 @@ export function SealedCaseView({ caseId }: { caseId: string }) {
     <PageShell
       title={TITLE}
       density="compact"
+      contentClassName="flex flex-col gap-6"
       actions={<CaseActions sealed={sealed} />}
     >
       {emergencyOnly && sealed.emergency ? (

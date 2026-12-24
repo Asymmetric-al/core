@@ -169,6 +169,7 @@ export function CaseNotes({
                       <Button
                         size="sm"
                         variant="ghost"
+                        className="-ms-3"
                         disabled={add.isPending}
                         onClick={() => {
                           setCorrects(entry.entry_no);

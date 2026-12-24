@@ -27,6 +27,17 @@
 -- Down: rollback_20270357170000_al2899_sealed_care_cases.sql, which refuses
 -- while a case or a use of emergency access is on record.
 --
+-- Recovery. The file is one transaction and is not written to run twice: a run
+-- lost between its COMMIT and its ledger row stops on the next run at its first
+-- CREATE TABLE (private.sealed_care_cases, 42P07) and changes nothing. This file
+-- has committed when this read-only check is true:
+-- Check begins
+-- SELECT pg_catalog.to_regprocedure('public.review_sealed_care_emergency(uuid,text)') IS NOT NULL AS committed;
+-- Check ends
+-- Then follow the steps of docs/ops/release-job.md, "If the migration
+-- committed but its ledger row is missing", with this check and this file's
+-- version, 20270357170000, in place of the section's own.
+--
 -- EXPAND-EXCEPTION: the REVOKE takes back the schema CREATE this same transaction grants to tenant_guard for the owner of the new functions; no lasting privilege is removed. issue=AL-2899
 
 BEGIN;
