@@ -1,0 +1,929 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { migrationBody } from "../issue-2674/harness";
+import { readInteger, readRow, readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  endClean,
+  inTx,
+  outcomeOf,
+  replica,
+  requiredFixture,
+  role,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
+import type { Staff } from "../issue-2681/wp8a-rest1-harness";
+import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  answerHold,
+  daysPass,
+  dueOps,
+  giftDueIn,
+  HELD,
+  lastOp,
+  pausedGift,
+  pauseOp,
+  prepareSubscriptionEvent,
+  resumeOp,
+  shown,
+  subscriptionEvent,
+} from "./al813-pause-harness";
+import {
+  answerSkip,
+  claim,
+  dayFrom,
+  giftCount,
+  invoiceEvent,
+  invoiceFor,
+  lastAttempt,
+  makeDue,
+  report,
+  rowsOf,
+  skipOp,
+  skippableGift,
+} from "./al813-skip-harness";
+import type { Gift } from "./al813-skip-harness";
+import {
+  changeAmount,
+  changeCard,
+  donorStops,
+  endAttempts,
+  failedPayment,
+  NOT_PERFORMED,
+  readAttention,
+  staffStops,
+  startRequest,
+  UNKNOWN,
+} from "./monthly-requests-harness";
+
+const MIGRATION =
+  "supabase/migrations/20270357361100_al2671_settle_monthly_requests.sql";
+
+const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4) AS r";
+
+const WHY = "Checked the subscription with the payment provider";
+
+const NOT_CURRENT = { ok: false, code: "40001" };
+
+type Outcome = "in_place" | "not_in_place" | "dismissed";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 staff settle or dismiss a monthly gift follow-up",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    const other = new Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+      await other.connect();
+    });
+
+    afterAll(async () => {
+      await other.end();
+      await endClean(db);
+    });
+
+    const close = (
+      client: Client,
+      who: Staff,
+      item: string,
+      outcome: string | null,
+      reason: string | null = WHY,
+    ) => asCaller(client, who, CLOSE_SQL, [who.tenant, item, outcome, reason]);
+
+    const finance = (gift: Gift) => staff(db, gift.side, "finance");
+
+    async function openItem(who: Staff) {
+      const items = await readAttention(db, who);
+      expect(items).toHaveLength(1);
+
+      return requiredFixture(items[0]);
+    }
+
+    async function stored(gift: Gift) {
+      const [item] = await rowsOf(
+        db,
+        `SELECT a.status AS item, a.resolved_at IS NOT NULL AS resolved, a.dismissed_at IS NOT NULL AS dismissed,
+                t.status AS task, t.completed_at IS NOT NULL AS completed, t.dismissed_reason AS reason
+           FROM public.mission_control_attention_items AS a
+           JOIN public.mission_control_tasks AS t ON t.id=a.task_id
+          WHERE a.tenant_id=$1`,
+        [gift.side.tenant],
+      );
+
+      return item;
+    }
+
+    const audits = (gift: Gift) =>
+      rowsOf(
+        db,
+        `SELECT user_id, action, resource_type, resource_id, details
+           FROM public.audit_logs WHERE tenant_id=$1 AND action LIKE 'monthly_gift%'`,
+        [gift.side.tenant],
+      );
+
+    const money = async (gift: Gift) => ({
+      gifts: await giftCount(db, gift),
+      group: await rowsOf(
+        db,
+        "SELECT * FROM public.recurring_groups WHERE id=$1",
+        [gift.group],
+      ),
+      cohort: await rowsOf(
+        db,
+        "SELECT * FROM public.recurring_cohorts WHERE id=$1",
+        [gift.cohort],
+      ),
+      legs: await rowsOf(
+        db,
+        "SELECT * FROM public.recurring_execution_legs WHERE cohort_id=$1",
+        [gift.cohort],
+      ),
+      requests: await rowsOf(
+        db,
+        "SELECT * FROM public.recurring_provider_ops WHERE cohort_id=$1 ORDER BY cohort_seq",
+        [gift.cohort],
+      ),
+      dates: await rowsOf(
+        db,
+        "SELECT * FROM public.recurring_occurrences WHERE cohort_id=$1 ORDER BY id",
+        [gift.cohort],
+      ),
+      invoices: await rowsOf(
+        db,
+        "SELECT * FROM public.recurring_invoices WHERE group_id=$1 ORDER BY id",
+        [gift.group],
+      ),
+      due: (await dueOps(db)).map((row) => readRow(row).id),
+    });
+
+    async function parkedStop() {
+      const gift = await skippableGift(db);
+      const who = await finance(gift);
+      const op = await donorStops(db, gift);
+      await endAttempts(db, op, UNKNOWN);
+
+      return { gift, who, op };
+    }
+
+    async function heldPayment() {
+      const gift = await skippableGift(db);
+      const invoice = invoiceFor(gift, gift.next);
+      await invoiceEvent(db, gift, "paid", {
+        ...invoice,
+        amount_due: invoice.amount_due + 100,
+      });
+
+      return gift;
+    }
+
+    async function blockedResume() {
+      const { gift, op } = await pausedGift(db);
+      await answerHold(db, gift, await resumeOp(db, gift), {
+        result: "refused",
+        errorCode: "collection_changed",
+        pauseCollection: HELD,
+      });
+
+      return { gift, op };
+    }
+
+    async function changedCollection() {
+      const gift = await giftDueIn(db, 10);
+      await subscriptionEvent(db, gift, {
+        behavior: "keep_as_draft",
+        resumes_at: null,
+      });
+      await answerHold(
+        db,
+        gift,
+        await lastOp(db, gift, "check_collection"),
+        shown(gift, { behavior: "keep_as_draft", resumesAt: null }),
+      );
+
+      return gift;
+    }
+
+    async function conflictingReports() {
+      const gift = await skippableGift(db);
+      const at = Math.floor(Date.now() / 1000) + 5;
+      await subscriptionEvent(db, gift, null, { at });
+      await subscriptionEvent(db, gift, null, { at, status: "past_due" });
+
+      return gift;
+    }
+
+    describe("the monthly tasks no screen showed", () => {
+      it.each<[string, () => Promise<Gift>, string, string]>([
+        [
+          "recurring_reconciliation",
+          heldPayment,
+          "Monthly payment review",
+          "A payment for a monthly gift does not match that gift, so no gift was recorded for it. Review the payment in Contributions.",
+        ],
+        [
+          "recurring_skip_paid",
+          async () => {
+            const gift = await skippableGift(db);
+            await answerSkip(db, gift, await skipOp(db, gift));
+            await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
+
+            return gift;
+          },
+          "Paid on a skipped date",
+          "A monthly gift was charged on a date the donor asked to skip. One gift was recorded. Ask the donor whether to keep or refund it.",
+        ],
+        [
+          "recurring_pause_paid",
+          async () => {
+            const gift = await giftDueIn(db, 2);
+            await answerHold(db, gift, await pauseOp(db, gift), HELD);
+            await daysPass(db, gift, 3);
+            await invoiceEvent(db, gift, "paid", invoiceFor(gift, dayFrom(-1)));
+
+            return gift;
+          },
+          "Paid while paused",
+          "A monthly gift was charged on a date the donor had paused. One gift was recorded. Ask the donor whether to keep or refund it.",
+        ],
+        [
+          "recurring_retry_fired",
+          async () => {
+            const gift = await skippableGift(db);
+            await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
+            await rowsOf(
+              db,
+              `SELECT private.recurring_case(i.tenant_id, i.id, e.id, 'retry_fired_anyway', 100, 100, 'usd')
+                 FROM public.recurring_invoices AS i
+                 JOIN public.stripe_connect_events AS e ON e.tenant_id=i.tenant_id
+                WHERE i.group_id=$1 LIMIT 1`,
+              [gift.group],
+            );
+
+            return gift;
+          },
+          "Unexpected monthly payment",
+          "The payment provider collected a failed monthly payment again after Core had turned that off. One gift was recorded. Check the retry settings with the payment provider.",
+        ],
+        [
+          "recurring_subscription_conflict",
+          conflictingReports,
+          "Monthly gift status",
+          "The payment provider sent two different reports about a monthly gift at the same moment, so Core kept the first one. Check the status of the subscription with the payment provider.",
+        ],
+        [
+          "recurring_resume_blocked",
+          async () => (await blockedResume()).gift,
+          "Monthly gift still paused",
+          "A paused monthly gift could not start again. Check the card and the subscription with the payment provider.",
+        ],
+        [
+          "recurring_collection_changed",
+          changedCollection,
+          "Monthly gift changed outside Core",
+          "The payment provider reported a change to the collection of a monthly gift that Core did not ask for. Ask who changed it, then check the subscription with the payment provider.",
+        ],
+        [
+          "recurring_pause_overran",
+          async () => {
+            const gift = await skippableGift(db);
+            await rowsOf(
+              db,
+              "SELECT private.recurring_group_task($1,$2,'recurring_pause_overran',$3,'Title','Text',false)",
+              [gift.side.tenant, gift.group, gift.next],
+            );
+
+            return gift;
+          },
+          "Monthly gift not taken",
+          "A monthly gift was not taken after its pause had ended, and it will not be collected later. Tell the donor if they expected it.",
+        ],
+      ])(
+        "shows %s to the staff who may correct gifts, and to no one else",
+        (issue, open, label, sentence) =>
+          inTx(db, async () => {
+            const gift = await open();
+            const item = await openItem(await finance(gift));
+
+            expect(item).toMatchObject({
+              issueType: issue,
+              issueLabel: label,
+              urgency: "high",
+              summary: `${sentence} Commitment ${gift.group}.`,
+              destination: "monthly_gifts",
+              contributionId: null,
+              donorId: null,
+            });
+            await expect(
+              readAttention(db, await staff(db, gift.side, "member_care")),
+            ).resolves.toEqual([]);
+            await expect(
+              readAttention(db, await staff(db, gift.other, "finance")),
+            ).resolves.toEqual([]);
+          }),
+      );
+
+      it("ends the item of a held payment when staff adopt that payment", () =>
+        inTx(db, async () => {
+          const gift = await heldPayment();
+          const who = await finance(gift);
+          await openItem(who);
+
+          const [held] = await rowsOf(
+            db,
+            "SELECT id, paid_cents::integer AS paid FROM public.recurring_invoice_cases WHERE tenant_id=$1",
+            [gift.side.tenant],
+          );
+
+          const [first, ...rest] = gift.lines;
+
+          const lines = [
+            {
+              line_id: requiredFixture(first).id,
+              amount_cents:
+                readInteger(readRow(held).paid) -
+                rest.reduce((sum, line) => sum + line.cents, 0),
+            },
+            ...rest.map((line) => ({
+              line_id: line.id,
+              amount_cents: line.cents,
+            })),
+          ];
+
+          expect(
+            outcomeOf(
+              await asCaller(
+                db,
+                await staff(db, gift.side, "admin"),
+                "SELECT public.adopt_recurring_invoice_case($1,$2,$3,$4) AS r",
+                [who.tenant, readRow(held).id, JSON.stringify(lines), WHY],
+              ),
+            ),
+          ).toMatchObject({ outcome: "adopted" });
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("ends the item of a blocked restart when the gift does start again", () =>
+        inTx(db, async () => {
+          const { gift } = await blockedResume();
+          const who = await finance(gift);
+          await openItem(who);
+
+          await answerHold(db, gift, await resumeOp(db, gift), null);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it.each<[string, () => Promise<Gift>]>([
+        ["a blocked restart", async () => (await blockedResume()).gift],
+        ["a change made elsewhere", changedCollection],
+        ["conflicting reports", conflictingReports],
+      ])("ends the item of %s when the gift itself ends", (_name, open) =>
+        inTx(db, async () => {
+          const gift = await open();
+          const who = await finance(gift);
+          await openItem(who);
+          await subscriptionEvent(db, gift, null, {
+            at: Math.floor(Date.now() / 1000) + 60,
+            status: "canceled",
+            type: "customer.subscription.deleted",
+          });
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }),
+      );
+    });
+
+    describe("settling what staff found at the provider", () => {
+      it.each<
+        [
+          string,
+          (gift: Gift) => Promise<string>,
+          typeof UNKNOWN | typeof NOT_PERFORMED,
+          Outcome,
+          "pending"?,
+        ]
+      >([
+        ["a stop", (gift: Gift) => donorStops(db, gift), UNKNOWN, "in_place"],
+        [
+          "an amount change",
+          (gift: Gift) => changeAmount(db, gift, 0),
+          UNKNOWN,
+          "in_place",
+        ],
+        [
+          "an amount change",
+          (gift: Gift) => changeAmount(db, gift, 0),
+          UNKNOWN,
+          "not_in_place",
+        ],
+        [
+          "an amount change that was not made",
+          (gift: Gift) => changeAmount(db, gift, 0),
+          NOT_PERFORMED,
+          "not_in_place",
+        ],
+        [
+          "a card change",
+          (gift: Gift) => changeCard(db, gift),
+          UNKNOWN,
+          "in_place",
+        ],
+        [
+          "a card change",
+          (gift: Gift) => changeCard(db, gift),
+          UNKNOWN,
+          "not_in_place",
+        ],
+        ["a skip", (gift: Gift) => skipOp(db, gift), UNKNOWN, "not_in_place"],
+        ["a pause", (gift: Gift) => pauseOp(db, gift), UNKNOWN, "not_in_place"],
+        [
+          "a failed payment",
+          async (gift: Gift) => (await failedPayment(db, gift)).op,
+          UNKNOWN,
+          "in_place",
+        ],
+        [
+          "a start",
+          (gift: Gift) => startRequest(db, gift),
+          UNKNOWN,
+          "not_in_place",
+          "pending",
+        ],
+      ])(
+        "records %s and closes its task, and changes neither the gift nor the request",
+        (_name, ask, answer, outcome, status) =>
+          inTx(db, async () => {
+            const gift = await skippableGift(db, status ? { status } : {});
+            const who = await finance(gift);
+            const op = await ask(gift);
+            await endAttempts(db, op, answer);
+            const item = await openItem(who);
+            const before = await money(gift);
+
+            expect(
+              outcomeOf(await close(db, who, item.id, outcome, `  ${WHY}  `)),
+            ).toEqual({
+              outcome: "settled",
+              item_id: item.id,
+              task_id: item.taskId,
+            });
+
+            await expect(money(gift)).resolves.toEqual(before);
+            await expect(readAttention(db, who)).resolves.toEqual([]);
+            await expect(stored(gift)).resolves.toEqual({
+              item: "resolved",
+              resolved: true,
+              dismissed: false,
+              task: "completed",
+              completed: true,
+              reason: null,
+            });
+            await expect(audits(gift)).resolves.toEqual([
+              {
+                user_id: who.user,
+                action: "monthly_gift_request_settled",
+                resource_type: "mission_control_task",
+                resource_id: item.taskId,
+                details: {
+                  item_id: item.id,
+                  issue_type: "recurring_request_unconfirmed",
+                  outcome,
+                  reason: WHY,
+                  assignment_id: who.assignment,
+                  group_id: gift.group,
+                  request_id: op,
+                  request_kind: requiredFixture(
+                    before.requests.map(readRow).find((row) => row.id === op),
+                  ).request_kind,
+                  request_status: answer === UNKNOWN ? "parked" : "dead_letter",
+                },
+              },
+            ]);
+          }),
+      );
+
+      it.each<[string, (gift: Gift) => Promise<string>]>([
+        ["a stop", (gift) => donorStops(db, gift)],
+        [
+          "a payment that may be collected again",
+          async (gift) => (await failedPayment(db, gift)).op,
+        ],
+      ])(
+        "keeps %s open while staff say it is not in place, because the donor can still be charged",
+        (_name, ask) =>
+          inTx(db, async () => {
+            const gift = await skippableGift(db);
+            const who = await finance(gift);
+            await endAttempts(db, await ask(gift), UNKNOWN);
+            const item = await openItem(who);
+
+            await expect(
+              close(db, who, item.id, "not_in_place"),
+            ).resolves.toMatchObject({ ok: false, code: "55000" });
+            await openItem(who);
+            await expect(audits(gift)).resolves.toEqual([]);
+          }),
+      );
+
+      it("reopens a settled stop when staff send it again and that ends the same way", () =>
+        inTx(db, async () => {
+          const { gift, who, op } = await parkedStop();
+          const item = await openItem(who);
+          outcomeOf(await close(db, who, item.id, "in_place"));
+
+          await staffStops(db, who, gift, 2);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+          await endAttempts(db, op, UNKNOWN);
+          await expect(openItem(who)).resolves.toMatchObject({ id: item.id });
+        }));
+
+      it("leaves a request alone that the provider has confirmed since", () =>
+        inTx(db, async () => {
+          const { gift, who, op } = await parkedStop();
+          const item = await openItem(who);
+          await replica(
+            db,
+            "UPDATE public.recurring_provider_ops SET status='linked', unknown_out=false, park_reason=NULL, parked_at=NULL WHERE id=$1",
+            [op],
+          );
+          const before = await money(gift);
+
+          await expect(
+            close(db, who, item.id, "in_place"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+          await expect(money(gift)).resolves.toEqual(before);
+          await expect(audits(gift)).resolves.toEqual([]);
+        }));
+
+      it("does not take a late answer of the worker for the request", () =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          const who = await finance(gift);
+          const op = await changeAmount(db, gift, 0);
+          await lastAttempt(db, op, false);
+          const claimed = await claim(db, op);
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_provider_ops SET lease_at=now()-interval '1 second' WHERE id=$1",
+            [op],
+          );
+          await makeDue(db, op);
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "parked",
+          });
+
+          const item = await openItem(who);
+          outcomeOf(await close(db, who, item.id, "not_in_place"));
+          const before = await money(gift);
+
+          await expect(
+            report(db, op, readInteger(claimed.attempt), {
+              result: "succeeded",
+              providerObjectId: gift.sub,
+              status: "active",
+            }),
+          ).resolves.toMatchObject({ outcome: "lease_lost" });
+          await expect(money(gift)).resolves.toEqual(before);
+          await expect(claim(db, op)).resolves.toMatchObject({
+            outcome: "not_due",
+          });
+          await expect(audits(gift)).resolves.toHaveLength(1);
+        }));
+    });
+
+    describe("dismissing", () => {
+      it("keeps the reason and the request, and stays dismissed when the same stop fails again", () =>
+        inTx(db, async () => {
+          const { gift, who, op } = await parkedStop();
+          const item = await openItem(who);
+          const before = await money(gift);
+
+          expect(
+            outcomeOf(await close(db, who, item.id, "dismissed")),
+          ).toMatchObject({ outcome: "dismissed" });
+          await expect(money(gift)).resolves.toEqual(before);
+          await expect(stored(gift)).resolves.toEqual({
+            item: "dismissed",
+            resolved: false,
+            dismissed: true,
+            task: "dismissed",
+            completed: false,
+            reason: WHY,
+          });
+          await expect(audits(gift)).resolves.toMatchObject([
+            {
+              user_id: who.user,
+              action: "monthly_gift_follow_up_dismissed",
+              details: { outcome: "dismissed", reason: WHY, request_id: op },
+            },
+          ]);
+
+          await staffStops(db, who, gift, 2);
+          await endAttempts(db, op, UNKNOWN);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("works for the other monthly follow-ups, whose payment stays held, and takes no other answer for them", () =>
+        inTx(db, async () => {
+          const gift = await heldPayment();
+          const who = await finance(gift);
+          const item = await openItem(who);
+
+          await expect(
+            close(db, who, item.id, "in_place"),
+          ).resolves.toMatchObject({ ok: false, code: "22023" });
+
+          const before = await money(gift);
+          outcomeOf(await close(db, who, item.id, "dismissed"));
+          await expect(money(gift)).resolves.toEqual(before);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+          await expect(stored(gift)).resolves.toMatchObject({
+            item: "dismissed",
+            task: "dismissed",
+            reason: WHY,
+          });
+          await expect(
+            rowsOf(
+              db,
+              "SELECT resolved_at FROM public.recurring_invoice_cases WHERE tenant_id=$1",
+              [gift.side.tenant],
+            ),
+          ).resolves.toEqual([{ resolved_at: null }]);
+          await expect(audits(gift)).resolves.toMatchObject([
+            {
+              action: "monthly_gift_follow_up_dismissed",
+              details: { issue_type: "recurring_reconciliation" },
+            },
+          ]);
+        }));
+    });
+
+    describe("refusals", () => {
+      it("asks for an answer it knows and a reason of 3 to 500 characters", () =>
+        inTx(db, async () => {
+          const { gift, who } = await parkedStop();
+          const { id } = await openItem(who);
+
+          for (const [outcome, reason] of [
+            ["cancelled", WHY],
+            [null, WHY],
+            ["dismissed", null],
+            ["dismissed", "  no  "],
+            ["dismissed", "x".repeat(501)],
+          ] as const) {
+            await expect(
+              close(db, who, id, outcome, reason),
+            ).resolves.toMatchObject({ ok: false, code: "22023" });
+          }
+
+          await openItem(who);
+          await expect(audits(gift)).resolves.toEqual([]);
+        }));
+
+      it("refuses staff who may not correct gifts, donors, and staff of another organization", () =>
+        inTx(db, async () => {
+          const { gift, who } = await parkedStop();
+          const { id } = await openItem(who);
+
+          await expect(
+            close(
+              db,
+              await staff(db, gift.side, "member_care"),
+              id,
+              "dismissed",
+            ),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(
+            close(db, gift.donor, id, "dismissed"),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(
+            close(db, await staff(db, gift.other, "finance"), id, "dismissed"),
+          ).resolves.toMatchObject({ ok: false, code: "P0002" });
+          await openItem(who);
+        }));
+
+      it("finds no follow-up of another kind, and none that does not exist", () =>
+        inTx(db, async () => {
+          const { gift, who } = await parkedStop();
+
+          const [receipt] = await rowsOf(
+            db,
+            `INSERT INTO public.mission_control_attention_items(tenant_id,dedupe_key,issue_type,summary)
+             VALUES ($1,'receipt','receipt_failed','A receipt') RETURNING id`,
+            [gift.side.tenant],
+          );
+
+          for (const id of [readText(readRow(receipt).id), randomUUID()]) {
+            await expect(
+              close(db, who, id, "dismissed"),
+            ).resolves.toMatchObject({ ok: false, code: "P0002" });
+          }
+        }));
+    });
+
+    describe("with two connections", () => {
+      async function committed<T>(work: () => Promise<T>) {
+        await db.query("BEGIN");
+
+        try {
+          const result = await work();
+          await db.query("COMMIT");
+
+          return result;
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+      }
+
+      async function race<First, Second>(
+        first: (client: Client) => Promise<First>,
+        second: (client: Client) => Promise<Second>,
+      ) {
+        const waiter = await pidOf(other);
+        await db.query("BEGIN");
+        await other.query("BEGIN");
+
+        try {
+          const won = await first(db);
+          await role(db, null);
+          const pending = second(other);
+          const waited = await blockedBy(db, waiter);
+          await db.query("COMMIT");
+          const followed = await pending;
+          await other.query("COMMIT");
+
+          return { won, waited, followed };
+        } finally {
+          await db.query("ROLLBACK");
+          await other.query("ROLLBACK");
+        }
+      }
+
+      const prepared = () =>
+        committed(async () => {
+          const { gift, who, op } = await parkedStop();
+          const second = await finance(gift);
+
+          return { gift, who, second, op, item: (await openItem(who)).id };
+        });
+
+      it("takes the first of two answers and tells the second person", async () => {
+        const { gift, who, second, item } = await prepared();
+
+        const result = await race(
+          (client) => close(client, who, item, "in_place"),
+          (client) => close(client, second, item, "dismissed"),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(outcomeOf(result.won)).toMatchObject({ outcome: "settled" });
+        expect(outcomeOf(result.followed)).toMatchObject({
+          outcome: "already_closed",
+        });
+        await inTx(db, async () => {
+          await expect(stored(gift)).resolves.toMatchObject({
+            item: "resolved",
+            task: "completed",
+            reason: null,
+          });
+          await expect(audits(gift)).resolves.toMatchObject([
+            { user_id: who.user, details: { outcome: "in_place" } },
+          ]);
+        });
+      });
+
+      it("lets one person dismiss a payment review that two open at once", async () => {
+        const { gift, who, second, item } = await committed(async () => {
+          const held = await heldPayment();
+          const first = await finance(held);
+
+          return {
+            gift: held,
+            who: first,
+            second: await finance(held),
+            item: (await openItem(first)).id,
+          };
+        });
+
+        const result = await race(
+          (client) => close(client, who, item, "dismissed"),
+          (client) => close(client, second, item, "dismissed"),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(outcomeOf(result.followed)).toMatchObject({
+          outcome: "already_closed",
+        });
+        await inTx(db, async () => {
+          await expect(audits(gift)).resolves.toMatchObject([
+            { user_id: who.user },
+          ]);
+        });
+      });
+
+      it("records nothing for a stop that another person has just sent again", async () => {
+        const { gift, who, second, op, item } = await prepared();
+
+        const result = await race(
+          (client) => staffStops(client, who, gift, 2),
+          (client) => close(client, second, item, "in_place"),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(outcomeOf(result.followed)).toMatchObject({
+          outcome: "already_closed",
+        });
+        await inTx(db, async () => {
+          await expect(audits(gift)).resolves.toEqual([]);
+          await expect(
+            rowsOf(
+              db,
+              "SELECT status FROM public.recurring_provider_ops WHERE id=$1",
+              [op],
+            ),
+          ).resolves.toEqual([{ status: "queued" }]);
+        });
+      });
+
+      it("lets a stop be sent again after another person settled it", async () => {
+        const { gift, who, second, op, item } = await prepared();
+
+        const result = await race(
+          (client) => close(client, second, item, "in_place"),
+          (client) => staffStops(client, who, gift, 2),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(result.followed).toMatchObject({
+          outcome: "already_stopping",
+          op_id: op,
+        });
+      });
+
+      it("records nothing when the provider confirms the stop at that moment", async () => {
+        const { gift, who, item, confirmed } = await prepared().then(
+          async (ready) => ({
+            ...ready,
+            confirmed: await committed(() =>
+              prepareSubscriptionEvent(db, ready.gift, null, {
+                status: "canceled",
+                type: "customer.subscription.deleted",
+              }),
+            ),
+          }),
+        );
+
+        const result = await race(confirmed, (client) =>
+          close(client, who, item, "in_place"),
+        );
+
+        expect(result.won).toMatchObject({ status: "cancelled" });
+        expect(result.waited).toBe(true);
+        expect(outcomeOf(result.followed)).toMatchObject({
+          outcome: "already_closed",
+        });
+        await inTx(db, async () => {
+          await expect(audits(gift)).resolves.toEqual([]);
+        });
+      });
+    });
+
+    it("finds tasks that were open before the migration, and its rollback removes only what it added", () =>
+      inTx(db, async () => {
+        const gift = await heldPayment();
+        const who = await finance(gift);
+        const { gift: stopping, who: stopper } = await parkedStop();
+        const { summary } = await openItem(who);
+
+        await db.query(
+          migrationBody(MIGRATION.replace("/2027", "/rollback_2027")),
+        );
+        await expect(readAttention(db, who)).resolves.toEqual([]);
+        await expect(
+          rowsOf(
+            db,
+            "SELECT status FROM public.mission_control_tasks WHERE tenant_id=$1",
+            [gift.side.tenant],
+          ),
+        ).resolves.toEqual([{ status: "open" }]);
+        await openItem(stopper);
+
+        await db.query(migrationBody(MIGRATION));
+        await expect(openItem(who)).resolves.toMatchObject({ summary });
+        await expect(stored(stopping)).resolves.toMatchObject({
+          item: "open",
+          task: "open",
+        });
+      }));
+  },
+);

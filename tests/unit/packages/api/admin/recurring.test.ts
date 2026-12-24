@@ -7,6 +7,7 @@ import { afterAll, aroundEach, describe, expect, it, vi } from "vitest";
 import {
   recurringCaseAdoptPOST,
   recurringCommitmentsGET,
+  recurringFollowUpClosePOST,
 } from "../../../../../packages/api/src/admin/contributions";
 import { recurringRoutes } from "../../../../../packages/api/src/admin/recurring/routes";
 
@@ -24,6 +25,8 @@ const DONOR = "40000000-0000-4000-8000-000000000001";
 const CASE = "50000000-0000-4000-8000-000000000001";
 const OP = "60000000-0000-4000-8000-000000000001";
 const KEY = "70000000-0000-4000-8000-000000000001";
+const ITEM = "80000000-0000-4000-8000-000000000001";
+const TASK = "90000000-0000-4000-8000-000000000001";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
@@ -589,6 +592,130 @@ describe("adopting an invoice case", () => {
     const response = await recurringCaseAdoptPOST(
       post(path, { lines, reason: "Confirmed by phone" }),
       caseParams,
+    );
+
+    expect(response.status).toBe(500);
+  });
+});
+
+describe("closing a monthly gift follow-up", () => {
+  const path = `/api/admin/recurring/follow-ups/${ITEM}/close`;
+  const itemParams = { params: Promise.resolve({ itemId: ITEM }) };
+
+  it.each([
+    ["in_place", "settled"],
+    ["not_in_place", "settled"],
+    ["dismissed", "dismissed"],
+    ["in_place", "already_closed"],
+  ])(
+    "records %s with its reason on the caller's session and returns %s",
+    async (outcome, answered) => {
+      const { post, rpc } = staff("finance");
+      const answer = { outcome: answered, item_id: ITEM, task_id: TASK };
+      rpc.mockResolvedValue({ data: answer, error: null });
+
+      const response = await recurringFollowUpClosePOST(
+        post(path, { outcome, reason: "  Checked in the dashboard  " }, null),
+        itemParams,
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ result: answer });
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("close_monthly_follow_up", {
+        p_tenant: TENANT,
+        p_item: ITEM,
+        p_outcome: outcome,
+        p_reason: "Checked in the dashboard",
+      });
+    },
+  );
+
+  it.each([
+    [{ outcome: "in_place", reason: "no" }],
+    [{ outcome: "in_place", reason: "x".repeat(501) }],
+    [{ outcome: "in_place" }],
+    [{ outcome: "received", reason: "Checked in the dashboard" }],
+    [{ reason: "Checked in the dashboard" }],
+  ])("refuses %j before it reaches the database", async (body) => {
+    const { post, rpc } = staff("finance");
+
+    const response = await recurringFollowUpClosePOST(
+      post(path, body),
+      itemParams,
+    );
+
+    expect(response.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("needs a valid follow-up ID", async () => {
+    const { post, rpc } = staff("finance");
+
+    const response = await recurringFollowUpClosePOST(
+      post(path, { outcome: "dismissed", reason: "Checked" }),
+      { params: Promise.resolve({ itemId: "staged:1" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("refuses staff without the correction capability", async () => {
+    const { post, rpc } = staff("mobilizer");
+
+    const response = await recurringFollowUpClosePOST(
+      post(path, { outcome: "dismissed", reason: "Checked" }),
+      itemParams,
+    );
+
+    expect(response.status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "55000",
+      409,
+      "The payment provider can still charge this donor, so this can’t be recorded as not in place. Stop the charge with the payment provider first.",
+    ],
+    [
+      "40001",
+      409,
+      "This follow-up changed. Reload the follow-ups and try again.",
+    ],
+    ["P0002", 404, "Follow-up not found."],
+    [
+      "PGRST202",
+      409,
+      "Follow-ups can’t be closed yet. Try again in a few minutes.",
+    ],
+  ])("answers a refusal %s as %i", async (code, status, message) => {
+    const { post, rpc } = staff("finance");
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code, message: "internal detail" },
+    });
+
+    const response = await recurringFollowUpClosePOST(
+      post(path, { outcome: "not_in_place", reason: "Checked" }),
+      itemParams,
+    );
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ error: message });
+  });
+
+  it.each([
+    { outcome: "closed", item_id: ITEM, task_id: TASK },
+    { outcome: "settled", item_id: CASE, task_id: TASK },
+    null,
+  ])("never reports the unreadable answer %j as success", async (data) => {
+    const { post, rpc } = staff("finance");
+    rpc.mockResolvedValue({ data, error: null });
+
+    const response = await recurringFollowUpClosePOST(
+      post(path, { outcome: "in_place", reason: "Checked" }),
+      itemParams,
     );
 
     expect(response.status).toBe(500);

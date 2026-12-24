@@ -475,6 +475,7 @@ const VALUES = new Map<string, Json>(
     "begin_accounting_connection.state_sha256": "a".repeat(64),
     "reject_accounting_connection.reason": "declined",
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
+    "close_monthly_follow_up.outcome": "dismissed",
     "correct_posted_gift.action": "fund_correction",
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":

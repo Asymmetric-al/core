@@ -70,7 +70,15 @@ type AttentionIssueType =
   | "receipt_answer_missing"
   | "payment_account_disconnected"
   | "payment_account_restricted"
-  | "recurring_request_unconfirmed";
+  | "recurring_request_unconfirmed"
+  | "recurring_reconciliation"
+  | "recurring_retry_fired"
+  | "recurring_skip_paid"
+  | "recurring_pause_paid"
+  | "recurring_subscription_conflict"
+  | "recurring_resume_blocked"
+  | "recurring_collection_changed"
+  | "recurring_pause_overran";
 
 const ISSUE_LABELS = new Map<string, string>(
   Object.entries({
@@ -82,6 +90,14 @@ const ISSUE_LABELS = new Map<string, string>(
     payment_account_disconnected: "Payment account disconnected",
     payment_account_restricted: "Payment account restricted",
     recurring_request_unconfirmed: "Monthly gift request",
+    recurring_reconciliation: "Monthly payment review",
+    recurring_retry_fired: "Unexpected monthly payment",
+    recurring_skip_paid: "Paid on a skipped date",
+    recurring_pause_paid: "Paid while paused",
+    recurring_subscription_conflict: "Monthly gift status",
+    recurring_resume_blocked: "Monthly gift still paused",
+    recurring_collection_changed: "Monthly gift changed outside Core",
+    recurring_pause_overran: "Monthly gift not taken",
     receipt_failed: "Receipt",
     statement_failed: "Statement",
     donor_notification_failed: "Donor notification",

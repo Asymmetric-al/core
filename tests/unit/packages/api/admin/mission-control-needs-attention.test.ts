@@ -90,6 +90,32 @@ describe("mission control needs attention read model", () => {
     },
   );
 
+  it.each([
+    ["recurring_reconciliation", "Monthly payment review"],
+    ["recurring_retry_fired", "Unexpected monthly payment"],
+    ["recurring_skip_paid", "Paid on a skipped date"],
+    ["recurring_pause_paid", "Paid while paused"],
+    ["recurring_subscription_conflict", "Monthly gift status"],
+    ["recurring_resume_blocked", "Monthly gift still paused"],
+    ["recurring_collection_changed", "Monthly gift changed outside Core"],
+    ["recurring_pause_overran", "Monthly gift not taken"],
+  ])("names %s and sends it to the monthly gifts", (issue_type, label) => {
+    expect(
+      mapNeedsAttentionRow({
+        id: "item",
+        task_id: "task",
+        issue_type,
+        urgency: "high",
+        status: "open",
+        summary: "Check the subscription.",
+        dedupe_key: "task-attention:task",
+        first_seen_at: "2026-05-26T00:00:00Z",
+        last_seen_at: "2026-05-26T01:00:00Z",
+        details: { destination: "monthly_gifts" },
+      }),
+    ).toMatchObject({ issueLabel: label, destination: "monthly_gifts" });
+  });
+
   it("drops an unknown destination but keeps the gift link", () => {
     expect(
       mapNeedsAttentionRow({

@@ -73,7 +73,7 @@ export function TasksPageContent() {
   return (
     <PageShell
       title="Tasks"
-      description="Mission Control flags these tasks for follow-up. When a record is linked, open it to resolve the issue. Team to-dos are no longer available here."
+      description="Mission Control flags these tasks for follow-up. When a record is linked, open it to resolve the issue. Close a monthly gift follow-up here once it is dealt with. Team to-dos are no longer available here."
       density="compact"
     >
       <section
