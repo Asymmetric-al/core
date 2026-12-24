@@ -78,6 +78,14 @@ export async function runRestore({
       existing = await store.read(file.key);
     }
 
+    if (first && existing === null) {
+      failures.push(
+        `${nameOf(file)}: it was removed while this restore ran; it was not created again`,
+      );
+
+      return;
+    }
+
     if (first?.bytes && existing?.bytes === null) {
       failures.push(
         `${nameOf(file)}: the Storage gave its bytes once and then could not; it was not changed`,

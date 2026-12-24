@@ -914,6 +914,39 @@ describe("restore", () => {
     expect(held.get(key)?.metadata).toBeNull();
   });
 
+  it.each([
+    ["could be read", false],
+    ["had lost its bytes", true],
+  ])(
+    "does not create a file again that %s and was removed meanwhile",
+    async (_name, unreadable) => {
+      const w = world();
+      const key = `${TENANT}/r.pdf`;
+      w.file("gift-files", key, "receipt");
+      await runCopy(w.input);
+      const { held, lostBytes, target } = w.bucket("gift-files");
+      held.set(key, { bytes: bytesOf("receipT"), contentType: "image/png" });
+
+      if (unreadable) {
+        lostBytes.add(key);
+      }
+
+      const { read } = target;
+
+      target.read = async (asked) => {
+        const answer = await read(asked);
+        held.delete(asked);
+
+        return answer;
+      };
+
+      const outcome = await runRestore(w.input);
+      expect(outcome).toMatchObject({ restored: 0, present: 0, repaired: 0 });
+      expect(outcome.failures).toEqual([expect.stringContaining("removed")]);
+      expect(held.has(key)).toBe(false);
+    },
+  );
+
   it("repairs missing metadata, and never replaces other metadata", async () => {
     const w = world();
     const key = `${TENANT}/r.pdf`;
