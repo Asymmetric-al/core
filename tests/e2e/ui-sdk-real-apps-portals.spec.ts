@@ -804,7 +804,6 @@ type RecurringGift = {
   total_expected: number;
   payments_completed: number;
   payments_remaining: number;
-  payment_method?: string;
 };
 
 /**
@@ -884,7 +883,6 @@ const PARTNERS = [
         total_expected: 240_000,
         payments_completed: 12,
         payments_remaining: 12,
-        payment_method: "Online",
       },
     ],
   }),

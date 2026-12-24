@@ -17,7 +17,25 @@ import { GET as readGift } from "../../../../packages/api/src/admin/contribution
 import { relinkPOST as relinkGift } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { GET as readPerson } from "../../../../packages/api/src/admin/crm/detail";
 import { GET as readCareProfile } from "../../../../packages/api/src/admin/member-care/directory-detail";
+import {
+  DELETE as endCareEmergency,
+  POST as startCareEmergency,
+  POST_REVIEW as reviewCareEmergency,
+} from "../../../../packages/api/src/admin/member-care/emergency-access";
 import { POST as writeCareNote } from "../../../../packages/api/src/admin/member-care/private-notes";
+import {
+  GET as readSealedCase,
+  GET_LOG as readSealedLog,
+  GET_PEOPLE as readSealedPeople,
+  PATCH as closeSealedCase,
+  POST_ENTRY as writeSealedNote,
+  POST_TAKE_OVER as takeOverSealedCase,
+  PUT_PERSON as putPersonOnCase,
+} from "../../../../packages/api/src/admin/member-care/sealed-case";
+import {
+  GET as readSealedCases,
+  POST as startSealedCase,
+} from "../../../../packages/api/src/admin/member-care/sealed-cases";
 import { POST as endMembership } from "../../../../packages/api/src/admin/members/revoke";
 import { POST as renameSite } from "../../../../packages/api/src/admin/sites/identity";
 import { cancelRecurring as stopMonthlyGift } from "../../../../packages/api/src/donor-portal/recurring-routes";
@@ -50,6 +68,7 @@ type RouteCase = {
   family: string;
   act: string;
   kind: Exclude<CallerKind, "anon">;
+  foreignStatus?: number;
   call: (target: Organization, send: Send) => Promise<Response>;
 };
 
@@ -134,6 +153,202 @@ const ROUTES: RouteCase[] = [
           content: "Sweep",
         }),
       ),
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "list a worker's cases",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "public.missionaries");
+
+      return readSealedCases(
+        send("GET", `/admin/member-care/directory/${id}/sealed-cases`),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "start a case",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "public.missionaries");
+
+      return startSealedCase(
+        send("POST", `/admin/member-care/directory/${id}/sealed-cases`, {
+          purpose: "Sweep",
+          requestId: randomUUID(),
+        }),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "read a case",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return readSealedCase(
+        send("GET", `/admin/member-care/sealed-cases/${id}`),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "close a case",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return closeSealedCase(
+        send("PATCH", `/admin/member-care/sealed-cases/${id}`, {
+          closed: true,
+        }),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "add a note",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return writeSealedNote(
+        send("POST", `/admin/member-care/sealed-cases/${id}/entries`, {
+          content: "Sweep",
+          requestId: randomUUID(),
+        }),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "read who can join",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return readSealedPeople(
+        send("GET", `/admin/member-care/sealed-cases/${id}/people`),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "read the log",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return readSealedLog(
+        send("GET", `/admin/member-care/sealed-cases/${id}/log`),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "take over a case",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "care case without a lead");
+
+      return takeOverSealedCase(
+        send("POST", `/admin/member-care/sealed-cases/${id}/take-over`),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "start emergency access",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "public.missionaries");
+
+      return startCareEmergency(
+        send("POST", `/admin/member-care/directory/${id}/emergency-access`, {
+          reason: "Nobody on the team answers and I am worried",
+          requestId: randomUUID(),
+        }),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "end emergency access",
+    kind: "staff",
+    foreignStatus: 200,
+    call: (target, send) => {
+      const id = valueOf(target, "own care emergency");
+
+      return endCareEmergency(
+        send("DELETE", `/admin/member-care/emergency-access/${id}`),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "review emergency access",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_emergency_reviews");
+
+      return reviewCareEmergency(
+        send("POST", `/admin/member-care/emergency-access/reviews/${id}`, {
+          note: "Sweep",
+          sawTakeOver: false,
+        }),
+        {
+          params: Promise.resolve({ id }),
+        },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "put a person on a case",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return putPersonOnCase(
+        send("PUT", `/admin/member-care/sealed-cases/${id}/people`, {
+          userId: valueOf(target, "care colleague profile", "user_id"),
+          careRole: "carer",
+        }),
+        { params: Promise.resolve({ id }) },
+      );
+    },
   },
   {
     family: "Web Studio",
@@ -322,7 +537,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(answerTo(route, own, foreign)).resolves.toEqual({
           unexpected: [],
-          status: 404,
+          status: route.foreignStatus ?? 404,
           shown: [],
           wrote: [],
         });

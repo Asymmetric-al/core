@@ -10,7 +10,7 @@ import { useId, useRef, useState } from "react";
 
 import { inDollars } from "./amounts";
 import { ChoiceField } from "./choice-field";
-import { CORRECTION_WORDS, KIND_WORDS } from "./entries-words";
+import { CORRECTION_WORDS, KIND_WORDS, expenseWords } from "./entries-words";
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
 import { Day, useDayName, useMonthName } from "./moment";
@@ -151,6 +151,11 @@ function EntryRow({
       </div>
       {entry.reason ? (
         <p className="wrap-anywhere text-muted-foreground">{entry.reason}</p>
+      ) : null}
+      {entry.expenses.length > 0 ? (
+        <p className="wrap-anywhere text-muted-foreground">
+          For: {entry.expenses.map(expenseWords).join("; ")}
+        </p>
       ) : null}
       {entry.reference ? (
         <p className="wrap-anywhere text-muted-foreground">

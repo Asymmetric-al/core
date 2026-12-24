@@ -38,8 +38,8 @@
   {
     "file": "apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data.ts",
     "scope": "production",
-    "line": 130,
-    "column": 27,
+    "line": 429,
+    "column": 19,
     "kind": "call",
     "name": "openCoreSession",
     "database": "generated"
@@ -976,7 +976,7 @@
   {
     "file": "packages/api/src/admin/workers/contract.ts",
     "scope": "production",
-    "line": 552,
+    "line": 554,
     "column": 1,
     "kind": "wrapper",
     "name": "rpcClient",
@@ -2935,7 +2935,7 @@
   {
     "file": "packages/api/src/shared/with-operation.ts",
     "scope": "production",
-    "line": 354,
+    "line": 366,
     "column": 1,
     "kind": "wrapper",
     "name": "openCallerSession",
@@ -2944,7 +2944,7 @@
   {
     "file": "packages/api/src/shared/with-operation.ts",
     "scope": "production",
-    "line": 381,
+    "line": 393,
     "column": 31,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2953,7 +2953,7 @@
   {
     "file": "packages/api/src/shared/with-operation.ts",
     "scope": "production",
-    "line": 410,
+    "line": 422,
     "column": 29,
     "kind": "call",
     "name": "openCallerSession",
@@ -2962,7 +2962,7 @@
   {
     "file": "packages/api/src/shared/with-operation.ts",
     "scope": "production",
-    "line": 436,
+    "line": 448,
     "column": 35,
     "kind": "call",
     "name": "openCallerSession",
@@ -3531,7 +3531,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 663,
+    "line": 667,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeSupabaseAdmin",
@@ -3540,7 +3540,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 667,
+    "line": 671,
     "column": 10,
     "kind": "call",
     "name": "createDonorListClient",
@@ -3549,7 +3549,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 677,
+    "line": 681,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3558,7 +3558,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 811,
+    "line": 815,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3567,7 +3567,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 840,
+    "line": 844,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3576,7 +3576,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 859,
+    "line": 863,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3585,7 +3585,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 887,
+    "line": 891,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3594,7 +3594,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 915,
+    "line": 919,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -5928,6 +5928,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1041/accounting-release-harness.ts",
+    "scope": "test",
+    "line": 107,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
     "scope": "test",
     "line": 172,
@@ -6336,7 +6346,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 71,
+    "line": 90,
     "column": 1,
     "kind": "wrapper",
     "name": "clientOf",
@@ -6345,7 +6355,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 72,
+    "line": 91,
     "column": 10,
     "kind": "factory",
     "name": "createClient",
@@ -6355,7 +6365,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 125,
+    "line": 129,
     "column": 25,
     "kind": "wrapper",
     "name": "operator",
@@ -6364,7 +6374,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 127,
+    "line": 131,
     "column": 11,
     "kind": "call",
     "name": "clientOf",
@@ -6373,7 +6383,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 130,
+    "line": 134,
     "column": 24,
     "kind": "wrapper",
     "name": "actorAs",
@@ -6382,7 +6392,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 133,
+    "line": 137,
     "column": 52,
     "kind": "call",
     "name": "clientOf",
@@ -6391,7 +6401,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 138,
+    "line": 142,
     "column": 24,
     "kind": "wrapper",
     "name": "monitor",
@@ -6400,7 +6410,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 146,
+    "line": 150,
     "column": 11,
     "kind": "call",
     "name": "clientOf",
@@ -6409,7 +6419,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 150,
+    "line": 154,
     "column": 21,
     "kind": "call",
     "name": "clientOf",
@@ -6418,7 +6428,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 154,
+    "line": 158,
     "column": 5,
     "kind": "call",
     "name": "clientOf",
@@ -6427,7 +6437,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 189,
+    "line": 193,
     "column": 13,
     "kind": "call",
     "name": "operator",
@@ -6436,7 +6446,7 @@
   {
     "file": "tests/unit/acceptance/issue-2552/harness.ts",
     "scope": "test",
-    "line": 217,
+    "line": 221,
     "column": 5,
     "kind": "call",
     "name": "operator",
@@ -6598,7 +6608,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 170,
+    "line": 209,
     "column": 18,
     "kind": "wrapper",
     "name": "caller",
@@ -6607,7 +6617,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 172,
+    "line": 211,
     "column": 13,
     "kind": "call",
     "name": "clientOf",
@@ -6616,7 +6626,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 220,
+    "line": 260,
     "column": 26,
     "kind": "call",
     "name": "caller",
@@ -6625,7 +6635,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 232,
+    "line": 272,
     "column": 5,
     "kind": "call",
     "name": "caller",
@@ -6634,7 +6644,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 247,
+    "line": 287,
     "column": 32,
     "kind": "call",
     "name": "caller",
@@ -6643,7 +6653,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 280,
+    "line": 320,
     "column": 35,
     "kind": "call",
     "name": "caller",
@@ -6652,7 +6662,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 283,
+    "line": 323,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -6661,7 +6671,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 644,
+    "line": 648,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -6670,7 +6680,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 656,
+    "line": 660,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -6949,26 +6959,8 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 566,
-    "column": 43,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 572,
-    "column": 44,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 576,
-    "column": 38,
+    "line": 532,
+    "column": 13,
     "kind": "call",
     "name": "caller",
     "database": "structural"
@@ -6977,51 +6969,6 @@
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
     "line": 592,
-    "column": 48,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 594,
-    "column": 35,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 607,
-    "column": 37,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 611,
-    "column": 31,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 615,
-    "column": 57,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 617,
     "column": 43,
     "kind": "call",
     "name": "caller",
@@ -7030,16 +6977,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 623,
-    "column": 61,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
-    "scope": "test",
-    "line": 625,
+    "line": 598,
     "column": 44,
     "kind": "call",
     "name": "caller",
@@ -7048,7 +6986,88 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 630,
+    "line": 602,
+    "column": 38,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 618,
+    "column": 48,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 620,
+    "column": 35,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 633,
+    "column": 37,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 637,
+    "column": 31,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 641,
+    "column": 57,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 643,
+    "column": 43,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 649,
+    "column": 61,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 651,
+    "column": 44,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 656,
     "column": 54,
     "kind": "call",
     "name": "caller",
@@ -7057,7 +7076,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 632,
+    "line": 658,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -7066,8 +7085,8 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 648,
-    "column": 54,
+    "line": 674,
+    "column": 50,
     "kind": "call",
     "name": "caller",
     "database": "structural"
@@ -7075,7 +7094,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 653,
+    "line": 680,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7084,7 +7103,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 660,
+    "line": 687,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -7093,7 +7112,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 663,
+    "line": 690,
     "column": 30,
     "kind": "call",
     "name": "caller",
@@ -7102,7 +7121,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 675,
+    "line": 702,
     "column": 59,
     "kind": "call",
     "name": "caller",
@@ -7111,7 +7130,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 678,
+    "line": 705,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7120,7 +7139,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 685,
+    "line": 712,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -7129,7 +7148,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 688,
+    "line": 715,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -7138,7 +7157,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 701,
+    "line": 728,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -7147,7 +7166,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 703,
+    "line": 730,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7156,7 +7175,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 710,
+    "line": 737,
     "column": 30,
     "kind": "call",
     "name": "caller",
@@ -7165,7 +7184,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 736,
+    "line": 763,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -7174,7 +7193,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 744,
+    "line": 771,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7183,7 +7202,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 751,
+    "line": 778,
     "column": 42,
     "kind": "call",
     "name": "caller",
@@ -7192,7 +7211,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 760,
+    "line": 787,
     "column": 15,
     "kind": "call",
     "name": "caller",
@@ -7201,7 +7220,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 778,
+    "line": 805,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -7210,7 +7229,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 804,
+    "line": 831,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -7219,7 +7238,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 816,
+    "line": 843,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -7228,8 +7247,135 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
-    "line": 839,
+    "line": 866,
     "column": 48,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 53,
+    "column": 20,
+    "kind": "wrapper",
+    "name": "scanClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 54,
+    "column": 3,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 108,
+    "column": 46,
+    "kind": "call",
+    "name": "scanClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 127,
+    "column": 46,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 153,
+    "column": 50,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 179,
+    "column": 21,
+    "kind": "wrapper",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 377,
+    "column": 46,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 434,
+    "column": 38,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 474,
+    "column": 32,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 527,
+    "column": 24,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 555,
+    "column": 17,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/job-scenarios.ts",
+    "scope": "test",
+    "line": 796,
+    "column": 52,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/memory-world.ts",
+    "scope": "test",
+    "line": 126,
+    "column": 21,
+    "kind": "call",
+    "name": "memoryWorld",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/routes.acceptance.test.ts",
+    "scope": "test",
+    "line": 340,
+    "column": 55,
     "kind": "call",
     "name": "caller",
     "database": "structural"
@@ -7834,6 +7980,16 @@
     "kind": "call",
     "name": "createRequestSessionClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 166,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2677/support-hub-routes-no-fallback.acceptance.test.ts",
@@ -10924,6 +11080,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/donor-terms-harness.ts",
+    "scope": "test",
+    "line": 134,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
     "scope": "test",
     "line": 154,
@@ -11010,7 +11176,7 @@
   {
     "file": "tests/unit/apps/admin/web-studio-dashboard-payload.ts",
     "scope": "test",
-    "line": 80,
+    "line": 91,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11613,7 +11779,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 867,
+    "line": 887,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11622,7 +11788,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 900,
+    "line": 920,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11631,7 +11797,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 926,
+    "line": 946,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11640,7 +11806,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 954,
+    "line": 974,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11649,7 +11815,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 984,
+    "line": 1004,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11658,7 +11824,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1027,
+    "line": 1047,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11667,7 +11833,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1039,
+    "line": 1059,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11676,7 +11842,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1057,
+    "line": 1077,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11685,7 +11851,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1076,
+    "line": 1096,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11694,7 +11860,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1114,
+    "line": 1134,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11703,7 +11869,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1193,
+    "line": 1213,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11712,7 +11878,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1207,
+    "line": 1227,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11721,7 +11887,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1237,
+    "line": 1257,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11730,7 +11896,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1277,
+    "line": 1297,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11739,7 +11905,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1302,
+    "line": 1322,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11748,7 +11914,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1367,
+    "line": 1387,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11757,7 +11923,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1408,
+    "line": 1428,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11766,7 +11932,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1443,
+    "line": 1463,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11775,7 +11941,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1505,
+    "line": 1525,
     "column": 26,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11784,7 +11950,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1560,
+    "line": 1580,
     "column": 22,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11793,16 +11959,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1621,
-    "column": 24,
-    "kind": "call",
-    "name": "createSupabaseFixture",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
-    "scope": "test",
-    "line": 1680,
+    "line": 1641,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11820,7 +11977,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1722,
+    "line": 1720,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11829,7 +11986,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1851,
+    "line": 1742,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11838,7 +11995,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2002,
+    "line": 1871,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -11847,7 +12004,16 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2068,
+    "line": 2022,
+    "column": 24,
+    "kind": "call",
+    "name": "createSupabaseFixture",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
+    "scope": "test",
+    "line": 2088,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",

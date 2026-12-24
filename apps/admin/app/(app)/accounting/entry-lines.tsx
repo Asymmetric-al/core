@@ -12,7 +12,7 @@ import {
 } from "@asym/ui/components/shadcn/table";
 
 import { inDollars } from "./amounts";
-import { RESTRICTION_WORDS } from "./entries-words";
+import { RESTRICTION_WORDS, expenseWords } from "./entries-words";
 
 import type {
   FundTotal,
@@ -38,7 +38,12 @@ function LineRow({ line }: { line: ShownLine }) {
             : `${line.accountNumber} ${line.accountName}`}
         </div>
         <div className="whitespace-normal wrap-anywhere text-muted-foreground">
-          {[`Line ${line.ordinal}`, line.fundName ?? "No fund", restriction]
+          {[
+            `Line ${line.ordinal}`,
+            line.fundName ?? "No fund",
+            restriction,
+            expenseWords(line),
+          ]
             .filter(Boolean)
             .join(" · ")}
         </div>
@@ -67,7 +72,9 @@ export function EntryLines({
       </TableCaption>
       <TableHeader>
         <TableRow>
-          <TableHead>Account and fund</TableHead>
+          <TableHead>
+            <div className="whitespace-normal">Account and fund</div>
+          </TableHead>
           <TableHead>
             <div className="text-right">Debit</div>
           </TableHead>

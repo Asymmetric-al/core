@@ -32,7 +32,11 @@ export type PolicyBlocked = {
   readonly reason: PolicyBlock;
 };
 
-export type ChangeResult<Changed, Refusal extends string> =
+export type ChangeResult<
+  Changed,
+  Refusal extends string,
+  Block extends string = PolicyBlock,
+> =
   | Changed
   | { readonly outcome: "stale" }
   | SemanticConflict
@@ -41,7 +45,7 @@ export type ChangeResult<Changed, Refusal extends string> =
       readonly reason?: Refusal;
       readonly line?: number | undefined;
     }
-  | PolicyBlocked
+  | { readonly outcome: "blocked"; readonly reason: Block }
   | NotFound
   | Unavailable
   | Unconfirmed;

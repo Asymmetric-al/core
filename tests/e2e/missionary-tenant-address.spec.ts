@@ -239,6 +239,34 @@ test("navigation between workspace pages stays soft, with the sidebar's links pr
   expect(await documentMarked(page)).toBe(true);
 });
 
+test("AL-2671: Back shows the page again whose content was skipped to, and Forward goes on from there", async ({
+  page,
+}) => {
+  await signInAs(page, "missionary", "missionary", baseURL());
+
+  const partners = page.getByRole("heading", { name: "Partners", level: 1 });
+  const tasks = page.getByRole("heading", { name: "Tasks", level: 1 });
+
+  await page.goto(tenantPath(DEMO, "/donors"));
+  await expect(partners).toBeVisible();
+  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
+  await expect(page).toHaveURL(/\/donors#workspace-content$/);
+
+  await page
+    .getByRole("navigation", { name: "Missionary workspace" })
+    .getByRole("link", { name: /^Tasks/ })
+    .first()
+    .click();
+  await expect(tasks).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/donors#workspace-content$/);
+  await expect(partners).toBeVisible();
+
+  await page.goForward();
+  await expect(tasks).toBeVisible();
+});
+
 test("sign-in returns to the prefixed address", async ({ page }) => {
   const raw = await page.request.get(tenantPath(DEMO, "/tasks"), {
     maxRedirects: 0,

@@ -59,7 +59,10 @@ export interface ChunkWork extends ChunkRef, ChunkRequestRef, ChunkLimits {
 export interface ChunkJob<Reason extends string = string> {
   subjectType: string;
   mismatchReason?: Reason;
-  limits: (ref: ChunkRef, client: ChunkJobClient) => Promise<ChunkLimits>;
+  limits: (
+    ref: ChunkRef & ChunkRequestRef,
+    client: ChunkJobClient,
+  ) => Promise<ChunkLimits>;
   boundaryCheck: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,

@@ -110,7 +110,7 @@ const FOURTH = month(-4);
 
 const refusedBy = (reason: string) => ({ outcome: "refused", reason });
 
-const NATIVE_MIGRATION = "20270357339800_al3702_accounting_entries.sql";
+const NATIVE_MIGRATION = "20270357350000_al3702_accounting_entries.sql";
 
 const inBooks = async (db: Client, run: (books: Books) => Promise<void>) => {
   await inTx(db, async () => {
@@ -691,7 +691,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           content_sha256: sha256(readText(row.content)),
         });
         expect(JSON.parse(readText(row.content))).toMatchObject({
-          format: "native_entry.v1",
+          format: "native_entry.v2",
           id,
           amount: 12_550,
           reason: "Rent for the office.",
@@ -1725,6 +1725,38 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         );
         await posted(db, org, entryOf(books, paying(books, [10_000])));
         await expect(sending(paying(books, [1]))).resolves.toEqual(onLines(1));
+      });
+    });
+
+    it("takes no new activity through an adjustment of an entry that used it", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general, relief } = books;
+        const id = await posted(db, org, entryOf(books));
+        await expect(
+          change(db, org, retiring(org, books.bank)),
+        ).resolves.toMatchObject(APPLIED);
+
+        const adjusting = (extra: JsonObject) =>
+          entryOf(books, {
+            ...extra,
+            correction: "adjustment",
+            corrects_entry_id: id,
+          });
+
+        const asked: [JsonObject, number[]][] = [
+          [{ lines: spending(books, general, 100) }, [2]],
+          [paying(books, [100], relief), [1]],
+          [paying(books, [12_501]), [1]],
+        ];
+
+        for (const [extra, places] of asked) {
+          await expect(
+            post(db, org, adjusting(extra)),
+            JSON.stringify(extra),
+          ).resolves.toEqual(onLines(...places));
+        }
+
+        await posted(db, org, adjusting(paying(books, [500])));
       });
     });
 

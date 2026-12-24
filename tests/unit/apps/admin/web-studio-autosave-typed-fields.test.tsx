@@ -235,6 +235,7 @@ const typed: [
 ][] = [
   ["text", "title", "Older", "Newer", { title: "Newer" }],
   ["textarea", "seoDescription", "Older", "Newer", { seoDescription: "Newer" }],
+  ["emptied textarea", "seoDescription", "Older", "", { seoDescription: "" }],
   ["select", "family", "project", "missionary", { family: "missionary" }],
   [
     "checkbox",
@@ -264,6 +265,13 @@ const typed: [
     OLDER_PHOTO,
     NEWER_PHOTO,
     { layout: [{ backgroundImage: NEWER_PHOTO }, {}, {}] },
+  ],
+  [
+    "cleared image of a section",
+    "layout.0.backgroundImage",
+    OLDER_PHOTO,
+    null,
+    { layout: [{ backgroundImage: null }, {}, {}] },
   ],
   [
     "text in a row of a section",
@@ -494,6 +502,36 @@ describe("FR-143: text that reaches the form while a Save Draft is on its way", 
     await pass(10_000);
     expect(lastSave()).toMatchObject({ content: richText("Older and newer") });
     expect(asksBeforeUnload()).toBe(false);
+  });
+});
+
+describe("FR-143: an answer for the form of a link inside rich text", () => {
+  it("keeps its values, although the page has fields of the same name with other text", async () => {
+    await openPage();
+    const linkFields = { title: { valid: true, value: "The link's title" } };
+    formStateServer.answer = async () => ({ state: linkFields });
+    const { getFormState } = payloadForm();
+
+    const answerFor = async (schemaPath: string) => {
+      const { state: fields } = await getFormState({
+        id: DOC,
+        collectionSlug: "pages",
+        docPermissions: { fields: true },
+        docPreferences: { fields: {} },
+        formState: linkFields,
+        operation: "update",
+        schemaPath,
+      });
+
+      return fields;
+    };
+
+    await expect(
+      answerFor("pages.content.lexical_internal_feature.link.fields"),
+    ).resolves.toEqual(linkFields);
+    await expect(answerFor("pages")).resolves.toEqual({
+      title: { valid: true },
+    });
   });
 });
 

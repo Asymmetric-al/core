@@ -393,6 +393,7 @@ jobs:
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
           tests/e2e/auth-resource-library.spec.ts
+          tests/e2e/auth-sealed-care.spec.ts
           tests/e2e/auth-session-cookie.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
           tests/e2e/auth-starting-guide.spec.ts

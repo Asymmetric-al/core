@@ -65,7 +65,7 @@ function databaseErrorWithoutCode() {
 }
 
 describe("#2545 Phase 30 route wrapper", () => {
-  it("hands the handler its auth, request, request ID and safe audit only", async () => {
+  it("hands the handler its auth, request, request ID, safe audit and the caller's own client only", async () => {
     const handler = vi.fn<ImportsHandler>(async () => ok());
     const response = await answer(handler);
 
@@ -78,6 +78,7 @@ describe("#2545 Phase 30 route wrapper", () => {
       "auth",
       "request",
       "requestId",
+      "sessionClient",
     ]);
     expect(Object.keys(context?.audit ?? {})).toEqual(["record"]);
     expect(recorded.emitted).toEqual([]);

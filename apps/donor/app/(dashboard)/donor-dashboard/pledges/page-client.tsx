@@ -145,9 +145,11 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
 
 /** "Next gift today" for today, otherwise the date. */
 function nextGiftLabel(date: string) {
-  return date.slice(0, 10) === todayDateInputValue()
+  const day = date.slice(0, 10);
+
+  return day === todayDateInputValue()
     ? "Next gift today"
-    : `Next gift ${formatPledgeDate(date)}`;
+    : `Next gift ${formatPledgeDate(day)}`;
 }
 
 function initials(name: string) {

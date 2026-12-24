@@ -4,12 +4,16 @@ import {
   ENTRY_REFUSED,
 } from "@asym/api/admin/accounting/entries-answer";
 import type {
+  ActivityLocation,
+  ActivityRegion,
   Correction,
   DonorRestriction,
   EntryKind,
   EntryPreview,
+  ExpenseFunction,
   FoundRefusal,
   ListedEntry,
+  ShownLine,
 } from "@asym/api/admin/accounting/entries-answer";
 
 import { centsOf } from "./amounts";
@@ -44,6 +48,73 @@ export const RESTRICTION_WORDS: Record<DonorRestriction, string | null> = {
   not_applicable: null,
 };
 
+export const PURPOSE_WORDS: Record<
+  ExpenseFunction,
+  { title: string; question: string }
+> = {
+  program: {
+    title: "Program",
+    question: "Program: the ministry work itself",
+  },
+  management: {
+    title: "Management",
+    question: "Management: running the organization",
+  },
+  fundraising: {
+    title: "Fundraising",
+    question: "Fundraising: asking for support",
+  },
+  shared_cost_pool: {
+    title: "Shared cost to divide",
+    question: "Shared cost: serves several of these, to divide later",
+  },
+};
+
+export const PURPOSE_HELP =
+  "Divide a shared cost between the other three with another entry in the same month.";
+
+export const REGION_WORDS: Record<
+  ActivityRegion,
+  { title: string; note?: string }
+> = {
+  united_states: {
+    title: "United States",
+    note: "the 50 states, D.C., Puerto Rico, the U.S. Virgin Islands, Guam, American Samoa and the Northern Mariana Islands",
+  },
+  antarctica: { title: "Antarctica" },
+  central_america_and_the_caribbean: {
+    title: "Central America and the Caribbean",
+  },
+  east_asia_and_the_pacific: { title: "East Asia and the Pacific" },
+  europe: { title: "Europe", note: "with Iceland and Greenland" },
+  middle_east_and_north_africa: { title: "Middle East and North Africa" },
+  north_america: { title: "North America", note: "Canada and Mexico" },
+  russia_and_neighboring_states: { title: "Russia and neighboring states" },
+  south_america: { title: "South America" },
+  south_asia: { title: "South Asia" },
+  sub_saharan_africa: { title: "Sub-Saharan Africa" },
+};
+
+export const PLACE_HELP: Record<ActivityLocation, string> = {
+  where_the_work_was_done:
+    "Your organization counts the place where the work was done.",
+  where_the_money_was_sent:
+    "Your organization counts the place where the money was sent.",
+  not_decided:
+    "Your organization hasn’t decided whether to count where the work was done or where the money was sent. Choose United States only if both the work and the money were there. Anything else has to wait until it decides.",
+};
+
+export const expenseWords = ({
+  expenseFunction,
+  activityRegion,
+}: Pick<ShownLine, "expenseFunction" | "activityRegion">) =>
+  [
+    expenseFunction && PURPOSE_WORDS[expenseFunction].title,
+    activityRegion && REGION_WORDS[activityRegion].title,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 export const CHANGE_NOTHING =
   "Once posted, an entry never changes. You correct it with another entry.";
 
@@ -58,17 +129,26 @@ export interface DraftLine {
   accountId: string;
   fundId: string;
   donorRestriction: string;
+  expenseFunction: string;
+  activityRegion: string;
   debit: string;
   credit: string;
 }
 
-export const emptyLine = (fundId = ""): DraftLine => ({
+export const emptyLine = (
+  given: Partial<
+    Pick<DraftLine, "fundId" | "expenseFunction" | "activityRegion">
+  > = {},
+): DraftLine => ({
   key: crypto.randomUUID(),
   accountId: "",
-  fundId,
+  fundId: "",
   donorRestriction: "",
+  expenseFunction: "",
+  activityRegion: "",
   debit: "",
   credit: "",
+  ...given,
 });
 
 export function amountsOf({ debit, credit }: DraftLine) {

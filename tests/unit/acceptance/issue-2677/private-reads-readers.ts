@@ -524,24 +524,34 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "how the rows of a bank statement the caller gives compare with what is here, never a gift or whom it is for",
   read_accounting_connection:
     "which outside company keeps a legal entity's books and who connected it, never a credential",
+  read_accounting_donor_terms:
+    "the words donors were shown for each Fund that is not a worker's, how those gifts are booked, and how many gifts and how much money wait, never which gifts",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   preview_accounting_entry:
     "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
   read_accounting_entries:
-    "the dates, amounts and reasons of the entries in a legal entity's books and who posted each, never a donor or a gift",
+    "the dates, amounts and reasons of the entries in a legal entity's books, what each expense was for and in which region, and who posted each, never a donor or a gift",
   read_accounting_entry:
-    "one entry of a legal entity's books, its accounts, funds and amounts and who posted it, never a donor or a gift",
+    "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, and who posted it, never a donor or a gift",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_periods:
-    "the months of a legal entity's books, which are closed, and who closed or reopened each and why, never a balance or a gift",
+    "the months of a legal entity's books, which are closed, the shared costs each has still to divide by fund, account and region, and who closed or reopened each and why, never another balance or a gift",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
+  read_accounting_release:
+    "one release to a legal entity's books: its gifts by date, amount and contribution ID, the accounts and funds, who released it and why, never a donor's name",
+  read_accounting_release_review:
+    "the gifts of one month that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, never a donor's name",
+  read_accounting_releases:
+    "the releases to a legal entity's books, with totals, who released each and why, never a gift",
   read_contribution_approval_policy:
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  site_pages_withdrawn_for_safety:
+    "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_organization_giving_fund:
@@ -608,11 +618,15 @@ export const CHANGES_SOMETHING = {
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
+  create_accounting_release:
+    "fixes which posted gifts of one month go into a legal entity's books and how",
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
+  decide_accounting_donor_terms:
+    "decides how gifts under one set of donor terms are recorded in a legal entity's books",
   decide_contribution_change_request: "decides a requested correction",
   decide_follower_request: "decides who may follow a worker",
   delete_media_asset: UPLOAD,

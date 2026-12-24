@@ -911,7 +911,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_class c
             WHERE c.relkind IN ('r', 'p')
               AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
-              AND c.relname ~ '(deposit|field_account|accounting_release)'
+              AND c.relname ~ '(deposit|field_account)'
             ORDER BY c.relname`,
         );
 
@@ -1697,9 +1697,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_books_position",
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
           "private.accounting_entry_complete",
+          "private.accounting_gift_admission",
           "private.accounting_mapping_books",
           "private.guard_accounting_period_change",
           "private.native_books_refusal",
@@ -1725,6 +1727,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_chart",
           "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
+          "tenant_guard.read_accounting_release_review",
           "tenant_guard.record_board_designation",
           "tenant_guard.stage_accounting_connection",
         ]);

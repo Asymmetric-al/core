@@ -5,7 +5,6 @@ import {
 } from "@asym/ui/components/public/navbar";
 import { Suspense } from "react";
 
-import { FragmentHistory } from "./fragment-history";
 import {
   publicLayoutMetadata,
   SiteFooterBrand,
@@ -27,7 +26,6 @@ export default function PublicLayout({
 }) {
   return (
     <SiteChromeProvider>
-      <FragmentHistory />
       <Suspense fallback={<SiteNavbar site={null} />}>
         <SiteHeader />
       </Suspense>

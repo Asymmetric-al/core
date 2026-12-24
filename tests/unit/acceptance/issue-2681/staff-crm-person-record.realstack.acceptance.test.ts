@@ -85,6 +85,7 @@ const document = z.looseObject({
       twenty_record_id: z.string().nullable(),
     }),
   ),
+  allocations: z.array(z.looseObject({ fund_id: z.string().nullable() })),
   disputes: z.array(
     z.strictObject({
       donation_id: z.string(),
@@ -859,6 +860,57 @@ describe.skipIf(!ADMIN_URL)(
               /"(?:pi|ch|py|dp|evt|acct|sub|cus)_/,
             );
           }
+        }));
+
+      it("lists the disputes that are open or lost, never a warning or one that was closed or won", () =>
+        inTx(db, async () => {
+          const { A, admin } = await posting.world();
+          const giver = await posting.giver(A);
+          const gift = await posting.stage(A, admin, { giver });
+
+          const event = await storeEvent(db, A, {
+            pi: gift.pi,
+            amount: 10_000,
+            type: "charge.dispute.created",
+          });
+
+          await role(db, null);
+          await db.query(
+            `INSERT INTO public.gift_disputes (tenant_id, donation_id, provider_account_ref, livemode,
+               payment_intent_id, dispute_id, amount_cents, currency, status, last_event_id, observed_at)
+             SELECT $1, $2, $3, false, $4, 'dp_' || made.status, 10000, 'usd', made.status, $5, now()
+               FROM unnest(ARRAY['warning', 'closed', 'open', 'lost', 'won']) AS made(status)`,
+            [A.tenant, gift.donation, A.account, gift.pi, event.id],
+          );
+
+          const { disputes } = await open(db, admin, giver.id);
+
+          expect(
+            disputes.map((dispute) => dispute.status).toSorted(compareText),
+          ).toEqual(["lost", "open"]);
+        }));
+
+      it("gives no name for the fund that holds covered fees, though the gift's split points to it", () =>
+        inTx(db, async () => {
+          const { A, admin } = await posting.world();
+          const giver = await posting.giver(A);
+          await posting.stage(A, admin, { giver });
+
+          const fees = readRow(
+            (
+              await db.query(
+                "SELECT id FROM public.funds WHERE tenant_id = $1 AND system_purpose = 'fee_cover'",
+                [A.tenant],
+              )
+            ).rows[0],
+          );
+
+          const record = await open(db, admin, giver.id);
+
+          expect(record.allocations.map((part) => part.fund_id)).toContain(
+            readText(fees.id),
+          );
+          expect(record.funds.map((fund) => fund.id)).toEqual([A.fund]);
         }));
 
       it("names the one login a person has, and none when there are two", () =>

@@ -1,8 +1,14 @@
+import { registerSessionEndCleanup } from "@asym/auth/client-session";
+import {
+  isSessionHeld,
+  noteUnconfirmedChange,
+} from "@asym/database/session-hold";
 import {
   useAllFormFields,
   useConfig,
   useDocumentInfo,
   useForm,
+  useFormBackgroundProcessing,
   useFormModified,
   useFormProcessing,
   useLocale,
@@ -17,11 +23,14 @@ import {
 } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
-import { openText } from "../../../shell/web-studio-open-text";
+import { isTextUnsent, openText } from "../../../shell/web-studio-open-text";
 import { openForm } from "../../../shell/web-studio-sent-form";
 import {
+  askForMissedText,
   hurryRetry,
+  MISSED_SESSION,
   readSaveStatus,
+  refuseSave,
 } from "../../../shell/web-studio-save-status";
 
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
@@ -68,6 +77,7 @@ export function useAutosaveRetry({
   const [fields] = useAllFormFields();
   const modified = useFormModified();
   const processing = useFormProcessing();
+  const backgroundProcessing = useFormBackgroundProcessing();
   const locale = useLocale()?.code;
 
   const {
@@ -93,15 +103,18 @@ export function useAutosaveRetry({
   const lastFields = useRef(fields);
   const { hasUnsentText } = status;
   const isSending = status.inFlight.size > 0;
-  const isWanted = status.outcome.kind === "retrying" || hasUnsentText;
-  const isAllowed = isOnline || status.retry.isAsked;
+  const isRetrying = status.outcome.kind === "retrying";
 
-  const isReady =
-    isWanted &&
-    isAllowed &&
-    !isSending &&
-    !processing &&
-    !hasInvalidField(fields);
+  const isStopped =
+    status.outcome.kind === "ended" || status.outcome.kind === "stopped";
+
+  const isWanted = isRetrying || hasUnsentText;
+  const isAllowed = !isRetrying || isOnline || status.retry.isAsked;
+  const isFree = !isSending && !processing && !hasInvalidField(fields);
+  const isReady = isWanted && isAllowed && isFree;
+
+  const canBeMissed =
+    modified && !isWanted && !isStopped && !backgroundProcessing && isFree;
 
   const send = useEffectEvent(async () => {
     if (readSaveStatus(saveKey)?.inFlight.size !== 0) {
@@ -147,6 +160,18 @@ export function useAutosaveRetry({
     }
   });
 
+  const stopForSessionEnd = useEffectEvent(() => {
+    const isNewestTextSent =
+      isSending && !isTextUnsent(saveKey, status.sentText);
+
+    if (isSessionHeld() && modified && !isNewestTextSent) {
+      noteUnconfirmedChange();
+      refuseSave(saveKey, MISSED_SESSION);
+    }
+  });
+
+  useEffect(() => registerSessionEndCleanup(stopForSessionEnd), []);
+
   useEffect(() => openText(saveKey, form.getData), [form, saveKey]);
 
   useEffect(() => openForm(saveKey, getFields), [getFields, saveKey]);
@@ -157,6 +182,15 @@ export function useAutosaveRetry({
     }
 
     lastFields.current = fields;
+
+    if (canBeMissed) {
+      const timer = setTimeout(
+        () => askForMissedText(saveKey),
+        QUIET_AFTER_TYPING_MS,
+      );
+
+      return () => clearTimeout(timer);
+    }
 
     if (!isReady) {
       return () => undefined;
@@ -173,7 +207,7 @@ export function useAutosaveRetry({
     );
 
     return () => clearTimeout(timer);
-  }, [fields, hasUnsentText, isReady, status.retry.at]);
+  }, [canBeMissed, fields, hasUnsentText, isReady, saveKey, status.retry.at]);
 
   useLayoutEffect(() => {
     if (hasUnsentText && !modified) {

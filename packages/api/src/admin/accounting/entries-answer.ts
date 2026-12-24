@@ -7,7 +7,7 @@ import {
   policyBlockSchema,
 } from "./answer";
 import type { PolicyBlock } from "./answer";
-import { ACCOUNT_ROLES } from "./native-choices";
+import { ACCOUNT_ROLES, nativeChoicesSchema } from "./native-choices";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
 
@@ -27,6 +27,40 @@ const donorRestrictionSchema = z.enum([
 
 export type DonorRestriction = z.infer<typeof donorRestrictionSchema>;
 
+export const EXPENSE_FUNCTIONS = [
+  "program",
+  "management",
+  "fundraising",
+  "shared_cost_pool",
+] as const;
+
+export type ExpenseFunction = (typeof EXPENSE_FUNCTIONS)[number];
+
+const expenseFunctionSchema = z.enum(EXPENSE_FUNCTIONS);
+
+export const ACTIVITY_REGIONS = [
+  "united_states",
+  "antarctica",
+  "central_america_and_the_caribbean",
+  "east_asia_and_the_pacific",
+  "europe",
+  "middle_east_and_north_africa",
+  "north_america",
+  "russia_and_neighboring_states",
+  "south_america",
+  "south_asia",
+  "sub_saharan_africa",
+] as const;
+
+export type ActivityRegion = (typeof ACTIVITY_REGIONS)[number];
+
+export const activityRegionSchema = z.enum(ACTIVITY_REGIONS);
+
+const activityLocationSchema =
+  nativeChoicesSchema.shape.foreign_activity_location;
+
+export type ActivityLocation = z.infer<typeof activityLocationSchema>;
+
 const askedCents = z
   .number()
   .int()
@@ -41,6 +75,8 @@ const askedLineSchema = z
     debitCents: askedCents,
     creditCents: askedCents,
     donorRestriction: donorRestrictionSchema.nullable(),
+    expenseFunction: expenseFunctionSchema.nullable(),
+    activityRegion: activityRegionSchema.nullable(),
   })
   .refine(
     ({ debitCents, creditCents }) =>
@@ -102,6 +138,12 @@ const entryWords = {
 const listedEntrySchema = z.object({
   ...entryWords,
   correctedByEntryId: z.string().nullable(),
+  expenses: z.array(
+    z.object({
+      expenseFunction: expenseFunctionSchema,
+      activityRegion: activityRegionSchema,
+    }),
+  ),
 });
 
 export type ListedEntry = z.infer<typeof listedEntrySchema>;
@@ -112,6 +154,8 @@ const shownLineSchema = z.object({
   accountName: z.string().nullable(),
   fundName: z.string().nullable(),
   donorRestriction: donorRestrictionSchema.nullable(),
+  expenseFunction: expenseFunctionSchema.nullable(),
+  activityRegion: activityRegionSchema.nullable(),
   debitCents: cents.nullable(),
   creditCents: cents.nullable(),
 });
@@ -148,6 +192,7 @@ export const accountingEntriesSchema = z.object({
   legalEntityId: z.string(),
   state: z.enum(BOOKS_STATES),
   today: z.iso.date(),
+  activityLocation: activityLocationSchema,
   rolesByHand: z.array(
     z.object({
       accountRole: z.enum(ACCOUNT_ROLES),
@@ -206,6 +251,10 @@ export const entryRefusalSchema = z.enum([
   "policy_choice_not_decided",
   "fund_unknown",
   "restriction_needed",
+  "expense_function_needed",
+  "activity_region_needed",
+  "expense_answers_not_taken",
+  "activity_rule_not_decided",
   "second_person_needed",
   "entry_unknown",
   "entry_already_corrected",
@@ -236,7 +285,7 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   account_unknown: "Choose an account from the chart of these books.",
   account_needed: "Your books have no account for this yet. Add one first.",
   account_retired:
-    "This account is retired. It only takes what brings its balance in this fund to zero.",
+    "This account is retired. It only takes what brings its balance in this fund to zero, and for an expense, with the same purpose and place. If a shared cost from one month was taken back in a later one, reverse the later entry in its own month, divide the cost in the first month, and then enter the refund again.",
   control_account:
     "This account only takes bills and card charges from their own records. Choose another one.",
   net_assets_account:
@@ -254,6 +303,12 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "This needs a rule your organization hasn’t decided yet.",
   fund_unknown: "Choose one of the funds of this legal entity.",
   restriction_needed: "Say whether this income has donor restrictions or not.",
+  expense_function_needed: "Say what this expense was for.",
+  activity_region_needed: "Say where the activity was.",
+  expense_answers_not_taken:
+    "Only an expense says what it was for and where. Leave both out for this account.",
+  activity_rule_not_decided:
+    "Your organization hasn’t decided which place counts for activity abroad. Confirm that rule for your books first.",
   second_person_needed:
     "Your organization asks for two people here. Asym can’t yet pass an entry to a second person, so this one can’t be posted.",
   entry_unknown: "This entry isn’t in these books.",

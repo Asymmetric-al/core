@@ -34,6 +34,32 @@ export interface PeopleFieldCatalog {
   readonly fields: readonly PeopleField[];
 }
 
+export const PERSON_REFUSALS = [
+  "value_not_accepted",
+  "person_exists",
+  "owner_refused",
+] as const;
+
+export type PersonRefusal = (typeof PERSON_REFUSALS)[number];
+
+export interface ImportedPerson {
+  readonly actingPerson: AccessSubject;
+  readonly identity: string;
+  readonly origin: {
+    readonly kind: "import";
+    readonly importId: string;
+    readonly row: number;
+  };
+  readonly values: readonly {
+    readonly field: string;
+    readonly value: string;
+  }[];
+}
+
+export type PersonAnswer =
+  | { readonly outcome: "added"; readonly personId: string }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal };
+
 export interface ImportOwners {
   readonly custody: {
     readonly store: (upload: FileUpload) => Promise<{
@@ -46,6 +72,7 @@ export interface ImportOwners {
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;
