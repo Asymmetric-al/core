@@ -15,6 +15,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
 import { ApiHttpError } from "./api-http-error";
+import type { SafeOutcome } from "./api-http-error";
 import { isObjectValue, isText } from "./json-coerce";
 
 export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
@@ -467,6 +468,7 @@ interface ErrorBody {
   requestId?: string;
   code?: string;
   nextStep?: string;
+  present?: NonNullable<SafeOutcome["present"]>;
 }
 
 export function toErrorResponse(
@@ -502,6 +504,10 @@ export function toErrorResponse(
   if (safeOutcome) {
     body.code = safeOutcome.code;
     body.nextStep = safeOutcome.nextStep;
+
+    if (safeOutcome.present) {
+      body.present = safeOutcome.present;
+    }
   }
 
   return NextResponse.json(body, {
@@ -535,6 +541,15 @@ function safeErrorCode(chain: Iterable<object>): string | null {
   }
 
   return null;
+}
+
+const CALLER_REFUSAL_STATUSES = new Set([401, 403, 409]);
+
+export function isCallerRefusal(error: ApiHttpError): boolean {
+  return (
+    CALLER_REFUSAL_STATUSES.has(error.status) ||
+    /^PGRST30\d$/.test(safeErrorCode(errorCauses(error)) ?? "")
+  );
 }
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Extract only allowlisted names and codes even when a provider throws a primitive or a plain object. AL-2728

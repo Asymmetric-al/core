@@ -52,9 +52,6 @@ export type LineBasedGiftTableClient = Pick<SupabaseClient<Database>, "from">;
 type StaffPostedLinesArgs =
   Database["public"]["Functions"]["posted_gift_effective_lines_for_staff"]["Args"];
 
-type MissionaryPostedLinesArgs =
-  Database["public"]["Functions"]["missionary_posted_effective_lines"]["Args"];
-
 type StaffPostedLineRow =
   Database["public"]["Functions"]["posted_gift_effective_lines_for_staff"]["Returns"][number];
 
@@ -247,46 +244,6 @@ export async function loadPostedEffectiveLinesForStaff(
 
     for (const row of page) {
       rows.push(mapStaffPostedLine(row));
-    }
-
-    if (page.length < POSTED_LINES_PAGE) {
-      return rows;
-    }
-
-    from += page.length;
-  }
-}
-
-export async function loadPostedEffectiveLinesForMissionary(
-  client: LineBasedGiftRpcClient,
-  input: { dateFrom?: string | null } = {},
-): Promise<PostedEffectiveLineForTenant[]> {
-  const rows: PostedEffectiveLineForTenant[] = [];
-
-  const args: MissionaryPostedLinesArgs = input.dateFrom
-    ? { p_date_from: input.dateFrom }
-    : {};
-
-  for (let from = 0; ;) {
-    const { data, error } = await client
-      .rpc("missionary_posted_effective_lines", args)
-      .range(from, from + POSTED_LINES_PAGE - 1);
-
-    if (error) {
-      throw toApiHttpError(error, "Unable to load posted gift effective lines");
-    }
-
-    const page = Array.isArray(data) ? data : [];
-
-    for (const row of page) {
-      rows.push({
-        ...mapStaffPostedLine(row),
-        donor_id: textOrEmpty(row.donor_id),
-        donation_id: nullableText(row.donation_id),
-        is_anonymous: failClosedAnonymous(row.is_anonymous),
-        fee_cover_amount_cents: parseFeeCoverCents(row.fee_cover_amount_cents),
-        posted_at: textOrEmpty(row.posted_at),
-      });
     }
 
     if (page.length < POSTED_LINES_PAGE) {

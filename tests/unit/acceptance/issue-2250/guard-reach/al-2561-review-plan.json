@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2561 (20270357360500): the seven worker entries of an import's check share one guard, tenant_guard.hold_import_plan. It locks and checks the dispatch request, the live lease of its chunk and the import that waits for this revision, in the entered tenant. It is a postgres-owned SECURITY INVOKER function with an empty search path that reads and locks only tables the guard already reads and updates, so the guard gains no table privilege."
+  ],
+  "entries": ["tenant_guard.hold_import_plan(uuid,uuid,bigint,boolean) EXECUTE"]
+}

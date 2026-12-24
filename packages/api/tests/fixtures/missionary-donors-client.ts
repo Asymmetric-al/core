@@ -242,7 +242,7 @@ export function createDonorListClient(
       }
 
       if (
-        name === "missionary_posted_effective_lines" ||
+        name === "missionary_partners_with_gifts" ||
         name === "missionary_own_legacy_gifts"
       ) {
         return Response.json([]);

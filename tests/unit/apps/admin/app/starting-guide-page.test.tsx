@@ -728,9 +728,9 @@ describe("AL-2147: the starting guide page", () => {
 
     type(view.getByLabelText("Title"), "Changed");
     step(at.coreShellIndex - 1);
-    expect(go).toHaveBeenCalledExactlyOnceWith(1);
+    await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith(1));
     step(at.coreShellIndex);
-    expect(view.getAllByRole("alertdialog")).toHaveLength(1);
+    await expect(view.findAllByRole("alertdialog")).resolves.toHaveLength(1);
     press(view, "Discard changes");
     expect(go).toHaveBeenLastCalledWith(-1);
   });

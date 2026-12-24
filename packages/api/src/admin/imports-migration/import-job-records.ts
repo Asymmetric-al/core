@@ -53,12 +53,12 @@ export type RowOutcome =
 
 type Unavailable = "lease_lost" | "refused";
 
-interface Reply {
+export interface Reply {
   readonly data: Json | null;
   readonly error: (Error & { readonly code: string }) | null;
 }
 
-function answered<Answer extends { readonly tenant_id: string }>(
+export function answered<Answer extends { readonly tenant_id: string }>(
   schema: z.ZodType<Answer>,
   { data, error }: Reply,
   tenantId: string,
@@ -87,7 +87,7 @@ function answered<Answer extends { readonly tenant_id: string }>(
   return answer;
 }
 
-interface Anchor {
+export interface Anchor {
   readonly tenantId: string;
   readonly dispatchRequestId: string;
 }

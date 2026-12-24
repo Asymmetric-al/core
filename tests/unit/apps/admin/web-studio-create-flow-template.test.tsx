@@ -21,6 +21,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
+import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
 
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 
@@ -50,6 +51,7 @@ vi.mock(
       getPreference: fixture.getPreference,
       setPreference: fixture.setPreference,
     }),
+    useRouter: () => ({ push: fixture.push }),
     useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
     useConfig: () => ({
       config: {
@@ -211,6 +213,51 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         "/web-studio/collections/pages/page-9",
       ),
     );
+    client.clear();
+  });
+
+  it("FR-179: holds a typed title or address until its draft is created, so leaving asks", async () => {
+    fixture.search = "template=standard";
+    const { create, form, client } = renderFlow();
+
+    const asks = () => {
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+
+      return { back: hasUnsavedForm(), load: unload.defaultPrevented };
+    };
+
+    const write = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole("textbox", { name }), {
+        target: { value },
+      });
+
+    const button = screen.getByRole("button", { name: "Create draft" });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    expect(asks()).toEqual({ back: false, load: false });
+
+    write("Title", "Spring Gala");
+    expect(asks()).toEqual({ back: true, load: true });
+    write("Title", "");
+    expect(asks()).toEqual({ back: false, load: false });
+    write("URL slug", "gala");
+    expect(asks()).toEqual({ back: true, load: true });
+
+    write("Title", "Spring Gala");
+    create.mockResolvedValueOnce(
+      Response.json({ error: "Busy" }, { status: 503 }),
+    );
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(asks()).toEqual({ back: true, load: true });
+
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(asks()).toEqual({ back: false, load: false });
     client.clear();
   });
 

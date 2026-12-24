@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-24
 
+## Unslop and Impeccable refresh — 2026-12-24
+
+Refreshed two design skills to their reviewed upstream commits (AL-3766).
+
+- [`heydamir-unslop`](../../.agents/skills/heydamir-unslop/references/upstream.md)
+  moved from `620163ee` to `7b01aa91`: a Korean, Japanese and Chinese guide,
+  Hebrew rules, and safer snapshot and story scripts. It stays explicit-only
+  and keeps its Core name, because `unslop` is the p3-stack prose skill.
+- [`impeccable`](skills/impeccable/references/upstream.md) moved from 4.12.1
+  to 4.13.20 (engine 0.1.33 to 0.1.55). Upstream dropped `foundations.md`.
+  The Core overlay now names Core's product and design sources and gives a
+  working path for Impeccable Worlds, which stopped in Core because there is
+  no `PRODUCT.md`.
+
 ## Chart integrity import — 2026-12-24
 
 Added [`chart-integrity`](skills/chart-integrity/references/upstream.md) from

@@ -114,6 +114,15 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
         restriction_class: null,
       }),
     ).toBe("Processing costs");
+    expect(
+      receiptFileLineName({
+        line_number: 1,
+        amount_cents: 1,
+        kind: "organization",
+        name: " ",
+        restriction_class: null,
+      }),
+    ).toBe("No fund");
   });
 
   it("prints the frozen issuer, tax ID, receipt number, donor and address, escaped, with dates in UTC", () => {

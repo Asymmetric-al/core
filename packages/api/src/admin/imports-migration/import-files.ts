@@ -17,13 +17,17 @@ import type {
   ImportTextSummary,
 } from "@asym/lib/import/text";
 
-import type { ImportOwners, PeopleField } from "./import-owners";
-import type { ImportRecord } from "./import-records";
+import type {
+  ImportOwners,
+  PeopleField,
+  PeopleFieldCatalog,
+} from "./import-owners";
+import type { ImportMapping, ImportRecord } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
-const PROFILE = "staff-import";
+export const PROFILE = "staff-import";
 
 const READER_CODES = {
   encoding_unknown: "file_not_readable",
@@ -74,7 +78,7 @@ export function acceptFile(
 }
 
 export async function openCleanFile(
-  { custody }: ImportOwners,
+  { custody }: Pick<ImportOwners, "custody">,
   { tenantId, file }: Pick<ImportRecord, "tenantId" | "file">,
   fields: readonly PeopleField[],
 ): Promise<CleanFile | Refused> {
@@ -136,6 +140,34 @@ export const planFile = async (
   options: ImportTextOptions,
   review: ImportStagedPlanReview,
 ) => await planInParts(() => readFrom(accepted, source, options), review);
+
+export const optionsOf = ({
+  separator,
+  headerRow,
+  encoding,
+}: Omit<ImportMapping, "version">): ImportTextOptions => ({
+  separator,
+  headerRow,
+  encoding,
+});
+
+export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
+  fields.flatMap(({ key, required }) => (required ? [key] : []));
+
+export const reviewOf = (
+  { version, columns }: ImportMapping,
+  catalog: PeopleFieldCatalog,
+): ImportStagedPlanReview => ({
+  mapping: {
+    version: `${version}`,
+    columns: columns.map(({ column, field }) => ({ column, field })),
+  },
+  requiredFields: requiredKeys(catalog),
+  revisions: {
+    catalog: catalog.catalogRevision,
+    policy: catalog.policyRevision,
+  },
+});
 
 export interface FileStart {
   readonly separator: ImportTextSeparator | null;

@@ -186,6 +186,11 @@ function useFixtureSource() {
 
       return true;
     },
+    changeSeveral: async () => {
+      record("change-several");
+
+      return [];
+    },
     moveTask: async () => {
       record("move");
 
