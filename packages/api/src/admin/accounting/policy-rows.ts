@@ -9,16 +9,27 @@ import {
   policyRefusalSchema,
   postingSetupSchema,
 } from "./answer";
+import { nativeChoicesSchema } from "./native-choices";
 import type { PolicyChoices } from "./answer";
+
+const choicesRow = z.strictObject({
+  refunds: z.enum(POLICY_ANSWERS),
+  lost_disputes: z.enum(POLICY_ANSWERS),
+  native_books: nativeChoicesSchema.optional(),
+});
+
+function choicesOf(row: z.infer<typeof choicesRow>): PolicyChoices {
+  const { refunds, lost_disputes: lostDisputes, native_books } = row;
+  const choices = { refunds, lostDisputes };
+
+  return native_books ? { ...choices, nativeBooks: native_books } : choices;
+}
 
 const rulesRow = z
   .object({
     content: z.object({
       rules_version: z.literal(1),
-      choices: z.strictObject({
-        refunds: z.enum(POLICY_ANSWERS),
-        lost_disputes: z.enum(POLICY_ANSWERS),
-      }),
+      choices: choicesRow,
       events: z.record(z.enum(POLICY_EVENTS), policyEntrySchema),
       not_covered_yet: z.array(z.enum(POLICY_NOT_COVERED)),
       acceptance: z.string(),
@@ -26,10 +37,7 @@ const rulesRow = z
     content_sha256: z.string(),
   })
   .transform(({ content, content_sha256: contentSha256 }) => ({
-    choices: {
-      refunds: content.choices.refunds,
-      lostDisputes: content.choices.lost_disputes,
-    },
+    choices: choicesOf(content.choices),
     events: POLICY_EVENTS.map((event) => ({
       event,
       entry: content.events[event],
@@ -98,7 +106,12 @@ export const setupNotStartedRow = z.object({
   outcome: z.literal("setup_not_started"),
 });
 
-export const choicesArgument = (choices: PolicyChoices) => ({
-  refunds: choices.refunds,
-  lost_disputes: choices.lostDisputes,
-});
+export const choicesArgument = ({
+  refunds,
+  lostDisputes,
+  nativeBooks,
+}: PolicyChoices) => {
+  const asked = { refunds, lost_disputes: lostDisputes };
+
+  return nativeBooks ? { ...asked, native_books: nativeBooks } : asked;
+};

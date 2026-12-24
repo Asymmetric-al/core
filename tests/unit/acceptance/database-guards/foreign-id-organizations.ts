@@ -282,9 +282,39 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "private.accounting_account_commands": ({ rows, marker }) => ({
+      command_id: rows.get("private.accounting_accounts")?.account_id,
+      account_id: rows.get("private.accounting_accounts")?.account_id,
+      action: "add",
+      expected_revision: 0,
+      account_role: "bank",
+      number: "1000",
+      name: "Bank account",
+      reason: `${marker} added this account`,
+      revision: 1,
+    }),
+    "private.accounting_accounts": () => ({
+      account_role: "bank",
+      number: "1000",
+      name: "Bank account",
+      revision: 1,
+    }),
+    "private.accounting_board_designations": ({ marker, cents }) => ({
+      revision: 1,
+      name: `${marker} reserve`,
+      amount_cents: cents,
+      decided_by: `${marker} board`,
+      decided_on: "2026-01-15",
+      reason: `${marker} set this aside`,
+    }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",
       covered_by_ordinal: 1,
+    }),
+    "private.accounting_destinations": () => ({
+      kind: "core_ledger",
+      native_preparation: 1,
+      native_outcome: "approved",
     }),
     "private.accounting_effect_lines": ({ cents }) => ({
       account_role: "processor_clearing",
@@ -1590,6 +1620,17 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
+  await db.query(
+    `INSERT INTO private.accounting_accounts
+       (tenant_id, legal_entity_id, native_preparation, account_id, account_role,
+        number, name, revision, changed_at, changed_by)
+     SELECT a.tenant_id, a.legal_entity_id, a.native_preparation, gen_random_uuid(),
+            r.account_role, r.starter_number, r.starter_name, 1, a.changed_at, a.changed_by
+       FROM private.accounting_accounts AS a
+      CROSS JOIN private.accounting_account_roles() AS r
+      WHERE a.tenant_id = $1 AND r.account_role <> a.account_role`,
+    [side.tenant],
+  );
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],

@@ -90,8 +90,6 @@ export const mappingActivatedRow = z
   }))
   .pipe(mappingActivatedSchema);
 
-export const mappingStaleRow = z.object({ outcome: z.literal("stale") });
-
 export const mappingRefusedRow = z.object({
   outcome: z.literal("refused"),
   reason: mappingRefusalSchema,

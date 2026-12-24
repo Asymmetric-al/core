@@ -2,22 +2,20 @@
 
 import {
   POLICY_ANSWERS,
+  POLICY_BLOCKED,
   POLICY_REASON_LIMIT,
   policyChoicesSchema,
 } from "@asym/api/admin/accounting/answer";
-import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -26,21 +24,33 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
-import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { loadPostingSetup, policyQueryKey } from "./accounting-api";
+import {
+  ACCOUNTING_QUERY_KEY,
+  loadPostingSetup,
+  policyQueryKey,
+} from "./accounting-api";
+import { ProblemSummary, TickBox, focusSoon } from "./books-form";
 import {
   ANSWERS,
   CHOICES,
   CHOICE_WORDS,
   changesBetween,
 } from "./gift-rules-words";
+import {
+  NativeFields,
+  nativeChoicesOf,
+  nativeDraftOf,
+  nativeProblems,
+} from "./native-fields";
+import { NATIVE_WORDS, nativeAnswer, nativeChanges } from "./native-words";
 import { NotCovered, RuleList } from "./rule-list";
+import { TextField } from "./text-field";
 
 import type { ConfirmPolicy } from "./accounting-api";
 import type { Answer, Choice } from "./gift-rules-words";
@@ -55,30 +65,14 @@ export interface Confirmation {
   rules: PolicyRules;
 }
 
-interface Problem {
-  field: "reason" | "accepted";
-  message: string;
-}
-
-const NOT_ACCEPTED = "Tick the box to confirm the rules.";
-
-function problemsOf(replacing: boolean, reason: string, accepted: boolean) {
-  const problems: Problem[] = [];
-
+function reasonFor(replacing: boolean, reason: string) {
   if (replacing && !reason) {
-    problems.push({ field: "reason", message: "Say why the rules change." });
-  } else if ((reason.match(/./gsu) ?? []).length > POLICY_REASON_LIMIT) {
-    problems.push({
-      field: "reason",
-      message: `Keep the reason to ${POLICY_REASON_LIMIT} characters or fewer.`,
-    });
+    return "Say why the rules change.";
   }
 
-  if (!accepted) {
-    problems.push({ field: "accepted", message: NOT_ACCEPTED });
-  }
-
-  return problems;
+  return (reason.match(/./gsu) ?? []).length > POLICY_REASON_LIMIT
+    ? `Keep the reason to ${POLICY_REASON_LIMIT} characters or fewer.`
+    : undefined;
 }
 
 function ChoiceField({
@@ -131,9 +125,44 @@ function ChoiceField({
   );
 }
 
+function changesInWords(from: PolicyChoices, to: PolicyChoices) {
+  const gifts = changesBetween(from, to).map((choice) => ({
+    title: CHOICE_WORDS[choice].title,
+    before: ANSWERS[from[choice]].title,
+    after: ANSWERS[to[choice]].title,
+  }));
+
+  const { nativeBooks: before } = from;
+  const { nativeBooks: after } = to;
+
+  const native =
+    before && after
+      ? nativeChanges(before, after).map((choice) => ({
+          title: NATIVE_WORDS[choice].title,
+          before: nativeAnswer(before, choice),
+          after: nativeAnswer(after, choice),
+        }))
+      : [];
+
+  return [...gifts, ...native].map(
+    ({ title, before: was, after: is }) =>
+      `${title}: from “${was}” to “${is}”.`,
+  );
+}
+
+function coverageChange(from: PolicyChoices, to: PolicyChoices) {
+  if (!from.nativeBooks && to.nativeBooks) {
+    return ["The rules now also hold your answers for books kept in Asym."];
+  }
+
+  return from.nativeBooks && !to.nativeBooks
+    ? ["The rules no longer hold your answers for books kept in Asym."]
+    : [];
+}
+
 function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
   const headingId = useId();
-  const changed = changesBetween(from, to);
+  const changed = [...changesInWords(from, to), ...coverageChange(from, to)];
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -142,11 +171,8 @@ function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
       </h4>
       {changed.length > 0 ? (
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
-          {changed.map((choice) => (
-            <li key={choice}>
-              {CHOICE_WORDS[choice].title}: from “{ANSWERS[from[choice]].title}”
-              to “{ANSWERS[to[choice]].title}”.
-            </li>
+          {changed.map((words) => (
+            <li key={words}>{words}</li>
           ))}
         </ul>
       ) : (
@@ -164,13 +190,13 @@ function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
 }
 
 function RulesNotShown({
-  failed,
+  problem,
   onRetry,
 }: {
-  failed: boolean;
+  problem: string | undefined;
   onRetry: () => void;
 }) {
-  if (!failed) {
+  if (problem === undefined) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         Loading the rules…
@@ -183,6 +209,7 @@ function RulesNotShown({
       <AlertCircle aria-hidden="true" />
       <AlertTitle>These rules couldn’t load</AlertTitle>
       <AlertDescription>
+        <p>{problem}</p>
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           Try again
         </Button>
@@ -190,6 +217,9 @@ function RulesNotShown({
     </Alert>
   );
 }
+
+const sameChoices = (one: PolicyChoices, other: PolicyChoices) =>
+  changesInWords(one, other).length + coverageChange(one, other).length === 0;
 
 export function GiftRulesForm({
   setup,
@@ -206,49 +236,96 @@ export function GiftRulesForm({
 }) {
   const id = useId();
   const summary = useRef<HTMLDivElement>(null);
-  const reasonField = useRef<HTMLTextAreaElement>(null);
-  const acceptedField = useRef<HTMLElement>(null);
-  const [choices, setChoices] = useState(setup.proposed.choices);
+
+  const [gifts, setGifts] = useState(() => {
+    const { refunds, lostDisputes } = setup.proposed.choices;
+
+    return { refunds, lostDisputes };
+  });
+
+  const [native, setNative] = useState(() => {
+    const { nativeBooks } = setup.proposed.choices;
+
+    return nativeBooks ? nativeDraftOf(nativeBooks) : null;
+  });
+
   const [reason, setReason] = useState("");
-  const [accepted, setAccepted] = useState(false);
+  const [ticked, setTicked] = useState("");
   const [checked, setChecked] = useState(false);
-  const [inForce] = setup.versions;
-  const asShown = changesBetween(setup.proposed.choices, choices).length === 0;
+
+  const [{ expectedVersion, inForce }] = useState({
+    expectedVersion: setup.version,
+    inForce: setup.versions[0],
+  });
+
+  const wrongAmounts = native ? nativeProblems(id, native) : [];
+  const nativeBooks = native ? nativeChoicesOf(native) : undefined;
+  const choices = nativeBooks === null ? null : { ...gifts, nativeBooks };
+
+  const asShown =
+    choices !== null && sameChoices(setup.proposed.choices, choices);
+
+  const queryClient = useQueryClient();
 
   const other = useQuery({
-    queryKey: policyQueryKey(choices),
+    queryKey: policyQueryKey(choices ?? setup.proposed.choices),
     queryFn: ({ signal }) => loadPostingSetup(choices, signal),
-    enabled: !asShown,
+    enabled: choices !== null && !asShown,
     retry: false,
   });
 
-  const loaded = other.data?.state === "found" ? other.data.setup : null;
+  const loaded =
+    choices && other.data?.state === "found" ? other.data.setup : null;
+
+  const notLoaded =
+    other.data?.state === "blocked"
+      ? POLICY_BLOCKED[other.data.reason]
+      : other.error?.message;
+
   const shown = asShown ? setup : loaded;
+  const waitsForRules = choices !== null && shown === null;
+  const { acceptance } = (shown ?? setup).proposed;
+  const accepted = shown !== null && ticked === shown.proposed.contentSha256;
 
-  const problems = checked
-    ? problemsOf(inForce !== undefined, reason.trim(), accepted)
-    : [];
+  const now = [
+    ...wrongAmounts.map(({ id: field, title, message }) => ({
+      id: field,
+      message,
+      shown: `${title}: ${message}`,
+    })),
+    {
+      id: `${id}-reason`,
+      message: reasonFor(inForce !== undefined, reason.trim()),
+    },
+    {
+      id: `${id}-accepted`,
+      message: accepted ? undefined : "Tick the box to confirm the rules.",
+    },
+  ];
 
-  const messageOf = (field: Problem["field"]) =>
-    problems.find((problem) => problem.field === field)?.message;
+  const problems = now.flatMap(({ id: field, message, ...words }) =>
+    checked && message !== undefined
+      ? [{ id: field, message: "shown" in words ? words.shown : message }]
+      : [],
+  );
 
-  const acceptedProblem = messageOf("accepted");
-
-  const choose = (choice: Choice, answer: Answer) => {
-    setChoices((current) => ({ ...current, [choice]: answer }));
-    setAccepted(false);
-  };
+  const messageOf = (field: string) =>
+    checked ? now.find((problem) => problem.id === field)?.message : undefined;
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (pending || !shown) {
+    if (pending || waitsForRules) {
       return;
     }
 
-    if (problemsOf(inForce !== undefined, reason.trim(), accepted).length > 0) {
+    if (
+      now.some(({ message }) => message !== undefined) ||
+      !choices ||
+      !shown
+    ) {
       setChecked(true);
-      requestAnimationFrame(() => summary.current?.focus());
+      focusSoon(summary);
 
       return;
     }
@@ -257,8 +334,8 @@ export function GiftRulesForm({
       command: {
         legalEntityId: shown.legalEntityId,
         choices,
-        expectedVersion: setup.version,
-        contentSha256: shown.proposed.contentSha256,
+        expectedVersion,
+        contentSha256: ticked,
         accepted: true,
         reason: inForce ? reason.trim() : null,
       },
@@ -269,41 +346,35 @@ export function GiftRulesForm({
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-6">
       {problems.length > 0 ? (
-        <Alert ref={summary} tabIndex={-1} variant="destructive">
-          <AlertCircle aria-hidden="true" />
-          <AlertTitle>The rules aren’t confirmed yet</AlertTitle>
-          <AlertDescription>
-            <ul className="flex list-disc flex-col gap-1 pl-5">
-              {problems.map(({ field, message }) => (
-                <li key={field}>
-                  <a
-                    href={`#${id}-${field}`}
-                    className="underline underline-offset-4"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      (field === "reason"
-                        ? reasonField
-                        : acceptedField
-                      ).current?.focus();
-                    }}
-                  >
-                    {message}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
+        <ProblemSummary
+          ref={summary}
+          title="The rules aren’t confirmed yet"
+          problems={problems}
+        />
       ) : null}
       {children}
       {CHOICES.map((choice) => (
         <ChoiceField
           key={choice}
           choice={choice}
-          value={choices[choice]}
-          onChange={(answer) => choose(choice, answer)}
+          value={gifts[choice]}
+          onChange={(answer) => {
+            setGifts((current) => ({ ...current, [choice]: answer }));
+            setTicked("");
+          }}
         />
       ))}
+      {native ? (
+        <NativeFields
+          id={id}
+          draft={native}
+          onChange={(next) => {
+            setNative(next);
+            setTicked("");
+          }}
+          messageOf={messageOf}
+        />
+      ) : null}
       {shown ? (
         <>
           <RuleList
@@ -312,59 +383,50 @@ export function GiftRulesForm({
           />
           <NotCovered rules={shown.proposed} />
         </>
-      ) : (
+      ) : null}
+      {choices === null ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Fill in the missing amounts to see the rules you’re confirming.
+        </p>
+      ) : null}
+      {waitsForRules ? (
         <RulesNotShown
-          failed={other.isError}
-          onRetry={() => runDetached(other.refetch())}
+          problem={notLoaded}
+          onRetry={() =>
+            runDetached(
+              queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY }),
+            )
+          }
         />
-      )}
+      ) : null}
       {inForce ? (
         <>
-          <Changes from={inForce.choices} to={choices} />
-          <LabeledField
+          {choices ? <Changes from={inForce.choices} to={choices} /> : null}
+          <TextField
+            id={`${id}-reason`}
             label="Why are the rules changing?"
             description="Your team and your accountant will see this."
-            error={messageOf("reason")}
-          >
-            <Textarea
-              ref={reasonField}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              rows={3}
-            />
-          </LabeledField>
+            value={reason}
+            onChange={setReason}
+            problem={messageOf(`${id}-reason`)}
+            multiline
+          />
         </>
       ) : null}
-      <Field
-        orientation="horizontal"
-        data-invalid={acceptedProblem !== undefined}
+      <TickBox
+        id={`${id}-accepted`}
+        checked={accepted}
+        onChange={(tick) =>
+          setTicked(tick && shown ? shown.proposed.contentSha256 : "")
+        }
+        problem={messageOf(`${id}-accepted`)}
       >
-        <Checkbox
-          ref={acceptedField}
-          id={`${id}-accepted`}
-          checked={accepted}
-          onCheckedChange={setAccepted}
-          aria-invalid={acceptedProblem !== undefined}
-          aria-describedby={
-            acceptedProblem ? `${id}-accepted-problem` : undefined
-          }
-          expandTouchTarget
-        />
-        <FieldContent>
-          <FieldLabel htmlFor={`${id}-accepted`}>
-            {setup.proposed.acceptance}
-          </FieldLabel>
-          {acceptedProblem ? (
-            <FieldError id={`${id}-accepted-problem`}>
-              {acceptedProblem}
-            </FieldError>
-          ) : null}
-        </FieldContent>
-      </Field>
+        {acceptance}
+      </TickBox>
       <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
-          disabled={pending || !shown}
+          disabled={pending || waitsForRules}
           focusableWhenDisabled
         >
           {pending ? "Confirming…" : "Confirm rules"}

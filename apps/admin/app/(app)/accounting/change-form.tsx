@@ -1,0 +1,132 @@
+"use client";
+
+import { Button } from "@asym/ui/components/shadcn/button";
+import { useId, useRef, useState } from "react";
+import type { ReactNode, SubmitEvent } from "react";
+
+import { ProblemSummary, focusSoon } from "./books-form";
+import { reasonProblem } from "./books-words";
+import { TextField } from "./text-field";
+
+import type { ShownProblem } from "./books-form";
+
+interface MaybeProblem {
+  id: string;
+  message: string | undefined;
+}
+
+export function ChangeForm({
+  id,
+  title,
+  description,
+  reasonLabel,
+  submitLabel,
+  destructive = false,
+  pending,
+  problems: given,
+  onSubmit,
+  onCancel,
+  renderFields,
+  children,
+}: {
+  id: string;
+  title: string;
+  description?: string;
+  reasonLabel: string;
+  submitLabel: string;
+  destructive?: boolean;
+  pending: boolean;
+  problems: readonly MaybeProblem[];
+  onSubmit: (reason: string) => void;
+  onCancel: () => void;
+  renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
+  children?: ReactNode;
+}) {
+  const titleId = useId();
+  const summary = useRef<HTMLDivElement>(null);
+  const [reason, setReason] = useState("");
+  const [checked, setChecked] = useState(false);
+  const reasonId = `${id}-reason`;
+
+  const now = [
+    ...given,
+    { id: reasonId, message: reasonProblem(reason.trim()) },
+  ].flatMap(({ id: field, message }): ShownProblem[] =>
+    message === undefined ? [] : [{ id: field, message }],
+  );
+
+  const problemOf = (field: string) =>
+    checked ? now.find((problem) => problem.id === field)?.message : undefined;
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (pending) {
+      return;
+    }
+
+    if (now.length > 0) {
+      setChecked(true);
+      focusSoon(summary);
+
+      return;
+    }
+
+    onSubmit(reason.trim());
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={submit}
+      aria-labelledby={titleId}
+      className="flex flex-col gap-4 rounded-lg border border-border p-4"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 id={titleId} className="text-sm font-medium wrap-anywhere">
+          {title}
+        </h3>
+        {description ? (
+          <p className="text-sm text-muted-foreground">{description}</p>
+        ) : null}
+      </div>
+      {checked && now.length > 0 ? (
+        <ProblemSummary
+          ref={summary}
+          title="This can’t be saved yet"
+          problems={now}
+        />
+      ) : null}
+      {renderFields?.(problemOf)}
+      <TextField
+        id={reasonId}
+        label={reasonLabel}
+        description="Your team and your accountant will see this."
+        value={reason}
+        onChange={setReason}
+        problem={problemOf(reasonId)}
+        multiline
+        autoFocus={renderFields === undefined}
+      />
+      {children}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          variant={destructive ? "destructive" : "default"}
+          disabled={pending}
+          focusableWhenDisabled
+        >
+          {pending ? "Saving…" : submitLabel}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onCancel}
+          disabled={pending}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
