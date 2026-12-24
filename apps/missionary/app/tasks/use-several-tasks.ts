@@ -192,7 +192,7 @@ export function useSeveralTasks({
     },
     selectAll: () => choose(new Set(tasks.map(({ id }) => id))),
     clear: () => choose(NOTHING),
-    askDelete() {
+    askDelete: () => {
       if (running === null) {
         setAsked(selected.length);
         setAsking(true);
@@ -217,7 +217,7 @@ export function useSeveralTasks({
         result.unchanged.filter((entry) => !again.has(entry)),
       );
     },
-    dismiss() {
+    dismiss: () => {
       setResult(null);
       toggleRef.current?.focus();
     },

@@ -119,7 +119,9 @@ function createLoseTheAnswerRoute(reached: number[]) {
 }
 
 function tabStorage(page: Page) {
-  return page.evaluate(() => JSON.stringify({ ...window.sessionStorage }));
+  return page.evaluate(() =>
+    JSON.stringify(Object.entries(window.sessionStorage)),
+  );
 }
 
 test.beforeAll(async () => {
