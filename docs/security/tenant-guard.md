@@ -376,6 +376,42 @@ Not built yet, and must use the guard when they are: guest attribution and uncla
 
 `Verify tenant isolation (real stack)` is a step of the `migrate` job in `.github/workflows/ci-integration.yml`, followed by #2270's `Verify authz EXECUTE grants (real stack)` and then #2251's `Verify tenant table RLS posture (real stack)`. It sets `TENANT_GUARD_IT_ADMIN_DATABASE_URL` from `DATABASE_URL` (the job's disposable, migrated PG17 database) and runs `bun x vitest run tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts`: #2250's own real-stack file plus #2256's person-anchor real-stack file, which reads the same `TENANT_GUARD_IT_ADMIN_DATABASE_URL` (explicit paths, not a substring filter). #2269's donations-embed file left the step when AL-2677 deleted the selects it resolved; it is a static file now. With no URL, it fails only when `GITHUB_JOB` is `migrate` and skips everywhere else, including the `test-unit` and `acceptance-tests` jobs in `ci.yml` and local runs. GitHub sets `GITHUB_JOB` to the job id, so the step needs no other env. When the URL is set, the suite runs in any job. The filter cannot pass vacuously: Vitest exits 1 when no file matches. A failure fails the required `migrate` check. Other slices run their own real-stack files in their own steps.
 
+### The foreign-ID sweep
+
+Two files call the product with another organization's IDs (AL-2671, FR-62). Both seed two organizations with a row in every tenant table, and roll everything back.
+
+- `tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts` runs in this step. It reads the catalog and calls every function that `authenticated` or `anon` may execute, as staff, donor, missionary and visitor, in both directions. A platform operator calls the operator commands that act for one organization. A new function is swept without a change to the test.
+- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls twelve real API route handlers the same way. It runs in the `migrate-program-1` job.
+
+The sweep fails, and names the function, when a call with the other organization's IDs:
+
+- answers with, or puts in an error, one of that organization's IDs, names or amounts that the caller did not send;
+- changes one of that organization's rows;
+- answers differently, or changes different tables, than the same call with made-up IDs that no organization has. This catches a count, a total, a status or an error that shows a row exists.
+
+It also fails when a function does not reach the caller's own rows with the caller's own IDs, because a refusal of foreign IDs then proves nothing.
+
+It calls each function with one set of plain arguments. It does not find a leak that needs another option or another state of the row, an unscoped total, status list or timestamp inside an otherwise checked function when foreign and made-up calls answer the same without another organization's names, IDs or marked amounts, a foreign ID that a command only stores in the caller's own row (FR-127), or a problem in a function that no signed-in or anonymous caller may execute.
+
+A new function can need one line of test data. The failing test lists what is missing. The files are beside the sweep:
+
+- An ID parameter with an unknown name: add it to `foreign-id-arguments.ts` with the table it points at.
+- A `json` or `jsonb` parameter: add it to `foreign-id-json.ts` with a value that holds foreign IDs, or with the reason why none can travel in it.
+- A tenant table the seed cannot fill: add its values to `foreign-id-organizations.ts`.
+- A function that does not reach the caller's own rows: seed the row or send the argument it needs.
+
+`foreign-id-allowed.ts` holds the only exceptions, each with its reason. The sweep fails when an entry, a table in an entry or an audited answer is no longer seen, and when a function listed as unreached reaches the caller's rows. So the lists describe only what happens today.
+
+| List                   | What it allows                                                                                                                                                                                                                            |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_BY_DESIGN`     | A public function that answers for the web address or site it is sent                                                                                                                                                                     |
+| `WRITES_BY_DESIGN`     | A write in another organization that the product intends, per table                                                                                                                                                                       |
+| `OPEN_DEFECT_WRITES`   | A write in another organization that is a known defect, with its finding. Only FR-128 is here: `evaluate_eve_model_policy_draft_for_session` records an evaluation on another organization's model policy. Remove the entry with the fix. |
+| `GHOST_DIFF_ALLOWLIST` | One audited answer that tells a foreign ID from a made-up one, per argument                                                                                                                                                               |
+| `UNREACHED_OWN_CALLS`  | A function whose own call reaches none of the caller's rows, and why. The sweep proves little about these                                                                                                                                 |
+
+Adding an entry is a security decision. Do not add one to make the test pass.
+
 ## Deploy note
 
 CI's `postgres` is a superuser, so it cannot prove the hosted ownership transfer. Before production, apply the migration to a preview database. If `GRANT tenant_guard TO postgres WITH INHERIT FALSE, SET TRUE` or `ALTER FUNCTION … OWNER TO tenant_guard` fails there, the migration aborts as a whole and a login-role fallback gets its own spec. On hosted Postgres a non-superuser `CREATE ROLE` also auto-grants the creator an ADMIN membership row, so `pg_auth_members` can show an extra `postgres` row for `tenant_guard`.
