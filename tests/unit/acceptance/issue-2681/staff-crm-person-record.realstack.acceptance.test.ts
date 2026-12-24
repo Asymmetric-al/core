@@ -5,6 +5,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+import { crmPersonRecordDocument } from "../../packages/api/admin/crm-person-record-document";
 import { ledgerGifts } from "../../packages/api/admin/staff-report-document";
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import { crmKeptGivingKit } from "./crm-kept-giving-kit";
@@ -303,6 +305,63 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
     });
+
+    it("is what the unit tests' stand-in answers from the same rows", () =>
+      inTx(db, async () => {
+        const { A, finance, development } = await world();
+
+        const { donors } = await randomLedger(db, A, finance, {
+          seed: 25,
+          gifts: 130,
+          linked: true,
+          secondCurrency: true,
+        });
+
+        const tables: Record<string, z.infer<typeof jsonObjectSchema>[]> =
+          await organizationRows(db, A);
+
+        for (const table of [
+          "staged_gifts",
+          "staged_gift_allocations",
+          "contribution_corrections",
+          "contribution_correction_requests",
+        ]) {
+          const { rows } = await db.query(
+            `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.tenant_id = $1`,
+            [A.tenant],
+          );
+
+          tables[table] = rows.map((row) =>
+            jsonObjectSchema.parse(readRow(row).row),
+          );
+        }
+
+        for (const [who, seesGivers] of [
+          [finance, true],
+          [development, false],
+        ] as const) {
+          for (const donor of donors) {
+            for (const limit of [100, 4]) {
+              const real = jsonObjectSchema.parse(
+                await stored(db, who, donor, limit),
+              );
+
+              const standIn = crmPersonRecordDocument(
+                {
+                  ...tables,
+                  staff_posted_contribution_rows: z
+                    .array(jsonObjectSchema)
+                    .parse(real.posted_rows),
+                },
+                { p_donor_id: donor, p_limit: limit },
+                { seesGivers, seesDisputes: seesGivers },
+              );
+
+              expect(standIn, JSON.stringify({ donor, limit })).toEqual(real);
+            }
+          }
+        }
+      }));
 
     describe("a gift the caller may not connect to this person", () => {
       it("changes nothing in the answer, whether it is unposted, posted or imported, and finance sees each one", () =>
