@@ -10,7 +10,7 @@ import {
 import { findPageStarter } from "../../../apps/admin/src/cms/starters";
 import { insertRelease } from "../../unit/acceptance/issue-2680/public-admission-fixture";
 import type { GivingWorld } from "./guest-giving";
-import { firstRow, HOME_BODY, pageBody } from "./public-release";
+import { firstRow, HOME_BODY, pageBody, releaseOrigin } from "./public-release";
 import type { ReleaseExtra } from "./public-release";
 
 export const FRAME_WORDS = {
@@ -35,6 +35,7 @@ export const FRAME_WORDS = {
   orgFund: "Mission Fund",
   orgNote: "Where help is needed most.",
   unboundFund: "Unbound Fund",
+  missionariesTitle: "People we have sent",
 } as const;
 
 export type FrameWorld = {
@@ -268,7 +269,19 @@ export async function seedFrameWorld(
       ...extra,
     });
 
-  await page("/", HOME_BODY);
+  await page("/", {
+    ...HOME_BODY,
+    blocks: [
+      ...HOME_BODY.blocks,
+      {
+        blockType: "call-to-action",
+        headline: "Stand with our workers",
+        copy: null,
+        buttonLabel: "Give",
+        buttonHref: "/#support-our-ministry",
+      },
+    ],
+  });
   await page(
     paths.worker,
     pageBody({
@@ -400,6 +413,10 @@ export async function seedFrameWorld(
       items: [
         { label: "School menu", href },
         { label: "Partner menu", href: partner },
+        {
+          label: "Giving menu",
+          href: `https://${host}/#support-our-ministry`,
+        },
       ],
     },
     options.sitePagePaths,
@@ -412,7 +429,12 @@ export async function seedFrameWorld(
     site,
     path: null,
     kind: "navigation",
-    body: menu.body,
+    body: JSON.parse(
+      JSON.stringify(menu.body).replace(
+        `https://${host}/`,
+        `${releaseOrigin(host)}/`,
+      ),
+    ),
     funds: menu.referencedFundIds,
   });
 
@@ -455,6 +477,31 @@ export async function seedFrameWorld(
     futureHost,
     paths,
   };
+}
+
+export async function publishMissionaries(
+  db: pg.Client,
+  world: FrameWorld,
+  reach: "listed" | "link_only",
+) {
+  const path = "/missionaries";
+
+  await insertRelease(
+    db,
+    { user: world.user, assignment: randomUUID() },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path,
+      kind: "page",
+      reach,
+      body: pageBody({
+        title: FRAME_WORDS.missionariesTitle,
+        path,
+        blocks: [],
+      }),
+    },
+  );
 }
 
 export async function checkoutTakes(

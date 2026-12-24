@@ -156,6 +156,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/chart`                                  | Node.js (no `runtime` segment export) | Caller-session chart of accounts, read (`withOperation`)                |
 | admin      | `/api/admin/accounting/chart/accounts`                         | Node.js (no `runtime` segment export) | Caller-session change of one account (`withOperation`)                  |
 | admin      | `/api/admin/accounting/chart/designations`                     | Node.js (no `runtime` segment export) | Caller-session record of a board designation (`withOperation`)          |
+| admin      | `/api/admin/accounting/periods`                                | Node.js (no `runtime` segment export) | Caller-session months of the books, read and change (`withOperation`)   |
 | admin      | `/api/admin/accounting/connection`                             | Node.js (no `runtime` segment export) | Caller-session outside company, read (`withOperation`)                  |
 | admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)            |
 | admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)              |

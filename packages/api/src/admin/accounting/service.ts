@@ -49,6 +49,12 @@ import {
   CENTS_LIMIT,
   nativeChoicesSchema,
 } from "./native-choices";
+import { PERIOD_ACTIONS } from "./periods-answer";
+import {
+  accountingPeriodsRow,
+  periodChangedRow,
+  periodRefusedRow,
+} from "./periods-rows";
 import {
   choicesArgument,
   policyConfirmedRow,
@@ -91,6 +97,11 @@ import type {
   MappingActivated,
   MappingRefusal,
 } from "./mapping-answer";
+import type {
+  AccountingPeriods,
+  PeriodChanged,
+  PeriodRefusal,
+} from "./periods-answer";
 import type {
   AccountingProvider,
   OrganizationsProvider,
@@ -204,6 +215,14 @@ export type ActivateMappingResult = ChangeResult<
   MappingActivated,
   MappingRefusal
 >;
+
+export type AccountingPeriodsResult =
+  | { readonly outcome: "found"; readonly periods: AccountingPeriods }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ChangePeriodResult = ChangeResult<PeriodChanged, PeriodRefusal>;
 
 export type AccountingConnectionResult =
   | { readonly outcome: "found"; readonly connection: AccountingConnection }
@@ -347,6 +366,14 @@ const designationCommandSchema = z.object({
   amountCents: z.number().int().nonnegative().max(CENTS_LIMIT),
   decidedBy: z.string().max(1000),
   decidedOn: z.iso.date(),
+  reason: z.string(),
+  commandId: z.uuid(),
+});
+
+const periodCommandSchema = z.object({
+  action: z.enum(PERIOD_ACTIONS),
+  periodStart: z.iso.date(),
+  expectedRevision: z.number().int().nonnegative(),
   reason: z.string(),
   commandId: z.uuid(),
 });
@@ -1235,6 +1262,70 @@ export function createAccountingOperationsService(
       return error
         ? failureOf(error)
         : changeOf(data, mappingRefusedRow, mappingActivatedRow);
+    },
+
+    async getPeriods(input: Json): Promise<AccountingPeriodsResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_periods", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+      });
+
+      if (error) {
+        return error.code === "42501" && !error.hint
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      const row = accountingPeriodsRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", periods: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async changePeriod(input: Json): Promise<ChangePeriodResult> {
+      const asked = commandOf(
+        periodCommandSchema,
+        Object.keys(periodCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc("change_accounting_period", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_action: command.action,
+        p_period_start: command.periodStart,
+        p_expected_revision: command.expectedRevision,
+        p_reason: command.reason,
+        p_command_id: command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, periodRefusedRow, periodChangedRow);
     },
 
     async getConnection(input: Json): Promise<AccountingConnectionResult> {

@@ -130,6 +130,8 @@
     "./admin/accounting/connection-return": "./src/admin/accounting/connection-return.ts",
     "./admin/accounting/mapping": "./src/admin/accounting/mapping.ts",
     "./admin/accounting/mapping-answer": "./src/admin/accounting/mapping-answer.ts",
+    "./admin/accounting/periods": "./src/admin/accounting/periods.ts",
+    "./admin/accounting/periods-answer": "./src/admin/accounting/periods-answer.ts",
     "./admin/accounting/policy": "./src/admin/accounting/policy.ts",
     "./field-accounts": "./src/field-accounts/index.ts",
     "./field-accounts/answer": "./src/field-accounts/answer.ts",

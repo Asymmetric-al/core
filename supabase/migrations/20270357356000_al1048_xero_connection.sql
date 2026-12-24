@@ -1,7 +1,7 @@
 -- EXPAND-EXCEPTION: stage_accounting_connection and confirm_accounting_connection are dropped and made again with other arguments. The running release can't use either: private.outside_books_can_connect answers no, so no sign-in exists to store or confirm, and its page offers none. The dropped and re-added checks are on the empty table of sign-ins. The REVOKEs cover functions and a table this file creates. issue=AL-1048
 -- AL-1048 (Phase 20, P20-08): one exact Xero organization keeps the books of one
 -- Legal Entity. It extends the sign-ins, grants and connections of #1047
--- (20270357339500) and stays switched off with them:
+-- (20270357347000) and stays switched off with them:
 -- private.outside_books_can_connect still answers no.
 --
 -- 1. private.accounting_connection_candidates: the Xero organizations of one
@@ -42,11 +42,11 @@
 --
 -- Expand only for rows: nothing is backfilled and no existing row changes.
 --
--- Locks. The commands lock as in 20270357339500, and place_accounting_login does
+-- Locks. The commands lock as in 20270357347000, and place_accounting_login does
 -- so too: tenant, assignment, accounting_books:<tenant>, its sign-in, then the
 -- sign-ins it ends. Two organizations that confirm one Xero login at once meet
 -- at the unique index, as with one company.
--- This file takes ACCESS EXCLUSIVE on the tables of 20270357339500 it alters,
+-- This file takes ACCESS EXCLUSIVE on the tables of 20270357347000 it alters,
 -- which nothing uses yet, and SHARE ROW EXCLUSIVE on public.tenants while the
 -- empty table is created. lock_timeout = '5s' stops rather than queue.
 --

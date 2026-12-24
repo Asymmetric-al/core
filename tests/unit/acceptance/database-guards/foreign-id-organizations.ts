@@ -315,6 +315,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
     }),
+    "private.accounting_period_changes": ({ marker, year }) => ({
+      sequence: 1,
+      period_start: `${year}-01-01`,
+      from_state: "open",
+      to_state: "soft_closed",
+      reason: `${marker} checked the month`,
+    }),
     "private.accounting_connection_attempts": () => ({
       provider: "quickbooks_online",
       environment: "production",

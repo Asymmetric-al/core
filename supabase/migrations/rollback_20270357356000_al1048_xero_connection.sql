@@ -2,7 +2,7 @@
 -- migration runner never applies it. Run it only while that migration is the
 -- newest applied and after the application that calls these functions is rolled
 -- back. It refuses while any Xero sign-in, grant or connection exists, and puts
--- the functions of 20270357339500 back as they were.
+-- the functions of 20270357347000 back as they were.
 --
 -- Run it in a quiet period. Dropping the new table takes ACCESS EXCLUSIVE on
 -- public.tenants until this commits. While it waits for that lock (5 seconds at
