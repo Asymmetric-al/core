@@ -55,7 +55,7 @@ export interface ImportView {
   readonly notice: string | undefined;
   readonly prepared:
     | {
-        readonly fileName: string | undefined;
+        readonly fileName: string | null | undefined;
         readonly mapping: ImportMapping | undefined;
       }
     | undefined;

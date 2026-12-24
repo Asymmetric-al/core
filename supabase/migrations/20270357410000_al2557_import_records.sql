@@ -15,7 +15,9 @@
 -- 5. public.imports_migration_staged_rows: the planned rows of a plan.
 -- 6. public.imports_migration_row_outcomes: at most one outcome for each row of
 --    an import. Nothing writes here yet; the job of AL-2557 does.
--- 7. private.imports_ministry_time_zone, private.guard_imports_migration_import,
+-- 7. private.guard_first_importer_start and two triggers on
+--    private.import_batches: the first importer does not start while an import runs.
+-- 8. private.imports_ministry_time_zone, private.guard_imports_migration_import,
 --    and the human lane (imports.commit): ten functions of tenant_guard with
 --    their public wrappers.
 --
@@ -24,13 +26,33 @@
 -- a log or to an error.
 --
 -- A command writes only while the kind of the import is switched on. An ID of
--- another organization and an unknown ID get the same answer. Confirm refuses
--- while the first importer (AL-2686) commits or reverses a batch of the same
--- organization. This file changes nothing in that importer.
+-- another organization and an unknown ID get the same answer.
 --
--- Locks: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants until
--- COMMIT, without a scan, because the referencing tables are new and empty. The
--- field policy insert takes ROW EXCLUSIVE. Each lock waits at most five seconds.
+-- An import and a batch of the first importer (AL-2686) never run beside each
+-- other for one organization. Confirm refuses while a batch commits or reverses,
+-- or is paused in one of the two. A batch that would enter that state is refused
+-- while an import has the status importing. A batch that is already in it goes on.
+-- That importer keeps no environment, so a batch counts for the environment of
+-- this database, and an import of the other environment does not hold it up. No
+-- function of that importer changes.
+--
+-- What was confirmed is fixed. Two things may still change, also when the import
+-- is finished: its name, and its file name, which can only be forgotten. The
+-- digests, the profile and the column numbers with their fields are copied to the
+-- import at Confirm, because the columns, the plan and its rows are staging and
+-- are deleted. No header and no cell is copied.
+--
+-- Lock order of Confirm and of a starting batch: the status of the organization
+-- and the assignment, then the own import or batch, then the advisory lock
+-- 'imports_active:<organization>'. The other side is read after that lock, in a
+-- new statement, and never locked. So one of the two waits, sees the other, and
+-- neither waits for a row of the other.
+--
+-- Locks of this file: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants
+-- until COMMIT, without a scan, because the referencing tables are new and empty.
+-- The two triggers take SHARE ROW EXCLUSIVE on private.import_batches until
+-- COMMIT, without a scan: a batch can be read, and a write to one waits. The field
+-- policy insert takes ROW EXCLUSIVE. Each lock waits at most five seconds.
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
@@ -71,12 +93,21 @@ CREATE TABLE public.imports_migration_imports (
   acting_profile_id uuid CHECK (acting_profile_id <> '00000000-0000-0000-0000-000000000000'),
   acting_needs jsonb
     CHECK (pg_catalog.jsonb_typeof(acting_needs) = 'array' AND acting_needs <> '[]'::jsonb),
+  file_sha256 text CHECK (file_sha256 ~ '^[0-9a-f]{64}$'),
+  plan_sha256 text CHECK (plan_sha256 ~ '^[0-9a-f]{64}$'),
+  schema_version integer CHECK (schema_version > 0),
+  profile_id text CHECK (profile_id <> ''),
+  profile_version text CHECK (profile_version <> ''),
+  mapped_fields jsonb CHECK (pg_catalog.jsonb_typeof(mapped_fields) = 'array'),
   finished_at timestamptz,
   retention_class public.imports_migration_retention_class NOT NULL,
   PRIMARY KEY (tenant_id, environment, id),
   CONSTRAINT imports_migration_imports_file_check
-    CHECK (pg_catalog.num_nonnulls(file_id, file_name, file_type, file_bytes)
-           = CASE WHEN status = 'draft' THEN 0 ELSE 4 END),
+    CHECK (pg_catalog.num_nonnulls(file_id, file_type, file_bytes)
+           = CASE WHEN status = 'draft' THEN 0 ELSE 3 END),
+  CONSTRAINT imports_migration_imports_file_name_kept_check
+    CHECK (CASE WHEN file_name IS NULL THEN status = 'draft' OR confirmed_at IS NOT NULL
+                ELSE status <> 'draft' END),
   CONSTRAINT imports_migration_imports_mapping_check
     CHECK (mapping_version IS NULL OR file_id IS NOT NULL),
   CONSTRAINT imports_migration_imports_plan_check
@@ -86,8 +117,9 @@ CREATE TABLE public.imports_migration_imports (
   CONSTRAINT imports_migration_imports_review_counts_check
     CHECK (new_count + needs_fixing_count = row_count),
   CONSTRAINT imports_migration_imports_confirmed_check
-    CHECK (pg_catalog.num_nonnulls(confirmed_by, confirmed_at, acting_profile_id, acting_needs)
-           = CASE WHEN status IN ('importing', 'done', 'needs_attention') THEN 4 ELSE 0 END),
+    CHECK (pg_catalog.num_nonnulls(confirmed_by, confirmed_at, acting_profile_id, acting_needs,
+             file_sha256, plan_sha256, schema_version, profile_id, profile_version, mapped_fields)
+           = CASE WHEN status IN ('importing', 'done', 'needs_attention') THEN 10 ELSE 0 END),
   CONSTRAINT imports_migration_imports_confirmed_plan_check
     CHECK (confirmed_at IS NULL
            OR (plan_revision IS NOT NULL AND row_count > 0 AND needs_fixing_count = 0)),
@@ -228,7 +260,8 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'acting_profile_id', 'acting_needs', 'finished_at'];
+    'not_written_count', 'acting_profile_id', 'acting_needs', 'finished_at', 'name', 'file_name'];
+  v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
   v_old jsonb;
   v_planned integer;
@@ -261,11 +294,14 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF OLD.status IN ('done', 'needs_attention')
+  IF (OLD.status IN ('done', 'needs_attention')
+      AND v_new - v_when_finished <> v_old - v_when_finished)
      OR NEW.revision < OLD.revision
      OR EXISTS (SELECT FROM pg_catalog.unnest(v_identity) AS f (field)
                  WHERE v_new -> f.field IS DISTINCT FROM v_old -> f.field)
-     OR (OLD.confirmed_at IS NOT NULL AND v_new - v_after_confirm <> v_old - v_after_confirm)
+     OR (OLD.confirmed_at IS NOT NULL
+         AND (v_new - v_after_confirm <> v_old - v_after_confirm
+              OR (NEW.file_name IS NOT NULL AND NEW.file_name IS DISTINCT FROM OLD.file_name)))
   THEN
     RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
   END IF;
@@ -320,6 +356,56 @@ $$;
 ALTER FUNCTION private.guard_imports_migration_import() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.guard_imports_migration_import()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE FUNCTION private.guard_first_importer_start()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_running text[];
+BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('imports_active:' || NEW.tenant_id::text, 0));
+
+  SELECT pg_catalog.array_agg(i.environment)
+    INTO v_running
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = NEW.tenant_id
+     AND i.status = 'importing';
+
+  IF v_running IS NOT NULL THEN
+    IF private.imports_environment() = ANY (v_running) THEN
+      RAISE EXCEPTION 'people_import_running' USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+ALTER FUNCTION private.guard_first_importer_start() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.guard_first_importer_start()
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE TRIGGER import_batches_start_inserted
+  BEFORE INSERT ON private.import_batches
+  FOR EACH ROW
+  WHEN (NEW.state IN ('committing', 'reversing')
+        OR (NEW.state = 'paused' AND NEW.phase IN ('apply', 'reverse')))
+  EXECUTE FUNCTION private.guard_first_importer_start();
+ALTER TABLE private.import_batches ENABLE ALWAYS TRIGGER import_batches_start_inserted;
+CREATE TRIGGER import_batches_start_updated
+  BEFORE UPDATE ON private.import_batches
+  FOR EACH ROW
+  WHEN ((NEW.state IN ('committing', 'reversing')
+         OR (NEW.state = 'paused' AND NEW.phase IN ('apply', 'reverse')))
+        AND (OLD.state IN ('committing', 'reversing')
+             OR (OLD.state = 'paused' AND OLD.phase IN ('apply', 'reverse'))) IS NOT TRUE)
+  EXECUTE FUNCTION private.guard_first_importer_start();
+ALTER TABLE private.import_batches ENABLE ALWAYS TRIGGER import_batches_start_updated;
 
 CREATE FUNCTION private.imports_ministry_time_zone(p_tenant_id uuid)
 RETURNS text
@@ -499,7 +585,7 @@ INSERT INTO public.field_policies
 SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
        field.category::public.field_sensitivity_category
   FROM (VALUES
-    ('imports_migration_imports', 'internal', ARRAY['tenant_id', 'environment', 'id', 'kind', 'revision', 'created_by', 'created_at', 'updated_at', 'file_id', 'file_type', 'file_bytes', 'mapping_version', 'plan_revision', 'row_count', 'new_count', 'needs_fixing_count', 'written_count', 'not_written_count', 'confirmed_by', 'confirmed_at', 'acting_profile_id', 'acting_needs', 'finished_at', 'retention_class']),
+    ('imports_migration_imports', 'internal', ARRAY['tenant_id', 'environment', 'id', 'kind', 'revision', 'created_by', 'created_at', 'updated_at', 'file_id', 'file_type', 'file_bytes', 'mapping_version', 'plan_revision', 'row_count', 'new_count', 'needs_fixing_count', 'written_count', 'not_written_count', 'confirmed_by', 'confirmed_at', 'acting_profile_id', 'acting_needs', 'file_sha256', 'plan_sha256', 'schema_version', 'profile_id', 'profile_version', 'mapped_fields', 'finished_at', 'retention_class']),
     ('imports_migration_imports', 'contact', ARRAY['name', 'file_name']),
     ('imports_migration_imports', 'care', ARRAY['status']),
     ('imports_migration_import_steps', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'operation_id', 'step', 'actor_id', 'recorded_at', 'retention_class']),
@@ -1175,7 +1261,8 @@ DECLARE
   v_environment text;
   v_on boolean;
   v_import public.imports_migration_imports%ROWTYPE;
-  v_step public.imports_migration_import_steps%ROWTYPE;
+  v_plan public.imports_migration_plan_revisions%ROWTYPE;
+  v_content jsonb;
   v_person_id uuid;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
@@ -1212,12 +1299,23 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_switched_on');
   END IF;
 
-  IF v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+  IF v_import.plan_revision IS NULL
+     OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
   IF v_import.confirmed_at IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import));
+  END IF;
+
+  PERFORM
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND THEN
+    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
   END IF;
 
   IF v_import.needs_fixing_count > 0 THEN
@@ -1227,6 +1325,9 @@ BEGIN
   IF v_import.row_count = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
 
   IF EXISTS (
     SELECT FROM private.import_batches AS b
@@ -1243,12 +1344,33 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: the caller has no profile' USING ERRCODE = '42501';
   END IF;
 
+  SELECT p.*
+    INTO STRICT v_plan
+    FROM public.imports_migration_plan_revisions AS p
+   WHERE p.tenant_id = v_import.tenant_id
+     AND p.environment = v_import.environment
+     AND p.import_id = v_import.id
+     AND p.revision = v_import.plan_revision;
+
+  v_content := v_plan.content::jsonb;
+
   UPDATE public.imports_migration_imports AS i
      SET status = 'importing',
          confirmed_by = v_ctx.actor_id,
          confirmed_at = pg_catalog.clock_timestamp(),
          acting_profile_id = v_person_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
+         file_sha256 = v_content ->> 'sourceDigest',
+         plan_sha256 = v_plan.content_sha256,
+         schema_version = v_plan.schema_version,
+         profile_id = v_plan.profile_id,
+         profile_version = v_plan.profile_version,
+         mapped_fields = (
+           SELECT pg_catalog.jsonb_agg(
+                    pg_catalog.jsonb_build_object('column', c.item -> 'column', 'field', c.item -> 'field')
+                    ORDER BY c.place)
+             FROM pg_catalog.jsonb_array_elements(v_content #> '{mapping,columns}')
+                    WITH ORDINALITY AS c (item, place)),
          retention_class = 'run_evidence',
          revision = i.revision + 1,
          updated_at = pg_catalog.clock_timestamp()

@@ -59,7 +59,7 @@ const importSchema = z
     status: row.status,
     revision: row.revision,
     file:
-      row.file_id === null || row.file_name === null || row.file_type === null
+      row.file_id === null || row.file_type === null
         ? undefined
         : { id: row.file_id, name: row.file_name, type: row.file_type },
     mappingVersion: row.mapping_version ?? undefined,

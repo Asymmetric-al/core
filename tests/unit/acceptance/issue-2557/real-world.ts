@@ -20,13 +20,18 @@ export const RECORDS = [
   "row_outcomes",
 ].map((name) => `public.imports_migration_${name}`);
 
-export const codeOf = (error: unknown) =>
-  z.looseObject({ code: z.string() }).parse(error).code;
+const refusalOf = (error: unknown) =>
+  z.object({ code: z.string(), message: z.string() }).parse(error);
+
+export const codeOf = (error: unknown) => refusalOf(error).code;
 
 export interface Member {
   readonly user: string;
   readonly tenant: string;
+  readonly assignment?: string;
 }
+
+const idSchema = z.object({ id: z.string() });
 
 export async function addMember(
   db: Client,
@@ -40,8 +45,9 @@ export async function addMember(
   const user = randomUUID();
   await db.query("insert into auth.users (id) values ($1)", [user]);
   await db.query("delete from authz.memberships where user_id = $1", [user]);
-  await db.query(
-    "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, $4, $5, $6)",
+
+  const { rows } = await db.query(
+    "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, $4, $5, $6) returning id",
     [
       user,
       tenant,
@@ -52,7 +58,7 @@ export async function addMember(
     ],
   );
 
-  return { user, tenant };
+  return { user, tenant, assignment: idSchema.parse(rows[0]).id };
 }
 
 export async function callAs(
@@ -61,7 +67,7 @@ export async function callAs(
   name: string,
   args: Arguments,
 ) {
-  const { user, tenant } =
+  const { user, tenant, assignment }: Member =
     member instanceof Object ? member : { user: member, tenant: "" };
 
   const session =
@@ -81,7 +87,12 @@ export async function callAs(
           aal: "aal2",
           session_id: session ?? "",
         }),
-        tenant === "" ? "" : JSON.stringify({ "x-asym-tenant": tenant }),
+        tenant === ""
+          ? ""
+          : JSON.stringify({
+              "x-asym-tenant": tenant,
+              "x-asym-assignment": assignment,
+            }),
       ],
     );
     await db.query("set local role authenticated");
@@ -104,7 +115,7 @@ export async function callAs(
   } catch (error) {
     await db.query("rollback to savepoint rpc");
 
-    return { code: codeOf(error) };
+    return refusalOf(error);
   }
 }
 
@@ -125,25 +136,42 @@ export interface RealWorld extends World {
   readonly staffOf: (tenant: string) => Member;
 }
 
-export async function addActiveBatch(db: Client, { tenant, user }: Member) {
-  const { rows } = await db.query(
-    "select id from authz.memberships where tenant_id = $1 and user_id = $2",
-    [tenant, user],
-  );
+interface BatchState {
+  readonly state: string;
+  readonly phase: string | null;
+}
+
+const ACTIVE_BATCH: BatchState = { state: "committing", phase: "apply" };
+
+export const SEALED = { p_digest: "a".repeat(64), p_expected: {} };
+
+export async function addBatch(
+  db: Client,
+  { tenant, user, assignment }: Member,
+  { state, phase }: BatchState = ACTIVE_BATCH,
+) {
+  const id = randomUUID();
 
   await db.query(
     `insert into private.import_batches
-       (id, tenant_id, source, request_id, object_key, created_by, actor_id, assignment_id, state, phase)
+       (id, tenant_id, source, request_id, object_key, created_by, actor_id, assignment_id, state, phase, digest, expected,
+        committed_at, reverse_until)
      values ($1::uuid, $2::uuid, 'sitestacker', $1::uuid,
-             $2::uuid::text || '/' || $1::uuid::text || '/input.ndjson', $3, $3, $4,
-             'committing', 'apply')`,
+             $2::uuid::text || '/' || $1::uuid::text || '/input.ndjson', $3, $3, $4, $5, $6, $7, $8,
+             case when $5 = 'committed' then now() end, case when $5 = 'committed' then now() + interval '30 days' end)`,
     [
-      randomUUID(),
+      id,
       tenant,
       user,
-      z.object({ id: z.string() }).parse(rows[0]).id,
+      assignment,
+      state,
+      phase,
+      SEALED.p_digest,
+      SEALED.p_expected,
     ],
   );
+
+  return id;
 }
 
 export async function realWorld(db: Client): Promise<RealWorld> {
@@ -237,7 +265,7 @@ export async function realWorld(db: Client): Promise<RealWorld> {
       return tables;
     },
     startFirstImporter: async (tenant) => {
-      await addActiveBatch(db, staffOf(tenant));
+      await addBatch(db, staffOf(tenant));
     },
     backend: async (caller, name, args) => {
       const turn = last.then(async () => await rpc(caller, name, args));
@@ -248,6 +276,8 @@ export async function realWorld(db: Client): Promise<RealWorld> {
   };
 }
 
+const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
+
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
 
 export async function committedRows(db: Client) {
@@ -255,6 +285,7 @@ export async function committedRows(db: Client) {
 
   for (const table of [
     ...RECORDS,
+    ...FIRST_IMPORTER,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
     GLOBAL_EVIDENCE,
@@ -276,6 +307,7 @@ export async function committedRows(db: Client) {
 export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
     ...RECORDS.toReversed(),
+    ...FIRST_IMPORTER,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
   ];

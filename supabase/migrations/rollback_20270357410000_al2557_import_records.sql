@@ -51,6 +51,9 @@ DELETE FROM public.field_policies
      'imports_migration_row_outcomes'
    );
 
+DROP TRIGGER import_batches_start_inserted ON private.import_batches;
+DROP TRIGGER import_batches_start_updated ON private.import_batches;
+DROP FUNCTION private.guard_first_importer_start();
 DROP TABLE public.imports_migration_row_outcomes;
 DROP TABLE public.imports_migration_staged_rows;
 DROP TABLE public.imports_migration_plan_revisions;

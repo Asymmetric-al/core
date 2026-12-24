@@ -164,7 +164,7 @@ Mission Control already has an importer at `/crm/imports` (#2686), with its own 
 | Workers               | No ticket yet. #2613 brings a worker in as a person; making the worker's own record needs an owner before the page closes |
 
 - Until a kind is taken over, the first importer keeps bringing it in, unchanged.
-- A People import does not start while the first importer has an active batch for the same ministry (#2557).
+- A People import and an active batch of the first importer never run at the same time for one ministry (#2557). A People import does not start while a batch is being committed or reversed, or is paused in one of the two. A batch does not start to commit or reverse while a People import runs, and `/crm/imports` says so. Work that is already active may pause, resume and finish.
 - `/crm/imports` and its tables close when the last of the four kinds has been taken over. Records of finished batches are kept.
 - `private.import_purge_settings` stays with the first importer until the Retention sweep (O70) covers its files.
 
