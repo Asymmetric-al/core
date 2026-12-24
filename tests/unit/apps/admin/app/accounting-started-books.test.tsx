@@ -91,6 +91,8 @@ const found = (chart: Partial<AccountingChart> = {}) =>
 
 const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 
+const stale = json({ code: "stale", error: CHART_CHANGED }, { status: 409 });
+
 const applied: Answer = json({
   outcome: "applied",
   legalEntityId: ENTITY,
@@ -270,6 +272,109 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     click(view, "Change Field bank");
     expect(view.queryByLabelText("What is it for?")).toBeNull();
     expect(document.activeElement).toBe(view.getByLabelText("Number"));
+  });
+
+  it.each([
+    [
+      "a role that holds one account",
+      "Bills to pay",
+      [...ACCOUNTS, SECOND_BANK],
+    ],
+    ["the only live account of its use", "Bank account", ACCOUNTS],
+  ])(
+    "does not offer another use for %s, and does not name one",
+    async (_, name, accounts) => {
+      answers.chart = found({ accounts });
+      const view = await show();
+      click(view, `Change ${name}`);
+      expect(view.queryByLabelText("What is it for?")).toBeNull();
+      expect(document.activeElement).toBe(view.getByLabelText("Number"));
+      type(view, "Why does it change?", "It was renamed.");
+      click(view, "Save account");
+      expect(
+        view.getAllByRole("link").map(({ textContent }) => textContent),
+      ).toEqual(["Change the number or the name."]);
+      expect(sent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("sends the use the account has when another one can no longer be chosen", async () => {
+    const view = await show();
+    click(view, "Change Field bank");
+    await act(async () => {
+      fireEvent.click(view.getByLabelText("What is it for?"));
+    });
+
+    const option = await within(document.body).findByRole("option", {
+      name: "Expenses",
+    });
+
+    await act(async () => {
+      fireEvent.pointerDown(option);
+      fireEvent.click(option);
+    });
+    expect(view.getByLabelText("What is it for?").textContent).toContain(
+      "Expenses",
+    );
+    answers.chart = found({
+      accounts: [...ACCOUNTS, { ...SECOND_BANK, kindIsFixed: true }],
+    });
+    await reread();
+    await waitFor(() => {
+      expect(view.queryByLabelText("What is it for?")).toBeNull();
+    });
+    type(view, "Name", "Kenya bank");
+    type(view, "Why does it change?", "It was renamed.");
+    click(view, "Save account");
+    await waitFor(() => {
+      expect(sent.mock.calls[0]?.[1]).toMatchObject({
+        accountRole: "bank",
+        name: "Kenya bank",
+      });
+    });
+  });
+
+  it("changes an account from what the form was opened with, never over a newer change", async () => {
+    const view = await changing();
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        { ...SECOND_BANK, number: "1099", name: "Theirs", revision: 4 },
+      ],
+    });
+    await reread();
+    await view.findByText("Theirs");
+    answers.write = stale;
+    click(view, "Save account");
+    await view.findByText("Your change to the account wasn’t saved");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 3 });
+    expect(view.getByText(CHART_CHANGED)).toBeTruthy();
+    expect(view.queryByRole("form")).toBeNull();
+  });
+
+  it("closes a retirement that somebody else made first, and says so", async () => {
+    const view = await show();
+    click(view, "Retire Field bank");
+    type(view, "Why are you retiring it?", "It was closed.");
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        {
+          ...SECOND_BANK,
+          revision: 4,
+          retiredAt: "2026-12-24T10:00:00Z",
+          kindIsFixed: true,
+        },
+      ],
+    });
+    await reread();
+    await view.findByText("Retired accounts");
+    answers.write = stale;
+    click(view, "Retire account");
+    await view.findByText("Your request to retire the account wasn’t used");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 3 });
+    expect(view.getByText(CHART_CHANGED)).toBeTruthy();
+    expect(view.queryByRole("form")).toBeNull();
   });
 
   it("retires with a reason, and lists the account apart", async () => {
@@ -504,6 +609,33 @@ describe("AL-3702: what the board set aside", () => {
     click(view, "Save decision");
     await view.findByText("Your designation wasn’t saved");
     expect(view.getByText(CHART_CHANGED)).toBeTruthy();
+  });
+
+  it("records a decision over the one the form was opened with, never over a newer one", async () => {
+    const view = await show();
+    click(view, "Change Building reserve");
+    type(view, "What is it for?", "Roof reserve");
+    type(view, "When did they decide?", "2026-06-01");
+    type(
+      view,
+      "What did the board decide, and where is it written?",
+      "Minutes of June 1.",
+    );
+    answers.chart = found({
+      designations: [
+        { ...RESERVE, revision: 2, amountCents: 1_000_000 },
+        RESERVE,
+      ],
+      designatedCents: "1000000",
+    });
+    await reread();
+    await view.findAllByText("$10,000.00");
+    answers.write = stale;
+    click(view, "Save decision");
+    await view.findByText("Your designation wasn’t saved");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 1 });
+    expect(view.getByText(CHART_CHANGED)).toBeTruthy();
+    expect(view.queryByRole("form")).toBeNull();
   });
 
   it("ends a designation with zero and keeps the earlier decision", async () => {

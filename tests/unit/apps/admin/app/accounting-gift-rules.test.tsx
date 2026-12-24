@@ -34,6 +34,8 @@ const START: PolicyChoices = { refunds: WITHIN, lostDisputes: WITHIN };
 
 const ACCEPTANCE = "We confirm these rules for our gifts.";
 
+const OTHER_QUESTIONS = "The questions have changed.";
+
 const digestOf = (choices: PolicyChoices) =>
   createHash("sha256")
     .update(JSON.stringify([choices, server.words]))
@@ -90,6 +92,16 @@ function answer(search: URLSearchParams) {
   const asked = policyChoicesSchema.safeParse(
     nativeBooks === null ? given : { ...given, nativeBooks },
   );
+
+  if (
+    search.size > 0 &&
+    (nativeBooks === null) !== (server.start.nativeBooks === undefined)
+  ) {
+    return Response.json(
+      { code: "choice_missing", error: OTHER_QUESTIONS },
+      { status: 422 },
+    );
+  }
 
   const current = server.versions.at(-1);
 
@@ -514,6 +526,26 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     await asksAfter(withNative, 2 + Object.keys(NATIVE).length);
     await asksAfter(START, 2);
   });
+
+  it.each([
+    ["prepared", START, withNative, 2 + Object.keys(NATIVE).length],
+    ["abandoned", withNative, START, 2],
+  ])(
+    "comes back with the right questions when somebody else %s the books",
+    async (_, from, to, count) => {
+      server.start = from;
+      const view = show();
+      await confirmButton(view);
+      server.start = to;
+      choose(view, /show refunds/u, "On a line of their own");
+      await view.findByText(OTHER_QUESTIONS);
+      fireEvent.click(view.getByRole("button", { name: "Try again" }));
+      await waitFor(() => {
+        expect(view.getAllByRole("radiogroup")).toHaveLength(count);
+      });
+      expect(view.queryByText(OTHER_QUESTIONS)).toBeNull();
+    },
+  );
 
   it("asks every choice for books kept in Asym, and sends the answers with the digest of what was shown", async () => {
     server.start = withNative;

@@ -329,6 +329,10 @@ export function BooksForm({
   const [checked, setChecked] = useState(false);
   const [editingChart, setEditingChart] = useState(false);
 
+  const [expectedPreparation] = useState(
+    books.preparations[0]?.preparation ?? 0,
+  );
+
   const [draft, setDraft] = useState(() => {
     const last = books.preparations[0]?.answers.chart ?? [];
 
@@ -384,7 +388,7 @@ export function BooksForm({
       body: {
         legalEntityId: books.legalEntityId,
         answers: given.data,
-        expectedPreparation: books.preparations[0]?.preparation ?? 0,
+        expectedPreparation,
         attested: true,
         attestationSha256: ticked,
       },

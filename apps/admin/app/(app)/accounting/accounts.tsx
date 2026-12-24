@@ -33,7 +33,26 @@ import type {
 
 type Task =
   | { action: "add" }
-  | { action: "change" | "retire"; accountId: string };
+  | { action: "change" | "retire"; account: Account };
+
+const hasAnother = (
+  { accounts }: AccountingChart,
+  { accountId, accountRole }: Account,
+) =>
+  accounts.some(
+    (other) =>
+      other.accountId !== accountId &&
+      other.accountRole === accountRole &&
+      other.retiredAt === null,
+  );
+
+function kindCanChange(chart: AccountingChart, account: Account) {
+  const now =
+    chart.accounts.find(({ accountId }) => accountId === account.accountId) ??
+    account;
+
+  return !now.kindIsFixed && hasAnother(chart, account);
+}
 
 function UseField({
   id,
@@ -109,12 +128,15 @@ function AccountForm({
   const [number, setNumber] = useState(account?.number ?? "");
   const [name, setName] = useState(account?.name ?? "");
 
+  const canChangeUse = account === null || kindCanChange(chart, account);
+  const givenUse = canChangeUse ? accountUse : account.accountRole;
+
   const choices = chart.kinds.filter(
     ({ several, accountRole }) =>
       several || accountRole === account?.accountRole,
   );
 
-  const chosen = choices.find(({ accountRole }) => accountRole === accountUse);
+  const chosen = choices.find(({ accountRole }) => accountRole === givenUse);
 
   const others = chart.accounts
     .filter(({ accountId }) => accountId !== account?.accountId)
@@ -122,9 +144,13 @@ function AccountForm({
 
   const unchanged =
     account !== null &&
-    account.accountRole === accountUse &&
+    account.accountRole === givenUse &&
     account.number === number.trim() &&
     account.name === name.trim();
+
+  const nothingChanged = canChangeUse
+    ? "Change the number, the name or the use."
+    : "Change the number or the name.";
 
   const send = (reason: string) => {
     if (!chosen) {
@@ -172,15 +198,14 @@ function AccountForm({
         {
           id: `${id}-name`,
           message:
-            nameProblem(name) ??
-            (unchanged ? "Change the number, the name or the use." : undefined),
+            nameProblem(name) ?? (unchanged ? nothingChanged : undefined),
         },
       ]}
       onSubmit={send}
       onCancel={onCancel}
       renderFields={(problemOf) => (
         <>
-          {account?.kindIsFixed ? null : (
+          {canChangeUse ? (
             <UseField
               id={`${id}-use`}
               kinds={choices}
@@ -188,7 +213,7 @@ function AccountForm({
               onChange={setAccountUse}
               problem={problemOf(`${id}-use`)}
             />
-          )}
+          ) : null}
           <div className="flex flex-wrap items-start gap-3">
             <div className="w-full sm:w-48">
               <TextField
@@ -197,7 +222,7 @@ function AccountForm({
                 value={number}
                 onChange={setNumber}
                 problem={problemOf(`${id}-number`)}
-                autoFocus={account?.kindIsFixed}
+                autoFocus={!canChangeUse}
               />
             </div>
             <div className="min-w-0 flex-1 basis-56">
@@ -273,7 +298,7 @@ function AccountButtons({
   canRetire: boolean;
   onTask: (task: Task) => void;
 }) {
-  const { accountId, name } = account;
+  const { name } = account;
 
   return (
     <span className="flex gap-2">
@@ -281,7 +306,7 @@ function AccountButtons({
         variant="outline"
         size="sm"
         aria-label={`Change ${name}`}
-        onClick={() => onTask({ action: "change", accountId })}
+        onClick={() => onTask({ action: "change", account })}
       >
         Change
       </Button>
@@ -290,7 +315,7 @@ function AccountButtons({
           variant="outline"
           size="sm"
           aria-label={`Retire ${name}`}
-          onClick={() => onTask({ action: "retire", accountId })}
+          onClick={() => onTask({ action: "retire", account })}
         >
           Retire
         </Button>
@@ -324,10 +349,7 @@ export function Accounts({
     setTask(next);
   };
 
-  const chosen =
-    task && task.action !== "add"
-      ? chart.accounts.find(({ accountId }) => accountId === task.accountId)
-      : undefined;
+  const chosen = task && task.action !== "add" ? task.account : null;
 
   const shared = {
     chart,
@@ -360,11 +382,7 @@ export function Accounts({
     canManage && !form ? (
       <AccountButtons
         account={account}
-        canRetire={
-          account.retiredAt === null &&
-          live.filter(({ accountRole }) => accountRole === account.accountRole)
-            .length > 1
-        }
+        canRetire={account.retiredAt === null && hasAnother(chart, account)}
         onTask={open}
       />
     ) : null;

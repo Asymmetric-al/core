@@ -8,6 +8,9 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { useId } from "react";
 
+import { BOOKS_REFUSED } from "@asym/api/admin/accounting/answer";
+import { CHART_LIMIT } from "@asym/api/admin/accounting/native-choices";
+
 import { ChartList } from "./chart-list";
 import { byClass, nameProblem, numberProblem } from "./chart-words";
 import { TextField } from "./text-field";
@@ -134,6 +137,7 @@ export function ChartFields({
   messageOf: (id: string) => string | undefined;
 }) {
   const headingId = useId();
+  const full = draft.length >= CHART_LIMIT;
 
   const liveOf = (accountRole: AccountRole) =>
     draft.filter((account) => account.accountRole === accountRole).length;
@@ -157,6 +161,9 @@ export function ChartFields({
       </div>
       {editing ? (
         <div className="flex flex-col gap-6">
+          <p role="status" className="text-sm empty:hidden">
+            {full ? BOOKS_REFUSED.chart_too_long : null}
+          </p>
           {byClass(kinds, draft).map(({ accountClass, title, entries }) => (
             <div key={accountClass} className="flex flex-col gap-4">
               <h4 className="text-sm font-medium text-muted-foreground">
@@ -188,6 +195,7 @@ export function ChartFields({
                     }
                   />
                   {kind.several &&
+                  !full &&
                   entries[index + 1]?.kind.accountRole !== kind.accountRole ? (
                     <Button
                       type="button"

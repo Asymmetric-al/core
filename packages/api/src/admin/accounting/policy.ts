@@ -17,15 +17,18 @@ import type { PolicyBlock, PolicyRefusal, PostingSetupAnswer } from "./answer";
 
 const RELOAD = "These rules can’t be confirmed. Reload the page and try again.";
 
+const OTHER_QUESTIONS =
+  "The questions about your rules have changed. Try again to see the new ones.";
+
 const REFUSED: Record<PolicyRefusal, string> = {
   source_family_unknown: RELOAD,
   source_family_not_covered: RELOAD,
   contract_unsupported: RELOAD,
   choices_malformed: RELOAD,
   choice_unknown: RELOAD,
-  choice_missing: RELOAD,
+  choice_missing: OTHER_QUESTIONS,
   choice_answer_unknown: RELOAD,
-  native_choices_not_asked: RELOAD,
+  native_choices_not_asked: OTHER_QUESTIONS,
   acceptance_missing: "Tick the box to confirm the rules.",
   reason_missing: "Say why the rules are changing.",
   reason_not_expected: RELOAD,

@@ -233,9 +233,7 @@ export function Designations({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const [task, setTask] = useState<{ designationId: string | null } | null>(
-    null,
-  );
+  const [task, setTask] = useState<{ last: Designation | null } | null>(null);
 
   const change = useChartChange(chart, heading, () => setTask(null));
 
@@ -253,14 +251,10 @@ export function Designations({
     heading.current?.focus();
   };
 
-  const open = (designationId: string | null) => {
+  const open = (last: Designation | null) => {
     change.reset();
-    setTask({ designationId });
+    setTask({ last });
   };
-
-  const last =
-    latest.find(({ designationId }) => designationId === task?.designationId) ??
-    null;
 
   const writing = canManage && task !== null;
 
@@ -284,9 +278,9 @@ export function Designations({
       {change.savedUnseen}
       {writing ? (
         <DesignationForm
-          key={task.designationId}
+          key={task.last?.designationId}
           chart={chart}
-          last={last}
+          last={task.last}
           pending={change.pending}
           onSend={change.send}
           onCancel={leave}
@@ -334,7 +328,7 @@ export function Designations({
                     variant="outline"
                     size="sm"
                     aria-label={`Change ${designation.name}`}
-                    onClick={() => open(designation.designationId)}
+                    onClick={() => open(designation)}
                   >
                     Change
                   </Button>

@@ -23,13 +23,17 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { loadPostingSetup, policyQueryKey } from "./accounting-api";
+import {
+  ACCOUNTING_QUERY_KEY,
+  loadPostingSetup,
+  policyQueryKey,
+} from "./accounting-api";
 import { ProblemSummary, TickBox, focusSoon } from "./books-form";
 import {
   ANSWERS,
@@ -185,13 +189,13 @@ function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
 }
 
 function RulesNotShown({
-  failed,
+  error,
   onRetry,
 }: {
-  failed: boolean;
+  error: Error | null;
   onRetry: () => void;
 }) {
-  if (!failed) {
+  if (!error) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         Loading the rules…
@@ -204,6 +208,7 @@ function RulesNotShown({
       <AlertCircle aria-hidden="true" />
       <AlertTitle>These rules couldn’t load</AlertTitle>
       <AlertDescription>
+        <p>{error.message}</p>
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           Try again
         </Button>
@@ -253,6 +258,8 @@ export function GiftRulesForm({
 
   const asShown =
     choices !== null && sameChoices(setup.proposed.choices, choices);
+
+  const queryClient = useQueryClient();
 
   const other = useQuery({
     queryKey: policyQueryKey(choices ?? setup.proposed.choices),
@@ -373,8 +380,12 @@ export function GiftRulesForm({
       ) : null}
       {waitsForRules ? (
         <RulesNotShown
-          failed={other.isError}
-          onRetry={() => runDetached(other.refetch())}
+          error={other.error}
+          onRetry={() =>
+            runDetached(
+              queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY }),
+            )
+          }
         />
       ) : null}
       {inForce ? (

@@ -27,6 +27,7 @@ import type {
   BooksPreparation,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 
+import { CHART_LIMIT } from "../../../../../packages/api/src/admin/accounting/native-choices";
 import { ENTITY, NO_BOOKS, STARTER } from "./accounting-chart-fixture";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
@@ -915,6 +916,61 @@ describe("AL-3702: where a legal entity's books are kept", () => {
       inGroup(view, "Bank account").getByLabelText("Number"),
     );
   });
+
+  it("prepares after the preparation the form was opened with, never after a newer one", async () => {
+    const view = await section();
+    await fill(view);
+    answers.books = json(found({ preparations: [decided("abandoned")] }));
+    await reread();
+    await view.findByText(/Our board agreed\./u);
+    answers.write = json(
+      { code: "stale", error: BOOKS_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Save preparation");
+    await view.findByText("Your preparation wasn’t saved");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedPreparation: 0 });
+    expect(view.getByText(BOOKS_OVERTAKEN)).toBeTruthy();
+  });
+
+  it("takes no more accounts at the limit, and says so", async () => {
+    const [bank] = STARTER;
+
+    if (!bank) {
+      throw new Error("Expected a bank account");
+    }
+
+    const extra = (index: number) => ({
+      ...bank,
+      number: String(7000 + index),
+      name: `Bank ${index}`,
+    });
+
+    const chart = [
+      ...STARTER,
+      ...Array.from({ length: CHART_LIMIT - STARTER.length - 1 }, (_, index) =>
+        extra(index),
+      ),
+    ];
+
+    const last = decided("abandoned");
+    answers.books = json(
+      found({
+        preparations: [{ ...last, answers: { ...last.answers, chart } }],
+      }),
+    );
+    const view = await section();
+    await prepare(view);
+    click(view, "Change numbers and names");
+    expect(view.queryByText(BOOKS_REFUSED.chart_too_long)).toBeNull();
+    fireEvent.click(
+      view.getByRole("button", { name: "Add another account for Expenses" }),
+    );
+    expect(view.getByText(BOOKS_REFUSED.chart_too_long)).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /^Add another account/u }),
+    ).toBeNull();
+  }, 60_000);
 
   it("starts again from the accounts of the preparation that was abandoned", async () => {
     const [bank, ...others] = STARTER;
