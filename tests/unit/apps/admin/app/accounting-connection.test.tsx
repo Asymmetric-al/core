@@ -21,6 +21,7 @@ import {
   connectionRefusalSchema,
 } from "../../../../../packages/api/src/admin/accounting/connection-answer";
 import type { AccountingConnection } from "../../../../../packages/api/src/admin/accounting/connection-answer";
+import { STARTER } from "./accounting-chart-fixture";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -132,6 +133,7 @@ const beingPrepared: AccountingBooks = {
         fieldOffices: "none",
         fiscalYearFirstMonth: 1,
         openingDate: "2026-01-01",
+        chart: STARTER,
       },
       attestedAt: "2026-12-24T09:00:00Z",
       attestedByName: "Cy Finance",
@@ -156,6 +158,8 @@ const json =
 
 const found = (connection: AccountingConnection) =>
   json({ state: "found", connection });
+
+const down = json({ error: "Down" }, { status: 500 });
 
 const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 
@@ -249,6 +253,10 @@ function show(search = "") {
       return Response.json({ state: "found", books: answers.books });
     }
 
+    if (url === `${ROUTE}/mapping`) {
+      return Response.json({ error: "Down" }, { status: 500 });
+    }
+
     return url === ROUTE
       ? Response.json(answers.started ? doorway : notStarted)
       : Response.json({ state: "blocked", reason: "setup_not_started" });
@@ -322,6 +330,53 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
       view.findByRole("button", { name: SIGN_IN }),
     ).resolves.toBeTruthy();
   });
+
+  it("offers no company that was replaced after the browser brings the page back", async () => {
+    answers.connection = found(reviewing);
+    const view = await section("?connect=review");
+    press(view, "Choose another company");
+    await waitFor(() => expect(left).toHaveBeenCalledWith(AUTHORIZE));
+    answers.connection = found(open);
+
+    fireEvent(
+      window,
+      Object.assign(new Event("pageshow"), { persisted: true }),
+    );
+    await expect(
+      view.findByRole("button", { name: SIGN_IN }),
+    ).resolves.toBeTruthy();
+    expect(view.queryByText("Quiet Org Books")).toBeNull();
+    expect(view.queryByRole("button", { name: CONNECT })).toBeNull();
+  });
+
+  it.each([
+    [
+      "somebody prepared books in Asym",
+      () => {
+        answers.books = beingPrepared;
+      },
+    ],
+    [
+      "connecting was switched off",
+      () => {
+        answers.connection = found({ ...open, canConnect: false });
+      },
+    ],
+  ])(
+    "asks for no second try and keeps the focus here when a lost start finds that %s",
+    async (_label, meanwhile) => {
+      answers.begin = lost;
+      const view = await section();
+      view.getByRole("button", { name: SIGN_IN }).focus();
+      meanwhile();
+      press(view, SIGN_IN);
+      const alert = within(await view.findByRole("alert"));
+      expect(alert.getByText(/Nothing was connected/u)).toBeTruthy();
+      expect(alert.queryByText(/try again/iu)).toBeNull();
+      expect(view.queryByRole("button")).toBeNull();
+      await focused();
+    },
+  );
 
   it.each([
     [
@@ -419,6 +474,94 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
     expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
   });
+
+  it("says that the company was connected, and offers none, when only the reload fails", async () => {
+    answers.connection = found(reviewing);
+    const view = await section();
+    answers.connection = down;
+    press(view, CONNECT);
+    await expect(
+      view.findByText("The company was connected"),
+    ).resolves.toBeTruthy();
+    await focused();
+    expect(view.getByText("Connected, setup not finished")).toBeTruthy();
+    expect(view.queryByText("Is this the right company?")).toBeNull();
+    expect(
+      view.getAllByRole("button").map(({ textContent }) => textContent),
+    ).toEqual(["Try again"]);
+
+    answers.connection = found(connected);
+    press(view, "Try again");
+    await expect(view.findByText("Live company")).resolves.toBeTruthy();
+    expect(view.queryByText("The company was connected")).toBeNull();
+  });
+
+  it("doesn't offer a refused company again when the reload fails", async () => {
+    answers.connection = found(reviewing);
+    answers.confirm = refused("expired", CONNECTION_REFUSED.expired, 409);
+    const view = await section();
+    answers.connection = down;
+    press(view, CONNECT);
+    await expect(
+      view.findByText(CONNECTION_REFUSED.expired),
+    ).resolves.toBeTruthy();
+    expect(view.getByText("Not connected")).toBeTruthy();
+    expect(view.queryByText("Is this the right company?")).toBeNull();
+    expect(view.queryByRole("button", { name: CONNECT })).toBeNull();
+    expect(view.getByRole("button", { name: SIGN_IN })).toBeTruthy();
+  });
+
+  it("keeps the company to try again when the answer and the reload are both lost", async () => {
+    answers.connection = found(reviewing);
+    answers.confirm = lost;
+    const view = await section();
+    answers.connection = down;
+    press(view, CONNECT);
+    await expect(
+      view.findByText("Connection not confirmed"),
+    ).resolves.toBeTruthy();
+    expect(view.getByText("Is this the right company?")).toBeTruthy();
+    expect(view.getByRole("button", { name: CONNECT })).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "books are being prepared in Asym",
+      () => {
+        answers.books = beingPrepared;
+      },
+      CONNECTION_REFUSED.books_in_preparation,
+    ],
+    [
+      "Asym keeps the books",
+      () => {
+        answers.books = keptInAsym;
+      },
+      CONNECTION_REFUSED.books_exist,
+    ],
+    [
+      "connecting was switched off",
+      () => {
+        answers.connection = found({ ...open, canConnect: false });
+      },
+      "The answer was lost, but this page checked again.",
+    ],
+  ])(
+    "says that no company was connected when the answer was lost and %s",
+    async (_label, meanwhile, words) => {
+      answers.connection = found(reviewing);
+      answers.confirm = lost;
+      const view = await section();
+      answers.connection = found(open);
+      meanwhile();
+      press(view, CONNECT);
+      const alert = within(await view.findByRole("alert"));
+      expect(alert.getByText("The company wasn’t connected")).toBeTruthy();
+      expect(alert.getByText(words)).toBeTruthy();
+      expect(view.queryByText(/try again/iu)).toBeNull();
+      expect(view.queryByRole("button")).toBeNull();
+    },
+  );
 
   it("shows the connection when only the answer to the confirmation was lost", async () => {
     answers.connection = found(reviewing);
@@ -589,8 +732,11 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     const page = show();
     const view = within(await page.findByRole("region", { name: TITLE }));
     await expect(view.findByText("Quiet Org Books")).resolves.toBeTruthy();
-    expect(page.queryByText(/match.* fund/iu)).toBeNull();
-    expect(page.queryByRole("button", { name: /cancel/iu })).toBeNull();
+    expect(page.queryByText("Funds for your missionaries")).toBeNull();
+
+    for (const name of ["Abandon preparation", "Approve and start"]) {
+      expect(page.queryByRole("button", { name })).toBeNull();
+    }
   });
 
   it.each([
@@ -602,14 +748,13 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
       Object.assign(answers, state);
       const page = show(`?connect=${result}`);
 
-      const alert = (
-        await page.findByText(CONNECTION_REFUSED[result])
-      ).closest<HTMLElement>("[role=alert]");
+      const notice = await page.findByRole("group", {
+        name: "The sign-in wasn’t used",
+        description: CONNECTION_REFUSED[result],
+      });
 
-      expect(
-        within(alert ?? page.baseElement).getByText("The sign-in wasn’t used"),
-      ).toBeTruthy();
-      await waitFor(() => expect(document.activeElement).toBe(alert));
+      await waitFor(() => expect(document.activeElement).toBe(notice));
+      expect(notice.closest("[role=alert]")).toBeNull();
       expect(page.queryByRole("region", { name: TITLE })).toBeNull();
       expect(address).toHaveBeenLastCalledWith("/t/accounting");
     },
@@ -624,7 +769,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
   });
 
   it("says how the sign-in ended when the connection couldn't be read", async () => {
-    answers.connection = json({ error: "Down" }, { status: 500 });
+    answers.connection = down;
     const view = await section("?connect=declined");
     expect(view.getByText(CONNECTION_REFUSED.declined)).toBeTruthy();
     expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();

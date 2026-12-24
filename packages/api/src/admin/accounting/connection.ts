@@ -1,8 +1,5 @@
-import { createHash } from "node:crypto";
-
 import { getAuthContext, requestScopeOf } from "@asym/auth/context";
 import { buildTenantPrefix } from "@asym/auth/tenant-address";
-import { withAppBasePath } from "@asym/database/app-base-path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,7 +7,12 @@ import { ensureJsonBody, logApiError } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { BLOCKED } from "./answer";
 import { CONNECTION_REFUSED } from "./connection-answer";
-import { QUICKBOOKS_CALLBACK_PATH, leaveCallback } from "./connection-return";
+import {
+  leaveCallback,
+  scopeCookie,
+  scopeCookieName,
+  stateOf,
+} from "./connection-return";
 import { outsideBooksFor } from "./connection-setup";
 import {
   NO_STORE,
@@ -30,16 +32,6 @@ import type {
 import type { ConnectionStepFailed, FinishConnectionResult } from "./service";
 import type { NextRequest } from "next/server";
 
-const SCOPE_COOKIE = "asym-accounting-connect";
-
-const stateOf = (address: string) => new URL(address).searchParams.get("state");
-
-const scopeCookieName = (state: string | null) =>
-  `${SCOPE_COOKIE}-${createHash("sha256")
-    .update(state ?? "")
-    .digest("hex")
-    .slice(0, 16)}`;
-
 const SCOPE_SECONDS = 600;
 
 const CONNECTION_BLOCKED: Record<PolicyBlock, string> = {
@@ -51,15 +43,6 @@ const cookieScopeSchema = z.tuple([z.guid(), z.guid()]);
 
 const answer = (body: AccountingConnectionAnswer) =>
   NextResponse.json(body, { headers: NO_STORE });
-
-const scopeCookie = (request: NextRequest, state: string | null) => ({
-  name: scopeCookieName(state),
-  httpOnly: true,
-  maxAge: SCOPE_SECONDS,
-  path: withAppBasePath(QUICKBOOKS_CALLBACK_PATH),
-  sameSite: "lax" as const,
-  secure: request.nextUrl.protocol === "https:",
-});
 
 const readReturningAuth: typeof getAuthContext = async (request, options) => {
   const cookies = new Headers(request?.headers).get("cookie") ?? "";
@@ -220,6 +203,7 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
           response.cookies.set({
             ...scopeCookie(request, stateOf(result.authorizationUrl)),
             value: `${scope.tenantId}.${scope.assignmentId}`,
+            maxAge: SCOPE_SECONDS,
           });
         }
 
@@ -235,18 +219,9 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
     async CALLBACK(request: NextRequest) {
       const finished = await finish(request);
 
-      const response =
-        finished.status === 303
-          ? finished
-          : leaveCallback(request, unfinishedAs(finished.status));
-
-      response.cookies.set({
-        ...scopeCookie(request, stateOf(request.url)),
-        value: "",
-        maxAge: 0,
-      });
-
-      return response;
+      return finished.status === 303
+        ? finished
+        : leaveCallback(request, unfinishedAs(finished.status));
     },
 
     CONFIRM: withOperation(

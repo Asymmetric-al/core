@@ -5,7 +5,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { runDetached } from "../_lib/route-guards";
 import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
+import { focusSoon } from "./books-form";
 import {
   beginConnection,
   confirmConnection,
@@ -41,10 +43,7 @@ export function useBeginConnection(
     onSuccess: ({ authorizationUrl }) => loadDocument(authorizationUrl),
     onError: async () => {
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
-
-      if (document.activeElement === document.body) {
-        heading.current?.focus();
-      }
+      focusSoon(heading, { onlyIfLost: true });
     },
   });
 
@@ -53,14 +52,18 @@ export function useBeginConnection(
   useEffect(() => {
     const comeBack = ({ persisted }: PageTransitionEvent) => {
       if (persisted) {
-        reset();
+        runDetached(
+          queryClient
+            .invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY })
+            .then(reset),
+        );
       }
     };
 
     window.addEventListener("pageshow", comeBack);
 
     return () => window.removeEventListener("pageshow", comeBack);
-  }, [reset]);
+  }, [queryClient, reset]);
 
   return begin;
 }

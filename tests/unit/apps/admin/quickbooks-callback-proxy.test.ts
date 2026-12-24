@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +9,11 @@ import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const HOST = "localhost:3030";
 const RETURNED = "?code=one-time-code&state=one-time-state&realmId=9130347";
+
+const SCOPE_COOKIE = `asym-accounting-connect-${createHash("sha256")
+  .update("one-time-state")
+  .digest("hex")
+  .slice(0, 16)}`;
 
 const part = (...value: Parameters<typeof JSON.stringify>) =>
   Buffer.from(JSON.stringify(...value)).toString("base64url");
@@ -33,7 +40,10 @@ function staffCookie() {
 const open = async (path: string) =>
   await proxy(
     new NextRequest(`http://${HOST}${path}`, {
-      headers: { cookie: staffCookie(), host: HOST },
+      headers: {
+        cookie: `${staffCookie()}; ${SCOPE_COOKIE}=tenant.assignment`,
+        host: HOST,
+      },
     }),
   );
 
@@ -100,9 +110,19 @@ describe("the return from QuickBooks when the staff session can’t be used", ()
       );
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-      expect(response.cookies.getAll().map(({ name }) => name)).toEqual(
-        other.cookies.getAll().map(({ name }) => name),
-      );
+      expect(response.cookies.get(SCOPE_COOKIE)).toMatchObject({
+        value: "",
+        maxAge: 0,
+        path: QUICKBOOKS_CALLBACK_PATH,
+        httpOnly: true,
+        sameSite: "lax",
+      });
+      expect(
+        response.cookies
+          .getAll()
+          .map(({ name }) => name)
+          .filter((name) => name !== SCOPE_COOKIE),
+      ).toEqual(other.cookies.getAll().map(({ name }) => name));
       expect(JSON.stringify([...response.headers])).not.toMatch(
         /one-time-code|one-time-state|9130347/u,
       );

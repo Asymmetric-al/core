@@ -62,10 +62,15 @@ export function resultWords(
   }
 
   if (result === "unavailable") {
+    const description =
+      "We couldn’t finish the sign-in. No company was connected by it.";
+
     return {
       title: "The sign-in isn’t confirmed",
       description:
-        "We couldn’t finish the sign-in. No company was connected by it. Start again.",
+        answer === NOT_LOADED || answer.canConnect
+          ? `${description} Start again.`
+          : description,
     };
   }
 

@@ -15,7 +15,7 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, CircleDashed, Link2 } from "lucide-react";
+import { AlertCircle, CircleCheck, CircleDashed, Link2 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { RefObject } from "react";
 
@@ -66,10 +66,21 @@ function CompanyDetails({
   );
 }
 
+function beginWords(error: Error, canRetry: boolean) {
+  if (isNotAllowed(error)) {
+    return NOT_ALLOWED;
+  }
+
+  return isUnknownOutcome(error) && !canRetry
+    ? "QuickBooks didn’t open. Nothing was connected."
+    : error.message;
+}
+
 function confirmWords(
   error: Error | null,
   asked: ConfirmConnection | undefined,
-  connection: AccountingConnection["connection"],
+  { connection, canConnect }: AccountingConnection,
+  blockedBy: BooksInAsym | null,
 ) {
   if (!error) {
     return null;
@@ -79,6 +90,15 @@ function confirmWords(
     return {
       title: "The company wasn’t connected",
       description: isNotAllowed(error) ? NOT_ALLOWED : error.message,
+    };
+  }
+
+  if (!connection && (blockedBy || !canConnect)) {
+    return {
+      title: "The company wasn’t connected",
+      description: blockedBy
+        ? CONNECTION_REFUSED[blockedBy]
+        : "The answer was lost, but this page checked again.",
     };
   }
 
@@ -95,8 +115,28 @@ function confirmWords(
       };
 }
 
+const isAnswered = (
+  { status, error, variables }: ReturnType<typeof useConfirmConnection>,
+  attemptId: string | undefined,
+) =>
+  variables?.attemptId === attemptId &&
+  (status === "success" || (status === "error" && !isUnknownOutcome(error)));
+
+function ConnectedUnseen() {
+  return (
+    <Alert role="status">
+      <CircleCheck aria-hidden="true" />
+      <AlertTitle>The company was connected</AlertTitle>
+      <AlertDescription>
+        This page couldn’t refresh, so it doesn’t show the company yet.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function ConnectionContent({
   answer,
+  confirm,
   result,
   canManage,
   blockedBy,
@@ -104,6 +144,7 @@ function ConnectionContent({
   onStep,
 }: {
   answer: AccountingConnection;
+  confirm: ReturnType<typeof useConfirmConnection>;
   result: ConnectResult | null;
   canManage: boolean;
   blockedBy: BooksInAsym | null;
@@ -111,7 +152,6 @@ function ConnectionContent({
   onStep: () => void;
 }) {
   const begin = useBeginConnection(heading);
-  const confirm = useConfirmConnection(heading);
   const { candidate, connection, legalEntityId, legalEntityName } = answer;
   const returned = result ? resultWords(result, answer, blockedBy) : null;
   const leaving = begin.isPending || begin.isSuccess;
@@ -120,7 +160,8 @@ function ConnectionContent({
   const unconfirmed = confirmWords(
     confirm.error,
     confirm.variables,
-    connection,
+    answer,
+    blockedBy,
   );
 
   const hasProblem = Boolean(returned || begin.error || unconfirmed);
@@ -139,7 +180,7 @@ function ConnectionContent({
       ) : null}
       {begin.error ? (
         <Problem title="The sign-in didn’t start">
-          {isNotAllowed(begin.error) ? NOT_ALLOWED : begin.error.message}
+          {beginWords(begin.error, answer.canConnect && !blockedBy)}
         </Problem>
       ) : null}
       {unconfirmed ? (
@@ -171,6 +212,10 @@ function ConnectionContent({
         </div>
       </>
     );
+  }
+
+  if (confirm.isSuccess) {
+    return <ConnectedUnseen />;
   }
 
   if (blockedBy) {
@@ -286,8 +331,9 @@ function ConnectionContent({
 function badgeWords(
   { connection, candidate, canConnect }: AccountingConnection,
   blockedBy: BooksInAsym | null,
+  confirmed: boolean,
 ) {
-  if (connection) {
+  if (connection || confirmed) {
     return "Connected, setup not finished";
   }
 
@@ -323,6 +369,7 @@ export function ConnectionSection({
     retry: false,
   });
 
+  const confirm = useConfirmConnection(heading);
   const { data, isPending } = answer;
 
   useEffect(() => {
@@ -341,7 +388,14 @@ export function ConnectionSection({
       ? resultWords(result, NOT_LOADED, blockedBy)
       : null;
 
-  const provider = data?.connection.connection?.provider ?? "quickbooks_online";
+  const read = data?.connection;
+
+  const shown =
+    read && isAnswered(confirm, read.candidate?.attemptId)
+      ? { ...read, candidate: null }
+      : read;
+
+  const provider = shown?.connection?.provider ?? "quickbooks_online";
 
   return (
     <section
@@ -359,14 +413,14 @@ export function ConnectionSection({
           >
             {PROVIDERS[provider]}
           </h2>
-          {data ? (
+          {shown ? (
             <Badge variant="outline">
-              {data.connection.connection ? (
+              {shown.connection || confirm.isSuccess ? (
                 <Link2 aria-hidden="true" />
               ) : (
                 <CircleDashed aria-hidden="true" />
               )}
-              {badgeWords(data.connection, blockedBy)}
+              {badgeWords(shown, blockedBy, confirm.isSuccess)}
             </Badge>
           ) : null}
         </div>
@@ -394,10 +448,11 @@ export function ConnectionSection({
           </AlertDescription>
         </Alert>
       ) : null}
-      {data ? (
+      {shown ? (
         <div className="flex flex-col gap-6">
           <ConnectionContent
-            answer={data.connection}
+            answer={shown}
+            confirm={confirm}
             result={result}
             canManage={canManage}
             blockedBy={blockedBy}
