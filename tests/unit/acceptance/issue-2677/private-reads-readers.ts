@@ -504,6 +504,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  preview_recurring_pause:
+    "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_doorway:
@@ -568,6 +570,8 @@ export const CHANGES_SOMETHING = {
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
+  create_field_support_assignment:
+    "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
@@ -576,6 +580,7 @@ export const CHANGES_SOMETHING = {
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
+  pause_recurring_gift: RECURRING,
   pin_organization_fund: FUND,
   platform_eve_retention_claim_artifact: REPLAY,
   platform_eve_retention_finalize_artifact: REPLAY,
@@ -593,6 +598,7 @@ export const CHANGES_SOMETHING = {
   request_receipt_resends: "asks for receipts to be sent again",
   request_site_publish: "publishes a site",
   resolve_gift_hold: "settles a hold on a gift",
+  resume_recurring_gift: RECURRING,
   review_staged_gift_allocations: "changes where a waiting gift goes",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:

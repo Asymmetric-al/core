@@ -46,7 +46,14 @@ const LOCKED = {
   gift_receipt_facts: ["donor_id", "donor_legal_name", "donor_address"],
 } as const;
 
-const NEVER_GRANTED = ["issuer_tax_id", "lines_snapshot"];
+const NEVER_GRANTED = [
+  "issuer_tax_id",
+  "lines_snapshot",
+  "disclosure",
+  "dating_fact_id",
+  "dating_fact_revision",
+  "dating_fact_source_digest",
+];
 
 const LOCKED_TABLES = ["posted_gifts", "donor_pledges", "gift_receipt_facts"];
 

@@ -28,8 +28,10 @@ import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 
 const MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
-const LATER_ROLLBACK =
-  "rollback_20270356610000_al695_monthly_signup_purpose.sql";
+const LATER_ROLLBACKS = [
+  "rollback_20270356810000_al695_checkout_terms.sql",
+  "rollback_20270356610000_al695_monthly_signup_purpose.sql",
+];
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
@@ -1073,7 +1075,10 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
 
   it("leaves the rows from before the migration unwritten and empty, and still posts a gift given before it", () =>
     inTx(db, async () => {
-      await db.query(transactionBody(LATER_ROLLBACK));
+      for (const later of LATER_ROLLBACKS) {
+        await db.query(transactionBody(later));
+      }
+
       await db.query(transactionBody(`rollback_${MIGRATION}`));
       await db.query(`
         alter table public.donation_intake_lines drop column purpose_snapshot;
@@ -1115,7 +1120,11 @@ describe.skipIf(!ADMIN_URL)("what each gift line was for (AL-695)", () => {
 
       const saved = await purposes(gift);
       await db.query("set constraints all immediate");
-      await db.query(transactionBody(LATER_ROLLBACK));
+
+      for (const later of LATER_ROLLBACKS) {
+        await db.query(transactionBody(later));
+      }
+
       await db.query(transactionBody(`rollback_${MIGRATION}`));
       await db.query("set constraints all deferred");
       await expect(purposes(gift)).resolves.toEqual(saved);

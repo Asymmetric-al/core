@@ -983,6 +983,19 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("SET LOCAL session_replication_role = origin");
         await expect(versionsOf(db, org.tenant)).resolves.toEqual(before);
+
+        const { rows } = await db.query(
+          `SELECT tgenabled, pg_get_triggerdef(oid) AS definition FROM pg_trigger
+            WHERE tgrelid = '${POLICIES}'::regclass
+              AND tgname = 'accounting_policy_versions_no_truncate'`,
+        );
+
+        expect(rows).toEqual([
+          {
+            tgenabled: "A",
+            definition: `CREATE TRIGGER accounting_policy_versions_no_truncate BEFORE TRUNCATE ON ${POLICIES} FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation()`,
+          },
+        ]);
       });
     });
 

@@ -1583,6 +1583,49 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
+    it.each([
+      [
+        "source record",
+        (org: Books) =>
+          `accounting_source:${org.tenant}:${org.entity}:posted_contributions`,
+      ],
+      ["policy", (org: Books) => `accounting_policy:${org.tenant}`],
+    ])(
+      "does not admit a gift that was corrected while the step waited for the %s",
+      (_, lockedBy) =>
+        removable(async (org, gift) => {
+          await twoCallers(async (s1, s2) => {
+            await s1.query(
+              "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+              [lockedBy(org)],
+            );
+            await enter(s2, org.tenant);
+            const pid = await pidOf(s2);
+            const waiting = launch(s2, ADMIT, admitArguments({ ...org, gift }));
+            await expect(blockedBy(db, pid)).resolves.toBe(true);
+
+            await db.query("BEGIN");
+            await kit.directCorrections(org.admin);
+            await kit.correct(org.admin, gift, "amount_correction", {
+              amountCents: 4000,
+            });
+            await role(db, null);
+            await db.query("COMMIT");
+            await s1.query("COMMIT");
+
+            const answer = await waiting;
+            expect(answer.ok && readRow(answer.rows[0]?.r)).toStrictEqual({
+              outcome: "stale",
+              revision: await kit.revision(org.tenant, gift),
+            });
+            await s2.query("COMMIT");
+          });
+          await expect(kit.storedFor(org.tenant)).resolves.toStrictEqual(
+            NOTHING,
+          );
+        }),
+    );
+
     it("does not make a refund or another gift wait while an admission is open", () =>
       removable(async (org, gift) => {
         await twoCallers(async (s1, s2) => {

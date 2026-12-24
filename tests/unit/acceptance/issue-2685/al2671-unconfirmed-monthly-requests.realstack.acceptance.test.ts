@@ -105,10 +105,12 @@ describe.skipIf(!ADMIN_URL)(
           accessToken: async () => null,
           global: {
             fetch: async (url) => {
+              const asked = new URL(new Request(url).url);
+
               if (
-                !new Request(url).url.includes(
-                  "/mission_control_attention_items",
-                )
+                !asked.pathname.endsWith("/mission_control_attention_items") ||
+                asked.searchParams.get("issue_type") ===
+                  "eq.receipt_answer_missing"
               ) {
                 return Response.json([]);
               }

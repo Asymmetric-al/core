@@ -67,6 +67,11 @@
 -- takes none of the three, and a key-share lock does not hold back a payment, a
 -- refund, a correction or a receipt, because those only add rows.
 --
+-- The two shared locks can wait, and Giving can correct the gift meanwhile. So
+-- the step reads the gift again after both, and answers stale, with the revision
+-- in force, when anything about it changed. Nothing waits after that second read;
+-- a correction that commits later comes after the admission.
+--
 -- A corrected, voided or written-off gift waits: a correction is its own source
 -- effect (D11) and #1090 owns it. A refund or a dispute, open or lost, does not
 -- change what was posted, so the original gift is still admitted at its full
@@ -1023,6 +1028,7 @@ DECLARE
   v_outcome TEXT := 'applied';
   v_present JSONB := '{}';
   v_gift RECORD;
+  v_gift_now RECORD;
   v_policy RECORD;
   v_rule JSONB;
   v_source_status TEXT;
@@ -1099,6 +1105,14 @@ BEGIN
       INTO v_policy
       FROM private.accounting_policy_admission(
         p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, v_gift.kind) AS a;
+
+    SELECT k.kind, k.revision, k.facts, k.lines
+      INTO v_gift_now
+      FROM private.accounting_gift_kind(p_tenant_id, p_posted_gift_id) AS k;
+
+    IF v_gift_now IS DISTINCT FROM v_gift THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_gift_now.revision);
+    END IF;
 
     IF v_policy.status = 'event_excluded' THEN
       RETURN pg_catalog.jsonb_build_object(

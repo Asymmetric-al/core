@@ -123,9 +123,9 @@ describe("AL-2680 publish serializer", () => {
         options,
       ).body.blocks,
     ).toMatchObject([
-      { primaryCtaHref: "/give" },
+      { primaryCtaHref: "/#support-our-ministry" },
       { blockType: "rich-text" },
-      { buttonHref: "/give" },
+      { buttonHref: "/#support-our-ministry" },
     ]);
   });
 

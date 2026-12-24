@@ -240,6 +240,7 @@ describe("AL-2681 RC1-7 staff receipt-file routes", () => {
   });
 
   it.each([
+    "awaiting_answer",
     "awaiting_safe_reissue",
     "renderer_not_configured",
     "render_failed",
@@ -285,6 +286,8 @@ describe("AL-2681 RC1-7 staff receipt-file routes", () => {
       expect(pdf.response.status).toBe(409);
 
       const errors = {
+        awaiting_answer:
+          "The receipt waits until staff say what the donor received.",
         awaiting_safe_reissue:
           "The receipt is waiting for a safe replacement PDF.",
         renderer_not_configured:

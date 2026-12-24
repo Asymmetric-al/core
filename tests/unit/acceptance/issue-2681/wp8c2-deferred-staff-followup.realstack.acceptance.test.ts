@@ -63,13 +63,17 @@ const db = new Client({ connectionString: ADMIN_URL });
 const { deferCharge } = deferredFixtures(db);
 
 function answerAttention(who: Staff, params: Record<string, string>) {
+  const isWaitingReceipts = params.issue_type === "eq.receipt_answer_missing";
+
   expect(params).toEqual({
     select:
       "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
     tenant_id: `eq.${who.tenant}`,
     status: "eq.open",
-    issue_type: "not.in.(crm_post_failed)",
-    order: "last_seen_at.desc",
+    issue_type: isWaitingReceipts
+      ? "eq.receipt_answer_missing"
+      : "not.in.(crm_post_failed,receipt_answer_missing)",
+    order: isWaitingReceipts ? "first_seen_at.asc" : "last_seen_at.desc",
     limit: "100",
   });
 
@@ -79,9 +83,10 @@ function answerAttention(who: Staff, params: Record<string, string>) {
     `select id, task_id, issue_type, urgency, status, summary, dedupe_key,
         first_seen_at::text, last_seen_at::text, details
        from public.mission_control_attention_items
-      where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
-      order by last_seen_at desc limit 100`,
-    [who.tenant],
+      where tenant_id=$1 and status='open' and issue_type<>'crm_post_failed'
+        and (issue_type='receipt_answer_missing')=$2
+      order by case when $2 then first_seen_at end, last_seen_at desc limit 100`,
+    [who.tenant, isWaitingReceipts],
   );
 }
 
