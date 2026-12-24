@@ -10649,6 +10649,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/donor-terms-harness.ts",
+    "scope": "test",
+    "line": 134,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/native-books-harness.ts",
     "scope": "test",
     "line": 154,
