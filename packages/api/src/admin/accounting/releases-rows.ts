@@ -209,6 +209,7 @@ export const releaseDetailRow = summaryRow
       z.object({
         posted_gift_id: z.string(),
         contribution_id: z.string().nullable(),
+        entry_id: z.string(),
         date: z.string(),
         amount: z.number(),
         returned: z.number(),
@@ -225,6 +226,7 @@ export const releaseDetailRow = summaryRow
     gifts: row.gifts.map((gift) => ({
       postedGiftId: gift.posted_gift_id,
       contributionId: gift.contribution_id,
+      entryId: gift.entry_id,
       date: gift.date,
       amount: gift.amount,
       returned: gift.returned,

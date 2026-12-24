@@ -33,6 +33,7 @@ export const LEFT_OUT_REASONS = [
   "gift_with_undecided_terms",
   "conditional_gift",
   "gift_held_as_agent",
+  "agent_choice_not_decided",
   "gift_dated_before_the_books",
   "gift_dated_in_a_closed_period",
   "books_or_owner_not_recorded",
@@ -46,6 +47,8 @@ export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
 export const RELEASE_ROLES = [
   "processor_clearing",
   "contribution_income",
+  "conditional_gift_liability",
+  "agent_gift_liability",
 ] as const;
 
 export type ReleaseRole = (typeof RELEASE_ROLES)[number];
@@ -293,6 +296,7 @@ export const releaseDetailSchema = releaseSummarySchema.extend({
     z.object({
       postedGiftId: z.string(),
       contributionId: z.string().nullable(),
+      entryId: z.string(),
       date: z.iso.date(),
       amount: cents,
       returned: cents,
@@ -327,7 +331,7 @@ export const RELEASE_REFUSED: Record<ReleaseRefusal, string> = {
 };
 
 export const RELEASE_CHANGED =
-  "Something changed since you looked, so nothing was released. Check what it says now.";
+  "Something changed since you looked, so nothing was released or posted. Check what it says now.";
 
 export const releaseCreatedSchema = z.object({
   outcome: z.enum(["applied", "exact_replay"]),
