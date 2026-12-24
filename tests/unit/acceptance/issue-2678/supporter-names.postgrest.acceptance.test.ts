@@ -380,6 +380,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 "delete from public.audit_logs where tenant_id = any($1::uuid[])",
                 "delete from public.account_links where tenant_id = any($1::uuid[])",
                 "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+                "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
                 "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
                 "delete from public.follower_requests where tenant_id = any($1::uuid[])",
                 "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
