@@ -28,9 +28,9 @@ const importRoute = (importId: string) =>
   `${ROUTE}/imports/${encodeURIComponent(importId)}`;
 
 export const importKey = (importId: string, hidden: boolean) =>
-  ["admin", "data-tools", "import", importId, { hidden }] as const;
+  ["data-tools", "import", importId, { hidden }] as const;
 
-export const kindsKey = ["admin", "data-tools", "import-kinds"] as const;
+export const kindsKey = ["data-tools", "import-kinds"] as const;
 
 const read = async <Schema extends z.ZodType>(
   address: string,

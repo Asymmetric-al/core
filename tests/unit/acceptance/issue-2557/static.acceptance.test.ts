@@ -48,7 +48,7 @@ describe("#2557 one plan builder", () => {
     expect(modules).toContain(`${DOMAIN}import-commands.ts`);
     expect(
       modules.filter((file) =>
-        /import_batches|import-batch|\/imports\/(?!migration)/.test(
+        /import_batches|import-batch|crm\/imports|\/imports\/(?!migration|\$\{)/.test(
           sources.get(file) ?? "",
         ),
       ),
