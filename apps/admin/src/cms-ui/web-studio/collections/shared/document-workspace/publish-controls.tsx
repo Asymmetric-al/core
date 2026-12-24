@@ -101,6 +101,9 @@ async function readErrorMessage(
   return fallback;
 }
 
+export const EMPTY_GIVING_LIST_MESSAGE =
+  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Open an organization fund, finish setting up giving, or change the link.";
+
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
 function MissingPagesNotice({ paths }: { paths: string[] | null }) {

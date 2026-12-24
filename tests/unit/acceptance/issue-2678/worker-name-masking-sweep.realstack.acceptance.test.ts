@@ -764,7 +764,7 @@ const NOT_CALLED = {
   "public.checkout_shown_terms(text,jsonb,uuid)":
     "the words of organization funds for a request checkout_giving_config admits; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
-    "reached only through checkout_giving_config; names a worker only through private.worker_published_name, swept here",
+    "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
     "reached only through checkout_giving_config",
   "public.read_public_worker_frame(text,text,uuid)":
@@ -809,6 +809,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.web_studio_release_standing(uuid,uuid[])":
+    "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
   "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
     "donors' names",
