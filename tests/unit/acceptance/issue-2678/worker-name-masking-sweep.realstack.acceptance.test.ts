@@ -843,6 +843,8 @@ const SERVES_NO_WORKER_NAME = {
     "entries, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
     "one entry, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
+    "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
