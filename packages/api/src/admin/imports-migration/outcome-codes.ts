@@ -155,7 +155,7 @@ export const OUTCOMES = {
   required_columns_missing: {
     status: 409,
     reason: "A required field has no column.",
-    nextStep: "Match a column to it, or add one to your file.",
+    nextStep: "Make sure each required field has its own column.",
   },
   check_out_of_date: {
     status: 409,
