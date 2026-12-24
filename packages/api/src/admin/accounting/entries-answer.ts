@@ -19,7 +19,7 @@ export const ENTRY_CENTS_LIMIT = 9_999_999_999_999;
 
 export const ENTRY_REFERENCE_LIMIT = 100;
 
-const donorRestrictionSchema = z.enum([
+export const donorRestrictionSchema = z.enum([
   "with_donor_restrictions",
   "without_donor_restrictions",
   "not_applicable",
@@ -36,7 +36,7 @@ export const EXPENSE_FUNCTIONS = [
 
 export type ExpenseFunction = (typeof EXPENSE_FUNCTIONS)[number];
 
-const expenseFunctionSchema = z.enum(EXPENSE_FUNCTIONS);
+export const expenseFunctionSchema = z.enum(EXPENSE_FUNCTIONS);
 
 export const ACTIVITY_REGIONS = [
   "united_states",

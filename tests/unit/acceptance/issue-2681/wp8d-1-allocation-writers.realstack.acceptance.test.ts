@@ -336,8 +336,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(begin).toMatch(
         /FROM public\.funds AS f\s+WHERE f\.tenant_id = p_tenant_id\s+AND f\.id IN \([\s\S]*?\)\s+ORDER BY f\.id\s+FOR KEY SHARE;/,
       );
+      expect(begin).toContain("FROM private.new_gift_target(");
       expect(begin).toContain(
-        "IF v_active IS NOT TRUE OR (v_line.value ? 'fund_id' AND v_visibility = 'hidden') THEN",
+        "IF (v_target.standing = 'open') IS NOT TRUE THEN",
       );
     });
 
