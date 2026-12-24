@@ -1,0 +1,538 @@
+import type { Json, RpcClient } from "@asym/database/types";
+import { assertPlanCurrent } from "@asym/lib/import/text";
+import type { ImportTextOptions } from "@asym/lib/import/text";
+import { z } from "zod";
+
+import { createDataToolsAccess } from "./data-tools-access";
+import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import type { DataToolsKey } from "./data-tools-levels";
+import {
+  acceptFile,
+  openCleanFile,
+  planFile,
+  readColumns,
+  readerRefusal,
+} from "./import-files";
+import { LIVE_IMPORT_OWNERS } from "./import-owners";
+import type {
+  ImportOwners,
+  PeopleField,
+  PeopleFieldCatalog,
+} from "./import-owners";
+import {
+  createImportRecords,
+  IMPORT_KINDS,
+  SEPARATORS,
+} from "./import-records";
+import type {
+  ImportColumn,
+  ImportMapping,
+  ImportRecord,
+  ImportRecords,
+  Saved,
+} from "./import-records";
+import type { OutcomeCode } from "./outcome-codes";
+import { refuse } from "./source-binding-ports";
+import type { Refused } from "./source-binding-ports";
+import { parseStoredPlan } from "./stored-plan";
+import { checkTarget, staffSwitchReader } from "./switch-state";
+import type { ActivationRegistry } from "./activation-registry";
+
+export interface ImportCommandPorts {
+  readonly owners?: ImportOwners | undefined;
+  readonly access?: AccessPorts;
+  readonly registry?: ActivationRegistry;
+}
+
+export interface ImportCaller {
+  readonly subject: AccessSubject;
+  readonly client: RpcClient;
+}
+
+export type CommandResult = Saved | Refused;
+
+const edit = {
+  operationId: z.guid(),
+  importId: z.guid(),
+  expectedRevision: z.int().positive(),
+};
+
+const startSchema = z.strictObject({
+  operationId: z.guid(),
+  kind: z.enum(IMPORT_KINDS),
+});
+
+const uploadSchema = z.strictObject({
+  ...edit,
+  fileName: z.string().trim().min(1).max(1000),
+  fileType: z.enum(["csv", "tsv", "txt", "xlsx"]),
+  sizeBytes: z.int().nonnegative(),
+});
+
+const headerSchema = z.strictObject({
+  ...edit,
+  headerRow: z.int().positive(),
+  separator: z.enum(SEPARATORS),
+  encoding: z.literal("windows-1252").optional(),
+});
+
+const columnsSchema = z.strictObject({
+  ...edit,
+  columns: z.array(
+    z.strictObject({
+      column: z.int().positive(),
+      field: z.string().nullable(),
+    }),
+  ),
+});
+
+const planSchema = z.strictObject(edit);
+
+const confirmSchema = z.strictObject({
+  operationId: z.guid(),
+  importId: z.guid(),
+  planRevision: z.int().positive(),
+});
+
+const plain = (text: string) =>
+  text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+const sameName = (fields: readonly PeopleField[], header: string) =>
+  fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
+
+const optionsOf = ({
+  separator,
+  headerRow,
+  encoding,
+}: Omit<ImportMapping, "version">): ImportTextOptions => ({
+  separator,
+  headerRow,
+  encoding,
+});
+
+const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
+  fields.flatMap(({ key, required }) => (required ? [key] : []));
+
+function decided(
+  columns: readonly ImportColumn[],
+  decisions: readonly {
+    readonly column: number;
+    readonly field: string | null;
+  }[],
+): readonly ImportColumn[] | undefined {
+  const given = new Map(decisions.map(({ column, field }) => [column, field]));
+
+  const valid =
+    given.size === decisions.length &&
+    columns.every(
+      ({ column, empty, proposed }) =>
+        (empty && !given.has(column)) ||
+        given.get(column) === null ||
+        (proposed !== null && given.get(column) === proposed),
+    ) &&
+    decisions.every(({ column }) =>
+      columns.some((known) => known.column === column),
+    );
+
+  return valid
+    ? columns.map((known) => ({
+        ...known,
+        field: given.get(known.column) ?? null,
+      }))
+    : undefined;
+}
+
+interface Opened<Request> {
+  readonly outcome: "open";
+  readonly owners: ImportOwners;
+  readonly records: ImportRecords;
+  readonly request: Request;
+}
+
+interface Found {
+  readonly outcome: "found";
+  readonly import: ImportRecord;
+  readonly mapping: ImportMapping | null;
+}
+
+async function storeRows(
+  records: ImportRecords,
+  importId: string,
+  planRevision: number,
+  rows: Awaited<ReturnType<typeof planFile>> & { readonly ok: true },
+): Promise<Refused | undefined> {
+  let position = 1;
+
+  for await (const group of rows.value.rows()) {
+    if (!group.ok) {
+      return readerRefusal(group.code);
+    }
+
+    const staged = await records.stageRows(
+      importId,
+      planRevision,
+      position,
+      group.value,
+    );
+
+    if (staged.outcome === "refused") {
+      return staged;
+    }
+
+    position += group.value.length;
+  }
+
+  return undefined;
+}
+
+export function createImportCommands({
+  owners = LIVE_IMPORT_OWNERS,
+  access,
+  registry,
+}: ImportCommandPorts = {}) {
+  const dataTools = createDataToolsAccess(access);
+
+  const open = async <Request>(
+    { subject, client }: ImportCaller,
+    key: DataToolsKey,
+    schema: z.ZodType<Request>,
+    given: Json,
+  ): Promise<Opened<Request> | Refused> => {
+    const decision = await dataTools.use(subject, { key });
+
+    if (!decision.allowed) {
+      return refuse(
+        decision.reason === "not_held"
+          ? "access_refused"
+          : "temporarily_unavailable",
+      );
+    }
+
+    const request = schema.safeParse(given);
+
+    if (!request.success) {
+      return refuse("request_refused");
+    }
+
+    const { tenantId } = subject;
+
+    const kind = await checkTarget(
+      staffSwitchReader(client),
+      tenantId,
+      "people_import",
+      registry,
+    );
+
+    if (!kind.on) {
+      return refuse(kind.code);
+    }
+
+    return owners === undefined
+      ? refuse("people_import_not_ready")
+      : {
+          outcome: "open",
+          owners,
+          records: createImportRecords(client, tenantId),
+          request: request.data,
+        };
+  };
+
+  const openImport = async <Request extends { readonly importId: string }>(
+    caller: ImportCaller,
+    key: DataToolsKey,
+    schema: z.ZodType<Request>,
+    given: Json,
+  ): Promise<(Opened<Request> & { readonly found: Found }) | Refused> => {
+    const opened = await open(caller, key, schema, given);
+
+    if (opened.outcome === "refused") {
+      return opened;
+    }
+
+    const found = await opened.records.read(opened.request.importId);
+
+    return found.outcome === "refused" ? found : { ...opened, found };
+  };
+
+  const isCurrent = async (
+    { subject }: ImportCaller,
+    { owners: { peopleFields }, owners: ports, records }: Opened<unknown>,
+    { import: record, mapping }: Found,
+    planRevision: number,
+  ): Promise<OutcomeCode | undefined> => {
+    if (record.plan?.revision !== planRevision || mapping === null) {
+      return "changed_elsewhere";
+    }
+
+    const catalog = await peopleFields(subject);
+    const file = await openCleanFile(ports, record, catalog.fields);
+
+    if ("outcome" in file) {
+      return file.code;
+    }
+
+    const stored = await records.readPlan(record.id, planRevision);
+
+    if (stored.outcome === "refused") {
+      return stored.code;
+    }
+
+    const plan = parseStoredPlan(stored.content);
+
+    if (plan === undefined) {
+      return "check_out_of_date";
+    }
+
+    const { ok } = assertPlanCurrent(plan, {
+      ...plan,
+      sourceDigest: file.digest,
+      target: file.accepted.target,
+      mapping: { ...plan.mapping, version: `${mapping.version}` },
+      requiredFields: requiredKeys(catalog),
+      revisions: {
+        catalog: catalog.catalogRevision,
+        policy: catalog.policyRevision,
+      },
+    });
+
+    return ok ? undefined : "check_out_of_date";
+  };
+
+  return {
+    async start(caller: ImportCaller, given: Json): Promise<CommandResult> {
+      const opened = await open(caller, "imports.prepare", startSchema, given);
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { operationId, kind } = opened.request;
+
+      return await opened.records.start(operationId, kind);
+    },
+
+    async recordUpload(
+      caller: ImportCaller,
+      given: Json,
+      body: AsyncIterable<Uint8Array>,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        uploadSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { fileName, fileType, sizeBytes, ...target } = opened.request;
+      const accepted = acceptFile(fileType, sizeBytes, []);
+
+      if ("outcome" in accepted) {
+        return accepted;
+      }
+
+      if (opened.found.import.confirmed) {
+        return refuse("changed_elsewhere");
+      }
+
+      const stored = await opened.owners.custody.store({
+        tenantId: caller.subject.tenantId,
+        importId: target.importId,
+        operationId: target.operationId,
+        body,
+      });
+
+      return await opened.records.recordFile(target, {
+        id: stored.fileId,
+        name: fileName,
+        type: accepted.type,
+        sizeBytes: stored.sizeBytes,
+      });
+    },
+
+    async confirmHeader(
+      caller: ImportCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        headerSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { headerRow, separator, encoding, ...target } = opened.request;
+      const { fields } = await opened.owners.peopleFields(caller.subject);
+
+      const file = await openCleanFile(
+        opened.owners,
+        opened.found.import,
+        fields,
+      );
+
+      if ("outcome" in file) {
+        return file;
+      }
+
+      const mapping = { headerRow, separator, encoding };
+
+      const text = await readColumns(
+        file,
+        optionsOf({ ...mapping, columns: [], confirmed: false }),
+      );
+
+      if ("outcome" in text) {
+        return text;
+      }
+
+      return await opened.records.recordColumns(target, {
+        ...mapping,
+        columns: text.columns.map(({ ordinal, header, empty }) => ({
+          column: ordinal,
+          header,
+          empty,
+          proposed: empty ? null : sameName(fields, header),
+          field: null,
+        })),
+        confirmed: false,
+      });
+    },
+
+    async confirmColumns(
+      caller: ImportCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        columnsSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { columns: decisions, ...target } = opened.request;
+      const { mapping } = opened.found;
+
+      if (mapping === null) {
+        return refuse("changed_elsewhere");
+      }
+
+      const catalog = await opened.owners.peopleFields(caller.subject);
+      const columns = decided(mapping.columns, decisions);
+
+      if (
+        columns === undefined ||
+        !requiredKeys(catalog).every((key) =>
+          columns.some(({ field }) => field === key),
+        )
+      ) {
+        return refuse("columns_not_confirmed");
+      }
+
+      return await opened.records.recordColumns(target, {
+        ...mapping,
+        columns: [...columns],
+        confirmed: true,
+      });
+    },
+
+    async buildPlan(caller: ImportCaller, given: Json): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        planSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, records, found, owners: ports } = opened;
+      const { mapping } = found;
+
+      if (mapping?.confirmed !== true) {
+        return refuse("columns_not_confirmed");
+      }
+
+      const catalog = await ports.peopleFields(caller.subject);
+      const file = await openCleanFile(ports, found.import, catalog.fields);
+
+      if ("outcome" in file) {
+        return file;
+      }
+
+      const planned = await planFile(file, optionsOf(mapping), {
+        mapping: {
+          version: `${mapping.version}`,
+          columns: mapping.columns.map(({ column, field }) => ({
+            column,
+            field,
+          })),
+        },
+        requiredFields: requiredKeys(catalog),
+        revisions: {
+          catalog: catalog.catalogRevision,
+          policy: catalog.policyRevision,
+        },
+      });
+
+      if (!planned.ok) {
+        return readerRefusal(planned.code);
+      }
+
+      const plan = await records.openPlan(
+        request,
+        JSON.stringify(planned.value.plan),
+      );
+
+      if (plan.outcome !== "opened") {
+        return plan;
+      }
+
+      const { importId, operationId } = request;
+      const { plan_revision: planRevision } = plan;
+
+      return (
+        (await storeRows(records, importId, planRevision, planned)) ??
+        (await records.finishPlan(operationId, importId, planRevision))
+      );
+    },
+
+    async confirm(caller: ImportCaller, given: Json): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.run",
+        confirmSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, records, found } = opened;
+      const { operationId, importId, planRevision } = request;
+
+      if (!found.import.confirmed) {
+        const code = await isCurrent(caller, opened, found, planRevision);
+
+        if (code !== undefined) {
+          return refuse(code);
+        }
+      }
+
+      return await records.confirm(operationId, importId, planRevision);
+    },
+  };
+}

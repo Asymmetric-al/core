@@ -1,0 +1,406 @@
+import type { RpcClient } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
+import type { ImportPlanRow } from "@asym/lib/import/text";
+import { z } from "zod";
+
+import type { OutcomeCode } from "./outcome-codes";
+import { refuse } from "./source-binding-ports";
+import type { Refused } from "./source-binding-ports";
+import { failureCode } from "./source-namespaces";
+import type { Reply } from "./source-namespaces";
+
+export const IMPORT_KINDS = ["people_import"] as const;
+
+export type ImportKind = (typeof IMPORT_KINDS)[number];
+
+const IMPORT_STATUSES = [
+  "draft",
+  "checking_file",
+  "ready_to_review",
+  "importing",
+  "done",
+  "needs_attention",
+] as const;
+
+export type ImportStatus = (typeof IMPORT_STATUSES)[number];
+
+export const FILE_TYPES = ["csv", "tsv", "txt"] as const;
+
+export const SEPARATORS = [",", ";", "\t"] as const;
+
+const count = z.int().nonnegative();
+
+const importSchema = z
+  .object({
+    tenant_id: z.guid(),
+    id: z.guid(),
+    kind: z.enum(IMPORT_KINDS),
+    name: z.string(),
+    status: z.enum(IMPORT_STATUSES),
+    revision: z.int().positive(),
+    file_id: z.guid().nullable(),
+    file_name: z.string().nullable(),
+    file_type: z.enum(FILE_TYPES).nullable(),
+    file_bytes: count.nullable(),
+    mapping_version: z.int().positive().nullable(),
+    plan_revision: z.int().positive().nullable(),
+    row_count: count.nullable(),
+    new_count: count.nullable(),
+    needs_fixing_count: count.nullable(),
+    written_count: count,
+    not_written_count: count,
+    confirmed_at: z.string().nullable(),
+  })
+  .transform((row) => ({
+    tenantId: row.tenant_id,
+    id: row.id,
+    kind: row.kind,
+    name: row.name,
+    status: row.status,
+    revision: row.revision,
+    file:
+      row.file_id === null || row.file_name === null || row.file_type === null
+        ? undefined
+        : { id: row.file_id, name: row.file_name, type: row.file_type },
+    mappingVersion: row.mapping_version ?? undefined,
+    plan:
+      row.plan_revision === null
+        ? undefined
+        : {
+            revision: row.plan_revision,
+            rows: row.row_count ?? 0,
+            new: row.new_count ?? 0,
+            needsFixing: row.needs_fixing_count ?? 0,
+          },
+    written: row.written_count,
+    notWritten: row.not_written_count,
+    confirmed: row.confirmed_at !== null,
+  }));
+
+export type ImportRecord = Readonly<z.output<typeof importSchema>>;
+
+const columnSchema = z.object({
+  column: z.int().positive(),
+  header: z.string(),
+  empty: z.boolean(),
+  proposed: z.string().nullable(),
+  field: z.string().nullable(),
+});
+
+export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
+
+const mappingSchema = z
+  .object({
+    version: z.int().positive(),
+    header_row: z.int().positive(),
+    separator: z.enum(SEPARATORS),
+    text_encoding: z.literal("windows-1252").nullable(),
+    columns: z.array(columnSchema),
+    confirmed: z.boolean(),
+  })
+  .transform((row) => ({
+    version: row.version,
+    headerRow: row.header_row,
+    separator: row.separator,
+    encoding: row.text_encoding ?? undefined,
+    columns: row.columns,
+    confirmed: row.confirmed,
+  }));
+
+export type ImportMapping = Readonly<z.output<typeof mappingSchema>>;
+
+const problemRowsSchema = z.array(
+  z.object({
+    ordinal: z.int().positive(),
+    problems: z.array(
+      z.object({
+        code: z.enum([
+          "conflicting_value",
+          "extra_cell",
+          "malformed_quote",
+          "merged_cell",
+          "missing_value",
+        ]),
+        column: z.int().positive(),
+        field: z.string().nullable(),
+      }),
+    ),
+  }),
+);
+
+export type ProblemRow = z.output<typeof problemRowsSchema>[number];
+
+const REFUSALS = {
+  not_found: "import_not_found",
+  not_switched_on: "not_switched_on",
+  changed_elsewhere: "changed_elsewhere",
+  needs_fixing: "rows_need_fixing",
+  nothing_to_add: "nothing_to_add",
+  other_import_running: "other_import_running",
+} as const satisfies Readonly<Record<string, OutcomeCode>>;
+
+const refusedSchema = z.object({
+  outcome: z.enum([
+    "not_found",
+    "not_switched_on",
+    "changed_elsewhere",
+    "needs_fixing",
+    "nothing_to_add",
+    "other_import_running",
+  ]),
+});
+
+const savedSchema = z.object({
+  outcome: z.enum(["recorded", "existing"]),
+  import: importSchema,
+});
+
+const openedSchema = z.object({
+  outcome: z.literal("opened"),
+  plan_revision: z.int().positive(),
+});
+
+const stagedSchema = z.object({ outcome: z.literal("staged") });
+
+const foundSchema = z.object({
+  outcome: z.literal("found"),
+  import: importSchema,
+  mapping: mappingSchema.nullable(),
+});
+
+const contentSchema = z.object({
+  outcome: z.literal("found"),
+  content: z.string(),
+});
+
+const problemsSchema = z.object({
+  outcome: z.literal("found"),
+  rows: problemRowsSchema,
+});
+
+function answered<Answer>(
+  schema: z.ZodType<Answer>,
+  { data, error }: Reply,
+): Answer | Refused {
+  if (error !== null) {
+    return refuse(failureCode(error));
+  }
+
+  const refused = refusedSchema.safeParse(data).data;
+
+  if (refused !== undefined) {
+    return refuse(REFUSALS[refused.outcome]);
+  }
+
+  return schema.safeParse(data).data ?? refuse("unexpected_failure");
+}
+
+export interface Saved {
+  readonly outcome: "recorded" | "existing";
+  readonly import: ImportRecord;
+}
+
+export interface EditTarget {
+  readonly operationId: string;
+  readonly importId: string;
+  readonly expectedRevision: number;
+}
+
+export function createImportRecords(client: RpcClient, tenantId: string) {
+  const own = <Answer extends { readonly import: ImportRecord }>(
+    answer: Answer | Refused,
+  ): Answer | Refused =>
+    "import" in answer && answer.import.tenantId !== tenantId
+      ? refuse("unexpected_failure")
+      : answer;
+
+  const edit = ({ operationId, importId, expectedRevision }: EditTarget) => ({
+    p_tenant_id: tenantId,
+    p_operation_id: operationId,
+    p_import_id: importId,
+    p_expected_revision: expectedRevision,
+  });
+
+  return {
+    start: async (operationId: string, kind: ImportKind) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "start_data_import",
+            rpcArgs("start_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_kind: kind,
+            }),
+          ),
+        ),
+      ),
+
+    recordFile: async (
+      target: EditTarget,
+      file: {
+        readonly id: string;
+        readonly name: string;
+        readonly type: string;
+        readonly sizeBytes: number;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_file",
+            rpcArgs("record_data_import_file", {
+              ...edit(target),
+              p_file_id: file.id,
+              p_file_name: file.name,
+              p_file_type: file.type,
+              p_file_bytes: file.sizeBytes,
+            }),
+          ),
+        ),
+      ),
+
+    recordColumns: async (
+      target: EditTarget,
+      mapping: Omit<ImportMapping, "version">,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_columns",
+            rpcArgs("record_data_import_columns", {
+              ...edit(target),
+              p_header_row: mapping.headerRow,
+              p_separator: mapping.separator,
+              p_text_encoding: mapping.encoding ?? null,
+              p_columns: mapping.columns.map((column) => ({ ...column })),
+              p_confirmed: mapping.confirmed,
+            }),
+          ),
+        ),
+      ),
+
+    openPlan: async (target: EditTarget, content: string) => {
+      const { data, error } = await client.rpc(
+        "open_data_import_plan",
+        rpcArgs("open_data_import_plan", {
+          ...edit(target),
+          p_content: content,
+        }),
+      );
+
+      const answer = answered(z.union([openedSchema, savedSchema]), {
+        data,
+        error,
+      });
+
+      return "import" in answer ? own<Saved>(answer) : answer;
+    },
+
+    stageRows: async (
+      importId: string,
+      planRevision: number,
+      firstPosition: number,
+      rows: readonly ImportPlanRow[],
+    ) =>
+      answered(
+        stagedSchema,
+        await client.rpc(
+          "stage_data_import_rows",
+          rpcArgs("stage_data_import_rows", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_first_position: firstPosition,
+            p_rows: z.json().parse(rows),
+          }),
+        ),
+      ),
+
+    finishPlan: async (
+      operationId: string,
+      importId: string,
+      planRevision: number,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "finish_data_import_plan",
+            rpcArgs("finish_data_import_plan", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_plan_revision: planRevision,
+            }),
+          ),
+        ),
+      ),
+
+    confirm: async (
+      operationId: string,
+      importId: string,
+      planRevision: number,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "confirm_data_import",
+            rpcArgs("confirm_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_plan_revision: planRevision,
+            }),
+          ),
+        ),
+      ),
+
+    read: async (importId: string) =>
+      own(
+        answered(
+          foundSchema,
+          await client.rpc(
+            "read_data_import",
+            rpcArgs("read_data_import", {
+              p_tenant_id: tenantId,
+              p_import_id: importId,
+            }),
+          ),
+        ),
+      ),
+
+    readPlan: async (importId: string, planRevision: number) =>
+      answered(
+        contentSchema,
+        await client.rpc(
+          "read_data_import_plan",
+          rpcArgs("read_data_import_plan", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+          }),
+        ),
+      ),
+
+    readProblems: async (importId: string, afterRow: number, limit: number) =>
+      answered(
+        problemsSchema,
+        await client.rpc(
+          "read_data_import_problems",
+          rpcArgs("read_data_import_problems", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_after_row: afterRow,
+            p_limit: limit,
+          }),
+        ),
+      ),
+  };
+}
+
+export type ImportRecords = ReturnType<typeof createImportRecords>;

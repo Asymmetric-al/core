@@ -4,6 +4,7 @@ import {
   assertPlanCurrent,
   buildPlan,
   planInParts,
+  readFirstRows,
   readText,
   readTextInParts,
 } from "@asym/lib/import/text";
@@ -212,5 +213,38 @@ describe("#2557 plan version 2", () => {
     ]) {
       expect(assertPlanCurrent(plan, { ...plan, ...change })).toEqual(stale);
     }
+  });
+});
+
+describe("#2557 the first rows of a file", () => {
+  const firstRows = async (content: string) =>
+    ok(
+      await readFirstRows(
+        { parts: parts(content) },
+        { separator: "," },
+        d17Profile,
+      ),
+    );
+
+  it("come with their own row number, without the blank ones", async () => {
+    await expect(
+      firstRows("Export\n,,\n\nLabel,Email\nAna,"),
+    ).resolves.toMatchObject([
+      { ordinal: 1, cells: ["Export"] },
+      { ordinal: 4, cells: ["Label", "Email"] },
+      { ordinal: 5, cells: ["Ana", ""] },
+    ]);
+  });
+
+  it("leave out a row that the first part of the file cuts in two", async () => {
+    const line = `${"x".repeat(999)}\n`;
+    const rows = await firstRows(line.repeat(100));
+
+    expect(rows).toHaveLength(65);
+    expect(rows.every(({ cells }) => cells[0]?.length === 999)).toBeTruthy();
+  });
+
+  it("are none in an empty file", async () => {
+    await expect(firstRows("")).resolves.toEqual([]);
   });
 });

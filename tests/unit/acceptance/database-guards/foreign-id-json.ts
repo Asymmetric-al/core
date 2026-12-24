@@ -245,6 +245,10 @@ const jsonArguments = {
       outcome: "resolved",
     }),
   },
+  "record_data_import_columns.columns": {
+    namesNoRow: "Column numbers, headings and field keys: nothing is looked up",
+    value: [],
+  },
   "resolve_parked_provider_work.lines": {
     names: (organization) => [
       { fund_id: idOf(organization, "public.funds"), amount_cents: 1 },
@@ -282,6 +286,10 @@ const jsonArguments = {
   "staff_giving_report_members.filters": reportFilters,
   "staff_giving_report_snapshot.filters": {
     names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
+  },
+  "stage_data_import_rows.rows": {
+    namesNoRow: "Checked file rows: stored by their number, nothing looked up",
+    value: [],
   },
   "submit_ministry_update.media": { names: uploadedImage },
   "support_send_reply.attachments": {

@@ -13,6 +13,7 @@ large to hold in memory (#3649). One parser reads both.
 | ------------------------------------------- | ------------------------------------------------------------------------ |
 | `proposeSeparator(source, options)`         | A comma, semicolon or tab, or `null` when the person must choose         |
 | `proposeSeparatorInParts(source, options)`  | The same, from parts                                                     |
+| `readFirstRows(source, options, profile)`   | The nonblank rows at the start, so the person can choose the header row  |
 | `readText(source, options, profile)`        | The columns and nonblank data rows, with the profile they were read with |
 | `readTextInParts(source, options, profile)` | The same rows in small groups, then the columns and the row count        |
 | `buildPlan(text, review)`                   | A frozen plan, version 1                                                 |
@@ -27,6 +28,8 @@ Each returns `{ ok: true, value }` or `{ ok: false, code }`, and
   second upload of the same bytes does not make a plan stale.
 - The separator proposal looks at the first 64 KiB only. It never decides: `readText`
   needs the confirmed separator. A TXT file always gives `null`.
+- `readFirstRows` looks at the first 64 KiB only, and leaves out a row that is cut
+  off there.
 - Row and column numbers start at 1. A row number counts every record in the
   file, blank lines included; a quoted line break does not start a new record.
 

@@ -164,7 +164,7 @@ describe("#2551 reader code", () => {
   const caller = (
     body: string,
   ) => `import * as text from "@asym/lib/import/text";
-import { readText, readText as read, readTextInParts, readTextInParts as readParts } from "@asym/lib/import/text";
+import { proposeSeparator, proposeSeparatorInParts as propose, readFirstRows, readText, readText as read, readTextInParts, readTextInParts as readParts } from "@asym/lib/import/text";
 import { checkImportFile, createImportProfiles, importProfiles } from "@asym/lib/import/profiles";
 import type { ImportFileAccepted } from "@asym/lib/import/profiles";
 ${body}`;
@@ -181,6 +181,8 @@ ${body}`;
     `${checked} if (check.ok) { text.readText(source, options, check.target); }`,
     `${checked} if (check.ok) { readTextInParts(source, options, check.target); }`,
     "const run = (accepted: ImportFileAccepted) => readText(source, options, accepted.target);",
+    `${checked} if (check.ok) { readFirstRows(source, options, check.target); }`,
+    `${checked} if (check.ok) { propose(source, { fileType: check.type }); }`,
     'const shown = { limit: importProfiles.current("staff-import").maxFileBytes.csv };',
     "const { bounds, maxFileBytes } = profile;",
   ])("accepts a caller that keeps to the check: %s", (body) => {
@@ -190,6 +192,8 @@ ${body}`;
   });
 
   const READS = "reads a file with a profile that no check handed out";
+
+  const PROPOSES = "proposes a separator for a file type no check accepted";
 
   it.each([
     [
@@ -202,6 +206,13 @@ ${body}`;
     ["readParts(source, options, profile);", READS],
     ["text.readTextInParts(source, options, profile);", READS],
     ["readText(source, options);", READS],
+    ["readFirstRows(source, options, profile);", READS],
+    ['proposeSeparator(source, { fileType: "csv" });', PROPOSES],
+    ["propose(source, options);", PROPOSES],
+    [
+      "text.proposeSeparatorInParts(source, { fileType: file.type });",
+      PROPOSES,
+    ],
     ["readText(...args);", READS],
     ["readText(source, options, event.target);", READS],
     ["const made = { target }; readText(source, options, made.target);", READS],

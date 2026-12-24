@@ -152,6 +152,22 @@ Three seams are confirmed. Existing seams are preferred and no new browser harne
 4. Run the first Switch with a named design partner on pilot terms; record attrition, mapping measures and pause timings; recalibrate defaults only through recorded profile changes.
 5. Turning a kind off stops new starts and hides its entry points; running jobs stop after their current chunk as Needs attention and can be resumed by an eligible person, under their own name, once the kind is switched back on. Every import record stays readable, Prepare reversal stays available within its Import reversal window, and every committed fact, binding, restriction, receipt and audit record is kept. Turning import reversal prepare and confirm off, per ministry or globally, stops new prepares and confirms; a running import reversal stops after its current chunk and stays resumable, and nothing committed is deleted. Rollout is roll-forward only: recovery is forward through owner corrections.
 
+### The first importer
+
+Mission Control already has an importer at `/crm/imports` (#2686), with its own tables in the `private` schema (`import_batches` and those beside it). It brings in workers, funds, donors and past gifts. Phase 30 replaces it one kind at a time and does not change it in place: its keys, environment rule and status path differ from the storage contract of #2546, and it has no file, plan or review of the kind People imports need.
+
+| First importer's kind | Taken over by                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Donors                | #2557 and #2575 for everyday People imports, #2613 for a Switch                                                           |
+| Funds                 | #2628                                                                                                                     |
+| Past gifts            | #2622 for planning, #2631 for the commit                                                                                  |
+| Workers               | No ticket yet. #2613 brings a worker in as a person; making the worker's own record needs an owner before the page closes |
+
+- Until a kind is taken over, the first importer keeps bringing it in, unchanged.
+- A People import does not start while the first importer has an active batch for the same ministry (#2557).
+- `/crm/imports` and its tables close when the last of the four kinds has been taken over. Records of finished batches are kept.
+- `private.import_purge_settings` stays with the first importer until the Retention sweep (O70) covers its files.
+
 ## Open Details Left To Implementation
 
 - Final module, route and permission-key names, within the dotted-key and tab-address rules.

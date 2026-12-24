@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2557: starting an import gives it a default name with the date and time in the organization's own time zone. The guard holds no privilege on public.tenants, so a postgres-owned private function returns the time zone the organization set, or UTC. It returns nothing else and writes nothing."
+  ],
+  "entries": ["private.imports_ministry_time_zone(uuid) EXECUTE"]
+}

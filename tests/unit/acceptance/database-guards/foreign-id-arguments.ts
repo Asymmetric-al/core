@@ -57,6 +57,7 @@ const NAMED_ROW = new Map<string, string | null>(
     host: "public.site_domains:host",
     id: "public.payment_event_cases",
     identifier: "public.missionaries",
+    import_id: "public.imports_migration_imports",
     inbound_email_id: "public.email_inbound_messages",
     inbox_id: "public.support_inboxes",
     invitation_id: "public.membership_invitations",
@@ -123,6 +124,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
+    "record_data_import_file.file_id": null,
     "resume_recurring_gift.group": "paused gift",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
@@ -243,6 +245,17 @@ const NEW_ROW_ID = new Map(
       "public.workspace_guides:draft_command_id",
     "start_accounting_setup.command_id":
       "public.accounting_roots:start_command_id",
+    "start_data_import.operation_id": "public.imports_migration_imports:id",
+    "open_data_import_plan.operation_id":
+      "public.imports_migration_plan_revisions:operation_id",
+    "record_data_import_file.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "record_data_import_columns.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "finish_data_import_plan.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "confirm_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
   }),
 );
 
@@ -442,6 +455,11 @@ const VALUES = new Map<string, Json>(
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
     "missionary_task_sort_key.status": "not_started",
+    "open_data_import_plan.content": JSON.stringify({
+      schemaVersion: 2,
+      target: { id: "staff-import", version: "1" },
+      rowCount: 1,
+    }),
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
@@ -452,6 +470,9 @@ const VALUES = new Map<string, Json>(
     "preview_recurring_pause.resumes_on": null,
     "read_contribution_change_approvals.by_donation": false,
     "react_to_ministry_update.kind": "like",
+    "record_data_import_columns.separator": ",",
+    "record_data_import_columns.text_encoding": "windows-1252",
+    "record_data_import_file.file_type": "csv",
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
@@ -493,6 +514,7 @@ const VALUES = new Map<string, Json>(
     "staff_posted_lines_page.after_line": 1,
     "staff_worker_legacy_gifts.after_created_at": "2000-01-01",
     "staff_worker_legacy_gifts.since": "2000-01-01",
+    "start_data_import.kind": "people_import",
     "submit_ministry_update.visibility": "public",
     "support_create_ticket.public_id": "SWEEP-1",
     "support_create_ticket.queue_id": "donor_care",

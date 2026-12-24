@@ -65,7 +65,7 @@ export type ImportTextResult<Value> =
 export interface ImportTextOptions {
   readonly separator: ImportTextSeparator;
   readonly headerRow: number;
-  readonly encoding?: "windows-1252";
+  readonly encoding?: "windows-1252" | undefined;
 }
 
 export interface ImportTextColumn {

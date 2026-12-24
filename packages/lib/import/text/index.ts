@@ -3,6 +3,7 @@ export { assertPlanCurrent, buildPlan, planInParts } from "./plan";
 export {
   proposeSeparator,
   proposeSeparatorInParts,
+  readFirstRows,
   readText,
   readTextInParts,
 } from "./reader";

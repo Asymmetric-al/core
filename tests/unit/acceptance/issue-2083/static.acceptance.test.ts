@@ -40,6 +40,7 @@ describe("B5 purity", () => {
       "planInParts",
       "proposeSeparator",
       "proposeSeparatorInParts",
+      "readFirstRows",
       "readText",
       "readTextInParts",
     ]);
