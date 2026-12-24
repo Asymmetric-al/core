@@ -42,6 +42,7 @@ DROP FUNCTION tenant_guard.begin_accounting_connection(UUID, UUID, TEXT, TEXT, T
 DROP FUNCTION tenant_guard.read_accounting_connection(UUID, UUID);
 RESET ROLE;
 DROP FUNCTION private.accounting_attempt_problem(private.accounting_connection_attempts, UUID, UUID, TEXT);
+DROP FUNCTION private.outside_books_refusal(UUID, UUID);
 DROP FUNCTION private.outside_books_can_connect(UUID, UUID);
 DROP TABLE private.accounting_destination_connections;
 DROP TABLE private.accounting_grant_credentials;

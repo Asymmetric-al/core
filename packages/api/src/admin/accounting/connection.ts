@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { getAuthContext, requestScopeOf } from "@asym/auth/context";
 import { buildTenantPrefix } from "@asym/auth/tenant-address";
 import { withAppBasePath } from "@asym/database/app-base-path";
@@ -29,6 +31,14 @@ import type { NextRequest } from "next/server";
 
 const SCOPE_COOKIE = "asym-accounting-connect";
 
+const stateOf = (address: string) => new URL(address).searchParams.get("state");
+
+const scopeCookieName = (state: string | null) =>
+  `${SCOPE_COOKIE}-${createHash("sha256")
+    .update(state ?? "")
+    .digest("hex")
+    .slice(0, 16)}`;
+
 const SCOPE_SECONDS = 600;
 
 const CONNECTION_BLOCKED: Record<PolicyBlock, string> = {
@@ -41,8 +51,8 @@ const cookieScopeSchema = z.tuple([z.guid(), z.guid()]);
 const answer = (body: AccountingConnectionAnswer) =>
   NextResponse.json(body, { headers: NO_STORE });
 
-const scopeCookie = (request: NextRequest) => ({
-  name: SCOPE_COOKIE,
+const scopeCookie = (request: NextRequest, state: string | null) => ({
+  name: scopeCookieName(state),
   httpOnly: true,
   maxAge: SCOPE_SECONDS,
   path: withAppBasePath(QUICKBOOKS_CALLBACK_PATH),
@@ -52,12 +62,13 @@ const scopeCookie = (request: NextRequest) => ({
 
 const readReturningAuth: typeof getAuthContext = async (request, options) => {
   const cookies = new Headers(request?.headers).get("cookie") ?? "";
+  const name = scopeCookieName(request ? stateOf(request.url) : null);
 
   const value = cookies
     .split(";")
     .map((pair) => pair.trim())
-    .find((pair) => pair.startsWith(`${SCOPE_COOKIE}=`))
-    ?.slice(SCOPE_COOKIE.length + 1);
+    .find((pair) => pair.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
 
   const scope = cookieScopeSchema.safeParse(value?.split("."));
 
@@ -242,7 +253,7 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
 
         if (scope) {
           response.cookies.set({
-            ...scopeCookie(request),
+            ...scopeCookie(request, stateOf(result.authorizationUrl)),
             value: `${scope.tenantId}.${scope.assignmentId}`,
           });
         }
@@ -264,7 +275,11 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
           ? finished
           : leaveCallback(request, unfinishedAs(finished.status));
 
-      response.cookies.set({ ...scopeCookie(request), value: "", maxAge: 0 });
+      response.cookies.set({
+        ...scopeCookie(request, stateOf(request.url)),
+        value: "",
+        maxAge: 0,
+      });
 
       return response;
     },
@@ -274,6 +289,7 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
         const service = createAccountingOperationsService(
           { tenantId: auth.tenantId, correlationId: requestId },
           sessionClient,
+          outsideFor(request),
         );
 
         const result = await service.confirmConnection(

@@ -33,7 +33,7 @@
         },
         {
           "signature": "tenant_guard.begin_accounting_connection(p_tenant_id uuid, p_legal_entity_id uuid, p_provider text, p_environment text, p_scopes text[], p_state_sha256 text, p_correlation_id uuid)",
-          "bodySha256": "4ece5635fd5c79a587ad6ae9e96a90352986027e816ce8e2b265609a74928c5c"
+          "bodySha256": "0a71ed2b81707ddfa91e1ecdd0d9e1ef8d7fbbad1bef0ed682384a6c2ccbe3e8"
         },
         {
           "signature": "tenant_guard.begin_donor_stop_command(p_tenant_id uuid)",

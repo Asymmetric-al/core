@@ -24,6 +24,7 @@ export const accountingConnectionSchema = z.object({
   connection: connectedCompanySchema
     .extend({
       id: z.string(),
+      attemptId: z.string(),
       connectedAt: z.string(),
       connectedByName: z.string().nullable(),
     })
@@ -69,6 +70,8 @@ export const connectionRefusalSchema = z.enum([
   "wrong_session",
   "wrong_scope",
   "books_exist",
+  "books_in_preparation",
+  "unknown_sign_in",
   "destination_conflict",
   "declined",
   "provider_error",
@@ -87,6 +90,10 @@ export const CONNECTION_REFUSED: Record<ConnectionRefusal, string> = {
     "Your role or the accounting setup changed after you started. Start again.",
   books_exist:
     "The books of this legal entity are already kept somewhere. Changing that isn’t available yet.",
+  books_in_preparation:
+    "Books in Asym are being prepared for this legal entity. Abandon that preparation first.",
+  unknown_sign_in:
+    "This sign-in wasn’t started here, or it is over. Start again.",
   destination_conflict:
     "This QuickBooks company can’t be connected here. Choose another company, or contact support.",
   declined: "Access wasn’t allowed in QuickBooks. You can start again.",

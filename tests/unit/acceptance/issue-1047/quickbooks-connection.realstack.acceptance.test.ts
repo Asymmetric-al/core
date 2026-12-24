@@ -23,7 +23,13 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { insertOutsideBooks, rowsOf } from "../issue-3702/native-books-harness";
+import {
+  PREPARATIONS,
+  abandon,
+  insertOutsideBooks,
+  prepare,
+  rowsOf,
+} from "../issue-3702/native-books-harness";
 import {
   leftovers,
   removeTenantsAndLogins,
@@ -55,6 +61,31 @@ import { CLIENT_ID, createFakeIntuit } from "./fake-intuit";
 const refused = (reason: string) => ({ outcome: "refused", reason });
 
 const NOT_FOUND = { outcome: "not_permitted_or_not_found" };
+
+const mustApply = (applied: boolean) => {
+  if (!applied) {
+    throw new Error("Expected the books to be there");
+  }
+};
+
+const BOOKS_IN_ASYM = [
+  [
+    "are being prepared in Asym",
+    "books_in_preparation",
+    async (db: Client, world: World) => {
+      const { data } = await prepare(db, world);
+      mustApply(readRow(data).outcome === "applied");
+    },
+  ],
+  [
+    "exist",
+    "books_exist",
+    async (db: Client, world: World) => {
+      const { ok } = await insertOutsideBooks(db, world, "xero");
+      mustApply(ok);
+    },
+  ],
+] as const;
 
 const confirming = (attemptId: string, extra = {}) => ({
   attemptId,
@@ -362,7 +393,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(service.finishConnection(answer)).resolves.toEqual(
-          NOT_FOUND,
+          refused("unknown_sign_in"),
         );
         await world.service.finishConnection(answer);
         const { attemptId } = await candidateOf(world.service);
@@ -702,6 +733,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           world.service.confirmConnection(confirming(candidate.attemptId)),
         ).resolves.toEqual(refused("not_available"));
+        await letBooksConnect(db, "yes");
+        await expect(
+          unconfigured.confirmConnection(confirming(candidate.attemptId)),
+        ).resolves.toEqual(refused("not_available"));
         await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
           NOTHING,
         );
@@ -1015,6 +1050,184 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    describe.each(BOOKS_IN_ASYM)(
+      "while the books %s",
+      (_label, reason, keep) => {
+        it("starts no sign-in", async () => {
+          await inWorld(async (world) => {
+            await keep(db, world);
+            await expect(world.service.beginConnection({})).resolves.toEqual(
+              refused(reason),
+            );
+            await expect(attemptsOf(world)).resolves.toEqual([]);
+          });
+        });
+
+        it("ends a sign-in at its return, before anyone asks QuickBooks", async () => {
+          await inWorld(async (world) => {
+            const realm = world.intuit.addCompany({ name: "Hope Mission" });
+
+            const answer = world.intuit.allow(
+              await begun(world.service),
+              realm,
+            );
+
+            await keep(db, world);
+            await expect(
+              world.service.finishConnection(answer),
+            ).resolves.toEqual(refused(reason));
+            expect(world.intuit.calls).toEqual([]);
+            await expect(attemptsOf(world)).resolves.toMatchObject([
+              { status: "failed", sealed_credentials: null },
+            ]);
+            await expect(auditActions(db, world)).resolves.toMatchObject([
+              { action: "accounting_connection_rejected", details: { reason } },
+              { action: "accounting_connection_started" },
+            ]);
+          });
+        });
+
+        it("keeps nothing when that happened while QuickBooks answered", async () => {
+          await inWorld(async (world) => {
+            const realm = world.intuit.addCompany({ name: "Hope Mission" });
+
+            const answer = world.intuit.allow(
+              await begun(world.service),
+              realm,
+            );
+
+            const { provider } = world.intuit;
+
+            const interrupted = connectionServiceFor(db, world.signedIn, {
+              ...world.intuit,
+              provider: {
+                ...provider,
+                readCompany: async (...asked) => {
+                  const company = await provider.readCompany(...asked);
+                  await keep(db, world);
+
+                  return company;
+                },
+              },
+            });
+
+            await expect(interrupted.finishConnection(answer)).resolves.toEqual(
+              refused(reason),
+            );
+            await expect(attemptsOf(world)).resolves.toMatchObject([
+              { status: "failed", external_id: null, sealed_credentials: null },
+            ]);
+            await expect(auditActions(db, world)).resolves.toMatchObject([
+              { action: "accounting_connection_rejected", details: { reason } },
+              { action: "accounting_connection_started" },
+            ]);
+          });
+        });
+
+        it("connects no company, and drops its credentials", async () => {
+          await inWorld(async (world) => {
+            const realm = world.intuit.addCompany({ name: "Hope Mission" });
+            const { candidate } = await reviewed(world, realm);
+            await keep(db, world);
+            await expect(
+              world.service.confirmConnection(confirming(candidate.attemptId)),
+            ).resolves.toEqual(refused(reason));
+            await expect(attemptsOf(world)).resolves.toMatchObject([
+              { status: "failed", sealed_credentials: null },
+            ]);
+            await expect(
+              rowsOf(db, CONNECTIONS, [world.tenant]),
+            ).resolves.toEqual([]);
+          });
+        });
+
+        it("gives that reason for a sign-in that ended meanwhile", async () => {
+          await inWorld(async (world) => {
+            const realm = world.intuit.addCompany({ name: "Hope Mission" });
+
+            const answer = world.intuit.allow(
+              await begun(world.service),
+              realm,
+            );
+
+            await keep(db, world);
+            await change(
+              `UPDATE ${ATTEMPTS} SET status = 'superseded' WHERE tenant_id = $1`,
+              [world.tenant],
+            );
+            await expect(
+              world.service.finishConnection(answer),
+            ).resolves.toEqual(refused(reason));
+          });
+        });
+      },
+    );
+
+    it("can start again once the preparation is abandoned", async () => {
+      await inWorld(async (world) => {
+        await prepare(db, world);
+        const { data } = await abandon(db, world);
+        expect(data).toMatchObject({ outcome: "applied" });
+        await reviewed(
+          world,
+          world.intuit.addCompany({ name: "Hope Mission" }),
+        );
+      });
+    });
+
+    it("names the legal entity as the rest of the page does, and the sign-in that connected", async () => {
+      await inWorld(async (world) => {
+        const read = async () => {
+          const result = await world.service.getConnection({});
+
+          return result.outcome === "found" ? result.connection : null;
+        };
+
+        await change(
+          "UPDATE public.legal_entities SET name = 'Hope', legal_name = 'Hope Mission International, Inc.' WHERE id = $1",
+          [world.entity],
+        );
+        await expect(read()).resolves.toMatchObject({
+          legalEntityName: "Hope Mission International, Inc.",
+        });
+
+        const { candidate } = await reviewed(
+          world,
+          world.intuit.addCompany({ name: "Hope Mission" }),
+        );
+
+        await world.service.confirmConnection(confirming(candidate.attemptId));
+        await expect(read()).resolves.toMatchObject({
+          connection: { attemptId: candidate.attemptId },
+        });
+      });
+    });
+
+    it("says the same of another organization's sign-in and of one that never was", async () => {
+      await inWorld(async (world) => {
+        const other = await startedOrg(db);
+
+        const elsewhere = connectionServiceFor(
+          db,
+          await signIn(db, other.finance),
+          world.intuit,
+        );
+
+        const theirs = world.intuit.allow(await begun(elsewhere), "1");
+
+        for (const answer of [theirs, { ...theirs, state: "n".repeat(43) }]) {
+          await expect(world.service.finishConnection(answer)).resolves.toEqual(
+            refused("unknown_sign_in"),
+          );
+        }
+
+        expect(world.intuit.calls).toEqual([]);
+        await expect(
+          rowsOf(db, ATTEMPTS, [other.tenant]),
+        ).resolves.toMatchObject([{ status: "started" }]);
+      });
+    });
+
     it("leaves no secret in any row, answer, log or audit entry", async () => {
       const spoken: unknown[] = [];
 
@@ -1262,6 +1475,124 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toMatchObject([{ external_id: first }]);
         });
       });
+
+      it.each(["prepares books in Asym", "connects a company"])(
+        "lets the one who %s first win over the other",
+        async (first) => {
+          await raced(async ({ one, s1, s2, pid }) => {
+            const realm = one.intuit.addCompany({ name: "Hope Mission" });
+
+            const attemptId = await committedReview(
+              one.signedIn,
+              one.intuit,
+              realm,
+            );
+
+            const connecting = async (session: Client) => {
+              const result = await connectionServiceFor(
+                session,
+                one.signedIn,
+                one.intuit,
+              ).confirmConnection(confirming(attemptId));
+
+              return result.outcome === "refused"
+                ? result.reason
+                : result.outcome;
+            };
+
+            const preparing = async (session: Client) => {
+              const { data } = await prepare(session, one);
+              const { outcome, reason } = readRow(data);
+
+              return readText(reason ?? outcome);
+            };
+
+            const [winner, loser] =
+              first === "connects a company"
+                ? [connecting, preparing]
+                : [preparing, connecting];
+
+            await s1.query("BEGIN");
+            await s2.query("BEGIN");
+            await expect(winner(s1)).resolves.toBe("applied");
+            const waiting = loser(s2);
+            await expect(blockedBy(db, pid)).resolves.toBe(true);
+            await launch(s1, "COMMIT");
+            await expect(waiting).resolves.toBe(
+              first === "connects a company"
+                ? "external_books_current"
+                : "books_in_preparation",
+            );
+            await s2.query("COMMIT");
+
+            expect([
+              (await rowsOf(db, CONNECTIONS, [one.tenant])).length,
+              (await rowsOf(db, PREPARATIONS, [one.tenant])).length,
+            ]).toEqual(first === "connects a company" ? [1, 0] : [0, 1]);
+          });
+        },
+      );
+
+      it.each(["returns", "reads the company"])(
+        "makes a sign-in that %s wait for a preparation that is being saved",
+        async (step) => {
+          await raced(async ({ one, s1, s2, pid }) => {
+            const realm = one.intuit.addCompany({ name: "Hope Mission" });
+            await db.query("BEGIN");
+
+            const answer = one.intuit.allow(
+              await begun(connectionServiceFor(db, one.signedIn, one.intuit)),
+              realm,
+            );
+
+            await role(db, null);
+            await db.query("COMMIT");
+            await s1.query("BEGIN");
+            await s2.query("BEGIN");
+
+            const save = async () => {
+              const { data } = await prepare(s1, one);
+              expect(data).toMatchObject({ outcome: "applied" });
+            };
+
+            const { provider } = one.intuit;
+
+            const service = connectionServiceFor(s2, one.signedIn, {
+              ...one.intuit,
+              provider: {
+                ...provider,
+                readCompany: async (...asked) => {
+                  const company = await provider.readCompany(...asked);
+                  await role(s2, null);
+                  await s2.query("COMMIT");
+                  await s2.query("BEGIN");
+                  await save();
+
+                  return company;
+                },
+              },
+            });
+
+            if (step === "returns") {
+              await save();
+            }
+
+            const waiting = service.finishConnection(answer);
+            await expect(blockedBy(db, pid)).resolves.toBe(true);
+            await launch(s1, "COMMIT");
+            await expect(waiting).resolves.toEqual(
+              refused("books_in_preparation"),
+            );
+            await role(s2, null);
+            await s2.query("COMMIT");
+            await expect(
+              rowsOf(db, ATTEMPTS, [one.tenant]),
+            ).resolves.toMatchObject([
+              { status: "failed", sealed_credentials: null },
+            ]);
+          });
+        },
+      );
     });
 
     it("refuses the wrong legal entity of the same organization", async () => {

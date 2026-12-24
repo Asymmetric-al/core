@@ -1,5 +1,6 @@
 "use client";
 
+import { CONNECTION_REFUSED } from "@asym/api/admin/accounting/connection-answer";
 import type {
   AccountingConnection,
   ConnectResult,
@@ -16,14 +17,18 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, CircleDashed, Link2 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import { isNotAllowed } from "./accounting-api";
+import type { BooksInAsym } from "./books-words";
 import { CONNECTION_QUERY_KEY, loadConnection } from "./connection-api";
+import type { ConfirmConnection } from "./connection-api";
+import { Problem, ReturnNotice } from "./connection-problem";
 import {
   ENVIRONMENTS,
   NOT_ALLOWED,
+  NOT_LOADED,
   PROVIDERS,
   resultWords,
 } from "./connection-words";
@@ -31,16 +36,6 @@ import { Moment } from "./moment";
 import { useBeginConnection, useConfirmConnection } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
-
-function Problem({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Alert variant="destructive">
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{children}</AlertDescription>
-    </Alert>
-  );
-}
 
 function CompanyDetails({
   company,
@@ -71,29 +66,64 @@ function CompanyDetails({
   );
 }
 
+function confirmWords(
+  error: Error | null,
+  asked: ConfirmConnection | undefined,
+  connection: AccountingConnection["connection"],
+) {
+  if (!error) {
+    return null;
+  }
+
+  if (!isUnknownOutcome(error)) {
+    return {
+      title: "The company wasn’t connected",
+      description: isNotAllowed(error) ? NOT_ALLOWED : error.message,
+    };
+  }
+
+  if (!connection) {
+    return { title: "Connection not confirmed", description: error.message };
+  }
+
+  return connection.attemptId === asked?.attemptId
+    ? null
+    : {
+        title: "Another company is connected",
+        description:
+          "The company below was connected in the meantime. The one you checked wasn’t connected.",
+      };
+}
+
 function ConnectionContent({
   answer,
   result,
   canManage,
-  canOffer,
+  blockedBy,
   heading,
   onStep,
 }: {
   answer: AccountingConnection;
   result: ConnectResult | null;
   canManage: boolean;
-  canOffer: boolean;
+  blockedBy: BooksInAsym | null;
   heading: RefObject<HTMLHeadingElement | null>;
   onStep: () => void;
 }) {
-  const begin = useBeginConnection();
+  const begin = useBeginConnection(heading);
   const confirm = useConfirmConnection(heading);
   const { candidate, connection, legalEntityId, legalEntityName } = answer;
-  const returned = result ? resultWords(result, answer) : null;
+  const returned = result ? resultWords(result, answer, blockedBy) : null;
   const leaving = begin.isPending || begin.isSuccess;
   const problemsId = useId();
-  const confirmProblem = connection ? null : confirm.error;
-  const hasProblem = Boolean(returned || begin.error || confirmProblem);
+
+  const unconfirmed = confirmWords(
+    confirm.error,
+    confirm.variables,
+    connection,
+  );
+
+  const hasProblem = Boolean(returned || begin.error || unconfirmed);
   const describedBy = hasProblem ? problemsId : undefined;
 
   const start = () => {
@@ -112,16 +142,8 @@ function ConnectionContent({
           {isNotAllowed(begin.error) ? NOT_ALLOWED : begin.error.message}
         </Problem>
       ) : null}
-      {confirmProblem ? (
-        <Problem
-          title={
-            isUnknownOutcome(confirmProblem)
-              ? "The connection isn’t confirmed"
-              : "The company wasn’t connected"
-          }
-        >
-          {isNotAllowed(confirmProblem) ? NOT_ALLOWED : confirmProblem.message}
-        </Problem>
+      {unconfirmed ? (
+        <Problem title={unconfirmed.title}>{unconfirmed.description}</Problem>
       ) : null}
     </div>
   ) : null;
@@ -151,7 +173,36 @@ function ConnectionContent({
     );
   }
 
-  if (candidate && canOffer) {
+  if (blockedBy) {
+    const why = CONNECTION_REFUSED[blockedBy];
+
+    const said = [
+      returned?.description,
+      begin.error?.message,
+      unconfirmed?.description,
+    ].includes(why);
+
+    return (
+      <>
+        {problems}
+        {said ? null : <p className="text-sm">{why}</p>}
+      </>
+    );
+  }
+
+  if (!answer.canConnect) {
+    return (
+      <>
+        {problems}
+        <p className="text-sm">
+          Connecting isn’t available yet, and there’s nothing for your team to
+          turn on. Keep your books the way you do today.
+        </p>
+      </>
+    );
+  }
+
+  if (candidate) {
     return (
       <>
         {problems}
@@ -206,22 +257,6 @@ function ConnectionContent({
     );
   }
 
-  if (!canOffer) {
-    return problems;
-  }
-
-  if (!answer.canConnect) {
-    return (
-      <>
-        {problems}
-        <p className="text-sm">
-          Connecting isn’t available yet, and there’s nothing for your team to
-          turn on. Keep your books the way you do today.
-        </p>
-      </>
-    );
-  }
-
   return (
     <>
       {problems}
@@ -248,30 +283,33 @@ function ConnectionContent({
   );
 }
 
-const badgeWords = ({
-  connection,
-  candidate,
-  canConnect,
-}: AccountingConnection) => {
+function badgeWords(
+  { connection, candidate, canConnect }: AccountingConnection,
+  blockedBy: BooksInAsym | null,
+) {
   if (connection) {
     return "Connected, setup not finished";
   }
 
-  if (candidate) {
-    return "Waiting for your check";
+  if (blockedBy) {
+    return "Not connected";
   }
 
-  return canConnect ? "Not connected" : "Not available yet";
-};
+  if (!canConnect) {
+    return "Not available yet";
+  }
+
+  return candidate ? "Waiting for your check" : "Not connected";
+}
 
 export function ConnectionSection({
   canManage,
-  canOffer,
+  blockedBy,
   result,
   onStep,
 }: {
   canManage: boolean;
-  canOffer: boolean;
+  blockedBy: BooksInAsym | null;
   result: ConnectResult | null;
   onStep: () => void;
 }) {
@@ -295,8 +333,13 @@ export function ConnectionSection({
   }, [isPending]);
 
   if (data && data.state !== "found") {
-    return null;
+    return result ? <ReturnNotice result={result} /> : null;
   }
+
+  const unloaded =
+    result && answer.isError && !data
+      ? resultWords(result, NOT_LOADED, blockedBy)
+      : null;
 
   const provider = data?.connection.connection?.provider ?? "quickbooks_online";
 
@@ -323,7 +366,7 @@ export function ConnectionSection({
               ) : (
                 <CircleDashed aria-hidden="true" />
               )}
-              {badgeWords(data.connection)}
+              {badgeWords(data.connection, blockedBy)}
             </Badge>
           ) : null}
         </div>
@@ -331,6 +374,9 @@ export function ConnectionSection({
           For a legal entity that keeps its books in QuickBooks Online.
         </p>
       </div>
+      {unloaded ? (
+        <Problem title={unloaded.title}>{unloaded.description}</Problem>
+      ) : null}
       {answer.isError ? (
         <Alert variant={data ? "warning" : "destructive"}>
           <AlertCircle aria-hidden="true" />
@@ -354,7 +400,7 @@ export function ConnectionSection({
             answer={data.connection}
             result={result}
             canManage={canManage}
-            canOffer={canOffer}
+            blockedBy={blockedBy}
             heading={heading}
             onStep={onStep}
           />

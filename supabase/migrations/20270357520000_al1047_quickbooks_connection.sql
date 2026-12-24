@@ -30,23 +30,28 @@
 --    so the database cannot tell a company the provider named from one that was
 --    typed into a request. The slice that opens the connection settles that,
 --    and replaces this function.
--- 5. Five human commands and one reader, with their public wrappers. Beginning
+-- 5. private.outside_books_refusal(...): why an outside company can't become the
+--    books of a Legal Entity now: it has books, or somebody is preparing its
+--    books in Core (#3702) and that preparation is still open.
+-- 6. Five human commands and one reader, with their public wrappers. Beginning
 --    needs a fresh identity proof, and takes no scopes but the ones Core asks
 --    that provider for. The return names the provider and environment the
---    server runs with, and ends an attempt that was begun for another. Every later step checks the live assignment,
---    its permission, the Legal Entity, the person, the session and the setup
---    revision again. Only confirm_accounting_connection writes a destination, a
---    grant or a connection, and it writes all of them or none.
+--    server runs with, and ends an attempt that was begun for another. Every
+--    later step checks the live assignment, its permission, the Legal Entity,
+--    the person, the session and the setup revision again. The return, storing
+--    the company and confirming also end the attempt when the Legal Entity has
+--    books or is preparing them. Only confirm_accounting_connection writes a
+--    destination, a grant or a connection, and it writes all of them or none.
 --
 -- Expand only: nothing is backfilled and no existing row changes.
 --
 -- Locks. A command locks, in this order: the tenant row FOR SHARE, the caller's
--- assignment FOR SHARE, the advisory lock accounting_books:<tenant> (begin and
--- confirm only, as #3702 does), then the attempt, and last the other attempts it
--- ends. Two organizations that confirm
--- one company at once meet at the unique index: the second waits for the first
--- and is refused. No command waits for the provider: the calls to it are made
--- between commands.
+-- assignment FOR SHARE, the advisory lock accounting_books:<tenant> (all but
+-- reject, as the commands of #3702 do, so books that are prepared at the same
+-- moment are seen), then the attempt, and last the other attempts it ends. Two
+-- organizations that confirm one company at once meet at the unique index: the
+-- second waits for the first and is refused. No command waits for the provider:
+-- the calls to it are made between commands.
 -- This file itself takes SHARE ROW EXCLUSIVE on public.tenants,
 -- public.accounting_roots and private.accounting_destinations while the empty
 -- tables are created. lock_timeout = '5s' stops rather than queue behind traffic.
@@ -303,6 +308,40 @@ GRANT EXECUTE ON FUNCTION private.outside_books_can_connect(UUID, UUID) TO tenan
 COMMENT ON FUNCTION private.outside_books_can_connect(UUID, UUID) IS
   'Whether an outside company may be connected as the books of a Legal Entity. No, until Core has an app at the provider, and a ruling on how the database learns the company from the server and not from a signed-in person''s own request. The slice that delivers those replaces this function (AL-1047).';
 
+CREATE FUNCTION private.outside_books_refusal(p_tenant_id UUID, p_legal_entity_id UUID)
+RETURNS TEXT
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT CASE
+           WHEN b.state <> 'not_managed' THEN 'books_exist'
+           WHEN EXISTS (
+             SELECT 1
+               FROM private.accounting_native_preparations AS p
+              WHERE p.tenant_id = p_tenant_id
+                AND p.legal_entity_id = p_legal_entity_id
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM private.accounting_native_decisions AS d
+                   WHERE d.tenant_id = p.tenant_id
+                     AND d.legal_entity_id = p.legal_entity_id
+                     AND d.preparation = p.preparation
+                )
+           ) THEN 'books_in_preparation'
+         END
+    FROM private.accounting_books_state(p_tenant_id, p_legal_entity_id) AS b;
+$$;
+
+ALTER FUNCTION private.outside_books_refusal(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.outside_books_refusal(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.outside_books_refusal(UUID, UUID) TO tenant_guard;
+
+COMMENT ON FUNCTION private.outside_books_refusal(UUID, UUID) IS
+  'Why an outside company can''t become the books of a Legal Entity now, or NULL when nothing stands in the way: the entity has books, or a preparation of books in Core is open. A command that relies on it holds the lock accounting_books:<tenant> (AL-1047).';
+
 CREATE FUNCTION private.accounting_attempt_problem(
   p_attempt private.accounting_connection_attempts,
   p_actor_id UUID,
@@ -378,13 +417,15 @@ BEGIN
     'outcome', 'found',
     'legal_entity_id', v_entity,
     'legal_entity_name', (
-      SELECT le.name FROM public.legal_entities AS le
+      SELECT COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name)
+        FROM public.legal_entities AS le
        WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity
     ),
     'can_connect', private.outside_books_can_connect(v_ctx.tenant_id, v_entity),
     'connection', (
       SELECT pg_catalog.jsonb_build_object(
                'id', c.id,
+               'attempt_id', c.attempt_id,
                'provider', c.provider,
                'environment', c.environment,
                'company_name', c.external_name,
@@ -511,10 +552,11 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_available');
   END IF;
 
-  IF (SELECT b.state FROM private.accounting_books_state(v_ctx.tenant_id, v_entity) AS b)
-     <> 'not_managed' THEN
+  v_problem := private.outside_books_refusal(v_ctx.tenant_id, v_entity);
+
+  IF v_problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'destination_conflict', 'reason', 'books_exist');
+      'outcome', 'destination_conflict', 'reason', v_problem);
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
@@ -582,6 +624,7 @@ DECLARE
   v_attempt private.accounting_connection_attempts;
   v_entity UUID;
   v_problem TEXT;
+  v_refusal TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
 
@@ -599,6 +642,9 @@ BEGIN
   END IF;
 
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'accounting.manage_setup');
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('accounting_books:' || v_ctx.tenant_id::TEXT, 0)
+  );
 
   SELECT * INTO v_attempt
     FROM private.accounting_connection_attempts AS t
@@ -622,14 +668,22 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_available');
   END IF;
 
+  v_refusal := private.outside_books_refusal(v_ctx.tenant_id, v_entity);
   v_problem := private.accounting_attempt_problem(
     v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'started');
 
-  IF v_problem IS NOT NULL THEN
+  IF v_problem = 'expired' AND v_refusal IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'destination_conflict', 'reason', v_refusal);
+  ELSIF v_problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
 
   IF v_attempt.provider <> p_provider OR v_attempt.environment <> p_environment THEN
+    v_problem := 'wrong_scope';
+  END IF;
+
+  IF v_problem IS NOT NULL OR v_refusal IS NOT NULL THEN
     UPDATE private.accounting_connection_attempts AS t
        SET status = 'failed'
      WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
@@ -642,12 +696,17 @@ BEGIN
       pg_catalog.jsonb_build_object(
         'assignment_id', v_ctx.assignment_id,
         'attempt_id', v_attempt.id,
-        'reason', 'wrong_scope',
+        'reason', COALESCE(v_problem, v_refusal),
         'correlation_id', p_correlation_id
       )
     );
 
-    RETURN pg_catalog.jsonb_build_object('outcome', 'wrong_scope');
+    IF v_problem IS NOT NULL THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'destination_conflict', 'reason', v_refusal);
   END IF;
 
   UPDATE private.accounting_connection_attempts AS t
@@ -692,6 +751,7 @@ DECLARE
   v_attempt private.accounting_connection_attempts;
   v_entity UUID;
   v_problem TEXT;
+  v_refusal TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
 
@@ -713,6 +773,9 @@ BEGIN
   END IF;
 
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'accounting.manage_setup');
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('accounting_books:' || v_ctx.tenant_id::TEXT, 0)
+  );
 
   SELECT * INTO v_attempt
     FROM private.accounting_connection_attempts AS t
@@ -736,11 +799,37 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_available');
   END IF;
 
+  v_refusal := private.outside_books_refusal(v_ctx.tenant_id, v_entity);
   v_problem := private.accounting_attempt_problem(
     v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'consumed');
 
-  IF v_problem IS NOT NULL THEN
+  IF v_problem = 'expired' AND v_refusal IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'destination_conflict', 'reason', v_refusal);
+  ELSIF v_problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  END IF;
+
+  IF v_refusal IS NOT NULL THEN
+    UPDATE private.accounting_connection_attempts AS t
+       SET status = 'failed'
+     WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
+
+    INSERT INTO public.audit_logs (
+      tenant_id, user_id, action, resource_type, resource_id, details
+    )
+    VALUES (
+      v_ctx.tenant_id, v_ctx.actor_id, 'accounting_connection_rejected', 'legal_entity', v_entity::TEXT,
+      pg_catalog.jsonb_build_object(
+        'assignment_id', v_ctx.assignment_id,
+        'attempt_id', v_attempt.id,
+        'reason', v_refusal,
+        'correlation_id', p_correlation_id
+      )
+    );
+
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'destination_conflict', 'reason', v_refusal);
   END IF;
 
   UPDATE private.accounting_connection_attempts AS t
@@ -893,6 +982,7 @@ DECLARE
   v_done private.accounting_destination_connections;
   v_entity UUID;
   v_problem TEXT;
+  v_refusal TEXT;
   v_connection UUID;
   v_constraint TEXT;
   v_now TIMESTAMPTZ;
@@ -963,23 +1053,18 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'wrong_scope');
   END IF;
 
+  v_refusal := private.outside_books_refusal(v_ctx.tenant_id, v_entity);
   v_problem := private.accounting_attempt_problem(
     v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'review');
 
-  IF v_problem = 'expired'
-     AND (SELECT b.state FROM private.accounting_books_state(v_ctx.tenant_id, v_entity) AS b)
-         <> 'not_managed' THEN
+  IF v_problem = 'expired' AND v_refusal IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'destination_conflict', 'reason', 'books_exist');
-  END IF;
-
-  IF v_problem IS NOT NULL THEN
+      'outcome', 'destination_conflict', 'reason', v_refusal);
+  ELSIF v_problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
 
-  v_problem := CASE WHEN (
-    SELECT b.state FROM private.accounting_books_state(v_ctx.tenant_id, v_entity) AS b
-  ) <> 'not_managed' THEN 'books_exist' END;
+  v_problem := v_refusal;
 
   IF v_problem IS NULL THEN
     v_now := pg_catalog.clock_timestamp();
@@ -1038,7 +1123,7 @@ BEGIN
          sealed_credentials = NULL
    WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
 
-  IF v_problem IS DISTINCT FROM 'company_not_available' THEN
+  IF v_problem IS NULL OR v_problem = 'books_exist' THEN
     UPDATE private.accounting_connection_attempts AS t
        SET status = 'superseded', sealed_credentials = NULL
      WHERE t.tenant_id = v_ctx.tenant_id

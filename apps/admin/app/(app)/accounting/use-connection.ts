@@ -31,10 +31,21 @@ export function useConnectResult(): [ConnectResult | null, () => void] {
   return [result, () => setResult(null)];
 }
 
-export function useBeginConnection() {
+export function useBeginConnection(
+  heading: RefObject<HTMLHeadingElement | null>,
+) {
+  const queryClient = useQueryClient();
+
   const begin = useMutation({
     mutationFn: beginConnection,
     onSuccess: ({ authorizationUrl }) => loadDocument(authorizationUrl),
+    onError: async () => {
+      await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
+
+      if (document.activeElement === document.body) {
+        heading.current?.focus();
+      }
+    },
   });
 
   const { reset } = begin;

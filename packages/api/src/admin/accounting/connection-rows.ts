@@ -34,12 +34,14 @@ export const accountingConnectionRow = z
       .object({
         ...companyColumns,
         id: z.string(),
+        attempt_id: z.string(),
         connected_at: z.string(),
         connected_by_name: z.string().nullable(),
       })
       .transform((row) => ({
         ...companyOf(row),
         id: row.id,
+        attemptId: row.attempt_id,
         connectedAt: row.connected_at,
         connectedByName: row.connected_by_name,
       }))
@@ -92,10 +94,14 @@ export const connectionRefusedRow = z.union([
   z
     .object({
       outcome: z.literal("destination_conflict"),
-      reason: z.enum(["books_exist", "company_not_available"]),
+      reason: z.enum([
+        "books_exist",
+        "books_in_preparation",
+        "company_not_available",
+      ]),
     })
     .transform(({ outcome, reason }) =>
-      reason === "books_exist" ? reason : outcome,
+      reason === "company_not_available" ? outcome : reason,
     ),
   z
     .object({

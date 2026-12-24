@@ -281,6 +281,22 @@ async function expectNoSidewaysScroll(page: Page) {
   ).toBeLessThanOrEqual(0);
 }
 
+const expectWholeTitle = async (page: Page, title: string) => {
+  const shown = page
+    .locator('[data-slot="alert-title"]')
+    .filter({ hasText: title });
+
+  await expect(shown).toBeVisible();
+  expect(
+    await shown.evaluate(
+      (element) =>
+        element.scrollWidth <= element.clientWidth &&
+        element.scrollHeight <= element.clientHeight,
+    ),
+    title,
+  ).toBe(true);
+};
+
 const cutOff = (part: Locator) =>
   part.evaluate((element) => {
     const box = element.parentElement ?? element;
@@ -360,11 +376,12 @@ function connectionStandIn({ id, name }: { id: string; name: string }) {
         expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
       };
     },
-    connect: () => {
+    connect: (attemptId = connection.candidate?.attemptId ?? randomUUID()) => {
       connection.candidate = null;
       connection.connection = {
         ...company,
         id: randomUUID(),
+        attemptId,
         connectedAt: new Date().toISOString(),
         connectedByName: LONG_NAME,
       };
@@ -998,6 +1015,92 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(quickbooks.getByRole("button")).toHaveCount(0);
     await expectAccessible(page);
     await capture(page, "connection-connected", quickbooks);
+  });
+
+  test("every message about a QuickBooks sign-in shows its whole title at 320 pixels", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+
+    const entity = await demoEntity();
+    let connection = connectionStandIn(entity);
+    let confirm: "refused" | "lost" | "overtaken" = "refused";
+    let readable = true;
+    await page.route("**/api/admin/accounting/connection", (route) =>
+      readable
+        ? route.fulfill({ json: connection.answer() })
+        : route.fulfill({ status: 500, json: { error: "Down" } }),
+    );
+    await page.route("**/api/admin/accounting/connection/begin", (route) =>
+      route.abort(),
+    );
+    await page.route("**/api/admin/accounting/connection/confirm", (route) => {
+      if (confirm === "refused") {
+        return route.fulfill({
+          status: 409,
+          headers: { "x-asym-route-refusal": "1" },
+          json: { code: "destination_conflict", error: "Choose another." },
+        });
+      }
+
+      if (confirm === "overtaken") {
+        connection.connect(randomUUID());
+      }
+
+      return route.abort();
+    });
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await signInPerson(page, finance);
+
+    const open = async (result = "") => {
+      await page.goto(`/${DEMO}/accounting${result && `?connect=${result}`}`);
+    };
+
+    for (const [result, title] of [
+      ["declined", "The sign-in wasn’t used"],
+      ["review", "This sign-in is over"],
+      ["unavailable", "The sign-in isn’t confirmed"],
+    ] as const) {
+      await open(result);
+      await expectWholeTitle(page, title);
+    }
+
+    await page.getByRole("button", { name: "Sign in to QuickBooks" }).click();
+    await expectWholeTitle(page, "The sign-in didn’t start");
+
+    for (const [how, title] of [
+      ["refused", "The company wasn’t connected"],
+      ["lost", "Connection not confirmed"],
+      ["overtaken", "Another company is connected"],
+    ] as const) {
+      confirm = how;
+      connection = connectionStandIn(entity);
+      connection.review();
+      await open();
+      await page.getByRole("button", { name: "Connect this company" }).click();
+      await expectWholeTitle(page, title);
+    }
+
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+
+    readable = false;
+    await open();
+    await expectWholeTitle(page, "This section couldn’t load");
+
+    await page.route("**/api/admin/accounting/books", (route) =>
+      route.fulfill({ status: 500, json: { error: "Down" } }),
+    );
+    await open("review");
+    await expectWholeTitle(page, "The company isn’t shown yet");
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "The company isn’t shown yet" }),
+    ).toBeFocused();
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
   });
 
   test("the page has no accessibility violation and no sideways scroll at 320 pixels", async ({

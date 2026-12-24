@@ -49,6 +49,14 @@ const doorway = {
   },
 };
 
+const notStarted = {
+  ...doorway,
+  doorway: {
+    ...doorway.doorway,
+    setup: { status: "not_started", revision: 0, startedAt: null },
+  },
+};
+
 const notManaged: AccountingBooks = {
   legalEntityId: ENTITY,
   state: "not_managed",
@@ -94,9 +102,49 @@ const connected: AccountingConnection = {
     ...company,
     environment: "production",
     id: "d0000000-0000-4000-8000-000000000001",
+    attemptId: ATTEMPT,
     connectedAt: "2026-12-24T10:00:00Z",
     connectedByName: "Cy Finance",
   },
+};
+
+const overtaken: AccountingConnection = {
+  ...connected,
+  connection: connected.connection && {
+    ...connected.connection,
+    attemptId: "c0000000-0000-4000-8000-000000000002",
+  },
+};
+
+const beingPrepared: AccountingBooks = {
+  ...notManaged,
+  preparations: [
+    {
+      preparation: 1,
+      attestation: "I confirm these answers.",
+      acceptance: "I approve this opening.",
+      contentSha256: "b".repeat(64),
+      answers: {
+        outsideBooks: "none",
+        basis: "accrual",
+        currency: "usd",
+        foreignItems: "none",
+        fieldOffices: "none",
+        fiscalYearFirstMonth: 1,
+        openingDate: "2026-01-01",
+      },
+      attestedAt: "2026-12-24T09:00:00Z",
+      attestedByName: "Cy Finance",
+      waitingFor: [],
+      decision: null,
+    },
+  ],
+};
+
+const keptInAsym: AccountingBooks = {
+  ...notManaged,
+  state: "native",
+  kind: "core_ledger",
 };
 
 type Answer = () => Promise<Response>;
@@ -116,7 +164,9 @@ const refused = (code: string, error: string, status: number) =>
 
 const usual = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
+  started: true,
   books: notManaged,
+  booksDown: false,
   connection: found(open),
   begin: json({ outcome: "applied", authorizationUrl: AUTHORIZE }),
   confirm: json({
@@ -191,12 +241,16 @@ function show(search = "") {
       return await answers.connection();
     }
 
+    if (url === `${ROUTE}/books` && answers.booksDown) {
+      return Response.json({ error: "Down" }, { status: 500 });
+    }
+
     if (url === `${ROUTE}/books`) {
       return Response.json({ state: "found", books: answers.books });
     }
 
     return url === ROUTE
-      ? Response.json(doorway)
+      ? Response.json(answers.started ? doorway : notStarted)
       : Response.json({ state: "blocked", reason: "setup_not_started" });
   });
 
@@ -356,7 +410,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     const view = await section();
     press(view, CONNECT);
     await expect(
-      view.findByText("The connection isn’t confirmed"),
+      view.findByText("Connection not confirmed"),
     ).resolves.toBeTruthy();
     await focused();
 
@@ -424,6 +478,156 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
   it("ignores a result it doesn't know", async () => {
     const view = await section("?connect=%3Cb%3E");
     expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no company to connect once connecting is switched off", async () => {
+    answers.connection = found({ ...reviewing, canConnect: false });
+    const view = await section("?connect=review");
+    expect(view.getByText("Not available yet")).toBeTruthy();
+    expect(view.getByText(/Connecting isn’t available yet/u)).toBeTruthy();
+    expect(view.queryByText("Waiting for your check")).toBeNull();
+    expect(view.queryByText("Quiet Org Books")).toBeNull();
+    expect(view.queryByRole("button")).toBeNull();
+  });
+
+  it("still says that a confirmation was refused when another company is connected", async () => {
+    answers.connection = found(reviewing);
+    answers.confirm = refused(
+      "books_exist",
+      CONNECTION_REFUSED.books_exist,
+      409,
+    );
+    const view = await section();
+    answers.connection = found(overtaken);
+    press(view, CONNECT);
+    const alert = within(await view.findByRole("alert"));
+    expect(alert.getByText("The company wasn’t connected")).toBeTruthy();
+    expect(alert.getByText(CONNECTION_REFUSED.books_exist)).toBeTruthy();
+    await expect(
+      view.findByText("Connected, setup not finished"),
+    ).resolves.toBeTruthy();
+    expect(view.getByRole("alert")).toBeTruthy();
+  });
+
+  it("says that another company was connected when the answer to the confirmation was lost", async () => {
+    answers.connection = found(reviewing);
+    answers.confirm = lost;
+    const view = await section();
+    answers.connection = found(overtaken);
+    press(view, CONNECT);
+    await expect(
+      view.findByText("Another company is connected"),
+    ).resolves.toBeTruthy();
+    expect(
+      view.getByText(/The one you checked wasn’t connected/u),
+    ).toBeTruthy();
+  });
+
+  it("keeps a refusal on the page when somebody prepared books in Asym meanwhile", async () => {
+    answers.connection = found(reviewing);
+    answers.confirm = refused(
+      "books_in_preparation",
+      CONNECTION_REFUSED.books_in_preparation,
+      409,
+    );
+    const view = await section();
+    answers.connection = found(open);
+    answers.books = beingPrepared;
+    press(view, CONNECT);
+    const alert = within(await view.findByRole("alert"));
+    expect(
+      alert.getByText(CONNECTION_REFUSED.books_in_preparation),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(view.queryByRole("button")).toBeNull();
+    });
+    expect(
+      view.getAllByText(CONNECTION_REFUSED.books_in_preparation),
+    ).toHaveLength(1);
+  });
+
+  it("shows a preparation that stopped the sign-in from starting", async () => {
+    answers.begin = refused(
+      "books_in_preparation",
+      CONNECTION_REFUSED.books_in_preparation,
+      409,
+    );
+    const view = await section();
+    answers.books = beingPrepared;
+    press(view, SIGN_IN);
+    await waitFor(() => {
+      expect(view.queryByRole("button")).toBeNull();
+    });
+    expect(
+      view.getByText(CONNECTION_REFUSED.books_in_preparation),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["prepared", beingPrepared, CONNECTION_REFUSED.books_in_preparation],
+    ["kept", keptInAsym, CONNECTION_REFUSED.books_exist],
+  ])(
+    "says why a company can't be checked while books are %s in Asym",
+    async (_label, books, words) => {
+      answers.books = books;
+      answers.connection = found(reviewing);
+      const view = await section("?connect=review");
+      await focused();
+      expect(view.getAllByText(words)).toHaveLength(1);
+      expect(view.queryByText("Waiting for your check")).toBeNull();
+      expect(view.queryByRole("button")).toBeNull();
+    },
+  );
+
+  it("keeps a connected company on the page whatever else is there", async () => {
+    answers.books = {
+      ...beingPrepared,
+      state: "external",
+      kind: "quickbooks_online",
+    };
+    answers.connection = found(connected);
+    const page = show();
+    const view = within(await page.findByRole("region", { name: TITLE }));
+    await expect(view.findByText("Quiet Org Books")).resolves.toBeTruthy();
+    expect(page.queryByText(/match.* fund/iu)).toBeNull();
+    expect(page.queryByRole("button", { name: /cancel/iu })).toBeNull();
+  });
+
+  it.each([
+    ["setup hasn't started", { started: false }, "wrong_session"],
+    ["the books couldn't be read", { booksDown: true }, "wrong_session"],
+  ] as const)(
+    "says at the top how the sign-in ended when %s",
+    async (_label, state, result) => {
+      Object.assign(answers, state);
+      const page = show(`?connect=${result}`);
+
+      const alert = (
+        await page.findByText(CONNECTION_REFUSED[result])
+      ).closest<HTMLElement>("[role=alert]");
+
+      expect(
+        within(alert ?? page.baseElement).getByText("The sign-in wasn’t used"),
+      ).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(alert));
+      expect(page.queryByRole("region", { name: TITLE })).toBeNull();
+      expect(address).toHaveBeenLastCalledWith("/t/accounting");
+    },
+  );
+
+  it("doesn't say that a sign-in is over when the company to check couldn't be loaded", async () => {
+    answers.booksDown = true;
+    const page = show("?connect=review");
+    await expect(
+      page.findByText("The company isn’t shown yet"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("says how the sign-in ended when the connection couldn't be read", async () => {
+    answers.connection = json({ error: "Down" }, { status: 500 });
+    const view = await section("?connect=declined");
+    expect(view.getByText(CONNECTION_REFUSED.declined)).toBeTruthy();
+    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("offers nothing when Asym keeps these books, and still says how a sign-in ended", async () => {

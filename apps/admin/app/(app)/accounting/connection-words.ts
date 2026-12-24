@@ -5,6 +5,8 @@ import type {
   ConnectedCompany,
 } from "@asym/api/admin/accounting/connection-answer";
 
+import type { BooksInAsym } from "./books-words";
+
 export const NOT_ALLOWED =
   "Your active assignment can’t do this. Ask an administrator of this organization.";
 
@@ -18,22 +20,47 @@ export const ENVIRONMENTS: Record<ConnectedCompany["environment"], string> = {
   sandbox: "Test company, not your real books",
 };
 
+const NOT_USED = "The sign-in wasn’t used";
+
+export const NOT_LOADED = "not_loaded";
+
 export function resultWords(
   result: ConnectResult,
-  { candidate, connection }: AccountingConnection,
+  answer: AccountingConnection | typeof NOT_LOADED,
+  blockedBy: BooksInAsym | null = null,
 ): { title: string; description: string } | null {
-  if (
-    (result === "review" || result === "unavailable") &&
-    (candidate ?? connection)
-  ) {
-    return null;
+  if (result === "review" || result === "unavailable") {
+    if (answer !== NOT_LOADED && answer.connection) {
+      return null;
+    }
+
+    if (blockedBy) {
+      return {
+        title: NOT_USED,
+        description: CONNECTION_REFUSED[blockedBy],
+      };
+    }
+
+    if (answer !== NOT_LOADED && answer.candidate) {
+      return null;
+    }
   }
 
   if (result === "review") {
-    return {
-      title: "This sign-in is over",
-      description: "It ended or was replaced by a later one. Start again.",
-    };
+    if (answer === NOT_LOADED) {
+      return {
+        title: "The company isn’t shown yet",
+        description:
+          "You signed in at QuickBooks, but this page couldn’t load the company for you to check. Refresh this page.",
+      };
+    }
+
+    return answer.canConnect
+      ? {
+          title: "This sign-in is over",
+          description: "It ended or was replaced by a later one. Start again.",
+        }
+      : null;
   }
 
   if (result === "unavailable") {
@@ -45,7 +72,7 @@ export function resultWords(
   }
 
   return {
-    title: "The sign-in wasn’t used",
+    title: NOT_USED,
     description:
       result === "not_permitted_or_not_found"
         ? NOT_ALLOWED

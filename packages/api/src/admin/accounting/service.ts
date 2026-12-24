@@ -210,6 +210,11 @@ const NOT_AVAILABLE: ConnectionRefused = {
   reason: "not_available",
 };
 
+const UNKNOWN_SIGN_IN: ConnectionRefused = {
+  outcome: "refused",
+  reason: "unknown_sign_in",
+};
+
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
   reason: "setup_not_started",
@@ -1047,6 +1052,10 @@ export function createAccountingOperationsService(
 
       const step = connectionStepOf(connectionConsumedRow, consumed.data);
 
+      if (step.outcome === "not_permitted_or_not_found") {
+        return UNKNOWN_SIGN_IN;
+      }
+
       if (step.outcome !== "read") {
         return step;
       }
@@ -1121,6 +1130,10 @@ export function createAccountingOperationsService(
 
       if (asked.outcome !== "read") {
         return asked;
+      }
+
+      if (!outside) {
+        return NOT_AVAILABLE;
       }
 
       const { data, error } = await database.rpc(

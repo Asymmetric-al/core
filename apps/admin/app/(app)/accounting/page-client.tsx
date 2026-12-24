@@ -54,8 +54,9 @@ import {
   startAccountingSetup,
 } from "./accounting-api";
 import { Books, useBooks } from "./books";
-import { NOT_MANAGED, isKeptOrPreparedInAsym, stateWords } from "./books-words";
+import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
+import { ReturnNotice } from "./connection-problem";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
@@ -206,13 +207,17 @@ function Loading() {
 
 function Blocked({ reason }: { reason: AccountingBlock }) {
   const { title, description } = BLOCKS[reason];
+  const [connectResult] = useConnectResult();
 
   return (
-    <Alert role="note">
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>{title}</AlertTitle>
-      <AlertDescription>{description}</AlertDescription>
-    </Alert>
+    <>
+      {connectResult ? <ReturnNotice result={connectResult} /> : null}
+      <Alert role="note">
+        <AlertCircle aria-hidden="true" />
+        <AlertTitle>{title}</AlertTitle>
+        <AlertDescription>{description}</AlertDescription>
+      </Alert>
+    </>
   );
 }
 
@@ -393,8 +398,10 @@ function Doorway({
   const books = useBooks(started);
   const [connectResult, clearConnectResult] = useConnectResult();
 
-  const inAsym =
-    books.data?.state === "found" && isKeptOrPreparedInAsym(books.data.books);
+  const [connecting, setConnecting] = useState(false);
+  const known = books.data?.state === "found" ? books.data.books : null;
+  const inAsym = known ? booksInAsym(known) : null;
+  const waiting = started && books.isPending;
 
   const start = useMutation({
     mutationFn: () =>
@@ -444,6 +451,9 @@ function Doorway({
 
   return (
     <div className="flex flex-col gap-8">
+      {connectResult && !known && !waiting ? (
+        <ReturnNotice result={connectResult} />
+      ) : null}
       <section aria-labelledby={headingId} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h2
@@ -501,12 +511,15 @@ function Doorway({
       <SourceList sources={sources} />
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
-      {books.data?.state === "found" && (!inAsym || connectResult) ? (
+      {known && (!inAsym || connectResult || connecting) ? (
         <ConnectionSection
           canManage={canManage}
-          canOffer={!inAsym}
+          blockedBy={inAsym}
           result={connectResult}
-          onStep={clearConnectResult}
+          onStep={() => {
+            clearConnectResult();
+            setConnecting(true);
+          }}
         />
       ) : null}
       {inAsym ? <FundMappingSection canManage={canManage} /> : null}

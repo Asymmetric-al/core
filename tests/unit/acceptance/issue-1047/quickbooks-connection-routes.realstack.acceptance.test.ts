@@ -9,6 +9,7 @@ import { z } from "zod";
 import {
   GET as UNCONFIGURED_GET,
   BEGIN as UNCONFIGURED_BEGIN,
+  CONFIRM as UNCONFIGURED_CONFIRM,
   createConnectionRoutes,
 } from "../../../../packages/api/src/admin/accounting/connection";
 import {
@@ -21,9 +22,13 @@ import {
   staffRequests,
   staffRpc,
 } from "../../packages/api/admin/staff-requests";
-import { callerOf } from "../issue-1041/accounting-doorway-harness";
+import {
+  callerOf,
+  grantAllEntities,
+} from "../issue-1041/accounting-doorway-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
-import { ADMIN_URL, inTx } from "../issue-2681/wp8a-rest2a-harness";
+import { readRow, readText } from "../issue-2681/postgres-result";
+import { ADMIN_URL, inTx, role } from "../issue-2681/wp8a-rest2a-harness";
 import {
   EVERYTHING,
   KEYS,
@@ -32,6 +37,8 @@ import {
   connectionEffects,
   connectionWorld,
   letBooksConnect,
+  reviewed,
+  signIn,
 } from "./connection-harness";
 import type { SignedIn, World } from "./connection-harness";
 import type { FakeIntuit } from "./fake-intuit";
@@ -133,8 +140,11 @@ describe.skipIf(!ADMIN_URL)(
       await inWorld(async (world) => {
         const realm = world.intuit.addCompany({ name: "Hope Mission" });
         const { authorizationUrl, cookie } = await beginSignIn();
-        expect(cookie).toContain(
-          `asym-accounting-connect=${world.tenant}.${world.finance.assignment}`,
+        expect(cookie.split(";")[0]).toMatch(
+          new RegExp(
+            `^asym-accounting-connect-[0-9a-f]{16}=${world.tenant}\\.${world.finance.assignment}$`,
+            "u",
+          ),
         );
         expect(cookie).toMatch(/HttpOnly/iu);
         expect(cookie).toMatch(/Secure/iu);
@@ -189,16 +199,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("uses the scope the sign-in began with, and never a scope the person does not have", async () => {
       await inWorld(async (world) => {
-        const { authorizationUrl } = await beginSignIn();
+        const { authorizationUrl, cookie } = await beginSignIn();
         const answer = world.intuit.allow(authorizationUrl, "1");
+        const [name] = cookie.split("=");
         scopedClient.mockClear();
         expect(
           locationOf(
             await routes.CALLBACK(
-              returning(
-                answer,
-                `asym-accounting-connect=${randomUUID()}.${randomUUID()}`,
-              ),
+              returning(answer, `${name}=${randomUUID()}.${randomUUID()}`),
             ),
           ),
         ).toBe("/accounting?connect=wrong_session");
@@ -243,6 +251,150 @@ describe.skipIf(!ADMIN_URL)(
             await routes.CALLBACK(returning(answer, cookie.split(";")[0])),
           ),
         ).toBe(`/${world.tenant}~finance/accounting?connect=review`);
+      });
+    });
+
+    it("tells a person who may connect that a sign-in is unknown, in the same words for another organization's", async () => {
+      await inWorld(async (world) => {
+        const other = await startedOrg(db);
+        const theirs = await signIn(db, other.finance);
+        const { signedIn: ours } = world;
+        signedIn = theirs;
+        caller.select(callerOf(other.finance, "finance"));
+        const { authorizationUrl } = await beginSignIn();
+        const answer = world.intuit.allow(authorizationUrl, "1");
+        signedIn = ours;
+        caller.select(callerOf(world.finance, "finance"));
+
+        const said = await Promise.all(
+          [answer, { ...answer, state: "n".repeat(43) }].map(async (query) =>
+            locationOf(await routes.CALLBACK(returning(query))),
+          ),
+        );
+
+        expect(said).toEqual(
+          said.map(
+            () => `/${world.tenant}~finance/accounting?connect=unknown_sign_in`,
+          ),
+        );
+        expect(world.intuit.calls).toEqual([]);
+      });
+    });
+
+    it("brings two sign-ins of one person back to the organization each began in", async () => {
+      await inWorld(async (world) => {
+        const other = await startedOrg(db);
+
+        const { user } = world.finance;
+
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+           VALUES ($1, $2, 'staff', 'finance', true, false) RETURNING id`,
+          [user, other.tenant],
+        );
+
+        const elsewhere = await signIn(db, {
+          user,
+          assignment: readText(readRow(rows[0]).id),
+          tenant: other.tenant,
+        });
+
+        await grantAllEntities(db, elsewhere.who);
+
+        const only = globalThis.fetch;
+        const scopes = [world.signedIn, elsewhere];
+
+        vi.stubGlobal("fetch", async (...asked: Parameters<typeof fetch>) => {
+          const tenant = new Request(...asked).headers.get("x-asym-tenant");
+          const now = scopes.find(({ who }) => who.tenant === tenant);
+
+          if (now) {
+            signedIn = now;
+            caller.select(callerOf(now.who, "finance"));
+          }
+
+          const response = await only(...asked);
+
+          if (isAssignments(asked)) {
+            const [one] = assignmentsSchema.parse(await response.json());
+
+            return Response.json(
+              scopes.map(({ who }) => ({
+                ...one,
+                id: who.assignment,
+                tenant_id: who.tenant,
+              })),
+            );
+          }
+
+          return response;
+        });
+
+        const jar = new Map<string, string>();
+
+        const keep = (response: Response) => {
+          const [pair = "", ...attributes] = (
+            response.headers.get("set-cookie") ?? ""
+          ).split("; ");
+
+          const [name = "", value = ""] = pair.split("=");
+
+          if (attributes.includes("Max-Age=0")) {
+            jar.delete(name);
+          } else {
+            jar.set(name, value);
+          }
+        };
+
+        const answers = [];
+
+        for (const { who } of scopes) {
+          const response = await routes.BEGIN(
+            new NextRequest(`${ROUTE}/begin`, {
+              method: "POST",
+              headers: {
+                ...caller.headers(),
+                "content-type": "application/json",
+                "x-asym-tenant": who.tenant,
+                "x-asym-assignment": who.assignment,
+              },
+              body: "{}",
+            }),
+          );
+
+          expect(response.status).toBe(200);
+          keep(response);
+
+          const { authorizationUrl } = connectionBegunSchema.parse(
+            await response.json(),
+          );
+
+          answers.push(
+            world.intuit.allow(
+              authorizationUrl,
+              world.intuit.addCompany({ name: "Hope Mission" }),
+            ),
+          );
+        }
+
+        expect(jar.size).toBe(2);
+
+        for (const [index, { who }] of scopes.entries()) {
+          const response = await routes.CALLBACK(
+            returning(
+              answers[index] ?? {},
+              [...jar].map((pair) => pair.join("=")).join("; "),
+            ),
+          );
+
+          keep(response);
+          expect(jar.size).toBe(1 - index);
+          expect(locationOf(response)).toBe(
+            `/${who.tenant}~finance/accounting?connect=review`,
+          );
+        }
       });
     });
 
@@ -333,6 +485,21 @@ describe.skipIf(!ADMIN_URL)(
         await expect(refused.json()).resolves.toMatchObject({
           code: "not_available",
           error: CONNECTION_REFUSED.not_available,
+        });
+
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const { candidate } = await reviewed(world, realm);
+
+        const unconfirmed = await UNCONFIGURED_CONFIRM(
+          post("confirm", {
+            attemptId: candidate.attemptId,
+            commandId: randomUUID(),
+          }),
+        );
+
+        expect(unconfirmed.status).toBe(409);
+        await expect(unconfirmed.json()).resolves.toMatchObject({
+          code: "not_available",
         });
         await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
           NOTHING,
