@@ -352,6 +352,7 @@ function resolvePublicationState(
 }
 
 const KEEP_THEN_RELOAD = "Copy anything you want to keep, then reload.";
+const SAVE_AGAIN = "Save again to keep them.";
 
 const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
   access: "You don't have access to save this.",
@@ -359,6 +360,7 @@ const STOP_REASON_TEXT: Record<SaveStopReason, string> = {
   missing: "This is no longer here.",
   organization: "This page belongs to another organization.",
   refused: "The server refused this save.",
+  session: "Your session ended before your latest changes were saved.",
   stale: "Autosave stopped because a newer version was saved somewhere else.",
   too_large: "This is too large to save.",
 };
@@ -390,9 +392,11 @@ export function describeStoppedSave({
 
   const reason = saveOutcome?.kind === "stopped" ? saveOutcome.reason : "stale";
 
-  return reason === "stale" && saveOutcomeUnknown
-    ? LOST_ANSWER_MESSAGE
-    : `${STOP_REASON_TEXT[reason]} ${KEEP_THEN_RELOAD}`;
+  if (reason === "stale" && saveOutcomeUnknown) {
+    return LOST_ANSWER_MESSAGE;
+  }
+
+  return `${STOP_REASON_TEXT[reason]} ${reason === "session" ? SAVE_AGAIN : KEEP_THEN_RELOAD}`;
 }
 
 export function needsFixes({
