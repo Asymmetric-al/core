@@ -847,6 +847,8 @@ const SERVES_NO_WORKER_NAME = {
     "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
+  "tenant_guard.read_accounting_connection(uuid,uuid)":
+    "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",

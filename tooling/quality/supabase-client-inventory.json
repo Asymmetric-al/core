@@ -5811,6 +5811,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
+    "scope": "test",
+    "line": 172,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
     "scope": "test",
     "line": 117,
@@ -10406,6 +10416,33 @@
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
+    "scope": "test",
+    "line": 169,
+    "column": 33,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
+    "scope": "test",
+    "line": 291,
+    "column": 26,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
+    "scope": "test",
+    "line": 453,
+    "column": 26,
+    "kind": "call",
+    "name": "getAdminClient",
     "database": "generated"
   },
   {

@@ -18711,6 +18711,18 @@ export type Database = {
         Args: { p_staged_gift_id: string | null };
         Returns: Json;
       };
+      begin_accounting_connection: {
+        Args: {
+          p_correlation_id: string | null;
+          p_environment: string | null;
+          p_legal_entity_id: string | null;
+          p_provider: string | null;
+          p_scopes: string[] | null;
+          p_state_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       begin_line_gift: {
         Args: {
           p_actor: Json | null;
@@ -19161,6 +19173,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_accounting_connection: {
+        Args: {
+          p_attempt_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_environment: string | null;
+          p_legal_entity_id: string | null;
+          p_provider: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       confirm_accounting_policy: {
         Args: {
           p_accepted: boolean | null;
@@ -19277,6 +19301,16 @@ export type Database = {
           p_decision_id: string | null;
           p_session_id: string | null;
           p_target_key: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      consume_accounting_connection: {
+        Args: {
+          p_correlation_id: string | null;
+          p_environment: string | null;
+          p_provider: string | null;
+          p_state_sha256: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -22363,6 +22397,10 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_connection: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_accounting_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -22919,6 +22957,15 @@ export type Database = {
           p_installation: string | null;
           p_mode: string | null;
           p_source_system: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      reject_accounting_connection: {
+        Args: {
+          p_attempt_id: string | null;
+          p_correlation_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -24312,6 +24359,23 @@ export type Database = {
           refund_amount: number;
           status: string;
         }[];
+      };
+      stage_accounting_connection: {
+        Args: {
+          p_access_expires_at: string | null;
+          p_attempt_id: string | null;
+          p_correlation_id: string | null;
+          p_credential_key_id: string | null;
+          p_external_country: string | null;
+          p_external_currency: string | null;
+          p_external_id: string | null;
+          p_external_name: string | null;
+          p_refresh_expires_at: string | null;
+          p_refresh_hard_expires_at: string | null;
+          p_sealed_credentials: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       stage_data_import_rows: {
         Args: {

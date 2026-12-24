@@ -958,7 +958,7 @@
   "scripts/dev/postprocess-payload-importmap.mjs": 1,
   "scripts/dev/setup-mission-control-cloud.mjs": 3,
   "scripts/document-cutover/assess-document-cutover.ts": 112,
-  "scripts/e2e/run-auth-mail.mjs": 10,
+  "scripts/e2e/run-auth-mail.mjs": 6,
   "scripts/e2e/run-operator-mfa.mjs": 6,
   "scripts/factory/install-native.mjs": 4,
   "scripts/factory/setup-cloud.mjs": 1,

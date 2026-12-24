@@ -513,6 +513,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
+  read_accounting_connection:
+    "which outside company keeps a legal entity's books and who connected it, never a credential",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_fund_mapping:
@@ -566,6 +568,8 @@ export const CHANGES_SOMETHING = {
   approve_native_books: "starts a legal entity's books in Asym",
   attach_recurring_setup: RECURRING,
   authorize_receipt_resend: "allows a receipt to be sent again",
+  begin_accounting_connection:
+    "starts a sign-in at the software that keeps a legal entity's books",
   begin_payment_account_onboarding: "opens a payment account",
   cancel_recurring: RECURRING,
   cancel_recurring_staff: RECURRING,
@@ -577,6 +581,8 @@ export const CHANGES_SOMETHING = {
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,
+  confirm_accounting_connection:
+    "makes an outside company the books of a legal entity",
   confirm_accounting_policy:
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
