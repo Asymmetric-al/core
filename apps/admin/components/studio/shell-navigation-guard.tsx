@@ -111,13 +111,23 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const requestAction = useCallback((action: () => void) => {
+  const askBeforeBack = useCallback((leave: () => void) => {
     if (dirtyEditors.current.size) {
-      setPending(() => action);
+      setPending(() => leave);
     } else {
-      action();
+      leave();
     }
   }, []);
+
+  const requestAction = useCallback(
+    (action: () => void) => {
+      askBeforeBack(() => {
+        dirtyEditors.current.clear();
+        action();
+      });
+    },
+    [askBeforeBack],
+  );
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -193,7 +203,7 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  useBackGuard(hasUnsavedChanges, requestAction);
+  useBackGuard(hasUnsavedChanges, askBeforeBack);
 
   const context = useMemo(
     () => ({
@@ -231,7 +241,6 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
               onClick={() => {
                 const action = pending;
                 setPending(null);
-                dirtyEditors.current.clear();
                 action?.();
               }}
             >

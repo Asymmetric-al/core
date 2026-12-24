@@ -16,7 +16,7 @@ import { createContext, useCallback, useContext, useState } from "react";
 import { useBackGuard } from "../../../../components/studio/use-back-guard";
 import {
   hasUnsavedForm,
-  leaveThroughHistory,
+  letRouterLoad,
 } from "../../../cms/web-studio-document-load";
 
 import type { ReactNode } from "react";
@@ -41,12 +41,7 @@ export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const askBeforeBack = useCallback<AskBeforeLeaving>(
-    (goBack) => ask(() => leaveThroughHistory(goBack)),
-    [ask],
-  );
-
-  useBackGuard(hasUnsavedForm, askBeforeBack);
+  useBackGuard(hasUnsavedForm, ask, letRouterLoad);
 
   return (
     <LeaveQuestionContext.Provider value={ask}>
