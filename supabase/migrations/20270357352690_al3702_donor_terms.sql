@@ -63,7 +63,7 @@
 -- Recovery. A second run stops at the first CREATE FUNCTION (42723) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.accounting_terms_decisions') IS NOT NULL;
--- Down: rollback_20270357352590_al3702_donor_terms.sql, which refuses while any
+-- Down: rollback_20270357352690_al3702_donor_terms.sql, which refuses while any
 -- decision exists.
 
 BEGIN;
