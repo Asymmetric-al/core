@@ -1351,7 +1351,7 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const functions = async () =>
           (
-            await db.query(
+            await db.query<{ name: string; body: string; grants: string }>(
               "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released|accounting_report_figure|accounting_terms_not_decided)' ORDER BY 1",
             )
           ).rows;

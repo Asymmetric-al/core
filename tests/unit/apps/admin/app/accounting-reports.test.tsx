@@ -528,7 +528,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     answers.gaps = lost;
     const again = show();
     await expect(
-      again.findByText("What’s missing couldn’t be checked"),
+      again.findByText("This list couldn’t load"),
     ).resolves.toBeTruthy();
     expect(again.queryByText(/^0 gifts/u)).toBeNull();
   });
@@ -537,7 +537,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     answers.gaps = json({ gaps: { ...GAPS, entries: 11 } });
     const view = show("?through=2026-03-01");
     await expect(
-      view.findByText("2 entries came in since this report was read"),
+      view.findByText(/^2 entries came in since this report was read/u),
     ).resolves.toBeTruthy();
     answers.report = reading({ mark: { entryId: ENTRY, entries: 11 } });
     fireEvent.click(view.getByRole("button", { name: "Read again" }));
@@ -636,7 +636,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       }),
     );
     await expect(
-      again.findByText("Your books changed since this report was read"),
+      again.findByText("They changed since this report was read."),
     ).resolves.toBeTruthy();
     fireEvent.click(
       again.getByRole("button", { name: "Read the report again" }),
@@ -655,7 +655,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     });
     const view = show("?through=2024-12-01");
     await expect(
-      view.findByText("Asym’s books start on January 1, 2025"),
+      view.findByText(/^Asym’s books start on January 1, 2025/u),
     ).resolves.toBeTruthy();
     expect(view.queryByRole("table")).toBeNull();
     expect(view.queryByText(/\$/u)).toBeNull();

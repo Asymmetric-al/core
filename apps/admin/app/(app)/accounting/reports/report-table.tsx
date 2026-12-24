@@ -62,14 +62,15 @@ export function FigureCell({
 
   return (
     <TableCell>
-      <div className="flex justify-end">
+      <div className="flex justify-end tabular-nums">
         <Button
           variant="link"
           size="sm"
-          className="px-2 font-normal text-foreground tabular-nums underline decoration-border print:no-underline"
           onClick={() => open({ label, figure })}
         >
-          <Amount cents={cents} />
+          <span className="border-b font-normal text-foreground print:border-0">
+            <Amount cents={cents} />
+          </span>
           <span className="sr-only">, show the lines of {label}</span>
         </Button>
       </div>

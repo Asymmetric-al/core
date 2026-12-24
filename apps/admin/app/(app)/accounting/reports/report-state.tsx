@@ -31,10 +31,9 @@ export function WorkingReport({ reasons }: { reasons: readonly string[] }) {
   return (
     <Alert role="note" aria-labelledby={titleId}>
       <Hourglass aria-hidden="true" />
-      <AlertTitle id={titleId} className="line-clamp-none">
-        This is a working report: its figures can still change
-      </AlertTitle>
+      <AlertTitle id={titleId}>This is a working report</AlertTitle>
       <AlertDescription>
+        <p>Its figures can still change.</p>
         <ul className="flex flex-col gap-0.5">
           {reasons.map((reason) => (
             <li key={reason}>{reason}</li>
@@ -60,11 +59,12 @@ export function NewerEntries({
   return newer > 0 ? (
     <Alert variant="warning" role="status">
       <RefreshCw aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
-        {entriesInWords(newer)} came in since this report was read
-      </AlertTitle>
+      <AlertTitle>New entries came in</AlertTitle>
       <AlertDescription>
-        <p>The figures below don’t include {newer === 1 ? "it" : "them"}.</p>
+        <p>
+          {entriesInWords(newer)} came in since this report was read. The
+          figures below don’t include {newer === 1 ? "it" : "them"}.
+        </p>
         <Button
           type="button"
           variant="outline"
@@ -95,9 +95,7 @@ export function Missing({ report }: { report: AccountingReport }) {
           quiet
           old={data !== undefined}
           title={
-            data
-              ? "This list may be out of date"
-              : "What’s missing couldn’t be checked"
+            data ? "This list may be out of date" : "This list couldn’t load"
           }
           onRetry={() => runDetached(refetch())}
         />

@@ -44,9 +44,6 @@ import { gapsQueryKey, isRefused } from "./reports-api";
 import { TrialBalance } from "./trial-balance";
 import { useReport } from "./use-reports";
 
-const LIGHT_ON_PAPER =
-  "print:p-0 print:text-black print:[--border:var(--color-black)] print:[--card-foreground:var(--color-black)] print:[--card:transparent] print:[--foreground:var(--color-black)] print:[--muted-foreground:var(--color-black)] print:[--muted:transparent] print:[--warning:var(--color-black)]";
-
 function Shell({
   actions,
   children,
@@ -60,7 +57,6 @@ function Shell({
       description="What your books in Asym say. Every figure opens the lines behind it."
       density="compact"
       headerClassName="print:hidden"
-      className={LIGHT_ON_PAPER}
       breadcrumbs={
         <ButtonLink
           variant="outline"
@@ -97,7 +93,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Alert role="note">
       <BookOpen aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>{children}</AlertDescription>
     </Alert>
   );
@@ -170,8 +166,9 @@ function ShownReport({
 
   if (address.fund !== null && !fund) {
     return (
-      <Notice title="This fund has nothing in your books for these months">
-        Choose another fund or a later month.
+      <Notice title="Nothing for these months">
+        This fund has nothing in your books for them. Choose another fund or a
+        later month.
       </Notice>
     );
   }
@@ -321,9 +318,7 @@ function Reports({
         {isRefused(error) && error ? (
           <Alert role="note">
             <AlertCircle aria-hidden="true" />
-            <AlertTitle className="line-clamp-none">
-              There’s no report for these months
-            </AlertTitle>
+            <AlertTitle>No report for these months</AlertTitle>
             <AlertDescription>
               <p>{error.message}</p>
               <ButtonLink
@@ -368,9 +363,8 @@ function Reports({
           />
         ) : null}
         {current?.state === "before_opening" ? (
-          <Notice
-            title={`Asym’s books start on ${dayName(current.books.openingDate)}`}
-          >
+          <Notice title="Before your books start">
+            {`Asym’s books start on ${dayName(current.books.openingDate)}.`}{" "}
             Asym has no figures from before that day. Choose a later month.
           </Notice>
         ) : null}

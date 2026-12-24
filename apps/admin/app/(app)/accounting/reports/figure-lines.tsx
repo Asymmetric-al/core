@@ -112,10 +112,9 @@ function Lines({
     return (
       <Alert variant="warning">
         <RefreshCw aria-hidden="true" />
-        <AlertTitle className="line-clamp-none">
-          Your books changed since this report was read
-        </AlertTitle>
+        <AlertTitle>Your books changed</AlertTitle>
         <AlertDescription>
+          <p>They changed since this report was read.</p>
           <Button
             type="button"
             variant="outline"
@@ -131,9 +130,7 @@ function Lines({
 
   const failed = error ? (
     <ReadingFailed
-      title={
-        first ? "More lines couldn’t load" : "The lines behind it couldn’t load"
-      }
+      title={first ? "More lines couldn’t load" : "The lines couldn’t load"}
       onRetry={retry}
     />
   ) : null;
@@ -161,11 +158,10 @@ function Lines({
       {addsUp ? null : (
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle className="line-clamp-none">
-            What was read doesn’t add up to the figure
-          </AlertTitle>
+          <AlertTitle>These lines don’t add up</AlertTitle>
           <AlertDescription>
-            Read the report again. If you still see this, contact support.
+            What was read doesn’t add up to the figure. Read the report again.
+            If you still see this, contact support.
           </AlertDescription>
         </Alert>
       )}
@@ -217,7 +213,7 @@ function OpenedFigure({
 }: {
   report: AccountingReport;
   opened: Opened;
-  title: RefObject<HTMLHeadingElement | null>;
+  title: RefObject<HTMLSpanElement | null>;
   onReadAgain: () => void;
 }) {
   const [entryId, setEntryId] = useState<string | null>(null);
@@ -263,7 +259,7 @@ export function FigureLines({
   onClose: () => void;
   onReadAgain: () => void;
 }) {
-  const title = useRef<HTMLHeadingElement>(null);
+  const title = useRef<HTMLSpanElement>(null);
 
   return (
     <Sheet
@@ -274,19 +270,18 @@ export function FigureLines({
         }
       }}
     >
-      <SheetContent
-        className="w-full overflow-y-auto sm:max-w-2xl"
-        initialFocus={title}
-      >
+      <SheetContent className="w-full sm:max-w-2xl" initialFocus={title}>
         {opened ? (
           <>
             <SheetHeader className="pr-12">
-              <SheetTitle
-                ref={title}
-                tabIndex={-1}
-                className="wrap-anywhere outline-none"
-              >
-                {opened.label}
+              <SheetTitle>
+                <span
+                  ref={title}
+                  tabIndex={-1}
+                  className="wrap-anywhere outline-none"
+                >
+                  {opened.label}
+                </span>
               </SheetTitle>
               <SheetDescription>
                 <span className="font-medium text-foreground tabular-nums">
@@ -295,7 +290,7 @@ export function FigureLines({
                 {about}
               </SheetDescription>
             </SheetHeader>
-            <div className="flex flex-col gap-4 px-4 pb-6">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
               <OpenedFigure
                 key={opened.label}
                 report={report}
