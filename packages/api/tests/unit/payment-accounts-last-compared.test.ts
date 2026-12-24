@@ -52,6 +52,7 @@ const binding = (over: Partial<typeof bindingRow> = {}) => ({
 });
 
 const accountRow = {
+  id: "77777777-7777-4777-8777-777777777777",
   tenant_id: tenantId,
   provider_account_id: "acct_own",
   livemode: false,
@@ -82,7 +83,8 @@ type Rows = readonly { tenant_id: string }[];
 function read(
   stored: {
     bindings: Rows;
-    accounts: Rows | Response;
+    accounts?: Rows | Response;
+    accountsAt?: (url: URL) => Response;
     entities?: Rows;
   },
   organization = tenantId,
@@ -122,9 +124,11 @@ function read(
         case "/rest/v1/payment_provider_accounts": {
           z.literal("GET").parse(request.method);
 
-          return stored.accounts instanceof Response
-            ? stored.accounts
-            : own(stored.accounts);
+          if (stored.accounts instanceof Response) {
+            return stored.accounts;
+          }
+
+          return stored.accountsAt?.(url) ?? own(stored.accounts ?? []);
         }
 
         default: {
@@ -256,6 +260,76 @@ test.each(["disconnected", "pending"])(
     ]);
   },
 );
+
+const listedAccounts = (count: number) =>
+  Array.from({ length: count }, (_, n) => ({
+    ...account({ payments_compared_at: null }),
+    id: `88888888-8888-4888-8888-${String(n).padStart(12, "0")}`,
+    provider_account_id: `acct_listed${n}`,
+  }));
+
+function database(rows: ReturnType<typeof listedAccounts>, lost = 0) {
+  return (url: URL) => {
+    const limit = Number(url.searchParams.get("limit") ?? 1000);
+    const after = url.searchParams.get("id")?.replace(/^gt\./, "") ?? "";
+
+    const mode = url.searchParams.get("livemode");
+
+    const kept = rows.filter(
+      ({ id, livemode }) =>
+        id > after && (mode === null || mode === `eq.${livemode}`),
+    );
+
+    return Response.json(kept.slice(0, Math.min(limit, 1000)), {
+      headers: { "content-range": `*/${kept.length + lost}` },
+    });
+  };
+}
+
+test("AL-2671 FR-149: a comparison time past the first thousand accounts is read, page after page", async () => {
+  const rows = listedAccounts(1001);
+
+  const { requests, answer } = read({
+    bindings: [binding()],
+    accountsAt: database([
+      ...rows.slice(0, 1000),
+      {
+        ...account(),
+        id: "99999999-9999-4999-8999-999999999999",
+      },
+    ]),
+  });
+
+  await expect(bindings(answer)).resolves.toMatchObject([
+    { payments_compared_at: COMPARED, comparable: true },
+  ]);
+
+  const reads = requests
+    .map((request) => new URL(request.url).searchParams)
+    .filter((params) => params.get("select")?.includes("payments_compared_at"));
+
+  expect(reads.map((params) => params.get("id"))).toEqual([
+    null,
+    `gt.${rows[499]?.id}`,
+    `gt.${rows[999]?.id}`,
+  ]);
+  expect(reads.map((params) => params.get("tenant_id"))).toEqual(
+    reads.map(() => `eq.${tenantId}`),
+  );
+});
+
+test("AL-2671 FR-149: accounts that changed while they were read answer as the page's other lists do, never with a part of them", async () => {
+  const { answer } = read({
+    bindings: [binding()],
+    accountsAt: database(listedAccounts(3), 1),
+  });
+
+  const response = await answer;
+  expect(response.status).toBe(503);
+  await expect(response.json()).resolves.toMatchObject({
+    error: "Unable to load all payment accounts. Refresh and try again.",
+  });
+});
 
 test("AL-2671 FR-117 8: a comparison time that cannot be read fails the page as its other reads do", async () => {
   const { answer } = read({
