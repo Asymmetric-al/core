@@ -1,6 +1,7 @@
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -676,4 +677,52 @@ describe.each(SURFACES)("worker names in %s", (_surface, read) => {
     expect(NEVER_SHOWN.filter((name) => text.includes(name))).toEqual([]);
     expect(serviceClient).not.toHaveBeenCalled();
   });
+});
+
+describe("a gift that reaches its worker only through the fund's owner (FR-137)", () => {
+  const fundOf = (at: Person) => at.worker.id.replaceAll("a", "f");
+  const gifts = tables.get("donations") ?? [];
+
+  beforeAll(() => {
+    tables.set(
+      "donations",
+      gifts.map((gift, index) => ({
+        ...gift,
+        missionary_id: null,
+        fund_id: PEOPLE.map(fundOf)[index],
+      })),
+    );
+    tables.set(
+      "funds",
+      PEOPLE.map((at) => ({
+        id: fundOf(at),
+        tenant_id: TENANT,
+        name: "Support fund",
+        missionary_id: at.worker.id,
+        goal_amount: null,
+        start_date: null,
+        end_date: null,
+        system_purpose: null,
+        fund_kind: "missionary",
+        restriction_class: null,
+      })),
+    );
+  });
+
+  afterAll(() => {
+    tables.set("donations", gifts);
+    tables.delete("funds");
+  });
+
+  it.each(SURFACES.slice(0, 2))(
+    "%s names the worker by the same rule",
+    async (_surface, read) => {
+      const { names, text } = await read();
+
+      expect(Object.fromEntries(names)).toEqual(
+        Object.fromEntries(PEOPLE.map((at) => [at.key, at.staffSee])),
+      );
+      expect(NEVER_SHOWN.filter((name) => text.includes(name))).toEqual([]);
+    },
+  );
 });

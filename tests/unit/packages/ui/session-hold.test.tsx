@@ -1213,6 +1213,48 @@ describe("the page's own requests around an expired session", () => {
     expect(asked(RECORD)).toHaveLength(2);
   });
 
+  it("covers the page for a read that only names the ended session and leaves its cookies, and reads again after the return", async () => {
+    const page = await openPage();
+    const field = typeNote();
+    answers.set(RECORD, namedAsEnded);
+    const read = page.ownApiFetch(RECORD);
+    await elapse(0);
+    expect(pageOf(field)).toEqual(HELD);
+    await expect(settled(read)).resolves.toBe("waiting");
+
+    answers.set(RECORD, () => Response.json({ name: "Ada" }));
+    answers.set(ACTIVITY, deadlines);
+    await signIn("signal-a2");
+
+    await expect(read).resolves.toMatchObject({ status: 200 });
+    expect(pageOf(field)).toEqual(RETURNED);
+    expect(asked(RECORD)).toHaveLength(2);
+  });
+
+  it.each([
+    ["nothing else is said", null],
+    ["another session is named as ended beside it", "expired.signal-b"],
+  ])(
+    "wipes the page with what was typed when the scope is refused and %s",
+    async (_label, marker) => {
+      const page = await openPage();
+      const field = typeNote();
+      answers.set(RECORD, () => {
+        if (marker !== null) {
+          setMarker(marker);
+        }
+
+        return refused();
+      });
+
+      await act(async () => {
+        await page.ownApiFetch(RECORD);
+      });
+
+      expect(pageOf(field)).toEqual(WIPED);
+    },
+  );
+
   it("holds back a read made while the page is held, and forgets it when its caller gives up", async () => {
     const { page } = await holdNote();
     const caller = new AbortController();

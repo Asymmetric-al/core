@@ -5,11 +5,6 @@ export type DonorsPageFilterState = {
   pledgeFilter: string;
 };
 
-export type DonorsPageSummary = {
-  activePledgeCount: number;
-  monthlyPledgeTotal: number | null;
-};
-
 export function createDefaultDonorsFilters(): DonorsPageFilterState {
   return {
     searchTerm: "",
@@ -150,21 +145,6 @@ export function getDonorEmailUnavailableReason(
   }
 
   return getDonorEmailHref(email) ? null : "No email address on file";
-}
-
-export function createDonorsPageSummary(donors: Donor[]): DonorsPageSummary {
-  const summary: DonorsPageSummary = {
-    activePledgeCount: 0,
-    monthlyPledgeTotal: null,
-  };
-
-  for (const donor of donors) {
-    if (donor.has_active_pledge) {
-      summary.activePledgeCount += 1;
-    }
-  }
-
-  return summary;
 }
 
 export function formatDonorAddress(address: Address): string[] {

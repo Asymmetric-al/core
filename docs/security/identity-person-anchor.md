@@ -273,22 +273,25 @@ below record the set as #2256 froze it, not current authorization:
     login also links, has no photo and is named only by an
     alias or not at all.
   - `member_care_directory_rows` (AL-2677, WP4b part 1; W4b-R4; updated by WP4b
-    PR 1, `20270134010000`, and by AL-2671 FR-38, `20270261020000`): the
+    PR 1, `20270134010000`, and by AL-2671 FR-38, `20270261020000`, and FR-35,
+    `20270357290000`): the
     Member Care directory and detail reader, gated on active tenant scope and
     `care.access`. It resolves linked logins through `public.account_links`
     joined to `public.profiles` on `user_id` (no longer joining
     `missionaries.profile_id`) and filters only `missionaries.tenant_id` and
     `account_links.tenant_id`, never `profiles.tenant_id`; the lexical scan
-    keeps it. It names a worker by the staff directory's rule (D-411): a
-    restricted or high-risk worker has no `first_name`, `last_name` or
-    `full_name` and is named through `private.worker_public_name_for`, because
-    `care.access` is not Security Clearance (Phase 10 PRD A7).
+    keeps it. The login gives the photo only. A standard or sensitive worker is
+    named by the Party's `display_name`; any other worker has no `full_name` and
+    is named through `private.worker_public_name_for`, because `care.access` is
+    not Security Clearance (Phase 10 PRD A7). `first_name` and `last_name` are
+    always `NULL`.
   - `admin_missionary_directory_rows` (AL-2677, WP4b PR 1, `20270134010000`;
-    W4b-R22, W4b-R23): the 7-column non-care staff directory reader, gated on
+    W4b-R22, W4b-R23; updated by AL-2671 FR-35, `20270357290000`): the 7-column
+    non-care staff directory reader, gated on
     `authz.current_tenant_id()` and `authz.staff_read()`. It resolves linked
     logins through `public.account_links` joined to `public.profiles` on
-    `user_id` (masking restricted and high-risk workers through
-    `private.worker_public_name_for`) and never reads `profiles.tenant_id`; the
+    `user_id` for `has_profile` only, names a worker from the Party as the
+    Member Care reader does, and never reads `profiles.tenant_id`; the
     lexical scan matches `profiles` beside `missionaries.tenant_id` and
     `account_links.tenant_id`, proven by `profilesTenantIdReads(...)` in
     `issue-2256`.
@@ -396,10 +399,12 @@ own-ministry and Add Partner commands, the ministry-update commands and
 `linkedLoginsByParty` in `packages/api` all apply that rule. The worker names
 staff see in CRM and contribution readers do not use a login: they come from the
 worker's Party through `staffWorkerName`, which shows only the alias of a
-restricted or high-risk worker. `authenticated` gains a column grant on
-`missionaries.party_id`, the key the invoker readers
-`crm_missionary_labels` and `crm_relationships_page` follow to the account
-link; row security still decides which rows a caller sees. No trigger column
+restricted or high-risk worker. `member_care_directory_rows`,
+`admin_missionary_directory_rows` and `crm_relationships_page` keep the same
+rule in SQL (`20270357290000`). `authenticated` gains a column grant on
+`missionaries.party_id`, the key the invoker reader `crm_missionary_labels`
+follows to the account link and `crm_relationships_page` to the Party; row
+security still decides which rows a caller sees. No trigger column
 list names `missionaries.profile_id`, so Release 12 drops the four columns
 without CASCADE. `wp5-expand-drop-readiness` in `issue-2678` drops them in a
 rolled-back transaction and runs a new login, a restricted worker's post,

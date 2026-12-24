@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   MOST_CHANGED_SUITES,
   SCHEMA_WIDE_SUITES,
+  SLOW_SUITES,
   needsDatabaseCheck,
   readChange,
   runSuites,
@@ -97,6 +98,18 @@ describe("which suites the early database check runs (AL-3450)", () => {
     );
   });
 
+  it.each(SLOW_SUITES)(
+    "leaves an edited %s to the merge queue, which runs it",
+    (slow) => {
+      expect(suitesForChange([slow, suite("a")], exists)).toEqual({
+        changed: [suite("a")],
+        schemaWide: SCHEMA_WIDE_SUITES,
+        leftToQueue: 1,
+      });
+      expect(needsDatabaseCheck([slow])).toBe(true);
+    },
+  );
+
   it("names only suites that exist and that a database job in the merge queue runs too", () => {
     const queued = new Set(
       migrationJobs().flatMap((job) =>
@@ -105,10 +118,14 @@ describe("which suites the early database check runs (AL-3450)", () => {
     );
 
     expect(SCHEMA_WIDE_SUITES.length).toBeGreaterThan(0);
+    expect(SLOW_SUITES.length).toBeGreaterThan(0);
     expect(
-      SCHEMA_WIDE_SUITES.filter(
+      [...SCHEMA_WIDE_SUITES, ...SLOW_SUITES].filter(
         (file: string) => !existsSync(file) || !queued.has(file),
       ),
+    ).toEqual([]);
+    expect(
+      SLOW_SUITES.filter((file: string) => SCHEMA_WIDE_SUITES.includes(file)),
     ).toEqual([]);
   });
 });
