@@ -243,6 +243,7 @@ export type DonorPortalGiftPurpose = {
   name: string;
   type: "missionary" | "fund" | "general";
   amountCents: number | null;
+  keptCents?: number;
 };
 
 export type DonorPortalReceiptFile =
@@ -341,7 +342,7 @@ type DonorGiftLine = Pick<
 >;
 
 type GivenLines = {
-  lines: { line: DonorGiftLine; cents: number | null }[];
+  lines: { line: DonorGiftLine; cents: number | null; keptCents?: number }[];
   feeCoverCents: number;
 };
 
@@ -364,6 +365,7 @@ function postedGivenLines(lines: DonorPostedGiftLine[]): GivenLines {
     lines: lines.map((line) => ({
       line,
       cents: line.given_amount_cents ?? null,
+      keptCents: Math.max(0, line.effective_amount_cents),
     })),
     feeCoverCents: lines[0]?.fee_cover_given_cents ?? 0,
   };
@@ -415,10 +417,16 @@ function splitGiftPurposes(
   given: GivenLines,
   giftCents: number,
 ): GiftPurposes | null {
-  const purposes = linesWithMoney(given).map(({ line, cents }) => {
+  const purposes = linesWithMoney(given).map(({ line, cents, keptCents }) => {
     const { id, name, type } = lineDesignation(line) ?? NO_DESIGNATION;
 
-    return { id, name, type, amountCents: cents };
+    return {
+      id,
+      name,
+      type,
+      amountCents: cents,
+      ...(keptCents !== undefined && { keptCents }),
+    };
   });
 
   const count = new Set(
@@ -443,7 +451,12 @@ function splitGiftPurposes(
   if (totalCents !== giftCents) {
     return {
       ...split,
-      purposes: purposes.map((purpose) => ({ ...purpose, amountCents: null })),
+      purposes: purposes.map(({ id, name, type }) => ({
+        id,
+        name,
+        type,
+        amountCents: null,
+      })),
     };
   }
 

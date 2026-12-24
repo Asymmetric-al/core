@@ -304,6 +304,28 @@ describe("a split gift in giving history", () => {
     );
   });
 
+  it("ranks a purpose by its own balance when a refund was taken from another one", () => {
+    const refunded = toDonorHistoryTransaction(
+      splitGift({
+        amount: 100,
+        amountCents: 10_000,
+        refundedAmount: 90,
+        refundedAmountCents: 9000,
+        purposes: [
+          { name: "Jordan Hale", amountCents: 9000, keptCents: 0 },
+          { name: "Water Wells", amountCents: 1000, keptCents: 1000 },
+        ],
+        feeCoverCents: undefined,
+      }),
+    );
+
+    const year = String(thisYear);
+
+    expect(yearSummary([refunded], year, year)).toBe(
+      "1 gift to Water Wells and Jordan Hale so far this year.",
+    );
+  });
+
   it("counts in the year's sentence for each purpose, not as a recipient of its own", () => {
     const split = toDonorHistoryTransaction(splitGift());
     const relief = toDonorHistoryTransaction(reliefGift);

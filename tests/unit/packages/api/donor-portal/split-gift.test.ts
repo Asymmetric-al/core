@@ -470,4 +470,42 @@ describe("a gift split over several purposes in the donor portal", () => {
 
     expect(snapshot.summary.supportedDesignationCount).toBe(2);
   });
+
+  it("carries what each purpose kept, when a refund named one of them", () => {
+    const lines = posted([
+      { ...jordan, given_amount_cents: 9000, effective_amount_cents: 0 },
+      { ...water, given_amount_cents: 1000, effective_amount_cents: 1000 },
+    ]);
+
+    const kept = [
+      { name: "Jordan Hale", amountCents: 9000, keptCents: 0 },
+      { name: "Water Wells", amountCents: 1000, keptCents: 1000 },
+    ];
+
+    expect(
+      giftOf(
+        [
+          intake(
+            10_000,
+            [
+              { ...jordan, amount: 9000 },
+              { ...water, amount: 1000 },
+            ],
+            { refund_amount: 9000 },
+          ),
+        ],
+        lines,
+      ),
+    ).toMatchObject({ purposes: kept });
+    expect(
+      giftOf(
+        [],
+        lines.map((line) => ({
+          ...line,
+          donation_id: null,
+          refundedAmountCents: 9000,
+        })),
+      ),
+    ).toMatchObject({ purposes: kept });
+  });
 });

@@ -32,7 +32,13 @@ const donorHistoryTransactionSchema = z.object({
   recipientAvatar: z.string().optional(),
   fund: z.string().nullable(),
   purposes: z
-    .array(z.object({ name: z.string(), amountCents: z.number().nullable() }))
+    .array(
+      z.object({
+        name: z.string(),
+        amountCents: z.number().nullable(),
+        keptCents: z.number().optional(),
+      }),
+    )
     .optional(),
   feeCoverCents: z.number().optional(),
   isAnonymous: z.literal(true).optional(),

@@ -55,6 +55,7 @@ export type DonorPortalGiftPurpose = {
   name: string;
   type: "missionary" | "fund" | "general";
   amountCents: number | null;
+  keptCents?: number;
 };
 
 export type DonorPortalGiftMissionary = {
@@ -214,6 +215,7 @@ const giftPurposeSchema: z.ZodType<DonorPortalGiftPurpose> = z.looseObject({
   name: z.string(),
   type: z.enum(["missionary", "fund", "general"]),
   amountCents: z.number().nullable(),
+  keptCents: z.number().optional(),
 });
 
 const donationSchema: z.ZodType<DonorPortalDonation> = z.looseObject({

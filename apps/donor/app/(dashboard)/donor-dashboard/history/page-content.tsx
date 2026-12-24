@@ -274,15 +274,19 @@ export function yearSummary(
 
   for (const t of paid) {
     const originalCents = originalGiftUnits(t);
-    const keptCents = settledGiftCents(t);
+    const settledCents = settledGiftCents(t);
 
-    for (const { name, amountCents } of t.purposes ?? [
-      { name: t.recipient, amountCents: originalCents },
+    for (const { name, amountCents, keptCents } of t.purposes ?? [
+      {
+        name: t.recipient,
+        amountCents: originalCents,
+        keptCents: settledCents,
+      },
     ]) {
       byRecipient.set(
         name,
         (byRecipient.get(name) ?? 0) +
-          ((amountCents ?? 0) * keptCents) / originalCents,
+          (keptCents ?? ((amountCents ?? 0) * settledCents) / originalCents),
       );
     }
   }
