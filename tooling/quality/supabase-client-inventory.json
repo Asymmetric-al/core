@@ -5802,6 +5802,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
+    "scope": "test",
+    "line": 113,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1133/field-accounts-harness.ts",
     "scope": "test",
     "line": 69,
