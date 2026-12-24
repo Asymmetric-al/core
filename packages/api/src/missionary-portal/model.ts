@@ -101,6 +101,7 @@ export type MissionaryPortalTaskRow<Timestamp extends string | null = string> =
     completed_at: string | null;
     created_at: Timestamp;
     updated_at: Timestamp;
+    row_version?: number;
     donor?: {
       id: string;
       name: string | null;
@@ -236,6 +237,7 @@ export type MissionaryPortalTask<Timestamp extends string | null = string> = {
   is_auto_generated: boolean;
   created_at: Timestamp;
   updated_at: Timestamp;
+  row_version?: number;
   donor: {
     id: string;
     name: string;
@@ -381,6 +383,7 @@ export function mapMissionaryTask<Timestamp extends string | null>(
     is_auto_generated: false,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    row_version: row.row_version,
     // Redact the joined donor server-side (§7.2) when that donor is anonymous
     // to the missionary. Applies to the snapshot AND the standalone task
     // endpoints, since both build through mapMissionaryTask.
