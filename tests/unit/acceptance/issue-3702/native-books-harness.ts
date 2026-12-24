@@ -494,6 +494,14 @@ export async function startSetup(
   );
 }
 
+export async function setTaxTimeZone(db: Client, entity: string, zone: string) {
+  await role(db, null);
+  await db.query(
+    "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
+    [entity, zone],
+  );
+}
+
 export async function startedSide(
   db: Client,
 ): Promise<{ org: Org; side: Side; other: Side }> {
@@ -501,6 +509,8 @@ export async function startedSide(
   const finance = await staff(db, A, "finance");
   await grantAllEntities(db, finance);
   await startSetup(db, A.tenant, A.entity, finance);
+  await setTaxTimeZone(db, A.entity, "UTC");
+  await setTaxTimeZone(db, A.otherEntity, "UTC");
 
   return {
     org: { tenant: A.tenant, entity: A.entity, finance },
@@ -555,14 +565,6 @@ export async function postOnline(db: Client, side: Side, at: string) {
     stageId: staged.id,
   });
   await role(db, null);
-}
-
-export async function setTaxTimeZone(db: Client, entity: string, zone: string) {
-  await role(db, null);
-  await db.query(
-    "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
-    [entity, zone],
-  );
 }
 
 export async function withGiftOnItsWay(

@@ -15,13 +15,16 @@ import {
   blockedBy,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { line, posting, send } from "../issue-3702/accounting-entries-harness";
 import { month, softClose } from "../issue-3702/accounting-periods-harness";
+import { accountFor, addFund } from "../issue-3702/chart-of-accounts-harness";
 import { confirmNativePolicy } from "../issue-3702/native-books-harness";
 import { copyWithTermsOwner, effectsKit } from "./accounting-effects-harness";
 import type { Books } from "./accounting-effects-harness";
 import {
   NOTHING,
   callReleases,
+  giftIn,
   release,
   releasing,
   reviewOf,
@@ -38,6 +41,7 @@ const ONE_RELEASE = {
   gifts: 2,
   evidence: 1,
   intents: 2,
+  entries: 2,
   audits: 1,
 };
 
@@ -133,6 +137,91 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    const byHand = async (org: Books) => {
+      await db.query("BEGIN");
+      const bank = await accountFor(db, org, "bank");
+      const other = await accountFor(db, org, "other_asset");
+      const general = await addFund(db, org);
+      await commit(db);
+
+      return {
+        entry_date: month(-1),
+        entry_kind: "ordinary",
+        reason: "Moved by hand.",
+        reference: null,
+        correction: null,
+        corrects_entry_id: null,
+        lines: [
+          line(other, general, "debit", 100),
+          line(bank, general, "credit", 100),
+        ],
+      };
+    };
+
+    it("lets an entry by hand wait for the release, and both are booked", () =>
+      withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2, pid2 }) => {
+        const entry = await byHand(org);
+        const args = releasing(org, await reviewOf(s1, org));
+        await commit(s1);
+        const command = await posting(s2, org, entry);
+        await commit(s2);
+        await s1.query("BEGIN");
+        await s2.query("BEGIN");
+        await expect(release(s1, org, args)).resolves.toMatchObject(APPLIED);
+        const waiting = send(s2, org, command);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await commit(s1);
+        await expect(waiting).resolves.toMatchObject(APPLIED);
+        await commit(s2);
+        await expect(storedReleases(db, org.tenant)).resolves.toStrictEqual({
+          ...ONE_RELEASE,
+          entries: 3,
+        });
+      }));
+
+    it("lets the release wait for an entry by hand, and both are booked", () =>
+      withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2, pid2 }) => {
+        const entry = await byHand(org);
+        const args = releasing(org, await reviewOf(s2, org));
+        await commit(s2);
+        await s2.query("BEGIN");
+        await expect(
+          send(s1, org, await posting(s1, org, entry)),
+        ).resolves.toMatchObject(APPLIED);
+        const waiting = release(s2, org, args);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await commit(s1);
+        await expect(waiting).resolves.toMatchObject(APPLIED);
+        await commit(s2);
+        await expect(storedReleases(db, org.tenant)).resolves.toStrictEqual({
+          ...ONE_RELEASE,
+          entries: 3,
+        });
+      }));
+
+    it("keeps everybody else out of the books before it reads the policy", () =>
+      withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2, pid2 }) => {
+        const args = releasing(org, await reviewOf(s2, org));
+        await commit(s2);
+        await s2.query("BEGIN");
+        await s1.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [`accounting_policy:${org.tenant}`],
+        );
+        const waiting = release(s2, org, args);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+
+        const { rows } = await db.query(
+          "SELECT pg_try_advisory_xact_lock_shared(hashtextextended($1, 0)) AS free",
+          [`accounting_books:${org.tenant}`],
+        );
+
+        expect(rows).toStrictEqual([{ free: false }]);
+        await commit(s1);
+        await expect(waiting).resolves.toMatchObject(APPLIED);
+        await commit(s2);
+      }));
+
     const GIVING: [
       string,
       (session: Client, org: Books, gift: string) => Promise<void>,
@@ -161,6 +250,21 @@ describe.skipIf(!ADMIN_URL)(
         },
       ],
     ];
+
+    it("never makes a new gift wait for the release", () =>
+      withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2 }) => {
+        const args = releasing(org, await reviewOf(s1, org));
+        await expect(release(s1, org, args)).resolves.toMatchObject(APPLIED);
+        await role(s2, null);
+        await s2.query("SET LOCAL lock_timeout = '2s'");
+        await giftIn(s2, org, -1, [{ amount: 900 }], 8);
+        await commit(s2);
+        await commit(s1);
+        await db.query("BEGIN");
+        const { gifts } = await reviewOf(db, org);
+        await commit(db);
+        expect(gifts).toMatchObject([{ state: "in", amount: 900 }]);
+      }));
 
     it.each(GIVING)(
       "never makes %s of a gift in the set wait for the release",

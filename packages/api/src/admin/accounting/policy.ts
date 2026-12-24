@@ -3,7 +3,14 @@ import { NextResponse } from "next/server";
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { POLICY_BLOCKED, POLICY_CHANGED } from "./answer";
-import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
+import {
+  NO_STORE,
+  failed,
+  notSaved,
+  notFound,
+  refuse,
+  scopeOf,
+} from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { PolicyRefusal, PostingSetupAnswer } from "./answer";
@@ -116,7 +123,10 @@ export const POST = withOperation(
         return refuse(409, result.reason, POLICY_BLOCKED[result.reason]);
       }
 
-      case "unavailable":
+      case "unavailable": {
+        return notSaved("admin.accounting.confirm_policy", result.cause);
+      }
+
       case "unconfirmed": {
         return failed(
           "admin.accounting.confirm_policy",

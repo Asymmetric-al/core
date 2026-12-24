@@ -43,6 +43,8 @@ const DRAFT: ImportAnswer = {
   status: { code: "draft", label: "Draft" },
   revision: 3,
   confirmed: false,
+  check: null,
+  groups: [],
   plan: null,
   outcomes: { written: 0, notWritten: 0 },
   confirm: null,
@@ -286,6 +288,54 @@ describe("#2557 an import that can no longer be read", () => {
 
     expect(
       screen.getByRole("heading", { name: "Confirm your columns" }),
+    ).toBeDefined();
+  });
+});
+
+describe("#2561 the check of the rows in the background", () => {
+  it("says that it runs, and shows the result without a press", async () => {
+    shows({
+      ...WITH_COLUMNS,
+      status: { code: "checking_file", label: "Checking file" },
+      check: {
+        state: "running",
+        startedAt: "2027-01-01T08:00:00.000Z",
+        working: true,
+      },
+    });
+    await open();
+
+    expect(
+      screen.getByText("We're checking your rows. You can leave this page."),
+    ).toBeDefined();
+
+    shows({
+      ...WITH_COLUMNS,
+      status: { code: "ready_to_review", label: "Ready to review" },
+      plan: { revision: 1, rows: 3, new: 3, needsFixing: 0 },
+    });
+    await pass(5000);
+
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+  });
+
+  it("says why it stopped, and what to do next", async () => {
+    shows({
+      ...WITH_COLUMNS,
+      check: {
+        state: "stopped",
+        happened: "This file didn't pass our safety check.",
+        nextStep: "Choose another file.",
+      },
+    });
+    await open();
+
+    expect(
+      screen.getByText(
+        "This file didn't pass our safety check. Choose another file.",
+      ),
     ).toBeDefined();
   });
 });

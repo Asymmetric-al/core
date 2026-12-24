@@ -1,6 +1,6 @@
 import type { NextResponse } from "next/server";
 
-import { toErrorResponse } from "../../shared/http-errors";
+import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { isNextPrerenderControlFlowError } from "../../shared/prerender-control-flow";
 import { withOperation } from "../../shared/with-operation";
 import type {
@@ -60,7 +60,12 @@ export function withImportsOperation(
           facts: { requestId: identifier(requestId) },
         });
 
-        return toErrorResponse(refusal(code), undefined, requestId);
+        const present =
+          error instanceof ApiHttpError
+            ? error.safeOutcome?.present
+            : undefined;
+
+        return toErrorResponse(refusal(code, present), undefined, requestId);
       }
     },
     options,

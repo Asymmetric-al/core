@@ -202,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
           gifts: 2,
           evidence: 1,
           intents: 2,
+          entries: 2,
           audits: 1,
         });
 
