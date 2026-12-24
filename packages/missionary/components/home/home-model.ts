@@ -124,18 +124,6 @@ export function buildNeedsYou({
 
   const items: NeedsYouItem[] = [];
 
-  if (snapshot.recentGifts === null) {
-    items.push({
-      id: "thank",
-      kind: "thank",
-      tone: "info",
-      title: "Couldn’t check for gifts to thank",
-      detail: "Open Partners to see who gave.",
-      href: "/donors",
-      action: "Open Partners",
-    });
-  }
-
   if (tasks === "unavailable") {
     items.push({
       id: "overdue-tasks",
@@ -157,6 +145,18 @@ export function buildNeedsYou({
         : undefined,
       href: "/tasks",
       action: "Open tasks",
+    });
+  }
+
+  if (snapshot.recentGifts === null) {
+    items.push({
+      id: "thank",
+      kind: "thank",
+      tone: "info",
+      title: "Couldn’t check for gifts to thank",
+      detail: "Open Partners to see who gave.",
+      href: "/donors",
+      action: "Open Partners",
     });
   }
 
