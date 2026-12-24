@@ -656,7 +656,7 @@ async function readMissingPagePaths(
     siteId: string;
     locale: string;
     docId: string;
-    latest: Promise<{ version: JsonBodyValue } | null>;
+    latest: Promise<{ version: object } | null>;
   },
 ): Promise<string[] | null> {
   try {
