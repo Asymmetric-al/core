@@ -7838,6 +7838,28 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     ).resolves.toBeTruthy();
   });
 
+  it("keeps only the old gift's ID when the sign-in ends on Give, and offers no guest way", async () => {
+    answers(terms);
+    configAnswer = {
+      status: 200,
+      headers: { "X-Asym-Monthly-Start": "2027-04-30" },
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: "give.example.org",
+      },
+    };
+    donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
+    open();
+    await give();
+
+    expect(
+      hrefOf(await screen.findByRole("link", { name: "Sign in again" })),
+    ).toBe(`/login?next=${encodeURIComponent(`/checkout?restart=${OLD}`)}`);
+    expect(screen.queryByRole("link", { name: /as a guest/ })).toBeNull();
+    expect(screen.getByText(CHECKOUT_WORDS.signInRequiredNoGuest)).toBeTruthy();
+  });
+
   it("on an organization's name leads to the donor's own account", async () => {
     open({
       surface: "website",
