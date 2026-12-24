@@ -16,6 +16,8 @@ import {
   readStagedGift,
   readText,
 } from "../issue-2681/postgres-result";
+import { loadStaffPostedContributionRows } from "../../../../packages/api/src/admin/contribution-shared/posted-rows";
+import { buildSharedContributionRowFields } from "../../../../packages/api/src/admin/contribution-shared/row-contract";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -711,6 +713,140 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(JSON.stringify(history)).not.toMatch(/re_|du_|pi_/u);
       }));
+
+    it.each([
+      {
+        name: "lowered to 80.00 and refunded 80.00 (red on develop: Reversed and Partially refunded)",
+        corrected: 8000,
+        refund: 8000,
+        dispute: null,
+        shown: { left: 0, refundState: "refunded", paymentStatus: "refunded" },
+      },
+      {
+        name: "raised to 120.00 and refunded 100.00 (red on develop: Refunded, with 20.00 left)",
+        corrected: 12_000,
+        refund: 10_000,
+        dispute: null,
+        shown: {
+          left: 2000,
+          refundState: "partial_refund",
+          paymentStatus: "completed",
+        },
+      },
+      {
+        name: "lowered to 80.00, refunded 50.00, with the rest lost in a dispute",
+        corrected: 8000,
+        refund: 5000,
+        dispute: 3000,
+        shown: {
+          left: 0,
+          refundState: "partial_refund",
+          paymentStatus: "reversed",
+        },
+      },
+    ])(
+      "FR-144: judges a refund by the corrected amount: a gift of 100.00 $name",
+      ({ corrected, refund, dispute, shown }) =>
+        inTx(db, async () => {
+          const w = await world();
+          await correct(
+            w.finance,
+            w.gift.id,
+            "amount_correction",
+            { amountCents: corrected },
+            "The bank showed another amount",
+          );
+          await provider(
+            w.gift,
+            "refund",
+            providerId("re"),
+            "succeeded",
+            refund,
+          );
+
+          if (dispute !== null) {
+            await provider(
+              w.gift,
+              "dispute",
+              providerId("du"),
+              "lost",
+              dispute,
+            );
+          }
+
+          const rows = await loadStaffPostedContributionRows(
+            async (args) => {
+              const answer = await asCaller(
+                db,
+                w.finance,
+                "select * from public.staff_posted_contribution_rows($1,$2)",
+                [args.p_tenant_id, args.p_donation_ids],
+              );
+
+              return {
+                data: answer.rows,
+                error: answer.ok ? null : { message: answer.message },
+              };
+            },
+            w.A.tenant,
+            [w.gift.donationId],
+          );
+
+          const posted = rows.get(w.gift.donationId);
+
+          const charge = readRow(
+            (
+              await db.query(
+                "select amount::int, refund_amount::int refunded from public.donations where id=$1",
+                [w.gift.donationId],
+              )
+            ).rows[0],
+          );
+
+          const left = (posted?.lines ?? []).reduce(
+            (sum, line) => sum + line.amount,
+            0,
+          );
+
+          const row = buildSharedContributionRowFields({
+            donation: {
+              id: w.gift.donationId,
+              donor_id: null,
+              missionary_id: null,
+              fund_id: null,
+              amount: left,
+              currency: "usd",
+              status: "completed",
+              gift_date: "2026-01-01",
+              refund_amount: readInteger(charge.refunded),
+              refunded_at: null,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+              is_recurring: false,
+              recurring_interval: null,
+              pledge_id: null,
+              intake_format: "line_based",
+            },
+            donor: null,
+            profile: null,
+            fund: null,
+            missionary: null,
+            stagedGift: null,
+            isPosted: true,
+            refundBasis: {
+              originalAmountCents: readInteger(charge.amount),
+              correctionCents: posted?.correctionCents,
+            },
+          });
+
+          expect(readInteger(charge.amount)).toBe(10_000);
+          expect({
+            left,
+            refundState: row.refundState,
+            paymentStatus: row.paymentStatus,
+          }).toEqual(shown);
+        }),
+    );
 
     it("keeps the order money moved in when a provider event began before the correction it waited for", () =>
       inTx(db, async () => {
