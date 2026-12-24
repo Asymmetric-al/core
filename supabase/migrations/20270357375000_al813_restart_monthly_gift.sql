@@ -45,7 +45,6 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SET LOCAL search_path = '';
 
 CREATE TRIGGER recurring_groups_pred_sealed
   BEFORE UPDATE ON public.recurring_groups
@@ -915,8 +914,7 @@ BEGIN
     JOIN "lines" AS ln ON ln.group_id = p.id
     JOIN "skips" AS sk ON sk.group_id = p.id
     -- Two gifts are linked only for a reader who may see the giver of both.
-    CROSS JOIN LATERAL (
-      SELECT private.recurring_restart_history(v_ctx.tenant_id, p.id, p.donor_id, v_finance) AS history) AS h
+    CROSS JOIN private.recurring_restart_history(v_ctx.tenant_id, p.id, p.donor_id, v_finance) AS h(history)
     LEFT JOIN public.donors AS d ON d.tenant_id = v_ctx.tenant_id AND d.id = p.donor_id
     LEFT JOIN public.parties AS dp ON dp.tenant_id = d.tenant_id AND dp.id = d.party_id
     LEFT JOIN "invoice" AS inv ON inv.group_id = p.id
@@ -978,7 +976,7 @@ BEGIN
                    CASE WHEN l.fund_id IS NOT NULL THEN pg_catalog.jsonb_build_object('fund_id', l.fund_id)
                         ELSE pg_catalog.jsonb_build_object('missionary_id', l.missionary_id) END AS target
               FROM private.recurring_restart_lines(p_tenant_id, p_group) AS l) AS d
-      LEFT JOIN LATERAL private.giving_config_for(p_tenant_id, pg_catalog.jsonb_build_array(d.target), NULL, NULL, NULL) AS c ON true));
+      LEFT JOIN private.giving_config_for(p_tenant_id, pg_catalog.jsonb_build_array(d.target), NULL, NULL, NULL) AS c ON true));
 END;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.recurring_restart_terms(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;

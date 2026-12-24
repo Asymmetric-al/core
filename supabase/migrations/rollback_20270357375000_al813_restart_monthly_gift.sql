@@ -6,7 +6,6 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SET LOCAL search_path = '';
 
 DROP FUNCTION public.recurring_restart_terms(uuid, jsonb);
 
