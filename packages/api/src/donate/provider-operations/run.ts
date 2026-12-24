@@ -102,7 +102,13 @@ export type ProviderOperationLogEntry = {
 
 export type ProviderOperationRun =
   | { sent: false; claim: RpcResponse }
-  | { sent: false; claim: RpcResponse; attempt: number; report: RpcResponse }
+  | {
+      sent: false;
+      claim: RpcResponse;
+      attempt: number;
+      report: RpcResponse;
+      readFailure: Error | null;
+    }
   | {
       sent: boolean;
       claim: RpcResponse;
@@ -329,6 +335,7 @@ export async function runProviderOperation({
 
     const result = { result: "refund_read", account, payment_intent } as const;
     let evidence: RefundReadResult = { ...result, complete: false };
+    let readFailure: Error | null = null;
 
     if (adapter.listRefunds && timeoutMs >= MIN_SEND_MS) {
       try {
@@ -341,8 +348,8 @@ export async function runProviderOperation({
         );
 
         evidence = { ...result, complete: true, refunds };
-      } catch {
-        evidence = { ...result, complete: false };
+      } catch (error) {
+        readFailure = new Error("refund_read_failed", { cause: error });
       }
     }
 
@@ -354,7 +361,7 @@ export async function runProviderOperation({
       }),
     );
 
-    return { sent: false, claim, attempt, report };
+    return { sent: false, claim, attempt, report, readFailure };
   }
 
   if (body.outcome !== "claimed") {

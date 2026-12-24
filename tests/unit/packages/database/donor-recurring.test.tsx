@@ -13,6 +13,7 @@ import {
   useDonorRecurring,
   useMonthlyChange,
 } from "../../../../packages/database/hooks/donor-recurring";
+import type { MonthlyChange } from "../../../../packages/database/hooks/donor-recurring";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -87,12 +88,23 @@ test("keeps a parked cancellation pending and refreshes the donor list", async (
   expect(invalidated()).toBe(true);
 });
 
-test.each([
-  { status: 409, refreshed: true },
-  { status: 500, refreshed: false },
-])(
-  "refreshes the list after a refused skip ($status: $refreshed)",
-  async ({ status, refreshed }) => {
+const refusable: MonthlyChange[] = [
+  { action: "skip", body: { key, revision: 4, date: "2027-02-10" } },
+  {
+    action: "pause",
+    body: { key, revision: 4, startsOn: "2027-02-01", resumesOn: null },
+  },
+  { action: "resume", body: { key, revision: 4, endsOn: "2027-02-01" } },
+];
+
+test.each(
+  refusable.flatMap((change) => [
+    { change, name: change.action, status: 409, refreshed: true },
+    { change, name: change.action, status: 500, refreshed: false },
+  ]),
+)(
+  "refreshes the list after a refused $name ($status: $refreshed)",
+  async ({ change, status, refreshed }) => {
     vi.stubGlobal(
       "fetch",
       vi
@@ -102,14 +114,58 @@ test.each([
     const { submit, invalidated } = monthlyChange();
 
     await act(async () => {
-      await expect(
-        submit({
-          action: "skip",
-          body: { key, revision: 4, date: "2027-02-10" },
-        }),
-      ).rejects.toMatchObject({ status });
+      await expect(submit(change)).rejects.toMatchObject({ status });
     });
     expect(invalidated()).toBe(refreshed);
+  },
+);
+
+const pausedGifts = z.array(
+  z.object({
+    group_id: z.uuid(),
+    status: z.string(),
+    ctrl_state: z.string(),
+    pause: z.object({ state: z.string() }),
+  }),
+);
+
+function PausedGift() {
+  const query = useDonorRecurring("current", (rows) => pausedGifts.parse(rows));
+
+  return <p>{query.data?.[0]?.pause.state}</p>;
+}
+
+test.each([
+  { state: "requested", requests: 2 },
+  { state: "resume_requested", requests: 2 },
+  { state: "paused", requests: 1 },
+  { state: "uncertain", requests: 1 },
+  { state: "resume_blocked", requests: 1 },
+])(
+  "polls a paused gift only while a request is open ($state)",
+  async ({ state, requests }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const gift = {
+      group_id: group,
+      status: "active",
+      ctrl_state: "managed",
+      pause: { state },
+    };
+
+    const send = vi.fn(async () =>
+      Response.json({ commitments: [gift], nextCursor: null }),
+    );
+
+    vi.stubGlobal("fetch", send);
+
+    render(<PausedGift />, { wrapper: QueryProvider });
+    await expect(screen.findByText(state)).resolves.toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(send).toHaveBeenCalledTimes(requests);
   },
 );
 

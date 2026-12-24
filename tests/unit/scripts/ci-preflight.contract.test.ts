@@ -66,6 +66,10 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
     script: "verify:migration-expand-only",
   },
   {
+    id: "verify-migration-file-rules",
+    script: "verify:migration-file-rules",
+  },
+  {
     id: "verify-supabase-client-inventory",
     script: "verify:supabase-client-inventory",
   },
@@ -106,6 +110,7 @@ const FAST_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
+  "verify-migration-file-rules",
   "verify-module-mocks",
   "verify-typescript-programs",
   "lint",
@@ -132,6 +137,7 @@ const SCOPED_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
+  "verify-migration-file-rules",
   "verify-ui-suppressions",
   "verify-service-role-clients",
   "verify-data-boundary",
@@ -199,6 +205,11 @@ const STAGE_INPUT_SAMPLES = {
     "scripts/lib/migration-sql.mjs",
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
+  ],
+  "verify-migration-file-rules": [
+    "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql",
+    "scripts/verify/migration-file-rules.mjs",
+    "scripts/lib/migration-sql.mjs",
   ],
   "verify-ui-suppressions": [
     "scripts/lib/quality-base.mjs",

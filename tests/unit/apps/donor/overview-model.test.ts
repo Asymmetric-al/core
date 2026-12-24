@@ -1,3 +1,4 @@
+import { DonorCommitment } from "../../../../packages/api/src/donate/recurring-contract";
 import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
 import type {
   DonorPortalDonation,
@@ -12,6 +13,7 @@ import {
   givenThisYear,
   lastSupported,
   nextScheduledGift,
+  noNextGift,
   noNextGiftNote,
   overviewAlerts,
   statementPromptYear,
@@ -381,6 +383,61 @@ describe("donor overview", () => {
     expect(noNextGiftNote(only("cancelled"))).toBe(
       "Set up a monthly gift on any missionary’s page.",
     );
+  });
+
+  describe("a monthly gift without a next date", () => {
+    const monthly = (
+      state: "paused" | "resume_blocked" | "changed" | "requested" | null,
+      startsOn: string | null = "2026-11-01",
+    ) =>
+      DonorCommitment.parse({
+        group_id: "8d0f6c1e-9c1f-4a57-9a3c-0c6a3f1d2b4e",
+        status: "active",
+        revision: 1,
+        ctrl_state: "managed",
+        amount_cents: 5000,
+        currency: "usd",
+        lines: [],
+        giving_tz: "UTC",
+        anchor_date: "2026-01-10",
+        next_date: null,
+        cover_fees: false,
+        pm_brand: null,
+        pm_last4: null,
+        pm_exp_month: null,
+        pm_exp_year: null,
+        pause: state && { state, starts_on: startsOn, resumes_on: null },
+        invoice_status: null,
+      });
+
+    const paused = "Your recurring gifts are paused.";
+    const unset = "Your next gift date isn’t set yet.";
+
+    const changed =
+      "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged.";
+
+    it.each([
+      [[monthly("paused")], paused],
+      [[monthly("resume_blocked", null)], paused],
+      [[monthly("paused"), monthly("resume_blocked", null)], paused],
+      [[monthly("changed")], changed],
+      [[monthly("paused"), monthly("changed")], changed],
+      [[monthly("paused"), monthly(null)], unset],
+      [[monthly("requested")], unset],
+    ])("says why it has none %#", (gifts, note) => {
+      expect(noNextGift(snapshot({ recurringGifts: [] }), gifts)).toEqual({
+        value: "None scheduled",
+        note,
+      });
+    });
+
+    it("does not call every gift paused while an older one is active", () => {
+      const older = snapshot({
+        recurringGifts: [recurring({ nextChargeAt: null })],
+      });
+
+      expect(noNextGiftNote(older, [monthly("paused")])).toBe(unset);
+    });
   });
 
   it("totals paid gifts this year and names what is still processing", () => {

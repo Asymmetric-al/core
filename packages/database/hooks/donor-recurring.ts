@@ -5,6 +5,7 @@ import {
   skipToken,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
@@ -45,6 +46,7 @@ type MonthlyGift = {
   amount_change?: string | null;
   card_change?: string | null;
   skip?: { state: string } | null;
+  pause?: { state: string } | null;
 };
 
 function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
@@ -68,7 +70,9 @@ function awaitingProvider(gift: MonthlyGift) {
     (gift.status === "active" || gift.status === "past_due") &&
     (gift.amount_change === "pending" ||
       gift.card_change === "pending" ||
-      gift.skip?.state === "requested")
+      gift.skip?.state === "requested" ||
+      gift.pause?.state === "requested" ||
+      gift.pause?.state === "resume_requested")
   );
 }
 
@@ -118,6 +122,46 @@ export function useDonorRecurring<T extends MonthlyGift>(
   });
 }
 
+export type MonthlyPauseChoice =
+  | { action: "pause"; resumesOn: string | null }
+  | { action: "resume" };
+
+export function useMonthlyPauseReview<T>(
+  gift: { donorId: string; groupId: string; revision: number },
+  choice: MonthlyPauseChoice | null,
+  schema: z.ZodType<T>,
+) {
+  const { donorId, groupId, revision } = gift;
+
+  async function readReview(asked: MonthlyPauseChoice, signal: AbortSignal) {
+    const search =
+      asked.action === "pause" && asked.resumesOn
+        ? `?resumesOn=${encodeURIComponent(asked.resumesOn)}`
+        : "";
+
+    const response = await ownApiFetch(
+      `${sources.portal.root}/${encodeURIComponent(groupId)}/${asked.action}${search}`,
+      { signal, cache: "no-store" },
+    );
+
+    return await parseJsonResponse(response, schema);
+  }
+
+  return useQuery({
+    queryKey: [
+      "donor",
+      "recurring-pause-review",
+      donorId,
+      groupId,
+      revision,
+      choice,
+    ],
+    queryFn: choice ? ({ signal }) => readReview(choice, signal) : skipToken,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
 const setupSchema = z.object({
   setupId: z.uuid(),
   setupIntentId: z.string(),
@@ -143,9 +187,14 @@ interface ChangeIdentity {
   key: string;
 }
 
-type MonthlyChange =
+export type MonthlyChange =
   | { action: "cancel"; body: ChangeIdentity }
   | { action: "skip"; body: ChangeIdentity & { date: string } }
+  | {
+      action: "pause";
+      body: ChangeIdentity & { startsOn: string; resumesOn: string | null };
+    }
+  | { action: "resume"; body: ChangeIdentity & { endsOn: string } }
   | {
       action: "amount";
       body: ChangeIdentity & { lineId: string; cents: number; fee: number };
@@ -192,7 +241,7 @@ export function useMonthlyChange(
     },
     onError: async (error, input) => {
       if (
-        input.action === "skip" &&
+        ["skip", "pause", "resume"].includes(input.action) &&
         "status" in error &&
         error.status === 409
       ) {

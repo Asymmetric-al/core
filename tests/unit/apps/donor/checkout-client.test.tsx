@@ -18,6 +18,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { z } from "zod";
@@ -544,6 +545,29 @@ async function plantOtherGiftKey(): Promise<string> {
   ).key;
 }
 
+async function setupCheckoutSessionSignal() {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+
+  const { browserSessionCookiePolicy } =
+    await import("../../../../packages/database/session-cookie");
+
+  const policy = browserSessionCookiePolicy();
+  assert.isNotNull(policy);
+  const { signalName } = policy;
+  jsdom.cookieJar.setCookieSync(
+    `${signalName}=checkout-session-a; Path=/`,
+    document.URL,
+  );
+
+  return () => {
+    jsdom.cookieJar.setCookieSync(
+      `${signalName}=; Path=/; Max-Age=0`,
+      document.URL,
+    );
+    vi.unstubAllEnvs();
+  };
+}
+
 const FUND = "11111111-1111-4111-8111-111111111111";
 const OTHER_FUND = "22222222-2222-4222-8222-222222222222";
 const SITE = "33333333-3333-4333-8333-333333333333";
@@ -1021,6 +1045,770 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(
       calls.filter(({ url }) => url.startsWith("/api/donate")),
     ).toHaveLength(0);
+  });
+
+  describe("the words for what the gift is for (AL-695)", () => {
+    const terms = (name: string, text: string, digest: string) => ({
+      fundId: FUND,
+      name,
+      text,
+      digest: digest.repeat(64),
+    });
+
+    const WATER = terms("Clean water", "Clean water\nWells in the north", "a");
+
+    const SCHOOLS = terms(
+      "Clean water and schools",
+      "Clean water and schools\nSchools in the south",
+      "b",
+    );
+
+    const withTerms = (fundTerms: unknown) => {
+      const [first] = z
+        .array(z.looseObject({ name: z.string().optional() }))
+        .catch([])
+        .parse(fundTerms);
+
+      configAnswer = {
+        status: 200,
+        body: {
+          publishableKey: "pk_test_1",
+          connectedAccountId: "acct_1",
+          wayBackHost: null,
+          recipientName: first?.name ?? "Clean water",
+          fundTerms,
+        },
+        headers: { "X-Asym-Monthly-Start": "2027-04-30" },
+      };
+    };
+
+    const toSchools = "Your gift goes to Clean water and schools.";
+
+    const purpose = () =>
+      screen.getByRole("group", { name: "What your gift is for" });
+
+    const sent = () =>
+      calls
+        .filter(({ url }) => url.startsWith("/api/donate"))
+        .map(({ body }) =>
+          z
+            .looseObject({ key: z.string(), fundTerms: z.unknown().optional() })
+            .parse(body.monthlyGift ?? body),
+        );
+
+    const giveNow = async (monthly = false) => {
+      const button = await screen.findByRole("button", {
+        name: monthly ? "Give $25.00 monthly" : "Give $25.00",
+      });
+
+      await waitFor(() => expect(button).toHaveProperty("disabled", false));
+      fireEvent.click(button);
+    };
+
+    it("shows each fund's words as information and sends back only their digests", async () => {
+      withTerms([WATER, { ...SCHOOLS, fundId: OTHER_FUND }]);
+      donateAnswers = [created()];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      expect(
+        within(purpose())
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual([WATER.text, SCHOOLS.text]);
+      expect(within(purpose()).queryByRole("checkbox")).toBeNull();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()).toMatchObject([
+        {
+          fundTerms: [
+            { fundId: FUND, digest: WATER.digest },
+            { fundId: OTHER_FUND, digest: SCHOOLS.digest },
+          ],
+        },
+      ]);
+      expect(JSON.stringify(sent())).not.toContain("Wells");
+    });
+
+    it.each([
+      ["an older server", undefined],
+      ["none", []],
+      ["another shape", [{ fundId: FUND, text: "Clean water" }]],
+    ])("takes the gift without words when it gets %s", async (_what, given) => {
+      withTerms(given);
+      donateAnswers = [created()];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      expect(screen.getByText("Your gift goes to Clean water.")).toBeTruthy();
+      expect(screen.queryByRole("group", { name: /gift is for/ })).toBeNull();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()[0]).not.toHaveProperty("fundTerms");
+    });
+
+    it.each([false, true])(
+      "shows the new words, keeps what the donor entered and waits for a second Give (monthly %s)",
+      async (monthly) => {
+        withTerms([WATER]);
+        donateAnswers = [
+          {
+            status: 409,
+            body: { error: "terms_changed", fundTerms: [SCHOOLS] },
+          },
+          created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+        ];
+        const client = props();
+        render(
+          <CheckoutPageClient {...client} link={{ ...client.link, monthly }} />,
+        );
+        fireEvent.change(await screen.findByLabelText("Email"), {
+          target: { value: "gail@example.test" },
+        });
+        fireEvent.change(screen.getByLabelText("Last name"), {
+          target: { value: "Guest" },
+        });
+        const card = screen.getByTestId("payment-element");
+        const loads = stripe.loads.length;
+        await giveNow(monthly);
+        const notice = await alerted();
+        expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
+        expect(notice.textContent).not.toContain(
+          CHECKOUT_WORDS.earlierUnconfirmed,
+        );
+        expect(notice.textContent).toContain(SCHOOLS.text);
+        expect(purpose().textContent).toContain(SCHOOLS.text);
+        expect(purpose().textContent).not.toContain("Wells");
+        expect(
+          screen.getByText("Your gift goes to Clean water and schools."),
+        ).toBeTruthy();
+        expect(stripe.confirms).toHaveLength(0);
+        expect(screen.getByLabelText("Email")).toHaveProperty(
+          "value",
+          "gail@example.test",
+        );
+        expect(screen.getByLabelText("Last name")).toHaveProperty(
+          "value",
+          "Guest",
+        );
+        expect(screen.getByLabelText("Amount (USD)")).toHaveProperty(
+          "value",
+          "25.00",
+        );
+        expect(screen.getByTestId("payment-element")).toBe(card);
+        expect(stripe.loads).toHaveLength(loads);
+        await giveNow(monthly);
+        await screen.findByText("Your gift was received.");
+        const [first, second] = sent();
+        assert.isDefined(first);
+        expect(second).toMatchObject({
+          key: first.key,
+          fundTerms: [{ fundId: FUND, digest: SCHOOLS.digest }],
+        });
+        expect(stripe.confirms).toHaveLength(1);
+      },
+    );
+
+    it("stops showing words that are gone and still takes the gift", async () => {
+      withTerms([WATER]);
+      donateAnswers = [
+        { status: 409, body: { error: "terms_changed", fundTerms: [] } },
+        created(),
+      ];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      const notice = await alerted();
+      expect(notice.textContent).toContain(CHECKOUT_WORDS.termsGone);
+      expect(screen.queryByRole("group", { name: /gift is for/ })).toBeNull();
+      expect(screen.getByText(CHECKOUT_WORDS.toFund)).toBeTruthy();
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()[1]).not.toHaveProperty("fundTerms");
+    });
+
+    it("still warns about an earlier unconfirmed gift when the words change for another amount", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["lost"];
+      donateAnswers = [
+        created(),
+        { status: 409, body: { error: "terms_changed", fundTerms: [SCHOOLS] } },
+      ];
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      await alerted();
+      expect(stripe.confirms).toHaveLength(1);
+      fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+        target: { value: "40" },
+      });
+
+      const other = await screen.findByRole("button", { name: "Give $40.00" });
+
+      await waitFor(() => expect(other).toHaveProperty("disabled", false));
+      fireEvent.click(other);
+      const notice = await screen.findByText(/has changed/);
+      expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
+      expect(notice.textContent).toContain(CHECKOUT_WORDS.earlierUnconfirmed);
+      expect(sent()).toHaveLength(2);
+      expect(stripe.confirms).toHaveLength(1);
+    });
+
+    describe.each([
+      ["a guest", "one-time", "the same tab", false, false, false],
+      ["a guest", "one-time", "a new tab", false, false, true],
+      ["a guest", "monthly", "the same tab", false, true, false],
+      ["a guest", "monthly", "a new tab", false, true, true],
+      ["a signed-in giver", "one-time", "the same tab", true, false, false],
+      ["a signed-in giver", "one-time", "a new tab", true, false, true],
+      ["a signed-in giver", "monthly", "the same tab", true, true, false],
+      ["a signed-in giver", "monthly", "a new tab", true, true, true],
+    ])(
+      "%s who comes back to an unpaid %s gift in %s",
+      (_who, _kind, _where, signedIn, monthly, newTab) => {
+        beforeEach(setupCheckoutSessionSignal);
+
+        const open = async () => {
+          const client = props(
+            signedIn
+              ? { surface: "donor_account", signedInEmail: "dana@example.test" }
+              : {},
+          );
+
+          const page = render(
+            <CheckoutPageClient
+              {...client}
+              link={{ ...client.link, monthly }}
+            />,
+          );
+
+          await screen.findByTestId("payment-element");
+
+          if (!signedIn) {
+            fireEvent.change(screen.getByLabelText("Email"), {
+              target: { value: "gail@example.test" },
+            });
+          }
+
+          return page;
+        };
+
+        const startedAndDeclined = async (first: unknown) => {
+          withTerms(first);
+          stripe.outcomes = ["decline"];
+          donateAnswers = [
+            created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+            created(SECRET, "acct_1", monthly ? "2027-04-30" : undefined),
+          ];
+          const page = await open();
+          await giveNow(monthly);
+          await alerted();
+          expect(stripe.confirms).toHaveLength(1);
+          page.unmount();
+          newPage();
+
+          if (newTab) {
+            window.sessionStorage.clear();
+          }
+        };
+
+        const paidOnce = async () => {
+          await screen.findByText("Your gift was received.");
+          expect(new Set(sent().map(({ key }) => key)).size).toBe(1);
+          expect(sent()).toHaveLength(newTab ? 2 : 1);
+          expect(
+            stripe.confirms.map(({ clientSecret }) => clientSecret),
+          ).toEqual([SECRET, SECRET]);
+        };
+
+        it("reads the words that gift keeps before the second Give pays it", async () => {
+          await startedAndDeclined([WATER]);
+          withTerms([SCHOOLS]);
+          await open();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          expect(screen.getByText(toSchools)).toBeTruthy();
+          await giveNow(monthly);
+          const notice = await screen.findByText(CHECKOUT_WORDS.earlierTerms);
+          expect(notice.closest("[role=alert]")?.textContent).toContain(
+            WATER.text,
+          );
+          expect(purpose().textContent).toContain(WATER.text);
+          expect(purpose().textContent).not.toContain("Schools");
+          expect(
+            screen.getByText("Your gift goes to Clean water."),
+          ).toBeTruthy();
+          expect(screen.queryByText(toSchools)).toBeNull();
+          expect(stripe.confirms).toHaveLength(1);
+          expect(sent()).toHaveLength(1);
+          await giveNow(monthly);
+          await paidOnce();
+          expect(sent().at(-1)).toMatchObject({
+            fundTerms: [{ fundId: FUND, digest: WATER.digest }],
+          });
+          fireEvent.click(
+            await screen.findByRole("button", { name: "Give again" }),
+          );
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          expect(screen.getByText(toSchools)).toBeTruthy();
+        });
+
+        it("hears that the gift was started without a description", async () => {
+          await startedAndDeclined([]);
+          withTerms([WATER]);
+          await open();
+          await giveNow(monthly);
+          await screen.findByText(CHECKOUT_WORDS.earlierNoTerms);
+          expect(
+            screen.queryByRole("group", { name: /gift is for/ }),
+          ).toBeNull();
+          expect(stripe.confirms).toHaveLength(1);
+          await giveNow(monthly);
+          await paidOnce();
+        });
+
+        it("pays at once when the words are still the same", async () => {
+          await startedAndDeclined([WATER]);
+          await open();
+          await giveNow(monthly);
+          await paidOnce();
+          expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+        });
+
+        it("pays as before when the browser's entry is from before the words", async () => {
+          await startedAndDeclined([WATER]);
+          let entries = 0;
+
+          for (const store of [window.localStorage, window.sessionStorage]) {
+            for (let index = 0; index < store.length; index += 1) {
+              const name = store.key(index) ?? "";
+
+              const { fundTerms, ...older } = z
+                .looseObject({ fundTerms: z.unknown().optional() })
+                .parse(JSON.parse(store.getItem(name) ?? "{}"));
+
+              expect(fundTerms).toEqual([WATER]);
+              store.setItem(name, JSON.stringify(older));
+              entries += 1;
+            }
+          }
+
+          expect(entries).toBe(newTab ? 1 : 2);
+
+          withTerms([SCHOOLS]);
+          await open();
+          await giveNow(monthly);
+          await paidOnce();
+          expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+        });
+      },
+    );
+
+    it("goes back to the words of now when the donor makes it another gift", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["decline"];
+      donateAnswers = [created(), created("pi_2_secret_def")];
+      const first = render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      await alerted();
+      first.unmount();
+      newPage();
+      withTerms([SCHOOLS]);
+      render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.earlierTerms);
+      fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+        target: { value: "40" },
+      });
+
+      const other = await screen.findByRole("button", { name: "Give $40.00" });
+
+      expect(purpose().textContent).toContain(SCHOOLS.text);
+      expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+      await waitFor(() => expect(other).toHaveProperty("disabled", false));
+      fireEvent.click(other);
+      await screen.findByText("Your gift was received.");
+      expect(sent()[1]).toMatchObject({
+        fundTerms: [{ fundId: FUND, digest: SCHOOLS.digest }],
+      });
+      expect(sent()[1]?.key).not.toBe(sent()[0]?.key);
+    });
+
+    const openAsGail = async () => {
+      const page = render(<CheckoutPageClient {...props()} />);
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "gail@example.test" },
+      });
+
+      return page;
+    };
+
+    const comeBackWith = async (
+      page: Awaited<ReturnType<typeof openAsGail>>,
+      fundTerms: unknown,
+    ) => {
+      page.unmount();
+      newPage();
+      withTerms(fundTerms);
+
+      return await openAsGail();
+    };
+
+    const refusedOnce = {
+      status: 429,
+      body: { error: "too_many_attempts" },
+    };
+
+    const termsChanged = {
+      status: 409,
+      body: { error: "terms_changed", fundTerms: [SCHOOLS] },
+    };
+
+    it.each([
+      ["the request to Core was lost", { status: 502, body: {} }, []],
+      ["the card confirmation was lost", created(), ["lost" as const]],
+    ])(
+      "says that a payment may exist, also for another amount, when %s",
+      async (_what, answer, outcomes) => {
+        withTerms([WATER]);
+        stripe.outcomes = [...outcomes];
+        donateAnswers = [answer];
+        const first = await openAsGail();
+        await giveNow();
+        await alerted();
+        window.sessionStorage.clear();
+        await comeBackWith(first, [SCHOOLS]);
+        await giveNow();
+
+        const notice = await screen.findByText(
+          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+        );
+
+        expect(notice).toBeTruthy();
+        expect(purpose().textContent).toContain(WATER.text);
+        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+          target: { value: "40" },
+        });
+        await screen.findByRole("button", { name: "Give $40.00" });
+        expect((await alerted()).textContent).toBe(
+          CHECKOUT_WORDS.earlierUnconfirmed,
+        );
+        expect(purpose().textContent).toContain(SCHOOLS.text);
+        expect(sent()).toHaveLength(1);
+      },
+    );
+
+    it.each(["decline", "authentication_failure"] as const)(
+      "does not say that a payment may exist after a %s, also when Core refused the next request",
+      async (outcome) => {
+        withTerms([WATER]);
+        stripe.outcomes = [outcome];
+        donateAnswers = [created(), refusedOnce];
+        const first = await openAsGail();
+        await giveNow();
+        await alerted();
+        window.sessionStorage.clear();
+        const second = await comeBackWith(first, [WATER]);
+        await giveNow();
+        await alerted();
+        expect(sent()).toHaveLength(2);
+        await comeBackWith(second, [SCHOOLS]);
+        await giveNow();
+        await expect(
+          screen.findByText(CHECKOUT_WORDS.earlierTerms),
+        ).resolves.toBeTruthy();
+        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+          target: { value: "40" },
+        });
+        await screen.findByRole("button", { name: "Give $40.00" });
+        expect(screen.getByRole("alert").textContent).toBe("");
+      },
+    );
+
+    it.each([
+      [
+        "refused because a payment may exist",
+        { status: 409, body: { error: "payment_unconfirmed" } },
+      ],
+      ["lost", { status: 502, body: {} }],
+    ])(
+      "warns again, also for another amount, when the next request with the declined gift was %s",
+      async (_what, answer) => {
+        withTerms([WATER]);
+        stripe.outcomes = ["decline"];
+        donateAnswers = [created(), answer];
+        const first = await openAsGail();
+        await giveNow();
+        await screen.findByText(CHECKOUT_WORDS.declined);
+        window.sessionStorage.clear();
+        const second = await comeBackWith(first, [WATER]);
+        await giveNow();
+        await alerted();
+        expect(sent()).toHaveLength(2);
+        window.sessionStorage.clear();
+        await comeBackWith(second, [SCHOOLS]);
+        await giveNow();
+        await expect(
+          screen.findByText(
+            `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+          ),
+        ).resolves.toBeTruthy();
+        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+          target: { value: "40" },
+        });
+        await screen.findByRole("button", { name: "Give $40.00" });
+        expect((await alerted()).textContent).toBe(
+          CHECKOUT_WORDS.earlierUnconfirmed,
+        );
+      },
+    );
+
+    it("warns again when a later try with the declined gift is lost", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["decline", "lost"];
+      donateAnswers = [created()];
+      const first = await openAsGail();
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.declined);
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.lostConnection);
+      expect(stripe.confirms).toHaveLength(2);
+      window.sessionStorage.clear();
+      await comeBackWith(first, [SCHOOLS]);
+      await giveNow();
+      await expect(
+        screen.findByText(
+          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+        ),
+      ).resolves.toBeTruthy();
+    });
+
+    const refusingTheLongerWords = () => {
+      const setItem = window.localStorage.setItem.bind(window.localStorage);
+
+      return vi
+        .spyOn(window.localStorage, "setItem")
+        .mockImplementation((name, value) => {
+          if (value.includes(SCHOOLS.digest)) {
+            throw new DOMException("full", "QuotaExceededError");
+          }
+
+          setItem(name, value);
+        });
+    };
+
+    it("starts a new gift with the new words when the browser could not add them to the refused one", async () => {
+      withTerms([WATER]);
+      donateAnswers = [termsChanged, created()];
+      const full = refusingTheLongerWords();
+
+      try {
+        await openAsGail();
+        await giveNow();
+        await screen.findByText(CHECKOUT_WORDS.termsChanged);
+        expect(storedGiftKeys()).toEqual([]);
+        full.mockRestore();
+        await giveNow();
+        await screen.findByText("Your gift was received.");
+        const [refused, given] = sent();
+        expect(given?.key).not.toBe(refused?.key);
+        expect(given).toMatchObject({
+          fundTerms: [{ fundId: FUND, digest: SCHOOLS.digest }],
+        });
+      } finally {
+        full.mockRestore();
+      }
+    });
+
+    it("stops clearly when the browser can save the new words nowhere", async () => {
+      withTerms([WATER]);
+      donateAnswers = [termsChanged];
+      const full = refusingTheLongerWords();
+
+      try {
+        await openAsGail();
+        await giveNow();
+        await screen.findByText(CHECKOUT_WORDS.termsChanged);
+
+        for (const _press of [1, 2]) {
+          await giveNow();
+          await expect(
+            screen.findByText(CHECKOUT_WORDS.notStored),
+          ).resolves.toBeTruthy();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+        }
+
+        expect(sent()).toHaveLength(1);
+      } finally {
+        full.mockRestore();
+      }
+    });
+
+    it("stops with the warning when the new words cannot be saved for a gift that may be paid", async () => {
+      withTerms([WATER]);
+      donateAnswers = [{ status: 502, body: {} }, termsChanged, termsChanged];
+      const full = refusingTheLongerWords();
+
+      try {
+        await openAsGail();
+        await giveNow();
+        await alerted();
+        const [kept] = storedGiftKeys();
+
+        for (const press of [2, 3]) {
+          await giveNow();
+          await waitFor(() => expect(sent()).toHaveLength(press));
+          await expect(
+            screen.findByText(
+              `${CHECKOUT_WORDS.notStoredAttempt} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+            ),
+          ).resolves.toBeTruthy();
+          expect(purpose().textContent).toContain(WATER.text);
+        }
+
+        expect(storedGiftKeys()).toEqual([kept]);
+        expect(stripe.confirms).toHaveLength(0);
+      } finally {
+        full.mockRestore();
+      }
+    });
+
+    it("keeps the words the donor read when the earlier request never became a gift", async () => {
+      withTerms([]);
+      donateAnswers = [refusedOnce, created()];
+      const first = await openAsGail();
+      await giveNow();
+      await alerted();
+      await comeBackWith(first, [WATER]);
+      expect(purpose().textContent).toContain(WATER.text);
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toMatchObject({
+        key: sent()[0]?.key,
+        fundTerms: [{ fundId: FUND, digest: WATER.digest }],
+      });
+      expect(heldPayment()).toMatchObject({ fundTerms: [WATER] });
+    });
+
+    it("keeps the earlier words when Core refused because a payment may exist", async () => {
+      withTerms([WATER]);
+      donateAnswers = [{ status: 409, body: { error: "payment_unconfirmed" } }];
+      const first = await openAsGail();
+      await giveNow();
+      await alerted();
+      await comeBackWith(first, [SCHOOLS]);
+      await giveNow();
+      await expect(
+        screen.findByText(
+          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+        ),
+      ).resolves.toBeTruthy();
+      expect(purpose().textContent).toContain(WATER.text);
+    });
+
+    it("shows the words of now again when another tab ended the earlier gift", async () => {
+      withTerms([]);
+      stripe.outcomes = ["decline"];
+      donateAnswers = [created(), created("pi_2_secret_def")];
+      const first = await openAsGail();
+      await giveNow();
+      await alerted();
+      window.sessionStorage.clear();
+      await comeBackWith(first, [WATER]);
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.earlierNoTerms);
+      const [ended] = storedGiftKeys();
+      assert.isDefined(ended);
+      await createGiftBook().forget(window.localStorage, ended);
+      expect(storedGiftKeys()).toEqual([]);
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.termsChanged);
+      expect(purpose().textContent).toContain(WATER.text);
+      expect(sent()).toHaveLength(1);
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(sent()[1]).toMatchObject({
+        fundTerms: [{ fundId: FUND, digest: WATER.digest }],
+      });
+      expect(sent()[1]?.key).not.toBe(ended);
+    });
+
+    it("shows the words of now again when the giver stops at the question about an earlier gift", async () => {
+      onTestFinished(await setupCheckoutSessionSignal());
+      withTerms([]);
+      stripe.outcomes = ["decline"];
+      donateAnswers = [
+        created(),
+        {
+          status: 200,
+          body: {
+            repeatCheck: {
+              state: "paid",
+              priorAmountCents: 2500,
+              minutesAgo: 5,
+              amountCents: 2500,
+            },
+          },
+        },
+      ];
+
+      const client = props({
+        surface: "donor_account",
+        signedInEmail: "dana@example.test",
+      });
+
+      const first = render(<CheckoutPageClient {...client} />);
+      await screen.findByTestId("payment-element");
+      await giveNow();
+      await alerted();
+      first.unmount();
+      newPage();
+      window.sessionStorage.clear();
+      withTerms([WATER]);
+      render(<CheckoutPageClient {...client} />);
+      await screen.findByTestId("payment-element");
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.earlierNoTerms);
+      await giveNow();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Don't give again" }),
+      );
+      await screen.findByText(CHECKOUT_WORDS.repeatStopped);
+      expect(purpose().textContent).toContain(WATER.text);
+    });
+
+    it("takes the new words at once when Core refused the request before it made a gift", async () => {
+      withTerms([WATER]);
+      stripe.outcomes = ["decline"];
+      donateAnswers = [refusedOnce, created(), created()];
+      const first = await openAsGail();
+      await giveNow();
+      await alerted();
+      const second = await comeBackWith(first, [SCHOOLS]);
+      await giveNow();
+      await screen.findByText(CHECKOUT_WORDS.declined);
+      expect(sent()[1]).toMatchObject({
+        fundTerms: [{ fundId: FUND, digest: SCHOOLS.digest }],
+      });
+      await comeBackWith(second, [SCHOOLS]);
+      await giveNow();
+      await screen.findByText("Your gift was received.");
+      expect(screen.queryByText(CHECKOUT_WORDS.earlierTerms)).toBeNull();
+      expect(new Set(sent().map(({ key }) => key)).size).toBe(1);
+      expect(stripe.confirms).toHaveLength(2);
+    });
   });
 
   it("discloses refreshed dates after midnight and waits for a second Give before confirming", async () => {
@@ -5098,29 +5886,6 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     expect(donates()).toEqual([]);
   });
 });
-
-async function setupCheckoutSessionSignal() {
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
-
-  const { browserSessionCookiePolicy } =
-    await import("../../../../packages/database/session-cookie");
-
-  const policy = browserSessionCookiePolicy();
-  assert.isNotNull(policy);
-  const { signalName } = policy;
-  jsdom.cookieJar.setCookieSync(
-    `${signalName}=checkout-session-a; Path=/`,
-    document.URL,
-  );
-
-  return () => {
-    jsdom.cookieJar.setCookieSync(
-      `${signalName}=; Path=/; Max-Age=0`,
-      document.URL,
-    );
-    vi.unstubAllEnvs();
-  };
-}
 
 describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's, and is read or confirmed only while that login may still give (H3, H4, A1, A2, N2, N17)", () => {
   const ORIGIN = "https://give.asymmetric.al";

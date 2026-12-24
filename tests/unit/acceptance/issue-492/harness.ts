@@ -52,7 +52,12 @@ export const ACCOUNTING = words(
 );
 
 export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
-export const FIELD_ACCOUNTS = ["field_accounts.view"];
+
+export const FIELD_ACCOUNTS = [
+  "field_accounts.view",
+  "field_accounts.view_assignments",
+  "field_accounts.manage_assignments",
+];
 
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];

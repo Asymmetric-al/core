@@ -100,6 +100,7 @@ test("reads the subscription first, then pauses collection for the named renewal
     result: "succeeded",
     providerObjectId: "sub_1",
     status: "active",
+    pauseCollection: { behavior: "void", resumesAt },
   });
   expect(retrieve).toHaveBeenCalledExactlyOnceWith(
     "sub_1",
@@ -301,7 +302,12 @@ test.each([
         ],
       },
     },
-    { result: "succeeded", providerObjectId: "sub_1", status: "active" },
+    {
+      result: "succeeded",
+      providerObjectId: "sub_1",
+      status: "active",
+      pauseCollection: { behavior: "void", resumesAt },
+    },
   ],
   ["missing", subscription, { result: "refused", errorCode: "skip_not_set" }],
 ])(
@@ -395,6 +401,27 @@ test("sends nothing when the reading used up the lease", async () => {
     errorCode: "lease_budget_spent",
   });
   expect(update).not.toHaveBeenCalled();
+});
+
+test("names a refused key (401), and still says nothing was done when the reading was refused, or unknown when the pause was", async () => {
+  const refusal = Stripe.errors.StripeError.generate({
+    type: "invalid_request_error",
+    message: "private provider data",
+    statusCode: 401,
+  });
+
+  retrieve.mockRejectedValueOnce(refusal);
+  await expect(adapter.skipOccurrence(request)).resolves.toEqual({
+    result: "not_performed",
+    errorCode: "stripe_authentication",
+  });
+  expect(update).not.toHaveBeenCalled();
+
+  update.mockRejectedValueOnce(refusal);
+  await expect(adapter.skipOccurrence(request)).resolves.toEqual({
+    result: "unknown",
+    errorCode: "stripe_authentication",
+  });
 });
 
 test("keeps a lost answer unknown", async () => {

@@ -958,7 +958,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const claim = readCommand(
-            (await db.query("SELECT public.gift_receipt_file_claim(1) AS r"))
+            (await db.query("SELECT public.gift_receipt_file_claim(1, 4) AS r"))
               .rows[0],
           );
 

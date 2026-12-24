@@ -2414,7 +2414,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const text = (
             await db.query<{ x: string | null }>(
-              `SELECT 'fact ' || (to_jsonb(f) - ARRAY['id','created_at','issued_at'])::text AS x
+              `SELECT 'fact ' || (to_jsonb(f) - ARRAY['id','created_at','issued_at','dating_fact_source_digest'])::text AS x
                  FROM public.gift_receipt_facts f WHERE f.tenant_id = ANY($1::uuid[])
                UNION ALL
                SELECT 'entry ' || l.line_number::text || ' ' || (to_jsonb(e) - ARRAY['id','created_at','entry_number'])::text

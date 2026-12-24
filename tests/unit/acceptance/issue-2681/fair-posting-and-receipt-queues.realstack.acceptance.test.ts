@@ -164,7 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       await replica(
         db,
         `INSERT INTO public.gift_receipt_files (tenant_id, facts_id, template_version, status, pending_reason)
-         SELECT f.tenant_id, f.id, private.receipt_file_template(f.facts_version), 'pending', 'render_failed'
+         SELECT f.tenant_id, f.id, private.receipt_file_template(f), 'pending', 'render_failed'
            FROM public.gift_receipt_facts AS f
           WHERE f.fact_reason <> 'void'
          ON CONFLICT ON CONSTRAINT gift_receipt_files_facts_template_key DO NOTHING`,
@@ -813,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claim = async (client: Client, files: number) => {
         const { rows } = await client.query(
-          "SELECT public.gift_receipt_file_claim($1, 2, $2) AS r",
+          "SELECT public.gift_receipt_file_claim($1, 4, $2) AS r",
           [files, [randomUUID()]],
         );
 
@@ -919,7 +919,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const claim = async (claimed: string[]) => {
             const answer = await asService(
-              "SELECT public.gift_receipt_file_claim(1, 2, $1) AS r",
+              "SELECT public.gift_receipt_file_claim(1, 4, $1) AS r",
               [claimed],
             );
 

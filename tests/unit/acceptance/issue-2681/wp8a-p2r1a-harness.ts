@@ -30,6 +30,12 @@ const FAIR_QUEUES =
 const FAIR_QUEUES_ROLLBACK =
   "supabase/migrations/rollback_20270315010000_al2671_fair_posting_and_receipt_queues.sql";
 
+const RECEIPT_DISCLOSURES =
+  "supabase/migrations/20270357210000_al578_receipt_disclosures.sql";
+
+const RECEIPT_DISCLOSURES_ROLLBACK =
+  "supabase/migrations/rollback_20270357210000_al578_receipt_disclosures.sql";
+
 function transactionBody(file: string) {
   const sql = readFileSync(file, "utf-8");
 
@@ -40,6 +46,7 @@ function transactionBody(file: string) {
 }
 
 export async function unwindGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(RECEIPT_DISCLOSURES_ROLLBACK));
   await db.query(transactionBody(FAIR_QUEUES_ROLLBACK));
   await db.query(transactionBody(GIFT_DATE_AT_PAYMENT_ROLLBACK));
 }
@@ -47,6 +54,7 @@ export async function unwindGiftDateAtPayment(db: pg.Client) {
 export async function reapplyGiftDateAtPayment(db: pg.Client) {
   await db.query(transactionBody(GIFT_DATE_AT_PAYMENT));
   await db.query(transactionBody(FAIR_QUEUES));
+  await db.query(transactionBody(RECEIPT_DISCLOSURES));
 }
 
 export type Row = ReturnType<typeof readRow>;

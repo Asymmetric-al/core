@@ -189,7 +189,7 @@ describe("Contributions needs attention panel", () => {
     expect(screen.getByText("100+ items")).toBeTruthy();
     expect(
       screen.getByText(
-        "Shows the 100 most recent open issues; there may be more.",
+        "Shows up to 100 recent issues and the 100 oldest waiting receipts; there may be more.",
       ),
     ).toBeTruthy();
   });
