@@ -81,11 +81,9 @@ export function importProgressText(status: Status): string | null {
   }
 
   if (status.state === "reversing") {
-    const checked = `In progress: ${status.cursor} people records checked so far.`;
-
     return status.reversal
-      ? `${checked} ${status.reversal.people_archived} archived, ${status.reversal.people_kept} kept.`
-      : checked;
+      ? `In progress: ${status.reversal.people_archived} people archived and ${status.reversal.people_kept} kept so far.`
+      : "In progress: the reversal has started.";
   }
 
   return null;

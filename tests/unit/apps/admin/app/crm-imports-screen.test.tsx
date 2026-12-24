@@ -1202,7 +1202,7 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
     });
 
     expect(screen.getByRole("status").textContent).toBe(
-      "In progress: 2 people records checked so far. 2 archived, 0 kept.",
+      "In progress: 2 people archived and 0 kept so far.",
     );
     cleanup();
 
