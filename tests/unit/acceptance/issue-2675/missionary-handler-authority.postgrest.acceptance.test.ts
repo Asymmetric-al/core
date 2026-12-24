@@ -263,7 +263,12 @@ describe.skipIf(!configured)(
           );
           await db.query("delete from auth.users where id=$1", [person]);
 
-          for (const table of ["missionaries", "parties", "legal_entities"]) {
+          for (const table of [
+            "crm_command_logs",
+            "missionaries",
+            "parties",
+            "legal_entities",
+          ]) {
             await db.query(
               `delete from public.${table} where tenant_id=any($1::uuid[])`,
               [orgs.map((org) => org.tenant)],
