@@ -523,9 +523,9 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   preview_accounting_entry:
     "an entry a person wrote for a legal entity's books, with its totals for each fund and why it would be refused, never a gift; it stores nothing",
   read_accounting_entries:
-    "the dates, amounts and reasons of the entries in a legal entity's books, what each expense was for and in which region, and who posted each, never a donor or a gift",
+    "the dates, amounts and reasons of the entries in a legal entity's books, what each expense was for and in which region, who posted each, and the contribution ID and release of each that comes from a gift, never a donor's name",
   read_accounting_entry:
-    "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, and who posted it, never a donor or a gift",
+    "one entry of a legal entity's books, its accounts, funds and amounts, what each expense was for and in which region, who posted it, and the contribution ID and release when it comes from a gift, never a donor's name",
   read_accounting_fund_mapping:
     "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_periods:
@@ -533,7 +533,7 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_accounting_release:
-    "one release to a legal entity's books: its gifts by date, amount and contribution ID, the accounts and funds, who released it and why, never a donor's name",
+    "one release to a legal entity's books: its gifts by date, amount and contribution ID, the accounts and funds, the entry of each, who released it and why, never a donor's name",
   read_accounting_release_review:
     "the gifts of one month that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, never a donor's name",
   read_accounting_releases:
@@ -607,7 +607,7 @@ export const CHANGES_SOMETHING = {
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
-    "fixes which posted gifts of one month go into a legal entity's books and how",
+    "fixes which posted gifts of one month go into a legal entity's books and how, and posts one entry for each",
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",

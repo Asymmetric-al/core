@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import type { JsonObject } from "@asym/database/types";
 import {
@@ -93,6 +91,7 @@ import {
   setTaxTimeZone,
   sha256,
 } from "./native-books-harness";
+import { POSTING_MIGRATION, sqlOf } from "./posted-gifts-harness";
 
 const committed: CommittedFixtures = { tenants: [], users: [] };
 
@@ -691,7 +690,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           content_sha256: sha256(readText(row.content)),
         });
         expect(JSON.parse(readText(row.content))).toMatchObject({
-          format: "native_entry.v2",
+          format: "native_entry.v3",
           id,
           amount: 12_550,
           reason: "Rent for the office.",
@@ -709,6 +708,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               legal_entity_id: org.entity,
               native_preparation: 1,
               origin: "by_hand",
+              posting_intent_id: null,
               entry_kind: "ordinary",
               entry_date: LAST,
               amount: 12_550,
@@ -2117,6 +2117,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             p_fund_id: null,
             p_chart_entry_id: null,
             p_after_entry_id: null,
+            p_origin: null,
           },
           read_accounting_entry: { ...scope, p_entry_id: randomUUID() },
           preview_accounting_entry: { ...scope, p_entry: entryOf(books) },
@@ -2233,16 +2234,8 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     });
 
     it("goes back only while the books hold no entry, and leaves them as they were", async () => {
-      const down = readFileSync(
-        path.resolve(
-          import.meta.dirname,
-          "../../../../supabase/migrations",
-          `rollback_${NATIVE_MIGRATION}`,
-        ),
-        "utf-8",
-      )
-        .replace(/^BEGIN;$/mu, "")
-        .replace(/^COMMIT;$/mu, "");
+      const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
+      const postingUndone = sqlOf(`rollback_${POSTING_MIGRATION}`);
 
       await inBooks(db, async (books) => {
         await db.query("SAVEPOINT empty");
@@ -2255,6 +2248,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
            DELETE FROM ${LINES};
            DELETE FROM ${ENTRIES};`,
         );
+        await db.query(postingUndone);
         await db.query(down);
 
         const { rows } = await db.query(

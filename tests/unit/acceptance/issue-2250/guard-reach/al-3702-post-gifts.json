@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-3702: posting a release asks where one line of a gift stands in the books, and reading an entry asks which contribution and release it comes from. Both are postgres-owned private invokers that write nothing. The first reads no rows at all; the second reads the entered organization and answers identifiers and a number only."
+  ],
+  "entries": [
+    "private.accounting_gift_line_credit(boolean,text,text,text) EXECUTE",
+    "private.native_entry_source(uuid,uuid) EXECUTE"
+  ]
+}
