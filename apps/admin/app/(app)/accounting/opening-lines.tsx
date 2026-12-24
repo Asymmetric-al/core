@@ -83,8 +83,7 @@ function Facts({
             href={`/contributions/${line.giftId}`}
             className="underline underline-offset-4"
           >
-            Open the gift
-            <span className="sr-only"> of line {line.line}</span>
+            Open the gift <span className="sr-only">of line {line.line}</span>
           </Link>
         </p>
       ) : null}

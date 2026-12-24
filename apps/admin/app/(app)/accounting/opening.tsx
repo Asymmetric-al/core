@@ -10,7 +10,14 @@ import { downloadCSV } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, CircleCheck } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps, ReactNode, RefObject, SubmitEvent } from "react";
 
 import {
@@ -453,12 +460,38 @@ function OpeningContent({
   const linesId = `${id}-lines`;
   const place = useMemo(() => headingAt(focusOn, linesId), [focusOn, linesId]);
 
+  const close = () => {
+    setEditing(null);
+
+    requestAnimationFrame(() => {
+      const { activeElement, body } = document;
+
+      if (activeElement === body || activeElement?.id === linesId) {
+        place.current?.focus();
+      }
+    });
+  };
+
   const { sending, problem, saved, reset } = useChange(
     RULES,
     { review, answers },
     place,
-    () => setEditing(null),
+    close,
   );
+
+  const typedSince = useRef(false);
+
+  const settle = useEffectEvent(() => sending.onStored(!typedSince.current));
+
+  useEffect(() => {
+    if (sending.stored !== null) {
+      settle();
+    }
+  }, [sending.stored]);
+
+  const noteTyping = () => {
+    typedSince.current = true;
+  };
 
   const nameOf = fundNames(review);
   const lines = review.lines.map((line) => plainLine(line));
@@ -484,6 +517,7 @@ function OpeningContent({
   const send = (part: Part, focus: string, change: Partial<OpeningChange>) => {
     setFocusOn(focus);
     setSavedAt(part);
+    typedSince.current = false;
 
     sending.send({
       legalEntityId: review.legalEntityId,
@@ -577,36 +611,38 @@ function OpeningContent({
 
   if (mayEdit && editing?.kind === "answers" && kinds !== null) {
     return (
-      <BooksForm
-        books={books}
-        kinds={kinds}
-        withBalances
-        prepared={{
-          preparation: review.preparation,
-          answers,
-          openingPackage: packageOf(review),
-        }}
-        pending={sending.pending}
-        onPrepare={(next) => {
-          if (next.action === "prepare") {
-            send("answers", `${id}-prepared`, {
-              ...next.body,
-              answers: {
-                ...next.body.answers,
-                openingPackage: packageOf(review),
-              },
-            });
-          }
-        }}
-        onCancel={leave}
-      >
-        {problemAt("answers")}
-      </BooksForm>
+      <div onChangeCapture={noteTyping}>
+        <BooksForm
+          books={books}
+          kinds={kinds}
+          withBalances
+          prepared={{
+            preparation: review.preparation,
+            answers,
+            openingPackage: packageOf(review),
+          }}
+          pending={sending.pending}
+          onPrepare={(next) => {
+            if (next.action === "prepare") {
+              send("answers", `${id}-prepared`, {
+                ...next.body,
+                answers: {
+                  ...next.body.answers,
+                  openingPackage: packageOf(review),
+                },
+              });
+            }
+          }}
+          onCancel={leave}
+        >
+          {problemAt("answers")}
+        </BooksForm>
+      </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-8" onChangeCapture={noteTyping}>
       {deciding === null ? children : null}
       {saved}
       <StillMissing id={id} review={review} />
