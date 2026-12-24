@@ -429,13 +429,13 @@ A new function can need one line of test data. The failing test lists what is mi
 
 `foreign-id-allowed.ts` holds the only exceptions, each with its reason. The sweep fails when an entry, a table in an entry or an audited answer is no longer seen, and when a function listed as unreached reaches the caller's rows. So the lists describe only what happens today.
 
-| List                   | What it allows                                                                                                                                                                                                                            |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_BY_DESIGN`     | A public function that answers for the web address or site it is sent                                                                                                                                                                     |
-| `WRITES_BY_DESIGN`     | A write in another organization that the product intends, per table                                                                                                                                                                       |
-| `OPEN_DEFECT_WRITES`   | A write in another organization that is a known defect, with its finding. Only FR-128 is here: `evaluate_eve_model_policy_draft_for_session` records an evaluation on another organization's model policy. Remove the entry with the fix. |
-| `GHOST_DIFF_ALLOWLIST` | One audited answer that tells a foreign ID from a made-up one, per argument                                                                                                                                                               |
-| `UNREACHED_OWN_CALLS`  | A function whose own call reaches none of the caller's rows, and why. The sweep proves little about these                                                                                                                                 |
+| List                   | What it allows                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_BY_DESIGN`     | A public function that answers for the web address or site it is sent                                                |
+| `WRITES_BY_DESIGN`     | A write in another organization that the product intends, per table                                                  |
+| `OPEN_DEFECT_WRITES`   | A write in another organization that is a known defect, with its finding. Empty today. Remove an entry with its fix. |
+| `GHOST_DIFF_ALLOWLIST` | One audited answer that tells a foreign ID from a made-up one, per argument                                          |
+| `UNREACHED_OWN_CALLS`  | A function whose own call reaches none of the caller's rows, and why. The sweep proves little about these            |
 
 Adding an entry is a security decision. Do not add one to make the test pass.
 
