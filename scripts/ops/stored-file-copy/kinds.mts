@@ -65,6 +65,12 @@ SELECT tenant_id, storage_key AS key, byte_size AS bytes, sha256,
 FROM public.gift_receipt_files
 WHERE status = 'ready'`;
 
+const PRIVATE_FILE_ROWS = `
+SELECT tenant_id, object_key AS key, byte_size AS bytes, sha256,
+  'needed' AS state
+FROM private.stored_files
+WHERE bucket = 'private-files' AND status = 'ready'`;
+
 export const STORED_FILE_KINDS: readonly StoredFileKind[] = [
   {
     bucket: "cms-media",
@@ -81,6 +87,14 @@ export const STORED_FILE_KINDS: readonly StoredFileKind[] = [
     basis: "rows",
     reason: "Issued receipts. Core never changes or removes one.",
     rowsSql: GIFT_FILE_ROWS,
+  },
+  {
+    bucket: "private-files",
+    action: "copy",
+    basis: "rows",
+    reason:
+      "Evidence an organization keeps, such as bank statements. Core never changes or removes a kept file. An upload nobody kept is not copied.",
+    rowsSql: PRIVATE_FILE_ROWS,
   },
   {
     bucket: "email-assets",

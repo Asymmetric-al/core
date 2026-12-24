@@ -336,6 +336,11 @@ const jsonArguments = {
   "staff_giving_report_snapshot.filters": {
     names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
   },
+  "stage_accounting_connection.companies": {
+    namesNoRow:
+      "Companies at the accounting provider, stored on the sign-in and never looked up in Core",
+    value: [{ external_id: "9130347", name: "Sweep company" }],
+  },
   "stage_data_import_rows.rows": {
     namesNoRow: "Checked file rows: stored by their number, nothing looked up",
     value: [],
