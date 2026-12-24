@@ -14,10 +14,10 @@ export function useDocumentLockRelease({
   apiRoute: string;
   collection: WebStudioCollectionConfig["slug"];
   documentId: string | null;
-  holder: string | null;
+  holder: string | number | null;
 }) {
   useEffect(() => {
-    if (!documentId || !holder) {
+    if (!documentId || holder === null) {
       return () => undefined;
     }
 
@@ -25,7 +25,7 @@ export function useDocumentLockRelease({
       const ownLock = new URLSearchParams({
         "where[document.relationTo][equals]": collection,
         "where[document.value][equals]": documentId,
-        "where[user.value][equals]": holder,
+        "where[user.value][equals]": String(holder),
       });
 
       const address = formatAdminURL({
