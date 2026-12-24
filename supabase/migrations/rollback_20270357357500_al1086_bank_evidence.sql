@@ -1,4 +1,4 @@
--- Rollback of 20270357357000_al1086_bank_evidence.sql. Operator use only; the
+-- Rollback of 20270357357500_al1086_bank_evidence.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any bank account or uploaded statement file exists, because every
