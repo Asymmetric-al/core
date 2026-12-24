@@ -1,4 +1,4 @@
-## AL-3702 the entries of Native books: posting, preview and correction
+## AL-3702 the accounting entries of Native books: posting, preview and correction
 
 | Function                                                                                             | Security | EXECUTE grantees (exact)                |
 | ---------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
