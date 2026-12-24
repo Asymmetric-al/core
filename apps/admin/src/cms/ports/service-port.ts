@@ -10,7 +10,7 @@ import {
 } from "../../../lib/value-guards";
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
-import { readInstant, sameInstant } from "../stale-document";
+import { pageVersionSave, sameInstant } from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
 import {
   payloadDocumentSchema,
@@ -542,24 +542,6 @@ export type PublishPageVersion = {
   updatedAt: string | null;
   version: JsonBodyObject;
 };
-
-const savedAtValue = z
-  .union([z.string(), z.date()])
-  .nullish()
-  .catch(null)
-  .transform(readInstant);
-
-export const pageVersionSave = z
-  .object({
-    updatedAt: savedAtValue,
-    version: z.object({ updatedAt: savedAtValue }).nullish().catch(null),
-  })
-  .transform(({ updatedAt, version }) => {
-    const instant = version?.updatedAt ?? updatedAt;
-
-    return instant === null ? null : new Date(instant).toISOString();
-  })
-  .catch(null);
 
 export type ReadPublishDocumentsResult =
   | {

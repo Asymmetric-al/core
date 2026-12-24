@@ -16,13 +16,14 @@ import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { readPagePublication } from "./page-publication";
 import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
-import { pageVersionSave, readPublishDocuments } from "./ports/service-port";
+import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
   normalizeSitePagePath,
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
+import { pageVersionSave } from "./stale-document";
 import {
   openCoreSession,
   readLiveSitePages,

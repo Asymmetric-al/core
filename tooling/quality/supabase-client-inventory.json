@@ -129,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 150,
+    "line": 151,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -138,7 +138,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 151,
+    "line": 152,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -147,7 +147,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 360,
+    "line": 361,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -156,7 +156,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 620,
+    "line": 621,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -165,7 +165,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 719,
+    "line": 720,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -174,7 +174,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 857,
+    "line": 858,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",

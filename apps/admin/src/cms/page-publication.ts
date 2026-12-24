@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { isCallable, isString } from "../../lib/value-guards";
 
-import { pageVersionSave } from "./ports/service-port";
+import { pageVersionSave } from "./stale-document";
 
 import type { CoreSession } from "./tenancy/core-session";
 import type {
