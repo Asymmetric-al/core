@@ -100,6 +100,25 @@ const confirmSchema = z.strictObject({
   planRevision: z.int().positive(),
 });
 
+function takeIn(body: AsyncIterable<Uint8Array>, sizeBytes: number) {
+  let received = 0;
+
+  return {
+    async *parts() {
+      for await (const part of body) {
+        received += part.byteLength;
+
+        if (received > sizeBytes) {
+          return;
+        }
+
+        yield part;
+      }
+    },
+    holdsAll: (stored: number) => stored === sizeBytes && received <= sizeBytes,
+  };
+}
+
 const plain = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
 
@@ -344,17 +363,23 @@ export function createImportCommands({
         return refuse("changed_elsewhere");
       }
 
+      const taken = takeIn(body, sizeBytes);
+
       const stored = await opened.owners.custody.store({
         tenantId: caller.subject.tenantId,
         importId: target.importId,
         operationId: target.operationId,
-        body,
+        body: taken.parts(),
       });
 
       const held = acceptFile(fileType, stored.sizeBytes, []);
 
       if ("outcome" in held) {
         return held;
+      }
+
+      if (!taken.holdsAll(stored.sizeBytes)) {
+        return refuse("file_incomplete");
       }
 
       return await opened.records.recordFile(target, {

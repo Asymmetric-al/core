@@ -121,7 +121,7 @@ const NO_PLAN = {
   needs_fixing_count: null,
 };
 
-export function memoryWorld(A?: string): World {
+export function memoryWorld(A?: string, person = randomUUID()): World {
   const switches = switchWorld(A);
   const workflows = workflowWorld(switches.A, switches.B);
   const imports = new Map<string, Stored>();
@@ -129,7 +129,7 @@ export function memoryWorld(A?: string): World {
   const active = new Set<string>();
 
   const people = new Map([
-    [switches.A, randomUUID()],
+    [switches.A, person],
     [switches.B, randomUUID()],
   ]);
 

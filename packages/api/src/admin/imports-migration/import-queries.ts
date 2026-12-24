@@ -8,6 +8,7 @@ import type { ImportCaller, ImportCommandPorts } from "./import-commands";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
+import type { PeopleField } from "./import-owners";
 import {
   createImportRecords,
   ROW_OUTCOMES,
@@ -58,14 +59,20 @@ export interface ImportView {
     readonly label: string;
   };
   readonly revision: number;
+  readonly confirmed: boolean;
   readonly plan: ImportRecord["plan"];
   readonly outcomes: { readonly written: number; readonly notWritten: number };
   readonly confirm: string | undefined;
   readonly notice: string | undefined;
   readonly prepared:
     | {
+        readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
         readonly mapping: ImportMapping | undefined;
+        readonly fields: readonly Pick<
+          PeopleField,
+          "key" | "label" | "required"
+        >[];
       }
     | undefined;
 }
@@ -128,6 +135,16 @@ export function createImportQueries({
     );
   };
 
+  const fieldsFor = async (subject: AccessSubject) => {
+    const catalog = await owners?.peopleFields(subject);
+
+    return (catalog?.fields ?? []).map(({ key, label, required }) => ({
+      key,
+      label,
+      required,
+    }));
+  };
+
   return {
     async offeredKinds({
       subject,
@@ -188,12 +205,19 @@ export function createImportQueries({
         kind: { kind, label: KIND_WORDS[kind] },
         status: { code: status, label: STATUS_WORDS[status] },
         revision: record.revision,
+        confirmed,
         plan,
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
         notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
         prepared: (await holds(subject, "imports.prepare"))
-          ? { fileName: record.file?.name, mapping: mapping ?? undefined }
+          ? {
+              hasFile: record.file !== undefined,
+              fileName: record.file?.name,
+              mapping: mapping ?? undefined,
+              fields:
+                mapping === null || confirmed ? [] : await fieldsFor(subject),
+            }
           : undefined,
       };
     },

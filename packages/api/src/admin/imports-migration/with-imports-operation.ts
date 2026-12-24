@@ -13,7 +13,7 @@ import type { TelemetryPorts } from "./telemetry";
 
 export interface ImportsOperationContext extends Pick<
   OperationContext,
-  "auth" | "request" | "requestId"
+  "auth" | "request" | "requestId" | "sessionClient"
 > {
   readonly audit: ReturnType<typeof safeAudit>;
 }
@@ -35,13 +35,14 @@ export function withImportsOperation(
   const telemetry = createTelemetry(ports.telemetry);
 
   return withOperation(
-    async ({ auth, request, requestId, audit }) => {
+    async ({ auth, request, requestId, audit, sessionClient }) => {
       try {
         const response = await handler({
           auth,
           request,
           requestId,
           audit: safeAudit(audit),
+          sessionClient,
         });
 
         if (response.status >= 400) {
