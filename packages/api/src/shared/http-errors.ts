@@ -378,6 +378,15 @@ export function toApiHttpError(
     });
   }
 
+  if (error instanceof Error && error.name === "SessionEndedError") {
+    return new ApiHttpError(
+      401,
+      "Sign in again.",
+      SESSION_CACHE_HEADERS,
+      "SESSION_EXPIRED",
+    );
+  }
+
   if (isSessionUnavailable(error)) {
     return new ApiHttpError(
       503,
