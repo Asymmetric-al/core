@@ -696,6 +696,12 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(owing(3000, 2400)).resolves.toEqual([]);
           await expect(
+            owing(3000, 2401, [
+              carried(DISPUTED, org.fund, 5400, { gift_id: gift }),
+              carried(NET_ASSETS, org.fund, -5400),
+            ]),
+          ).resolves.toMatchObject([{ line: 2 }, { line: 3 }]);
+          await expect(
             owing(5400, 100, [
               carried(BANK, wells, 3600),
               carried(HELD, wells, -3600, { gift_id: gift }),

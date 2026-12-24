@@ -11576,7 +11576,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/accounting-reports-harness.ts",
     "scope": "test",
-    "line": 104,
+    "line": 114,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
