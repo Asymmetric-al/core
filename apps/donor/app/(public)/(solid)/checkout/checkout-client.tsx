@@ -51,6 +51,13 @@ import {
   takeSecretFromAddress,
 } from "./checkout-gift-key";
 import type { GiftKeyInputs, StoredPayment } from "./checkout-gift-key";
+import {
+  FundTermsList,
+  fundTermsFrom,
+  sameTerms,
+  shownDigests,
+} from "./checkout-fund-terms";
+import type { FundTerms } from "./checkout-fund-terms";
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
   checkoutPath,
@@ -117,6 +124,7 @@ type Config =
       wayBackHost: string | null;
       recipientName: string | null;
       needsLegalName: boolean;
+      fundTerms: FundTerms[];
     };
 
 type ReadyConfig = Extract<Config, { state: "ready" }>;
@@ -145,7 +153,12 @@ type Outcome = {
   wayBack?: boolean;
   guestHost?: string;
   refusal?: GivingRefusal;
+  terms?: FundTerms[];
+  forGift?: string;
+  otherGiftNotice?: CheckoutNotice;
 };
+
+type EarlierTerms = { gift: string; terms: FundTerms[] };
 
 type WayBack = { host: string; href: string } | null;
 
@@ -224,6 +237,23 @@ const say = (text: string, final = false): Outcome => ({
 
 const paymentOver = (status: string) =>
   FINAL_STATES.has(status) || status === "canceled";
+
+function termsOutcome(
+  terms: FundTerms[],
+  unconfirmed: CheckoutNotice | undefined,
+): Outcome {
+  const changed =
+    terms.length > 0 ? CHECKOUT_WORDS.termsChanged : CHECKOUT_WORDS.termsGone;
+
+  return {
+    notice: {
+      tone: "info",
+      text: unconfirmed ? `${changed} ${unconfirmed.text}` : changed,
+    },
+    final: false,
+    terms,
+  };
+}
 
 function outcomeOf(payment: HeldPayment): Outcome {
   return {
@@ -467,6 +497,7 @@ type DonateRequestPayload = {
   challengeToken: string;
   sourceSiteId?: string;
   repeatDecision?: RepeatDecision;
+  fundTerms?: ReturnType<typeof shownDigests>;
 };
 
 function askGiving(
@@ -536,6 +567,7 @@ function readyConfigOf(
     wayBackHost: isCheckoutString(body.wayBackHost) ? body.wayBackHost : null,
     recipientName: recipientName || null,
     needsLegalName: surface === "donor_account" && body.needsLegalName === true,
+    fundTerms: fundTermsFrom(body.fundTerms),
   };
 }
 
@@ -799,6 +831,12 @@ function GiveForm(props: {
   donorDetails: ReturnType<typeof useDonorDetails>;
   monthlyStart: string | null;
   onScheduleChanged: (date: string) => void;
+  recipientName: string | null;
+  fundTerms: FundTerms[];
+  currentTerms: FundTerms[];
+  onTermsChanged: (terms: FundTerms[]) => void;
+  earlierTerms: EarlierTerms | null;
+  onEarlierTerms: (earlier: EarlierTerms | null) => void;
   client: CheckoutPageClientProps;
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
@@ -867,9 +905,9 @@ function GiveForm(props: {
 
   const signedIn = props.mode === "signed_in";
   const needsLegalName = signedIn && props.config.needsLegalName;
-  const shown = touched ? outcome : (outcome ?? props.heldOutcome);
-  const { onFinal, onBusy } = props;
-  const isFinal = Boolean(shown?.final);
+  const last = touched ? outcome : (outcome ?? props.heldOutcome);
+  const { onFinal, onBusy, earlierTerms, onEarlierTerms } = props;
+  const isFinal = Boolean(last?.final);
   useEffect(() => {
     onFinal(isFinal);
   }, [onFinal, isFinal]);
@@ -954,6 +992,7 @@ function GiveForm(props: {
 
     if (payment.status === "canceled") {
       setEarlierSchedule(null);
+      onEarlierTerms(null);
       Promise.resolve(forgetGiftKey(safeStorage("local"), key)).catch(
         () => undefined,
       );
@@ -1034,6 +1073,7 @@ function GiveForm(props: {
     const { code, type, message } = confirmed.error;
 
     if (code === "payment_intent_authentication_failure") {
+      pageGifts.markUnpaid(safeStorage("local"), key);
       setOutcome(say(CHECKOUT_WORDS.cancelled));
 
       return;
@@ -1042,6 +1082,8 @@ function GiveForm(props: {
     if (type === "card_error") {
       if (signedIn && code === "card_declined") {
         await pageGifts.markKnown(safeStorage("local"), key);
+      } else {
+        pageGifts.markUnpaid(safeStorage("local"), key);
       }
 
       if (gone()) {
@@ -1093,7 +1135,7 @@ function GiveForm(props: {
           props.client.link.target?.kind === "missionary"
             ? "missionary"
             : "fund",
-          props.config.recipientName,
+          props.recipientName,
         ),
         (cents) => formatCurrency(cents / 100),
       )
@@ -1149,6 +1191,22 @@ function GiveForm(props: {
     setRepeat(null);
   }, [termsKey]);
 
+  useEffect(() => {
+    if (earlierTerms && earlierTerms.gift !== termsKey) {
+      onEarlierTerms(null);
+    }
+  }, [earlierTerms, onEarlierTerms, termsKey]);
+
+  const isPastGift =
+    last?.forGift !== undefined &&
+    (last.forGift !== termsKey || earlierTerms?.gift !== termsKey);
+
+  const otherGift: Outcome | null = last?.otherGiftNotice
+    ? { notice: last.otherGiftNotice, final: false }
+    : null;
+
+  const shown = isPastGift ? otherGift : last;
+
   const stopRepeat = () => {
     if (!repeat || giving.current) {
       return;
@@ -1157,6 +1215,7 @@ function GiveForm(props: {
     openRepeatKey.current = null;
     focusGive.current = true;
     setRepeat(null);
+    onEarlierTerms(null);
     Promise.resolve(
       forgetGiftKey(safeStorage("local"), repeat.key, safeStorage("session")),
     ).catch(() => undefined);
@@ -1290,6 +1349,7 @@ function GiveForm(props: {
       const claimed = await pageGifts
         .claim(giftInputs(), shared, {
           anchorDate: schedule?.todayDate,
+          fundTerms: props.currentTerms,
           tab,
           target: props.scope,
           owner: sessionOwner,
@@ -1324,6 +1384,44 @@ function GiveForm(props: {
         pageGifts.release(key);
         setEarlierSchedule({ terms: termsKey, date: claimed.anchorDate });
         setOutcome(say(CHECKOUT_WORDS.earlierSchedule));
+
+        return;
+      }
+
+      if (claimed.fundTerms && !sameTerms(claimed.fundTerms, props.fundTerms)) {
+        const unconfirmed: CheckoutNotice | undefined = pageGifts.mayBePaid(
+          shared,
+          key,
+          [props.scope, props.oldScope],
+        )
+          ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
+          : undefined;
+
+        if (sameTerms(claimed.fundTerms, props.currentTerms)) {
+          pageGifts.release(key);
+          onEarlierTerms(null);
+          setOutcome(termsOutcome(claimed.fundTerms, unconfirmed));
+
+          return;
+        }
+
+        const earlier =
+          claimed.fundTerms.length > 0
+            ? CHECKOUT_WORDS.earlierTerms
+            : CHECKOUT_WORDS.earlierNoTerms;
+
+        pageGifts.release(key);
+        onEarlierTerms({ gift: termsKey, terms: claimed.fundTerms });
+        setOutcome({
+          notice: {
+            tone: "info",
+            text: unconfirmed ? `${earlier} ${unconfirmed.text}` : earlier,
+          },
+          final: false,
+          terms: claimed.fundTerms,
+          forGift: termsKey,
+          otherGiftNotice: unconfirmed,
+        });
 
         return;
       }
@@ -1469,6 +1567,7 @@ function GiveForm(props: {
 
       const sentTerms = termsKey;
       const previouslyUnresolved = pageGifts.mayHavePayment(shared, key);
+      const previouslyMayBePaid = pageGifts.mayBePaid(shared, key, []);
 
       const sending = await pageGifts.beginSending(
         shared,
@@ -1514,6 +1613,10 @@ function GiveForm(props: {
 
       if (props.sourceSiteId) {
         donatePayload.sourceSiteId = props.sourceSiteId;
+      }
+
+      if (props.fundTerms.length > 0) {
+        donatePayload.fundTerms = shownDigests(props.fundTerms);
       }
 
       if (decision && signedIn) {
@@ -1572,6 +1675,7 @@ function GiveForm(props: {
           }
 
           setEarlierSchedule(null);
+          onEarlierTerms(null);
           props.onScheduleChanged(answer.anchorDate);
           setOutcome(say(CHECKOUT_WORDS.scheduleChanged));
 
@@ -1579,8 +1683,8 @@ function GiveForm(props: {
         }
 
         if (
-          !previouslyUnresolved &&
-          !(schedule && answer.error === "payment_unconfirmed") &&
+          !previouslyMayBePaid &&
+          answer.error !== "payment_unconfirmed" &&
           response.status < 500 &&
           isCheckoutString(answer.error)
         ) {
@@ -1588,6 +1692,40 @@ function GiveForm(props: {
         }
 
         if (gone()) {
+          return;
+        }
+
+        if (response.status === 409 && answer.error === "terms_changed") {
+          const terms = fundTermsFrom(answer.fundTerms);
+
+          const unconfirmed: CheckoutNotice | undefined = pageGifts.mayBePaid(
+            shared,
+            key,
+            [props.scope, props.oldScope],
+          )
+            ? { tone: "error", text: CHECKOUT_WORDS.earlierUnconfirmed }
+            : undefined;
+
+          if (!pageGifts.replaceTerms(shared, key, terms)) {
+            if (pageGifts.mayHavePayment(shared, key)) {
+              pageGifts.release(key);
+              setOutcome(say(notStoredWords(true)));
+
+              return;
+            }
+
+            await forgetGiftKey(shared, key, tab);
+
+            if (gone()) {
+              return;
+            }
+          }
+
+          pageGifts.release(key);
+          onEarlierTerms(null);
+          props.onTermsChanged(terms);
+          setOutcome(termsOutcome(terms, unconfirmed));
+
           return;
         }
 
@@ -1601,6 +1739,7 @@ function GiveForm(props: {
             return;
           }
 
+          onEarlierTerms(null);
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1625,6 +1764,7 @@ function GiveForm(props: {
           );
         } else if (refusal.error === "gift_closed") {
           setEarlierSchedule(null);
+          onEarlierTerms(null);
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1723,6 +1863,7 @@ function GiveForm(props: {
       const paymentToRemember: StoredPayment = {
         key,
         anchorDate: schedule?.todayDate,
+        fundTerms: claimed.fundTerms,
         digest,
         clientSecret,
         account,
@@ -1793,6 +1934,7 @@ function GiveForm(props: {
         wayBack={props.wayBack}
         onAgain={() => {
           setEarlierSchedule(null);
+          onEarlierTerms(null);
           forgetPayment(safeStorage("session"));
 
           if (shown.key) {
@@ -2040,7 +2182,12 @@ function GiveForm(props: {
             variant={shown.notice.tone === "error" ? "destructive" : "default"}
             role="none"
           >
-            <AlertDescription>{noticeText}</AlertDescription>
+            <AlertDescription>
+              <div className="flex flex-col gap-1 wrap-anywhere">
+                <p>{noticeText}</p>
+                {shown.terms ? <FundTermsList terms={shown.terms} /> : null}
+              </div>
+            </AlertDescription>
             {shown.wayBack &&
             props.wayBack &&
             !props.paymentUnknown &&
@@ -2105,6 +2252,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [monthly, setMonthly] = useState(link.monthly);
   const donorDetails = useDonorDetails();
   const [updatedStart, setUpdatedStart] = useState<string | null>(null);
+  const [updatedTerms, setUpdatedTerms] = useState<FundTerms[] | null>(null);
+  const [earlierTerms, setEarlierTerms] = useState<EarlierTerms | null>(null);
 
   const [amountText, setAmountText] = useState(
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
@@ -2681,6 +2830,17 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       </Alert>
     ) : null;
 
+  const givenTerms = config.state === "ready" ? config.fundTerms : [];
+  const currentTerms = updatedTerms ?? givenTerms;
+  const fundTerms = earlierTerms?.terms ?? currentTerms;
+  const givenName = config.state === "ready" ? config.recipientName : null;
+
+  const currentName = updatedTerms
+    ? (updatedTerms.at(0)?.name ?? null)
+    : givenName;
+
+  const recipientName = earlierTerms?.terms.at(0)?.name ?? currentName;
+
   let detailsSection: React.ReactNode = null;
 
   if (showDetails && link.target) {
@@ -2689,9 +2849,26 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     ) : (
       <>
         {config.state === "ready" ? (
-          <p className="text-base font-medium">
-            {recipientLine(link.target.kind, config.recipientName)}
-          </p>
+          <div className="flex flex-col gap-3">
+            <p className="text-base font-medium">
+              {recipientLine(link.target.kind, recipientName)}
+            </p>
+            {fundTerms.length > 0 ? (
+              <div
+                role="group"
+                aria-labelledby="checkout-purpose-label"
+                className="flex flex-col gap-1"
+              >
+                <p
+                  id="checkout-purpose-label"
+                  className="text-sm text-muted-foreground"
+                >
+                  {CHECKOUT_WORDS.purposeLabel}
+                </p>
+                <FundTermsList terms={fundTerms} />
+              </div>
+            ) : null}
+          </div>
         ) : null}
         <Field>
           <FieldLabel htmlFor="checkout-amount">Amount (USD)</FieldLabel>
@@ -2840,6 +3017,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               donorDetails={donorDetails}
               monthlyStart={updatedStart ?? readyConfig.monthlyStart}
               onScheduleChanged={setUpdatedStart}
+              recipientName={recipientName}
+              fundTerms={fundTerms}
+              currentTerms={currentTerms}
+              onTermsChanged={setUpdatedTerms}
+              earlierTerms={earlierTerms}
+              onEarlierTerms={setEarlierTerms}
               client={{ ...props, signedInEmail: email }}
               config={readyConfig}
               amountCents={cents}

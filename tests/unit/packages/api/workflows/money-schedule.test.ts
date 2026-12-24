@@ -2720,7 +2720,7 @@ describe("AL-2671 FR-33: one run posts due gifts page after page within its own 
     );
   });
 
-  it("a queue read that fails leaves the run's posts in place and says the rest is unknown", async () => {
+  it("a next page of the queue that cannot be read leaves the run's posts in place, says the rest is unknown, and fails the part with a code (AL-2671 FR-149)", async () => {
     const queue = queueRpc(gifts(60));
 
     const rpc: MoneyScheduleRpc = async (fn, args) =>
@@ -2731,11 +2731,11 @@ describe("AL-2671 FR-33: one run posts due gifts page after page within its own 
     const result = await runMoneySchedule(deps({}, rpc));
 
     expect(posting(result)).toMatchObject({
-      status: "done",
+      status: "failed",
       handled: 25,
       due: null,
       oldestDueSeconds: null,
-      error: "auto_post_due_work_failed canceled",
+      error: "auto_post_due_work_failed 57014",
     });
   });
 });

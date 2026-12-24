@@ -19,6 +19,7 @@ const isLocalStack = () =>
   ["127.0.0.1", "localhost", "[::1]"].includes(new URL(API).hostname);
 
 const CONTENTS = `al3552-private-file-${randomUUID()}`;
+const NEIGHBOUR_CONTENTS = `al3552-neighbour-file-${randomUUID()}`;
 const organization = randomUUID();
 const otherOrganization = randomUUID();
 const file = randomUUID();
@@ -64,6 +65,7 @@ const PEOPLE = {
 const files = Object.entries(PRIVATE_FILES).map(([bucket, stored]) => ({
   bucket,
   ...stored,
+  neighbour: stored.path.replace(organization, otherOrganization),
 }));
 
 test.runIf(process.env.GITHUB_JOB === "local-supabase" && !READY)(
@@ -79,6 +81,7 @@ describe.skipIf(!READY)(
     }
 
     const db = new Client({ connectionString: DATABASE });
+    let accepted = false;
     const people: string[] = [];
     const tokens = new Map<string, string>();
 
@@ -163,6 +166,8 @@ describe.skipIf(!READY)(
         throw new Error("Refusing to seed a database that is not disposable");
       }
 
+      accepted = true;
+
       await db.query(
         `insert into public.tenants (id, name, slug, status)
          select id, 'AL-3552 files', 'al3552-files-' || id, 'active'
@@ -183,36 +188,85 @@ describe.skipIf(!READY)(
         );
       }
 
-      for (const { bucket, path, type } of files) {
-        const stored = await storageAs(SERVICE)
-          .from(bucket)
-          .upload(path, new Blob([CONTENTS], { type }), { contentType: type });
+      for (const { bucket, path, neighbour, type } of files) {
+        for (const [place, contents] of [
+          [path, CONTENTS],
+          [neighbour, NEIGHBOUR_CONTENTS],
+        ] as const) {
+          const stored = await storageAs(SERVICE)
+            .from(bucket)
+            .upload(place, new Blob([contents], { type }), {
+              contentType: type,
+            });
 
-        if (stored.error) {
-          throw stored.error;
+          if (stored.error) {
+            throw stored.error;
+          }
         }
       }
     });
 
+    async function removeEverythingOwned() {
+      const { admin } = createClient<Database>(API, SERVICE, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }).auth;
+
+      const steps = [
+        ...files.map(({ bucket, path, neighbour }) => async () => {
+          const { error } = await storageAs(SERVICE)
+            .from(bucket)
+            .remove([path, neighbour]);
+
+          if (error) {
+            throw error;
+          }
+        }),
+        async () => {
+          await db.query(
+            "delete from authz.memberships where user_id = any($1)",
+            [people],
+          );
+        },
+        async () => {
+          await db.query("delete from public.tenants where id = any($1)", [
+            [organization, otherOrganization],
+          ]);
+        },
+        ...people.map((id) => async () => {
+          const { error } = await admin.deleteUser(id);
+
+          if (error) {
+            throw error;
+          }
+        }),
+      ];
+
+      const failures: unknown[] = [];
+
+      for (const step of steps) {
+        try {
+          await step();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+
+      if (failures.length > 0) {
+        throw new AggregateError(
+          failures,
+          "The clean-up left something behind",
+        );
+      }
+    }
+
     afterAll(async () => {
-      for (const { bucket, path } of files) {
-        await storageAs(SERVICE).from(bucket).remove([path]);
+      try {
+        if (accepted) {
+          await removeEverythingOwned();
+        }
+      } finally {
+        await db.end();
       }
-
-      await db.query("delete from authz.memberships where user_id = any($1)", [
-        people,
-      ]);
-      await db.query("delete from public.tenants where id = any($1)", [
-        [organization, otherOrganization],
-      ]);
-
-      const admin = createClient<Database>(API, SERVICE).auth.admin;
-
-      for (const id of people) {
-        await admin.deleteUser(id);
-      }
-
-      await db.end();
     });
 
     it("knows every private bucket, and email pictures are the only public one", async () => {
@@ -270,7 +324,7 @@ describe.skipIf(!READY)(
 
     it.each(files)(
       "opens a link to the $bucket file only for the file it was signed for",
-      async ({ bucket, path }) => {
+      async ({ bucket, path, neighbour }) => {
         const signed = await storageAs(SERVICE)
           .from(bucket)
           .createSignedUrl(path, 60);
@@ -279,13 +333,16 @@ describe.skipIf(!READY)(
         const opened = await fetch(link);
         await expect(opened.text()).resolves.toBe(CONTENTS);
 
-        const neighbour = files.find((other) => other.bucket !== bucket);
-        expect(neighbour).toBeDefined();
+        const beside = await storageAs(SERVICE)
+          .from(bucket)
+          .download(neighbour);
 
-        link.pathname = `/storage/v1/object/sign/${neighbour?.bucket}/${neighbour?.path}`;
+        await expect(beside.data?.text()).resolves.toBe(NEIGHBOUR_CONTENTS);
+
+        link.pathname = `/storage/v1/object/sign/${bucket}/${neighbour}`;
         const moved = await fetch(link);
         expect(moved.status).toBe(400);
-        await expect(moved.text()).resolves.not.toContain(CONTENTS);
+        await expect(moved.text()).resolves.not.toContain(NEIGHBOUR_CONTENTS);
       },
     );
   },
