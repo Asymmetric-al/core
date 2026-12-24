@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -32,6 +33,26 @@ vi.mock("next/navigation", () => ({
     return navigation.pathname;
   },
 }));
+
+const router = {
+  asPath: "/",
+  back: vi.fn(),
+  basePath: "",
+  beforePopState: vi.fn(),
+  events: { emit: vi.fn(), off: vi.fn(), on: vi.fn() },
+  forward: vi.fn(),
+  isFallback: false,
+  isLocaleDomain: false,
+  isPreview: false,
+  isReady: true,
+  pathname: "/",
+  prefetch: vi.fn(async () => undefined),
+  push: vi.fn(async () => true),
+  query: {},
+  reload: vi.fn(),
+  replace: vi.fn(async () => true),
+  route: "/",
+};
 
 let root: Root | undefined;
 
@@ -356,4 +377,43 @@ test("updates mounted header menu and footer brand immediately when a navigated 
   expect(screen.getByRole("contentinfo").textContent).not.toContain(
     "Harbor Light Mission",
   );
+});
+
+test("AL-2671: a menu link to a place on a page is the browser's own link, which marks that place as the one asked for, and still closes the menu", async () => {
+  render(
+    <RouterContext.Provider value={router}>
+      <NavbarClient
+        navLinks={[
+          { label: "Mission", href: "/about" },
+          { label: "Give", href: "/#support-our-ministry" },
+        ]}
+        siteName="Give Hope"
+      />
+    </RouterContext.Provider>,
+  );
+
+  const press = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const menu = await screen.findByRole("dialog");
+    const link = within(menu).getByRole("link", { name });
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => {
+      link.dispatchEvent(click);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    return {
+      byRouter: click.defaultPrevented,
+      href: link.getAttribute("href"),
+    };
+  };
+
+  await expect(press("Give")).resolves.toEqual({
+    byRouter: false,
+    href: "/#support-our-ministry",
+  });
+  await expect(press("Mission")).resolves.toEqual({
+    byRouter: true,
+    href: "/about",
+  });
 });
