@@ -450,6 +450,37 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       });
     });
 
+    it("counts what went back in one Fund against that Fund alone", async () => {
+      await inTx(db, async () => {
+        const { org, fund } = await openingOrg(db);
+        const wells = await addFund(db, org);
+
+        const gift = await giftToFund(
+          db,
+          org,
+          fund,
+          YEAR_BEFORE,
+          50_000,
+          null,
+          { fund: wells, amount: 30_000 },
+        );
+
+        await changeOfGift(db, gift, "refund_reversal", -20_000, LAST_DAY);
+
+        const naming = async (of: string, balance: number) =>
+          await findingsOf(db, org, [
+            carried(BANK, of, balance),
+            carried(DUE, of, -balance, { gift_id: gift }),
+          ]);
+
+        await expect(naming(fund, 30_001)).resolves.toEqual([
+          { reason: "gift_amount_too_large", line: 2, amount: 1 },
+        ]);
+        await expect(naming(fund, 30_000)).resolves.toEqual([]);
+        await expect(naming(wells, 30_000)).resolves.toEqual([]);
+      });
+    });
+
     it("refuses any balance on a gift that went back in full", async () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);

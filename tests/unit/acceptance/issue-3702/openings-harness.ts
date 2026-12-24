@@ -314,6 +314,7 @@ export async function giftToFund(
   date: string,
   amount = 5000,
   donation: string | null = null,
+  second: { fund: string; amount: number } | null = null,
 ) {
   const donor = await addDonor(db, org.tenant);
   const gift = randomUUID();
@@ -329,15 +330,25 @@ export async function giftToFund(
       donor,
       org.entity,
       date,
-      amount,
+      amount + (second?.amount ?? 0),
       donation,
     ],
   );
   await db.query(
     `INSERT INTO public.posted_gift_lines
        (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount)
-     VALUES ($1, $2, $3, 'usd', 1, $4, $5)`,
-    [org.tenant, gift, org.entity, fund, amount],
+     SELECT $1, $2, $3, 'usd', line, target, cents
+       FROM (VALUES (1, $4::uuid, $5::bigint), (2, $6::uuid, $7::bigint)) AS given (line, target, cents)
+      WHERE target IS NOT NULL`,
+    [
+      org.tenant,
+      gift,
+      org.entity,
+      fund,
+      amount,
+      second?.fund ?? null,
+      second?.amount ?? null,
+    ],
   );
 
   return gift;
@@ -356,7 +367,7 @@ export async function changeOfGift(
        (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
         entry_kind, amount_delta_cents, source_key, effective_at)
      SELECT tenant_id, posted_gift_id, id, legal_entity_id, currency, $2, $3, gen_random_uuid()::text, $4
-       FROM public.posted_gift_lines WHERE posted_gift_id = $1`,
+       FROM public.posted_gift_lines WHERE posted_gift_id = $1 AND line_number = 1`,
     [gift, kind, amount, at],
   );
 }

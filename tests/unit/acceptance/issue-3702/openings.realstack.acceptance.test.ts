@@ -542,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
                 org.tenant,
                 org.entity,
               ]),
-            ).rejects.toThrow("another organization is entered");
+            ).rejects.toThrow(`${name}: another organization is entered`);
           });
         },
       );
