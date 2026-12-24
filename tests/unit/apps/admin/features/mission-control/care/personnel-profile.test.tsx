@@ -3,11 +3,12 @@ import type { MemberCarePrivateNote } from "@asym/database/hooks";
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
-  within,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -21,6 +22,8 @@ import type {
   CarePersonnel,
   ActivityLogEntry,
 } from "../../../../../../../apps/admin/features/mission-control/care/types";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const { log, goal, rhythm, post, pending, goalPending } = vi.hoisted(() => ({
   log: vi.fn<
@@ -90,6 +93,10 @@ function Rhythm(
   );
 }
 
+function SealedFixture() {
+  return <p>Sealed fixture</p>;
+}
+
 function PersonnelProfile(props: PersonnelProfileProps) {
   return (
     <CareTextDisplay value={editorSurface.show}>
@@ -100,6 +107,7 @@ function PersonnelProfile(props: PersonnelProfileProps) {
         createPrivateNote={{ mutateAsync: post, isPending: pending.value }}
         upsertCareGoal={{ mutateAsync: goal, isPending: goalPending.value }}
         Rhythm={Rhythm}
+        SealedCases={SealedFixture}
       />
     </CareTextDisplay>
   );

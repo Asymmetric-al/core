@@ -1,0 +1,357 @@
+"use client";
+
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useRef } from "react";
+
+import { ownApiFetch } from "@asym/database/own-api";
+import {
+  emergencyReviewsSchema,
+  sealedCareCaseSchema,
+  sealedCareCasesSchema,
+  sealedCareChangeSchema,
+  sealedCareEntryReceiptSchema,
+  sealedCareLogSchema,
+  sealedCarePeopleSchema,
+  startedEmergencySchema,
+  startedSealedCaseSchema,
+} from "@asym/database/sealed-care";
+
+import { runDetached } from "../detached";
+import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
+import { getAdminSurfaceQueryKey } from "../query-keys";
+
+import type { SealedCareRole } from "@asym/database/sealed-care";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { z, ZodType } from "zod";
+
+const CARE_API = "/api/admin/member-care";
+
+const sealedKey = (...parts: string[]) => [
+  ...getAdminSurfaceQueryKey("sealedCare"),
+  ...parts,
+];
+
+async function read<T>(
+  address: string,
+  schema: ZodType<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  const response = await ownApiFetch(`${CARE_API}/${address}`, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal,
+  });
+
+  return await parseJsonResponse(response, schema);
+}
+
+async function write<T>(
+  method: "DELETE" | "PATCH" | "POST" | "PUT",
+  address: string,
+  schema: ZodType<T>,
+  input?: Readonly<Record<string, string | number | boolean | null>>,
+): Promise<T> {
+  const response = await ownApiFetch(`${CARE_API}/${address}`, {
+    method,
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      ...(input && { "Content-Type": "application/json" }),
+    },
+    ...(input && { body: JSON.stringify(input) }),
+  });
+
+  return await parseJsonResponse(response, schema);
+}
+
+export function isSealedCareRefused(error: Error | null): boolean {
+  return (
+    error !== null &&
+    "status" in error &&
+    [401, 403, 404].includes(Number(error.status))
+  );
+}
+
+const ALWAYS_ASK_AGAIN = {
+  gcTime: 0,
+  staleTime: 0,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const;
+
+const caseKey = (caseId: string) => sealedKey("case", caseId);
+
+function useSealedCareRead(key: QueryKey) {
+  return { ...ALWAYS_ASK_AGAIN, ...useListLoadOptions(key, 2) };
+}
+
+function useSealedCasePartRead(caseId: string) {
+  const { meta, ...options } = useSealedCareRead(caseKey(caseId));
+
+  return { ...options, meta: { withdrawWithList: meta.withdrawOnRefusal } };
+}
+
+async function readCasePart<T>(
+  client: QueryClient,
+  caseId: string,
+  part: string,
+  schema: ZodType<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  try {
+    return await read(`sealed-cases/${caseId}/${part}`, schema, signal);
+  } catch (error) {
+    if (error instanceof Error && isSealedCareRefused(error)) {
+      runDetached(client.invalidateQueries({ queryKey: caseKey(caseId) }));
+    }
+
+    throw error;
+  }
+}
+
+async function readCase(
+  caseId: string,
+  before: number | null,
+  signal: AbortSignal,
+) {
+  const sealed = await read(
+    `sealed-cases/${caseId}${before === null ? "" : `?before=${before}`}`,
+    sealedCareCaseSchema,
+    signal,
+  );
+
+  if (
+    sealed.standing === "emergency" &&
+    sealed.emergency !== null &&
+    Date.parse(sealed.emergency.expires_at) <= Date.now()
+  ) {
+    throw Object.assign(new Error("Emergency access is over."), {
+      status: 404,
+    });
+  }
+
+  return sealed;
+}
+
+export function useSealedCareCases(personnelId: string) {
+  const queryKey = sealedKey("worker", personnelId);
+
+  return useQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    queryFn: ({ signal }) =>
+      read(
+        `directory/${personnelId}/sealed-cases`,
+        sealedCareCasesSchema,
+        signal,
+      ),
+  });
+}
+
+export function useSealedCareCase(caseId: string) {
+  const queryKey = caseKey(caseId);
+
+  return useInfiniteQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    initialPageParam: null as number | null,
+    queryFn: ({ pageParam, signal }) => readCase(caseId, pageParam, signal),
+    getNextPageParam: (page) => page.next_before_no,
+  });
+}
+
+export function useSealedCareLog(caseId: string) {
+  return useInfiniteQuery({
+    ...useSealedCasePartRead(caseId),
+    queryKey: sealedKey("log", caseId),
+    initialPageParam: "",
+    queryFn: ({ client, pageParam, signal }) =>
+      readCasePart(
+        client,
+        caseId,
+        `log${pageParam}`,
+        sealedCareLogSchema,
+        signal,
+      ),
+    getNextPageParam: (page) => {
+      const last = page.items.at(-1);
+
+      return page.has_more && last
+        ? `?${new URLSearchParams({ before: last.logged_at, id: last.id })}`
+        : null;
+    },
+  });
+}
+
+export function useSealedCarePeople(caseId: string) {
+  return useQuery({
+    ...useSealedCasePartRead(caseId),
+    queryKey: sealedKey("people", caseId),
+    queryFn: ({ client, signal }) =>
+      readCasePart(client, caseId, "people", sealedCarePeopleSchema, signal),
+  });
+}
+
+export function useEmergencyReviews() {
+  const queryKey = sealedKey("reviews");
+
+  return useQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    queryFn: ({ signal }) =>
+      read("emergency-access/reviews", emergencyReviewsSchema, signal),
+  });
+}
+
+type SealedCareWrite<Input, Answer> = {
+  isPending: boolean;
+  mutateAsync: (input: Input) => Promise<Answer>;
+};
+
+function useSealedCareWrite<Input, Answer>(
+  mutationFn: (input: Input) => Promise<Answer>,
+): SealedCareWrite<Input, Answer> {
+  const queryClient = useQueryClient();
+
+  const { isPending, mutateAsync, reset } = useMutation({
+    mutationFn,
+    gcTime: 0,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sealedKey() }),
+  });
+
+  return {
+    isPending,
+    mutateAsync: async (input: Input) => {
+      try {
+        return await mutateAsync(input);
+      } finally {
+        reset();
+      }
+    },
+  };
+}
+
+function useSealedCareRequest<
+  Input extends Readonly<Record<string, string | number | null>>,
+  Answer,
+>(
+  address: string,
+  schema: ZodType<Answer>,
+): SealedCareWrite<Input, Answer> & { forget: () => void } {
+  const unanswered = useRef<{ words: string; requestId: string } | null>(null);
+
+  const request = useSealedCareWrite(async (input: Input) => {
+    const words = JSON.stringify(input);
+
+    const { requestId } =
+      unanswered.current?.words === words
+        ? unanswered.current
+        : { requestId: crypto.randomUUID() };
+
+    unanswered.current = { words, requestId };
+
+    const answer = await write("POST", address, schema, {
+      ...input,
+      requestId,
+    });
+
+    unanswered.current = null;
+
+    return answer;
+  });
+
+  return {
+    ...request,
+    forget: () => {
+      unanswered.current = null;
+    },
+  };
+}
+
+export function useStartSealedCase(personnelId: string) {
+  return useSealedCareRequest<
+    { purpose: string },
+    z.infer<typeof startedSealedCaseSchema>
+  >(`directory/${personnelId}/sealed-cases`, startedSealedCaseSchema);
+}
+
+export function useStartEmergencyAccess(personnelId: string) {
+  return useSealedCareRequest<
+    { reason: string },
+    z.infer<typeof startedEmergencySchema>
+  >(`directory/${personnelId}/emergency-access`, startedEmergencySchema);
+}
+
+export function useEndEmergencyAccess() {
+  return useSealedCareWrite((emergencyId: string) =>
+    write("DELETE", `emergency-access/${emergencyId}`, sealedCareChangeSchema),
+  );
+}
+
+export function useReviewEmergencyAccess(reviewId: string) {
+  return useSealedCareWrite(
+    (review: { note: string } | { note: string; sawTakeOver: boolean }) =>
+      write(
+        "POST",
+        `emergency-access/reviews/${reviewId}`,
+        sealedCareChangeSchema,
+        review,
+      ),
+  );
+}
+
+export function useAddSealedCareEntry(caseId: string) {
+  return useSealedCareRequest<
+    { content: string; correctsNo: number | null },
+    z.infer<typeof sealedCareEntryReceiptSchema>
+  >(`sealed-cases/${caseId}/entries`, sealedCareEntryReceiptSchema);
+}
+
+export function useSetSealedCarePerson(caseId: string) {
+  return useSealedCareWrite(
+    (input: { userId: string; careRole: SealedCareRole | null }) =>
+      write(
+        "PUT",
+        `sealed-cases/${caseId}/people`,
+        sealedCareChangeSchema,
+        input,
+      ),
+  );
+}
+
+export function useSetSealedCaseClosed(caseId: string) {
+  return useSealedCareWrite((closed: boolean) =>
+    write("PATCH", `sealed-cases/${caseId}`, sealedCareChangeSchema, {
+      closed,
+    }),
+  );
+}
+
+export function useTakeOverSealedCase() {
+  return useSealedCareWrite((sealedCaseId: string) =>
+    write(
+      "POST",
+      `sealed-cases/${sealedCaseId}/take-over`,
+      sealedCareChangeSchema,
+    ),
+  );
+}
+
+export function useSealedCareAccessOver(caseId?: string) {
+  const queryClient = useQueryClient();
+
+  return useCallback(async () => {
+    if (caseId !== undefined) {
+      await queryClient.resetQueries({ queryKey: caseKey(caseId) });
+    }
+
+    await queryClient.invalidateQueries({ queryKey: sealedKey() });
+  }, [caseId, queryClient]);
+}
