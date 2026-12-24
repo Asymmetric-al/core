@@ -1,4 +1,4 @@
--- Rollback of 20270357363000_al2310_service_accounts.sql. Operator use only;
+-- Rollback of 20270357363150_al2310_service_accounts.sql. Operator use only;
 -- the migration runner never applies it. Run it only while that migration is
 -- the newest applied, and in a quiet period. It refuses while an account, a
 -- grant or an audit record of an agent exists, because dropping the columns
