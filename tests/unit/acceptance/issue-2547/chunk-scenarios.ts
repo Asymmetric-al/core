@@ -19,6 +19,7 @@ import {
   recover,
   renewArgs,
   send,
+  start,
 } from "./harness";
 import type { SentEvent, StopReason, World } from "./harness";
 
@@ -38,7 +39,7 @@ const requestOf = async (world: World, id: string) => {
 
 async function begin(world: World) {
   const subjectId = randomUUID();
-  const id = await world.start({ tenantId: world.A, subjectId });
+  const id = await start(world, { tenantId: world.A, subjectId });
   const box = outbox();
   await send(world, box, id);
 
@@ -50,7 +51,7 @@ export function describeChunkLease(label: string, open: () => World) {
     it("gives a chunk to one of two workers and tells the other", async () => {
       const world = open();
       const subjectId = randomUUID();
-      const id = await world.start({ tenantId: world.A, subjectId });
+      const id = await start(world, { tenantId: world.A, subjectId });
 
       expect(
         dataOf(await world.rpc("claim_workflow_chunk", claimArgs(world.A, id))),
@@ -74,7 +75,7 @@ export function describeChunkLease(label: string, open: () => World) {
     it("renews only for the current token, and refuses a taken over lease", async () => {
       const world = open();
       const subjectId = randomUUID();
-      const id = await world.start({ tenantId: world.A, subjectId });
+      const id = await start(world, { tenantId: world.A, subjectId });
       await world.rpc("claim_workflow_chunk", claimArgs(world.A, id));
       const first = await leaseOf(world, subjectId);
 
@@ -130,7 +131,7 @@ export function describeChunkLease(label: string, open: () => World) {
     it("lets only the named token hand a live lease over, and raises the token", async () => {
       const world = open();
 
-      const id = await world.start({
+      const id = await start(world, {
         tenantId: world.A,
         subjectId: randomUUID(),
       });
@@ -152,9 +153,9 @@ export function describeChunkLease(label: string, open: () => World) {
     it("returns the first result for the same key, and only to the token that won", async () => {
       const world = open();
       const subjectId = randomUUID();
-      const id = await world.start({ tenantId: world.A, subjectId });
+      const id = await start(world, { tenantId: world.A, subjectId });
 
-      const again = await world.start({
+      const again = await start(world, {
         tenantId: world.A,
         subjectId,
       });
@@ -209,7 +210,7 @@ export function describeChunkLease(label: string, open: () => World) {
         [2, 1],
         [1, 2],
       ] as const) {
-        const id = await world.start({
+        const id = await start(world, {
           tenantId: world.A,
           subjectId,
           planRevision,
@@ -240,7 +241,7 @@ export function describeChunkLease(label: string, open: () => World) {
     it("never reaches a chunk of another organization", async () => {
       const world = open();
       const subjectId = randomUUID();
-      const id = await world.start({ tenantId: world.B, subjectId });
+      const id = await start(world, { tenantId: world.B, subjectId });
       await world.rpc("claim_workflow_chunk", claimArgs(world.B, id));
       const before = [await world.leases(), await world.requests()];
 
@@ -258,7 +259,7 @@ export function describeChunkLease(label: string, open: () => World) {
 
       expect([await world.leases(), await world.requests()]).toEqual(before);
 
-      const own = await world.start({ tenantId: world.A, subjectId });
+      const own = await start(world, { tenantId: world.A, subjectId });
 
       expect(
         dataOf(
@@ -705,7 +706,7 @@ export function describeChunkLease(label: string, open: () => World) {
       async (status) => {
         const world = open();
 
-        const id = await world.start({
+        const id = await start(world, {
           tenantId: world.A,
           subjectId: randomUUID(),
         });
@@ -770,7 +771,7 @@ export function describeChunkLease(label: string, open: () => World) {
       box.events.splice(0, 1);
       await drain(world, stopping, box);
 
-      const again = await world.start({ tenantId: world.A, subjectId });
+      const again = await start(world, { tenantId: world.A, subjectId });
 
       expect(
         dataOf(
@@ -815,7 +816,7 @@ export function describeChunkLease(label: string, open: () => World) {
       const world = open();
       const { box, id, subjectId } = await begin(world);
       await world.rpc("claim_workflow_chunk", claimArgs(world.A, id));
-      const again = await world.start({ tenantId: world.A, subjectId });
+      const again = await start(world, { tenantId: world.A, subjectId });
       await send(world, box, again);
       await world.setDeadline(again, 1);
 
@@ -847,7 +848,7 @@ export function describeChunkLease(label: string, open: () => World) {
       expect([...job.writes.values()]).toEqual(job.rows.map(() => 1));
       expect(job.writes.size).toBe(12);
 
-      const next = await world.start({
+      const next = await start(world, {
         tenantId: world.A,
         subjectId,
         planRevision: 2,
@@ -916,7 +917,7 @@ export function describeChunkLease(label: string, open: () => World) {
       const ids: string[] = [];
 
       for (const secondsAgo of [10, 30, 20, 40, -60]) {
-        const id = await world.start({
+        const id = await start(world, {
           tenantId: world.A,
           subjectId: randomUUID(),
         });
@@ -950,7 +951,7 @@ export function describeChunkLease(label: string, open: () => World) {
         throw new Error("no event");
       }
 
-      const other = await world.start({
+      const other = await start(world, {
         tenantId: world.B,
         subjectId: randomUUID(),
       });

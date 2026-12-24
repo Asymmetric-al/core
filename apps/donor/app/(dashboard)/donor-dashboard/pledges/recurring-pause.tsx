@@ -283,6 +283,7 @@ type PanelProps = {
   busy: boolean;
   error: string;
   submit: (change: MonthlyChange) => void;
+  reload: () => void;
   close: () => void;
 };
 
@@ -299,7 +300,7 @@ function Review({
   explain: (gift: Detail, review: RecurringPausePreviewRow) => string[];
   change: (review: RecurringPausePreviewRow) => MonthlyChange | null;
 }) {
-  const { gift, donorId, busy, error, submit, close, backRef } = panel;
+  const { gift, donorId, busy, error, submit, reload, close, backRef } = panel;
   const reviewId = useId();
 
   const review = useMonthlyPauseReview(
@@ -308,7 +309,10 @@ function Review({
     RecurringPausePreview,
   );
 
-  const request = review.data && !review.isError ? change(review.data) : null;
+  const answer = review.isError ? undefined : review.data;
+  const outdated = answer !== undefined && answer.revision !== gift.revision;
+  const current = outdated ? undefined : answer;
+  const request = current ? change(current) : null;
 
   return (
     <>
@@ -316,14 +320,30 @@ function Review({
         {choice && review.isPending ? (
           <p className="text-muted-foreground">Working out your gift dates…</p>
         ) : null}
-        {review.data && !review.isError
-          ? explain(gift, review.data).map((line) => (
+        {current
+          ? explain(gift, current).map((line) => (
               <p key={line} className="wrap-anywhere">
                 {line}
               </p>
             ))
           : null}
       </div>
+      {outdated ? (
+        <div className="grid justify-items-start gap-2">
+          <p role="alert">
+            This gift has changed since you opened it, so nothing was changed
+            here.
+          </p>
+          <Button
+            variant="outline"
+            size="multiline"
+            className="max-w-full"
+            onClick={reload}
+          >
+            Show its current details
+          </Button>
+        </div>
+      ) : null}
       {review.isError ? (
         <div className="grid justify-items-start gap-2">
           <p role="alert">{errorText(review.error)}</p>

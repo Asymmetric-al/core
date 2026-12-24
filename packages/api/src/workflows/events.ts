@@ -166,6 +166,7 @@ export const workflowChunkEvent = z
       .object({
         planRevision: chunkNumber,
         chunk: chunkNumber,
+        actorId: z.guid().optional(),
         fence: z.int().min(1).optional(),
       })
       .strict(),

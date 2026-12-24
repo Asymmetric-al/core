@@ -36,6 +36,7 @@ import {
   POST_ACTIVITY,
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const fake = {
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
@@ -85,6 +86,10 @@ function query(data: unknown, error: unknown = null) {
 function taskReply(fn: string) {
   if (fn === "missionary_task_page") {
     return query({ tasks: [], next: null });
+  }
+
+  if (fn === "missionary_monthly_support") {
+    return query(NO_MONTHLY_SUPPORT);
   }
 
   return fn === "missionary_task_sort_key" ? query(100) : null;
@@ -258,6 +263,7 @@ const functions = new Set([
   "missionary_own_follower_requests",
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
+  "missionary_monthly_support",
   "missionary_tenant_directory",
   "missionary_posted_effective_lines",
   "missionary_posted_gift_history",
