@@ -11,6 +11,7 @@ import type {
   StaffAllocation,
   StaffCommitmentRow,
 } from "@asym/api/donate/recurring-contract";
+import { TenantFragmentLink, TenantLink } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   formatCents,
@@ -132,8 +133,12 @@ type GiftPause = NonNullable<StaffCommitmentRow["pause"]>;
 const PAUSE_STATUS: Record<GiftPause["state"], (pause: GiftPause) => string> = {
   requested: () =>
     "The donor asked to pause this gift. It is not set at the payment provider yet.",
-  paused: ({ starts_on: start, resumes_on: end }) => {
+  paused: ({ starts_on: start, resumes_on: end, confirming }) => {
     const from = start ? ` from ${formatGiftDate(start)}` : "";
+
+    if (end && confirming) {
+      return `Paused by the donor${from}. Resumes on ${formatGiftDate(end)}. This change is not confirmed at the payment provider yet.`;
+    }
 
     return end
       ? `Paused by the donor${from}. Resumes on ${formatGiftDate(end)}.`
@@ -705,14 +710,105 @@ function AdoptCaseForm({
   );
 }
 
+const cardId = (groupId: string) => `commitment-${groupId}`;
+
+const HISTORY_LINK =
+  "self-start text-sm underline underline-offset-4 pointer-coarse:py-3";
+
+function OtherGiftLink({
+  groupId,
+  listed,
+  donorId,
+  children,
+}: {
+  groupId: string;
+  listed: boolean;
+  donorId: string | null;
+  children: string;
+}) {
+  if (listed) {
+    return (
+      <TenantFragmentLink
+        href={`#${cardId(groupId)}`}
+        className={HISTORY_LINK}
+        onClick={(event) => {
+          event.preventDefault();
+          document.querySelector<HTMLElement>(`#${cardId(groupId)}`)?.focus();
+        }}
+      >
+        {children}
+      </TenantFragmentLink>
+    );
+  }
+
+  return donorId ? (
+    <TenantLink
+      href={`/crm?donor=${encodeURIComponent(donorId)}`}
+      className={HISTORY_LINK}
+    >
+      {children}
+    </TenantLink>
+  ) : (
+    <p className="text-sm text-muted-foreground">{children}</p>
+  );
+}
+
+function RestartHistory({
+  commitment,
+  listed,
+  onRecord,
+}: {
+  commitment: StaffCommitmentRow;
+  listed: ReadonlySet<string>;
+  onRecord: boolean;
+}) {
+  const donorId = onRecord ? null : commitment.donor_id;
+  const before = commitment.restart_of;
+
+  return (
+    <>
+      {before ? (
+        <OtherGiftLink
+          groupId={before.group_id}
+          listed={listed.has(before.group_id)}
+          donorId={donorId}
+        >
+          {`Follows the gift stopped on ${formatGiftDate(before.stopped_on)}`}
+        </OtherGiftLink>
+      ) : null}
+      {(commitment.restarted_as ?? []).map((next) =>
+        next.state === "unconfirmed" ? (
+          <p key={next.group_id} className="text-sm text-muted-foreground">
+            Started again on {formatGiftDate(next.started_on)}, but the first
+            payment is not confirmed yet.
+          </p>
+        ) : (
+          <OtherGiftLink
+            key={next.group_id}
+            groupId={next.group_id}
+            listed={listed.has(next.group_id)}
+            donorId={donorId}
+          >
+            {`Started again on ${formatGiftDate(next.started_on)}`}
+          </OtherGiftLink>
+        ),
+      )}
+    </>
+  );
+}
+
 function CommitmentCard({
   commitment,
   canCancel,
   canAdopt,
+  listed,
+  onRecord,
 }: {
   commitment: StaffCommitmentRow;
   canCancel: boolean;
   canAdopt: boolean;
+  listed: ReadonlySet<string>;
+  onRecord: boolean;
 }) {
   const titleId = useId();
   const [adoptionIssue, setAdoptionIssue] = useState<string | null>(null);
@@ -730,7 +826,13 @@ function CommitmentCard({
     commitment.status === "pending" && !commitment.has_subscription;
 
   return (
-    <Card role="group" aria-labelledby={titleId}>
+    <Card
+      id={cardId(commitment.group_id)}
+      role="group"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      className="scroll-mt-24"
+    >
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -816,6 +918,11 @@ function CommitmentCard({
               {commitment.paused_dates.map(formatGiftDate).join(", ")}
             </p>
           ) : null}
+          <RestartHistory
+            commitment={commitment}
+            listed={listed}
+            onRecord={onRecord}
+          />
         </div>
         {adoptionIssue ? (
           <Alert variant="warning">
@@ -929,6 +1036,7 @@ function RecurringCommitmentsList({
             gift.amount_change === "pending" ||
             gift.skip?.state === "requested" ||
             gift.pause?.state === "requested" ||
+            gift.pause?.confirming === true ||
             gift.pause?.state === "resume_requested" ||
             (gift.status === "pending" && !gift.has_subscription)),
       )
@@ -975,6 +1083,7 @@ function RecurringCommitmentsList({
   }
 
   const { commitments, canCancel, canAdopt, nextCursor } = list.data;
+  const listed = new Set(commitments.map((gift) => gift.group_id));
 
   const note = [
     commitments.length === 0 ? emptyMessage(donorId, stopping, after) : null,
@@ -991,6 +1100,8 @@ function RecurringCommitmentsList({
           commitment={commitment}
           canCancel={canCancel}
           canAdopt={canAdopt}
+          listed={listed}
+          onRecord={donorId !== undefined}
         />
       ))}
       {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}

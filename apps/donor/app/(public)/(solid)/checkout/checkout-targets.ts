@@ -14,6 +14,13 @@ export type {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type Restart = {
+  groupId: string;
+  known: string[];
+  hadFinalDate?: boolean;
+  wasAnonymous?: boolean;
+};
+
 export type CheckoutLink = {
   target: CheckoutTarget | null;
   amountCents: number | null;
@@ -21,6 +28,7 @@ export type CheckoutLink = {
   coverFees: boolean;
   sourceSiteId: string | null;
   returnUrl: string | null;
+  restart?: Restart;
 };
 
 export type CheckoutTerms = {
@@ -30,6 +38,7 @@ export type CheckoutTerms = {
   coverFees: boolean;
   sourceSiteId: string | null;
   returnUrl?: string | null;
+  restart?: Restart;
 };
 
 const first = (value: string | string[] | undefined) =>
@@ -54,6 +63,20 @@ export function readCheckoutLink(
   params: CheckoutSearchParams,
   publicReturn: (raw: string | null) => string | null = () => null,
 ): CheckoutLink {
+  const restarted = first(params.restart);
+
+  if (restarted && UUID.test(restarted)) {
+    return {
+      target: null,
+      amountCents: null,
+      monthly: true,
+      coverFees: false,
+      sourceSiteId: null,
+      returnUrl: null,
+      restart: { groupId: restarted.toLowerCase(), known: [] },
+    };
+  }
+
   const target = readCheckoutTarget(params);
   const source = first(params.sourceSiteId);
 
@@ -96,7 +119,14 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
   params.set("coverFees", input.coverFees ? "1" : "0");
 }
 
+export const restartPath = (groupId: string) =>
+  `/checkout?restart=${encodeURIComponent(groupId)}`;
+
 export function checkoutPath(input: CheckoutTerms): string {
+  if (input.restart) {
+    return restartPath(input.restart.groupId);
+  }
+
   const params = new URLSearchParams();
   setGiftTerms(params, input);
 

@@ -13,6 +13,7 @@ export type GiftKeyInputs = {
   mode: "guest" | "signed_in";
   contact: { email: string; firstName?: string; lastName?: string };
   sourceSiteId: string | null;
+  restart?: { groupId: string; known: readonly string[] };
 };
 
 type StoredKey = {
@@ -336,6 +337,9 @@ export async function digestGiftInputs(inputs: GiftKeyInputs): Promise<string> {
       trimmed(inputs.contact.lastName),
     ],
     sourceSiteId: inputs.sourceSiteId,
+    restart: inputs.restart
+      ? [inputs.restart.groupId, ...inputs.restart.known]
+      : undefined,
   });
 
   const bytes = new TextEncoder().encode(canonical);

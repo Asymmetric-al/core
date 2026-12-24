@@ -46,7 +46,8 @@ type MonthlyGift = {
   amount_change?: string | null;
   card_change?: string | null;
   skip?: { state: string } | null;
-  pause?: { state: string } | null;
+  pause?: { state: string; confirming?: boolean } | null;
+  restarted_as?: { state: string }[];
 };
 
 function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
@@ -66,12 +67,17 @@ function awaitingProvider(gift: MonthlyGift) {
     return gift.ctrl_state === "managed" && !gift.stop_failed;
   }
 
+  if (gift.restarted_as?.some((next) => next.state === "unconfirmed")) {
+    return true;
+  }
+
   return (
     (gift.status === "active" || gift.status === "past_due") &&
     (gift.amount_change === "pending" ||
       gift.card_change === "pending" ||
       gift.skip?.state === "requested" ||
       gift.pause?.state === "requested" ||
+      gift.pause?.confirming === true ||
       gift.pause?.state === "resume_requested")
   );
 }
@@ -160,6 +166,79 @@ export function useMonthlyPauseReview<T>(
     gcTime: 0,
     retry: false,
   });
+}
+
+const restartTarget = z.union([
+  z.object({ fundId: z.uuid(), missionaryId: z.never().optional() }),
+  z.object({ missionaryId: z.uuid(), fundId: z.never().optional() }),
+]);
+
+const restartSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.enum(["running", "stopping", "unresolved"]),
+    groupId: z.uuid(),
+  }),
+  z.object({
+    state: z.literal("ready"),
+    groupId: z.uuid(),
+    stoppedOn: z.iso.date(),
+    currency: z.literal("usd"),
+    coverFees: z.boolean(),
+    wasAnonymous: z.boolean(),
+    hadFinalDate: z.boolean(),
+    restartedAs: z.array(
+      z.object({
+        groupId: z.uuid(),
+        startedOn: z.iso.date(),
+        state: z.enum(["running", "stopped", "unconfirmed"]),
+        targets: z.array(z.uuid()),
+      }),
+    ),
+    destinations: z
+      .array(
+        z.intersection(
+          restartTarget,
+          z.object({
+            amountCents: z.int().positive(),
+            open: z.boolean(),
+            label: z.string().nullable(),
+          }),
+        ),
+      )
+      .min(1),
+  }),
+]);
+
+export type MonthlyRestart = z.infer<typeof restartSchema>;
+
+export function useMonthlyRestart(groupId: string, userId: string) {
+  const client = useQueryClient();
+
+  const terms = useQuery({
+    queryKey: ["donor", "monthly-restart", userId, groupId],
+    queryFn: async ({ signal }) => {
+      const response = await ownApiFetch("/api/checkout/restart", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ groupId }),
+        cache: "no-store",
+        signal,
+      });
+
+      return await parseJsonResponse(response, restartSchema);
+    },
+    gcTime: 0,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+
+  const refreshGifts = () => {
+    client
+      .invalidateQueries({ queryKey: ["donor", sources.portal.list] })
+      .catch(() => undefined);
+  };
+
+  return { terms, refreshGifts };
 }
 
 const setupSchema = z.object({

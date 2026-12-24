@@ -37,6 +37,8 @@ import {
   ResumePanel,
 } from "./recurring-pause";
 
+import { RestartHistory, RestartOffer } from "./recurring-restart";
+
 import { monthlyGiftAnchor, parseMonthlyGifts } from "@/lib/monthly-gifts";
 
 const statusText = {
@@ -790,6 +792,16 @@ function GiftDetail({
   );
 }
 
+function focusGiftHeading(groupId: string) {
+  const heading = document.querySelector<HTMLElement>(
+    `#${monthlyGiftAnchor(groupId)}`,
+  );
+
+  heading?.focus();
+
+  return heading !== null;
+}
+
 function focusLinkedHeading(heading: HTMLHeadingElement | null) {
   if (heading && window.location.hash === `#${heading.id}`) {
     heading.focus();
@@ -803,6 +815,7 @@ function MonthlyGift({
   wallet,
   focus,
   reload,
+  showGift,
 }: {
   gift: Gift;
   donorId: string;
@@ -810,6 +823,7 @@ function MonthlyGift({
   wallet: boolean;
   focus: boolean;
   reload: () => void;
+  showGift: (groupId: string) => void;
 }) {
   const [notice, setNotice] = useState<Notice>(null);
   const [askedAt, setAskedAt] = useState<number | null>(null);
@@ -825,6 +839,13 @@ function MonthlyGift({
   const status = parkedStop ? "stop_pending" : gift.status;
 
   const detail = gift.unverified ? null : gift;
+
+  const restartable =
+    !wallet &&
+    detail?.status === "cancelled" &&
+    (detail.restart === "ready" || detail.restart === "unresolved")
+      ? detail
+      : null;
 
   const amountUpdate =
     detail?.amount_change ?? (notice === "amount" ? "requested" : null);
@@ -851,11 +872,7 @@ function MonthlyGift({
     (detail?.pause?.state === "paused" ||
       detail?.pause?.state === "resume_blocked");
 
-  function focusGift() {
-    document
-      .querySelector<HTMLElement>(`#${monthlyGiftAnchor(gift.group_id)}`)
-      ?.focus();
-  }
+  const focusGift = () => focusGiftHeading(gift.group_id);
 
   let badge = onPause && !parkedStop ? "Paused" : statusText[status];
 
@@ -908,12 +925,17 @@ function MonthlyGift({
                 : ""}
             </p>
           )}
+          {detail && !wallet ? (
+            <RestartHistory gift={detail} showGift={showGift} />
+          ) : null}
+          {restartable ? <RestartOffer gift={restartable} /> : null}
           {parkedStop ? (
             <p role="status">
               Your stop request was recorded and is pending. Payments may
               continue. Contact the organization to stop them.
             </p>
-          ) : (
+          ) : null}
+          {parkedStop || restartable ? null : (
             <Controls
               key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${detail?.can_edit}-${gift.can_request_stop}-${detail?.amount_change}-${detail?.card_change}-${detail?.skip?.state === "uncertain"}-${detail?.pause?.state.endsWith("uncertain")}-${gift.stop_failed}`}
               gift={gift}
@@ -994,6 +1016,31 @@ export function MonthlyGifts({
     }
   }
 
+  async function showGift(groupId: string): Promise<void> {
+    if (focusGiftHeading(groupId)) {
+      return;
+    }
+
+    setFocusGift(groupId);
+    const seen = query.data?.length ?? 0;
+
+    async function readOlder(count: number): Promise<void> {
+      const { data, hasNextPage } = await query.fetchNextPage();
+
+      if (
+        hasNextPage &&
+        (data?.length ?? 0) > count &&
+        !data?.some((gift) => gift.group_id === groupId)
+      ) {
+        await readOlder(data?.length ?? 0);
+      }
+    }
+
+    if (query.hasNextPage) {
+      await readOlder(seen);
+    }
+  }
+
   const showEarlier = hasLegacy || wallet;
   const earlier = showEarlier ? children : null;
 
@@ -1070,6 +1117,9 @@ export function MonthlyGifts({
           source={source}
           wallet={wallet}
           focus={focusGift === gift.group_id}
+          showGift={(groupId) => {
+            showGift(groupId).catch(() => undefined);
+          }}
           reload={() => {
             query.refetch().catch(() => undefined);
           }}

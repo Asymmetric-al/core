@@ -110,6 +110,60 @@ export const CHECKOUT_WORDS = {
   repeatStopped: "This page didn't take another payment.",
 } as const;
 
+export const RESTART_WORDS = {
+  title: "Start your monthly gift again",
+  signIn: "Sign in to start your monthly gift again.",
+  onCoreOnly:
+    "You can start a stopped monthly gift again from your Donor Portal.",
+  refused: "We can't start a gift from this link. Nothing was charged.",
+  unread: "We couldn't load your earlier gift. Nothing was charged.",
+  notReady: {
+    running:
+      "This gift is still running, so there is nothing to start again. Nothing was charged.",
+    stopping:
+      "You asked to stop this gift, and the payment provider hasn't confirmed it yet. You can start it again after that. Nothing was charged.",
+    unresolved:
+      "An earlier change to this gift is still being confirmed, so you can't start it again yet. Nothing was charged.",
+  },
+  seeGifts: "See your monthly gifts",
+  seeRunning: "See the running gift",
+  aMissionary: "a missionary",
+  aFund: "a fund",
+  start: (name: string) => `Start ${name} again`,
+  next: "Start another destination",
+  another: "Start another monthly gift",
+  anotherQuestion:
+    "Another one would be charged each month as well. Do you want to add it?",
+  oneAtATime: (count: number) =>
+    `Your earlier gift had ${count} destinations. Start them again one at a time: each becomes its own monthly gift with its own payment.`,
+  runningAlready: (day: string) =>
+    `You already started this gift again on ${day}, and it is running.`,
+  startedAgain: (day: string) => `Started again on ${day}.`,
+  startedUnconfirmed: (day: string) =>
+    `Started again on ${day}, but its first payment isn't confirmed.`,
+  begunBefore: (day: string) =>
+    `You began to start this gift again on ${day}, and its first payment isn't confirmed. If you paid then, check your card or bank statement before you give.`,
+  newGift: (day: string) =>
+    `This is a new monthly gift. The one you stopped on ${day} stays stopped and is never charged again.`,
+  notCarriedOver:
+    "The card, gift day, pause and skipped gifts of your earlier gift don't carry over. A gift that was left unpaid isn't collected here.",
+  noFinalDate:
+    "Your earlier gift had a last gift date. This one has none and runs until you stop it.",
+  wasAnonymous:
+    "Your earlier gift was anonymous. Tick this box if this one should be too.",
+  checkAgain:
+    "Your earlier gift changed while you were here, so nothing was charged. Check the details, then choose Give again.",
+  monthlyUnavailable:
+    "Monthly giving isn't available online right now. Nothing was charged.",
+} as const;
+
+export function checkoutDay(date: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
 export type RepeatPrompt = {
   state: "paid" | "processing" | "unavailable";
   priorAmountCents?: number;
@@ -243,6 +297,12 @@ const DETAIL_REFUSALS = new Set([
   "client_key_invalid",
   "source_site_not_admitted",
   "fee_cover_out_of_range",
+]);
+
+export const RESTART_REFUSALS = new Set([
+  "restart_unavailable",
+  "restart_not_ready",
+  "restart_exists",
 ]);
 
 const ABOUT_THIS_ATTEMPT = new Set([
@@ -466,6 +526,10 @@ export function intakeRefusalWords(
     return CHECKOUT_WORDS.noDonorAccount;
   }
 
+  if (RESTART_REFUSALS.has(error)) {
+    return RESTART_WORDS.checkAgain;
+  }
+
   if (error === "idempotency_key_reused") {
     return CHECKOUT_WORDS.keyReused;
   }
@@ -563,11 +627,7 @@ export function monthlyTerms(
   dates: { todayDate: string; nextDate: string; thenDates: [string, string] },
   resuming = false,
 ) {
-  const show = (date: string) =>
-    new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium",
-      timeZone: "UTC",
-    }).format(new Date(`${date}T00:00:00Z`));
+  const show = checkoutDay;
 
   const first = resuming
     ? `now for the gift scheduled on ${show(dates.todayDate)}`
