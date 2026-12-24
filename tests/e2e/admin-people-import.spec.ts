@@ -326,6 +326,19 @@ for (const width of [1280, 320]) {
     await expect(page.getByText("result@asym.example.org")).toBeVisible();
     await checkEachWidth(page, width);
 
+    await press(page, page.getByRole("link", { name: /^Held for review/ }));
+    await expect(heading(page, "Held for review")).toBeFocused();
+
+    const held = page
+      .getByRole("list", { name: "Held for review" })
+      .getByRole("listitem");
+
+    await expect(held).toHaveCount(1);
+    await expect(held).toContainText("held10x@file.example.org");
+    await expect(held).not.toContainText("In Asym");
+    await expect(held.getByRole("button")).toHaveCount(0);
+    await checkEachWidth(page, width);
+
     await press(
       page,
       page.getByRole("link", { name: "4 rows need your decision" }),
@@ -334,7 +347,7 @@ for (const width of [1280, 320]) {
     await expect(page.getByText("4 rows shown.").first()).toBeVisible();
     await checkEachWidth(page, width);
     await page.goBack();
-    await expect(heading(page, "Will be filled in")).toBeVisible();
+    await expect(heading(page, "Held for review")).toBeVisible();
     await page.goForward();
     await expect(heading(page, "Needs your decision")).toBeVisible();
     expect(page.url()).toContain("group=needs_decision");
