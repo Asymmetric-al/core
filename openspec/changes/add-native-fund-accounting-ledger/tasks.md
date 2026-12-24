@@ -33,7 +33,10 @@ Needs the accounting root (#1041).
       move from Native books to other books.
 - [ ] 1.3 Let a release for Core's ledger pass the release fence (#1063) with no
       connection, Posting Profile, Carrier Plan, Provider Delivery Plan or lane.
-      Prove that a QuickBooks and a Xero release still need all of them.
+      Prove that a QuickBooks and a Xero release still need all of them. Built and
+      tested: a person reviews a month's gifts (#1062) and releases them to Core's
+      ledger (#1063), and the database accepts a release for no other destination.
+      Not built: the QuickBooks and Xero releases, and so the proof about them.
 - [ ] 1.4 Read the approval policy that Core already has (#2896), with one approver as
       the default. Apply the list of pairs, the amount and the monthly review where an
       organization asks for two people, and prove the three rules that always hold.

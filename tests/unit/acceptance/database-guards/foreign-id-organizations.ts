@@ -361,6 +361,33 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         coverage_sha256: digest,
       };
     },
+    "private.accounting_releases": ({ marker, cents, year }) => {
+      const content = JSON.stringify({ note: `${marker} review` });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        id: randomUUID(),
+        period_start: `${year}-01-01`,
+        native_preparation: 1,
+        policy_version: 1,
+        mapping_version: 1,
+        gift_count: 1,
+        amount: cents,
+        review_content: content,
+        review_sha256: digest,
+        mapping_coverage_content: content,
+        mapping_coverage_sha256: digest,
+        reason: `${marker} checked these gifts`,
+      };
+    },
+    "private.accounting_evidence_artifacts": ({ marker }) => {
+      const content = JSON.stringify({ note: `${marker} evidence` });
+
+      return {
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
     "private.accounting_source_readiness_changes": ({ marker }) => ({
       occurrence_types: ["posted_contribution"],
       recorded_by: marker.toLowerCase(),

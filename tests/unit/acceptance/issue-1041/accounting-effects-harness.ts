@@ -78,7 +78,10 @@ async function onServer(sql: string) {
   }
 }
 
-export async function copyWithSourceOwners() {
+const RELEASED_ELSEWHERE = `
+ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`;
+
+async function copyWith(...owners: string[]) {
   const name = `al1053_${randomBytes(6).toString("hex")}`;
   await onServer(
     `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
@@ -86,20 +89,28 @@ export async function copyWithSourceOwners() {
   const url = databaseOn(name);
   const db = new Client({ connectionString: url });
   await db.connect();
-  await db.query(TERMS_OWNER);
-  await db.query(BOOKS_OWNER);
+
+  for (const owner of owners) {
+    await db.query(owner);
+  }
+
   await db.end();
 
   return { url, drop: () => onServer(`DROP DATABASE ${name} WITH (FORCE)`) };
 }
+
+export const copyWithSourceOwners = () =>
+  copyWith(TERMS_OWNER, BOOKS_OWNER, RELEASED_ELSEWHERE);
+
+export const copyWithTermsOwner = () => copyWith(TERMS_OWNER);
 
 export interface Books extends Side {
   finance: Staff;
   admin: Staff;
 }
 
-export function effectsKit(db: Client) {
-  const kit = ledgerKit(db);
+export function effectsKit(db: Client, eventTime?: () => number) {
+  const kit = ledgerKit(db, eventTime);
 
   async function books({
     ready = true,

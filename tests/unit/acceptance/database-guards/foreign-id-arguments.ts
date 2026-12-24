@@ -191,6 +191,11 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
       "private.accounting_period_changes:period_start",
+    "create_accounting_release.review_sha256":
+      "private.accounting_releases:review_sha256",
+    "read_accounting_release.release_id": "private.accounting_releases",
+    "read_accounting_release_review.after_posted_gift_id":
+      "public.posted_gifts",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -239,6 +244,8 @@ const NEW_ROW_ID = new Map(
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_accounting_release.command_id":
+      "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
@@ -443,6 +450,8 @@ const VALUES = new Map<string, Json>(
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_release_review.period_start": null,
+    "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",

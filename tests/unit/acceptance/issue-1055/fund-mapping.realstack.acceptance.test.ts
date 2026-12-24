@@ -501,8 +501,8 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          await admitGift(db, world, await giftTo(world, line));
           await kit.importedGift({ ...world, fund }, [100]);
+          await admitGift(db, world, await giftTo(world, line));
 
           const { missionaries } = await mappingOf(db, world);
           expect(missionaries).toMatchObject([
@@ -1596,10 +1596,13 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_mapping_coverage",
           "private.accounting_mapping_in_force",
           "private.accounting_mapping_resolution",
+          "private.accounting_release_candidate",
           "public.activate_accounting_fund_mapping",
           "public.read_accounting_fund_mapping",
           "tenant_guard.activate_accounting_fund_mapping",
+          "tenant_guard.create_accounting_release",
           "tenant_guard.read_accounting_fund_mapping",
+          "tenant_guard.read_accounting_release_review",
         ]);
       });
 

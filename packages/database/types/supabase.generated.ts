@@ -18916,6 +18916,18 @@ export type Database = {
           status: string;
         }[];
       };
+      create_accounting_release: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_posted_gift_ids: string[] | null;
+          p_reason: string | null;
+          p_review_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       create_care_private_note: {
         Args: { p_content: string | null; p_personnel_id: string | null };
         Returns: {
@@ -21905,6 +21917,31 @@ export type Database = {
           p_contract_version: number | null;
           p_legal_entity_id: string | null;
           p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_release: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_release_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_release_review: {
+        Args: {
+          p_after_posted_gift_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_releases: {
+        Args: {
+          p_before_sequence: number | null;
+          p_legal_entity_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

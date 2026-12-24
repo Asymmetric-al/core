@@ -841,6 +841,14 @@ const SERVES_NO_WORKER_NAME = {
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
     "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
+    "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
+  "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
+    "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
+  "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
+    "one release: gifts by date, amount and id, accounts, the names of funds that have no worker, and the login name of the staff member who released it (AL-1063, to be decided with FR-124)",
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",

@@ -85,6 +85,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "accounting",
     source: "code",
   },
+  "accounting.release": {
+    label: "Release gifts to the books",
+    description:
+      "Release checked gifts of one month to a legal entity’s books in Asym.",
+    domain: "accounting",
+    source: "code",
+  },
   "accounting.adjust_closed_periods": {
     label: "Adjust soft-closed months",
     description:

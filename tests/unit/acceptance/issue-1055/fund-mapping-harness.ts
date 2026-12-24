@@ -445,7 +445,9 @@ export async function admitGift(db: Client, world: World, gift: string) {
          posted_gift_line_id UUID, amount BIGINT, disposition TEXT, covered_by_ordinal INTEGER)`,
     [world.tenant, intent, gift, world.entity, content.coverage],
   );
-  await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+  await db.query(
+    "SET CONSTRAINTS private.accounting_posting_intents_complete IMMEDIATE",
+  );
   await db.query("SET CONSTRAINTS ALL DEFERRED");
 
   return intent;
