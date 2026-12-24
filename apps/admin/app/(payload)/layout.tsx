@@ -265,7 +265,7 @@ async function PayloadEmbeddedShell({ children }: Props) {
           organization={access.organization}
         >
           <AssignmentWatch />
-          <StaffIdleLimitFromRequest appName="Mission Control" />
+          <StaffIdleLimitFromRequest appName="Mission Control" holdTypedWork />
           {renderPayloadProviders({
             children,
             permissions,

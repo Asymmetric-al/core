@@ -804,6 +804,46 @@ describe("CRM record drawer", () => {
     );
   });
 
+  it.each(["America/Los_Angeles", "Asia/Bangkok"])(
+    "shows the day of the last gift in %s, from the list row and from the loaded record (FR-173)",
+    (timeZone) => {
+      vi.stubEnv("TZ", timeZone);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+
+      const lastGift = () =>
+        within(screen.getByRole("dialog", { name: "Theodore Lindqvist" }))
+          .getByText("Last gift")
+          .parentElement?.querySelector("dd")?.textContent;
+
+      const drawer = () => (
+        <DetailDrawer
+          contact={{ ...contact, lastGiftAt: "2026-10-01T00:00:00.000Z" }}
+          onClose={vi.fn<() => void>()}
+          onOpenGift={vi.fn<() => void>()}
+        />
+      );
+
+      hooks.detail.mockReturnValue(query(undefined));
+      const view = render(<QueryProvider>{drawer()}</QueryProvider>);
+      expect(lastGift()).toBe("Oct 1, 2026");
+
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              lastGiftAt: "2026-11-01T00:00:00.000Z",
+            },
+          }),
+        ),
+      );
+      view.rerender(<QueryProvider>{drawer()}</QueryProvider>);
+      expect(lastGift()).toBe("Nov 1, 2026");
+    },
+  );
+
   it("adds no lifetime note when the gift list accounts for it all", () => {
     hooks.detail.mockReturnValue(
       query(
