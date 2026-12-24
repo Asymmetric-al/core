@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -556,6 +557,29 @@ describe("AL-1063: the release", () => {
     expect(second).toBe(first);
     await waitFor(() => {
       expect(view.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("gives the focus back to the button after a problem", async () => {
+    const view = await asking();
+    let answer = () => {};
+
+    answers.write = () =>
+      new Promise((_resolve, reject) => {
+        answer = () => reject(new TypeError("Failed to fetch"));
+      });
+
+    click(view, "Release");
+    await view.findByRole("button", { name: "Saving…" });
+    act(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    });
+    answer();
+    await view.findByText("The release isn’t confirmed");
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toBe("Release");
     });
   });
 

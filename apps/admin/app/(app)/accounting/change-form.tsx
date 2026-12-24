@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { ProblemSummary, focusSoon } from "./books-form";
@@ -44,9 +44,23 @@ export function ChangeForm({
 }) {
   const titleId = useId();
   const summary = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const wasPending = useRef(false);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   const reasonId = `${id}-reason`;
+
+  useEffect(() => {
+    if (
+      wasPending.current &&
+      !pending &&
+      document.activeElement === document.body
+    ) {
+      submitButton.current?.focus();
+    }
+
+    wasPending.current = pending;
+  }, [pending]);
 
   const now = [
     ...given,
@@ -111,6 +125,7 @@ export function ChangeForm({
       {children}
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={submitButton}
           type="submit"
           variant={destructive ? "destructive" : "default"}
           disabled={pending}
