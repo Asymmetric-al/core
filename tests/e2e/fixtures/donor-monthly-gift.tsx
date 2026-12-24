@@ -21,7 +21,7 @@ function Challenge({ onToken }: { onToken: (token: string | null) => void }) {
     onToken("fixture-token");
   }, [onToken]);
 
-  return null;
+  return <span hidden />;
 }
 
 function Checkout() {
