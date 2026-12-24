@@ -390,6 +390,16 @@ describe("AL-3702: the terms of the donors", () => {
     expect(view.getByText(/so these gifts keep waiting/u)).toBeTruthy();
   });
 
+  it("says that a decided gift may still wait for another reason, and not who decided first", async () => {
+    const view = await deciding();
+    expect(
+      view.getByText(/Some of these gifts may still wait for another reason/u),
+    ).toBeTruthy();
+    expect(TERMS_CHANGED).toBe(
+      "These terms were already decided, so this decision wasn’t saved. Check what it says now.",
+    );
+  });
+
   it("does not save the same answers again", async () => {
     answers.terms = found([decided]);
     const view = await section();

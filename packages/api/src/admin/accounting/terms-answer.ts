@@ -51,7 +51,7 @@ export const TERMS_REFUSED: Record<TermsRefusal, string> = {
 };
 
 export const TERMS_CHANGED =
-  "Somebody else decided these terms first, so your decision wasn’t saved. Check what it says now.";
+  "These terms were already decided, so this decision wasn’t saved. Check what it says now.";
 
 const waitingSchema = z.object({
   currency: z.string().length(3),

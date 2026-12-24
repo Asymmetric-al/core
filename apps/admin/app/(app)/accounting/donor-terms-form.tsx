@@ -41,7 +41,8 @@ function WhatItDoes({ draft }: { draft: Draft }) {
       <ul className="flex list-disc flex-col gap-1 pl-5">
         <li>
           It sets how gifts under exactly these terms go into your books: the
-          ones that are waiting, and new ones.
+          ones that are waiting, and new ones. Some of these gifts may still
+          wait for another reason.
         </li>
         <li>
           It doesn’t change a gift, a receipt or a balance, and it adds nothing
