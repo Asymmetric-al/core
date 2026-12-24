@@ -1,7 +1,7 @@
 # Design: Books of record and native fund accounting
 
 This design says what is fixed and what the builder decides. How the ledger is
-stored and enforced is left to the build. Nothing here is built yet.
+stored and enforced is left to the build. tasks.md says what is built.
 
 ## Decision authority
 

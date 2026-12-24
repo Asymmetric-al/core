@@ -214,7 +214,6 @@ describe.skipIf(!ADMIN_URL)(
           { authority: "payment_processor", status: "not_available" },
           { authority: "bank", status: "not_set_up" },
           { authority: "asym_release", status: "not_available" },
-          { authority: "books", status: "not_set_up" },
         ];
 
         await expect(service.getReadyForAccounting({})).resolves.toMatchObject({
