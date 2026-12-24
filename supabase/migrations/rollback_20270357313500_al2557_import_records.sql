@@ -1,4 +1,4 @@
--- Rollback of 20270357410000_al2557_import_records.sql.
+-- Rollback of 20270357313500_al2557_import_records.sql.
 -- It refuses while an import or one of its steps is recorded: who confirmed what,
 -- and what happened to each row, would be lost.
 

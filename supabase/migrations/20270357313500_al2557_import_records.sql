@@ -57,7 +57,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_imports') IS NOT NULL;
--- Down: rollback_20270357410000_al2557_import_records.sql, only while no import is recorded.
+-- Down: rollback_20270357313500_al2557_import_records.sql, only while no import is recorded.
 -- After the first import, repair forward.
 
 BEGIN;
