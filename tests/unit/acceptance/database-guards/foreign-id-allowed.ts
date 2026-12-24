@@ -359,6 +359,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Finds nothing: the seed holds no page that a worker restriction took down",
+    [
+      "public.site_pages_withdrawn_for_safety()",
+      "public.worker_withdrawn_pages(uuid)",
+    ],
+  ],
+  [
     "Refused after finding the caller's domain: it is already active",
     [
       "public.activate_domain(uuid, text)",
