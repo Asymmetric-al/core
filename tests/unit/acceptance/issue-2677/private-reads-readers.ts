@@ -513,6 +513,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
+  read_accounting_donor_terms:
+    "the words donors were shown for each Fund that is not a worker's, how those gifts are booked, and how many gifts and how much money wait, never which gifts",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_fund_mapping:
@@ -582,6 +584,8 @@ export const CHANGES_SOMETHING = {
   create_giving_source_code: "adds a source code",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
+  decide_accounting_donor_terms:
+    "decides how gifts under one set of donor terms are recorded in a legal entity's books",
   decide_contribution_change_request: "decides a requested correction",
   decide_follower_request: "decides who may follow a worker",
   delete_media_asset: UPLOAD,

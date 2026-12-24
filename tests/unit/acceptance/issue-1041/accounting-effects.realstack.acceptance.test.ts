@@ -1671,6 +1671,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_mapping_waiting",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
+        "private.accounting_terms_sets",
         "tenant_guard.admit_posted_gift_to_accounting",
       ]);
     });

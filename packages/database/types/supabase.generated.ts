@@ -19815,6 +19815,22 @@ export type Database = {
           user_id: string;
         }[];
       };
+      decide_accounting_donor_terms: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_donor_restriction: string | null;
+          p_expected_version: number | null;
+          p_fund_id: string | null;
+          p_held_as: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_support_condition: string | null;
+          p_tenant_id: string;
+          p_terms_key: string | null;
+        };
+        Returns: Json;
+      };
       decide_contribution_change_request: {
         Args: {
           p_confirmed: boolean | null;
@@ -22347,6 +22363,10 @@ export type Database = {
         Returns: Json;
       };
       read_accounting_chart: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_donor_terms: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };

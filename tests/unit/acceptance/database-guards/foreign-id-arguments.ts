@@ -243,6 +243,8 @@ const NEW_ROW_ID = new Map(
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "decide_accounting_donor_terms.command_id":
+      "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
@@ -466,6 +468,11 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.alias_is_pseudonym": false,
     "create_worker.public_alias": null,
+    "decide_accounting_donor_terms.donor_restriction":
+      "with_donor_restrictions",
+    "decide_accounting_donor_terms.held_as": "own",
+    "decide_accounting_donor_terms.support_condition": "unconditional",
+    "decide_accounting_donor_terms.terms_key": "no_words_saved",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",

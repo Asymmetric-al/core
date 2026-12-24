@@ -254,6 +254,7 @@ async function expectAccessible(page: Page) {
 }
 
 const KEPT_TABLES = [
+  "accounting_terms_decisions",
   "accounting_mapping_assignments",
   "accounting_mapping_versions",
   "accounting_destinations",
@@ -382,6 +383,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting/books",
       "/api/admin/accounting/chart",
       "/api/admin/accounting/mapping",
+      "/api/admin/accounting/terms",
     ]);
   });
 

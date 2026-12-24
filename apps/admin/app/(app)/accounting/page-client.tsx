@@ -55,6 +55,7 @@ import {
 } from "./accounting-api";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, isKeptOrPreparedInAsym, stateWords } from "./books-words";
+import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
@@ -500,6 +501,7 @@ function Doorway({
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {keptInAsym ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
+      {started ? <DonorTermsSection canDecide={canConfirm} /> : null}
       {books.data?.state === "found" &&
       isKeptOrPreparedInAsym(books.data.books) ? (
         <FundMappingSection canManage={canManage} />

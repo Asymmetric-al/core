@@ -138,7 +138,10 @@ them choose which Fund those books use for each missionary.
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
 `20270277030000_al1052_accounting_policy.sql`. The same two subjects hold it.
-Confirming also needs a fresh sign-in proof, and it posts nothing.
+Confirming also needs a fresh sign-in proof, and it posts nothing. Since AL-3702
+(`20270357348000_al3702_donor_terms.sql`) it also lets them decide how gifts
+under one set of donor terms are booked, with the same fresh proof and with
+nothing posted; `accounting.view` reads those terms and decisions.
 
 AL-2147 added `workspace_guide.manage` (write, preview, publish, change and
 disable the one starting guide missionaries read under Resources), with

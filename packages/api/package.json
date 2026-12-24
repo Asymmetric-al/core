@@ -128,6 +128,8 @@
     "./admin/accounting/mapping": "./src/admin/accounting/mapping.ts",
     "./admin/accounting/mapping-answer": "./src/admin/accounting/mapping-answer.ts",
     "./admin/accounting/policy": "./src/admin/accounting/policy.ts",
+    "./admin/accounting/terms": "./src/admin/accounting/terms.ts",
+    "./admin/accounting/terms-answer": "./src/admin/accounting/terms-answer.ts",
     "./field-accounts": "./src/field-accounts/index.ts",
     "./field-accounts/answer": "./src/field-accounts/answer.ts",
     "./admin/resource-library": "./src/admin/resource-library.ts",

@@ -328,6 +328,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       account_role: "processor_clearing",
       debit_amount: cents,
     }),
+    "private.accounting_terms_decisions": ({ marker }) => ({
+      terms_key: "no_words_saved",
+      version: 1,
+      replaces_version: 0,
+      donor_restriction: "without_donor_restrictions",
+      support_condition: "unconditional",
+      held_as: "own",
+      reason: `${marker} decided these terms`,
+    }),
     "private.accounting_native_preparations": ({ marker, year }) => {
       const content = JSON.stringify({ note: `${marker} opening` });
 

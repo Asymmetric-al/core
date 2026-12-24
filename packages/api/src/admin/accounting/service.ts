@@ -45,6 +45,8 @@ import {
   postingSetupRow,
   setupNotStartedRow,
 } from "./policy-rows";
+import { termsChoicesSchema, termsKeySchema } from "./terms-answer";
+import { donorTermsRow, termsDecidedRow, termsRefusedRow } from "./terms-rows";
 
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -71,6 +73,7 @@ import type {
   MappingActivated,
   MappingRefusal,
 } from "./mapping-answer";
+import type { DonorTerms, TermsDecided, TermsRefusal } from "./terms-answer";
 
 export interface AccountingContext {
   readonly tenantId: string;
@@ -173,6 +176,14 @@ export type ActivateMappingResult = ChangeResult<
   MappingRefusal
 >;
 
+export type DonorTermsResult =
+  | { readonly outcome: "found"; readonly terms: DonorTerms }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type DecideTermsResult = ChangeResult<TermsDecided, TermsRefusal>;
+
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
   reason: "setup_not_started",
@@ -221,6 +232,14 @@ const mappingCommandSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
   changes: z.array(mappingChangeSchema),
   reason: z.string().nullable(),
+  commandId: z.uuid(),
+});
+
+const termsCommandSchema = termsChoicesSchema.extend({
+  fundId: z.guid(),
+  termsKey: termsKeySchema,
+  expectedVersion: z.number().int().nonnegative(),
+  reason: z.string(),
   commandId: z.uuid(),
 });
 
@@ -991,6 +1010,79 @@ export function createAccountingOperationsService(
       return error
         ? failureOf(error)
         : changeOf(data, mappingRefusedRow, mappingActivatedRow);
+    },
+
+    async getDonorTerms(input: Json): Promise<DonorTermsResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc(
+        "read_accounting_donor_terms",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: scope.data.legalEntityId ?? null,
+        },
+      );
+
+      if (error) {
+        return error.code === "42501" && !error.hint
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      const row = donorTermsRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", terms: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async decideDonorTerms(input: Json): Promise<DecideTermsResult> {
+      const asked = commandOf(
+        termsCommandSchema,
+        Object.keys(termsCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc(
+        "decide_accounting_donor_terms",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: asked.entity,
+          p_fund_id: command.fundId,
+          p_terms_key: command.termsKey,
+          p_expected_version: command.expectedVersion,
+          p_donor_restriction: command.donorRestriction,
+          p_support_condition: command.supportCondition,
+          p_held_as: command.heldAs,
+          p_reason: command.reason,
+          p_command_id: command.commandId,
+          p_correlation_id: context.correlationId,
+        },
+      );
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, termsRefusedRow, termsDecidedRow);
     },
   };
 }

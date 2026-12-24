@@ -160,10 +160,12 @@ and 6.1.
 - [ ] 7.1 Add restrictions by the donor's terms, releases from restriction,
       transfers between Funds with equivalent terms, and authorized loans between
       Funds. Release a gift for a building or equipment when the asset is placed in
-      service.
+      service. The first part lets a person decide, for each distinct set of terms in
+      a Fund, whether it restricts the money, whether it sets a condition and whose
+      money it is; posting by those decisions comes with 5.1.
 - [ ] 7.2 Test a limit on the entry's own date and on every later date. Race a
       release against a transfer, and two releases against one expense.
-- [ ] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
+- [x] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
       gift, its receipt or the missionary's balance.
 
 ## 8. Bank reconciliation

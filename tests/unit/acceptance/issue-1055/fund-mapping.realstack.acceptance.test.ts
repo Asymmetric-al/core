@@ -1599,6 +1599,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.activate_accounting_fund_mapping",
           "public.read_accounting_fund_mapping",
           "tenant_guard.activate_accounting_fund_mapping",
+          "tenant_guard.read_accounting_donor_terms",
           "tenant_guard.read_accounting_fund_mapping",
         ]);
       });
