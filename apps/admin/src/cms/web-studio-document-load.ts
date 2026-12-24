@@ -97,7 +97,10 @@ function chooseToLeave(limitMs = 0) {
 }
 
 export function leaveThroughHistory(leave: () => void): void {
-  chooseToLeave(HISTORY_LOAD_LIMIT_MS);
+  if (hasUnsavedForm()) {
+    chooseToLeave(HISTORY_LOAD_LIMIT_MS);
+  }
+
   leave();
 }
 

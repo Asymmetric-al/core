@@ -396,9 +396,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
       const unavailable = () =>
         screen.queryAllByText("Publication state unavailable");
 
-      network.canPublish = true;
       await open();
-      expect(publish()).not.toBeNull();
+      expect(publish()).toBeNull();
       network.otherwise = failed(503);
       await typeUntilSaved(network, "One");
 
@@ -417,6 +416,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
       await pass(35_000);
       await expectCovered("One");
 
+      network.canPublish = true;
       await comeBack();
       expect(unavailable()).toHaveLength(0);
       expect(publish()).not.toBeNull();

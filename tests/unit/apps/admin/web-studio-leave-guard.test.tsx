@@ -362,6 +362,21 @@ describe("FR-179: Back and Forward ask the same question", () => {
     expect(asksBeforeUnload()).toBe(true);
   });
 
+  it("keeps the browser's own question for newer text when everything was stored before the answer", async () => {
+    await openBetweenTwoPages();
+    type("title", "One");
+    await pass(100);
+    await traverse(-1);
+    await pass(3000);
+    expect(network.saves).toHaveLength(1);
+    expect(asksBeforeUnload()).toBe(false);
+
+    await answer("Leave anyway");
+    type("title", "Two");
+    await pass(100);
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
   it("does not ask on Back when the page is stored", async () => {
     await openBetweenTwoPages();
     type("title", "One");

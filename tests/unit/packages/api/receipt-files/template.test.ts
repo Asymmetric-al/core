@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 
 import { assert, describe, expect, it } from "vitest";
 
-import { SHARED_NO_FUND_LABEL } from "../../../../../packages/api/src/admin/contribution-shared/fund-display";
 import {
   receiptFileLineName,
   receiptFileTemplate,
@@ -123,7 +122,7 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
         name: " ",
         restriction_class: null,
       }),
-    ).toBe(SHARED_NO_FUND_LABEL);
+    ).toBe("No fund");
   });
 
   it("prints the frozen issuer, tax ID, receipt number, donor and address, escaped, with dates in UTC", () => {
