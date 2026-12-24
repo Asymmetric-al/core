@@ -440,6 +440,24 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     expect(third).not.toBe(first);
   });
 
+  it("closes the form and says so when a later read shows that a lost change was stored", async () => {
+    const view = await changing();
+    answers.write = lost;
+    answers.chart = lost;
+    click(view, "Save account");
+    await view.findByText("Your change isn’t confirmed");
+    answers.chart = found({
+      accounts: [
+        ...ACCOUNTS,
+        { ...SECOND_BANK, name: "Kenya bank", revision: 4 },
+      ],
+    });
+    await reread();
+    await focused("Chart of accounts");
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.getByText("The account was changed").role).toBe("status");
+  });
+
   it("says that somebody else changed the account first", async () => {
     const view = await changing();
     answers.write = lost;

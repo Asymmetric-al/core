@@ -5813,7 +5813,7 @@
   {
     "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
     "scope": "test",
-    "line": 113,
+    "line": 117,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
@@ -10002,7 +10002,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/accounting-periods-harness.ts",
     "scope": "test",
-    "line": 104,
+    "line": 111,
     "column": 5,
     "kind": "factory",
     "name": "createClient",

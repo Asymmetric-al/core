@@ -8,7 +8,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { AlertCircle, CircleCheck } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { ACCOUNTING_QUERY_KEY, isNotAllowed } from "./accounting-api";
@@ -19,6 +19,13 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 export interface Sent<Change> {
   change: Change;
   commandId: string;
+}
+
+export interface Sending<Change> {
+  pending: boolean;
+  send: (change: Change) => void;
+  stored: string | null;
+  onStored: (asWritten: boolean) => void;
 }
 
 export type Fate = "stored" | "overtaken" | "unknown";
@@ -50,6 +57,8 @@ function ChangeProblem({
 }) {
   const lost = isUnknownOutcome(error);
 
+  const overtakenUnseen = lost && fate === "overtaken";
+
   if (lost && fate === "stored") {
     return null;
   }
@@ -62,9 +71,7 @@ function ChangeProblem({
       <AlertTitle>
         {lost && fate === "unknown" ? titles.lost : titles.refused}
       </AlertTitle>
-      <AlertDescription>
-        {fate === "overtaken" ? overtaken : said}
-      </AlertDescription>
+      <AlertDescription>{overtakenUnseen ? overtaken : said}</AlertDescription>
     </Alert>
   );
 }
@@ -89,6 +96,7 @@ export function useChange<Change, Shown>(
 ) {
   const queryClient = useQueryClient();
   const attempt = useRef({ id: "", content: "" });
+  const [announced, setAnnounced] = useState<string | null>(null);
 
   const fateNow = async (sent: Sent<Change>) => {
     await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
@@ -112,16 +120,21 @@ export function useChange<Change, Shown>(
     onSuccess: async (_, sent) => {
       if ((await fateNow(sent)) !== "unknown") {
         forget();
+        setAnnounced(rules.titlesOf(sent.change).saved);
       }
 
       finish();
     },
     onError: async (error, sent) => {
-      if (!isUnknownOutcome(error)) {
+      const lost = isUnknownOutcome(error);
+
+      if (!lost) {
         forget();
       }
 
-      if ((await fateNow(sent)) !== "unknown") {
+      const fate = await fateNow(sent);
+
+      if (fate === "overtaken" || (fate === "stored" && !lost)) {
         forget();
         finish();
       }
@@ -135,7 +148,49 @@ export function useChange<Change, Shown>(
       attempt.current = { id: crypto.randomUUID(), content };
     }
 
+    setAnnounced(null);
     mutation.mutate({ change, commandId: attempt.current.id });
+  };
+
+  const stored =
+    mutation.status === "error" &&
+    isUnknownOutcome(mutation.error) &&
+    rules.fateOf(mutation.variables, shown) === "stored"
+      ? mutation.variables.change
+      : null;
+
+  const onStored = (asWritten: boolean) => {
+    if (stored === null) {
+      return;
+    }
+
+    forget();
+    setAnnounced(rules.titlesOf(stored).saved);
+
+    if (!asWritten) {
+      return;
+    }
+
+    const { activeElement, body } = document;
+    const section = heading.current?.closest("section");
+
+    if (activeElement === body || section?.contains(activeElement)) {
+      finish();
+    } else {
+      close();
+    }
+  };
+
+  const reset = () => {
+    setAnnounced(null);
+    mutation.reset();
+  };
+
+  const sending: Sending<Change> = {
+    pending: mutation.isPending,
+    send,
+    stored: stored === null ? null : JSON.stringify(stored),
+    onStored,
   };
 
   const problem =
@@ -154,11 +209,14 @@ export function useChange<Change, Shown>(
       <SavedUnseen title={rules.titlesOf(mutation.variables.change).saved} />
     ) : null;
 
-  return {
-    send,
-    pending: mutation.isPending,
-    reset: mutation.reset,
-    problem,
-    savedUnseen,
-  };
+  const saved = (
+    <>
+      <p role="status" className="sr-only">
+        {announced}
+      </p>
+      {savedUnseen}
+    </>
+  );
+
+  return { sending, reset, problem, saved };
 }

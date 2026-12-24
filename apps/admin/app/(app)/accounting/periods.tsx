@@ -13,7 +13,7 @@ import {
   STEP_WORDS,
   changeWords,
   fiscalYears,
-  nextStep,
+  nextSteps,
   waitWords,
 } from "./periods-words";
 import { PeriodsStatus, usePeriodChange, usePeriods } from "./use-periods";
@@ -26,6 +26,7 @@ import type {
 } from "@asym/api/admin/accounting/periods-answer";
 import type { PeriodAsked } from "./accounting-api";
 import type { Step } from "./periods-words";
+import type { Sending } from "./use-change";
 
 interface Task {
   step: Step;
@@ -37,15 +38,13 @@ interface Task {
 function PeriodForm({
   task: { step, period, revision, hasLater },
   shown,
-  pending,
-  onSend,
+  sending,
   onCancel,
   children,
 }: {
   task: Task;
   shown: AccountingPeriods;
-  pending: boolean;
-  onSend: (change: PeriodAsked) => void;
+  sending: Sending<PeriodAsked>;
   onCancel: () => void;
   children?: ReactNode;
 }) {
@@ -58,9 +57,10 @@ function PeriodForm({
   const reopening: PeriodAction =
     hard && !fully ? "reopen_to_soft_closed" : "reopen_to_open";
 
-  const opens = hard
-    ? "It goes back to soft closed."
-    : "Any entry can go into it again.";
+  const opens =
+    reopening === "reopen_to_soft_closed"
+      ? "It goes back to soft closed."
+      : "Any entry can go into it again.";
 
   const later = hasLater
     ? " It and every later month you closed will be out of date until you close them again, in order."
@@ -79,17 +79,15 @@ function PeriodForm({
         closing ? "What did you check?" : "Why are you reopening it?"
       }
       submitLabel={closing ? STEP_WORDS[step] : "Reopen month"}
-      pending={pending}
+      sending={sending}
       problems={[]}
-      onSubmit={(reason) =>
-        onSend({
-          legalEntityId: shown.legalEntityId,
-          action: closing ? "soft_close" : reopening,
-          periodStart: period.periodStart,
-          expectedRevision: revision,
-          reason,
-        })
-      }
+      changeOf={(reason): PeriodAsked => ({
+        legalEntityId: shown.legalEntityId,
+        action: closing ? "soft_close" : reopening,
+        periodStart: period.periodStart,
+        expectedRevision: revision,
+        reason,
+      })}
       onCancel={onCancel}
     >
       {hard && shown.mayOpenFully ? (
@@ -208,7 +206,7 @@ function FiscalYear({
   );
 }
 
-function StepButton({
+function StepButtons({
   period,
   mayOpenFully,
   onStep,
@@ -218,17 +216,22 @@ function StepButton({
   onStep: (step: Step) => void;
 }) {
   const month = useMonthName()(period.periodStart);
-  const step = nextStep(period, mayOpenFully);
+  const steps = nextSteps(period, mayOpenFully);
 
-  return step ? (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-label={`${STEP_WORDS[step]} ${month}`}
-      onClick={() => onStep(step)}
-    >
-      {STEP_WORDS[step]}
-    </Button>
+  return steps.length > 0 ? (
+    <span className="flex flex-wrap gap-2">
+      {steps.map((step) => (
+        <Button
+          key={step}
+          variant="outline"
+          size="sm"
+          aria-label={`${STEP_WORDS[step]} ${month}`}
+          onClick={() => onStep(step)}
+        >
+          {STEP_WORDS[step]}
+        </Button>
+      ))}
+    </span>
   ) : null;
 }
 
@@ -253,9 +256,9 @@ function PeriodList({
 
   const writing = canManage && task !== null;
 
-  const buttonFor = (period: Period) =>
+  const buttonsFor = (period: Period) =>
     canManage && !writing ? (
-      <StepButton
+      <StepButtons
         period={period}
         mayOpenFully={shown.mayOpenFully}
         onStep={(step) => {
@@ -298,14 +301,13 @@ function PeriodList({
           </p>
         )}
       </div>
-      {change.savedUnseen}
+      {change.saved}
       {writing ? (
         <PeriodForm
           key={task.period.periodStart}
           task={task}
           shown={shown}
-          pending={change.pending}
-          onSend={change.send}
+          sending={change.sending}
           onCancel={leave}
         >
           {change.problem}
@@ -315,7 +317,7 @@ function PeriodList({
       )}
       {current ? (
         <FiscalYear {...current} mayOpenFully={shown.mayOpenFully}>
-          {buttonFor}
+          {buttonsFor}
         </FiscalYear>
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -334,7 +336,7 @@ function PeriodList({
                 {...year}
                 mayOpenFully={shown.mayOpenFully}
               >
-                {buttonFor}
+                {buttonsFor}
               </FiscalYear>
             ))}
           </div>

@@ -100,7 +100,7 @@ const RULES: ChangeRules<PeriodAsked, AccountingPeriods> = {
         }
       : {
           refused: "The month wasn’t reopened",
-          lost: "The reopening isn’t confirmed",
+          lost: "Your change isn’t confirmed",
           saved: "The month was reopened",
         },
   overtaken: PERIODS_CHANGED,

@@ -42,16 +42,19 @@ export const STEP_WORDS: Record<Step, string> = {
 const cameFromHardClose = ({ state, changes }: Period) =>
   state === "soft_closed" && changes[0]?.fromState === "hard_closed";
 
-export function nextStep(period: Period, mayOpenFully: boolean): Step | null {
+export function nextSteps(period: Period, mayOpenFully: boolean): Step[] {
   const { state, softCloseRefusal } = period;
+  const steps: Step[] = [];
 
   if (softCloseRefusal === null) {
-    return state === "open" ? "close" : "close_again";
+    steps.push(state === "open" ? "close" : "close_again");
   }
 
-  return state === "open" || (cameFromHardClose(period) && !mayOpenFully)
-    ? null
-    : "reopen";
+  if (state !== "open" && (mayOpenFully || !cameFromHardClose(period))) {
+    steps.push("reopen");
+  }
+
+  return steps;
 }
 
 export function waitWords(period: Period, mayOpenFully: boolean) {
