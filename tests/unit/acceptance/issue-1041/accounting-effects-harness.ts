@@ -30,7 +30,7 @@ export const UNITS = "private.accounting_coverage_units";
 
 export const TABLES = [INTENTS, LINES, UNITS] as const;
 
-const TERMS_OWNER = `
+export const TERMS_OWNER = `
 CREATE OR REPLACE FUNCTION private.accounting_gift_line_terms(p_tenant_id UUID, p_posted_gift_id UUID)
 RETURNS TABLE (posted_gift_line_id UUID, donor_restriction TEXT, support_condition TEXT, held_as TEXT, terms_key TEXT, terms_version BIGINT)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
@@ -386,8 +386,12 @@ export async function contentOf(
   lines: JsonObject[],
 ) {
   const row = readRows(
-    (await db.query(CONTENT, [JSON.stringify(facts), JSON.stringify(lines)]))
-      .rows,
+    (
+      await db.query(CONTENT, [
+        JSON.stringify(facts),
+        JSON.stringify(lines.map((line) => ({ missionary_id: null, ...line }))),
+      ])
+    ).rows,
   )[0];
 
   return {

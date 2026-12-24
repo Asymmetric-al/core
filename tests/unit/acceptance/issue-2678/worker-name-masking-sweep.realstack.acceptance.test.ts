@@ -873,7 +873,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
-    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, to be decided with FR-124)",
   "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":

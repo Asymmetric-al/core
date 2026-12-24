@@ -27,6 +27,7 @@ import {
   canBeDecided,
   fateOf,
   keyOf,
+  nameInWords,
   otherGiftsInWords,
   stateInWords,
   versionOf,
@@ -210,7 +211,7 @@ function TermsContent({
       <DonorTermsItem
         key={key}
         set={set}
-        name={names.get(set.fundId) ?? ""}
+        name={nameInWords(set, names.get(set.fundId) ?? "")}
         titleId={titleId}
         canDecide={canDecide && !decide.isPending && !waitsForReload && !isOpen}
         onOpen={() => {
@@ -347,7 +348,9 @@ export function DonorTermsSection({ canDecide }: { canDecide: boolean }) {
         <p className="text-sm text-muted-foreground">
           A gift goes into your books by the terms the donor accepted. Read what
           donors were shown for each fund, and decide with your accountant how
-          those gifts are treated. Gifts under terms you haven’t decided wait.
+          those gifts are treated. Gifts toward your missionaries are decided
+          apart, once for each fund they go into. Gifts under terms you haven’t
+          decided wait.
         </p>
       </div>
       {answer.isError ? (

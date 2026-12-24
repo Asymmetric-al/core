@@ -326,9 +326,7 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(view.getByText("Needs a fund")).toBeTruthy();
     expect(view.getByText("4 gifts are waiting: $1,200.50")).toBeTruthy();
     expect(view.getByText(/These books haven’t started yet/u)).toBeTruthy();
-    expect(
-      view.getByText(/can’t record gifts toward missionaries yet/u),
-    ).toBeTruthy();
+    expect(view.getByText(/waits until you have chosen one/u)).toBeTruthy();
   });
 
   it("puts missionaries without a fund first, the ones with the most gifts on top", async () => {

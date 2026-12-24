@@ -63,8 +63,7 @@ Needs the accounting policy (#1052).
       board designations. The mapping has no provider binding and does not wait for
       a Posting Profile. The live Funds and the board designations are built. Built with
       #1055: Finance chooses the program Fund of each missionary, and every other
-      Designation resolves to its own Fund. Not built: posting a missionary's gift, which
-      also needs #1053 and #696.
+      Designation resolves to its own Fund. A missionary's gift posts to that Fund (5.1).
 - [ ] 2.3 Hold what depends on a policy that nobody has confirmed, and tell Finance.
       Test both the refusal and the posting. The refusal is built and tested through
       the one admission every posting asks. Posting by hand is built and tested; telling
@@ -121,9 +120,11 @@ and 6.1.
       liability. Test a refund of each: for a conditional gift before, halfway and
       after its condition is met, and for agent money before and after it was passed
       on. Compare the result with the External effect of the same fact. Built so far:
-      a release posts each gift that isn't given toward a missionary, in its own
-      transaction, as income or as one of the two liabilities; refunds, corrections
-      and gifts toward a missionary are still open.
+      a release posts each gift in its own transaction, as income or as one of the
+      two liabilities. A gift toward a missionary posts to the program Fund, and its
+      line names the ministry assignment that Giving froze on the gift; the Support
+      Assignment of Phase 21 is reached from it once the two are linked. Refunds and
+      corrections are still open.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,

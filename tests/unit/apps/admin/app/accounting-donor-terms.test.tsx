@@ -59,6 +59,7 @@ const water: DonorTermsSet = {
   fundName: "Clean water",
   fundState: "open",
   termsKey: DIGEST,
+  towardMissionaries: false,
   words: "Clean water\n<b>Wells</b> in the north",
   wordsState: "shown",
   waiting: [{ currency: "usd", gifts: 4, amount: 120_050 }],
@@ -73,6 +74,13 @@ const wordless: DonorTermsSet = {
   words: null,
   wordsState: "none_saved",
   waiting: [{ currency: "usd", gifts: 1, amount: 2500 }],
+};
+
+const towardMissionaries: DonorTermsSet = {
+  ...wordless,
+  termsKey: "missionary:no_words_saved",
+  towardMissionaries: true,
+  waiting: [{ currency: "usd", gifts: 3, amount: 17_500 }],
 };
 
 const versionOne: TermsDecision = {
@@ -592,6 +600,39 @@ describe("AL-3702: the terms of the donors", () => {
     await waitFor(() => {
       expect(failed.getByText("1 to decide")).toBeTruthy();
     });
+  });
+
+  it("asks about the gifts toward missionaries apart from the fund's own gifts, suggests nothing and names nobody", async () => {
+    answers.terms = found([wordless, towardMissionaries]);
+    const view = show();
+
+    const heading = await view.findByRole("heading", {
+      name: "Relief: gifts toward missionaries",
+    });
+
+    const own = view.getByRole("heading", { name: "Relief" });
+    expect(own.closest("li")?.textContent).toContain("No words saved");
+    const item = heading.closest("li");
+    expect(item?.textContent).toContain("3 gifts are waiting: $175.00");
+    expect(item?.textContent).toContain(
+      "Checkout shows no words with a gift toward a missionary yet",
+    );
+    expect(item?.textContent).toContain("By itself, that restricts nothing");
+    expect(item?.textContent).not.toContain("only the fund’s name");
+
+    if (!item) {
+      throw new Error("Expected the gifts toward missionaries");
+    }
+
+    fireEvent.click(within(item).getByRole("button", { name: "Decide" }));
+    const radios = within(item).getAllByRole<HTMLInputElement>("radio");
+    expect(radios).toHaveLength(6);
+    expect(
+      radios.filter(
+        (radio) =>
+          radio.checked || radio.getAttribute("aria-checked") === "true",
+      ),
+    ).toEqual([]);
   });
 
   it("tells two funds of one name apart", async () => {

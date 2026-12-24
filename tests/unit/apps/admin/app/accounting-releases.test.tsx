@@ -173,6 +173,7 @@ const DETAIL: ReleaseDetail = {
 
 const LINE = {
   fundName: FUND,
+  towardMissionary: false,
   expenseFunction: null,
   activityRegion: null,
 };
@@ -490,6 +491,31 @@ describe("AL-1062: the review of the gifts to release", () => {
       "Your team settles this under “Donor terms” on this page.",
     );
     expect(row?.textContent).not.toContain("Nothing for your team to do");
+  });
+
+  it.each<[ReviewedGift["reason"], RegExp]>([
+    ["fund_not_settled", /under “Funds for your missionaries”/u],
+    [
+      "gift_toward_missionary",
+      /newest rules under “How your books record gifts”/u,
+    ],
+    [
+      "preference_choice_not_decided",
+      /decides this under “How your books record gifts”/u,
+    ],
+  ])("says where the team settles %s", async (reason, where) => {
+    answers.review = reviewed({
+      gifts: [gift(1, 100, { state: "waits", reason })],
+      recorded: [],
+      reviewSha256: null,
+    });
+    const view = await show();
+
+    const row = within(
+      view.getByRole("list", { name: "Left out, and why" }),
+    ).getAllByRole("listitem")[0];
+
+    expect(row?.textContent).toMatch(where);
   });
 
   it("says what a refresh dropped and asks for a new review", async () => {

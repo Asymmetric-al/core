@@ -90,6 +90,11 @@ export const keyOf = ({
   termsKey,
 }: Pick<DonorTermsSet, "fundId" | "termsKey">) => `${fundId}/${termsKey}`;
 
+export const nameInWords = (
+  { towardMissionaries }: DonorTermsSet,
+  fund: string,
+) => (towardMissionaries ? `${fund}: gifts toward missionaries` : fund);
+
 export const versionOf = ({ decisions }: DonorTermsSet) =>
   decisions[0]?.version ?? 0;
 

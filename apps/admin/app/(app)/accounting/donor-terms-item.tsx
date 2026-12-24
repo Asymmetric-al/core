@@ -28,6 +28,19 @@ function Words({ set }: { set: DonorTermsSet }) {
     );
   }
 
+  if (set.towardMissionaries && set.wordsState === "none_saved") {
+    return (
+      <>
+        <p className="font-medium">No words shown</p>
+        <p className="text-muted-foreground">
+          Checkout shows no words with a gift toward a missionary yet. The
+          donors chose a missionary, and that is a preference. By itself, that
+          restricts nothing. Decide by what your organization told its donors.
+        </p>
+      </>
+    );
+  }
+
   if (set.wordsState === "none_saved") {
     return (
       <>

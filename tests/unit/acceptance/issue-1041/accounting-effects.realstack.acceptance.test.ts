@@ -1241,6 +1241,35 @@ describe.skipIf(!ADMIN_URL)(
       }
     }, 120_000);
 
+    it("names a missionary in an effect for Asym's own books only, on the line of the gift", async () => {
+      const missionary = "00000000-0000-4000-8000-000000000011";
+      const lines = [line(1, { missionary_id: missionary })];
+
+      const own = await contentOf(
+        db,
+        contentFacts(100, { destination: "core_ledger" }),
+        lines,
+      );
+
+      expect(
+        listOf(own.effect, "lines").map(({ side, missionary_id }) => [
+          side,
+          missionary_id,
+        ]),
+      ).toStrictEqual([
+        ["debit", null],
+        ["credit", missionary],
+      ]);
+      await expect(
+        contentOf(db, contentFacts(100), lines),
+      ).rejects.toMatchObject({ code: "22023" });
+      await expect(
+        contentOf(db, contentFacts(180, { destination: "core_ledger" }), [
+          line(1, { ...feeLine, amount: 180, missionary_id: missionary }),
+        ]),
+      ).rejects.toMatchObject({ code: "22023" });
+    });
+
     it("says the same about a gift for books kept elsewhere and for Asym's own, but for the Fund of each debit", async () => {
       const other = "00000000-0000-4000-8000-000000000010";
 
@@ -1269,7 +1298,9 @@ describe.skipIf(!ADMIN_URL)(
           .filter(({ side }) => side === "credit")
           .map(({ ordinal: _, ...rest }) => rest);
 
-      expect(credits(own)).toStrictEqual(credits(elsewhere));
+      expect(credits(own)).toStrictEqual(
+        credits(elsewhere).map((one) => ({ ...one, missionary_id: null })),
+      );
       expect(
         credits(own).map((one) => [
           one.account_role,

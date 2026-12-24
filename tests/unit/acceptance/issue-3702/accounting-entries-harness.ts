@@ -331,6 +331,7 @@ export async function stored(db: Client, org: Pick<Org, "tenant">) {
 type PlantedLine = {
   account: { id: string; accountRole: string };
   fund: string;
+  missionary?: string;
   debit?: number;
   credit?: number;
   restriction?: string;
@@ -380,6 +381,7 @@ const plantedRow = (one: PlantedLine, index: number) => {
     debit_amount: one.debit ?? null,
     credit_amount: one.credit ?? null,
     fund_id: one.fund,
+    missionary_id: one.missionary ?? null,
     donor_restriction: one.restriction ?? "not_applicable",
     expense_function:
       one.purpose === undefined ? answers.expense_function : one.purpose,
@@ -399,12 +401,12 @@ export async function plantLines(
     db,
     `INSERT INTO ${LINES}
        (tenant_id, entry_id, ordinal, account_id, account_role, debit_amount, credit_amount,
-        fund_id, donor_restriction, expense_function, activity_region)
+        fund_id, missionary_id, donor_restriction, expense_function, activity_region)
      SELECT $1, $2, l.ordinal, l.account_id, l.account_role, l.debit_amount, l.credit_amount,
-            l.fund_id, l.donor_restriction, l.expense_function, l.activity_region
+            l.fund_id, l.missionary_id, l.donor_restriction, l.expense_function, l.activity_region
        FROM jsonb_to_recordset($3::jsonb) AS l(ordinal INTEGER, account_id UUID,
          account_role TEXT, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID,
-         donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
+         missionary_id UUID, donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
     [
       tenant,
       entry,
