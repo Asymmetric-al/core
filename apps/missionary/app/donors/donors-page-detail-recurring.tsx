@@ -91,8 +91,12 @@ function supportSchedule(line: MissionarySupportRow) {
     return "Payments may continue until the stop is confirmed.";
   }
 
-  return line.next_date
-    ? `Next scheduled date ${formatGiftDay(line.next_date)}`
+  if (line.next_date) {
+    return `Next scheduled date ${formatGiftDay(line.next_date)}`;
+  }
+
+  return line.status === "active" || line.status === "past_due"
+    ? "No confirmed next gift date"
     : "No upcoming gift";
 }
 
@@ -156,7 +160,8 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
             <div className="flex flex-wrap items-center gap-2 empty:hidden">
-              {line.uncollected && line.status === "active" ? null : (
+              {line.status === "active" &&
+              (line.uncollected || line.pause || !line.next_date) ? null : (
                 <Badge
                   variant={
                     line.status === "past_due" ? "destructive" : "outline"
