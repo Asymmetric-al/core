@@ -2034,20 +2034,12 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   }
 });
 
-test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
-  page,
-  browser,
-}) => {
-  await signIn(page);
-  await enter(page, DEMO);
-  const stamp = `wslock-${Date.now()}`;
-
-  // Navigation keeps no versions: an overwrite there could not be undone.
+async function createMenu(page: Page, label: string) {
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
       site: await siteOf(page, base, NO_IDLE_CONNECTION),
-      label: `Lock ${stamp}`,
+      label,
       items: [{ label: "Home", href: "https://example.org/" }],
     },
   });
@@ -2065,6 +2057,19 @@ test("@cms two editors of one organization on a document with no versions: the s
       ).json(),
     ).docs.length;
 
+  return { id, locks };
+}
+
+test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const stamp = `wslock-${Date.now()}`;
+
+  // Navigation keeps no versions: an overwrite there could not be undone.
+  const { id, locks } = await createMenu(page, `Lock ${stamp}`);
   const second = await browser.newContext();
 
   try {
@@ -2147,6 +2152,45 @@ test("@cms two editors of one organization on a document with no versions: the s
     ).toHaveCount(0);
   } finally {
     await closeLoaded(second, "second");
+    await cleanUp(page, "navigation", id);
+  }
+});
+
+test("@cms Back with unsaved text gives the edit lock back, from a menu opened in the list or by its address (FR-183)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock back ${Date.now()}`;
+  const { id, locks } = await createMenu(page, name);
+  const list = `${base}/web-studio/collections/navigation`;
+  const inList = page.getByRole("link", { name }).first();
+  const label = page.getByRole("textbox", { name: /^Label/ }).first();
+
+  await page.addLocatorHandler(
+    page.getByRole("button", { name: "Leave anyway" }),
+    (leave) => leave.click(),
+  );
+
+  const openers = [
+    () => inList.click(),
+    () => page.goto(`${list}/${id}`),
+  ] as const;
+
+  try {
+    for (const open of openers) {
+      await page.goto(list);
+      await expect(page).toHaveURL(/[?&]limit=10/);
+      await expect(inList).toBeVisible();
+      await open();
+      await expect(label).toHaveValue(name);
+      await label.fill(`Unsaved ${name}`);
+      await expect.poll(locks).toBe(1);
+      await page.goBack({ waitUntil: "commit" });
+      await expect(inList).toBeVisible();
+      await expect.poll(locks).toBe(0);
+    }
+  } finally {
     await cleanUp(page, "navigation", id);
   }
 });

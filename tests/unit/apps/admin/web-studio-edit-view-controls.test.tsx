@@ -120,6 +120,7 @@ const router = {
 };
 
 const unexpected: string[] = [];
+const released: URL[] = [];
 let queryClient: QueryClient;
 
 beforeEach(() => {
@@ -133,7 +134,21 @@ beforeEach(() => {
   fixture.user = { id: ME };
   fixture.info = documentInfo();
   fixture.previewURL = "/web-studio/preview/pages/42";
+  released.length = 0;
+  window.history.replaceState(null, "", "/web-studio/collections/pages/42");
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const address = new URL(url, window.location.href);
+
+    if (
+      init?.method === "DELETE" &&
+      init.keepalive &&
+      address.pathname === "/web-studio/api/payload-locked-documents"
+    ) {
+      released.push(address);
+
+      return Response.json({ docs: [], errors: [] });
+    }
+
     if (
       (init?.method ?? "GET") === "GET" &&
       url === "/web-studio/api/payload-preferences/pinned-documents"
@@ -163,8 +178,8 @@ const adapter = {
   router,
 };
 
-function editor() {
-  return render(
+function editorElement() {
+  return (
     <QueryClientProvider client={queryClient}>
       <RouterAdapterContext.Provider value={adapter}>
         <NativeCollectionEditView
@@ -174,9 +189,11 @@ function editor() {
           viewType="document"
         />
       </RouterAdapterContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 }
+
+const editor = () => render(editorElement());
 
 describe("the edit view offers nothing the server refuses (WP6 rest, pull request 2, invariant 7)", () => {
   it("shows no Publish and no Unpublish, even to a person Payload would let publish, and keeps Save draft", () => {
@@ -227,5 +244,88 @@ describe("the edit view offers nothing the server refuses (WP6 rest, pull reques
     });
     editor();
     expect(screen.getAllByText("Locked").length).toBeGreaterThan(0);
+  });
+});
+
+describe("leaving a document gives its edit lock back (FR-183)", () => {
+  function editorHoldingLock(holder: string) {
+    Object.assign(fixture.info, {
+      documentIsLocked: true,
+      currentEditor: { id: holder },
+    });
+
+    return editor();
+  }
+
+  const leaveFor = (address: string) =>
+    window.history.pushState(null, "", address);
+
+  const hidePage = (persisted: boolean) =>
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted }));
+
+  it("releases the person's own lock on this document, and no other, when the page is left", () => {
+    const view = editorHoldingLock(ME);
+    expect(released).toEqual([]);
+
+    leaveFor("/web-studio/collections/pages");
+    view.unmount();
+
+    expect(
+      released.map(({ searchParams }) => Object.fromEntries(searchParams)),
+    ).toEqual([
+      {
+        "where[document.relationTo][equals]": "pages",
+        "where[document.value][equals]": "42",
+        "where[user.value][equals]": ME,
+      },
+    ]);
+  });
+
+  it("releases it when the browser loads another page or closes the tab", () => {
+    editorHoldingLock(ME);
+    hidePage(false);
+    expect(released).toHaveLength(1);
+  });
+
+  it("keeps it while the browser may bring the page back with its text", () => {
+    editorHoldingLock(ME);
+    hidePage(true);
+    expect(released).toEqual([]);
+  });
+
+  it("keeps it on the document's own pages, such as Versions", () => {
+    const view = editorHoldingLock(ME);
+    leaveFor("/web-studio/collections/pages/42/versions");
+    view.unmount();
+    expect(released).toEqual([]);
+  });
+
+  it("asks nothing when another person holds the lock, or nobody does", () => {
+    const locked = editorHoldingLock(OTHER);
+    leaveFor("/web-studio/collections/pages");
+    locked.unmount();
+
+    fixture.info = documentInfo();
+    window.history.replaceState(null, "", "/web-studio/collections/pages/42");
+    const free = editor();
+    leaveFor("/web-studio/collections/pages");
+    free.unmount();
+    hidePage(false);
+
+    expect(released).toEqual([]);
+  });
+
+  it("asks nothing once a save has given the lock back", () => {
+    const view = editor();
+    Object.assign(fixture.info, {
+      documentIsLocked: true,
+      currentEditor: { id: ME },
+    });
+    view.rerender(editorElement());
+    fixture.info = documentInfo();
+    view.rerender(editorElement());
+    leaveFor("/web-studio/collections/pages");
+    view.unmount();
+    expect(released).toEqual([]);
   });
 });
