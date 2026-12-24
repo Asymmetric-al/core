@@ -16,6 +16,7 @@ export type WebStudioReleaseHeadRead = {
     visibility?: PageVisibility;
     hasUnavailableFund: boolean | null;
     hasEmptyGivingList?: boolean | null;
+    isSubjectGivingOff?: boolean | null;
     path: string | null;
     releaseId: string | null;
     headRevision: number;
@@ -39,7 +40,10 @@ interface ReleaseHeadMetadata {
 
 type LiveReleaseChecks = Pick<
   NonNullable<WebStudioReleaseHeadRead["head"]>,
-  "visibility" | "hasUnavailableFund" | "hasEmptyGivingList"
+  | "visibility"
+  | "hasUnavailableFund"
+  | "hasEmptyGivingList"
+  | "isSubjectGivingOff"
 >;
 
 const fundAvailabilityAnswer = z.object({ data: z.boolean(), error: z.null() });

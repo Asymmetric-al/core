@@ -1312,6 +1312,16 @@ export function NativeCollectionEditView({
             </Alert>
           ) : null}
 
+          {fundUnavailable === false &&
+          releaseHead.confirmedHead?.isSubjectGivingOff ? (
+            <Alert variant="warning">
+              <AlertDescription>
+                Visitors can’t give to the person or fund this page is about
+                right now. Finish setting up giving.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {releaseHead.confirmedHead?.status === "live" &&
           releaseHead.confirmedHead.hasEmptyGivingList ? (
             <Alert variant="warning">

@@ -17,6 +17,7 @@ export type ReleaseStanding = {
   visibility: PageVisibility;
   hasUnavailableFund: boolean | null;
   hasEmptyGivingList: boolean | null;
+  isSubjectGivingOff: boolean | null;
 };
 
 type LivePage = {
@@ -65,6 +66,7 @@ const standingAnswer = z.object({
       served: z.boolean(),
       fund_unavailable: z.boolean(),
       giving_list_empty: z.boolean(),
+      subject_giving_off: z.boolean(),
     }),
   ),
   error: z.null(),
@@ -74,18 +76,22 @@ const UNCHECKED: ReleaseStanding = {
   visibility: "unchecked",
   hasUnavailableFund: null,
   hasEmptyGivingList: null,
+  isSubjectGivingOff: null,
 };
 
 function visibilityOf(row: {
   served: boolean;
   fund_unavailable: boolean;
   giving_list_empty: boolean;
+  subject_giving_off: boolean;
 }): PageVisibility {
   if (!row.served) {
     return "not_shown";
   }
 
-  return row.fund_unavailable || row.giving_list_empty ? "giving_off" : "shown";
+  return row.fund_unavailable || row.giving_list_empty || row.subject_giving_off
+    ? "giving_off"
+    : "shown";
 }
 
 export async function readReleaseStandings(
@@ -117,6 +123,7 @@ export async function readReleaseStandings(
             visibility: visibilityOf(row),
             hasUnavailableFund: row.fund_unavailable,
             hasEmptyGivingList: row.giving_list_empty,
+            isSubjectGivingOff: row.subject_giving_off,
           });
         }
       },

@@ -24164,6 +24164,7 @@ export type Database = {
           giving_list_empty: boolean;
           release_id: string;
           served: boolean;
+          subject_giving_off: boolean;
         }[];
       };
       web_studio_site_live_host: {

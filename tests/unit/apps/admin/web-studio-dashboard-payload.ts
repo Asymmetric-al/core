@@ -102,6 +102,7 @@ export function coreSession(live: Record<string, Standing> | "down") {
                   served: standing !== "not_shown",
                   fund_unavailable: standing === "giving_off",
                   giving_list_empty: false,
+                  subject_giving_off: false,
                 },
               ],
         ),

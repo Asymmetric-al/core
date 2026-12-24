@@ -547,6 +547,7 @@ describe("Web Studio private preview page", () => {
             served: true,
             fund_unavailable: false,
             giving_list_empty: false,
+            subject_giving_off: false,
             ...answer,
           },
         ]);

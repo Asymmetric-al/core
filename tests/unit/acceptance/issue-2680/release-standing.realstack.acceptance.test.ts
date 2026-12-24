@@ -4,6 +4,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { MOST_ASKED } from "@asym/api/donate/guest/giving-accepted";
+
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole, lit } from "./harness";
 import {
   ADMITTED_PATHS,
@@ -26,6 +28,7 @@ const standingRow = z.strictObject({
   served: z.boolean(),
   fund_unavailable: z.boolean(),
   giving_list_empty: z.boolean(),
+  subject_giving_off: z.boolean(),
 });
 
 const GIVE = "/#support-our-ministry";
@@ -150,6 +153,17 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("set local session_replication_role = origin");
     }
 
+    async function entityWithoutPayments() {
+      const entity = randomUUID();
+      await db.query(
+        `insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+         values ($1, $2, 'No payments', 'US', 'usd', 'No payments')`,
+        [entity, id.TA],
+      );
+
+      return entity;
+    }
+
     beforeAll(async () => {
       db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
@@ -204,11 +218,11 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it.each([
-      ["a closed fund it is about", "/p-closed"],
-      ["a hidden fund it names", "/f-hidden"],
+      ["a closed fund it is about", "/p-closed", true],
+      ["a hidden fund it names", "/f-hidden", false],
     ])(
       "says a live page with %s is served, and that a fund on it takes no gifts",
-      async (_name, path) => {
+      async (_name, path, isSubject) => {
         await expect(
           standingOf(releaseFor(seeded.releases, path)),
         ).resolves.toEqual({
@@ -216,6 +230,7 @@ describe.skipIf(!ADMIN_URL)(
           served: true,
           fund_unavailable: true,
           giving_list_empty: false,
+          subject_giving_off: isSubject,
         });
       },
     );
@@ -246,6 +261,69 @@ describe.skipIf(!ADMIN_URL)(
         await say(true);
         await say(false);
         await say(true);
+      });
+    });
+
+    it("says giving is off on the page of a person or a project while checkout takes no gift for them, and on no other page", async () => {
+      await aside(async () => {
+        const about = {
+          person: {
+            release: await publish("/about-person", {
+              subject: { kind: "missionary", worker: id.workers.ok },
+            }),
+            target: { missionary_id: id.workers.ok },
+          },
+          project: {
+            release: await publish("/about-project", {
+              subject: { kind: "project", fund: id.funds.open },
+            }),
+            target: { fund_id: id.funds.open },
+          },
+        };
+
+        const naming = await publish("/names-both", {
+          workers: [id.workers.ok],
+          funds: [id.funds.open],
+        });
+
+        const check = async (open: Record<keyof typeof about, boolean>) => {
+          for (const name of ["person", "project"] as const) {
+            const { release, target } = about[name];
+
+            await expect(standingOf(release), name).resolves.toEqual({
+              release_id: release,
+              served: true,
+              fund_unavailable: false,
+              giving_list_empty: false,
+              subject_giving_off: !open[name],
+            });
+
+            const checkout = await asRole(db, {})(
+              "anon",
+              {},
+              `select recipient_name from public.checkout_giving_config(${lit(id.hosts.a)},
+                 ${lit(JSON.stringify([target]))}::jsonb, 'website', null)`,
+            );
+
+            expect(checkout, name).toMatchObject({ code: null });
+            expect(checkout.rows, name).toHaveLength(open[name] ? 1 : 0);
+          }
+
+          await expect(standingOf(naming)).resolves.toMatchObject({
+            subject_giving_off: false,
+          });
+        };
+
+        await check({ person: false, project: false });
+        await connectPayments();
+        await check({ person: true, project: true });
+
+        const entity = await entityWithoutPayments();
+        await db.query(
+          "update public.funds set legal_entity_id = $2 where id = $1",
+          [id.funds.open, entity],
+        );
+        await check({ person: true, project: false });
       });
     });
 
@@ -379,9 +457,12 @@ describe.skipIf(!ADMIN_URL)(
         const answer = await asRole(db, {})(
           "anon",
           {},
-          `select f.id from public.list_public_organization_funds(${lit(id.hosts.a)}) as f
+          `select f.id
+             from public.list_public_organization_funds(${lit(id.hosts.a)})
+                  with ordinality as f(id, name, public_note, place)
             cross join lateral public.checkout_giving_config(${lit(id.hosts.a)},
-              jsonb_build_array(jsonb_build_object('fund_id', f.id)), 'website', null) as c`,
+              jsonb_build_array(jsonb_build_object('fund_id', f.id)), 'website', null) as c
+            where f.place <= ${MOST_ASKED}`,
         );
 
         expect(answer).toMatchObject({ code: null });
@@ -427,6 +508,7 @@ describe.skipIf(!ADMIN_URL)(
                 served: true,
                 fund_unavailable: false,
                 giving_list_empty: !open,
+                subject_giving_off: false,
               });
             }
 
@@ -463,6 +545,46 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await check(true);
+        });
+      });
+
+      it("looks no further down the list than the visitor's page does", async () => {
+        await aside(async () => {
+          const release = await publish("/give-long-list", {
+            body: { blocks: [{ primaryCtaHref: GIVE }] },
+          });
+
+          await connectPayments();
+          const entity = await entityWithoutPayments();
+          await db.query("update public.funds set name = $2 where id = $1", [
+            id.funds.open,
+            "Z last",
+          ]);
+
+          const addFunds = (count: number) =>
+            db.query(
+              `insert into public.funds
+                 (tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility)
+               select $1, $2, 'a ' || gen_random_uuid(), true, 'organization', 'listed'
+                 from generate_series(1, $3::int)`,
+              [id.TA, entity, count],
+            );
+
+          await addFunds(MOST_ASKED - 1);
+          await expect(listed()).resolves.toBe(true);
+          await expect(givingFund()).resolves.toEqual([
+            { fund_id: id.funds.open },
+          ]);
+          await expect(standingOf(release)).resolves.toMatchObject({
+            giving_list_empty: false,
+          });
+
+          await addFunds(1);
+          await expect(listed()).resolves.toBe(false);
+          await expect(givingFund()).resolves.toEqual([{ fund_id: null }]);
+          await expect(standingOf(release)).resolves.toMatchObject({
+            giving_list_empty: true,
+          });
         });
       });
 
