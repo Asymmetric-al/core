@@ -10,9 +10,9 @@
 --    person chooses a row of this table, never an id of Xero's. A trigger deletes
 --    the rows when a command ends the sign-in, because a bookkeeper's sign-in can
 --    name other clients. A sign-in nobody finishes only runs out of time: no
---    command ends it then, so its names stay until the next sign-in for that
---    legal entity begins, somebody else connects it, or the same login signs in
---    again. The scheduled clean-up of #1049 has to delete them too, as with the
+--    command ends it then, so its names stay until somebody of the organization
+--    next begins a sign-in, a colleague connects the entity, or the same login
+--    signs in again. The scheduled clean-up of #1049 has to delete them too, as with the
 --    credentials of #1047.
 -- 2. login_sha256, on a sign-in and on a grant: which Xero login it was, as a
 --    salted digest that the server makes. The database never sees the login. One
