@@ -152,7 +152,7 @@ AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
 `20270277030000_al1052_accounting_policy.sql`. The same two subjects hold it.
 Confirming also needs a fresh sign-in proof, and it posts nothing. Since AL-3702
-(`20270357352000_al3702_donor_terms.sql`) it also lets them decide how gifts
+(`20270357352690_al3702_donor_terms.sql`) it also lets them decide how gifts
 under one set of donor terms are booked, with the same fresh proof and with
 nothing posted; `accounting.view` reads those terms and decisions.
 
@@ -167,7 +167,7 @@ hard-closed one also a fresh sign-in proof.
 
 AL-1063 added `accounting.release` (release checked gifts of one month to a
 Legal Entity's books in Asym), with
-`20270357351000_al1063_accounting_release.sql`. Finance staff and tenant
+`20270357352670_al1063_accounting_release.sql`. Finance staff and tenant
 administrators hold it. It is apart from viewing, setup and confirming the
 rules, and one person releases. It gives no right to post, export or change a
 gift.

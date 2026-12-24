@@ -76,7 +76,7 @@
 -- at its first statement, CREATE TABLE private.accounting_entries, with SQLSTATE
 -- 42P07 (duplicate_table) and changes nothing. Whether the file has committed:
 -- SELECT to_regclass('private.accounting_entries') IS NOT NULL;
--- Down: rollback_20270357350000_al3702_accounting_entries.sql, which refuses while
+-- Down: rollback_20270357352660_al3702_accounting_entries.sql, which refuses while
 -- any entry exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

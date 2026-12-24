@@ -1,190 +1,256 @@
--- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions, or restate the exclusions of functions this file replaces, whose callers are granted again in the same transaction. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-3702
--- LOCK-REVIEWED: issue=AL-3702 The two columns and their check go on private.accounting_entry_lines while it is empty: the same transaction refuses to go on when it finds a line, so nothing is scanned. No entity can have books in Asym yet, so nobody waits for the lock.
--- AL-3702 (native fund accounting, task 6.5): what each expense was for, and where.
---
--- 1. Two facts on private.accounting_entry_lines. expense_function: program,
---    management, fundraising, or shared_cost_pool until the cost is shared out.
---    activity_region: united_states, or one of the ten regions of Form 990,
---    Schedule F (IRS instructions of December 2024). The United States is one
---    answer of the same list, not an empty value, so an answer that nobody gave is
---    never read as "at home", and the two can't contradict each other.
--- 2. private.native_expense_problems(...): the one place that knows both lists and
---    who must answer. An account of the class expense needs both, fees included;
---    every other line takes neither. The CHECK on the table asks it, so it holds for
---    every role, tool and replica session as the row is written. The check of an
---    entry asks it too, to say on which line what is missing.
--- 3. The canonical text of an entry is now native_entry.v2 and holds both facts. So
---    the commit check, which builds the text again from the rows, covers them, and an
---    exact reversal carries them. A further correction may give other answers. No
---    entry can exist yet, so this file refuses to run when it finds a line, and there
---    is one version of the text and not two.
--- 4. "Where" means what the organization confirmed as foreign_activity_location:
---    where the work was done, or where the money was sent. While that is not decided,
---    only an expense outside the United States waits (activity_rule_not_decided). An
---    exact reversal gives no new answer and does not wait.
--- 5. A retired expense account settles by function and region within a Fund. What
---    leaves must stand there, and no more may come in than leaves. So a shared cost
---    that still stands on a retired account can be shared out. Where the pool of one
---    month was taken back in a later month, nothing stands there any more, and both
---    months refuse to share it out. The exact reversal of the later entry, dated in
---    its own month, puts the cost back. It can then be shared out in the first month,
---    and what was taken back is entered again under the functions it was shared to.
---    An exact reversal and every other account settle as before.
--- 6. private.native_shared_cost_left(...): what a month still holds in a shared-cost
---    pool, by Fund, account and region. A pool is emptied in its own month: an
---    opposite amount in another month or region hides nothing.
---    A hard close must refuse while it returns a row ("A hard close MUST be refused,
---    with the reason, while ... a cost pool is open"). Task 3.2 asks it, after it has
---    taken accounting_books:<tenant> exclusively. The soft close does not: a
---    soft-closed month still takes the adjusting entry that shares the cost out.
---    read_accounting_periods shows it as something still to do.
--- 7. read_accounting_entries also gives the answers each entry holds and the
---    organization's rule for "where".
---
--- What group 5 has to bring. Gifts, processor fees and dispute fees post through the
--- same private.post_native_entry. Each line on an account of the class expense, so
--- also processor_fee and dispute_fee, must bring expense_function and
--- activity_region, or the entry is refused with expense_function_needed or
--- activity_region_needed. This file decides neither for a fee. Only the account role
--- expense takes shared_cost_pool: nobody can move or correct the lines of a fee by
--- hand, so a pool there could never be emptied, and is refused with
--- expense_function_needed.
---
--- Nothing allocates by itself (task 14.1). Shared costs move by an entry by hand on
--- the same account. The balance of every entry in each Fund keeps them in the Fund.
---
--- Locks. Commands take the locks they took. This file takes ACCESS EXCLUSIVE on
--- private.accounting_entry_lines, which is empty. lock_timeout = '5s' stops rather
--- than queue behind traffic.
---
--- Recovery. The whole file is one transaction, so a run that fails leaves nothing
--- behind and can run again as it is. After a run that committed, a second run stops
--- at its first statement, CREATE FUNCTION private.native_expense_problems, with
--- SQLSTATE 42723 (duplicate_function) and changes nothing. Whether the file has
--- committed:
--- SELECT to_regprocedure('private.native_expense_problems(text,text,text)') IS NOT NULL;
--- Down: rollback_20270357352200_al3702_expense_function.sql, which refuses while any
--- line exists.
+-- Rollback of 20270357352695_al3702_expense_function.sql. Operator use only; the
+-- migration runner never applies it. Run it only while that migration is the newest
+-- applied and after the application that asks the two questions is rolled back. It
+-- refuses while the books hold any line. It restores the bodies that 20270357348000
+-- and 20270357350000 gave the functions this migration replaced.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE FUNCTION private.native_expense_problems(
-  p_account_role TEXT,
-  p_expense_function TEXT,
-  p_activity_region TEXT
-)
-RETURNS TEXT[]
-LANGUAGE sql
-IMMUTABLE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT CASE
-           WHEN EXISTS (
-             SELECT 1 FROM private.accounting_account_roles() AS r
-              WHERE r.account_role = p_account_role AND r.account_class = 'expense'
-           ) THEN pg_catalog.array_remove(ARRAY[
-             CASE WHEN (p_expense_function IN ('program', 'management', 'fundraising')
-                        OR p_expense_function = 'shared_cost_pool'
-                           AND p_account_role = 'expense'
-             ) IS NOT TRUE THEN 'expense_function_needed' END,
-             CASE WHEN (p_activity_region IN (
-               'united_states', 'antarctica', 'central_america_and_the_caribbean',
-               'east_asia_and_the_pacific', 'europe', 'middle_east_and_north_africa',
-               'north_america', 'russia_and_neighboring_states', 'south_america',
-               'south_asia', 'sub_saharan_africa'
-             )) IS NOT TRUE THEN 'activity_region_needed' END
-           ], NULL)
-           WHEN pg_catalog.num_nonnulls(p_expense_function, p_activity_region) > 0
-             THEN ARRAY['expense_answers_not_taken']
-           ELSE ARRAY[]::TEXT[]
-         END;
-$$;
-
-ALTER FUNCTION private.native_expense_problems(TEXT, TEXT, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.native_expense_problems(TEXT, TEXT, TEXT)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.native_expense_problems(TEXT, TEXT, TEXT) TO tenant_guard;
-
-COMMENT ON FUNCTION private.native_expense_problems(TEXT, TEXT, TEXT) IS
-  'What is wrong with the two answers of an entry line, or an empty array. An account of the class expense needs both: what the expense was for, and where. Every other line takes neither (AL-3702).';
-
-ALTER TABLE private.accounting_entry_lines
-  ADD COLUMN expense_function TEXT,
-  ADD COLUMN activity_region TEXT,
-  ADD CONSTRAINT accounting_entry_lines_expense_check CHECK (
-    pg_catalog.cardinality(private.native_expense_problems(
-      account_role, expense_function, activity_region)) = 0
-  );
-
+LOCK TABLE private.accounting_entry_lines IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.accounting_entry_lines) THEN
-    RAISE EXCEPTION 'the books hold entries without these answers; add a second version of the text instead'
+    RAISE EXCEPTION 'the books hold entries; repair forward instead'
       USING ERRCODE = '23514';
   END IF;
 END;
 $$;
 
-COMMENT ON COLUMN private.accounting_entry_lines.expense_function IS
-  'What an expense was for: program, management, fundraising, or shared_cost_pool until it is shared out. NULL on a line that is no expense (AL-3702).';
-COMMENT ON COLUMN private.accounting_entry_lines.activity_region IS
-  'Where the activity of an expense was: united_states, or its region of Form 990, Schedule F. NULL on a line that is no expense (AL-3702).';
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
-CREATE FUNCTION private.native_shared_cost_left(
+CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_entries(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
-  p_native_preparation BIGINT,
-  p_period_start DATE
+  p_period_start DATE,
+  p_fund_id UUID,
+  p_chart_entry_id UUID,
+  p_after_entry_id UUID
 )
-RETURNS TABLE (
-  fund_id UUID,
-  fund_name TEXT,
-  account_id UUID,
-  account_number TEXT,
-  account_name TEXT,
-  activity_region TEXT,
-  amount NUMERIC
-)
-LANGUAGE sql
-STABLE
-SECURITY INVOKER
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT h.fund_id, f.name, h.account_id, a.number, a.name, h.activity_region, h.amount
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_entity UUID;
+  v_problem TEXT;
+  v_books RECORD;
+  v_after private.accounting_entries;
+  v_entries JSONB;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
+
+  SELECT e.legal_entity_id, e.problem
+    INTO v_entity, v_problem
+    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
+
+  IF v_problem IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM public.accounting_roots AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.legal_entity_id = v_entity
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
+  END IF;
+
+  SELECT * INTO v_books
+    FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
+
+  IF p_after_entry_id IS NOT NULL THEN
+    SELECT * INTO v_after
+      FROM private.accounting_entries AS e
+     WHERE e.tenant_id = v_ctx.tenant_id
+       AND e.legal_entity_id = v_entity
+       AND e.native_preparation = v_books.native_preparation
+       AND e.id = p_after_entry_id;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'entry_unknown');
+    END IF;
+  END IF;
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'entry_id', s.id,
+             'entry_date', s.entry_date,
+             'entry_kind', s.entry_kind,
+             'origin', s.origin,
+             'amount', s.amount,
+             'reason', s.reason,
+             'reference', s.reference,
+             'correction', s.correction,
+             'corrects_entry_id', s.corrects_entry_id,
+             'corrected_by_entry_id', (
+               SELECT n.id FROM private.accounting_entries AS n
+                WHERE n.tenant_id = s.tenant_id AND n.corrects_entry_id = s.id
+             ),
+             'posted_at', s.posted_at,
+             'posted_by_name', NULLIF(
+               private.profile_display_name(s.posted_by), s.posted_by::TEXT)
+           ) ORDER BY s.entry_date DESC, s.posted_at DESC, s.id DESC), '[]'::JSONB)
+    INTO v_entries
     FROM (
-      SELECT l.fund_id, l.account_id, l.activity_region,
-             pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS amount
+      SELECT e.*
         FROM private.accounting_entries AS e
-        JOIN private.accounting_entry_lines AS l
-          ON l.tenant_id = e.tenant_id
-         AND l.entry_id = e.id
-         AND l.expense_function = 'shared_cost_pool'
-       WHERE e.tenant_id = p_tenant_id
-         AND e.legal_entity_id = p_legal_entity_id
-         AND e.native_preparation = p_native_preparation
-         AND e.entry_date >= p_period_start
-         AND e.entry_date < p_period_start + INTERVAL '1 month'
-       GROUP BY l.fund_id, l.account_id, l.activity_region
-      HAVING pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) <> 0
-    ) AS h
-    JOIN private.accounting_accounts AS a
-      ON a.tenant_id = p_tenant_id AND a.account_id = h.account_id
-    LEFT JOIN public.funds AS f
-      ON f.tenant_id = p_tenant_id
-     AND f.legal_entity_id = p_legal_entity_id
-     AND f.id = h.fund_id
-     AND f.fund_kind <> 'missionary';
+       WHERE e.tenant_id = v_ctx.tenant_id
+         AND e.legal_entity_id = v_entity
+         AND e.native_preparation = v_books.native_preparation
+         AND (p_period_start IS NULL
+              OR e.entry_date >= p_period_start
+                 AND e.entry_date < p_period_start + INTERVAL '1 month')
+         AND (p_fund_id IS NULL OR EXISTS (
+               SELECT 1 FROM private.accounting_entry_lines AS l
+                WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id
+                  AND l.fund_id = p_fund_id))
+         AND (p_chart_entry_id IS NULL OR EXISTS (
+               SELECT 1 FROM private.accounting_entry_lines AS l
+                WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id
+                  AND l.account_id = p_chart_entry_id))
+         AND (p_after_entry_id IS NULL
+              OR (e.entry_date, e.posted_at, e.id)
+                 < (v_after.entry_date, v_after.posted_at, v_after.id))
+       ORDER BY e.entry_date DESC, e.posted_at DESC, e.id DESC
+       LIMIT 51
+    ) AS s;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_ctx.tenant_id,
+    'legal_entity_id', v_entity,
+    'state', v_books.state,
+    'today', (
+      SELECT (pg_catalog.clock_timestamp()
+              AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
+        FROM public.legal_entities AS le
+       WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity
+    ),
+    'roles_by_hand', (
+      SELECT pg_catalog.jsonb_object_agg(r.account_role, r.donor_restrictions)
+        FROM private.accounting_account_roles() AS r
+       WHERE private.native_entry_role_problem(r.account_role, 'by_hand') IS NULL
+    ),
+    'entries', CASE WHEN pg_catalog.jsonb_array_length(v_entries) > 50
+      THEN v_entries - 50 ELSE v_entries END,
+    'more', pg_catalog.jsonb_array_length(v_entries) > 50
+  );
+END;
 $$;
 
-ALTER FUNCTION private.native_shared_cost_left(UUID, UUID, BIGINT, DATE) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.native_shared_cost_left(UUID, UUID, BIGINT, DATE)
+REVOKE ALL ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.native_shared_cost_left(UUID, UUID, BIGINT, DATE)
-  TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID)
+  TO authenticated;
 
-COMMENT ON FUNCTION private.native_shared_cost_left(UUID, UUID, BIGINT, DATE) IS
-  'What the month that begins on a day still holds in a shared-cost pool, by Fund, account and region; no row when it is emptied. The hard close must refuse while it returns a row, and asks after it has taken accounting_books:<tenant> exclusively (AL-3702).';
+CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_periods(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_entity UUID;
+  v_problem TEXT;
+  v_books RECORD;
+  v_today DATE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
+
+  SELECT e.legal_entity_id, e.problem
+    INTO v_entity, v_problem
+    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
+
+  IF v_problem IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM public.accounting_roots AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.legal_entity_id = v_entity
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
+  END IF;
+
+  SELECT * INTO v_books
+    FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
+
+  SELECT (pg_catalog.clock_timestamp() AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
+    INTO v_today
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity;
+
+  RETURN (
+    SELECT pg_catalog.jsonb_build_object(
+      'outcome', 'found',
+      'tenant_id', v_ctx.tenant_id,
+      'legal_entity_id', v_entity,
+      'state', v_books.state,
+      'today', v_today,
+      'revision', (
+        SELECT COALESCE(pg_catalog.max(c.sequence), 0)
+          FROM private.accounting_period_changes AS c
+         WHERE c.tenant_id = v_ctx.tenant_id
+           AND c.legal_entity_id = v_entity
+           AND c.native_preparation = v_books.native_preparation
+      ),
+      'two_people', EXISTS (
+        SELECT 1 FROM public.contribution_approval_policies AS a
+         WHERE a.tenant_id = v_ctx.tenant_id
+           AND a.ownership_mode = 'separation_of_duties'
+      ),
+      'may_open_fully', COALESCE(
+        'accounting.open_closed_periods'
+          = ANY (authz.assignment_capabilities(v_ctx.assignment_id)), FALSE),
+      'periods', (
+        SELECT COALESCE(pg_catalog.jsonb_agg(
+                 pg_catalog.jsonb_build_object(
+                   'period_start', p.period_start,
+                   'period_end', p.period_end,
+                   'fiscal_year_start', p.fiscal_year_start,
+                   'number_in_year', p.number_in_year,
+                   'state', p.state,
+                   'out_of_date', p.out_of_date,
+                   'soft_close_refusal', p.soft_close_refusal,
+                   'changes', (
+                     SELECT COALESCE(pg_catalog.jsonb_agg(
+                              pg_catalog.jsonb_build_object(
+                                'sequence', c.sequence,
+                                'from_state', c.from_state,
+                                'to_state', c.to_state,
+                                'reason', c.reason,
+                                'changed_at', c.changed_at,
+                                'changed_by_name', NULLIF(
+                                  private.profile_display_name(c.changed_by),
+                                  c.changed_by::TEXT),
+                                'command_id', c.command_id
+                              ) ORDER BY c.sequence DESC), '[]'::JSONB)
+                       FROM private.accounting_period_changes AS c
+                      WHERE c.tenant_id = v_ctx.tenant_id
+                        AND c.legal_entity_id = v_entity
+                        AND c.native_preparation = v_books.native_preparation
+                        AND c.period_start = p.period_start
+                   )
+                 ) ORDER BY p.period_start), '[]'::JSONB)
+          FROM private.native_periods(
+            v_ctx.tenant_id, v_entity, v_books.native_preparation, v_today) AS p
+      )
+    )
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_accounting_periods(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_periods(UUID, UUID)
+  TO authenticated;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.native_entry_content(
   p_entry private.accounting_entries,
@@ -197,7 +263,7 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT pg_catalog.jsonb_build_object(
-    'format', 'native_entry.v2',
+    'format', 'native_entry.v1',
     'tenant_id', (p_entry).tenant_id,
     'id', (p_entry).id,
     'legal_entity_id', (p_entry).legal_entity_id,
@@ -228,14 +294,11 @@ AS $$
                  'debit_amount', l.debit_amount,
                  'credit_amount', l.credit_amount,
                  'fund_id', l.fund_id,
-                 'donor_restriction', l.donor_restriction,
-                 'expense_function', l.expense_function,
-                 'activity_region', l.activity_region)
+                 'donor_restriction', l.donor_restriction)
                ORDER BY l.ordinal)
         FROM pg_catalog.jsonb_to_recordset(p_lines) AS l(
           ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-          credit_amount BIGINT, fund_id UUID, donor_restriction TEXT,
-          expense_function TEXT, activity_region TEXT)
+          credit_amount BIGINT, fund_id UUID, donor_restriction TEXT)
     )
   )::TEXT;
 $$;
@@ -264,9 +327,7 @@ AS $$
              'debit_amount', l.credit_amount,
              'credit_amount', l.debit_amount,
              'fund_id', l.fund_id,
-             'donor_restriction', l.donor_restriction,
-             'expense_function', l.expense_function,
-             'activity_region', l.activity_region)
+             'donor_restriction', l.donor_restriction)
            ORDER BY l.ordinal)
     FROM private.accounting_entry_lines AS l
    WHERE l.tenant_id = p_tenant_id AND l.entry_id = p_entry_id;
@@ -319,8 +380,7 @@ BEGIN
           FROM pg_catalog.jsonb_array_elements(p_entry -> 'lines') AS l(line)
          WHERE (CASE WHEN pg_catalog.jsonb_typeof(l.line) = 'object' THEN
                   l.line - ARRAY['account_id', 'account_role', 'debit_amount', 'credit_amount',
-                                 'fund_id', 'donor_restriction', 'expense_function',
-                                 'activity_region'] = '{}'::JSONB
+                                 'fund_id', 'donor_restriction'] = '{}'::JSONB
                   AND (l.line ->> 'account_id' ~ c_uuid) IS NOT FALSE
                   AND COALESCE(l.line ->> 'account_id', l.line ->> 'account_role') IS NOT NULL
                   AND l.line ->> 'fund_id' ~ c_uuid
@@ -331,10 +391,6 @@ BEGIN
                   AND (l.line ->> 'donor_restriction' IN (
                         'with_donor_restrictions', 'without_donor_restrictions',
                         'not_applicable')) IS NOT FALSE
-                  AND private.native_expense_problems(
-                        'expense',
-                        COALESCE(l.line ->> 'expense_function', 'program'),
-                        COALESCE(l.line ->> 'activity_region', 'united_states')) = '{}'
                 END) IS NOT TRUE
       );
   END IF;
@@ -362,9 +418,7 @@ BEGIN
                  'debit_amount', (l.line ->> 'debit_amount')::BIGINT,
                  'credit_amount', (l.line ->> 'credit_amount')::BIGINT,
                  'fund_id', l.line ->> 'fund_id',
-                 'donor_restriction', l.line ->> 'donor_restriction',
-                 'expense_function', l.line ->> 'expense_function',
-                 'activity_region', l.line ->> 'activity_region')
+                 'donor_restriction', l.line ->> 'donor_restriction')
                ORDER BY l.ordinal), '[]'::JSONB)
         FROM pg_catalog.jsonb_array_elements(p_entry -> 'lines')
           WITH ORDINALITY AS l(line, ordinal)
@@ -514,8 +568,7 @@ BEGIN
   FOR v_line IN
     SELECT l.*
       FROM pg_catalog.jsonb_to_recordset(v_asked) AS l(ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-             credit_amount BIGINT, fund_id UUID, donor_restriction TEXT,
-             expense_function TEXT, activity_region TEXT)
+             credit_amount BIGINT, fund_id UUID, donor_restriction TEXT)
      ORDER BY l.ordinal
   LOOP
     v_role := v_line.account_role;
@@ -534,39 +587,23 @@ BEGIN
 
       IF v_retired THEN
         SELECT entry.correction IS NOT DISTINCT FROM 'reversal'
-               OR COALESCE((
-                 SELECT (pg_catalog.sum(m.net) <= 0
-                         AND pg_catalog.bool_and(m.settles) FILTER (WHERE m.net < 0))
-                        OR (pg_catalog.sum(m.net) >= 0
-                            AND pg_catalog.bool_and(m.settles) FILTER (WHERE m.net > 0))
-                   FROM (
-                     SELECT asked.net,
-                            COALESCE(asked.net * held.net < 0
-                              AND pg_catalog.abs(asked.net) <= pg_catalog.abs(held.net),
-                              FALSE) AS settles
-                       FROM (
-                         SELECT l.expense_function,
-                                pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS net
-                           FROM pg_catalog.jsonb_to_recordset(v_asked) AS l(
-                             account_id UUID, debit_amount BIGINT, credit_amount BIGINT,
-                             fund_id UUID, expense_function TEXT, activity_region TEXT)
-                          WHERE l.account_id = v_account
-                            AND l.fund_id = v_line.fund_id
-                            AND l.activity_region IS NOT DISTINCT FROM v_line.activity_region
-                          GROUP BY l.expense_function
-                       ) AS asked
-                       CROSS JOIN LATERAL (
-                         SELECT pg_catalog.sum(COALESCE(o.debit_amount, -o.credit_amount)) AS net
-                           FROM private.accounting_entry_lines AS o
-                          WHERE o.tenant_id = p_tenant_id
-                            AND o.account_id = v_account
-                            AND o.fund_id = v_line.fund_id
-                            AND o.activity_region IS NOT DISTINCT FROM v_line.activity_region
-                            AND o.expense_function IS NOT DISTINCT FROM asked.expense_function
-                       ) AS held
-                   ) AS m
-               ), FALSE)
-          INTO v_settles;
+               OR COALESCE(
+                 asked.net * held.net < 0
+                 AND pg_catalog.abs(asked.net) <= pg_catalog.abs(held.net), FALSE)
+          INTO v_settles
+          FROM (
+            SELECT pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS net
+              FROM pg_catalog.jsonb_to_recordset(v_asked) AS l(
+                account_id UUID, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID)
+             WHERE l.account_id = v_account AND l.fund_id = v_line.fund_id
+          ) AS asked
+          CROSS JOIN (
+            SELECT pg_catalog.sum(COALESCE(o.debit_amount, -o.credit_amount)) AS net
+              FROM private.accounting_entry_lines AS o
+             WHERE o.tenant_id = p_tenant_id
+               AND o.account_id = v_account
+               AND o.fund_id = v_line.fund_id
+          ) AS held;
       END IF;
     END IF;
 
@@ -576,21 +613,14 @@ BEGIN
     IF v_problem IS NULL THEN
       SELECT * INTO v_taken
         FROM private.native_posting_admission(
-          p_tenant_id, p_legal_entity_id, v_role, v_account, v_settles,
-          CASE WHEN v_line.activity_region <> 'united_states'
-                    AND entry.correction IS DISTINCT FROM 'reversal'
-            THEN ARRAY['foreign_activity_location'] ELSE ARRAY[]::TEXT[] END);
+          p_tenant_id, p_legal_entity_id, v_role, v_account, v_settles, ARRAY[]::TEXT[]);
 
       IF v_taken.status = 'admitted' THEN
         v_account := v_taken.account_id;
         entry.policy_version := v_taken.policy_version;
         entry.policy_sha256 := v_taken.content_sha256;
       ELSE
-        v_problem := CASE
-          WHEN v_taken.waits_for = ARRAY['foreign_activity_location']
-            THEN 'activity_rule_not_decided'
-          ELSE v_taken.status
-        END;
+        v_problem := v_taken.status;
       END IF;
     END IF;
 
@@ -609,16 +639,6 @@ BEGIN
     ELSIF (v_restriction = ANY (v_restrictions)) IS NOT TRUE AND v_restrictions IS NOT NULL THEN
       v_found := pg_catalog.array_append(v_found, pg_catalog.jsonb_build_object(
         'reason', 'restriction_needed', 'line', v_line.ordinal));
-    END IF;
-
-    IF v_role IS NOT NULL AND private.native_entry_role_problem(v_role, p_origin) IS NULL THEN
-      v_found := v_found || ARRAY(
-        SELECT pg_catalog.jsonb_build_object('reason', e.reason, 'line', v_line.ordinal)
-          FROM pg_catalog.unnest(private.native_expense_problems(
-                 v_role, v_line.expense_function, v_line.activity_region))
-            WITH ORDINALITY AS e(reason, place)
-         ORDER BY e.place
-      );
     END IF;
 
     IF NOT EXISTS (
@@ -640,9 +660,7 @@ BEGIN
       'debit_amount', v_line.debit_amount,
       'credit_amount', v_line.credit_amount,
       'fund_id', v_line.fund_id,
-      'donor_restriction', v_restriction,
-      'expense_function', v_line.expense_function,
-      'activity_region', v_line.activity_region);
+      'donor_restriction', v_restriction);
   END LOOP;
 
   IF lines = '[]'::JSONB AND entry.correction IS DISTINCT FROM 'reversal' THEN
@@ -809,15 +827,13 @@ BEGIN
 
   INSERT INTO private.accounting_entry_lines (
     tenant_id, entry_id, ordinal, account_id, account_role, debit_amount,
-    credit_amount, fund_id, donor_restriction, expense_function, activity_region
+    credit_amount, fund_id, donor_restriction
   )
   SELECT p_tenant_id, v_entry.id, l.ordinal, l.account_id, l.account_role, l.debit_amount,
-         l.credit_amount, l.fund_id, l.donor_restriction, l.expense_function,
-         l.activity_region
+         l.credit_amount, l.fund_id, l.donor_restriction
     FROM pg_catalog.jsonb_to_recordset(v_check.lines) AS l(
       ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-      credit_amount BIGINT, fund_id UUID, donor_restriction TEXT, expense_function TEXT,
-      activity_region TEXT);
+      credit_amount BIGINT, fund_id UUID, donor_restriction TEXT);
 
   INSERT INTO public.audit_logs (
     tenant_id, user_id, action, resource_type, resource_id, details
@@ -871,8 +887,7 @@ AS $$
     SELECT l.*, a.number AS account_number, a.name AS account_name, f.name AS fund_name
       FROM pg_catalog.jsonb_to_recordset(p_lines) AS l(
         ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-        credit_amount BIGINT, fund_id UUID, donor_restriction TEXT,
-        expense_function TEXT, activity_region TEXT)
+        credit_amount BIGINT, fund_id UUID, donor_restriction TEXT)
       LEFT JOIN private.accounting_accounts AS a
         ON a.tenant_id = (p_entry).tenant_id
        AND a.legal_entity_id = (p_entry).legal_entity_id
@@ -916,262 +931,12 @@ GRANT EXECUTE ON FUNCTION private.native_entry_shown(private.accounting_entries,
 COMMENT ON FUNCTION private.native_entry_shown(private.accounting_entries, JSONB) IS
   'Lines of an entry with the present number and name of each account and the name of each Fund, and the totals of each Fund. An account or a Fund that is not of the books of the entry has no number and no name (AL-3702).';
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
-CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_entries(
-  p_tenant_id UUID,
-  p_legal_entity_id UUID,
-  p_period_start DATE,
-  p_fund_id UUID,
-  p_chart_entry_id UUID,
-  p_after_entry_id UUID
-)
-RETURNS JSONB
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_entity UUID;
-  v_problem TEXT;
-  v_books RECORD;
-  v_after private.accounting_entries;
-  v_entries JSONB;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
-
-  SELECT e.legal_entity_id, e.problem
-    INTO v_entity, v_problem
-    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
-
-  IF v_problem IS NOT NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
-  ELSIF NOT EXISTS (
-    SELECT 1 FROM public.accounting_roots AS r
-     WHERE r.tenant_id = v_ctx.tenant_id AND r.legal_entity_id = v_entity
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
-  END IF;
-
-  SELECT * INTO v_books
-    FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
-
-  IF p_after_entry_id IS NOT NULL THEN
-    SELECT * INTO v_after
-      FROM private.accounting_entries AS e
-     WHERE e.tenant_id = v_ctx.tenant_id
-       AND e.legal_entity_id = v_entity
-       AND e.native_preparation = v_books.native_preparation
-       AND e.id = p_after_entry_id;
-
-    IF NOT FOUND THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'entry_unknown');
-    END IF;
-  END IF;
-
-  SELECT COALESCE(pg_catalog.jsonb_agg(
-           pg_catalog.jsonb_build_object(
-             'entry_id', s.id,
-             'entry_date', s.entry_date,
-             'entry_kind', s.entry_kind,
-             'origin', s.origin,
-             'amount', s.amount,
-             'reason', s.reason,
-             'reference', s.reference,
-             'correction', s.correction,
-             'corrects_entry_id', s.corrects_entry_id,
-             'corrected_by_entry_id', (
-               SELECT n.id FROM private.accounting_entries AS n
-                WHERE n.tenant_id = s.tenant_id AND n.corrects_entry_id = s.id
-             ),
-             'expenses', (
-               SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT pg_catalog.jsonb_build_object(
-                        'expense_function', l.expense_function,
-                        'activity_region', l.activity_region)), '[]'::JSONB)
-                 FROM private.accounting_entry_lines AS l
-                WHERE l.tenant_id = s.tenant_id AND l.entry_id = s.id
-                  AND l.expense_function IS NOT NULL
-             ),
-             'posted_at', s.posted_at,
-             'posted_by_name', NULLIF(
-               private.profile_display_name(s.posted_by), s.posted_by::TEXT)
-           ) ORDER BY s.entry_date DESC, s.posted_at DESC, s.id DESC), '[]'::JSONB)
-    INTO v_entries
-    FROM (
-      SELECT e.*
-        FROM private.accounting_entries AS e
-       WHERE e.tenant_id = v_ctx.tenant_id
-         AND e.legal_entity_id = v_entity
-         AND e.native_preparation = v_books.native_preparation
-         AND (p_period_start IS NULL
-              OR e.entry_date >= p_period_start
-                 AND e.entry_date < p_period_start + INTERVAL '1 month')
-         AND (p_fund_id IS NULL OR EXISTS (
-               SELECT 1 FROM private.accounting_entry_lines AS l
-                WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id
-                  AND l.fund_id = p_fund_id))
-         AND (p_chart_entry_id IS NULL OR EXISTS (
-               SELECT 1 FROM private.accounting_entry_lines AS l
-                WHERE l.tenant_id = e.tenant_id AND l.entry_id = e.id
-                  AND l.account_id = p_chart_entry_id))
-         AND (p_after_entry_id IS NULL
-              OR (e.entry_date, e.posted_at, e.id)
-                 < (v_after.entry_date, v_after.posted_at, v_after.id))
-       ORDER BY e.entry_date DESC, e.posted_at DESC, e.id DESC
-       LIMIT 51
-    ) AS s;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'found',
-    'tenant_id', v_ctx.tenant_id,
-    'legal_entity_id', v_entity,
-    'state', v_books.state,
-    'today', (
-      SELECT (pg_catalog.clock_timestamp()
-              AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
-        FROM public.legal_entities AS le
-       WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity
-    ),
-    'roles_by_hand', (
-      SELECT pg_catalog.jsonb_object_agg(r.account_role, r.donor_restrictions)
-        FROM private.accounting_account_roles() AS r
-       WHERE private.native_entry_role_problem(r.account_role, 'by_hand') IS NULL
-    ),
-    'activity_location', COALESCE((
-      SELECT v.content::JSONB #>> '{choices,native_books,foreign_activity_location}'
-        FROM private.accounting_policy_in_force(
-          v_ctx.tenant_id, v_entity, 'posted_contributions') AS v
-    ), 'not_decided'),
-    'entries', CASE WHEN pg_catalog.jsonb_array_length(v_entries) > 50
-      THEN v_entries - 50 ELSE v_entries END,
-    'more', pg_catalog.jsonb_array_length(v_entries) > 50
-  );
-END;
-$$;
-
-REVOKE ALL ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID)
-  TO authenticated;
-
-CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_periods(
-  p_tenant_id UUID,
-  p_legal_entity_id UUID
-)
-RETURNS JSONB
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_entity UUID;
-  v_problem TEXT;
-  v_books RECORD;
-  v_today DATE;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
-
-  SELECT e.legal_entity_id, e.problem
-    INTO v_entity, v_problem
-    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
-
-  IF v_problem IS NOT NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
-  ELSIF NOT EXISTS (
-    SELECT 1 FROM public.accounting_roots AS r
-     WHERE r.tenant_id = v_ctx.tenant_id AND r.legal_entity_id = v_entity
-  ) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
-  END IF;
-
-  SELECT * INTO v_books
-    FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
-
-  SELECT (pg_catalog.clock_timestamp() AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
-    INTO v_today
-    FROM public.legal_entities AS le
-   WHERE le.tenant_id = v_ctx.tenant_id AND le.id = v_entity;
-
-  RETURN (
-    SELECT pg_catalog.jsonb_build_object(
-      'outcome', 'found',
-      'tenant_id', v_ctx.tenant_id,
-      'legal_entity_id', v_entity,
-      'state', v_books.state,
-      'today', v_today,
-      'revision', (
-        SELECT COALESCE(pg_catalog.max(c.sequence), 0)
-          FROM private.accounting_period_changes AS c
-         WHERE c.tenant_id = v_ctx.tenant_id
-           AND c.legal_entity_id = v_entity
-           AND c.native_preparation = v_books.native_preparation
-      ),
-      'two_people', EXISTS (
-        SELECT 1 FROM public.contribution_approval_policies AS a
-         WHERE a.tenant_id = v_ctx.tenant_id
-           AND a.ownership_mode = 'separation_of_duties'
-      ),
-      'may_open_fully', COALESCE(
-        'accounting.open_closed_periods'
-          = ANY (authz.assignment_capabilities(v_ctx.assignment_id)), FALSE),
-      'periods', (
-        SELECT COALESCE(pg_catalog.jsonb_agg(
-                 pg_catalog.jsonb_build_object(
-                   'period_start', p.period_start,
-                   'period_end', p.period_end,
-                   'fiscal_year_start', p.fiscal_year_start,
-                   'number_in_year', p.number_in_year,
-                   'state', p.state,
-                   'out_of_date', p.out_of_date,
-                   'soft_close_refusal', p.soft_close_refusal,
-                   'shared_costs', (
-                     SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(s)
-                              ORDER BY s.fund_name, s.account_number, s.fund_id,
-                                       s.account_id, s.activity_region), '[]'::JSONB)
-                       FROM private.native_shared_cost_left(
-                         v_ctx.tenant_id, v_entity, v_books.native_preparation,
-                         p.period_start) AS s
-                   ),
-                   'changes', (
-                     SELECT COALESCE(pg_catalog.jsonb_agg(
-                              pg_catalog.jsonb_build_object(
-                                'sequence', c.sequence,
-                                'from_state', c.from_state,
-                                'to_state', c.to_state,
-                                'reason', c.reason,
-                                'changed_at', c.changed_at,
-                                'changed_by_name', NULLIF(
-                                  private.profile_display_name(c.changed_by),
-                                  c.changed_by::TEXT),
-                                'command_id', c.command_id
-                              ) ORDER BY c.sequence DESC), '[]'::JSONB)
-                       FROM private.accounting_period_changes AS c
-                      WHERE c.tenant_id = v_ctx.tenant_id
-                        AND c.legal_entity_id = v_entity
-                        AND c.native_preparation = v_books.native_preparation
-                        AND c.period_start = p.period_start
-                   )
-                 ) ORDER BY p.period_start), '[]'::JSONB)
-          FROM private.native_periods(
-            v_ctx.tenant_id, v_entity, v_books.native_preparation, v_today) AS p
-      )
-    )
-  );
-END;
-$$;
-
-REVOKE ALL ON FUNCTION tenant_guard.read_accounting_periods(UUID, UUID)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_periods(UUID, UUID)
-  TO authenticated;
-
-RESET ROLE;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+DROP FUNCTION private.native_shared_cost_left(UUID, UUID, BIGINT, DATE);
+ALTER TABLE private.accounting_entry_lines
+  DROP CONSTRAINT accounting_entry_lines_expense_check,
+  DROP COLUMN expense_function,
+  DROP COLUMN activity_region;
+DROP FUNCTION private.native_expense_problems(TEXT, TEXT, TEXT);
 
 COMMIT;
 
