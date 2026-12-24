@@ -580,7 +580,9 @@ test("a private invitation opened by somebody signed in with another account is 
         url.pathname === "/login" && url.searchParams.get("next") === path,
     );
     await expect(
-      page.getByText("You signed out in this browser."),
+      page
+        .getByText("You signed out in this browser.")
+        .filter({ visible: true }),
     ).toBeVisible();
     expect(
       (await page.context().cookies()).filter(

@@ -9,6 +9,8 @@ import {
   deleteUser,
   readAuthMailEnv,
   uniqueTestEmail,
+  waitForEditableField,
+  waitForHydratedControl,
   waitForHydratedForm,
   warmUpRoutes,
 } from "./helpers/auth-mail";
@@ -343,7 +345,10 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
     ).toBeVisible({ timeout: 20_000 });
     expect(
       (await page.context().cookies()).some(
-        (cookie) => SESSION.test(cookie.name) || cookie.name === "asym-session",
+        ({ name, value, expires }) =>
+          (SESSION.test(name) || name === "asym-session") &&
+          value !== "" &&
+          (expires === -1 || expires * 1000 > Date.now()),
       ),
     ).toBe(false);
 
@@ -812,8 +817,18 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     ]);
 
     expect(list.status(), "the page reads its list once it is ready").toBe(200);
-    await page.getByLabel("Title").pressSequentially(title);
+    const heading = page.getByLabel("Title");
+    await waitForEditableField(heading);
+    await heading.pressSequentially(title);
+    await expect(
+      page.getByText(`${title.length} / 160 characters`),
+      "the form has the title, not only the field",
+    ).toBeVisible();
     await page.getByLabel("Body").pressSequentially(BODY);
+    await expect(
+      page.getByText(`${BODY.length} / 10,000 characters`),
+      "the form has the body, not only the field",
+    ).toBeVisible();
   }
 
   const expireTheSession = () =>
@@ -1098,10 +1113,9 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
       page,
     }) => {
       const person = await openTheCareRecord(page);
-      await page
-        .getByRole("button", { name: /log contact/i })
-        .first()
-        .click();
+      const log = page.getByRole("button", { name: /log contact/i }).first();
+      await waitForHydratedControl(log);
+      await log.click();
       const field = page.getByRole("dialog").locator("textarea").first();
       await field.pressSequentially(BODY);
       await expireStaffSessions(person.userId);
@@ -1122,7 +1136,9 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     }) => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       const person = await openTheCareRecord(page);
-      await page.getByRole("tab", { name: /care thread/i }).click();
+      const thread = page.getByRole("tab", { name: /care thread/i });
+      await waitForHydratedControl(thread);
+      await thread.click();
       const editor = page.getByRole("textbox", { name: "Care thread update" });
       await editor.click();
       await page.evaluate((text) => navigator.clipboard.writeText(text), BODY);
@@ -1258,7 +1274,7 @@ test.describe("a save that met the expiry on the other two surfaces (AL-2671, FR
     await stopActivitySignals(page);
     await page.goto(surface.path);
     const field = surface.field(page);
-    await expect(field).toBeVisible();
+    await waitForEditableField(field);
     const before = await field.inputValue();
     const after = `${before} held`;
     await field.press("End");
@@ -1303,40 +1319,6 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
     return { stackEnv: env, person, another };
   };
 
-  async function createLogin(label: string, membership: AuthMailMembership) {
-    if (!env) {
-      throw new Error("Needs a local Supabase stack.");
-    }
-
-    const email = uniqueTestEmail(`held-${label}`);
-
-    const userId = await createConfirmedUser(env, {
-      email,
-      password: PASSWORD,
-      membership,
-    });
-
-    if (membership.role === "missionary") {
-      await withOwner(env, async (db) => {
-        await db.query(
-          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
-          [userId, AUTH_MAIL_TENANT_ID, `Held worker ${userId}`],
-        );
-        await db.query(
-          `insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, party_id)
-           select $1, tenant_id, null, 'Nairobi', id, $1 from public.legal_entities where tenant_id = $2`,
-          [userId, AUTH_MAIL_TENANT_ID],
-        );
-        await db.query(
-          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $2, 'profile_backfill')",
-          [AUTH_MAIL_TENANT_ID, userId],
-        );
-      });
-    }
-
-    return { userId, email, password: PASSWORD };
-  }
-
   async function deleteLogin(login: Login | null) {
     if (!env || !login) {
       return;
@@ -1355,6 +1337,49 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
       );
     });
     await deleteUser(env, login.userId);
+  }
+
+  async function createLogin(label: string, membership: AuthMailMembership) {
+    if (!env) {
+      throw new Error("Needs a local Supabase stack.");
+    }
+
+    const email = uniqueTestEmail(`held-${label}`);
+
+    const userId = await createConfirmedUser(env, {
+      email,
+      password: PASSWORD,
+      membership,
+    });
+
+    const login = { userId, email, password: PASSWORD };
+
+    if (membership.role !== "missionary") {
+      return login;
+    }
+
+    try {
+      await withOwner(env, async (db) => {
+        await db.query(
+          "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
+          [userId, AUTH_MAIL_TENANT_ID, `Held worker ${userId}`],
+        );
+        await db.query(
+          `insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, party_id)
+           select $1, tenant_id, null, 'Nairobi', id, $1 from public.legal_entities where tenant_id = $2`,
+          [userId, AUTH_MAIL_TENANT_ID],
+        );
+        await db.query(
+          "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $2, 'profile_backfill')",
+          [AUTH_MAIL_TENANT_ID, userId],
+        );
+      });
+    } catch (error) {
+      await deleteLogin(login);
+      throw error;
+    }
+
+    return login;
   }
 
   test.beforeEach(async () => {
@@ -1426,7 +1451,7 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
     await page.goto(surface.path);
     await waitForHydratedForm(page);
     const field = surface.field(page);
-    await expect(field).toBeVisible();
+    await waitForEditableField(field);
     const before = await field.inputValue();
     await field.press("End");
     await field.pressSequentially(typed);
@@ -1711,19 +1736,26 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
     await typed.endTheSession();
 
     for (const fail of failures) {
+      let questions = 0;
       await page.route(ACTIVITY, fail);
-      await page.route(ASSIGNMENT, fail);
-      const unanswered = page.waitForRequest(ASSIGNMENT);
+      await page.route(ASSIGNMENT, async (route) => {
+        questions += 1;
+        await fail(route);
+      });
       await signInBeside(page, requireLogins().person);
+      questions = 0;
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await unanswered;
+      await expect
+        .poll(() => questions, {
+          message: "the page asks again only once a failure is dealt with",
+        })
+        .toBeGreaterThan(1);
       await expect(typed.field).toBeHidden();
       await expect(heldNotice(page)).toBeVisible();
       expect(typed.seen).toEqual([]);
-      await page.unroute(ACTIVITY);
-      await page.unroute(ASSIGNMENT);
     }
 
+    await allowSessionReads(page);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(typed.field).toBeVisible();
     await expect(typed.field).toHaveValue(typed.value);
@@ -1773,7 +1805,9 @@ test("an update's autosave that met the expiry is not sent again until the missi
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
     await stopActivitySignals(page);
     await page.goto(`${TENANT_HOME}/feed`);
-    await page.getByRole("tab", { name: /^Drafts/ }).click();
+    const drafts = page.getByRole("tab", { name: /^Drafts/ });
+    await waitForHydratedControl(drafts);
+    await drafts.click();
     await page
       .getByRole("tabpanel")
       .getByRole("button", { name: /^Keep writing/ })
