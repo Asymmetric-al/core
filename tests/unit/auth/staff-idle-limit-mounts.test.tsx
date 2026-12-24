@@ -438,11 +438,7 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       StaffIdleLimitFromRequest,
     );
 
-    const holdTypedWork = surface !== "Web Studio";
-
-    expect(mount?.props).toEqual(
-      holdTypedWork ? { appName, holdTypedWork } : { appName },
-    );
+    expect(mount?.props).toEqual({ appName, holdTypedWork: true });
     headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
     const reporter = await inRequest(() => resolveAsyncElement(mount));
 
@@ -454,7 +450,7 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     expect(reporter.props).toEqual({
       deadlines: DEADLINES,
       appName,
-      holdTypedWork,
+      holdTypedWork: true,
     });
   });
 
