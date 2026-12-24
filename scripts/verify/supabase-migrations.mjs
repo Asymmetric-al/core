@@ -99,8 +99,36 @@ export function buildHostedRoleSetupStatement(role, password) {
   ].join("\n");
 }
 
+function hostedSessionsGone(role) {
+  return [
+    "DO $$",
+    "DECLARE",
+    "  deadline TIMESTAMPTZ := clock_timestamp() + INTERVAL '60 seconds';",
+    "BEGIN",
+    `  WHILE EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename = '${role}') LOOP`,
+    "    IF clock_timestamp() > deadline THEN",
+    `      RAISE EXCEPTION 'a session of ${role} is still open after 60 seconds';`,
+    "    END IF;",
+    "    PERFORM pg_sleep(0.02);",
+    "    PERFORM pg_stat_clear_snapshot();",
+    "  END LOOP;",
+    "END",
+    "$$;",
+  ];
+}
+
+export function buildHostedReassignStatement(role) {
+  return [
+    ...hostedSessionsGone(role),
+    `REASSIGN OWNED BY ${role} TO postgres;`,
+    `ALTER SCHEMA public OWNER TO ${role};`,
+    "",
+  ].join("\n");
+}
+
 export function buildHostedRoleCleanupStatement(role) {
   return [
+    ...hostedSessionsGone(role),
     "DO $$",
     "BEGIN",
     `  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN`,
@@ -156,7 +184,7 @@ export function runNosuperuserReplay({
           const reassign = runStatement({
             databaseUrl,
             args: ["-v", "ON_ERROR_STOP=1"],
-            input: `REASSIGN OWNED BY ${role} TO postgres;\nALTER SCHEMA public OWNER TO ${role};\n`,
+            input: buildHostedReassignStatement(role),
           });
 
           if (reassign.error) {
