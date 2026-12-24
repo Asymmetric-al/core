@@ -4072,6 +4072,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const fnDef = readRequiredRow(fnDefRow).def;
       expect(fnDef).not.toMatch(/with\s+recursive/i);
+      expect(fnDef).toContain("private.judge_live_site_heads(");
+
+      const judgeDefRow = await scalar<{ def: string }>(
+        "select pg_get_functiondef('private.judge_live_site_heads(uuid,uuid[],text[])'::regprocedure) as def",
+      );
+
+      const judgeDef = readRequiredRow(judgeDefRow).def;
+      expect(judgeDef).not.toMatch(/with\s+recursive/i);
 
       const trigDefRow = await scalar<{ def: string }>(
         `select pg_get_triggerdef(oid) as def
@@ -4278,12 +4286,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_workers");
 
-        const fnNoWorkers = fnDef.replace(
-          "p_include_structural AND w.worker_id = ANY(v_workers)",
+        const fnNoWorkers = judgeDef.replace(
+          "w.worker_id = ANY(p_worker_ids)",
           "FALSE",
         );
 
-        expect(fnNoWorkers).not.toBe(fnDef);
+        expect(fnNoWorkers).not.toBe(judgeDef);
         await tx.query(fnNoWorkers);
         await tx.query(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
@@ -4310,12 +4318,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_link_target");
 
-        const fnNoTarget = fnDef.replace(
+        const fnNoTarget = judgeDef.replace(
           "SELECT head_id, ministry_assignment_id FROM targets WHERE ministry_assignment_id IS NOT NULL",
           "SELECT head_id, ministry_assignment_id FROM targets WHERE FALSE",
         );
 
-        expect(fnNoTarget).not.toBe(fnDef);
+        expect(fnNoTarget).not.toBe(judgeDef);
         await tx.query(fnNoTarget);
         await tx.query(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",

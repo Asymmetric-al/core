@@ -30,6 +30,7 @@ const NAMED_ROW = new Map<string, string | null>(
     batch_operation_id: "public.support_bulk_move_operations",
     candidates: "public.funds",
     case: "public.recurring_invoice_cases",
+    case_id: "private.sealed_care_cases",
     claim_id: "public.workflow_work_claims",
     comment_id: "public.post_comments",
     contact_id: "public.support_contacts",
@@ -41,6 +42,7 @@ const NAMED_ROW = new Map<string, string | null>(
     donation_id: "public.donations",
     donor: "public.donors",
     donor_id: "public.donors",
+    emergency_id: "own care emergency",
     entry_id: "public.eve_admin_memory_entries",
     event: "public.stripe_connect_events",
     expected_active_policy_id: "public.eve_model_policies",
@@ -98,6 +100,7 @@ const NAMED_ROW = new Map<string, string | null>(
     requirement_id: "public.member_care_requirements",
     resend_of: "public.email_send_logs",
     resource_id: "public.workspace_resources",
+    review_id: "private.sealed_care_emergency_reviews",
     revision_id: "public.ministry_profile_revisions",
     route_id: "public.support_inbound_routes",
     rule_id: "public.mission_control_automation_rules",
@@ -121,12 +124,17 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
       "private.accounting_connection_attempts:state_sha256",
+    "confirm_accounting_connection.candidate_id":
+      "private.accounting_connection_candidates",
+    "place_accounting_login.attempt_id":
+      "private.accounting_connection_attempts",
+    "place_accounting_login.login_sha256": null,
     "reject_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.credential_key_id": null,
-    "stage_accounting_connection.external_id": null,
+    "stage_accounting_connection.reachable_ids": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
@@ -142,9 +150,11 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_workspace_resources.after_id": "public.workspace_resources",
     "record_data_import_file.file_id": null,
     "resume_recurring_gift.group": "paused gift",
+    "sealed_care_case_log.before_id": "private.sealed_care_log",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
     "set_gift_line_deductibility.line_id": "public.donation_intake_lines",
+    "set_sealed_care_participant.user_id": "care colleague profile:user_id",
     "set_organization_fund_code.fund_id": "closed fund",
     "staff_contribution_list.after_id": "public.donations",
     "staff_contribution_list.donation_ids": "posted donation",
@@ -157,6 +167,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "staff_gift_receipt_attempt.parent_id": "receipt delivery",
     "staff_worker_legacy_gifts.after_id": "first legacy gift",
     "staff_worker_legacy_gifts.donation_ids": "legacy gift",
+    "take_over_sealed_care_case.case_id": "care case without a lead",
     "web_studio_release_fund_unavailable.release_id": "closed fund page",
     "withdraw_ministry_update.post_id": "approved update",
     "admit_care_media_finalize.asset_id": "care image",
@@ -202,6 +213,26 @@ const NAMED_ROW = new Map<string, string | null>(
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "admit_own_media_finalize.asset_id": "missionary photo",
+    "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "confirm_bank_evidence.replaces_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "check_bank_statement.file_id": "bank file to import",
+    "check_bank_statement.replaces_statement_id":
+      "live bank statement:statement_id",
+    "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "import_bank_statement.file_id": "bank file to import",
+    "import_bank_statement.replaces_statement_id":
+      "live bank statement:statement_id",
+    "open_bank_statement_file.file_id": "kept bank file",
+    "pending_bank_statement_file.file_id": "bank file to import",
+    "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "read_bank_evidence.before_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "read_bank_evidence.statement_id": "live bank statement:statement_id",
+    "withdraw_bank_evidence.observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.statement_id": "live bank statement:statement_id",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
@@ -265,6 +296,7 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "add_bank_account.command_id": "private.tenant_bank_accounts:id",
     "activate_accounting_fund_mapping.command_id":
       "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
@@ -274,6 +306,13 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_account_commands:command_id",
+    "confirm_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "withdraw_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.command_id":
+      "private.bank_statement_withdrawals:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
@@ -490,6 +529,24 @@ const VALUES = new Map<string, Json>(
     ).toISOString(),
     "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
     "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "add_bank_account.currency": "usd",
+    "add_bank_account.label": "Main checking",
+    "add_bank_account.last4": "4417",
+    "check_bank_statement.file_sha256": "a".repeat(64),
+    "check_bank_statement.left_out": [],
+    "start_bank_statement_file.byte_size": 1024,
+    "start_bank_statement_file.content_type": "text/csv",
+    "start_bank_statement_file.file_name": "bank-statement.csv",
+    "confirm_bank_evidence.amount_minor": 5000,
+    "confirm_bank_evidence.bank_date": "2026-02-15",
+    "confirm_bank_evidence.direction": "money_in",
+    "import_bank_statement.accepts_changes": false,
+    "import_bank_statement.file_byte_size": 1024,
+    "import_bank_statement.left_out": [],
+    "import_bank_statement.comparison_sha256": "a".repeat(64),
+    "import_bank_statement.file_sha256": "a".repeat(64),
+    "read_bank_evidence.before_date": "2026-02-15",
+    "read_bank_evidence.limit": 50,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
@@ -601,8 +658,11 @@ const VALUES = new Map<string, Json>(
     "staff_giving_report_members.after_source": "legacy",
     "staff_giving_report_members.currency": "usd",
     "create_eve_admin_memory_entry.source": "manual",
+    "review_sealed_care_emergency.saw_take_over": false,
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
+    "sealed_care_case.before_no": 2,
+    "sealed_care_case_log.before": "2100-01-01",
     "set_assignment_legal_entity.scope": "legal_entity",
     "set_contribution_approval_policy.mode": "separation_of_duties",
     "set_deductibility_default.policy": "fully_deductible",
@@ -610,6 +670,7 @@ const VALUES = new Map<string, Json>(
     "set_legal_entity_tax_time_zone.time_zone": "America/Chicago",
     "set_organization_fund_code.fund_code": "sweep-code",
     "set_organization_fund_visibility.public_visibility": "listed",
+    "set_sealed_care_participant.care_role": "carer",
     "set_site_identity.name": "Sweep site",
     "set_worker_identity.security_level": null,
     "set_worker_identity.public_alias": null,

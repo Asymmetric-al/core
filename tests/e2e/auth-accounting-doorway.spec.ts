@@ -525,8 +525,10 @@ function connectionStandIn({ id, name }: { id: string; name: string }) {
     legalEntityId: id,
     legalEntityName: name,
     canConnect: true,
+    providers: ["quickbooks_online"],
     connection: null,
     candidate: null,
+    choice: null,
   };
 
   return {
@@ -542,6 +544,69 @@ function connectionStandIn({ id, name }: { id: string; name: string }) {
       connection.candidate = null;
       connection.connection = {
         ...company,
+        id: randomUUID(),
+        attemptId,
+        connectedAt: new Date().toISOString(),
+        connectedByName: LONG_NAME,
+      };
+    },
+  };
+}
+
+const XERO_STAND_IN = "https://login.xero.com/identity/connect/authorize";
+
+function xeroStandIn({ id, name }: { id: string; name: string }) {
+  const attemptId = randomUUID();
+  const chosenId = randomUUID();
+
+  const shared = {
+    companyName: `${name} and its affiliated ministries in the upper valley and beyond`,
+  };
+
+  const chosen = {
+    ...shared,
+    companyIdEnding: "33cc44dd",
+    country: "NZ",
+    currency: "NZD",
+  };
+
+  const connection: AccountingConnection = {
+    legalEntityId: id,
+    legalEntityName: name,
+    canConnect: true,
+    providers: ["quickbooks_online", "xero"],
+    connection: null,
+    candidate: null,
+    choice: null,
+  };
+
+  return {
+    chosenId,
+    answer: () => ({ state: "found", connection }),
+    review: () => {
+      connection.choice = {
+        provider: "xero",
+        environment: "production",
+        attemptId,
+        expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+        companies: [
+          {
+            ...shared,
+            candidateId: randomUUID(),
+            companyIdEnding: "11aa22bb",
+            country: "AU",
+            currency: "AUD",
+          },
+          { ...chosen, candidateId: chosenId },
+        ],
+      };
+    },
+    connect: () => {
+      connection.choice = null;
+      connection.connection = {
+        ...chosen,
+        provider: "xero",
+        environment: "production",
         id: randomUUID(),
         attemptId,
         connectedAt: new Date().toISOString(),
@@ -588,10 +653,12 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting",
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
+      "/api/admin/accounting/bank",
       "/api/admin/accounting/chart",
       "/api/admin/accounting/mapping",
       "/api/admin/accounting/connection",
       "/api/admin/accounting/connection/quickbooks/callback",
+      "/api/admin/accounting/connection/xero/callback",
       "/api/admin/accounting/terms",
     ]);
   });
@@ -929,6 +996,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     await captureNarrow("terms-history", terms);
     await capture(page, "terms-history", terms);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     expect(await cutOff(terms)).toBe(false);
     expect(
@@ -1235,17 +1303,20 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await capture(page, "mapping-large-text", funds);
   });
 
-  test("connecting QuickBooks isn't available yet, and the page says so", async ({
+  test("connecting QuickBooks or Xero isn't available yet, and the page says so", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInPerson(page, finance);
     await page.goto(`/${DEMO}/accounting`);
 
-    const quickbooks = page.getByRole("region", { name: "QuickBooks Online" });
-    await expect(quickbooks.getByText("Not available yet")).toBeVisible();
-    await expect(quickbooks.getByRole("button")).toHaveCount(0);
-    await capture(page, "connection-off", quickbooks);
+    const outside = page.getByRole("region", {
+      name: "QuickBooks Online or Xero",
+    });
+
+    await expect(outside.getByText("Not available yet")).toBeVisible();
+    await expect(outside.getByRole("button")).toHaveCount(0);
+    await capture(page, "connection-off", outside);
   });
 
   test("finance staff sign in at a stand-in for QuickBooks, come back to a clean address, and connect the company they checked by keyboard", async ({
@@ -1355,6 +1426,154 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await capture(page, "connection-connected", quickbooks);
   });
 
+  test("finance staff sign in at a stand-in for Xero, choose one of its organizations by keyboard, and connect that one", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+
+    const entity = await demoEntity();
+    const connection = xeroStandIn(entity);
+    const sent: unknown[] = [];
+    await page.route("**/api/admin/accounting/connection", (route) =>
+      route.fulfill({ json: connection.answer() }),
+    );
+    await page.route("**/api/admin/accounting/connection/begin", (route) => {
+      sent.push(route.request().postDataJSON());
+
+      return route.fulfill({
+        json: {
+          outcome: "applied",
+          authorizationUrl: `${XERO_STAND_IN}?state=${RETURNED.state}`,
+        },
+      });
+    });
+    await page.route("**/api/admin/accounting/connection/confirm", (route) => {
+      sent.push(route.request().postDataJSON());
+      connection.connect();
+
+      return route.fulfill({
+        json: {
+          outcome: "applied",
+          legalEntityId: entity.id,
+          connectionId: randomUUID(),
+        },
+      });
+    });
+    await page.route(`${XERO_STAND_IN}**`, (route) => {
+      const back = new URL(
+        "/api/admin/accounting/connection/xero/callback",
+        page.url(),
+      );
+
+      back.search = new URLSearchParams({
+        code: RETURNED.code,
+        state: RETURNED.state,
+      }).toString();
+
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>Stand-in</title><a href="${back.href.replaceAll("&", "&amp;")}">Allow</a>`,
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const either = page.getByRole("region", {
+      name: "QuickBooks Online or Xero",
+    });
+
+    await expect(
+      either.getByRole("button", { name: "Sign in to QuickBooks" }),
+    ).toBeVisible();
+    await capture(page, "connection-either", either);
+    await either
+      .getByRole("button", { name: "Sign in to Xero" })
+      .press("Enter");
+    await page.getByRole("link", { name: "Allow" }).press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/${DEMO}[^/]*/accounting$`, "u"));
+    await expect(either.getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(
+      either.getByText("Connecting Xero isn’t available yet."),
+    ).toBeVisible();
+
+    connection.review();
+    await page.goto(`/${DEMO}/accounting?connect=review&provider=xero`);
+    await expect(page).toHaveURL(new RegExp(`/${DEMO}[^/]*/accounting$`, "u"));
+
+    const xero = page.getByRole("region", { name: "Xero", exact: true });
+
+    const heading = xero.getByRole("heading", {
+      name: "Choose the Xero organization",
+    });
+
+    const radios = xero.getByRole("radio");
+    await expect(heading).toBeFocused();
+    await expect(radios).toHaveCount(2);
+    await expect(xero.getByRole("radio", { checked: true })).toHaveCount(0);
+
+    const connect = xero.getByRole("button", {
+      name: "Connect this organization",
+    });
+
+    await connect.click();
+    await expect(
+      xero.getByText("Choose an organization.", { exact: true }),
+    ).toBeVisible();
+    await expect(xero.getByRole("radiogroup")).toHaveAccessibleDescription(
+      "Choose an organization.",
+    );
+    await expect(radios.first()).toBeFocused();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoSidewaysScroll(page);
+      await expectAccessible(page);
+    }
+
+    await page.goto(`/${DEMO}/accounting?connect=review&provider=xero`);
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(radios.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(radios.nth(1)).toBeChecked();
+    await expect(
+      xero.getByText("Ends in 33cc44dd", { exact: true }),
+    ).toBeVisible();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoSidewaysScroll(page);
+      await expectAccessible(page);
+
+      for (const part of await xero.locator("label, dd, button").all()) {
+        expect(await cutOff(part), (await part.textContent()) ?? "").toBe(
+          false,
+        );
+      }
+    }
+
+    await capture(page, "connection-choice", xero);
+    await page.keyboard.press("Tab");
+    await expect(connect).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(xero.getByText("Connected, setup not finished")).toBeVisible();
+    await expect(xero.getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(
+      xero.getByText("Ends in 33cc44dd", { exact: true }),
+    ).toBeVisible();
+    await expect(xero.getByRole("button")).toHaveCount(0);
+    expect(sent).toEqual([
+      { legalEntityId: entity.id, provider: "xero" },
+      expect.objectContaining({
+        provider: "xero",
+        candidateId: connection.chosenId,
+      }),
+    ]);
+    await expectAccessible(page);
+  });
+
   test("every message about a QuickBooks sign-in shows its whole title at 320 pixels", async ({
     page,
   }) => {
@@ -1410,6 +1629,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     for (const [result, title] of [
       ["declined", "The sign-in wasn’t used"],
       ["review", "This sign-in is over"],
+      ["replay", "This sign-in is over"],
       ["unavailable", "The sign-in isn’t confirmed"],
     ] as const) {
       await open(result);
@@ -1420,10 +1640,10 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectWholeTitle(page, "The sign-in didn’t start");
 
     for (const [how, title] of [
-      ["refused", "The company wasn’t connected"],
+      ["refused", "The connection wasn’t made"],
       ["lost", "Connection not confirmed"],
-      ["overtaken", "Another company is connected"],
-      ["unseen", "The company was connected"],
+      ["overtaken", "Another one is connected"],
+      ["unseen", "The connection was made"],
     ] as const) {
       confirm = how;
       connection = connectionStandIn(entity);
@@ -1443,9 +1663,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       route.fulfill({ status: 500, json: { error: "Down" } }),
     );
     await open("review");
-    await expectWholeTitle(page, "The company isn’t shown yet");
+    await expectWholeTitle(page, "The sign-in isn’t shown yet");
     await expect(
-      page.getByRole("group", { name: "The company isn’t shown yet" }),
+      page.getByRole("group", { name: "The sign-in isn’t shown yet" }),
     ).toBeFocused();
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);

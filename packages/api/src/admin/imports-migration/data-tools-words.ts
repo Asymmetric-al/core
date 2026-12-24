@@ -24,5 +24,4 @@ export const DATA_TOOLS_WORDS = {
   switchEmpty: "Your ministry's Switch will be prepared here.",
   rememberedMappingsEmpty:
     "Column and value choices your ministry has made before will be kept here.",
-  importEmpty: "The details of this import will be shown here.",
 } as const;

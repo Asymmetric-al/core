@@ -67,7 +67,12 @@ function binding(scenario: Scenario): DataToolsBinding {
       ),
     findImport: async (_subject, importId) =>
       await Promise.resolve(
-        Object.values(IMPORTS).find(({ id }) => id === importId),
+        [
+          ...Object.values(IMPORTS),
+          ...(scenario.startedImport === null
+            ? []
+            : [{ ...scenario.startedImport, tenantId: IMPORTS.own.tenantId }]),
+        ].find(({ id }) => id === importId),
       ),
     accessRequests: {
       create: async (request) => {

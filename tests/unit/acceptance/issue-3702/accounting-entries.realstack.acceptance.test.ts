@@ -110,7 +110,7 @@ const FOURTH = month(-4);
 
 const refusedBy = (reason: string) => ({ outcome: "refused", reason });
 
-const NATIVE_MIGRATION = "20270357350000_al3702_accounting_entries.sql";
+const NATIVE_MIGRATION = "20270357352660_al3702_accounting_entries.sql";
 
 const inBooks = async (db: Client, run: (books: Books) => Promise<void>) => {
   await inTx(db, async () => {

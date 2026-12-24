@@ -4,6 +4,7 @@ import type { Database, Json, JsonObject } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
 
+import type { AccountingProvider } from "../../../../packages/api/src/admin/accounting/provider";
 import { createAccountingOperationsService } from "../../../../packages/api/src/admin/accounting/service";
 import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
 import { callerOf } from "../issue-1041/accounting-doorway-harness";
@@ -15,9 +16,10 @@ import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { rowsOf } from "../issue-3702/native-books-harness";
 import { createProviderSession } from "../shared/provider-session";
 import { createFakeIntuit } from "./fake-intuit";
-import type { FakeIntuit } from "./fake-intuit";
 
 export const ATTEMPTS = "private.accounting_connection_attempts";
+
+export const CANDIDATES = "private.accounting_connection_candidates";
 
 export const GRANTS = "private.accounting_provider_grants";
 
@@ -47,13 +49,18 @@ const ARGUMENTS = {
     "p_state_sha256",
     "p_correlation_id",
   ],
+  place_accounting_login: [
+    "p_tenant_id",
+    "p_attempt_id",
+    "p_login_sha256",
+    "p_login_issued_at",
+    "p_correlation_id",
+  ],
   stage_accounting_connection: [
     "p_tenant_id",
     "p_attempt_id",
-    "p_external_id",
-    "p_external_name",
-    "p_external_country",
-    "p_external_currency",
+    "p_companies",
+    "p_reachable_ids",
     "p_sealed_credentials",
     "p_credential_key_id",
     "p_access_expires_at",
@@ -71,6 +78,7 @@ const ARGUMENTS = {
     "p_tenant_id",
     "p_legal_entity_id",
     "p_attempt_id",
+    "p_candidate_id",
     "p_provider",
     "p_environment",
     "p_command_id",
@@ -139,7 +147,11 @@ export async function callConnection(
     `SELECT public.${name}(${ARGUMENTS[name]
       .map((argument, index) => `${argument} => $${index + 1}`)
       .join(", ")}) AS r`,
-    ARGUMENTS[name].map((argument) => args[argument] ?? null),
+    ARGUMENTS[name].map((argument) =>
+      argument === "p_companies"
+        ? JSON.stringify(args[argument])
+        : (args[argument] ?? null),
+    ),
   );
 
   await role(db, null);
@@ -163,9 +175,10 @@ export async function callConnection(
 export function connectionServiceFor(
   db: Client,
   signedIn: SignedIn,
-  intuit: FakeIntuit | null,
+  ...fakes: ({ provider: AccountingProvider } | null)[]
 ) {
   const { who } = signedIn;
+  const providers = fakes.flatMap((fake) => (fake ? [fake.provider] : []));
 
   return createAccountingOperationsService(
     { tenantId: who.tenant, correlationId: randomUUID() },
@@ -182,7 +195,7 @@ export function connectionServiceFor(
         ),
       },
     }),
-    intuit ? { provider: intuit.provider, keys: KEYS } : null,
+    providers.length > 0 ? { providers, keys: KEYS } : null,
   );
 }
 

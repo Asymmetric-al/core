@@ -2,10 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { z } from "zod";
 
-import { provesRollback } from "../../shared/command-outcome";
 import {
   ACCOUNTING_AUTHORITIES,
-  accountingBlockSchema,
   accountingSetupStartedSchema,
   accountingSourceSchema,
   booksAnswersSchema,
@@ -18,16 +16,17 @@ import {
   booksAnswersArgument,
   booksChangedRow,
   booksRefusedRow,
-  booksStaleRow,
 } from "./books-rows";
+import { connectionProviderSchema } from "./connection-answer";
 import {
   accountingConnectionRow,
   connectionConfirmedRow,
   connectionConsumedRow,
+  connectionPlacedRow,
   connectionRefusedRow,
   connectionStepRow,
 } from "./connection-rows";
-import { sealCredentials } from "./credential-seal";
+import { loginDigest, sealCredentials } from "./credential-seal";
 import {
   askedEntrySchema,
   donorRestrictionSchema,
@@ -41,6 +40,27 @@ import {
   entryPreviewRow,
   entryRefusedRow,
 } from "./entries-rows";
+import {
+  NOT_FOUND,
+  SETUP_NOT_STARTED,
+  changeOf,
+  commandOf,
+  failureOf,
+  readFailureOf,
+  recordSchema,
+  refusalOf,
+  scopeSchema,
+  semanticConflictRow,
+} from "./service-answers";
+import type {
+  Blocked,
+  ChangeResult,
+  NotFound,
+  PolicyBlocked,
+  SemanticConflict,
+  Unavailable,
+  Unconfirmed,
+} from "./service-answers";
 import { mappingChangeSchema } from "./mapping-answer";
 import {
   fundMappingRow,
@@ -99,7 +119,6 @@ import {
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
-  AccountingBlock,
   AccountingBooks,
   AccountingSetupStarted,
   BooksChanged,
@@ -120,6 +139,7 @@ import type {
   AccountingConnection,
   ConnectionBegun,
   ConnectionConfirmed,
+  ConnectionProvider,
   ConnectionRefusal,
 } from "./connection-answer";
 import type { CredentialKeys } from "./credential-seal";
@@ -158,8 +178,10 @@ import type {
 } from "./releases-answer";
 import type {
   AccountingProvider,
+  OrganizationsProvider,
   ProviderCompany,
   ProviderCredentials,
+  ProviderLogin,
 } from "./provider";
 
 export interface AccountingContext {
@@ -168,24 +190,11 @@ export interface AccountingContext {
 }
 
 export interface OutsideBooks {
-  readonly provider: AccountingProvider;
+  readonly providers: readonly AccountingProvider[];
   readonly keys: CredentialKeys;
 }
 
 type AccountingDatabase = Pick<RequestSessionClient, "rpc">;
-
-type NotFound = { readonly outcome: "not_permitted_or_not_found" };
-
-type SemanticConflict = { readonly outcome: "semantic_conflict" };
-
-type Blocked = {
-  readonly outcome: "blocked";
-  readonly reason: AccountingBlock;
-};
-
-type Unavailable = { readonly outcome: "unavailable"; readonly cause: unknown };
-
-type Unconfirmed = { readonly outcome: "unconfirmed"; readonly cause: unknown };
 
 export type ReadyForAccountingResult =
   | { readonly outcome: "found"; readonly doorway: ReadyForAccounting }
@@ -202,11 +211,6 @@ export type StartSetupResult =
   | NotFound
   | Unavailable
   | Unconfirmed;
-
-type PolicyBlocked = {
-  readonly outcome: "blocked";
-  readonly reason: PolicyBlock;
-};
 
 export type PostingSetupResult =
   | { readonly outcome: "found"; readonly setup: PostingSetup }
@@ -230,24 +234,6 @@ export type AccountingBooksResult =
   | PolicyBlocked
   | NotFound
   | Unavailable;
-
-export type ChangeResult<
-  Changed,
-  Refusal extends string,
-  Block extends string = PolicyBlock,
-> =
-  | Changed
-  | { readonly outcome: "stale" }
-  | SemanticConflict
-  | {
-      readonly outcome: "invalid";
-      readonly reason?: Refusal;
-      readonly line?: number | undefined;
-    }
-  | { readonly outcome: "blocked"; readonly reason: Block }
-  | NotFound
-  | Unavailable
-  | Unconfirmed;
 
 export type ChangeBooksResult = ChangeResult<BooksChanged, BooksRefusal>;
 
@@ -365,6 +351,7 @@ export type AccountingConnectionResult =
 type ConnectionRefused = {
   readonly outcome: "refused";
   readonly reason: ConnectionRefusal;
+  readonly legalEntityName?: string;
 };
 
 export type StepFailed<Block extends string = PolicyBlock> =
@@ -397,15 +384,6 @@ const UNKNOWN_SIGN_IN: ConnectionRefused = {
   outcome: "refused",
   reason: "unknown_sign_in",
 };
-
-const SETUP_NOT_STARTED: PolicyBlocked = {
-  outcome: "blocked",
-  reason: "setup_not_started",
-};
-
-const NOT_FOUND: NotFound = { outcome: "not_permitted_or_not_found" };
-
-const scopeSchema = z.strictObject({ legalEntityId: z.guid().optional() });
 
 const commandSchema = z.object({
   expectedRevision: z.number().int().nonnegative(),
@@ -610,10 +588,21 @@ const policyQuerySchema = policyChoicesSchema.extend({
   nativeBooks: nativeChoicesQuery,
 });
 
+const providerChoice = connectionProviderSchema.default("quickbooks_online");
+
+const beginConnectionSchema = z.object({ provider: providerChoice });
+
 const confirmConnectionSchema = z.object({
+  provider: providerChoice,
   attemptId: z.guid(),
+  candidateId: z.guid().optional(),
   commandId: z.uuid(),
 });
+
+const chosenConnectionSchema = confirmConnectionSchema.refine(
+  ({ provider, candidateId }) =>
+    (provider === "xero") === (candidateId !== undefined),
+);
 
 const providerReturnSchema = z.object({
   state: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
@@ -627,8 +616,6 @@ const providerReturnSchema = z.object({
 
 const digestOf = (state: string) =>
   createHash("sha256").update(state).digest("hex");
-
-const recordSchema = z.record(z.string(), z.unknown());
 
 const foundRow = z.object({
   outcome: z.literal("found"),
@@ -665,24 +652,6 @@ const staleRow = z.object({
   revision: z.number(),
 });
 
-const semanticConflictRow = z.object({
-  outcome: z.literal("semantic_conflict"),
-});
-
-const blockedRow = z.object({ outcome: accountingBlockSchema });
-
-const missingRow = z.object({ outcome: z.literal("not_found") });
-
-function refusalOf(data: Json): Blocked | NotFound | null {
-  const blocked = blockedRow.safeParse(data);
-
-  if (blocked.success) {
-    return { outcome: "blocked", reason: blocked.data.outcome };
-  }
-
-  return missingRow.safeParse(data).success ? NOT_FOUND : null;
-}
-
 function reportRefusalOf(data: Json): ReportRefused | null {
   const refusal = refusalOf(data);
 
@@ -704,27 +673,6 @@ function reportRefusalOf(data: Json): ReportRefused | null {
     ? { outcome: "refused", reason: refused.data.reason }
     : null;
 }
-
-function failureOf(error: {
-  code: string;
-  hint: string;
-}): NotFound | Unavailable | Unconfirmed {
-  if (error.code === "42501" && !error.hint) {
-    return NOT_FOUND;
-  }
-
-  return provesRollback(error.code)
-    ? { outcome: "unavailable", cause: error }
-    : { outcome: "unconfirmed", cause: error };
-}
-
-const readFailureOf = (error: {
-  code: string;
-  hint: string;
-}): NotFound | Unavailable =>
-  error.code === "42501" && !error.hint
-    ? NOT_FOUND
-    : { outcome: "unavailable", cause: error };
 
 function confirmationOf(data: Json): ConfirmPolicyResult {
   const refusal = refusalOf(data);
@@ -760,44 +708,6 @@ function confirmationOf(data: Json): ConfirmPolicyResult {
     : { outcome: "unconfirmed", cause: confirmed.error };
 }
 
-function changeOf<Changed, Refusal extends string>(
-  data: Json,
-  refusedRow: z.ZodType<{ reason: Refusal; line?: number | undefined }>,
-  changedRow: z.ZodType<Changed>,
-): ChangeResult<Changed, Refusal> {
-  const refusal = refusalOf(data);
-
-  if (refusal) {
-    return refusal;
-  }
-
-  if (setupNotStartedRow.safeParse(data).success) {
-    return SETUP_NOT_STARTED;
-  }
-
-  if (semanticConflictRow.safeParse(data).success) {
-    return { outcome: "semantic_conflict" };
-  }
-
-  if (booksStaleRow.safeParse(data).success) {
-    return { outcome: "stale" };
-  }
-
-  const refused = refusedRow.safeParse(data);
-
-  if (refused.success) {
-    const { reason, line } = refused.data;
-
-    return { outcome: "invalid", reason, line };
-  }
-
-  const changed = changedRow.safeParse(data);
-
-  return changed.success
-    ? changed.data
-    : { outcome: "unconfirmed", cause: changed.error };
-}
-
 const setupRefusalOf = (data: Json) =>
   refusalOf(data) ??
   (setupNotStartedRow.safeParse(data).success ? SETUP_NOT_STARTED : null);
@@ -828,7 +738,7 @@ function connectionStepOf<Row>(
   const refused = connectionRefusedRow.safeParse(data);
 
   if (refused.success) {
-    return { outcome: "refused", reason: refused.data };
+    return { outcome: "refused", ...refused.data };
   }
 
   const row = schema.safeParse(data);
@@ -838,38 +748,66 @@ function connectionStepOf<Row>(
     : { outcome: "unconfirmed", cause: row.error };
 }
 
-function commandOf<Command>(
-  schema: z.ZodType<Command>,
-  names: readonly string[],
-  input: Json,
-) {
-  const body = recordSchema.safeParse(input);
+interface ReadCompanies {
+  readonly companies: {
+    external_id: string;
+    name: string;
+    country: string | null;
+    currency: string | null;
+    connection_id?: string;
+  }[];
+  readonly reachableIds: readonly string[];
+  readonly sealedFor: string | null;
+}
 
-  if (!body.success) {
-    return { outcome: "invalid" } as const;
+const companyRow = ({ id, name, country, currency }: ProviderCompany) => ({
+  external_id: id,
+  name,
+  country,
+  currency,
+});
+
+function readerOf(
+  provider: AccountingProvider,
+  realmId: string | undefined,
+):
+  | ((credentials: ProviderCredentials) => Promise<ReadCompanies | "too_many">)
+  | null {
+  if (provider.provider === "xero") {
+    return async (credentials) => {
+      const read = await provider.readOrganizations(
+        credentials,
+        provider.readLogin(credentials),
+      );
+
+      if (read === "too_many") {
+        return read;
+      }
+
+      const { organizations, reachableIds } = read;
+
+      return {
+        companies: organizations.map((organization) => ({
+          ...companyRow(organization),
+          connection_id: organization.connectionId,
+        })),
+        reachableIds,
+        sealedFor: null,
+      };
+    };
   }
 
-  const entries = Object.entries(body.data);
+  return realmId === undefined
+    ? null
+    : async (credentials) => {
+        const company = await provider.readCompany(credentials, realmId);
 
-  const scope = scopeSchema.safeParse(
-    Object.fromEntries(entries.filter(([name]) => !names.includes(name))),
-  );
-
-  if (!scope.success) {
-    return NOT_FOUND;
-  }
-
-  const command = schema.safeParse(
-    Object.fromEntries(entries.filter(([name]) => names.includes(name))),
-  );
-
-  return command.success
-    ? ({
-        outcome: "read",
-        entity: scope.data.legalEntityId ?? null,
-        command: command.data,
-      } as const)
-    : ({ outcome: "invalid" } as const);
+        return {
+          companies: [companyRow(company)],
+          reachableIds: [],
+          sealedFor: company.id,
+        };
+      };
 }
 
 export function createAccountingOperationsService(
@@ -877,9 +815,12 @@ export function createAccountingOperationsService(
   database: AccountingDatabase,
   outside: OutsideBooks | null = null,
 ) {
+  const providerNamed = (name: ConnectionProvider) =>
+    outside?.providers.find(({ provider }) => provider === name);
+
   const rejectConnection = async (
     attemptId: string,
-    reason: "declined" | "provider_error",
+    reason: "declined" | "provider_error" | "no_company" | "too_many_companies",
     cause?: unknown,
   ): Promise<FinishConnectionResult> => {
     const { data, error } = await database.rpc("reject_accounting_connection", {
@@ -898,6 +839,24 @@ export function createAccountingOperationsService(
     return step.outcome === "read"
       ? { outcome: "refused", reason, cause }
       : step;
+  };
+
+  const placeLogin = async (
+    attemptId: string,
+    provider: OrganizationsProvider,
+    login: ProviderLogin,
+  ) => {
+    const { data, error } = await database.rpc("place_accounting_login", {
+      p_tenant_id: context.tenantId,
+      p_attempt_id: attemptId,
+      p_login_sha256: loginDigest(provider, login.id),
+      p_login_issued_at: login.issuedAt.toISOString(),
+      p_correlation_id: context.correlationId,
+    });
+
+    return error
+      ? failureOf(error)
+      : connectionStepOf(connectionPlacedRow, data);
   };
 
   return {
@@ -1923,30 +1882,38 @@ export function createAccountingOperationsService(
             connection: {
               ...row.data,
               canConnect: row.data.canConnect && outside !== null,
+              providers: row.data.canConnect
+                ? (outside?.providers.map(({ provider }) => provider) ?? [])
+                : [],
             },
           }
         : { outcome: "unavailable", cause: row.error };
     },
 
     async beginConnection(input: Json): Promise<BeginConnectionResult> {
-      const scope = scopeSchema.safeParse(input);
+      const asked = commandOf(
+        beginConnectionSchema,
+        Object.keys(beginConnectionSchema.shape),
+        input,
+      );
 
-      if (!scope.success) {
-        return NOT_FOUND;
+      if (asked.outcome !== "read") {
+        return asked;
       }
 
-      if (!outside) {
+      const provider = providerNamed(asked.command.provider);
+
+      if (!provider) {
         return NOT_AVAILABLE;
       }
 
-      const { provider } = outside;
       const state = randomBytes(32).toString("base64url");
 
       const { data, error } = await database.rpc(
         "begin_accounting_connection",
         {
           p_tenant_id: context.tenantId,
-          p_legal_entity_id: scope.data.legalEntityId ?? null,
+          p_legal_entity_id: asked.entity,
           p_provider: provider.provider,
           p_environment: provider.environment,
           p_scopes: [...provider.scopes],
@@ -1969,18 +1936,22 @@ export function createAccountingOperationsService(
         : step;
     },
 
-    async finishConnection(input: Json): Promise<FinishConnectionResult> {
+    async finishConnection(
+      input: Json,
+      from: ConnectionProvider = "quickbooks_online",
+    ): Promise<FinishConnectionResult> {
       const answer = providerReturnSchema.safeParse(input);
 
       if (!answer.success) {
         return { outcome: "invalid" };
       }
 
-      if (!outside) {
+      const provider = providerNamed(from);
+
+      if (!outside || !provider) {
         return NOT_AVAILABLE;
       }
 
-      const { provider, keys } = outside;
       const { state, code, realmId, error: refusedBy } = answer.data;
 
       const consumed = await database.rpc("consume_accounting_connection", {
@@ -2005,9 +1976,10 @@ export function createAccountingOperationsService(
         return step;
       }
 
-      const { attempt_id: attemptId, grant_id: grantId } = step.row;
+      const { attempt_id: attemptId } = step.row;
+      const read = readerOf(provider, realmId);
 
-      if (refusedBy !== undefined || !code || !realmId) {
+      if (refusedBy !== undefined || !code || !read) {
         return await rejectConnection(
           attemptId,
           refusedBy === "access_denied" ? "declined" : "provider_error",
@@ -2015,13 +1987,37 @@ export function createAccountingOperationsService(
       }
 
       let credentials: ProviderCredentials;
-      let company: ProviderCompany;
+      let found: ReadCompanies | "too_many";
+      let grant = { grant_id: step.row.grant_id, generation: 1 };
 
       try {
         credentials = await provider.exchange(code);
-        company = await provider.readCompany(credentials, realmId);
+
+        if (provider.provider === "xero") {
+          const placed = await placeLogin(
+            attemptId,
+            provider,
+            provider.readLogin(credentials),
+          );
+
+          if (placed.outcome !== "read") {
+            return placed;
+          }
+
+          grant = placed.row;
+        }
+
+        found = await read(credentials);
       } catch (error) {
         return await rejectConnection(attemptId, "provider_error", error);
+      }
+
+      if (found === "too_many") {
+        return await rejectConnection(attemptId, "too_many_companies");
+      }
+
+      if (found.companies.length === 0) {
+        return await rejectConnection(attemptId, "no_company");
       }
 
       const { sealed, keyId } = sealCredentials(
@@ -2031,11 +2027,11 @@ export function createAccountingOperationsService(
           clientId: provider.clientId,
           environment: provider.environment,
           tenantId: context.tenantId,
-          grantId,
-          generation: 1,
-          companyId: company.id,
+          grantId: grant.grant_id,
+          generation: grant.generation,
+          companyId: found.sealedFor,
         },
-        keys,
+        outside.keys,
       );
 
       const { data, error } = await database.rpc(
@@ -2043,10 +2039,8 @@ export function createAccountingOperationsService(
         {
           p_tenant_id: context.tenantId,
           p_attempt_id: attemptId,
-          p_external_id: company.id,
-          p_external_name: company.name,
-          p_external_country: company.country,
-          p_external_currency: company.currency,
+          p_companies: found.companies,
+          p_reachable_ids: [...found.reachableIds],
           p_sealed_credentials: sealed,
           p_credential_key_id: keyId,
           p_access_expires_at: credentials.accessExpiresAt.toISOString(),
@@ -2068,7 +2062,7 @@ export function createAccountingOperationsService(
 
     async confirmConnection(input: Json): Promise<ConfirmConnectionResult> {
       const asked = commandOf(
-        confirmConnectionSchema,
+        chosenConnectionSchema,
         Object.keys(confirmConnectionSchema.shape),
         input,
       );
@@ -2077,7 +2071,9 @@ export function createAccountingOperationsService(
         return asked;
       }
 
-      if (!outside) {
+      const provider = providerNamed(asked.command.provider);
+
+      if (!provider) {
         return NOT_AVAILABLE;
       }
 
@@ -2087,8 +2083,9 @@ export function createAccountingOperationsService(
           p_tenant_id: context.tenantId,
           p_legal_entity_id: asked.entity,
           p_attempt_id: asked.command.attemptId,
-          p_provider: outside.provider.provider,
-          p_environment: outside.provider.environment,
+          p_candidate_id: asked.command.candidateId ?? null,
+          p_provider: provider.provider,
+          p_environment: provider.environment,
           p_command_id: asked.command.commandId,
           p_correlation_id: context.correlationId,
         },

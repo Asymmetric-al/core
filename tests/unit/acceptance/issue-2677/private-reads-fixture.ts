@@ -60,6 +60,8 @@ const ids = {
   recurringLeg: randomUUID(),
   update: randomUUID(),
   replay: randomUUID(),
+  bankAccount: randomUUID(),
+  bankActivity: randomUUID(),
 };
 
 export type FixtureId = keyof typeof ids;
@@ -293,6 +295,36 @@ async function seedGifts(db: pg.Client) {
     country_code: "'US'",
     currency: "'usd'",
   });
+
+  await db.query(
+    `insert into private.tenant_bank_accounts
+       (tenant_id, legal_entity_id, id, label, currency, created_at, created_by, created_by_assignment_id)
+     values ($1, $2, $3, 'Checking', 'usd', now(), $4, $5)`,
+    [
+      ids.organization,
+      ids.entity,
+      ids.bankAccount,
+      ids.finance,
+      ids.financeRow,
+    ],
+  );
+
+  await db.query(
+    `insert into private.bank_evidence_observations
+       (tenant_id, legal_entity_id, bank_account_id, currency, observation_id, source_lane, standing,
+        booking_status, bank_date, direction, amount_minor, explanation, recorded_at, recorded_by,
+        recorded_by_assignment_id)
+     values ($1, $2, $3, 'usd', $4, 'staff_confirmed', 'observed', 'posted', '2026-01-15', 'money_in',
+       ${GIFT_CENTS}, 'Seen on the bank''s own page', now(), $5, $6)`,
+    [
+      ids.organization,
+      ids.entity,
+      ids.bankAccount,
+      ids.bankActivity,
+      ids.finance,
+      ids.financeRow,
+    ],
+  );
   await insertRow(db, "payment_account_bindings", {
     ...tenant,
     id: quoted("binding"),
@@ -772,6 +804,12 @@ export async function seedPrivateRecords(db: pg.Client) {
   await seedMessages(db);
   await seedMedia(db);
   await db.query("set local session_replication_role = origin");
+  await db.query(
+    `insert into authz.assignment_legal_entity_grants (tenant_id, assignment_id, scope)
+     select m.tenant_id, m.id, 'all_legal_entities' from authz.memberships as m
+      where m.tenant_id = $1 and m.role = 'staff'`,
+    [ids.organization],
+  );
   await db.query(
     "select private.rebuild_donor_giving($1, p_batch_size => 16)",
     [ids.organization],

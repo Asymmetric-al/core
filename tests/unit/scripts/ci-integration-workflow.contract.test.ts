@@ -430,7 +430,7 @@ describe("ci-integration workflow contract", () => {
     );
     expect(testE2e).toContain("run: bun run test:e2e:data-tools:admin");
     expect(rootScripts["test:e2e:data-tools:admin"]).toContain(
-      "-c playwright.admin.config.ts tests/e2e/admin-data-tools.spec.ts --project=admin-boneyard",
+      "-c playwright.admin.config.ts tests/e2e/admin-data-tools.spec.ts tests/e2e/admin-people-import.spec.ts --project=admin-boneyard",
     );
   });
 

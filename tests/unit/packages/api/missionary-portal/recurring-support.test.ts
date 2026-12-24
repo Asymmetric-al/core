@@ -102,6 +102,15 @@ const LINES = [
     next_date: "2027-03-15",
     invoice_status: "paid",
   },
+  {
+    donor_id: DONOR,
+    amount_cents: 1500,
+    currency: "usd",
+    status: "active",
+    next_date: null,
+    invoice_status: null,
+    uncollected: true,
+  },
 ];
 
 describe("a missionary's monthly support", () => {

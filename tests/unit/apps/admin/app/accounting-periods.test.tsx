@@ -407,6 +407,9 @@ describe("AL-3702: the periods of books kept in Asym", () => {
       }
 
       expect(view.getByRole("form").textContent).toContain(words);
+      click(view, "Reopen month");
+      expect(sent).not.toHaveBeenCalled();
+      expect(view.queryAllByRole("radio")).toHaveLength(mayOpenFully ? 2 : 0);
       type(view, "Why are you reopening it?", "A bill came late.");
       click(view, "Reopen month");
       await waitFor(() => {

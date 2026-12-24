@@ -386,12 +386,14 @@ jobs:
           bun run test:e2e:auth-mail
           tests/e2e/auth-accounting-doorway.spec.ts
           tests/e2e/auth-approval-policy-settings.spec.ts
+          tests/e2e/auth-bank-evidence.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-field-accounts-doorway.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
           tests/e2e/auth-resource-library.spec.ts
+          tests/e2e/auth-sealed-care.spec.ts
           tests/e2e/auth-session-cookie.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
           tests/e2e/auth-starting-guide.spec.ts
