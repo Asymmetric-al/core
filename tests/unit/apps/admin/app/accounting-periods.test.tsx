@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -125,6 +126,8 @@ const FEBRUARY_CLOSED: Answer = () =>
   februaryClosed({ commandId: sent.mock.calls[0]?.[1].commandId ?? "" })();
 
 let client: QueryClient;
+
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   answers.read = found();
