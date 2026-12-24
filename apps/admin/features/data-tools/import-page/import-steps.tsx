@@ -263,6 +263,14 @@ function OpenImport({
             onReplace={replace}
           />
         ) : null}
+        {place === "columns" && view.check?.state === "running" ? (
+          <p role="status">{COLUMN_WORDS.inBackground}</p>
+        ) : null}
+        {place === "columns" && view.check?.state === "stopped" ? (
+          <p role="status">
+            {view.check.happened} {view.check.nextStep}
+          </p>
+        ) : null}
         {place === "columns" && prepared?.mapping ? (
           <ColumnsStep
             key={view.revision}

@@ -17,9 +17,11 @@ import {
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../../packages/api/src/admin/imports-migration/import-handlers";
 import {
+  assignmentId,
   callerHeaders,
   offlineCaller,
   tenantId,
+  userId,
 } from "../../../../packages/api/tests/unit/offline-supabase";
 import {
   GET as readColumnsStart,
@@ -36,6 +38,7 @@ import { POST as startImport } from "../../../../apps/admin/app/api/admin/data-t
 import { GET as readKinds } from "../../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
 import { answerRpc } from "../issue-2552/harness";
+import { drain } from "../issue-2547/harness";
 import { bodyOf, FILE, MATCHES, stage, start, turnOn } from "./harness";
 import type { Stage } from "./harness";
 import { memoryWorld } from "./memory-world";
@@ -147,7 +150,7 @@ const edit = (revision: number) => ({
 });
 
 describe("#2557 import routes", () => {
-  const world = () => memoryWorld(tenantId, PROFILE);
+  const world = () => memoryWorld(tenantId, PROFILE, { assignmentId, userId });
   let s: Stage;
   let later: (() => Promise<boolean>)[];
   let hidden: boolean;
@@ -179,6 +182,15 @@ describe("#2557 import routes", () => {
         await answerRpc(s.world.backend, { staffOf: tenantId }, request),
     );
   });
+
+  const checkEnds = async () => {
+    dispatch.mockImplementation(async (job) => await s.planBox.dispatcher(job));
+    await Promise.all(later.splice(0).map(async (task) => await task()));
+    await drain(s.world.work, s.planJob, s.planBox);
+    dispatch
+      .mockReset()
+      .mockResolvedValue({ dispatched: true, eventIds: [], error: null });
+  };
 
   const view = async (id: string) =>
     await answered(readImport, get(`imports/${id}`), importAnswer);
@@ -221,6 +233,7 @@ describe("#2557 import routes", () => {
       post(`imports/${id}/plan`, edit(columns.revision)),
       savedAnswer,
     );
+    await checkEnds();
 
     return id;
   };
@@ -282,6 +295,12 @@ describe("#2557 import routes", () => {
       post(`imports/${id}/plan`, edit(columns.revision)),
       savedAnswer,
     );
+    await expect(view(id)).resolves.toMatchObject({
+      status: { code: "checking_file", label: "Checking file" },
+      check: { state: "running" },
+      plan: null,
+    });
+    await checkEnds();
 
     await expect(view(id)).resolves.toMatchObject({
       status: { code: "ready_to_review", label: "Ready to review" },
@@ -307,7 +326,7 @@ describe("#2557 import routes", () => {
         get(`imports/${id}/outcomes?outcome=added`),
         outcomesAnswer,
       ),
-    ).resolves.toEqual({ rows: [], nextAfterRow: null });
+    ).resolves.toEqual({ rows: [], nextAfterRow: null, notOpen: null });
   });
 
   it("starts the job after the answer, once, and answers a repeated Confirm alike", async () => {

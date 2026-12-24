@@ -1,6 +1,13 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { WorkflowClaimsClient } from "../workflows/ledger-client";
-import type { Database, Json, JsonObject } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
+import type {
+  Database,
+  Json,
+  JsonObject,
+  RpcArgs,
+  RpcClient,
+} from "@asym/database/types";
 import { z } from "zod";
 
 /**
@@ -215,3 +222,53 @@ export async function withTenant<T>(
 
   return await fn(guarded);
 }
+
+export interface ReviewPerson {
+  readonly assignmentId: string;
+  readonly userId: string;
+}
+
+type ReviewArgs<
+  Name extends
+    | "decide_import_review_rows"
+    | "read_import_review_records"
+    | "read_import_review_rows",
+> = Omit<RpcArgs<Name>, "p_membership_id" | "p_actor_user_id">;
+
+export function openImportReview(
+  { assignmentId, userId }: ReviewPerson,
+  client?: RpcClient,
+) {
+  const person = { p_membership_id: assignmentId, p_actor_user_id: userId };
+
+  return {
+    readRows: async (args: ReviewArgs<"read_import_review_rows">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_review_rows",
+        rpcArgs("read_import_review_rows", { ...args, ...person }),
+      );
+    },
+
+    readRecords: async (args: ReviewArgs<"read_import_review_records">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_review_records",
+        rpcArgs("read_import_review_records", { ...args, ...person }),
+      );
+    },
+
+    decideRows: async (args: ReviewArgs<"decide_import_review_rows">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "decide_import_review_rows",
+        rpcArgs("decide_import_review_rows", { ...args, ...person }),
+      );
+    },
+  };
+}
+
+export type ImportReview = ReturnType<typeof openImportReview>;
