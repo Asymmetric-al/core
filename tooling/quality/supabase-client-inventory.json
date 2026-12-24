@@ -6930,6 +6930,16 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 166,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2677/support-hub-routes-no-fallback.acceptance.test.ts",
     "scope": "test",
     "line": 770,
