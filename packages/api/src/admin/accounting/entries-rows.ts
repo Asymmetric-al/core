@@ -17,6 +17,8 @@ const lineArgument = (line: AskedLine) => ({
   debit_amount: line.debitCents,
   credit_amount: line.creditCents,
   donor_restriction: line.donorRestriction,
+  expense_function: line.expenseFunction,
+  activity_region: line.activityRegion,
 });
 
 export const entryArgument = (entry: AskedEntry): JsonObject => ({
@@ -28,6 +30,13 @@ export const entryArgument = (entry: AskedEntry): JsonObject => ({
   corrects_entry_id: entry.correction === null ? null : entry.correctsEntryId,
   lines: entry.correction === "reversal" ? null : entry.lines.map(lineArgument),
 });
+
+const expenseRow = z
+  .object({ expense_function: z.string(), activity_region: z.string() })
+  .transform((row) => ({
+    expenseFunction: row.expense_function,
+    activityRegion: row.activity_region,
+  }));
 
 const entryColumns = {
   entry_id: z.string(),
@@ -63,16 +72,19 @@ export const accountingEntriesRow = z
     legal_entity_id: z.string(),
     state: z.string(),
     today: z.string(),
+    activity_location: z.string(),
     roles_by_hand: z.record(z.string(), z.array(z.string())),
     entries: z.array(
       z
         .object({
           ...entryColumns,
           corrected_by_entry_id: z.string().nullable(),
+          expenses: z.array(expenseRow),
         })
         .transform((row) => ({
           ...wordsOf(row),
           correctedByEntryId: row.corrected_by_entry_id,
+          expenses: row.expenses,
         })),
     ),
     more: z.boolean(),
@@ -81,6 +93,7 @@ export const accountingEntriesRow = z
     legalEntityId: row.legal_entity_id,
     state: row.state,
     today: row.today,
+    activityLocation: row.activity_location,
     rolesByHand: Object.entries(row.roles_by_hand).map(
       ([accountRole, donorRestrictions]) => ({
         accountRole,
@@ -101,6 +114,8 @@ const shownColumns = {
         account_name: z.string().nullable(),
         fund_name: z.string().nullable(),
         donor_restriction: z.string().nullable(),
+        expense_function: z.string().nullable(),
+        activity_region: z.string().nullable(),
         debit_amount: z.number().nullable(),
         credit_amount: z.number().nullable(),
       })
@@ -110,6 +125,8 @@ const shownColumns = {
         accountName: row.account_name,
         fundName: row.fund_name,
         donorRestriction: row.donor_restriction,
+        expenseFunction: row.expense_function,
+        activityRegion: row.activity_region,
         debitCents: row.debit_amount,
         creditCents: row.credit_amount,
       })),

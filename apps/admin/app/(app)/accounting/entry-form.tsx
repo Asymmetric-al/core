@@ -1,6 +1,11 @@
 "use client";
 
-import { ENTRY_LINE_LIMIT } from "@asym/api/admin/accounting/entries-answer";
+import {
+  ACTIVITY_REGIONS,
+  ENTRY_LINE_LIMIT,
+  ENTRY_REFUSED,
+  EXPENSE_FUNCTIONS,
+} from "@asym/api/admin/accounting/entries-answer";
 import type {
   AccountingEntries,
   AskedEntry,
@@ -18,7 +23,11 @@ import { ChoiceField } from "./choice-field";
 import {
   GIFTS_NOTE,
   KIND_OPTIONS,
+  PLACE_HELP,
   PRIVACY_NOTE,
+  PURPOSE_HELP,
+  PURPOSE_WORDS,
+  REGION_WORDS,
   RESTRICTION_WORDS,
   amountsOf,
   dayProblem,
@@ -26,6 +35,7 @@ import {
   oneLine,
   referenceProblem,
 } from "./entries-words";
+import { EntryLines } from "./entry-lines";
 import { TextField } from "./text-field";
 
 import type { Choice } from "./choice-field";
@@ -51,15 +61,38 @@ const DESCRIPTIONS = {
     "The reversal has the same lines with debit and credit swapped. Both entries stay.",
 };
 
+const PURPOSES = EXPENSE_FUNCTIONS.map((value) => ({
+  value,
+  label: PURPOSE_WORDS[value].question,
+}));
+
+const PLACES = ACTIVITY_REGIONS.map((value) => {
+  const { title, note } = REGION_WORDS[value];
+
+  return { value, label: note ? `${title} (${note})` : title };
+});
+
 function useLineChoices(
   chart: AccountingChart,
-  { rolesByHand }: AccountingEntries,
+  { rolesByHand, activityLocation }: AccountingEntries,
 ) {
   const accounts = chart.accounts.filter(({ accountRole }) =>
     rolesByHand.some((one) => one.accountRole === accountRole),
   );
 
+  const roleOf = (accountId: string) =>
+    accounts.find((one) => one.accountId === accountId)?.accountRole;
+
   return {
+    placeHelp: PLACE_HELP[activityLocation],
+    isExpense: ({ accountId }: DraftLine) => {
+      const role = roleOf(accountId);
+
+      return chart.kinds.some(
+        ({ accountRole, accountClass }) =>
+          accountRole === role && accountClass === "expense",
+      );
+    },
     accounts: accounts.map(
       ({ accountId, number, name, retiredAt }): Choice => ({
         value: accountId,
@@ -71,10 +104,10 @@ function useLineChoices(
       label: isActive ? name : `${name} (closed)`,
     })),
     restrictionsOf: (accountId: string) => {
-      const account = accounts.find((one) => one.accountId === accountId);
+      const role = roleOf(accountId);
 
       const choices =
-        rolesByHand.find((one) => one.accountRole === account?.accountRole)
+        rolesByHand.find((one) => one.accountRole === role)
           ?.donorRestrictions ?? [];
 
       return choices.length > 1 ? choices : [];
@@ -88,6 +121,8 @@ const lineIds = (id: string, { key }: DraftLine) => ({
   account: `${id}-${key}-account`,
   fund: `${id}-${key}-fund`,
   restriction: `${id}-${key}-restriction`,
+  purpose: `${id}-${key}-purpose`,
+  place: `${id}-${key}-place`,
   debit: `${id}-${key}-debit`,
   credit: `${id}-${key}-credit`,
 });
@@ -99,11 +134,22 @@ function askedLine(line: DraftLine, choices: LineChoices): AskedLine | null {
   const restriction =
     restrictions.find((one) => one === line.donorRestriction) ?? null;
 
+  const isExpense = choices.isExpense(line);
+
+  const expenseFunction = isExpense
+    ? (EXPENSE_FUNCTIONS.find((one) => one === line.expenseFunction) ?? null)
+    : null;
+
+  const activityRegion = isExpense
+    ? (ACTIVITY_REGIONS.find((one) => one === line.activityRegion) ?? null)
+    : null;
+
   if (
     !amounts ||
     !line.accountId ||
     !line.fundId ||
-    (restrictions.length > 0 && restriction === null)
+    (restrictions.length > 0 && restriction === null) ||
+    (isExpense && (expenseFunction === null || activityRegion === null))
   ) {
     return null;
   }
@@ -112,6 +158,8 @@ function askedLine(line: DraftLine, choices: LineChoices): AskedLine | null {
     accountId: line.accountId,
     fundId: line.fundId,
     donorRestriction: restriction,
+    expenseFunction,
+    activityRegion,
     ...amounts,
   };
 }
@@ -123,6 +171,8 @@ function lineProblems(
   choices: LineChoices,
 ) {
   const ids = lineIds(id, line);
+
+  const isExpense = choices.isExpense(line);
 
   const needs = (wrong: boolean, message: string) =>
     wrong ? `Line ${place}: ${message}` : undefined;
@@ -138,6 +188,20 @@ function lineProblems(
       ),
     },
     { id: ids.fund, message: needs(!line.fundId, "Choose a fund.") },
+    {
+      id: ids.purpose,
+      message: needs(
+        isExpense && !line.expenseFunction,
+        ENTRY_REFUSED.expense_function_needed,
+      ),
+    },
+    {
+      id: ids.place,
+      message: needs(
+        isExpense && !line.activityRegion,
+        ENTRY_REFUSED.activity_region_needed,
+      ),
+    },
     {
       id: !line.debit.trim() && line.credit.trim() ? ids.credit : ids.debit,
       message: needs(
@@ -232,6 +296,34 @@ function LineFields({
             />
           </div>
         ) : null}
+        {choices.isExpense(line) ? (
+          <>
+            <ChoiceField
+              id={ids.purpose}
+              label="What was it for?"
+              placeholder="Choose an answer"
+              choices={PURPOSES}
+              value={line.expenseFunction}
+              onChange={(expenseFunction) =>
+                onChange({ ...line, expenseFunction })
+              }
+              problem={problemOf(ids.purpose)}
+              description={PURPOSE_HELP}
+            />
+            <ChoiceField
+              id={ids.place}
+              label="Where was the activity?"
+              placeholder="Choose a place"
+              choices={PLACES}
+              value={line.activityRegion}
+              onChange={(activityRegion) =>
+                onChange({ ...line, activityRegion })
+              }
+              problem={problemOf(ids.place)}
+              description={choices.placeHelp}
+            />
+          </>
+        ) : null}
         <TextField
           id={ids.debit}
           label="Debit"
@@ -273,6 +365,7 @@ export function EntryForm({
   children?: ReactNode;
 }) {
   const linesId = useId();
+  const originalId = useId();
   const addButton = useRef<HTMLButtonElement>(null);
   const [date, setDate] = useState(entries.today);
   const [kind, setKind] = useState<EntryKind>("ordinary");
@@ -292,7 +385,15 @@ export function EntryForm({
     setLines((now) => now.map((line) => (line.key === next.key ? next : line)));
 
   const add = () => {
-    const line = emptyLine(lines.at(-1)?.fundId);
+    const expenses = lines.filter(choices.isExpense);
+    const { expenseFunction, activityRegion } = expenses.at(-1) ?? emptyLine();
+
+    const line = emptyLine({
+      fundId: lines.at(-1)?.fundId ?? "",
+      expenseFunction,
+      activityRegion,
+    });
+
     setAdded(line.key);
     setLines((now) => [...now, line]);
   };
@@ -388,6 +489,17 @@ export function EntryForm({
             }}
             problem={undefined}
           />
+          {original ? (
+            <section
+              aria-labelledby={originalId}
+              className="flex flex-col gap-2"
+            >
+              <h4 id={originalId} className="text-sm font-medium">
+                The entry you correct
+              </h4>
+              <EntryLines lines={original.lines} funds={original.funds} />
+            </section>
+          ) : null}
           {reversing ? null : (
             <section aria-labelledby={linesId} className="flex flex-col gap-2">
               <div className="flex flex-col gap-1">

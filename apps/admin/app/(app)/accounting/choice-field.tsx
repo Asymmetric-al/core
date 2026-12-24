@@ -2,6 +2,7 @@
 
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
@@ -26,6 +27,7 @@ export function ChoiceField({
   value,
   onChange,
   problem,
+  description,
   autoFocus = false,
 }: {
   id: string;
@@ -35,8 +37,16 @@ export function ChoiceField({
   value: string;
   onChange: (value: string) => void;
   problem?: string;
+  description?: string;
   autoFocus?: boolean;
 }) {
+  const describedBy = [
+    description ? `${id}-description` : null,
+    problem ? `${id}-problem` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
+
   return (
     <div className="min-w-0">
       <Field data-invalid={problem !== undefined}>
@@ -52,7 +62,7 @@ export function ChoiceField({
             autoFocus={autoFocus}
             className="w-full"
             aria-invalid={problem !== undefined}
-            aria-describedby={problem ? `${id}-problem` : undefined}
+            aria-describedby={describedBy || undefined}
           >
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>
@@ -64,6 +74,11 @@ export function ChoiceField({
             ))}
           </SelectContent>
         </Select>
+        {description ? (
+          <FieldDescription id={`${id}-description`}>
+            {description}
+          </FieldDescription>
+        ) : null}
         {problem ? (
           <FieldError id={`${id}-problem`} role={undefined}>
             {problem}

@@ -122,6 +122,7 @@ const noEntries = json({
     legalEntityId: ENTITY,
     state: "native",
     today: "2026-12-24",
+    activityLocation: "not_decided",
     rolesByHand: [],
     entries: [],
     more: false,

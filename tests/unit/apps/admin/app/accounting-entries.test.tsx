@@ -46,6 +46,8 @@ const TODAY = "2026-04-10";
 
 const SHA = "a".repeat(64);
 
+const PROGRAM = "Program: the ministry work itself";
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 const FUND = "eeeeeeee-0000-4000-8000-000000000000";
@@ -110,12 +112,14 @@ const listed: ListedEntry = {
   correctedByEntryId: null,
   postedAt: "2026-03-06T10:00:00Z",
   postedByName: "Ada Finance",
+  expenses: [{ expenseFunction: "program", activityRegion: "south_asia" }],
 };
 
 const shown: AccountingEntries = {
   legalEntityId: ENTITY,
   state: "native",
   today: TODAY,
+  activityLocation: "where_the_work_was_done",
   rolesByHand: [
     { accountRole: "bank", donorRestrictions: ["not_applicable"] },
     {
@@ -142,6 +146,8 @@ const LINES = {
       accountName: "Expenses",
       fundName: "Clean water",
       donorRestriction: "without_donor_restrictions" as const,
+      expenseFunction: "program" as const,
+      activityRegion: "south_asia" as const,
       debitCents: 12_500,
       creditCents: null,
     },
@@ -151,6 +157,8 @@ const LINES = {
       accountName: "Bank account",
       fundName: "Clean water",
       donorRestriction: "not_applicable" as const,
+      expenseFunction: null,
+      activityRegion: null,
       debitCents: null,
       creditCents: 12_500,
     },
@@ -165,7 +173,7 @@ const LINES = {
   ],
 };
 
-const { correctedByEntryId: _, ...words } = listed;
+const { correctedByEntryId: _, expenses: __, ...words } = listed;
 
 const detail: EntryDetail = {
   ...words,
@@ -225,6 +233,7 @@ const periods = json({
       state: "open",
       outOfDate: false,
       softCloseRefusal: null,
+      sharedCosts: [],
       changes: [],
     })),
   },
@@ -332,8 +341,14 @@ const focused = (name: string) =>
     expect(document.activeElement?.textContent).toBe(name);
   });
 
+const PURPOSE = "What was it for?";
+
+const PLACE = "Where was the activity?";
+
 const fillLines = async (view: View) => {
   await choose(view, "Account", "5000 Expenses", 0);
+  await choose(view, PURPOSE, PROGRAM);
+  await choose(view, PLACE, "South Asia");
   await choose(view, "Fund", "Clean water", 0);
   await choose(view, "Account", "1000 Bank account", 1);
   await choose(view, "Fund", "Clean water", 1);
@@ -396,7 +411,9 @@ describe("AL-3702: the entries of books kept in Asym", () => {
       .map(({ textContent }) => textContent);
 
     expect(rows).toEqual([
-      expect.stringMatching(/^March 5, 2026Corrected\$125\.00.*Rent.*INV-204/u),
+      expect.stringMatching(
+        /^March 5, 2026Corrected\$125\.00.*Rent.*Program · South Asia.*INV-204/u,
+      ),
       expect.stringMatching(/AdjustingReversal\$125\.00/u),
     ]);
     expect(view.container.textContent).not.toMatch(/by_hand|entry_|_/u);
@@ -615,6 +632,8 @@ describe("AL-3702: an entry by hand", () => {
           accountId: EXPENSE,
           fundId: FUND,
           donorRestriction: null,
+          expenseFunction: "program",
+          activityRegion: "south_asia",
           debitCents: 12_500,
           creditCents: null,
         },
@@ -622,6 +641,8 @@ describe("AL-3702: an entry by hand", () => {
           accountId: BANK,
           fundId: FUND,
           donorRestriction: null,
+          expenseFunction: null,
+          activityRegion: null,
           debitCents: null,
           creditCents: 12_500,
         },
@@ -858,7 +879,7 @@ describe("AL-3702: one entry and its correction", () => {
     const view = await opening();
     const table = await view.findByRole("table");
     expect(table.textContent).toMatch(
-      /5000 ExpensesLine 1 · Clean water · Without donor restrictions\$125\.00/u,
+      /5000 ExpensesLine 1 · Clean water · Without donor restrictions · Program · South Asia\$125\.00/u,
     );
     expect(table.textContent).toContain(
       "1000 Bank accountLine 2 · Clean water$125.00",
@@ -971,12 +992,171 @@ describe("AL-3702: one entry and its correction", () => {
   });
 });
 
+describe("AL-3702: what an expense was for, and where", () => {
+  const optionsOf = async (view: View, label: string) => {
+    await act(async () => {
+      fireEvent.click(view.getByLabelText(label));
+    });
+    const options = await within(document.body).findAllByRole("option");
+
+    return options.map(({ textContent }) => textContent);
+  };
+
+  const starting = async (extra: Partial<AccountingEntries> = {}) => {
+    answers.list = found(extra);
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    click(view, "New entry");
+
+    return view;
+  };
+
+  const helpOf = (view: View, label: string) => {
+    const field = view.getByLabelText(label);
+
+    return (field.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+      .join(" ");
+  };
+
+  it("asks both for an expense account only, with nothing chosen", async () => {
+    const view = await starting();
+    expect(view.queryByLabelText(PURPOSE)).toBeNull();
+    await choose(view, "Account", "1000 Bank account");
+    expect(view.queryByLabelText(PURPOSE)).toBeNull();
+    expect(view.queryByLabelText(PLACE)).toBeNull();
+    await choose(view, "Account", "5000 Expenses");
+    expect(view.getByLabelText(PURPOSE).textContent).toContain(
+      "Choose an answer",
+    );
+    expect(view.getByLabelText(PLACE).textContent).toContain("Choose a place");
+    expect(helpOf(view, PURPOSE)).toMatch(/Divide a shared cost/u);
+  });
+
+  it("offers the four purposes", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    await expect(optionsOf(view, PURPOSE)).resolves.toEqual([
+      PROGRAM,
+      "Management: running the organization",
+      "Fundraising: asking for support",
+      "Shared cost: serves several of these, to divide later",
+    ]);
+  });
+
+  it("offers the United States and the ten regions, saying what is easily mistaken", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    const options = await optionsOf(view, PLACE);
+    expect(options).toHaveLength(11);
+    expect(options[0]).toMatch(/^United States \(.*Puerto Rico.*Guam/u);
+    expect(options).toContain("North America (Canada and Mexico)");
+    expect(options).toContain("Europe (with Iceland and Greenland)");
+  });
+
+  it.each([
+    ["where_the_work_was_done", /counts the place where the work was done/u],
+    ["where_the_money_was_sent", /counts the place where the money was sent/u],
+    ["not_decided", /hasn’t decided.*Anything abroad has to wait/u],
+  ] as const)("shows the rule %s beside the place", async (rule, said) => {
+    const view = await starting({ activityLocation: rule });
+    await choose(view, "Account", "5000 Expenses");
+    expect(helpOf(view, PLACE)).toMatch(said);
+  });
+
+  it("names what is missing, and points at it", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    click(view, "Check entry");
+    expect(problems(view)).toEqual(
+      expect.arrayContaining([
+        "Line 1: Say what this expense was for.",
+        "Line 1: Say where the activity was.",
+      ]),
+    );
+    expect(problems(view).join(" ")).not.toContain("Line 2: Say");
+    fireEvent.click(
+      view.getByRole("link", { name: "Line 1: Say where the activity was." }),
+    );
+    expect(document.activeElement).toBe(view.getByLabelText(PLACE));
+    expect(helpOf(view, PLACE)).toContain("Say where the activity was.");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("sends no answers for an account that is no longer an expense", async () => {
+    const view = await writing();
+    await choose(view, "Account", "1099 Old bank (retired)", 0);
+    expect(view.queryByLabelText(PURPOSE)).toBeNull();
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      entry: {
+        lines: [
+          { accountId: OLD_BANK, expenseFunction: null, activityRegion: null },
+          { accountId: BANK },
+        ],
+      },
+    });
+  });
+
+  it("starts an added expense line with the answers of the last one, where they can be seen", async () => {
+    const view = await writing();
+    click(view, "Add line");
+    expect(view.getAllByLabelText(PURPOSE)).toHaveLength(1);
+    await choose(view, "Account", "5000 Expenses", 2);
+    expect(view.getAllByLabelText(PURPOSE)[1]?.textContent).toContain(PROGRAM);
+    expect(view.getAllByLabelText(PLACE)[1]?.textContent).toContain(
+      "South Asia",
+    );
+    await choose(view, PLACE, "Antarctica", 1);
+    click(view, "Add line");
+    await choose(view, "Account", "5000 Expenses", 3);
+    expect(view.getAllByLabelText(PLACE)[2]?.textContent).toContain(
+      "Antarctica",
+    );
+  });
+
+  it.each(["Post a correction", "Reverse entry"])(
+    "shows the lines of the entry it corrects beside “%s”",
+    async (action) => {
+      const view = await opening();
+      fireEvent.click(await view.findByRole("button", { name: action }));
+
+      const original = view.getByRole("region", {
+        name: "The entry you correct",
+      });
+
+      expect(original.textContent).toContain("Program · South Asia");
+    },
+  );
+
+  it("says which line waits for the rule about activity abroad", async () => {
+    answers.check = checked({
+      refusals: [
+        {
+          reason: "activity_rule_not_decided",
+          line: 1,
+          fundId: null,
+          entryId: null,
+        },
+      ],
+    });
+    const view = await checking();
+    expect(view.getByRole("alert").textContent).toContain(
+      `Line 1: ${ENTRY_REFUSED.activity_rule_not_decided}`,
+    );
+  });
+});
+
 describe("AL-3702: the amount of a line", () => {
   const line = {
     key: "1",
     accountId: "",
     fundId: "",
     donorRestriction: "",
+    expenseFunction: "",
+    activityRegion: "",
     debit: "",
     credit: "",
   };

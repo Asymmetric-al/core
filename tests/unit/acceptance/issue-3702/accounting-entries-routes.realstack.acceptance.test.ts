@@ -4,6 +4,7 @@ import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   ENTRY,
@@ -19,6 +20,7 @@ import {
   entryPostedSchema,
   entryPreviewAnswerSchema,
 } from "../../../../packages/api/src/admin/accounting/entries-answer";
+import type { EntryRefusal } from "../../../../packages/api/src/admin/accounting/entries-answer";
 import { scopedClient } from "../../packages/api/admin/staff-clients";
 import {
   staffRequests,
@@ -53,6 +55,14 @@ import { accountFor } from "./chart-of-accounts-harness";
 const ROUTE = "https://admin.example.test/api/admin/accounting/entries";
 
 const LAST = month(-1);
+
+const LINE_OF: Partial<Record<EntryRefusal, string>> = {
+  gift_account: "Line 2: ",
+  expense_function_needed: "Line 1: ",
+  activity_region_needed: "Line 1: ",
+  expense_answers_not_taken: "Line 2: ",
+  activity_rule_not_decided: "Line 1: ",
+};
 
 describe.skipIf(!ADMIN_URL)(
   "AL-3702: the entries through the routes and the service",
@@ -160,6 +170,8 @@ describe.skipIf(!ADMIN_URL)(
           debitCents: 12_500,
           creditCents: null,
           donorRestriction: null,
+          expenseFunction: "program",
+          activityRegion: "united_states",
         },
         {
           accountId: bank.id,
@@ -167,10 +179,31 @@ describe.skipIf(!ADMIN_URL)(
           debitCents: null,
           creditCents: 12_500,
           donorRestriction: null,
+          expenseFunction: null,
+          activityRegion: null,
         },
       ],
       ...extra,
     });
+
+    const spentAs = (
+      books: Books,
+      expense: JsonObject,
+      bank: JsonObject = {},
+    ): JsonObject => {
+      const { lines } = spending(books);
+
+      const [first, second] = z
+        .array(z.record(z.string(), z.json()))
+        .parse(lines);
+
+      return spending(books, {
+        lines: [
+          { ...first, ...expense },
+          { ...second, ...bank },
+        ],
+      });
+    };
 
     beforeAll(() => db.connect());
 
@@ -198,7 +231,17 @@ describe.skipIf(!ADMIN_URL)(
           legalEntityId: org.entity,
           state: "native",
           more: false,
-          entries: [{ entryId: id, amountCents: 12_500, reference: "INV-204" }],
+          activityLocation: "not_decided",
+          entries: [
+            {
+              entryId: id,
+              amountCents: 12_500,
+              reference: "INV-204",
+              expenses: [
+                { expenseFunction: "program", activityRegion: "united_states" },
+              ],
+            },
+          ],
         });
         expect(entries.rolesByHand).toContainEqual({
           accountRole: "expense",
@@ -227,8 +270,20 @@ describe.skipIf(!ADMIN_URL)(
           entryId: id,
           correctedBy: null,
           lines: [
-            { ordinal: 1, debitCents: 12_500, creditCents: null },
-            { ordinal: 2, debitCents: null, creditCents: 12_500 },
+            {
+              ordinal: 1,
+              debitCents: 12_500,
+              creditCents: null,
+              expenseFunction: "program",
+              activityRegion: "united_states",
+            },
+            {
+              ordinal: 2,
+              debitCents: null,
+              creditCents: 12_500,
+              expenseFunction: null,
+              activityRegion: null,
+            },
           ],
           funds: [{ fundId: general, debitCents: 12_500, creditCents: 12_500 }],
         });
@@ -342,6 +397,19 @@ describe.skipIf(!ADMIN_URL)(
           [spending(books, { lines: [] }), "lines_missing"],
           [spending({ ...books, bank: gifts }), "gift_account"],
           [
+            spentAs(books, { expenseFunction: null }),
+            "expense_function_needed",
+          ],
+          [spentAs(books, { activityRegion: null }), "activity_region_needed"],
+          [
+            spentAs(books, {}, { expenseFunction: "program" }),
+            "expense_answers_not_taken",
+          ],
+          [
+            spentAs(books, { activityRegion: "south_asia" }),
+            "activity_rule_not_decided",
+          ],
+          [
             {
               entryDate: LAST,
               entryKind: "ordinary",
@@ -365,10 +433,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(response.status, code).toBe(422);
           await expect(response.json()).resolves.toMatchObject({
             code,
-            error:
-              code === "gift_account"
-                ? `Line 2: ${ENTRY_REFUSED[code]}`
-                : ENTRY_REFUSED[code],
+            error: `${LINE_OF[code] ?? ""}${ENTRY_REFUSED[code]}`,
           });
         }
 
@@ -415,7 +480,11 @@ describe.skipIf(!ADMIN_URL)(
           debitCents: 1,
           creditCents: null,
           donorRestriction: null,
+          expenseFunction: null,
+          activityRegion: null,
         };
+
+        const { activityRegion: _, ...withoutPlace } = line;
 
         for (const extra of [
           { entryKind: "release" },
@@ -429,6 +498,9 @@ describe.skipIf(!ADMIN_URL)(
           { lines: [{ ...line, debitCents: 0 }] },
           { lines: [{ ...line, debitCents: 1.5 }] },
           { lines: [{ ...line, debitCents: 10_000_000_000_000 }] },
+          { lines: [{ ...line, expenseFunction: "care" }] },
+          { lines: [{ ...line, activityRegion: "France" }] },
+          { lines: [withoutPlace] },
           { lines: Array.from({ length: 201 }, () => line) },
         ]) {
           const wrong = { ...entry, ...extra };
