@@ -582,7 +582,7 @@ function Editor({
             name,
             {
               customComponents:
-                name === "summary" && summaryField
+                name === "summary" && summaryField !== undefined
                   ? { Field: summaryField }
                   : undefined,
               initialValue: value,

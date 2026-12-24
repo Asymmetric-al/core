@@ -431,7 +431,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
       network.session = session;
       type("alt", "Mine");
       await pass(100);
-      void payloadForm().submit();
+      const sent = payloadForm().submit();
       await pass(100);
       expect(session.mock.calls.flat().filter(isMedia)).toHaveLength(1);
 
@@ -449,6 +449,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
         }),
       );
       await pass(1000);
+      await sent;
       expect(reload()).toBeNull();
       expect(payloadForm().modified).toBe(false);
     });
