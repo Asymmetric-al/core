@@ -145,7 +145,7 @@ assignment or an account, brings a right of its own (Phase 21, D17 and D19).
 
 AL-2145 added `workspace_resources.manage` (prepare, publish, correct and
 withdraw the resources in the organization's library), with
-`20270357140000_al2145_resource_library.sql`. Tenant administrators hold it. A
+`20270357272500_al2145_resource_library.sql`. Tenant administrators hold it. A
 missionary needs no capability to find or open a published resource, only the
 missionary role in the same organization.
 
