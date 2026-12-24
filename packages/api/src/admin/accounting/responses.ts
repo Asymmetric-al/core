@@ -52,7 +52,7 @@ export const notSaved = (operation: string, cause: unknown) =>
     cause,
     409,
     "not_saved",
-    "This couldn’t be finished, so nothing was saved. Try again.",
+    "This try couldn’t be finished and saved nothing. Check the page, then try again.",
   );
 
 export function scopeOf(search: URLSearchParams) {

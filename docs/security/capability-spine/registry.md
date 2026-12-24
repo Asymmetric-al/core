@@ -143,7 +143,7 @@ one QuickBooks Online company that keeps the books of a Legal Entity, which also
 needs a fresh sign-in proof and is switched off. Since AL-1048
 (`20270357356000_al1048_xero_connection.sql`) that company can be one Xero
 organization instead. It gives no right to send anything to either.
-Since AL-1086 (`20270357357000_al1086_bank_evidence.sql`) it also lets them add a
+Since AL-1086 (`20270357357500_al1086_bank_evidence.sql`) it also lets them add a
 bank account, import or withdraw a bank statement and confirm bank activity by
 hand, for any Legal Entity they may act in. That records what a statement or a
 person says and never proves it, matches it or posts it. The same people may open

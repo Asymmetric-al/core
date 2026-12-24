@@ -9,13 +9,14 @@
 | `private.bank_let_go_list(uuid[], uuid[], uuid[], integer[])`                                                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_row_here_twice(uuid, uuid, private.compared_bank_row[], uuid[])`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_come_back(uuid, private.compared_bank_row[], uuid[])`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.bank_rows_held_again(uuid, uuid[], uuid[])`                                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_let_go(uuid, uuid, uuid[])`                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_sha256(jsonb, integer[])`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statement_overlaps(uuid, uuid, uuid, private.compared_bank_row[], date, date)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statement_standing(uuid, uuid, text, text, uuid, uuid[])`                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statements_beside(uuid, uuid, uuid, date, date)`                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.check_bank_evidence()`                                                                                                      | DEFINER  | `postgres` (owner)                      |
-| `private.compare_bank_rows(uuid, uuid, jsonb, integer[])`                                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.compare_bank_rows(uuid, uuid, uuid, jsonb, integer[])`                                                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.current_bank_rows(uuid, uuid)`                                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.add_bank_account(uuid, uuid, text, text, text, uuid, uuid)`                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.check_bank_statement(uuid, uuid, uuid, uuid, text, jsonb, integer[], uuid)`                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
@@ -38,7 +39,7 @@
 | `public.withdraw_bank_evidence(uuid, uuid, uuid, text, uuid, uuid)`                                                                  | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.withdraw_bank_statement(uuid, uuid, uuid, text, uuid, uuid)`                                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357357000_al1086_bank_evidence.sql` adds ten guarded human commands with their `public` wrappers. `read_bank_evidence` needs `accounting.view` and writes nothing. `check_bank_statement` needs `accounting.manage_setup` and writes nothing either: it says what an import would do. Five others need `accounting.manage_setup`, and each writes its own rows and one audit row, or nothing.
+Migration `20270357357500_al1086_bank_evidence.sql` adds ten guarded human commands with their `public` wrappers. `read_bank_evidence` needs `accounting.view` and writes nothing. `check_bank_statement` needs `accounting.manage_setup` and writes nothing either: it says what an import would do. Five others need `accounting.manage_setup`, and each writes its own rows and one audit row, or nothing.
 
 The last three are the file commands of the private file store for the kind `bank_statement`. `start_bank_statement_file` and `pending_bank_statement_file` need `accounting.manage_setup`. `open_bank_statement_file` asks only for `admin.dashboard.access` at its start, because the file store itself judges the right to read and records every opening it allows or refuses. It gives a file only to a person who holds `accounting.manage_setup` and may act for the Legal Entity of a statement imported from that file. Every answer of it leaves an audit row without a file name.
 

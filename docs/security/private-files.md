@@ -6,7 +6,7 @@ read, such as a bank statement. It has a database half, migration
 half, `packages/api/src/files/` and
 `packages/api/src/storage/private-file-store.ts` (AL-2437, reworked from
 AL-3564). It has no page of its own. Its first kind is `bank_statement`, the file
-a person imports into Accounting (`20270357357000_al1086_bank_evidence.sql`,
+a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
 AL-1086). Its second is `opening_evidence`, a file that shows a balance with which
 books in Asym open (`20270357370000_al3702_openings.sql`, AL-3702). No browser role can reach the bucket `private-files`.
 
