@@ -488,8 +488,8 @@ export const simple = (fund: string, cents = 100_000) => [
   carried(NET_ASSETS, fund, -cents),
 ];
 
-export async function sampleOpening(db: Client) {
-  const { org, fund: general } = await openingOrg(db);
+export async function sampleOpening(db: Client, started?: Org) {
+  const { org, fund: general } = await openingOrg(db, {}, started);
   const relief = await addFund(db, org);
   const endowment = await addFund(db, org);
   const schedule = await kept(db, org);
