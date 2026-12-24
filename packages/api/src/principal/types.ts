@@ -42,12 +42,13 @@ export interface ExternalPrincipal {
   readonly grants?: never;
 }
 
-/** Type-only: no table and no resolution exist yet (NHI owner ceiling is out of scope). */
 export interface ServiceAccountPrincipal {
   readonly kind: "service_account";
   readonly nhiId: string;
   readonly tenantId: string;
   readonly ownerAssignmentId: string;
+  readonly membershipRole?: never;
+  readonly staffRole?: never;
 }
 
 /** Type-only: the operator plane, its grants and its sink are out of scope. */

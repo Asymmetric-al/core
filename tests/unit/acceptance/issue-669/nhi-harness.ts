@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+import type pg from "pg";
+
+import { readRow, readRowId } from "../issue-2681/postgres-result";
+import { attempt, role, staff } from "../issue-2681/wp8a-rest1-harness";
+import type { Staff } from "../issue-2681/wp8a-rest1-harness";
+
+export const MIGRATION =
+  "supabase/migrations/20270357361000_al2310_service_accounts.sql";
+
+const ROLLBACK =
+  "supabase/migrations/rollback_20270357361000_al2310_service_accounts.sql";
+
+export const TABLES = [
+  "authz.service_accounts",
+  "authz.service_account_capability_grants",
+] as const;
+
+export const TOUCH = "authz.set_service_account_updated_at()";
+
+export const migrationText = () => readFileSync(MIGRATION, "utf-8");
+
+function transactionBody(sql: string) {
+  const start = sql.indexOf("\nBEGIN;\n");
+  const end = sql.lastIndexOf("\nCOMMIT;");
+
+  if (start === -1 || end === -1) {
+    throw new Error("The migration does not run in one transaction");
+  }
+
+  return sql.slice(start + "\nBEGIN;\n".length, end);
+}
+
+export const forward = () => transactionBody(migrationText());
+
+export const backward = () => transactionBody(readFileSync(ROLLBACK, "utf-8"));
+
+type Membership = Pick<Staff, "tenant" | "assignment">;
+
+export type AccountValues = {
+  tenant_id?: string;
+  owner_membership_id?: string | null;
+  display_name?: string;
+  is_active?: boolean;
+  credential_epoch?: number;
+  sender_constraint?: string | null;
+};
+
+export type GrantValues = {
+  tenant_id?: string;
+  capability?: string;
+  granted_by_assignment_id?: string | null;
+  expires_at?: string | null;
+};
+
+const insertInto = (
+  table: string,
+  row: AccountValues | (GrantValues & { service_account_id: string }),
+) => {
+  const columns = Object.keys(row);
+
+  return {
+    sql: `INSERT INTO ${table} (${columns.join(", ")})
+          VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})
+          RETURNING id`,
+    values: Object.values(row),
+  };
+};
+
+export async function tryAccount(
+  db: pg.Client,
+  owner: Membership,
+  values: AccountValues = {},
+) {
+  await role(db, null);
+
+  const { sql, values: given } = insertInto("authz.service_accounts", {
+    tenant_id: owner.tenant,
+    owner_membership_id: owner.assignment,
+    display_name: "Thank-you drafts",
+    ...values,
+  });
+
+  return await attempt(db, sql, given);
+}
+
+export async function accountOf(
+  db: pg.Client,
+  owner: Membership,
+  values: AccountValues = {},
+) {
+  const added = await tryAccount(db, owner, values);
+
+  if (!added.ok) {
+    throw new Error(`no account: ${added.code} ${added.message}`);
+  }
+
+  return readRowId(added.rows[0]);
+}
+
+export async function tryGrant(
+  db: pg.Client,
+  granter: Membership,
+  account: string,
+  values: GrantValues = {},
+) {
+  await role(db, null);
+
+  const { sql, values: given } = insertInto(
+    "authz.service_account_capability_grants",
+    {
+      service_account_id: account,
+      tenant_id: granter.tenant,
+      capability: "admin.crm.manage",
+      granted_by_assignment_id: granter.assignment,
+      ...values,
+    },
+  );
+
+  return await attempt(db, sql, given);
+}
+
+export async function grantTo(
+  db: pg.Client,
+  granter: Membership,
+  account: string,
+  values: GrantValues = {},
+) {
+  const added = await tryGrant(db, granter, account, values);
+
+  if (!added.ok) {
+    throw new Error(`no grant: ${added.code} ${added.message}`);
+  }
+
+  return readRowId(added.rows[0]);
+}
+
+export async function one(db: pg.Client, sql: string, values: unknown[] = []) {
+  return readRow((await db.query(sql, values)).rows[0]);
+}
+
+export async function newTenant(db: pg.Client) {
+  await role(db, null);
+  const tenant = randomUUID();
+  await db.query(
+    "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, 'Agents at work', $1::uuid::text)",
+    [tenant],
+  );
+
+  return tenant;
+}
+
+export async function organization(db: pg.Client) {
+  const tenant = await newTenant(db);
+
+  return {
+    tenant,
+    admin: await staff(db, { tenant }, "admin"),
+    owner: await staff(db, { tenant }, "finance"),
+  };
+}
+
+export async function memberOf(
+  db: pg.Client,
+  tenant: string,
+  memberRole: "donor" | "missionary",
+): Promise<Staff> {
+  const user = randomUUID();
+  await role(db, null);
+  await db.query(
+    "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+    [user, `al2310-${user}@example.test`],
+  );
+
+  const row = await one(
+    db,
+    "INSERT INTO authz.memberships (user_id, tenant_id, role) VALUES ($1, $2, $3) RETURNING id",
+    [user, tenant, memberRole],
+  );
+
+  return { user, assignment: readRowId(row), tenant };
+}
