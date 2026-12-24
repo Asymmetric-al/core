@@ -190,6 +190,7 @@ export function HeaderRow({
                     id={`${id}-row-${each.row}`}
                     value={`${each.row}`}
                     hint={startOf(each)}
+                    shortHint
                   >
                     {rowName(each.row)}
                   </Choice>

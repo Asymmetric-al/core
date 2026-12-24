@@ -6,6 +6,7 @@ import {
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { RadioGroupItem } from "@asym/ui/components/shadcn/radio-group";
+import { cn } from "@asym/ui/lib/utils";
 import type { ReactNode } from "react";
 
 import { refusalOf } from "./import-api";
@@ -42,11 +43,13 @@ export function Choice({
   id,
   value,
   hint,
+  shortHint = false,
   children,
 }: {
   id: string;
   value: string;
   hint?: string;
+  shortHint?: boolean;
   children: string;
 }) {
   return (
@@ -64,7 +67,10 @@ export function Choice({
         {hint === undefined ? null : (
           <p
             id={`${id}-hint`}
-            className="line-clamp-2 text-sm text-muted-foreground wrap-anywhere"
+            className={cn(
+              "text-sm text-muted-foreground wrap-anywhere",
+              shortHint && "line-clamp-2",
+            )}
           >
             {hint}
           </p>
