@@ -73,10 +73,10 @@
 --            'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure)) > 0
 --     AS committed;
 -- Check ends
--- Version: 20270357340000.
+-- Version: 20270357348200.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-r37b-restriction-pages.md.
--- Down: rollback_20270357340000_al2671_restriction_pages.sql.
+-- Down: rollback_20270357348200_al2671_restriction_pages.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -369,18 +369,6 @@ BEGIN
      WHERE al.tenant_id = p_tenant_id
        AND al.user_id = v_actor
        AND al.party_id = ANY (v_restricted_parties)
-    UNION ALL
-    SELECT 1
-      FROM public.missionaries AS m
-     WHERE m.tenant_id = p_tenant_id
-       AND m.profile_id = v_actor
-       AND m.party_id = ANY (v_restricted_parties)
-    UNION ALL
-    SELECT 1
-      FROM public.donors AS d
-     WHERE d.tenant_id = p_tenant_id
-       AND d.profile_id = v_actor
-       AND d.party_id = ANY (v_restricted_parties)
   ) THEN
     v_actor := NULL;
   END IF;

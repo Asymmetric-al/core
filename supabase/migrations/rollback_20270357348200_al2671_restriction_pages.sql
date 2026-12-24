@@ -1,4 +1,4 @@
--- Rollback of 20270357340000_al2671_restriction_pages.sql. The three replaced
+-- Rollback of 20270357348200_al2671_restriction_pages.sql. The three replaced
 -- functions return, byte for byte, to the text in force before that file, with
 -- their owner, grants and comments unchanged; the new functions and
 -- private.site_release_withdrawals are dropped. The links between pages and

@@ -49,10 +49,10 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270326010000_al2671_worker_safety_alias_rule.sql";
 
 const LATER_FORWARD =
-  "supabase/migrations/20270357340000_al2671_restriction_pages.sql";
+  "supabase/migrations/20270357348200_al2671_restriction_pages.sql";
 
 const LATER_ROLLBACK =
-  "supabase/migrations/rollback_20270357340000_al2671_restriction_pages.sql";
+  "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
 const PUBLISH_NAMES =
   "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";

@@ -31,10 +31,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const FORWARD =
-  "supabase/migrations/20270357340000_al2671_restriction_pages.sql";
+  "supabase/migrations/20270357348200_al2671_restriction_pages.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357340000_al2671_restriction_pages.sql";
+  "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 
@@ -952,72 +952,39 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it.each<[string, (worker: Worker) => Promise<void>]>([
-        [
-          "their login is linked to",
-          async (worker) => {
-            await db.query(
-              "delete from public.account_links where tenant_id = $1 and user_id = $2",
-              [id.TA, id.US],
-            );
-            await db.query(
-              "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
-              [id.TA, id.US, worker.party],
-            );
-          },
-        ],
-        [
-          "holds their profile on its worker record",
-          async (worker) => {
-            await db.query(
-              "update public.missionaries set profile_id = (select id from public.profiles where user_id = $1) where id = $2",
-              [id.US, worker.worker],
-            );
-          },
-        ],
-        [
-          "holds their profile on its giving record",
-          async (worker) => {
-            await db.query(
-              "update public.donors set profile_id = null where tenant_id = $1 and profile_id = (select id from public.profiles where user_id = $2)",
-              [id.TA, id.US],
-            );
-            await db.query(
-              `insert into public.donors (tenant_id, party_id, profile_id, name, email)
-               select $1, $2, id, 'A giver', 'a.giver@example.test' from public.profiles where user_id = $3`,
-              [id.TA, worker.party, id.US],
-            );
-          },
-        ],
-      ])(
-        "a staff member who restricts the Party that %s is not named, and is named for another worker",
-        async (_name, tie) => {
-          await aside(async () => {
-            const own = await addWorker(ORDINARY);
-            const other = await addWorker();
-            await tie(own);
-            const ownPage = await addPage({ ...about(own) });
-            const otherPage = await addPage({ ...about(other) });
+      it("a staff member who restricts the Party that their login is linked to is not named, and is named for another worker", async () => {
+        await aside(async () => {
+          const own = await addWorker(ORDINARY);
+          const other = await addWorker();
+          await db.query(
+            "delete from public.account_links where tenant_id = $1 and user_id = $2",
+            [id.TA, id.US],
+          );
+          await db.query(
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+            [id.TA, id.US, own.party],
+          );
+          const ownPage = await addPage({ ...about(own) });
+          const otherPage = await addPage({ ...about(other) });
 
-            for (const { party } of [own, other]) {
-              await restrict(party, {
-                level: "restricted",
-                alias: `Alias ${party.slice(0, 8)}`,
-              });
-            }
+          for (const { party } of [own, other]) {
+            await restrict(party, {
+              level: "restricted",
+              alias: `Alias ${party.slice(0, 8)}`,
+            });
+          }
 
-            const written = await audits();
+          const written = await audits();
 
-            expect(written).toHaveLength(2);
-            expect(written.filter((row) => row.user_id === null)).toMatchObject(
-              [{ details: { doc_id: ownPage } }],
-            );
-            expect(
-              written.filter((row) => row.user_id === id.US),
-            ).toMatchObject([{ details: { doc_id: otherPage } }]);
-          });
-        },
-      );
+          expect(written).toHaveLength(2);
+          expect(written.filter((row) => row.user_id === null)).toMatchObject([
+            { details: { doc_id: ownPage } },
+          ]);
+          expect(written.filter((row) => row.user_id === id.US)).toMatchObject([
+            { details: { doc_id: otherPage } },
+          ]);
+        });
+      });
 
       it.each<[string, (worker: Worker) => Promise<void>]>([
         [
