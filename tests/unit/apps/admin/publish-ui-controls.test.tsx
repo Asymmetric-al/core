@@ -383,7 +383,10 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   });
 
   describe("FR-80: a page that links to pages nobody can open", () => {
-    const openDialog = async (missingPagePaths?: string[] | null) => {
+    const openDialog = async (
+      missingPagePaths?: (string | null)[] | null,
+      linksToEmptyGivingList?: boolean | null,
+    ) => {
       render(
         <DocumentPublishControls
           headAvailable
@@ -401,6 +404,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             orgDefaultReach: "listed",
             latestVersionId: VER_ID,
             missingPagePaths,
+            linksToEmptyGivingList,
             head: null,
             siteNavigations: [],
           }}
@@ -427,15 +431,47 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     it.each([
       [
         ["/give"],
-        "This page links to /give, which isn’t published. Visitors will see “Page not found” there.",
+        "This page links to /give, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link.",
       ],
       [
         ["/"],
-        "This page links to the home page, which isn’t published. Visitors will see “Page not found” there.",
+        "This page links to the home page, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link.",
       ],
       [
         ["/", "/about-us", "/give"],
-        "This page links to the home page, /about-us, and /give, which aren’t published. Visitors will see “Page not found” there.",
+        "This page links to the home page, /about-us, and /give, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links.",
+      ],
+      [
+        ["/About"],
+        "This page links to /About, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. Page addresses have no capital letters, so write /about.",
+      ],
+      [
+        ["/About", "/Our-Team", "/give"],
+        "This page links to /About, /Our-Team, and /give, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links. Page addresses have no capital letters, so write /about and /our-team.",
+      ],
+      [
+        ["/%20Team", "/i%6Edex"],
+        "This page links to /%20Team, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. It also links to /i%6Edex. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
+        ["/login"],
+        "This page links to /login. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
+        ["/Login"],
+        "This page links to /Login. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
+        ["/choose-organization/start", "/operator%20"],
+        "This page links to /choose-organization/start and /operator%20. No page can have those addresses, so visitors will see “Page not found” there. Change the links.",
+      ],
+      [
+        ["/", "/About", "/Login", "/Operator", null],
+        "This page links to the home page and /About, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links. Page addresses have no capital letters, so write /about. It also links to /Login and /Operator. No page can have those addresses, so visitors will see “Page not found” there. Change the links. We couldn’t check every link on this page, so check the others after you publish.",
+      ],
+      [
+        ["/give", null],
+        "This page links to /give, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. We couldn’t check every link on this page, so check the others after you publish.",
       ],
     ])("names %j and still publishes", async (paths, text) => {
       const dialog = await openDialog(paths);
@@ -444,15 +480,43 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       await publishes(dialog);
     });
 
-    it("says when the links could not be checked, and still publishes", async () => {
-      const dialog = await openDialog(null);
+    it.each([[null], [[null]]])(
+      "says when the links could not be checked (%j), and still publishes",
+      async (paths) => {
+        const dialog = await openDialog(paths);
 
-      expect(
-        within(dialog).getByText(
-          "We couldn’t check whether the pages this page links to are published. Check its links after you publish.",
-        ),
-      ).toBeTruthy();
-      await publishes(dialog);
+        expect(
+          within(dialog).getByText(
+            "We couldn’t check whether the pages this page links to are published. Check its links after you publish.",
+          ),
+        ).toBeTruthy();
+        await publishes(dialog);
+      },
+    );
+
+    it.each([
+      [
+        true,
+        "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
+      ],
+      [
+        null,
+        "This page links to “Support our ministry” on the home page. We couldn’t check whether people can give there right now.",
+      ],
+    ])(
+      "AL-2671: says what visitors meet at the giving list this page links to (empty: %j), and still publishes",
+      async (empty, text) => {
+        const dialog = await openDialog([], empty);
+
+        expect(within(dialog).getByRole("alert").textContent).toBe(text);
+        await publishes(dialog);
+      },
+    );
+
+    it("AL-2671: says nothing about a giving list where people can give", async () => {
+      const dialog = await openDialog([], false);
+
+      expect(within(dialog).queryByRole("alert")).toBeNull();
     });
 
     it.each([[[]], [undefined]])(
@@ -481,9 +545,19 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
 
       expect(read(["/give"])).toEqual(["/give"]);
       expect(read([])).toEqual([]);
+      expect(read(["/give", null])).toEqual(["/give", null]);
       expect(read(null)).toBeNull();
       expect(read("/give")).toBeNull();
       expect(read(undefined)).toBeUndefined();
+
+      const givingList = (linksToEmptyGivingList: unknown) =>
+        releaseHeadPayload.parse({ ...answer, linksToEmptyGivingList })
+          .linksToEmptyGivingList;
+
+      expect(givingList(true)).toBe(true);
+      expect(givingList(null)).toBeNull();
+      expect(givingList("yes")).toBeNull();
+      expect(givingList(undefined)).toBeUndefined();
     });
   });
 

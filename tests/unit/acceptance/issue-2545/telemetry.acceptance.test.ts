@@ -6,7 +6,9 @@ import {
   createTelemetry,
   identifier,
   jobPayload,
+  readJob,
   safeAudit,
+  sendJob,
 } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import type { SafeFacts } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { workflowEventEnvelopeSchema } from "../../../../packages/api/src/workflows/events";
@@ -449,5 +451,79 @@ describe("#2545 identifier-only helper", () => {
         }),
       ),
     ).toThrow("identifier-only");
+  });
+});
+
+describe("sending and reading a job event", () => {
+  const chunkJob = {
+    workflowName: "workflows/chunk.requested",
+    tenantId: identifier("00000000-0000-0000-0000-000000000001"),
+    subject: { type: "import", id: importId },
+    dispatchRequestId: identifier("3c5a7d10-5f0b-4b1e-9f55-0b6a3f0a7c11"),
+    facts: { planRevision: 2, chunk: 1, actorId: identifier(tenantId) },
+  } as const;
+
+  const sent = () =>
+    vi.fn(async (input: { envelope: unknown }) => {
+      await Promise.resolve(input);
+
+      return { dispatched: true, eventIds: ["1"], error: null };
+    });
+
+  it("sends the stored request once, for the seeded organization too", async () => {
+    const dispatch = sent();
+
+    await expect(sendJob(chunkJob, dispatch)).resolves.toBe(true);
+    expect(dispatch.mock.calls).toEqual([
+      [
+        {
+          name: chunkJob.workflowName,
+          dedupeId: `${chunkJob.workflowName}:${chunkJob.dispatchRequestId}`,
+          envelope: jobPayload(chunkJob),
+        },
+      ],
+    ]);
+  });
+
+  it("reads back what it sent, and nothing that holds content", () => {
+    const event = z.json().parse(jobPayload(chunkJob));
+
+    expect(readJob(event)).toEqual(chunkJob);
+    expect(readJob(z.json().parse(jobPayload(job)))).toEqual({
+      ...job,
+      dispatchRequestId: undefined,
+    });
+    expect(
+      readJob({ ...jobPayload(chunkJob), fileName: FILE_NAME }),
+    ).toBeUndefined();
+    expect(
+      readJob({ ...jobPayload(chunkJob), context: { rowCount: CELL_VALUE } }),
+    ).toBeUndefined();
+    expect(readJob(FILE_NAME)).toBeUndefined();
+  });
+
+  it("says that a job was not sent without repeating why", async () => {
+    const telemetry = recordedTelemetry();
+
+    await expect(
+      sendJob(
+        chunkJob,
+        async () =>
+          await Promise.resolve({
+            dispatched: false,
+            eventIds: [],
+            error: `refused ${CELL_VALUE}`,
+          }),
+      ),
+    ).resolves.toBe(false);
+    expect(telemetry.lines()).toEqual([
+      [
+        "[imports-migration] job_not_sent",
+        {
+          tenantId: chunkJob.tenantId,
+          requestId: chunkJob.dispatchRequestId,
+        },
+      ],
+    ]);
   });
 });

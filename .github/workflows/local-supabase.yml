@@ -345,6 +345,7 @@ jobs:
           tests/e2e/auth-signup-confirmation.spec.ts
           tests/e2e/auth-worker-not-set-up.spec.ts
           tests/e2e/auth-worker-record.spec.ts
+          tests/e2e/missionary-independent-work.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()
@@ -392,6 +393,7 @@ jobs:
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
           tests/e2e/auth-resource-library.spec.ts
+          tests/e2e/auth-sealed-care.spec.ts
           tests/e2e/auth-session-cookie.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
           tests/e2e/auth-starting-guide.spec.ts

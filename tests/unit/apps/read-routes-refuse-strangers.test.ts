@@ -92,6 +92,11 @@ const ANSWERS_EVERY_SIGNED_IN_CLASS = [
 
 const ANSWERS_NOT_FOUND_INSTEAD = "donor/app/api/donor/statements/[year]";
 
+const SENDS_BACK_INSTEAD = [
+  "admin/app/api/admin/accounting/connection/quickbooks/callback",
+  "admin/app/api/admin/accounting/connection/xero/callback",
+];
+
 const handlers = new Map<string, Handler>();
 const reads: string[] = [];
 const requests = createAuthRequests();
@@ -202,17 +207,24 @@ async function answers(called: string[], signedIn: boolean) {
   return found;
 }
 
-const NOT_FOUND: Answer = { status: 404, reads: [] };
-
 function refusals(called: string[], notFound: string[] = []) {
+  const hidden = new Set([
+    ...HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR,
+    ...notFound,
+  ]);
+
+  const statusOf = (name: string) => {
+    if (SENDS_BACK_INSTEAD.includes(name)) {
+      return 303;
+    }
+
+    return hidden.has(name) ? 404 : 401;
+  };
+
   return new Map(
     called.map((key): [string, Answer] => [
       key,
-      [...HIDDEN_FROM_EVERYONE_BUT_AN_OPERATOR, ...notFound].includes(
-        nameOf(key),
-      )
-        ? NOT_FOUND
-        : { status: 401, reads: [] },
+      { status: statusOf(nameOf(key)), reads: [] },
     ]),
   );
 }
@@ -273,6 +285,7 @@ describe("AL-3552: every GET and HEAD route handler of a product app refuses a s
         ...ANSWERS_EVERY_SIGNED_IN_CLASS,
         NEEDS_THE_CMS_DATABASE.route,
         ANSWERS_NOT_FOUND_INSTEAD,
+        ...SENDS_BACK_INSTEAD,
       ].filter((name) => !served.has(name)),
     ).toEqual([]);
     expect(closed().length).toBeGreaterThan(100);

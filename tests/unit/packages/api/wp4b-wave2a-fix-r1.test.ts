@@ -13,7 +13,7 @@ import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missio
 import { sendTaskCommand } from "../../../../packages/api/src/missionary-portal/task-commands";
 import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import {
-  loadPostedEffectiveLinesForMissionary,
+  loadMissionaryPostedGiftHistory,
   loadPostedEffectiveLinesForStaff,
 } from "../../../../packages/api/src/shared/line-based-gifts";
 import {
@@ -257,8 +257,8 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
-    expect(snapshot.donorRelationships[0]?.displayName).toBe("Named Partner");
-    expect(snapshot.donorRelationships[0]?.tags).toEqual([]);
+    expect(snapshot.donorRelationships?.[0]?.displayName).toBe("Named Partner");
+    expect(snapshot.donorRelationships?.[0]?.tags).toEqual([]);
   });
 
   it("A10: donor portal snapshot strips unapproved giving_preferences keys, projects address, and never falls back to raw amount when field_policies deny amount", async () => {
@@ -595,7 +595,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     });
 
     await expect(
-      loadPostedEffectiveLinesForMissionary(workerNotSetUpClient),
+      loadMissionaryPostedGiftHistory(workerNotSetUpClient),
     ).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof ApiHttpError &&

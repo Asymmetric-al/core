@@ -9,7 +9,9 @@ import {
   aliasWarningsEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
+  restrictPreviewEnvelopeSchema,
   revealEnvelopeSchema,
+  withdrawnPagesEnvelopeSchema,
   workerEnvelopeSchema,
   workerListEnvelopeSchema,
   workerRefusalSchema,
@@ -38,6 +40,8 @@ export {
   SECURITY_LEVELS,
   type AliasSource,
   type AliasWarning,
+  type RestrictionBasis,
+  type RestrictionPage,
   type RevealedIdentity,
   type SecurityLevel,
   type Worker,
@@ -188,16 +192,50 @@ export function useAliasWarnings(enabled: boolean) {
   });
 }
 
+export type RestrictionChange = {
+  level?: SecurityLevel;
+  alias?: string;
+  doNotPublish?: true;
+};
+
+export function useRestrictionPreview(
+  assignmentId: string,
+  { level, alias, doNotPublish }: RestrictionChange,
+  enabled: boolean,
+) {
+  const body = { level, alias, doNotPublish };
+
+  return useQuery({
+    ...FRESH,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+    queryKey: ["admin", "worker-restriction-preview", assignmentId, body],
+    enabled,
+    queryFn: () =>
+      postJson(
+        `/api/admin/workers/${encodeURIComponent(assignmentId)}/restrict/preview`,
+        body,
+        restrictPreviewEnvelopeSchema,
+      ),
+  });
+}
+
+export function useWithdrawnPages(assignmentId: string) {
+  return useQuery({
+    ...FRESH,
+    queryKey: [...workerQueryKey(assignmentId), "withdrawn-pages"] as const,
+    queryFn: () =>
+      getJson(
+        `/api/admin/workers/${encodeURIComponent(assignmentId)}/withdrawn-pages`,
+        withdrawnPagesEnvelopeSchema,
+      ),
+  });
+}
+
 export type WorkerCommand =
   | {
       kind: "restrict";
-      body: {
-        level?: SecurityLevel;
-        alias?: string;
-        aliasIsPseudonym?: true;
-        doNotPublish?: true;
-        reason: string;
-      };
+      body: RestrictionChange & { aliasIsPseudonym?: true; reason: string };
     }
   | {
       kind: "lift";

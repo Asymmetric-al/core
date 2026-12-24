@@ -579,6 +579,9 @@ describe("Web Studio editor state adapter", () => {
     expect(pub?.description).toMatch(
       /person it names may no longer be published/i,
     );
+    expect(pub?.description).toContain(
+      "If that has changed, publish it again. If not, remove or update that reference first.",
+    );
 
     const manualWithdrawn = buildNativeDocumentStateItems({
       ...baseInput,

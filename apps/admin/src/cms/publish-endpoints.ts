@@ -1,9 +1,17 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
+import {
+  readGivingListEmpty,
+  readWebStudioReleaseHead,
+} from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
+import { isSessionRootPath } from "@asym/auth/organization-name";
 import { rpcArgs, toJson } from "@asym/database/types";
+import {
+  opensGivingList,
+  readLinkedPageAddress,
+} from "@asym/lib/payments/checkout-designations";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -20,12 +28,14 @@ import { readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
   normalizeSitePagePath,
+  readLinkAddresses,
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
 import { pageVersionSave } from "./stale-document";
 import {
   openCoreSession,
+  readLinkedSiteHosts,
   readLiveSitePages,
   readPublishHosts,
 } from "./tenancy/core-session";
@@ -647,7 +657,22 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   };
 }
 
-async function readMissingPagePaths(
+type DraftLinkChecks = {
+  missingPagePaths: (string | null)[] | null;
+  linksToEmptyGivingList?: boolean | null;
+};
+
+function readUnopenedPage(
+  href: string,
+  siteHosts: ReadonlySet<string>,
+  openPaths: ReadonlySet<string>,
+): string | null {
+  const address = readLinkedPageAddress(href, siteHosts, isSessionRootPath);
+
+  return address === null || openPaths.has(address) ? null : address;
+}
+
+async function checkDraftLinks(
   session: CoreSession,
   input: {
     siteId: string;
@@ -655,34 +680,78 @@ async function readMissingPagePaths(
     docId: string;
     latest: Promise<{ version: object } | null>;
   },
-): Promise<string[] | null> {
+): Promise<DraftLinkChecks> {
   try {
-    const [ownHosts, livePages, latest] = await Promise.all([
+    const [publishHosts, livePages, latest] = await Promise.all([
       readPublishHosts(session),
       readLiveSitePages(session, input.siteId, input.locale),
       input.latest,
     ]);
 
     if (!isJsonBodyRecord(latest?.version)) {
-      return null;
+      return { missingPagePaths: null };
     }
 
-    const sitePagePaths = new Map(livePages).set(
-      input.docId,
-      normalizeSitePagePath(latest.version.slug),
-    );
+    const pagePath = normalizeSitePagePath(latest.version.slug);
+    const sitePagePaths = new Map(livePages).set(input.docId, pagePath);
 
-    const { referencedPagePaths } = serializePageForPublish(latest.version, {
+    const { body } = serializePageForPublish(latest.version, {
       mediaAltById: new Map(),
       sitePagePaths,
-      ownHosts,
+      ownHosts: publishHosts,
     });
 
-    const open = new Set(sitePagePaths.values());
+    const links = readLinkAddresses(body);
 
-    return referencedPagePaths.filter((path) => !open.has(path));
+    const { siteHosts, uncheckedHosts } = await readLinkedSiteHosts(
+      session,
+      input.siteId,
+      links,
+      publishHosts,
+    );
+
+    const openPaths = new Set(
+      [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
+    );
+
+    const missing = new Set(
+      links.flatMap(
+        (href) => readUnopenedPage(href, siteHosts, openPaths) ?? [],
+      ),
+    );
+
+    const hasUncheckedPage = links.some(
+      (href) =>
+        readUnopenedPage(href, siteHosts, openPaths) === null &&
+        readUnopenedPage(href, uncheckedHosts, openPaths) !== null,
+    );
+
+    const linksToGivingList = links.some((href) =>
+      opensGivingList(href, { siteHosts, pagePath }),
+    );
+
+    const mayLinkToGivingList =
+      linksToGivingList ||
+      links.some((href) =>
+        opensGivingList(href, { siteHosts: uncheckedHosts, pagePath }),
+      );
+
+    const isGivingListEmpty =
+      mayLinkToGivingList &&
+      (await readGivingListEmpty(session.client, {
+        tenantId: session.tenantId,
+      }));
+
+    return {
+      missingPagePaths:
+        hasUncheckedPage && missing.size === 0
+          ? null
+          : [...[...missing].sort(), ...(hasUncheckedPage ? [null] : [])],
+      linksToEmptyGivingList:
+        isGivingListEmpty && !linksToGivingList ? null : isGivingListEmpty,
+    };
   } catch {
-    return null;
+    return { missingPagePaths: null };
   }
 }
 
@@ -766,7 +835,7 @@ function headsHandler({
 
     const canPublish = canPublishWebStudio(actor);
 
-    const [headRead, navDocs, latestPageVersion, missingPagePaths] =
+    const [headRead, navDocs, latestPageVersion, linkChecks] =
       await Promise.all([
         readWebStudioReleaseHead(session.client, {
           tenantId: actor.tenantId,
@@ -783,7 +852,7 @@ function headsHandler({
           : Promise.resolve([]),
         latestVersion,
         docKind === "page" && canPublish
-          ? readMissingPagePaths(session, {
+          ? checkDraftLinks(session, {
               siteId,
               locale,
               docId,
@@ -801,7 +870,7 @@ function headsHandler({
       orgDefaultReach: headRead.value.orgDefaultReach,
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
-      missingPagePaths,
+      ...linkChecks,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({

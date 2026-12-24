@@ -194,7 +194,26 @@ A worker's page and a project's page (a release whose `subject_kind` is
 funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own
 with no placeholder and drawn last on its page, so what arrives late moves
 nothing a visitor is reading. The list's `#support-our-ministry` anchor stands
-outside its boundary, so a link to it lands before the list arrives. They read
+outside its boundary, so a link to it lands before the list arrives. With no
+fund to give to, the section says so, and only to a visitor whose address names
+that anchor. The browser's address decides (`no-gifts-here.tsx`): the browser
+marks the streamed copy of the anchor, and React may draw its own copy in its
+stead, so CSS `:target` alone shows the section only until the page's own code
+runs. A link to such a place is the browser's own (`TenantFragmentLink`): on
+the page that holds the place, the router changes the address and tells nobody.
+The browser gives such a link a history entry without the router's state, and
+the router ignores Back and Forward to an entry like that: the address changes
+and the other page stays. So `FragmentHistory`
+(`packages/ui/components/fragment-history.tsx`) hands each new entry to the
+router, "Skip to main content" included. When the same link is pressed twice,
+Firefox empties the entry again and sends no `hashchange`; the Navigation API's
+`currententrychange` tells of it, so a Firefox without that API still ignores
+Back after the second press. The donor app's root layout holds it, for the
+public pages and the portal. The missionary workspace, Mission Control and Web
+Studio each hold it in their signed-in layout and not in the root layout, since
+an invitation page's address carries its secret in the fragment, and that must
+not reach the router.
+The frames and the list read
 on every request and are never cached: `read_public_worker_frame` and
 `read_public_project_frame` (`packages/api/src/cms/public/frames.ts`) run
 admission again and answer only for the admitted release, so a restriction, a

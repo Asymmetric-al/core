@@ -18070,6 +18070,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      add_sealed_care_entry: {
+        Args: {
+          p_case_id: string | null;
+          p_content: string | null;
+          p_corrects_no: number | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
       admin_comment_authors: {
         Args: { p_user_ids: string[] | null };
         Returns: {
@@ -18711,6 +18720,18 @@ export type Database = {
         Args: { p_staged_gift_id: string | null };
         Returns: Json;
       };
+      begin_accounting_connection: {
+        Args: {
+          p_correlation_id: string | null;
+          p_environment: string | null;
+          p_legal_entity_id: string | null;
+          p_provider: string | null;
+          p_scopes: string[] | null;
+          p_state_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       begin_line_gift: {
         Args: {
           p_actor: Json | null;
@@ -18795,6 +18816,19 @@ export type Database = {
           p_legal_entity_id: string | null;
           p_name: string | null;
           p_number: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      change_accounting_period: {
+        Args: {
+          p_action: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
           p_reason: string | null;
           p_tenant_id: string;
         };
@@ -19000,6 +19034,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_file_removal: { Args: { p_file_id: string | null }; Returns: Json };
       claim_import_chunk: { Args: { p_phase: string | null }; Returns: Json };
       claim_import_purge: { Args: Record<PropertyKey, never>; Returns: Json };
       claim_media_generation_purges: {
@@ -19148,6 +19183,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_accounting_connection: {
+        Args: {
+          p_attempt_id: string | null;
+          p_candidate_id: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_environment: string | null;
+          p_legal_entity_id: string | null;
+          p_provider: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       confirm_accounting_policy: {
         Args: {
           p_accepted: boolean | null;
@@ -19268,6 +19316,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      consume_accounting_connection: {
+        Args: {
+          p_correlation_id: string | null;
+          p_environment: string | null;
+          p_provider: string | null;
+          p_state_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       consume_protected_landing: {
         Args: {
           p_kind: string | null;
@@ -19326,6 +19384,18 @@ export type Database = {
           requested_at: string;
           status: string;
         }[];
+      };
+      create_accounting_release: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_posted_gift_ids: string[] | null;
+          p_reason: string | null;
+          p_review_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       create_care_private_note: {
         Args: { p_content: string | null; p_personnel_id: string | null };
@@ -19815,6 +19885,22 @@ export type Database = {
           user_id: string;
         }[];
       };
+      decide_accounting_donor_terms: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_donor_restriction: string | null;
+          p_expected_version: number | null;
+          p_fund_id: string | null;
+          p_held_as: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_support_condition: string | null;
+          p_tenant_id: string;
+          p_terms_key: string | null;
+        };
+        Returns: Json;
+      };
       decide_contribution_change_request: {
         Args: {
           p_confirmed: boolean | null;
@@ -19994,6 +20080,10 @@ export type Database = {
           p_tenant_id: string;
           p_user_id: string | null;
         };
+        Returns: Json;
+      };
+      discard_file: {
+        Args: { p_file_id: string | null; p_reason: string | null };
         Returns: Json;
       };
       disconnect_tenant_email_settings: {
@@ -20211,6 +20301,13 @@ export type Database = {
         Args: { p_limit: number | null };
         Returns: Json;
       };
+      due_file_cleanup: {
+        Args: { p_limit: number | null };
+        Returns: {
+          file_id: string;
+          task: string;
+        }[];
+      };
       duplicate_email_template: {
         Args: {
           p_binding: Json | null;
@@ -20218,6 +20315,10 @@ export type Database = {
           p_template_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      end_sealed_care_emergency: {
+        Args: { p_emergency_id: string | null };
         Returns: Json;
       };
       end_unsent_protected_link: {
@@ -20429,6 +20530,14 @@ export type Database = {
           p_status: string | null;
         };
         Returns: boolean;
+      };
+      finish_file_removal: {
+        Args: {
+          p_attempt: number | null;
+          p_file_id: string | null;
+          p_problem: string | null;
+        };
+        Returns: Json;
       };
       finish_media_purge_run: {
         Args: {
@@ -21442,6 +21551,12 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      missionary_partners_with_gifts: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+        }[];
+      };
       missionary_posted_effective_lines: {
         Args: { p_date_from?: string | null };
         Returns: {
@@ -21967,6 +22082,16 @@ export type Database = {
         Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      place_accounting_login: {
+        Args: {
+          p_attempt_id: string | null;
+          p_correlation_id: string | null;
+          p_login_issued_at: string | null;
+          p_login_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       platform_activate_eve_model_policy: {
         Args: {
           p_audit_id: string | null;
@@ -22077,6 +22202,17 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      post_accounting_entry: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_entry: Json | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       post_author_photo: {
         Args: {
@@ -22241,6 +22377,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_accounting_entry: {
+        Args: {
+          p_entry: Json | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_posted_gift_split: {
         Args: {
           p_action: string | null;
@@ -22258,6 +22402,23 @@ export type Database = {
           p_tenant: string;
         };
         Returns: Json;
+      };
+      preview_worker_restriction: {
+        Args: {
+          p_do_not_publish: boolean | null;
+          p_party_id: string | null;
+          p_public_alias: string | null;
+          p_security_level: string | null;
+        };
+        Returns: {
+          basis: string;
+          doc_id: string;
+          doc_kind: string;
+          locale: string;
+          path: string;
+          site_id: string;
+          title: string;
+        }[];
       };
       protected_link_origin: {
         Args: { p_selector: string | null };
@@ -22350,11 +22511,42 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_connection: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_donor_terms: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_accounting_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_entries: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_chart_entry_id: string | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_entry: {
+        Args: {
+          p_entry_id: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_accounting_fund_mapping: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_periods: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
@@ -22364,6 +22556,31 @@ export type Database = {
           p_contract_version: number | null;
           p_legal_entity_id: string | null;
           p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_release: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_release_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_release_review: {
+        Args: {
+          p_after_posted_gift_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_releases: {
+        Args: {
+          p_before_sequence: number | null;
+          p_legal_entity_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -22379,6 +22596,16 @@ export type Database = {
       };
       read_data_import: {
         Args: { p_import_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_data_import_outcomes: {
+        Args: {
+          p_after_row: number | null;
+          p_import_id: string | null;
+          p_limit: number | null;
+          p_outcome: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_data_import_plan: {
@@ -22440,6 +22667,17 @@ export type Database = {
       };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
+        Returns: Json;
+      };
+      read_import_chunk: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      read_import_job: {
+        Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
       read_imports_source_namespace: {
@@ -22637,6 +22875,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_checked_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_id: string | null;
+          p_object_generation: string | null;
+          p_sha256: string | null;
+        };
+        Returns: Json;
+      };
       record_data_import_columns: {
         Args: {
           p_columns: Json | null;
@@ -22734,6 +22982,14 @@ export type Database = {
           p_evidence_reference: string | null;
           p_gate_id: string | null;
           p_target: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_outcomes: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_outcomes: Json | null;
         };
         Returns: Json;
       };
@@ -22902,6 +23158,15 @@ export type Database = {
           p_installation: string | null;
           p_mode: string | null;
           p_source_system: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      reject_accounting_connection: {
+        Args: {
+          p_attempt_id: string | null;
+          p_correlation_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -23298,6 +23563,14 @@ export type Database = {
         };
         Returns: undefined;
       };
+      review_sealed_care_emergency: {
+        Args: {
+          p_note: string | null;
+          p_review_id: string | null;
+          p_saw_take_over: boolean | null;
+        };
+        Returns: Json;
+      };
       review_staged_gift_allocations: {
         Args: {
           p_allocations: Json | null;
@@ -23462,6 +23735,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      sealed_care_case: {
+        Args: { p_before_no: number | null; p_case_id: string | null };
+        Returns: Json;
+      };
+      sealed_care_case_log: {
+        Args: {
+          p_before: string | null;
+          p_before_id: string | null;
+          p_case_id: string | null;
+        };
+        Returns: Json;
+      };
+      sealed_care_cases: {
+        Args: { p_personnel_id: string | null };
+        Returns: Json;
+      };
+      sealed_care_people: { Args: { p_case_id: string | null }; Returns: Json };
+      sealed_care_reviews: { Args: Record<PropertyKey, never>; Returns: Json };
       search_crm_donors: {
         Args: { p_tenant_id: string; p_term: string | null };
         Returns: {
@@ -23764,6 +24055,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_sealed_care_case_closed: {
+        Args: { p_case_id: string | null; p_closed: boolean | null };
+        Returns: Json;
+      };
+      set_sealed_care_participant: {
+        Args: {
+          p_care_role: string | null;
+          p_case_id: string | null;
+          p_user_id: string | null;
+        };
+        Returns: Json;
+      };
       set_site_identity: {
         Args: {
           p_footer_credit?: boolean | null;
@@ -23835,6 +24138,17 @@ export type Database = {
       signed_in_recurring_gift_for_worker: {
         Args: { p_missionary_id: string | null; p_req: Json | null };
         Returns: Json;
+      };
+      site_pages_withdrawn_for_safety: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          doc_id: string;
+          doc_kind: string;
+          locale: string;
+          safety_hold_lifted: boolean;
+          site_id: string;
+          withdrawn_at: string;
+        }[];
       };
       skip_recurring_gift: {
         Args: {
@@ -24300,6 +24614,21 @@ export type Database = {
           status: string;
         }[];
       };
+      stage_accounting_connection: {
+        Args: {
+          p_access_expires_at: string | null;
+          p_attempt_id: string | null;
+          p_companies: Json | null;
+          p_correlation_id: string | null;
+          p_credential_key_id: string | null;
+          p_reachable_ids: string[] | null;
+          p_refresh_expires_at: string | null;
+          p_refresh_hard_expires_at: string | null;
+          p_sealed_credentials: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       stage_data_import_rows: {
         Args: {
           p_first_position: number | null;
@@ -24416,6 +24745,22 @@ export type Database = {
           p_byte_size: number | null;
           p_mime_type: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      start_sealed_care_case: {
+        Args: {
+          p_personnel_id: string | null;
+          p_purpose: string | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
+      start_sealed_care_emergency: {
+        Args: {
+          p_personnel_id: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };
@@ -24604,6 +24949,10 @@ export type Database = {
       take_link_issuance_lease: {
         Args: { p_account: string | null };
         Returns: string;
+      };
+      take_over_sealed_care_case: {
+        Args: { p_case_id: string | null };
+        Returns: Json;
       };
       take_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
@@ -25126,6 +25475,19 @@ export type Database = {
           public_alias: string;
           security_level: string;
           security_level_source: string;
+        }[];
+      };
+      worker_withdrawn_pages: {
+        Args: { p_party_id: string | null };
+        Returns: {
+          basis: string;
+          doc_id: string;
+          doc_kind: string;
+          locale: string;
+          path: string;
+          site_id: string;
+          title: string;
+          withdrawn_at: string;
         }[];
       };
       write_missionary_task: {

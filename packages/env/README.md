@@ -56,12 +56,24 @@ while `RESEND_ENCRYPTION_KEY` rotates: tenant email keys are read with it but
 never written with it, and it must be at least 32 characters
 (`docs/guides/features/resend-integration.md`).
 
+The `QUICKBOOKS_*` and `XERO_*` variables and `ACCOUNTING_CREDENTIAL_KEY` are
+optional in every deployment and server-only. Signing in to QuickBooks Online
+from Accounting (#1047) needs the first set and the key, signing in to Xero
+(#1048) the second set and the key; while any is missing, Mission Control says
+that connecting isn't available yet and refuses before it writes anything.
+`QUICKBOOKS_ENVIRONMENT` is `production` or `sandbox` and must match the keys.
+`XERO_ENVIRONMENT` takes the same words: `production` never offers Xero's demo
+company, and `sandbox` offers nothing else.
+`ACCOUNTING_CREDENTIAL_KEY` encrypts the provider's credentials and must be at
+least 32 characters. `ACCOUNTING_CREDENTIAL_KEY_PREVIOUS` is set only while that
+key rotates: credentials are read with it and never written with it.
+
 A boolean setting takes `true` or `false`, and an empty value reads as unset
 (`emptyStringAsUndefined`). Unset or empty, each of these reads as `false`
 (`optionalBoolean` in `src/schema.ts`):
 
 - `DEMO_ONLY_LOGIN`, `GUEST_GIVING_ENABLED`, `PUBLIC_RELEASES_ENABLED`,
-  `PDF_STUDIO_NATIVE_BUILDER_ENABLED`, `ALLOW_DEMO_ACCOUNTS`,
+  `QUICKBOOKS_CONNECT_ENABLED`, `XERO_CONNECT_ENABLED`, `PDF_STUDIO_NATIVE_BUILDER_ENABLED`, `ALLOW_DEMO_ACCOUNTS`,
   `E2E_AUTH_BYPASS`;
 - `PAYOUTS_ENABLED`, `PAYOUTS_MANUAL_PROVIDER_ENABLED`,
   `PAYOUTS_WISE_ENABLED`, `PAYOUTS_AIRWALLEX_ENABLED`,

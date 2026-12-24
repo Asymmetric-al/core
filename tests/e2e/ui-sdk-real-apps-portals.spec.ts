@@ -804,7 +804,6 @@ type RecurringGift = {
   total_expected: number;
   payments_completed: number;
   payments_remaining: number;
-  payment_method?: string;
 };
 
 /**
@@ -884,7 +883,6 @@ const PARTNERS = [
         total_expected: 240_000,
         payments_completed: 12,
         payments_remaining: 12,
-        payment_method: "Online",
       },
     ],
   }),
@@ -2205,6 +2203,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               donors: PARTNERS,
               hasMore: false,
               nextOffset: null,
+            }),
+        );
+        await page.route(
+          (url) => url.pathname === "/api/missionary/portal",
+          (route) =>
+            json(route, {
+              portal: {
+                support: {
+                  recurringMonthlyCents: 5000,
+                  recurringCurrency: "USD",
+                  monthlyPartnerCount: 1,
+                },
+              },
             }),
         );
         await open(page, MISSIONARY_APP, "/donors");

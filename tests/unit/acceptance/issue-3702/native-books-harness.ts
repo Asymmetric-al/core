@@ -637,12 +637,12 @@ const PROOF = {
   old: "UPDATE private.staff_session_proofs SET proved_at = clock_timestamp() - interval '1 day' WHERE session_id = $1",
 } as const;
 
-export async function callWithProof(
+export async function runWithProof(
   db: Client,
   who: Staff,
   proof: keyof typeof PROOF,
-  call: BooksCall,
-  args: JsonObject,
+  sql: string,
+  params: unknown[],
 ) {
   await role(db, null);
   const session = await createProviderSession(db, who.user, who.tenant);
@@ -665,7 +665,7 @@ export async function callWithProof(
     ],
   );
   await role(db, "authenticated");
-  const answer = await attempt(db, booksSql(call), booksParams(call, args));
+  const answer = await attempt(db, sql, params);
   await role(db, null);
   await db.query(
     "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
@@ -673,3 +673,12 @@ export async function callWithProof(
 
   return answer;
 }
+
+export const callWithProof = async (
+  db: Client,
+  who: Staff,
+  proof: keyof typeof PROOF,
+  call: BooksCall,
+  args: JsonObject,
+) =>
+  await runWithProof(db, who, proof, booksSql(call), booksParams(call, args));

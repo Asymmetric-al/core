@@ -76,6 +76,35 @@ export const TaskCountsSchema = z.object({
 
 export type TaskCounts = z.infer<typeof TaskCountsSchema>;
 
+export type UnknownTaskCounts =
+  | "loading"
+  | "unavailable"
+  | "not_set_up"
+  | "not_allowed";
+
+export function areCountsKnown<Counts extends object>(
+  counts: Counts | UnknownTaskCounts,
+): counts is Counts {
+  return (
+    counts !== "loading" &&
+    counts !== "unavailable" &&
+    counts !== "not_set_up" &&
+    counts !== "not_allowed"
+  );
+}
+
+export function knownCounts<Counts extends object>(
+  counts: Counts | UnknownTaskCounts,
+): Counts | null {
+  return areCountsKnown(counts) ? counts : null;
+}
+
+export function openTaskCount({
+  by_status,
+}: Pick<TaskCounts, "by_status">): number {
+  return by_status.not_started + by_status.in_progress + by_status.waiting;
+}
+
 export type Task = z.infer<typeof TaskSchema>;
 
 export type TaskPriority = Task["priority"];

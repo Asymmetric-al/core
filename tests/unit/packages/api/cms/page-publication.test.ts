@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
+
 import {
   pagePublicationState,
   readLivePageVisibility,
   readPagePublicationHeads,
   readReleaseStandings,
+  readWithdrawnPageIds,
 } from "@asym/api/cms/publish/page-publication";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -74,6 +77,7 @@ const head = (
   cause: string | null = null,
   locale = "en",
 ) => ({
+  id: doc,
   tenant_id: tenant,
   doc_kind: "page",
   doc_id: doc,
@@ -133,6 +137,8 @@ const askedSchema = z.object({
 
 type Asked = z.infer<typeof askedSchema>;
 
+const MAX_ROWS = 1000;
+
 function clientOf(
   tables: ReturnType<typeof store>,
   standing: (asked: Asked) => Response = ALL_SERVED,
@@ -147,6 +153,10 @@ function clientOf(
     const query = tables.from(pathname.slice("/rest/v1/".length));
 
     for (const [column, filter] of searchParams) {
+      if (["order", "offset", "limit"].includes(column)) {
+        continue;
+      }
+
       if (column === "select") {
         query.select(filter);
       } else if (filter.startsWith("eq.")) {
@@ -164,10 +174,23 @@ function clientOf(
       return Response.json(error, { status: 400 });
     }
 
-    const rows = Array.isArray(data) ? data.length : 0;
+    if (!Array.isArray(data)) {
+      return Response.json(data);
+    }
 
-    return Response.json(data, {
-      headers: { "content-range": `0-${rows}/${rows}` },
+    const from = Number(searchParams.get("offset") ?? 0);
+    const asked = Number(searchParams.get("limit") ?? MAX_ROWS);
+
+    if (from > 0 && searchParams.get("order") !== "id.asc") {
+      throw new Error("A later page needs the order of a unique key.");
+    }
+
+    const rows = data.slice(from, from + Math.min(asked, MAX_ROWS));
+
+    return Response.json(rows, {
+      headers: {
+        "content-range": `${from}-${from + rows.length}/${data.length}`,
+      },
     });
   });
 }
@@ -409,5 +432,47 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     await expect(
       readLivePageVisibility(cut, { tenantId: TENANT, locale: "en" }),
     ).resolves.toBeNull();
+  });
+
+  it("AL-2671 FR-168: names every withdrawn page of one organization, and nothing when it cannot read them all", async () => {
+    const input = { tenantId: TENANT, locale: "en" };
+
+    await expect(
+      readWithdrawnPageIds(clientOf(store()), input),
+    ).resolves.toEqual([WITHDRAWN]);
+    await expect(
+      readWithdrawnPageIds(clientOf(store()), { ...input, tenantId: OTHER }),
+    ).resolves.toEqual([]);
+    await expect(
+      readWithdrawnPageIds(
+        clientOf(store({ site_release_heads: { message: "refused" } })),
+        input,
+      ),
+    ).resolves.toBeNull();
+
+    const lostHalfway = createFakeSupabaseClient(async (request) =>
+      Number(postgrestRequestUrl(request).searchParams.get("offset")) > 0
+        ? Response.json({ message: "down" }, { status: 500 })
+        : Response.json([{ doc_id: WITHDRAWN }], {
+            headers: { "content-range": "0-0/2" },
+          }),
+    );
+
+    await expect(readWithdrawnPageIds(lostHalfway, input)).resolves.toBeNull();
+  });
+
+  it("AL-2671 FR-168: names every withdrawn page of an organization that has more of them than one read returns", async () => {
+    const ids = Array.from({ length: 2 * MAX_ROWS + 1 }, () => randomUUID());
+
+    const tables = strictTableClient<Record<string, string | null>>({
+      site_release_heads: ids.map((id) => head(TENANT, id, "withdrawn", null)),
+    });
+
+    const named = await readWithdrawnPageIds(clientOf(tables), {
+      tenantId: TENANT,
+      locale: "en",
+    });
+
+    expect(named?.toSorted()).toEqual(ids.toSorted());
   });
 });

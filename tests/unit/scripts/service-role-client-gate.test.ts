@@ -387,7 +387,7 @@ describe("frozen ceiling", () => {
     }
   });
 
-  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26; the connect route records the provider's facts through recordVerifiedProviderFacts, review B1)", () => {
+  it("pins CALLER_PRIVILEGED_IMPORT_EXCEPTIONS and CALLER_MEDIA_STORE_ALLOWED_EXPORTS (D-18: AL-2677 WP4b Wave 3: the mail hub and uploadEmailAsset join, ruling W4b-R26; the connect route records the provider's facts through recordVerifiedProviderFacts, review B1; AL-3564: the three private file operations join, each of which runs the caller's own command first)", () => {
     expect(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS).toEqual([
       "packages/api/src/storage/media-store",
       "packages/api/src/email/sender-secrets",
@@ -407,9 +407,30 @@ describe("frozen ceiling", () => {
       "createEveReplayArtifactSignedUrl",
       "removeExpiredEveReplayArtifactObject",
       "uploadEmailAsset",
+      "startPrivateFile",
+      "checkPrivateFile",
+      "readUploadedPrivateFile",
+      "openPrivateFile",
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
   });
+
+  it.each([
+    ["openPrivateFile", 0],
+    ["cleanUpPrivateFiles", 1],
+  ] as const)(
+    "AL-3564: lets a caller operation open a private file, never clean up (%s)",
+    (binding, count) => {
+      const file = "packages/api/src/admin/staff-documents/index.ts";
+
+      const failures = callerImportFailures({
+        "packages/api/src/storage/media-store.ts": `import { getAdminClient } from "${FACTORY}"; export const openPrivateFile = () => getAdminClient(); export const cleanUpPrivateFiles = () => getAdminClient();`,
+        [file]: `${N9_OP(file)}import { ${binding} } from "../../storage/media-store"; export const POST = withOperation(async () => ${binding}());`,
+      });
+
+      expect(failures).toHaveLength(count);
+    },
+  );
 
   it("limits caller access to the import signer", () => {
     expect(

@@ -1,4 +1,5 @@
 import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
+import { admitPublicRequest } from "@asym/auth/release-admission";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
   sessionCookieClient,
@@ -6,6 +7,7 @@ import {
 } from "@asym/database/session-cookie";
 import {
   CORE_SHARED_HOSTS,
+  inspectCoreAddressCandidate,
   normalizeCoreHost,
 } from "@asym/lib/payments/checkout-designations";
 import { createServerClient } from "@supabase/ssr";
@@ -282,6 +284,50 @@ export async function readPublishHosts(
   }
 
   return hosts;
+}
+
+export async function readLinkedSiteHosts(
+  session: CoreSession,
+  siteId: string,
+  links: readonly string[],
+  publishHosts: ReadonlySet<string>,
+): Promise<{
+  siteHosts: ReadonlySet<string>;
+  uncheckedHosts: ReadonlySet<string>;
+}> {
+  const linked = new Set(
+    links.flatMap((href) => {
+      const { host } = inspectCoreAddressCandidate(href);
+
+      return host !== null &&
+        publishHosts.has(host) &&
+        !CORE_SHARED_HOSTS.includes(host)
+        ? [host]
+        : [];
+    }),
+  );
+
+  const answers = await Promise.all(
+    Array.from(linked, async (host) => ({
+      host,
+      admission: await admitPublicRequest(host, null, session.client),
+    })),
+  );
+
+  return {
+    siteHosts: new Set(
+      answers.flatMap(({ host, admission }) =>
+        admission.kind === "admitted" && admission.siteId === siteId
+          ? [host]
+          : [],
+      ),
+    ),
+    uncheckedHosts: new Set(
+      answers.flatMap(({ host, admission }) =>
+        admission.kind === "unavailable" ? [host] : [],
+      ),
+    ),
+  };
 }
 
 export async function readLiveSitePages(

@@ -100,7 +100,13 @@
       complete multi-entity proof, append-only evidence, semantic uniqueness,
       compare-and-set, private artifact custody, durable
       manifests/digests/tombstones, retention/hold/disposal-governed payload
-      bytes, and no mutable provider truth.
+      bytes, and no mutable provider truth. - Built with #1047, switched off: the
+      globally unique production company of one Legal Entity, its grant and
+      encrypted credentials for QuickBooks Online. Built with #1048, switched
+      off: the same for one Xero organization, chosen from those of the
+      sign-in, with one grant per Xero login and a generation per sign-in. Not
+      built: refresh, reconnection, disconnection, company changes, and one
+      Xero login shared by two organizations of Core.
 - [ ] 2.3 Add transactional outbox, fenced claims, leases, permanent semantic
       operation identities, recovery scans, and PII-safe telemetry.
 - [ ] 2.4 Register purpose-scoped non-human principals for jobs, callbacks,

@@ -15,6 +15,7 @@ import {
 import { WEB_STUDIO_REFUSAL_MESSAGES } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { openText } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-open-text";
 import {
+  askForMissedText,
   fieldRefusalSchema,
   holdSave,
   hurryRetry,
@@ -275,6 +276,29 @@ describe("FR-88: text the last save did not send", () => {
     expect(holdSave(KEY, queued)).toBe(true);
     expect(current().hasUnsentText).toBe(false);
     expect(current().outcome.kind).toBe("retrying");
+  });
+
+  it("asks for text nobody sent: other than the last save held, or typed before any save", () => {
+    const isAskedFor = () => {
+      askForMissedText(KEY);
+
+      return current().hasUnsentText;
+    };
+
+    save(() => undefined);
+    expect(isAskedFor()).toBe(false);
+    typeMore();
+    expect(isAskedFor()).toBe(true);
+
+    const attempt = startSave(KEY, JSON.stringify(form));
+    settleSave(KEY, attempt, SAVED);
+    typeMore();
+    const onItsWay = startSave(KEY, JSON.stringify({ title: "one" }));
+    expect(isAskedFor()).toBe(false);
+    settleSave(KEY, onItsWay, FAILED);
+
+    resetSaveStatus(KEY);
+    expect(isAskedFor()).toBe(true);
   });
 
   it("asks for nothing when the save failed, when no text was sent, and once the editor is closed", () => {

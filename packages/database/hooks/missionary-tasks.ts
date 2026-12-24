@@ -236,31 +236,31 @@ export function useMissionaryTaskCounts({
 }) {
   return useQuery({
     queryKey: [...COUNTS_KEY, { day, donorId }],
-    queryFn:
-      enabled && day
-        ? async ({ signal }) => {
-            const params = new URLSearchParams({
-              dayStart: day.start,
-              dayEnd: day.end,
-            });
+    enabled,
+    queryFn: day
+      ? async ({ signal }) => {
+          const params = new URLSearchParams({
+            dayStart: day.start,
+            dayEnd: day.end,
+          });
 
-            if (donorId) {
-              params.set("donorId", donorId);
-            }
-
-            const response = await ownApiFetch(
-              `/api/missionary/tasks/counts?${params}`,
-              {
-                credentials: "same-origin",
-                headers: { Accept: "application/json" },
-                method: "GET",
-                signal,
-              },
-            );
-
-            return await parseJsonResponse(response, TaskCountsSchema);
+          if (donorId) {
+            params.set("donorId", donorId);
           }
-        : skipToken,
+
+          const response = await ownApiFetch(
+            `/api/missionary/tasks/counts?${params}`,
+            {
+              credentials: "same-origin",
+              headers: { Accept: "application/json" },
+              method: "GET",
+              signal,
+            },
+          );
+
+          return await parseJsonResponse(response, TaskCountsSchema);
+        }
+      : skipToken,
     networkMode: "always",
     retry: (failures, error) =>
       failures < 1 && !isWorkerRecordNotSetUpError(error),

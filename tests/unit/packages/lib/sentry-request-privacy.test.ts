@@ -226,6 +226,245 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "/care/cases/",
+    "/api/admin/member-care/sealed-cases/",
+    "/api/admin/member-care/directory/",
+    "/api/admin/member-care/emergency-access/",
+    "/api/admin/member-care/emergency-access/reviews/",
+  ])(
+    "takes the id out of a failed request to %s (AL-2899)",
+    async (address) => {
+      const record = randomUUID();
+      Sentry.captureRequestError(
+        new Error("local sealed care fixture"),
+        { method: "GET", path: `${address}${record}/log`, headers: {} },
+        { routerKind: "App Router", routePath: "/[id]", routeType: "route" },
+      );
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain(`${address}[Filtered]/log`);
+      expect(delivered).not.toContain(record);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("takes the QuickBooks code, state and company out of every address of the return (AL-1047)", async () => {
+    const [code, state, company] = [randomUUID(), randomUUID(), randomUUID()];
+    const path = "/api/admin/accounting/connection/quickbooks/callback";
+    const query = `code=${code}&state=${state}&realmId=${company}`;
+
+    Sentry.captureRequestError(
+      new Error(
+        `local return fixture https://core.example.test${path}?${query}`,
+      ),
+      { method: "GET", path: `/admin${path}?${query}`, headers: {} },
+      { routerKind: "App Router", routePath: path, routeType: "route" },
+    );
+    Sentry.captureEvent({
+      message: `sent to https://appcenter.intuit.com/connect/oauth2?client_id=x&state=${state}`,
+      contexts: {
+        trace: {
+          trace_id: "0".repeat(32),
+          span_id: "0".repeat(16),
+          data: { "url.path": path, "url.query": query, "http.query": query },
+        },
+      },
+      sdkProcessingMetadata: {
+        normalizedRequest: {
+          method: "GET",
+          url: `https://core.example.test${path}?${query}`,
+          query_string: query,
+          headers: {},
+        },
+      },
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain(path);
+    expect(delivered).not.toContain(code);
+    expect(delivered).not.toContain(state);
+    expect(delivered).not.toContain(company);
+  });
+
+  it("takes the Xero code, state and sign-in out of every address (AL-1048)", async () => {
+    const [code, state, event] = [randomUUID(), randomUUID(), randomUUID()];
+    const path = "/api/admin/accounting/connection/xero/callback";
+    const query = `code=${code}&state=${state}`;
+    const connections = `https://api.xero.com/connections?authEventId=${event}`;
+    const span = { trace_id: "0".repeat(32), span_id: "0".repeat(16) };
+
+    Sentry.captureRequestError(
+      new Error(`fixture https://core.example.test${path}?${query}`),
+      { method: "GET", path: `/admin${path}?${query}`, headers: {} },
+      { routerKind: "App Router", routePath: path, routeType: "route" },
+    );
+    Sentry.captureEvent({
+      message: `sent to https://login.xero.com/identity/connect/authorize?client_id=x&state=${state}, then ${connections} and ${encodeURIComponent(connections)}`,
+      contexts: {
+        trace: { ...span, data: { "url.path": path, "url.query": query } },
+      },
+      breadcrumbs: [{ category: "fetch", data: { url: connections } }],
+    });
+    Sentry.captureEvent({
+      type: "transaction",
+      transaction: "GET /api/fixture",
+      start_timestamp: 1,
+      timestamp: 2,
+      contexts: { trace: span },
+      spans: [
+        {
+          ...span,
+          start_timestamp: 1,
+          timestamp: 2,
+          op: "http.client",
+          description: `GET ${connections}`,
+          data: {
+            "http.url": connections,
+            "http.query": `authEventId=${event}`,
+          },
+        },
+      ],
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain(path);
+    expect(delivered).toContain("https://api.xero.com/connections");
+
+    for (const secret of [code, state, event]) {
+      expect(delivered).not.toContain(secret);
+    }
+  });
+
+  it.each([
+    ["live", "https://quickbooks.api.intuit.com"],
+    ["test", "https://sandbox-quickbooks.api.intuit.com"],
+  ])(
+    "takes the company ID out of every address of a %s QuickBooks company (AL-1047)",
+    async (_label, origin) => {
+      const company = String(
+        9_130_350_000_000_000 + Math.floor(Math.random() * 1e9),
+      );
+
+      const addresses = [
+        `${origin}/v3/company/${company}/companyinfo/${company}`,
+        `${origin}/v3/company/${company}/preferences`,
+      ].flatMap((address) => [
+        address,
+        encodeURIComponent(address),
+        encodeURIComponent(encodeURIComponent(address)),
+      ]);
+
+      const crumbs = addresses.map((url) => ({
+        type: "http",
+        category: "fetch",
+        data: { method: "GET", url, status_code: 503 },
+      }));
+
+      const span = { trace_id: "0".repeat(32), span_id: "0".repeat(16) };
+
+      Sentry.captureEvent({
+        message: `local company fixture ${addresses.join(" ")}`,
+        breadcrumbs: crumbs,
+      });
+      Sentry.captureEvent({
+        type: "transaction",
+        transaction: "GET /api/fixture",
+        start_timestamp: 1,
+        timestamp: 2,
+        contexts: { trace: span },
+        breadcrumbs: crumbs,
+        spans: addresses.map((url) => ({
+          ...span,
+          start_timestamp: 1,
+          timestamp: 2,
+          op: "http.client",
+          description: `GET ${url}`,
+          data: {
+            "http.url": url,
+            "url.full": url,
+            "url.path": url.slice(url.indexOf("v3") - 1),
+          },
+        })),
+      });
+      Sentry.captureRequestError(
+        new Error(`local company fixture ${addresses[0]}`),
+        { method: "GET", path: "/reports", headers: {} },
+        { routerKind: "App Router", routePath: "/reports", routeType: "route" },
+      );
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain('"type":"transaction"');
+      expect(delivered).toContain(
+        `${origin}/v3/company/[Filtered]/companyinfo/[Filtered]`,
+      );
+      expect(delivered).toContain(
+        `${origin}/v3/company/[Filtered]/preferences`,
+      );
+      expect(delivered).not.toContain(company);
+    },
+  );
+
+  it("keeps a code and a state in the address of any other page", async () => {
+    Sentry.captureEvent({
+      message: "local list fixture",
+      sdkProcessingMetadata: {
+        normalizedRequest: {
+          method: "GET",
+          url: "https://core.example.test/reports?state=open&code=fall",
+          query_string: "state=open&code=fall",
+          headers: {},
+        },
+      },
+    });
+    await Sentry.flush(1000);
+
+    expect(JSON.stringify(envelopes)).toContain("state=open&code=fall");
+  });
+
+  it("filters the name and the size of an import file on both capture paths (AL-2557)", async () => {
+    const fileName = `Families ${randomUUID()}.csv`;
+    const fileSize = "7340961527409";
+
+    const headers = {
+      "x-import-file-name": encodeURIComponent(fileName),
+      "x-import-file-size": fileSize,
+      "content-type": "application/octet-stream",
+    };
+
+    const request = await captureRequest(headers);
+
+    expect(request?.headers).toEqual({
+      "x-import-file-name": "[Filtered]",
+      "x-import-file-size": "[Filtered]",
+      "content-type": "application/octet-stream",
+    });
+
+    Sentry.captureRequestError(
+      new Error("local import upload fixture"),
+      {
+        method: "POST",
+        path: "/api/admin/data-tools/imports/1/file",
+        headers,
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/api/admin/data-tools/imports/[importId]/file",
+        routeType: "route",
+      },
+    );
+    await Sentry.flush(1000);
+
+    const serialized = JSON.stringify(envelopes);
+    expect(serialized).toContain("application/octet-stream");
+    expect(serialized).not.toContain(encodeURIComponent(fileName));
+    expect(serialized).not.toContain(fileSize);
+  });
+
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {
     const request = await captureRequest({
       "x-asym-front-stamp": stampSecret,

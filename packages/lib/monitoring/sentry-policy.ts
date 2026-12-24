@@ -35,10 +35,54 @@ function plainOrPercentEncoded(address: string): string {
   }).join("");
 }
 
-const CARE_WORKER_ADDRESS_PATTERN = new RegExp(
-  `(${plainOrPercentEncoded("care/directory/")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
+const CARE_RECORD_ADDRESSES = [
+  "care/directory/",
+  "care/cases/",
+  "member-care/sealed-cases/",
+  "member-care/emergency-access/",
+  "member-care/emergency-access/reviews/",
+];
+
+const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
+  `(${CARE_RECORD_ADDRESSES.map(plainOrPercentEncoded).join("|")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
   "gi",
 );
+
+const ACCOUNTING_RETURN = `((?:${[
+  "accounting/connection/quickbooks/callback",
+  "accounting/connection/xero/callback",
+]
+  .map(plainOrPercentEncoded)
+  .join("|")})/?)`;
+
+const ACCOUNTING_QUERY_PATTERN = new RegExp(
+  `${ACCOUNTING_RETURN}|${plainOrPercentEncoded("api.xero.com/connections")}`,
+  "i",
+);
+
+const ACCOUNTING_ADDRESS_PATTERN = new RegExp(
+  `(?:${ACCOUNTING_RETURN}|(${[
+    "appcenter.intuit.com/connect/oauth2",
+    "login.xero.com/identity/connect/authorize",
+    "api.xero.com/connections",
+  ]
+    .map(plainOrPercentEncoded)
+    .join("|")}))(?:\\?|%(?:25)*3f)[^#\\s"'<>]*`,
+  "gi",
+);
+
+const QUICKBOOKS_COMPANY_PATTERN = new RegExp(
+  `((?:${plainOrPercentEncoded("v3/company/")}|${plainOrPercentEncoded(
+    "companyinfo/",
+  )}))(?:[0-9]|%(?:25)*3[0-9])+`,
+  "gi",
+);
+
+const QUERY_KEYS: ReadonlySet<string> = new Set([
+  "query_string",
+  "http.query",
+  "url.query",
+]);
 
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 
@@ -112,13 +156,21 @@ export function scrubClientSecrets(value: string): string {
     .replaceAll(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
 }
 
-function scrubCareWorkerFromUrl(value: string): string {
-  return value.replaceAll(CARE_WORKER_ADDRESS_PATTERN, "$1[Filtered]");
+function scrubCareRecordFromUrl(value: string): string {
+  return value.replaceAll(CARE_RECORD_ADDRESS_PATTERN, "$1[Filtered]");
+}
+
+function scrubAccountingAddresses(value: string): string {
+  return value
+    .replaceAll(ACCOUNTING_ADDRESS_PATTERN, "$1$2")
+    .replaceAll(QUICKBOOKS_COMPANY_PATTERN, "$1[Filtered]");
 }
 
 function scrubText(value: string): string {
-  return scrubCareWorkerFromUrl(
-    scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+  return scrubAccountingAddresses(
+    scrubCareRecordFromUrl(
+      scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+    ),
   );
 }
 
@@ -142,6 +194,26 @@ function isPlainObject(value: unknown): value is object {
   const proto: unknown = Object.getPrototypeOf(value);
 
   return proto === Object.prototype || proto === null;
+}
+
+function scrubAccountingQuery({ node }: { node: object }): void {
+  const values: unknown[] = Object.values(node);
+
+  const returned = values.some(
+    (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
+  );
+
+  if (!returned) {
+    return;
+  }
+
+  for (const key of Object.keys(node)) {
+    const descriptor = Object.getOwnPropertyDescriptor(node, key);
+
+    if (QUERY_KEYS.has(key) && descriptor?.writable === true) {
+      Object.defineProperty(node, key, { ...descriptor, value: "[Filtered]" });
+    }
+  }
 }
 
 export function scrubInviteFragmentsDeep<T extends object>(
@@ -171,6 +243,8 @@ export function scrubInviteFragmentsDeep<T extends object>(
         }
       }
     } else if (isPlainObject(current.node)) {
+      scrubAccountingQuery(current);
+
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
 
@@ -582,6 +656,7 @@ export function getSentryCompatibilityOptions() {
     "via",
     "-user",
     "x-asym-front-",
+    "x-import-",
   ];
 
   return {

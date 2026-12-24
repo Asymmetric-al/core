@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { partnerHref } from "../home/home-model";
 import {
   TASK_TYPE_CONFIG,
   PRIORITY_CONFIG,
@@ -182,7 +183,7 @@ export function TaskRow({
 
         <div className="flex items-center gap-3 flex-wrap">
           {task.donor && (
-            <Link href={`/donors?selected=${task.donor.id}`}>
+            <Link href={partnerHref(task.donor.id)}>
               <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-[oklch(0.985_0.002_265)] border border-[oklch(0.915_0.003_265)] hover:bg-white hover:border-[oklch(0.205_0.015_265)] transition-colors cursor-pointer group/donor">
                 <Avatar className="size-5 border-2 border-white shadow-sm">
                   <AvatarImage src={task.donor.avatar_url || undefined} />

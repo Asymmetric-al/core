@@ -25,6 +25,7 @@ import { TextField } from "./text-field";
 import { useChartChange } from "./use-chart-change";
 
 import type { ChartChange } from "./accounting-api";
+import type { Sending } from "./use-change";
 import type {
   Account,
   AccountKind,
@@ -107,15 +108,13 @@ function UseField({
 function AccountForm({
   chart,
   account,
-  pending,
-  onSend,
+  sending,
   onCancel,
   children,
 }: {
   chart: AccountingChart;
   account: Account | null;
-  pending: boolean;
-  onSend: (change: ChartChange) => void;
+  sending: Sending<ChartChange>;
   onCancel: () => void;
   children?: ReactNode;
 }) {
@@ -152,9 +151,9 @@ function AccountForm({
     ? "Change the number, the name or the use."
     : "Change the number or the name.";
 
-  const send = (reason: string) => {
+  const changeOf = (reason: string): ChartChange | null => {
     if (!chosen) {
-      return;
+      return null;
     }
 
     const body = {
@@ -165,19 +164,17 @@ function AccountForm({
       reason,
     };
 
-    onSend(
-      account
-        ? {
-            kind: "change",
-            body: {
-              ...body,
-              action: "change",
-              accountId: account.accountId,
-              expectedRevision: account.revision,
-            },
-          }
-        : { kind: "add", body: { ...body, action: "add" } },
-    );
+    return account
+      ? {
+          kind: "change",
+          body: {
+            ...body,
+            action: "change",
+            accountId: account.accountId,
+            expectedRevision: account.revision,
+          },
+        }
+      : { kind: "add", body: { ...body, action: "add" } };
   };
 
   return (
@@ -188,7 +185,7 @@ function AccountForm({
         account ? "Why does it change?" : "Why do you need this account?"
       }
       submitLabel={account ? "Save account" : "Add account"}
-      pending={pending}
+      sending={sending}
       problems={[
         {
           id: `${id}-use`,
@@ -201,7 +198,7 @@ function AccountForm({
             nameProblem(name) ?? (unchanged ? nothingChanged : undefined),
         },
       ]}
-      onSubmit={send}
+      changeOf={changeOf}
       onCancel={onCancel}
       renderFields={(problemOf) => (
         <>
@@ -246,15 +243,13 @@ function AccountForm({
 function RetireForm({
   chart,
   account,
-  pending,
-  onSend,
+  sending,
   onCancel,
   children,
 }: {
   chart: AccountingChart;
   account: Account;
-  pending: boolean;
-  onSend: (change: ChartChange) => void;
+  sending: Sending<ChartChange>;
   onCancel: () => void;
   children?: ReactNode;
 }) {
@@ -268,20 +263,18 @@ function RetireForm({
       reasonLabel="Why are you retiring it?"
       submitLabel="Retire account"
       destructive
-      pending={pending}
+      sending={sending}
       problems={[]}
-      onSubmit={(reason) =>
-        onSend({
-          kind: "retire",
-          body: {
-            action: "retire",
-            legalEntityId: chart.legalEntityId,
-            accountId: account.accountId,
-            expectedRevision: account.revision,
-            reason,
-          },
-        })
-      }
+      changeOf={(reason): ChartChange => ({
+        kind: "retire",
+        body: {
+          action: "retire",
+          legalEntityId: chart.legalEntityId,
+          accountId: account.accountId,
+          expectedRevision: account.revision,
+          reason,
+        },
+      })}
       onCancel={onCancel}
     >
       {children}
@@ -353,8 +346,7 @@ export function Accounts({
 
   const shared = {
     chart,
-    pending: change.pending,
-    onSend: change.send,
+    sending: change.sending,
     onCancel: leave,
   };
 
@@ -403,7 +395,7 @@ export function Accounts({
           and name at any time.
         </p>
       </div>
-      {change.savedUnseen}
+      {change.saved}
       {form ?? (
         <>
           {change.problem}

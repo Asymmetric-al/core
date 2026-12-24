@@ -14,11 +14,13 @@ import {
 const GUARDED_COMMANDS = [
   "activate_domain",
   "approve_native_books",
+  "begin_accounting_connection",
   "begin_payment_account_onboarding",
   "cancel_domain_verification",
   "change_membership_role",
   "confirm_accounting_policy",
   "create_site",
+  "decide_accounting_donor_terms",
   "designate_home",
   "invite_member",
   "invite_worker",
@@ -32,6 +34,7 @@ const GUARDED_COMMANDS = [
   "set_site_identity",
   "set_site_status",
   "start_domain_verification",
+  "start_sealed_care_emergency",
   "touch_domain_verification_check",
 ];
 

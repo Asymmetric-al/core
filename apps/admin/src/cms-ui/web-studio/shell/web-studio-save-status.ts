@@ -12,6 +12,7 @@ export type SaveStopReason =
   | "missing"
   | "organization"
   | "refused"
+  | "session"
   | "stale"
   | "too_large";
 
@@ -124,6 +125,12 @@ export const STALE_SAVE = decided({
 });
 
 export const ENDED_SCOPE = decided({ kind: "ended", noticed: true });
+
+export const MISSED_SESSION = decided({
+  kind: "stopped",
+  noticed: false,
+  reason: "session",
+});
 
 const isFinal = ({ kind }: SaveOutcome): boolean =>
   kind === "ended" || kind === "stopped";
@@ -365,6 +372,17 @@ export function holdSave(key: string, attempt: number): boolean {
   });
 
   return true;
+}
+
+export function askForMissedText(key: string): void {
+  const current = statuses.get(key);
+
+  if (
+    current?.inFlight.size === 0 &&
+    (current.sentText === null || isTextUnsent(key, current.sentText))
+  ) {
+    publish(key, { ...current, hasUnsentText: true });
+  }
 }
 
 export function refuseSave(key: string, result: SaveResult): void {

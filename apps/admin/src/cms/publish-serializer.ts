@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  isReservedPublicPageSlug,
   resolvePublicCmsCtaHref,
   sanitizePublicCmsHref,
 } from "@asym/lib/cms/public-page";
@@ -24,34 +25,6 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SAFE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-const RESERVED_PUBLISH_SLUGS = new Set([
-  "_next",
-  "admin",
-  "api",
-  "auth",
-  "care",
-  "checkout",
-  "cookies",
-  "donor-dashboard",
-  "forgot-password",
-  "funds",
-  "help",
-  "index",
-  "invite",
-  "lang",
-  "login",
-  "maplibre",
-  "missionary",
-  "no-access",
-  "privacy",
-  "projects",
-  "register",
-  "sign",
-  "terms",
-  "web-studio",
-  "workers",
-]);
 
 export type SitePageSubject = {
   missionaryId: string | null;
@@ -160,7 +133,7 @@ export function normalizeSitePagePath(rawSlug: JsonBodyValue): string {
     return "/";
   }
 
-  if (RESERVED_PUBLISH_SLUGS.has(rawSlug)) {
+  if (isReservedPublicPageSlug(rawSlug)) {
     throw new Error(`Page slug "${rawSlug}" is reserved.`);
   }
 
@@ -695,6 +668,28 @@ function serializeBlock(
       return null;
     }
   }
+}
+
+const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
+  "primaryCtaHref",
+  "buttonHref",
+  "url",
+]);
+
+export function readLinkAddresses(value: JsonBodyValue, field = ""): string[] {
+  if (isString(value)) {
+    return ADDRESS_FIELDS.has(field) ? [value] : [];
+  }
+
+  if (isJsonBodyArray(value)) {
+    return value.flatMap((item: JsonBodyValue) => readLinkAddresses(item));
+  }
+
+  return isJsonBodyRecord(value)
+    ? Object.entries(value).flatMap(([key, item]) =>
+        readLinkAddresses(item, key),
+      )
+    : [];
 }
 
 export type SerializedPagePublish = {

@@ -16,6 +16,7 @@ import {
   useStudioDirtyState,
   useStudioFullscreen,
 } from "../../../../apps/admin/components/studio/shell-navigation-guard";
+import { FragmentHistory } from "../../../../packages/ui/components/fragment-history";
 import { shieldPageWhile } from "../../../../packages/ui/lib/page-shield";
 import { hearTraversalsFirst } from "../../../../packages/ui/lib/traversals";
 
@@ -204,6 +205,35 @@ describe("shell editor navigation", () => {
     dropShield();
     fireEvent.popState(window, back);
     expect(go).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it("asks once when Back leaves for a page's own place, and not when it stays on the page (FR-175)", async () => {
+    const view = render(
+      <ShellNavigationProvider>
+        <FragmentHistory />
+        <Editor />
+      </ShellNavigationProvider>,
+    );
+
+    const followFragmentAsABrowser = (place: string) => {
+      History.prototype.pushState.call(history, null, "", place);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    };
+
+    history.pushState({}, "", "/contributions");
+    followFragmentAsABrowser("#content");
+    history.pushState({}, "", "/email");
+    followFragmentAsABrowser("#content");
+
+    history.back();
+    await waitFor(() => expect(location.href).toMatch(/\/email$/));
+    expect(view.queryByRole("alertdialog")).toBeNull();
+
+    history.back();
+    await expect(view.findAllByRole("alertdialog")).resolves.toHaveLength(1);
+    expect(location.href).toMatch(/\/email$/);
+    fireEvent.click(view.getByRole("button", { name: "Keep editing" }));
+    expect(location.href).toMatch(/\/email$/);
   });
 
   it("does not overwrite a later framework history wrapper during cleanup", () => {

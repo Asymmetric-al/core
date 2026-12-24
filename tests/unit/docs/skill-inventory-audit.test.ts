@@ -903,9 +903,9 @@ const reviewedEcosystemSkills = [
     name: "heydamir-unslop",
     source: "heydamir/unslop",
     skillPath: "skills/unslop/SKILL.md",
-    reviewedCommit: "620163eedb3529d9cd23a3994ed8d287d06f760d",
+    reviewedCommit: "7b01aa91a3f0074dadc00d6d4b3d098ab12dcbfd",
     computedHash:
-      "8bd4303a6318c6fa3955ec30dea317e620cbfe49b52263c9d201be3ae587c386",
+      "a049f4f167ff2d8108ce50c4cb067b002855755ef0f3e2c76ae5424c0bd0b317",
     licenses: {
       "references/LICENSE.md":
         "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",

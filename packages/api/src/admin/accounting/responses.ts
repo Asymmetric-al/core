@@ -5,7 +5,7 @@ import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
 import type { PolicyBlock } from "./answer";
-import type { ChangeResult } from "./service";
+import type { ChangeResult, StepFailed } from "./service";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -46,17 +46,10 @@ export function scopeOf(search: URLSearchParams) {
     : null;
 }
 
-export function answerChange<Refusal extends string>(
+export function answerFailure<Block extends string = PolicyBlock>(
   operation: string,
-  result: ChangeResult<
-    { readonly outcome: "applied" | "exact_replay" },
-    Refusal
-  >,
-  words: {
-    refused: Record<Refusal, string>;
-    stale: string;
-    blocked: Record<PolicyBlock, string>;
-  },
+  result: StepFailed<Block>,
+  blocked: Record<Block, string>,
 ) {
   switch (result.outcome) {
     case "not_permitted_or_not_found": {
@@ -64,13 +57,7 @@ export function answerChange<Refusal extends string>(
     }
 
     case "invalid": {
-      return result.reason
-        ? refuse(422, result.reason, words.refused[result.reason])
-        : refuse(400, "invalid", "Check the request and try again.");
-    }
-
-    case "stale": {
-      return refuse(409, "stale", words.stale);
+      return refuse(400, "invalid", "Check the request and try again.");
     }
 
     case "semantic_conflict": {
@@ -82,7 +69,7 @@ export function answerChange<Refusal extends string>(
     }
 
     case "blocked": {
-      return refuse(409, result.reason, words.blocked[result.reason]);
+      return refuse(409, result.reason, blocked[result.reason]);
     }
 
     case "unavailable":
@@ -94,9 +81,58 @@ export function answerChange<Refusal extends string>(
       );
     }
 
+    default: {
+      return result satisfies never;
+    }
+  }
+}
+
+export function answerChange<
+  Refusal extends string,
+  Block extends string = PolicyBlock,
+>(
+  operation: string,
+  result: ChangeResult<
+    { readonly outcome: "applied" | "exact_replay" },
+    Refusal,
+    Block
+  >,
+  words: {
+    refused: Record<Refusal, string>;
+    stale: string;
+    blocked: Record<Block, string>;
+  },
+) {
+  switch (result.outcome) {
+    case "invalid": {
+      if (!result.reason) {
+        return answerFailure(operation, { outcome: "invalid" }, words.blocked);
+      }
+
+      const said = words.refused[result.reason];
+
+      return refuse(
+        422,
+        result.reason,
+        result.line === undefined ? said : `Line ${result.line}: ${said}`,
+      );
+    }
+
+    case "stale": {
+      return refuse(409, "stale", words.stale);
+    }
+
     case "applied":
     case "exact_replay": {
       return NextResponse.json(result, { headers: NO_STORE });
+    }
+
+    case "semantic_conflict":
+    case "blocked":
+    case "not_permitted_or_not_found":
+    case "unavailable":
+    case "unconfirmed": {
+      return answerFailure(operation, result, words.blocked);
     }
 
     default: {

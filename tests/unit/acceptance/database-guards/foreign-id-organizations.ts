@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
@@ -85,6 +85,15 @@ const sortsFirst = () => `00000000${randomUUID().slice(8)}`;
 
 const homeHost = ({ marker }: Organization) =>
   `giving-${marker.toLowerCase()}.example.org`;
+
+const dayFromNow = () => {
+  const startedAt = minutesFromNow(0);
+
+  return {
+    started_at: startedAt,
+    expires_at: new Date(startedAt.getTime() + 24 * 60 * 60_000),
+  };
+};
 
 const adjustedGift = (rows: Map<string, Row>) => ({
   posted_gift_id: rows.get("adjusted gift")?.id,
@@ -315,6 +324,68 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
     }),
+    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        origin: "by_hand",
+        entry_kind: "ordinary",
+        entry_date: `${year}-02-01`,
+        amount: cents,
+        reason: `${marker} paid the rent`,
+        policy_sha256: digest,
+        request_sha256: digest,
+        content,
+        content_sha256: digest,
+        posted_at: "now",
+        posted_by: actor.user,
+        posted_by_assignment_id: actor.assignment,
+      };
+    },
+    "private.accounting_entry_lines": ({ cents }) => ({
+      ordinal: 1,
+      account_role: "bank",
+      debit_amount: cents,
+      donor_restriction: "not_applicable",
+    }),
+    "private.accounting_period_changes": ({ marker, year }) => ({
+      sequence: 1,
+      period_start: `${year}-01-01`,
+      from_state: "open",
+      to_state: "soft_closed",
+      reason: `${marker} checked the month`,
+    }),
+    "private.accounting_connection_attempts": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+      setup_revision: 1,
+      state_sha256: hexDigest(),
+      status: "started",
+      expires_at: minutesFromNow(10),
+    }),
+    "private.accounting_connection_candidates": ({ marker }) => ({
+      external_id: randomUUID(),
+      external_name: `${marker} organization`,
+      provider_connection_id: randomUUID(),
+    }),
+    "private.accounting_destination_connections": ({ marker }) => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      external_id: String(randomInt(1, 10 ** 14)),
+      external_name: `${marker} company`,
+    }),
+    "private.accounting_grant_credentials": ({ marker }) => ({
+      generation: 1,
+      sealed_credentials: `${marker} sealed`,
+      key_id: "sweep",
+    }),
+    "private.accounting_provider_grants": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+    }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",
       covered_by_ordinal: 1,
@@ -327,6 +398,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.accounting_effect_lines": ({ cents }) => ({
       account_role: "processor_clearing",
       debit_amount: cents,
+    }),
+    "private.accounting_terms_decisions": ({ marker }) => ({
+      terms_key: "no_words_saved",
+      version: 1,
+      replaces_version: 0,
+      donor_restriction: "without_donor_restrictions",
+      support_condition: "unconditional",
+      held_as: "own",
+      reason: `${marker} decided these terms`,
     }),
     "private.accounting_native_preparations": ({ marker, year }) => {
       const content = JSON.stringify({ note: `${marker} opening` });
@@ -362,11 +442,59 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         coverage_sha256: digest,
       };
     },
+    "private.accounting_releases": ({ marker, cents, year }) => {
+      const content = JSON.stringify({ note: `${marker} review` });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        id: randomUUID(),
+        period_start: `${year}-01-01`,
+        native_preparation: 1,
+        policy_version: 1,
+        mapping_version: 1,
+        gift_count: 1,
+        amount: cents,
+        review_content: content,
+        review_sha256: digest,
+        mapping_coverage_content: content,
+        mapping_coverage_sha256: digest,
+        reason: `${marker} checked these gifts`,
+      };
+    },
+    "private.accounting_evidence_artifacts": ({ marker }) => {
+      const content = JSON.stringify({ note: `${marker} evidence` });
+
+      return {
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
     "private.accounting_source_readiness_changes": ({ marker }) => ({
       occurrence_types: ["posted_contribution"],
       recorded_by: marker.toLowerCase(),
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
+    "private.file_holds": ({ marker }) => ({
+      kind: "statement",
+      reason: `${marker} audit`,
+      released_by: null,
+      released_by_assignment_id: null,
+      released_at: null,
+      release_reason: null,
+    }),
+    "private.file_removals": () => ({ bucket: "private-files", problem: null }),
+    "private.stored_files": ({ marker }) => ({
+      kind: "statement",
+      bucket: "private-files",
+      status: "ready",
+      file_name: `${marker} statement.csv`,
+      content_type: "text/csv",
+      byte_size: 100,
+      sha256: hexDigest(),
+      object_generation: `${marker} upload`,
+      retention_class: "statement",
+      ready_at: minutesFromNow(0),
+    }),
     "private.import_batches": ({ side, marker, staff: actor }) => {
       const id = randomUUID();
 
@@ -712,6 +840,35 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target_type: "donor",
       target_id: rows.get("public.donors")?.id,
       donor_id: rows.get("public.donors")?.id,
+    }),
+    "private.sealed_care_cases": ({ staff: lead, marker }) => ({
+      purpose: `${marker} sealed case`,
+      created_by: lead.user,
+    }),
+    "private.sealed_care_emergencies": ({ operator, marker }) => ({
+      user_id: operator.user,
+      reason: `${marker} was in danger and nobody answered`,
+      ...dayFromNow(),
+    }),
+    "private.sealed_care_emergency_reviews": ({ rows }) => ({
+      case_id: rows.get("private.sealed_care_cases")?.id,
+    }),
+    "private.sealed_care_entries": ({ rows, staff: lead, marker }) => ({
+      case_id: rows.get("private.sealed_care_cases")?.id,
+      entry_no: 1,
+      author_user_id: lead.user,
+      author_name_snapshot: `${marker} person`,
+      content: `${marker} sealed note`,
+    }),
+    "private.sealed_care_log": ({ rows, staff: lead }) => ({
+      case_id: rows.get("private.sealed_care_cases")?.id,
+      actor_user_id: lead.user,
+      action: "case_started",
+    }),
+    "private.sealed_care_participants": ({ staff: lead }) => ({
+      user_id: lead.user,
+      care_role: "lead",
+      added_by: lead.user,
     }),
     "public.gift_disputes": ({ side }) => ({
       provider_account_ref: side.account,
@@ -1109,6 +1266,31 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
 
 const LATE_ROWS: typeof NAMED_ROWS = [
   [
+    "own care emergency",
+    "private.sealed_care_emergencies",
+    ({ staff: carer, marker }) => ({
+      user_id: carer.user,
+      reason: `${marker} needs help and no lead is left`,
+      ...dayFromNow(),
+    }),
+  ],
+  [
+    "care case without a lead",
+    "private.sealed_care_cases",
+    ({ operator, marker }) => ({
+      purpose: `${marker} case without a lead`,
+      created_by: operator.user,
+    }),
+  ],
+  [
+    "own care emergency review",
+    "private.sealed_care_emergency_reviews",
+    ({ rows }) => ({
+      emergency_id: rows.get("own care emergency")?.id,
+      case_id: rows.get("care case without a lead")?.id,
+    }),
+  ],
+  [
     "receipt delivery",
     "public.email_send_logs",
     ({ rows, marker }) => ({
@@ -1378,6 +1560,7 @@ async function seedOrganization(
   const admin = await staff(db, side, "member_care");
   const operator = await staff(db, side, "admin");
   const colleague = await staff(db, side, "finance");
+  const careColleague = await staff(db, side, "member_care");
   await db.query(
     "UPDATE authz.memberships SET is_tenant_admin = true WHERE id = $1",
     [admin.assignment],
@@ -1412,7 +1595,13 @@ async function seedOrganization(
     partyName: `${marker} guarded worker`,
   });
 
-  for (const user of [admin.user, operator.user, giver.user, field.user]) {
+  for (const user of [
+    admin.user,
+    operator.user,
+    careColleague.user,
+    giver.user,
+    field.user,
+  ]) {
     await db.query(
       "UPDATE public.profiles SET tenant_id = $2, display_name = $3 WHERE user_id = $1",
       [user, side.tenant, `${marker} person`],
@@ -1567,6 +1756,12 @@ async function seedOrganization(
     ["caller membership", "authz.memberships", "id", admin.assignment],
     ["colleague membership", "authz.memberships", "id", colleague.assignment],
     ["operator profile", "public.profiles", "user_id", operator.user],
+    [
+      "care colleague profile",
+      "public.profiles",
+      "user_id",
+      careColleague.user,
+    ],
   ] as const) {
     await keepRow(db, organization, name, table, column, value);
   }
