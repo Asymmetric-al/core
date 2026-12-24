@@ -3524,8 +3524,9 @@ entity without a name.
 From this migration on, the file check refuses a new gift dated after today in
 its legal entity's tax time zone. A row that was checked before the migration is
 not checked again: not when the rest of its file is checked, and not when the
-file is imported. Run this read-only query right after the migration, as a role
-that bypasses row security. From then on no new row can join the list:
+file is imported. Run this read-only query right after the migration, as role
+`postgres`. It uses the file check's own rule, so it needs the migration. From
+then on no new row can join the list:
 
 ```sql
 SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
@@ -3533,7 +3534,8 @@ SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
   JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
  WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase = 'validate'))
    AND r.kind = 'gift'
-   AND (r.payload->>'gift_date')::date > (now() AT TIME ZONE 'UTC' + INTERVAL '14 hours')::date
+   AND tenant_guard.import_gift_date_in_future(
+         r.tenant_id, (r.payload->>'legal_entity_id')::uuid, (r.payload->>'gift_date')::date)
  GROUP BY 1, 2, 3;
 ```
 

@@ -1298,6 +1298,12 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
 
     it("is found by the release runbook in every import that is not confirmed yet", async () => {
       const { A } = await world();
+      await setZone(A.entity, PAGO_PAGO);
+
+      const tomorrow = await dateIn(
+        `(now() AT TIME ZONE '${PAGO_PAGO}') + INTERVAL '1 day'`,
+      );
+
       const target = `core:${await addFund(A)}`;
       const file = [person("d1"), gift("g1", target)];
       const finished = await openBatch(A);
@@ -1327,9 +1333,9 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       await db.query(
         `INSERT INTO private.import_rows (tenant_id, batch_id, row_no, kind, external_id, payload, row_hash)
          SELECT tenant_id, batch_id, row_no + 1, kind, 'checked-earlier',
-                jsonb_set(payload, '{gift_date}', '"2099-01-01"'), row_hash
+                jsonb_set(payload, '{gift_date}', to_jsonb($2::text)), row_hash
            FROM private.import_rows WHERE batch_id = ANY($1) AND kind = 'gift'`,
-        [[finished, validating, paused]],
+        [[finished, validating, paused], tomorrow],
       );
       await db.query(
         "UPDATE private.import_batches SET state = 'paused', next_at = NULL, problem = 'authority_revoked' WHERE id = $1",
