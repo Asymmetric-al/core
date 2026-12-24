@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
+import { storedMetadata } from "./metadata.mts";
 import type { FileStore } from "./store.mts";
 
 export const FILES_PREFIX = "files/";
@@ -20,6 +21,7 @@ const manifestFile = z.strictObject({
   bytes: z.number().int().nonnegative(),
   sha256: digest,
   contentType: z.string(),
+  metadata: storedMetadata,
   proof: z.enum(["row", "row without digest", "listing"]),
   onlyInCopy: z.literal(true).optional(),
 });
@@ -74,11 +76,17 @@ export async function readLatestManifest(copy: FileStore) {
     return null;
   }
 
+  if (pointerFile === "unreadable") {
+    throw new Error(`The second store cannot read ${LATEST_KEY}.`);
+  }
+
   const pointer = decode(pointerSchema, pointerFile.bytes);
   const file = await copy.read(pointer.manifest);
 
-  if (file === null) {
-    throw new Error(`The newest manifest, ${pointer.manifest}, is missing.`);
+  if (file === null || file === "unreadable") {
+    throw new Error(
+      `The newest manifest, ${pointer.manifest}, is missing or cannot be read.`,
+    );
   }
 
   if (sha256Of(file.bytes) !== pointer.sha256) {
@@ -115,7 +123,11 @@ export async function writeManifest(
   await copy.write(key, bytes, JSON_TYPE);
   const stored = await copy.read(key);
 
-  if (stored === null || sha256Of(stored.bytes) !== sha256) {
+  if (
+    stored === null ||
+    stored === "unreadable" ||
+    sha256Of(stored.bytes) !== sha256
+  ) {
     throw new Error("The second store did not keep the manifest as written.");
   }
 

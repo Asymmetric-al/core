@@ -23,10 +23,12 @@ import {
   createS3Store,
   loopbackEndpoint,
 } from "../../../scripts/ops/stored-file-copy/store.mts";
-import type {
-  FileStore,
-  S3ClientLike,
-} from "../../../scripts/ops/stored-file-copy/store.mts";
+import { readListingPage } from "../../../scripts/ops/stored-file-copy/listing.mts";
+import type { CustomMetadata } from "../../../scripts/ops/stored-file-copy/metadata.mts";
+import { signedAddress } from "../../../scripts/ops/stored-file-copy/signed-address.mts";
+import type { FileStore } from "../../../scripts/ops/stored-file-copy/store.mts";
+import { createTargetStore } from "../../../scripts/ops/stored-file-copy/target.mts";
+import type { TargetStore } from "../../../scripts/ops/stored-file-copy/target.mts";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -35,7 +37,11 @@ const bytesOf = (text: string) => new TextEncoder().encode(text);
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-type Held = { bytes: Uint8Array; contentType: string };
+type Held = {
+  bytes: Uint8Array;
+  contentType: string;
+  metadata?: CustomMetadata;
+};
 
 function memoryStore(files: Record<string, string> = {}) {
   const held = new Map<string, Held>(
@@ -45,6 +51,7 @@ function memoryStore(files: Record<string, string> = {}) {
     ]),
   );
 
+  const lostBytes = new Set<string>();
   const writes: string[] = [];
   const reads: string[] = [];
 
@@ -52,7 +59,7 @@ function memoryStore(files: Record<string, string> = {}) {
     read: async (key) => {
       reads.push(key);
 
-      return held.get(key) ?? null;
+      return lostBytes.has(key) ? "unreadable" : (held.get(key) ?? null);
     },
     write: async (key, bytes, contentType) => {
       writes.push(key);
@@ -69,8 +76,30 @@ function memoryStore(files: Record<string, string> = {}) {
       ),
   };
 
+  const target: TargetStore = {
+    requireBucket: async () => undefined,
+    read: async (key) => {
+      const file = held.get(key);
+
+      return file
+        ? {
+            size: file.bytes.byteLength,
+            metadata: file.metadata ?? null,
+            bytes: lostBytes.has(key) ? null : file.bytes,
+          }
+        : null;
+    },
+    write: async (key, { bytes, contentType, metadata, replace }) => {
+      expect(replace).toBe(held.has(key));
+      lostBytes.delete(key);
+      held.set(key, { bytes, contentType, metadata });
+    },
+  };
+
   return {
     store,
+    target,
+    lostBytes,
     held,
     writes,
     reads,
@@ -136,7 +165,12 @@ function world() {
         Object.entries(rows).map(([name, all]) => [name, [...all]]),
       ),
       objects: new Map(
-        [...buckets].map(([name, { held }]) => [name, new Set(held.keys())]),
+        [...buckets].map(([name, { held }]) => [
+          name,
+          new Map(
+            [...held].map(([key, { metadata }]) => [key, metadata ?? null]),
+          ),
+        ]),
       ),
       leftOut: new Map(),
     };
@@ -151,6 +185,7 @@ function world() {
   const input = {
     source,
     primary: (name: string) => bucket(name).store,
+    target: (name: string) => bucket(name).target,
     copy: copy.store,
     apply: true,
   };
@@ -499,8 +534,7 @@ describe("copy", () => {
 
       const checked = await runCheck({ ...w.input, bytes: true });
       expect(checked.failures).toEqual([expect.stringContaining(key)]);
-      const target = { ...w.input, target: w.input.primary };
-      const restored = await runRestore(target);
+      const restored = await runRestore(w.input);
       expect(restored.failures).toEqual([expect.stringContaining(key)]);
       w.copy.held.set(stored, good);
       await runCopy(w.input);
@@ -509,7 +543,7 @@ describe("copy", () => {
         failures: [],
         unchanged: 2,
       });
-      await expect(runRestore(target)).resolves.toMatchObject({
+      await expect(runRestore(w.input)).resolves.toMatchObject({
         restored: 1,
         failures: [],
       });
@@ -534,6 +568,64 @@ describe("copy", () => {
     const outcome = await runCopy(w.input);
     expect(outcome.manifestKey).toBeNull();
     expect(outcome.failures[0]).toContain("listing");
+  });
+
+  it("does not replace the metadata of a proven file, and says when the primary changed it", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    const held = w.bucket("gift-files").held.get(key);
+    assert.isDefined(held);
+    held.metadata = { receiptProjection: "abc" };
+    await runCopy(w.input);
+    const latest = await readLatestManifest(w.copy.store);
+    expect(latest?.manifest.files[0]?.metadata).toEqual({
+      receiptProjection: "abc",
+    });
+    const before = w.copy.text(LATEST_KEY);
+
+    for (const metadata of [null, { receiptprojection: "abc" }]) {
+      held.metadata = metadata;
+      const copied = await runCopy(w.input);
+      expect(copied.failures).toEqual([
+        expect.stringContaining("custom metadata"),
+      ]);
+      const checked = await runCheck({ ...w.input, bytes: false });
+      expect(checked.failures).toEqual([
+        expect.stringContaining("custom metadata"),
+      ]);
+    }
+
+    expect(w.copy.text(LATEST_KEY)).toBe(before);
+  });
+
+  it("names a new file whose row is there and whose bytes are not, and goes on", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    w.file("gift-files", `${TENANT}/other.pdf`, "other");
+    w.bucket("gift-files").lostBytes.add(key);
+    const outcome = await runCopy(w.input);
+    expect(outcome).toMatchObject({ copied: 1, manifestKey: null });
+    expect(outcome.failures).toEqual([
+      expect.stringContaining(`${key}: the primary records it`),
+    ]);
+  });
+
+  it("leaves a file for the next copy when it is newer than the snapshot", async () => {
+    const w = world();
+    const early = await w.source.snapshot();
+    w.bucket("email-assets").held.set(`email-assets/${TENANT}/draft/a.png`, {
+      bytes: bytesOf("logo"),
+      contentType: "image/png",
+    });
+    await expect(
+      runCopy({
+        ...w.input,
+        source: { ...w.source, snapshot: async () => early },
+      }),
+    ).resolves.toMatchObject({ copied: 0, failures: [] });
+    await expect(runCopy(w.input)).resolves.toMatchObject({ copied: 1 });
   });
 
   it("refuses a bucket the list does not name, and a second run at the same time", async () => {
@@ -669,7 +761,7 @@ describe("restore", () => {
     await runCopy(w.input);
     w.bucket("gift-files").held.clear();
 
-    return { w, keys, input: { ...w.input, target: w.input.primary } };
+    return { w, keys, input: w.input };
   }
 
   it("brings every file back with its bytes and content type, and is quiet the second time", async () => {
@@ -711,6 +803,51 @@ describe("restore", () => {
     expect(w.bucket("gift-files").held.has(other)).toBe(true);
   });
 
+  it("repairs missing metadata, and never replaces other metadata", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    const { held } = w.bucket("gift-files");
+    const good = held.get(key);
+    assert.isDefined(good);
+    good.metadata = { receiptProjection: "abc" };
+    await runCopy(w.input);
+    held.set(key, { ...good, metadata: null });
+    await expect(
+      runRestore({ ...w.input, apply: false }),
+    ).resolves.toMatchObject({ restored: 0, repaired: 1, present: 0 });
+    expect(held.get(key)?.metadata).toBeNull();
+    await expect(runRestore(w.input)).resolves.toMatchObject({
+      repaired: 1,
+      failures: [],
+    });
+    expect(held.get(key)?.metadata).toEqual({ receiptProjection: "abc" });
+    held.set(key, { ...good, metadata: { receiptprojection: "abc" } });
+    const refused = await runRestore(w.input);
+    expect(refused.failures).toEqual([
+      expect.stringContaining("other custom metadata"),
+    ]);
+    expect(held.get(key)?.metadata).toEqual({ receiptprojection: "abc" });
+  });
+
+  it("puts bytes back under a row that lost them, unless the row is about another file", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    await runCopy(w.input);
+    const { held, lostBytes } = w.bucket("gift-files");
+    lostBytes.add(key);
+    await expect(runRestore(w.input)).resolves.toMatchObject({
+      restored: 1,
+      failures: [],
+    });
+    held.set(key, { bytes: bytesOf("longer one"), contentType: "image/png" });
+    lostBytes.add(key);
+    const refused = await runRestore(w.input);
+    expect(refused.failures).toEqual([expect.stringContaining("another size")]);
+    expect(w.bucket("gift-files").text(key)).toBe("longer one");
+  });
+
   it("does not put back a damaged copy", async () => {
     const { w, keys, input } = await lost();
     const [damaged = ""] = keys;
@@ -725,60 +862,89 @@ describe("restore", () => {
 });
 
 describe("the S3 store", () => {
-  const PNG = { "content-type": "image/png" };
+  const settings = {
+    endpoint: "http://127.0.0.1:1/storage/v1/s3",
+    region: "local",
+    accessKeyId: "id",
+    secretAccessKey: "secret",
+    bucket: "bucket",
+  };
 
-  const client = (list: S3ClientLike["list"]): S3ClientLike => ({
-    list,
-    presign: (key, { method }) => `http://127.0.0.1:1/${key}?signed=${method}`,
+  const listingOf = (files: [string, number][], next?: string) =>
+    `<?xml version="1.0"?><ListBucketResult xmlns="x">${files
+      .map(
+        ([key, size]) =>
+          `<Contents><Key>${key}</Key><Size>${size}</Size></Contents>`,
+      )
+      .join(
+        "",
+      )}<IsTruncated>${next !== undefined}</IsTruncated>${next ? `<NextContinuationToken>${next}</NextContinuationToken>` : ""}<KeyCount>${files.length}</KeyCount></ListBucketResult>`;
+
+  function answering(answers: Response[]) {
+    const asked: { url: URL; mode?: string; headers: Headers }[] = [];
+
+    const send: typeof fetch = async (address, options) => {
+      const { url, headers } = new Request(address, options);
+      asked.push({ url: new URL(url), mode: options?.redirect, headers });
+
+      return answers.shift() ?? Response.error();
+    };
+
+    return { asked, send, store: createS3Store(settings, send) };
+  }
+
+  it("signs an address as Amazon's own example does", () => {
+    const address = signedAddress(
+      {
+        endpoint: "https://examplebucket.s3.amazonaws.com",
+        region: "us-east-1",
+        accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+        secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      },
+      {
+        method: "GET",
+        path: "test.txt",
+        seconds: 86_400,
+        now: new Date("2013-05-24T00:00:00Z"),
+      },
+    );
+
+    expect(new URL(address).searchParams.get("X-Amz-Signature")).toBe(
+      "aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404",
+    );
   });
 
-  const quiet: typeof fetch = async () => new Response(null, { status: 403 });
-
-  const storeOf = (list: S3ClientLike["list"]) =>
-    createS3Store(client(list), "http://127.0.0.1:1/bucket", quiet);
-
   it("reads a file with its type, and tells a missing file from a refusal", async () => {
-    const answers = [
-      new Response("photo", { headers: PNG }),
+    const { store } = answering([
+      new Response("photo", { headers: { "content-type": "image/png" } }),
       new Response("<Code>NoSuchKey</Code>", { status: 404 }),
+      new Response("<Code>InternalError</Code>", { status: 500 }),
       new Response("<Code>NoSuchBucket</Code>", { status: 404 }),
       new Response("<Code>AccessDenied</Code>", { status: 403 }),
-    ];
-
-    const store = createS3Store(
-      client(async () => ({})),
-      "http://127.0.0.1:1/bucket",
-      async () => answers.shift() ?? Response.error(),
-    );
+    ]);
 
     await expect(store.read("a")).resolves.toEqual({
       bytes: bytesOf("photo"),
       contentType: "image/png",
     });
     await expect(store.read("a")).resolves.toBeNull();
+    await expect(store.read("a")).resolves.toBe("unreadable");
     await expect(store.read("a")).rejects.toThrow("NoSuchBucket");
     await expect(store.read("a")).rejects.toThrow("AccessDenied");
   });
 
   it("follows no redirect", async () => {
-    const modes: (string | undefined)[] = [];
-    let listings = 0;
+    const away = () =>
+      new Response(null, {
+        status: 307,
+        headers: { location: "https://elsewhere.example.test/" },
+      });
 
-    const store = createS3Store(
-      client(async () => {
-        listings += 1;
+    const { asked, send, store } = answering(Array.from({ length: 6 }, away));
 
-        return {};
-      }),
-      "http://127.0.0.1:1/bucket",
-      async (_address, options) => {
-        modes.push(options?.redirect);
-
-        return new Response(null, {
-          status: 307,
-          headers: { location: "https://elsewhere.example.test/" },
-        });
-      },
+    const target = createTargetStore(
+      { url: "http://127.0.0.1:1", serviceKey: "key", bucket: "bucket" },
+      send,
     );
 
     for (const attempt of [
@@ -786,45 +952,101 @@ describe("the S3 store", () => {
       () => store.write("a", bytesOf("photo"), "image/png"),
       () => store.remove("a"),
       () => store.list("a/"),
+      () => target.read("a"),
+      () =>
+        target.write("a", {
+          bytes: bytesOf("photo"),
+          contentType: "image/png",
+          metadata: null,
+          replace: false,
+        }),
     ]) {
       await expect(attempt()).rejects.toThrow("another address");
     }
 
-    expect(modes).toEqual(["manual", "manual", "manual", "manual"]);
-    expect(listings).toBe(0);
+    expect(asked.map(({ mode }) => mode)).toEqual(
+      Array.from({ length: 6 }, () => "manual"),
+    );
   });
 
-  it("reads every page of a listing", async () => {
-    const store = storeOf(async ({ continuationToken }) =>
-      continuationToken === "next"
-        ? { isTruncated: false, contents: [{ key: "a/2", size: 2 }] }
-        : {
-            isTruncated: true,
-            nextContinuationToken: "next",
-            contents: [{ key: "a/1", size: 1 }],
-          },
-    );
+  it("reads every page of a listing with signed requests of its own", async () => {
+    const { asked, store } = answering([
+      new Response(listingOf([["a/1&amp;2", 1]], "next+/=")),
+      new Response(listingOf([["a/2", 2]])),
+    ]);
 
     expect([...(await store.list("a/"))]).toEqual([
-      ["a/1", 1],
+      ["a/1&2", 1],
       ["a/2", 2],
+    ]);
+    expect(
+      asked.map(({ url }) => [
+        url.pathname,
+        url.searchParams.get("prefix"),
+        url.searchParams.get("continuation-token"),
+        url.searchParams.has("X-Amz-Signature"),
+      ]),
+    ).toEqual([
+      ["/storage/v1/s3/bucket/", "a/", null, true],
+      ["/storage/v1/s3/bucket/", "a/", "next+/=", true],
     ]);
   });
 
-  it("fails on a page that says there is more and does not say where", async () => {
-    const store = storeOf(async () => ({ isTruncated: true, contents: [] }));
+  it("fails on a listing that repeats its place", async () => {
+    const { store } = answering([
+      new Response(listingOf([], "same")),
+      new Response(listingOf([], "same")),
+    ]);
 
     await expect(store.list("a/")).rejects.toThrow("broke off");
   });
 
-  it("fails on a listing that repeats its place", async () => {
-    const store = storeOf(async () => ({
-      isTruncated: true,
-      nextContinuationToken: "same",
-      contents: [],
-    }));
+  it.each([
+    ["says there is more and not where", listingOf([], "")],
+    ["is cut short", listingOf([["a", 1]]).slice(0, -5)],
+    [
+      "counts more files than it names",
+      listingOf([["a", 1]]).replace("<KeyCount>1", "<KeyCount>2"),
+    ],
+    ["gives no size", listingOf([["a", 1]]).replace("<Size>1</Size>", "")],
+    ["is another document", "<html></html>"],
+  ])("refuses a page that %s", (_name, xml) => {
+    expect(() => readListingPage(xml)).toThrow("listing");
+  });
 
-    await expect(store.list("a/")).rejects.toThrow("broke off");
+  it("writes to the target with the exact metadata, and reads a row without bytes", async () => {
+    const { asked, send } = answering([
+      Response.json({}),
+      Response.json({ size: 7, metadata: { receiptProjection: "abc" } }),
+      Response.json({ statusCode: "500", error: "Internal" }, { status: 500 }),
+      Response.json({ statusCode: "404", error: "not_found" }, { status: 400 }),
+      Response.json({ statusCode: "403", error: "no" }, { status: 400 }),
+    ]);
+
+    const target = createTargetStore(
+      { url: "http://127.0.0.1:1/", serviceKey: "key", bucket: "bucket" },
+      send,
+    );
+
+    await target.write("a b/c.pdf", {
+      bytes: bytesOf("receipt"),
+      contentType: "application/pdf",
+      metadata: { receiptProjection: "é" },
+      replace: true,
+    });
+    const [write] = asked;
+    expect(write?.url.pathname).toBe("/storage/v1/object/bucket/a%20b/c.pdf");
+    expect(write?.headers.get("x-upsert")).toBe("true");
+    expect(
+      Buffer.from(write?.headers.get("x-metadata") ?? "", "base64").toString(),
+    ).toBe('{"receiptProjection":"é"}');
+    await expect(target.read("a")).resolves.toEqual({
+      size: 7,
+      metadata: { receiptProjection: "abc" },
+      bytes: null,
+    });
+    await expect(target.read("a")).resolves.toBeNull();
+    await expect(target.read("a")).rejects.toThrow("403");
   });
 
   it.each([

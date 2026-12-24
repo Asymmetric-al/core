@@ -19,7 +19,11 @@ import type { SnapshotSource } from "./snapshot.mts";
 import type { FileStore } from "./store.mts";
 import { eachFile } from "./work.mts";
 
-type CopiedFile = { entry: ManifestFile } | { problem: string };
+type CopiedFile =
+  | { entry: ManifestFile }
+  | { problem: string; unreadable?: true };
+
+const MISSING = "it is missing in the primary";
 
 const isProven = (file: WantedFile, bytes: Uint8Array) =>
   (file.bytes === null || file.bytes === bytes.byteLength) &&
@@ -32,6 +36,11 @@ async function copyFile(
   alreadyHeld: boolean,
 ): Promise<CopiedFile> {
   const copyKey = copyKeyOf(file);
+  const { metadata } = file;
+
+  if (metadata === undefined) {
+    return { problem: MISSING };
+  }
 
   const entryOf = (stored: { bytes: Uint8Array; contentType: string }) => ({
     entry: {
@@ -41,6 +50,7 @@ async function copyFile(
       bytes: stored.bytes.byteLength,
       sha256: sha256Of(stored.bytes),
       contentType: stored.contentType,
+      metadata,
       proof: file.proof,
     },
   });
@@ -48,7 +58,11 @@ async function copyFile(
   if (alreadyHeld && file.sha256 !== null) {
     const stored = await copy.read(copyKey);
 
-    if (stored && isProven(file, stored.bytes)) {
+    if (
+      stored !== null &&
+      stored !== "unreadable" &&
+      isProven(file, stored.bytes)
+    ) {
       return entryOf(stored);
     }
   }
@@ -56,7 +70,14 @@ async function copyFile(
   const original = await primary.read(file.key);
 
   if (original === null) {
-    return { problem: "it is missing in the primary" };
+    return { problem: MISSING };
+  }
+
+  if (original === "unreadable") {
+    return {
+      problem: "the primary records it and cannot read its bytes",
+      unreadable: true,
+    };
   }
 
   if (!isProven(file, original.bytes)) {
@@ -69,7 +90,9 @@ async function copyFile(
   await copy.write(copyKey, original.bytes, original.contentType);
   const stored = await copy.read(copyKey);
 
-  return stored && sha256Of(stored.bytes) === sha256Of(original.bytes)
+  return stored !== null &&
+    stored !== "unreadable" &&
+    sha256Of(stored.bytes) === sha256Of(original.bytes)
     ? entryOf(original)
     : { problem: "the second store did not keep it as written" };
 }
@@ -162,9 +185,7 @@ export async function runCopy({
     );
 
     for (const file of missing) {
-      report[file.whenMissing].push(
-        problemOf(file, "it is missing in the primary"),
-      );
+      report[file.whenMissing].push(problemOf(file, MISSING));
     }
 
     return { ...outcome, copied: plan.fetch.length - missing.length };
@@ -187,7 +208,9 @@ export async function runCopy({
       return;
     }
 
-    report[file.whenMissing].push(problemOf(file, result.problem));
+    const kind = result.unreadable && !file.earlier ? "fail" : file.whenMissing;
+
+    report[kind].push(problemOf(file, result.problem));
 
     if (file.earlier) {
       files.push(file.earlier);

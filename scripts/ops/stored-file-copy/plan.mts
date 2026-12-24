@@ -2,6 +2,8 @@ import { copiedKinds } from "./kinds.mts";
 import type { CopiedKind } from "./kinds.mts";
 import { FILES_PREFIX, copyKeyOf, idOf, nameOf } from "./manifest.mts";
 import type { Manifest, ManifestFile } from "./manifest.mts";
+import { sameMetadata } from "./metadata.mts";
+import type { CustomMetadata } from "./metadata.mts";
 import type { FileRow, Snapshot } from "./snapshot.mts";
 
 export interface WantedFile {
@@ -13,6 +15,7 @@ export interface WantedFile {
   proof: ManifestFile["proof"];
   whenMissing: "fail" | "alarm" | "note";
   earlier?: ManifestFile;
+  metadata?: CustomMetadata;
 }
 
 const RANK = { purged: 0, leaving: 1, needed: 2 };
@@ -127,8 +130,8 @@ export function planCopy({
     (previous?.files ?? []).map((file) => [idOf(file), file]),
   );
 
-  const inPrimary = (file: { bucket: string; key: string }) =>
-    snapshot.objects.get(file.bucket)?.has(file.key) ?? false;
+  const metadataOf = (file: { bucket: string; key: string }) =>
+    snapshot.objects.get(file.bucket)?.get(file.key);
 
   for (const kind of copiedKinds()) {
     if (kind.basis === "rows") {
@@ -137,7 +140,7 @@ export function planCopy({
 
     const listing = listings.get(kind.bucket) ?? new Map<string, number>();
 
-    for (const key of snapshot.objects.get(kind.bucket) ?? []) {
+    for (const key of snapshot.objects.get(kind.bucket)?.keys() ?? []) {
       if (!listing.has(key)) {
         failures.push(
           `${nameOf({ bucket: kind.bucket, key, tenantId: kind.organizationOf(key) })}: the database records it and the bucket's listing lacks it`,
@@ -146,6 +149,10 @@ export function planCopy({
     }
 
     for (const [key, bytes] of listing) {
+      if (metadataOf({ bucket: kind.bucket, key }) === undefined) {
+        continue;
+      }
+
       const file = {
         bucket: kind.bucket,
         key,
@@ -167,15 +174,23 @@ export function planCopy({
 
   for (const [id, file] of wanted) {
     const earlier = before.get(id);
+    const metadata = metadataOf(file);
 
     if (!earlier) {
-      fetch.push(file);
+      fetch.push({ ...file, metadata });
       continue;
     }
 
     if (!matches(file, earlier)) {
       failures.push(
         `${nameOf(file)}: it changed since the last manifest; the second store keeps the earlier file`,
+      );
+      continue;
+    }
+
+    if (metadata !== undefined && !sameMetadata(metadata, earlier.metadata)) {
+      failures.push(
+        `${nameOf(file)}: its custom metadata changed since the last manifest, which keeps the earlier one`,
       );
       continue;
     }
@@ -187,13 +202,14 @@ export function planCopy({
         sha256: earlier.sha256,
         whenMissing: file.whenMissing === "fail" ? "fail" : "alarm",
         earlier,
+        metadata: earlier.metadata,
       });
       continue;
     }
 
     keep.push({ ...earlier, proof: file.proof, onlyInCopy: undefined });
 
-    if (file.whenMissing === "fail" && !inPrimary(file)) {
+    if (file.whenMissing === "fail" && metadata === undefined) {
       alarms.push(
         `${nameOf(file)}: the primary has lost it; the second store holds it`,
       );

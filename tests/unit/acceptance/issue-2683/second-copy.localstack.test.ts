@@ -28,6 +28,11 @@ import { buildMediaStagingKey } from "@asym/api/storage/media-constants";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 
+import {
+  receiptFilePublication,
+  receiptJsonSchema,
+  receiptProjectionDigest,
+} from "../../../../packages/api/src/receipt-files/publication";
 import { storeReceiptFileIfAbsent } from "../../../../packages/api/src/storage/receipt-file-store";
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
@@ -169,7 +174,7 @@ describe.skipIf(!READY)(
       return client.storage;
     };
 
-    const store = (name: "source" | "target" | "copy", endpoint = S3_URL) => [
+    const store = (name: "source" | "copy", endpoint = S3_URL) => [
       `--${name}-endpoint`,
       endpoint,
       `--${name}-region`,
@@ -202,7 +207,10 @@ describe.skipIf(!READY)(
 
     const restoreArguments = [
       "restore",
-      ...store("target"),
+      "--target-url",
+      API,
+      "--target-service-key-env",
+      "STORED_FILES_IT_SERVICE_KEY",
       ...store("copy"),
       "--copy-bucket",
       SECOND_STORE,
@@ -277,9 +285,66 @@ describe.skipIf(!READY)(
       return rows.map(({ name }) => name);
     }
 
-    async function contentTypes() {
+    async function receiptAnswers() {
+      const { client } = getAdminClient();
+      assert.isNotNull(client);
+
+      const { rows } = await db.query(
+        `SELECT r.tenant_id, r.storage_key, f.lines_snapshot
+         FROM public.gift_receipt_files AS r
+         JOIN public.gift_receipt_facts AS f
+           ON f.tenant_id = r.tenant_id AND f.id = r.facts_id
+         WHERE r.status = 'ready' AND r.tenant_id = ANY($1::uuid[])`,
+        [tenants],
+      );
+
+      const receipts = z
+        .array(
+          z.object({
+            tenant_id: z.string(),
+            storage_key: z.string(),
+            lines_snapshot: receiptJsonSchema,
+          }),
+        )
+        .parse(rows);
+
+      return await Promise.all(
+        receipts.map((receipt) =>
+          receiptFilePublication(
+            client,
+            receipt.tenant_id,
+            receipt.storage_key,
+            receipt.lines_snapshot,
+          ),
+        ),
+      );
+    }
+
+    async function keepObjectRows() {
+      const columns =
+        "bucket_id, name, owner_id, version, metadata, user_metadata";
+
+      const { rows } = await db.query<{ kept: string }>(
+        `SELECT json_agg(kept)::text AS kept FROM (
+           SELECT ${columns} FROM storage.objects WHERE bucket_id = ANY($1)
+         ) AS kept`,
+        [[...BUCKETS]],
+      );
+
+      return () =>
+        db.query(
+          `INSERT INTO storage.objects (${columns})
+           SELECT ${columns}
+           FROM json_populate_recordset(NULL::storage.objects, $1::json)`,
+          [rows[0]?.kept],
+        );
+    }
+
+    async function descriptions() {
       const { rows } = await db.query<{ file: string; type: string }>(
-        `SELECT bucket_id || '/' || name AS file, metadata->>'mimetype' AS type
+        `SELECT bucket_id || '/' || name AS file,
+           jsonb_build_object('type', metadata->>'mimetype',
+             'metadata', COALESCE(user_metadata, '{}'))::text AS type
          FROM storage.objects
          WHERE bucket_id = ANY($1) AND NOT starts_with(name, 'tmp/')`,
         [[...BUCKETS]],
@@ -391,6 +456,7 @@ describe.skipIf(!READY)(
           client,
           object.replace("gift-files/", ""),
           bytes,
+          receiptProjectionDigest([]),
         );
       }
 
@@ -484,19 +550,26 @@ describe.skipIf(!READY)(
     it("follows no redirect, whichever request the store sends on", async () => {
       for (const [name, isSentOn] of [
         ["GET", (url: string) => url.includes("/manifests/")],
-        ["GET", (url: string) => url.includes("list-type")],
+        [
+          "GET",
+          (url: string, signed: boolean) => signed && url.includes("list-type"),
+        ],
         ["PUT", () => true],
       ] as const) {
         const elsewhere: string[] = [];
 
-        const front = storageFront(async ({ method, url = "" }) => {
+        const front = storageFront(async ({ method, headers, url = "" }) => {
           if (url.includes("/elsewhere")) {
             elsewhere.push(url);
 
             return "refuse";
           }
 
-          return method === name && isSentOn(url)
+          const signed =
+            headers.authorization !== undefined ||
+            url.includes("X-Amz-Signature");
+
+          return method === name && isSentOn(url, signed)
             ? { sendTo: new URL("/elsewhere", url).href }
             : "pass";
         });
@@ -508,8 +581,8 @@ describe.skipIf(!READY)(
 
         front.close();
         expect(status, output).toBe(1);
-        expect(output).toContain("another address");
         expect(elsewhere).toEqual([]);
+        expect(output).toContain("another address");
       }
 
       await expect(latest()).resolves.toBeNull();
@@ -547,10 +620,16 @@ describe.skipIf(!READY)(
 
     it("copies every file of both organizations, checks it, and brings a wiped primary back byte for byte", async () => {
       const original = await contents();
-      const originalTypes = await contentTypes();
-      expect(new Set(originalTypes.values())).toEqual(
-        new Set(["image/jpeg", "image/png", "application/pdf"]),
-      );
+      const described = await descriptions();
+      expect(
+        [...described.values()].filter((value) =>
+          value.includes("receiptProjection"),
+        ),
+      ).toHaveLength(2);
+      await expect(receiptAnswers()).resolves.toEqual([
+        "permitted",
+        "permitted",
+      ]);
       const copied = await run([...copyArguments(), "--apply"]);
       expect(copied.status, copied.output).toBe(0);
       const manifest = await latest();
@@ -591,7 +670,62 @@ describe.skipIf(!READY)(
       const restored = await run([...restoreArguments, "--apply"]);
       expect(restored.status, restored.output).toBe(0);
       await expect(contents()).resolves.toEqual(original);
-      await expect(contentTypes()).resolves.toEqual(originalTypes);
+      await expect(descriptions()).resolves.toEqual(described);
+      await expect(receiptAnswers()).resolves.toEqual([
+        "permitted",
+        "permitted",
+      ]);
+    });
+
+    it("brings files back under the rows of a restored database", async () => {
+      const original = await contents();
+      const described = await descriptions();
+      const putRowsBack = await keepObjectRows();
+
+      for (const bucket of BUCKETS) {
+        await remove(bucket, await names(bucket));
+      }
+
+      await putRowsBack();
+      await expect(descriptions()).resolves.toEqual(described);
+      const planned = await run(restoreArguments);
+      expect(planned.status, planned.output).toBe(0);
+      expect(planned.output).toContain(`Would restore: ${original.size}`);
+      const restored = await run([...restoreArguments, "--apply"]);
+      expect(restored.status, restored.output).toBe(0);
+      await expect(contents()).resolves.toEqual(original);
+      await expect(descriptions()).resolves.toEqual(described);
+      await expect(receiptAnswers()).resolves.toEqual([
+        "permitted",
+        "permitted",
+      ]);
+    });
+
+    it("finds and repairs a receipt that lost only its metadata", async () => {
+      const described = await descriptions();
+      await db.query(
+        `UPDATE storage.objects SET user_metadata = NULL
+         WHERE bucket_id = 'gift-files' AND name LIKE $1`,
+        [`%${tenants[0]}%`],
+      );
+      const answers = await receiptAnswers();
+      expect(answers.toSorted()).toEqual(["permitted", "withheld"]);
+
+      for (const args of [checkArguments, [...copyArguments(), "--apply"]]) {
+        const { status, output } = await run(args);
+        expect(status, output).toBe(1);
+        expect(output).toContain("custom metadata");
+      }
+
+      const planned = await run(restoreArguments);
+      expect(planned.output).toContain("Would repair the metadata of: 1");
+      const restored = await run([...restoreArguments, "--apply"]);
+      expect(restored.status, restored.output).toBe(0);
+      await expect(descriptions()).resolves.toEqual(described);
+      await expect(receiptAnswers()).resolves.toEqual([
+        "permitted",
+        "permitted",
+      ]);
     });
 
     it("names a missing file and changed bytes, and keeps the newest manifest", async () => {

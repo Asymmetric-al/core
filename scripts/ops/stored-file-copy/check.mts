@@ -8,6 +8,7 @@ import {
   sha256Of,
 } from "./manifest.mts";
 import type { ManifestFile } from "./manifest.mts";
+import { sameMetadata } from "./metadata.mts";
 import { wantedFiles } from "./plan.mts";
 import type { SnapshotSource } from "./snapshot.mts";
 import type { FileStore } from "./store.mts";
@@ -45,6 +46,14 @@ export async function runCheck({
       );
     }
 
+    const metadata = snapshot.objects.get(file.bucket)?.get(file.key);
+
+    if (metadata !== undefined && !sameMetadata(metadata, file.metadata)) {
+      failures.push(
+        `${nameOf(file)}: its custom metadata in the primary is not what the manifest holds`,
+      );
+    }
+
     if (purged.has(id)) {
       notes.push(
         `${nameOf(file)}: purged in the primary; the next copy removes it`,
@@ -74,7 +83,7 @@ export async function runCheck({
       continue;
     }
 
-    for (const key of snapshot.objects.get(kind.bucket) ?? []) {
+    for (const key of snapshot.objects.get(kind.bucket)?.keys() ?? []) {
       const file = {
         bucket: kind.bucket,
         key,
@@ -96,6 +105,10 @@ export async function runCheck({
       if (stored === null) {
         failures.push(
           `${nameOf(file)}: it disappeared from the second store during this check`,
+        );
+      } else if (stored === "unreadable") {
+        failures.push(
+          `${nameOf(file)}: the second store records it and cannot read its bytes`,
         );
       } else if (sha256Of(stored.bytes) !== file.sha256) {
         failures.push(

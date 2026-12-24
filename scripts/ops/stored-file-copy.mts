@@ -11,9 +11,8 @@ import {
   assertNoOutsideProxy,
   createS3Store,
   loopbackEndpoint,
-  openS3Client,
 } from "./stored-file-copy/store.mts";
-import type { FileStore } from "./stored-file-copy/store.mts";
+import { createTargetStore } from "./stored-file-copy/target.mts";
 
 const USAGE = `Usage: bun scripts/ops/stored-file-copy.mts <copy|check|restore> [options]
 
@@ -21,10 +20,12 @@ copy     --database-url-env NAME, --source-*, --copy-*, [--apply]
 check    --database-url-env NAME, --copy-*, [--bytes]
 restore  --target-*, --copy-*, [--apply]
 
-Each of source, target and copy is an S3 endpoint on this machine:
+Each of source and copy is an S3 endpoint on this machine:
   --<store>-endpoint URL    --<store>-region NAME (us-east-1)
   --<store>-key-id-env NAME --<store>-key-env NAME
 The second store also takes --copy-bucket NAME.
+The target is the Supabase project that lost files, on this machine:
+  --target-url URL          --target-service-key-env NAME
 Options that end in -env name a variable that holds the value.
 Without --apply, copy and restore write nothing and say what they would do.`;
 
@@ -46,10 +47,8 @@ const storeOptions = {
     "source-key-env": text,
   },
   target: {
-    "target-endpoint": text,
-    "target-region": text,
-    "target-key-id-env": text,
-    "target-key-env": text,
+    "target-url": text,
+    "target-service-key-env": text,
   },
 };
 
@@ -110,7 +109,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
     return value;
   };
 
-  const storage = (side: "source" | "target" | "copy") => {
+  const storage = (side: "source" | "copy") => {
     const settings = {
       endpoint: loopbackEndpoint(
         `--${side}-endpoint`,
@@ -123,11 +122,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
 
     return {
       endpoint: settings.endpoint,
-      open: async (bucket: string) =>
-        createS3Store(
-          openS3Client({ ...settings, bucket }),
-          `${settings.endpoint.replace(/\/+$/, "")}/${bucket}`,
-        ),
+      open: (bucket: string) => createS3Store({ ...settings, bucket }),
     };
   };
 
@@ -141,19 +136,19 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
   };
 }
 
-async function openBuckets(open: (bucket: string) => Promise<FileStore>) {
-  const stores = new Map<string, FileStore>();
+function openBuckets<Store extends object>(open: (bucket: string) => Store) {
+  const stores = new Map<string, Store>();
 
   for (const { bucket, action } of STORED_FILE_KINDS) {
     if (action === "copy") {
-      stores.set(bucket, await open(bucket));
+      stores.set(bucket, open(bucket));
     }
   }
 
   return (bucket: string) => {
     const store = stores.get(bucket);
 
-    if (!store) {
+    if (store === undefined) {
       throw new Error(`The manifest names ${bucket}, which is not copied.`);
     }
 
@@ -188,8 +183,18 @@ export async function runCli(
   }
 
   if (options.command === "restore") {
-    const target = await openBuckets(options.storage("target").open);
-    const copy = await copyStorage.open(copyBucket);
+    const url = loopbackEndpoint(
+      "--target-url",
+      options.required("target-url"),
+    );
+
+    const serviceKey = options.fromEnv("target-service-key-env");
+
+    const target = openBuckets((bucket) =>
+      createTargetStore({ url, serviceKey, bucket }),
+    );
+
+    const copy = copyStorage.open(copyBucket);
 
     const outcome = await runRestore({
       copy,
@@ -203,7 +208,8 @@ export async function runCli(
         "# Restore of stored files",
         `Manifest: ${outcome.manifestKey}, complete to ${outcome.completeTo}`,
         `${outcome.applied ? "Restored" : "Would restore"}: ${outcome.restored}`,
-        `Already there with the same bytes: ${outcome.present}`,
+        `${outcome.applied ? "Repaired" : "Would repair"} the metadata of: ${outcome.repaired}`,
+        `Already there with the same bytes and metadata: ${outcome.present}`,
         ...listed("Failures:", outcome.failures),
       ].join("\n"),
     );
@@ -219,7 +225,7 @@ export async function runCli(
   const source = await connectSnapshotSource(databaseUrl);
 
   try {
-    const copy = await copyStorage.open(copyBucket);
+    const copy = copyStorage.open(copyBucket);
 
     if (sourceStorage === null) {
       const outcome = await runCheck({
@@ -246,7 +252,7 @@ export async function runCli(
 
     const outcome = await runCopy({
       source,
-      primary: await openBuckets(sourceStorage.open),
+      primary: openBuckets(sourceStorage.open),
       copy,
       copyBucketInSource:
         sourceStorage.endpoint === copyStorage.endpoint

@@ -2,6 +2,8 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
+import { customMetadata } from "./metadata.mts";
+import type { CustomMetadata } from "./metadata.mts";
 import { STORED_FILE_KINDS, copiedKinds } from "./kinds.mts";
 
 const LOCK_ID = 26_830_002;
@@ -27,7 +29,7 @@ export interface Snapshot {
   takenAt: string;
   buckets: string[];
   rows: Map<string, FileRow[]>;
-  objects: Map<string, Set<string>>;
+  objects: Map<string, Map<string, CustomMetadata>>;
   leftOut: Map<string, number>;
 }
 
@@ -49,22 +51,23 @@ async function takeSnapshot(db: Client): Promise<Snapshot> {
     .parse(heads);
 
   const rows = new Map<string, FileRow[]>();
-  const objects = new Map<string, Set<string>>();
+  const objects = new Map<string, Map<string, CustomMetadata>>();
 
   for (const kind of copiedKinds()) {
     const stored = await db.query(
-      `SELECT name FROM storage.objects
+      `SELECT name, to_jsonb(o)->'user_metadata' AS metadata
+       FROM storage.objects AS o
        WHERE bucket_id = $1 AND ($2 = '' OR NOT starts_with(name, $2))`,
       [kind.bucket, kind.temporaryPrefix ?? ""],
     );
 
     objects.set(
       kind.bucket,
-      new Set(
+      new Map(
         z
-          .array(z.object({ name: z.string() }))
+          .array(z.object({ name: z.string(), metadata: customMetadata }))
           .parse(stored.rows)
-          .map(({ name }) => name),
+          .map(({ name, metadata }) => [name, metadata]),
       ),
     );
 

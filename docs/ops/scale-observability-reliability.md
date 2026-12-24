@@ -151,8 +151,9 @@ Rules:
 
 A database backup holds the rows about files and not the files.
 `scripts/ops/stored-file-copy.mts` copies the files to a second store, checks
-that copy, and puts it back. It runs outside the applications and speaks S3 to
-both stores.
+that copy, and puts it back. It runs outside the applications. It reads the
+primary and keeps the second store over S3, and it restores through the Storage
+API, because an S3 upload changes the spelling of a file's custom metadata.
 
 **It is not switched on.** Nothing schedules it, no second store exists, and it
 refuses every address that is not on this machine. A hosted copy needs a store
@@ -196,9 +197,13 @@ bun run stored-files:copy copy --database-url-env DATABASE_URL \
 - **`check`** takes the same `--database-url-env` and `--copy-*` options and
   changes nothing. It compares the manifest with the database and with what the
   second store holds. `--bytes` also reads every file and compares its digest.
-- **`restore`** takes `--target-*` in place of `--source-*` and no database. It
-  puts back each file the Storage lacks and reads it again. A file whose bytes
-  differ is named, left alone, and fails the run. The buckets must exist first.
+- **`restore`** takes no database and no `--source-*`. The project that lost the
+  files is `--target-url` (for the local stack `http://127.0.0.1:54321`), with
+  its service key in the variable that `--target-service-key-env` names. It puts
+  back each file the Storage lacks, also where the database still has the file's
+  row, and reads it again. A file whose bytes are there and whose custom metadata
+  is gone gets its metadata back. A file whose bytes or metadata differ is named,
+  left alone, and fails the run. The buckets must exist first.
 
 Without `--apply`, `copy` and `restore` write nothing and say what they would
 do. Each command ends with a failure when something is wrong and names the
@@ -215,13 +220,18 @@ is recorded, also when both stores have lost it. Each `copy` and `check` then
 ends with a failure that names it, and so does `restore --apply`. When a row
 still needs the file, `copy` writes no manifest at all.
 
+A file's custom metadata is held to the same rule as its bytes. Core reads it: a
+receipt without its `receiptProjection` is withheld from the donor. `copy` and
+`check` fail when the primary's metadata is not what the last manifest holds;
+`restore --apply` puts it back when it is missing.
+
 The script follows no redirect and refuses a proxy on another machine.
 `restore` keeps a file's content type and not its cache lifetime.
 
 ### What the manifest means
 
-A manifest lists every copied file with its size, digest and content type, and
-the time it is **complete to**. That time is the database's own clock, taken
+A manifest lists every copied file with its size, digest, content type and
+custom metadata, and the time it is **complete to**. That time is the database's own clock, taken
 before the first file is copied. Every file that a row committed by then needs is
 in the second store and was proved there. A run that fails or is stopped writes
 no manifest, and the previous one stays the newest. Each manifest is a new
@@ -392,8 +402,9 @@ until somebody responsible has decided.
   row, and `restore` without `--apply` then reads each of those files in the new
   Storage. It names a file that differs, but only counts the missing ones, and
   missing files alone do not make it fail. This step passes only when it ends
-  without a failure **and** says `Would restore: 0`. `restore --apply` puts the
-  missing files back and names every file it could not. Without a second copy,
+  without a failure **and** says both `Would restore: 0` and
+  `Would repair the metadata of: 0`. `restore --apply` puts files and metadata
+  back and names every file it could not. Without a second copy,
   Core has no tool for this check.
 - End every session, so a session that was revoked after the restore point does
   not come back.
