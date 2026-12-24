@@ -1,4 +1,4 @@
--- Down for 20270357361700_al2671_settle_monthly_requests.sql.
+-- Down for 20270357363200_al2671_settle_monthly_requests.sql.
 -- Removes the staff command and the items of the eight monthly kinds, before the
 -- earlier policy, which would show them to every staff member, comes back. Tasks
 -- keep their state: one that staff dismissed or settled stays closed, and its
