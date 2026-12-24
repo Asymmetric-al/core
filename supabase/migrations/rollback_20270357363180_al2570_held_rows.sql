@@ -1,143 +1,19 @@
--- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the table and the function this file creates. It replaces two functions with their signatures, owners and grants unchanged. issue=AL-2570
--- LOCK-REVIEWED: issue=AL-2570 The new table is empty and its keys scan no row. public.imports_migration_staged_rows is empty: no kind of import is switched on for any organization and People import has no live owner.
--- AL-2570 (P30-E13). Phase 30: rows that are held for review when an import is checked.
---
--- 1. public.imports_migration_held_rows: one record for each held row of a plan. It names
---    the record the row matches, its revision, and the person the check ran for, so that
---    #2579 can offer the row to somebody who may see that record. It gives no reason for
---    the hold. Its state goes from held to reviewed or expired and never back.
--- 2. tenant_guard.record_import_plan_rows, with the same signature: it takes the record of a
---    held row and writes it here, in the transaction that stores the row as held. The
---    staged row itself names no record.
--- 3. tenant_guard.read_import_plan_chunk, with the same signature: a part of the rows also says
---    which file, which version of the columns and which revisions of the fields and their rules
---    its plan was made from. They come from the stored plan, not from the import.
---
--- The record is written with the row and not at Confirm: Confirm then needs no owner and no
--- protected fact, and a held row without its record cannot exist. A record of an older check
--- stays held for good. It never comes up for review, because its state can move only while
--- its plan is the confirmed plan of the import, and that plan never changes after Confirm.
---
--- No function returns a row of this table, and no client role holds a grant on it.
---
--- Locks: the two foreign keys take SHARE ROW EXCLUSIVE on public.tenants and on
--- public.imports_migration_staged_rows until COMMIT. Each lock waits at most five seconds.
--- The field policy insert takes ROW EXCLUSIVE.
---
--- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing. This file has
--- committed when this read-only check is true:
---   SELECT to_regclass('public.imports_migration_held_rows') IS NOT NULL;
--- Down: rollback_20270357373000_al2570_held_rows.sql, only while no row is held. After the first one,
--- repair forward.
+-- Rollback of 20270357363180_al2570_held_rows.sql.
+-- It refuses once a row is held: its record is the only place that says which record it
+-- matches. Run it before the rollback of 20270357360500_al2561_review_plan.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-CREATE TABLE public.imports_migration_held_rows (
-  tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
-  environment text NOT NULL CHECK (environment IN ('production', 'preview')),
-  import_id uuid NOT NULL,
-  plan_revision integer NOT NULL,
-  row_number integer NOT NULL,
-  record_id uuid NOT NULL CHECK (record_id <> '00000000-0000-0000-0000-000000000000'),
-  record_revision text NOT NULL CHECK (record_revision <> ''),
-  state text NOT NULL CHECK (state IN ('held', 'reviewed', 'expired')),
-  prepared_by uuid NOT NULL CHECK (prepared_by <> '00000000-0000-0000-0000-000000000000'),
-  held_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
-  retention_class public.imports_migration_retention_class NOT NULL
-    CHECK (retention_class = 'run_staging'),
-  PRIMARY KEY (tenant_id, environment, import_id, plan_revision, row_number),
-  CONSTRAINT imports_migration_held_rows_row_fkey
-    FOREIGN KEY (tenant_id, environment, import_id, plan_revision, row_number)
-    REFERENCES public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, row_number)
-    ON DELETE RESTRICT
-);
-
-COMMENT ON TABLE public.imports_migration_held_rows IS
-  'Each row of a plan that is held for review (AL-2570). tenant_guard grants: SELECT, INSERT on public.imports_migration_held_rows';
-ALTER TABLE public.imports_migration_held_rows ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.imports_migration_held_rows FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.imports_migration_held_rows
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT, INSERT ON TABLE public.imports_migration_held_rows TO tenant_guard;
-CREATE POLICY tenant_guard_isolation ON public.imports_migration_held_rows
-  FOR ALL TO tenant_guard
-  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
-  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-
-CREATE FUNCTION private.guard_imports_migration_held_row()
-RETURNS trigger
-LANGUAGE plpgsql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
+LOCK TABLE public.imports_migration_held_rows IN ACCESS EXCLUSIVE MODE;
+DO $unused$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.state <> 'held' THEN
-      RAISE EXCEPTION 'imports_migration_held_row_starts_held' USING ERRCODE = '23514';
-    END IF;
-
-    RETURN NEW;
+  IF EXISTS (SELECT FROM public.imports_migration_held_rows) THEN
+    RAISE EXCEPTION 'A row is held for review. Keep its record and repair forward.';
   END IF;
-
-  IF (NEW.tenant_id, NEW.environment, NEW.import_id, NEW.plan_revision, NEW.row_number, NEW.record_id,
-      NEW.record_revision, NEW.prepared_by, NEW.held_at, NEW.retention_class)
-     IS DISTINCT FROM
-     (OLD.tenant_id, OLD.environment, OLD.import_id, OLD.plan_revision, OLD.row_number, OLD.record_id,
-      OLD.record_revision, OLD.prepared_by, OLD.held_at, OLD.retention_class) THEN
-    RAISE EXCEPTION 'imports_migration_held_row_is_fixed' USING ERRCODE = '23514';
-  END IF;
-
-  IF NEW.state <> OLD.state AND NOT EXISTS (
-    SELECT FROM public.imports_migration_imports AS i
-     WHERE i.tenant_id = NEW.tenant_id
-       AND i.environment = NEW.environment
-       AND i.id = NEW.import_id
-       AND i.plan_revision = NEW.plan_revision
-       AND i.confirmed_at IS NOT NULL) THEN
-    RAISE EXCEPTION 'imports_migration_held_row_is_not_of_the_confirmed_plan' USING ERRCODE = '23514';
-  END IF;
-
-  RETURN NEW;
 END;
-$$;
-
-ALTER FUNCTION private.guard_imports_migration_held_row() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.guard_imports_migration_held_row()
-  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-
-CREATE TRIGGER imports_migration_held_rows_guard
-  BEFORE INSERT OR UPDATE ON public.imports_migration_held_rows
-  FOR EACH ROW EXECUTE FUNCTION private.guard_imports_migration_held_row();
-ALTER TABLE public.imports_migration_held_rows
-  ENABLE ALWAYS TRIGGER imports_migration_held_rows_guard;
-CREATE TRIGGER imports_migration_held_rows_forward_only
-  AFTER UPDATE ON public.imports_migration_held_rows
-  FOR EACH ROW EXECUTE FUNCTION private.imports_migration_forward_only(
-    'state',
-    '{"states": ["held", "reviewed", "expired"], "forward": ["held>reviewed", "held>expired"], "terminal": ["reviewed", "expired"]}');
-ALTER TABLE public.imports_migration_held_rows
-  ENABLE ALWAYS TRIGGER imports_migration_held_rows_forward_only;
-CREATE TRIGGER imports_migration_held_rows_no_truncate
-  BEFORE TRUNCATE ON public.imports_migration_held_rows
-  FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
-ALTER TABLE public.imports_migration_held_rows
-  ENABLE ALWAYS TRIGGER imports_migration_held_rows_no_truncate;
-
--- One column name has one category in the manifest, and site_domains.state is public. No surface
--- shows this column; the manifest adds its semantic category, internal.
-INSERT INTO public.field_policies
-  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT 'imports_migration_held_rows', field_key, surface, false, false, false,
-       (CASE field_key WHEN 'state' THEN 'public' ELSE 'internal' END)::public.field_sensitivity_category
-  FROM unnest(ARRAY[
-    'tenant_id', 'environment', 'import_id', 'plan_revision', 'row_number', 'record_id', 'record_revision',
-    'state', 'prepared_by', 'held_at', 'retention_class'
-  ]) AS field (field_key)
- CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
-ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+$unused$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -174,15 +50,6 @@ BEGIN
 
   IF pg_catalog.jsonb_typeof(p_rows) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'imports: the rows are not a list' USING ERRCODE = '22023';
-  END IF;
-
-  IF EXISTS (
-    SELECT FROM pg_catalog.jsonb_to_recordset(p_rows)
-             AS g (planned text, held_record_id uuid, held_record_revision text)
-     WHERE pg_catalog.num_nonnulls(g.held_record_id, g.held_record_revision)
-           <> CASE g.planned WHEN 'held' THEN 2 ELSE 0 END) THEN
-    RAISE EXCEPTION 'imports: a held row, and no other row, names the record it is held for'
-      USING ERRCODE = '22023';
   END IF;
 
   v_from := (v_lease.chunk_key::bigint - 2) * v_lease.chunk_size;
@@ -300,16 +167,6 @@ BEGIN
     RAISE EXCEPTION 'imports: a row is not in this chunk of the plan' USING ERRCODE = '22023';
   END IF;
 
-  INSERT INTO public.imports_migration_held_rows (
-    tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state,
-    prepared_by, retention_class
-  )
-  SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.checking_revision, g.row_number,
-         g.held_record_id, g.held_record_revision, 'held', v_import.checking_profile_id, 'run_staging'
-    FROM pg_catalog.jsonb_to_recordset(p_rows)
-           AS g (row_number integer, planned text, held_record_id uuid, held_record_revision text)
-   WHERE g.planned = 'held';
-
   RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'tenant_id', v_import.tenant_id);
 END;
 $$;
@@ -372,17 +229,6 @@ BEGIN
          AND p.environment = v_import.environment
          AND p.import_id = v_import.id
          AND p.revision = v_import.checking_revision),
-    'source', (
-      SELECT pg_catalog.jsonb_build_object(
-               'file_id', p.content::json ->> 'sourceRef',
-               'mapping_version', p.mapping_version,
-               'catalog_revision', p.content::json #>> '{revisions,catalog}',
-               'policy_revision', p.content::json #>> '{revisions,policy}')
-        FROM public.imports_migration_plan_revisions AS p
-       WHERE p.tenant_id = v_import.tenant_id
-         AND p.environment = v_import.environment
-         AND p.import_id = v_import.id
-         AND p.revision = v_import.checking_revision),
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
@@ -401,6 +247,12 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+DELETE FROM public.field_policies
+ WHERE record_type = 'imports_migration_held_rows';
+
+DROP TABLE public.imports_migration_held_rows;
+DROP FUNCTION private.guard_imports_migration_held_row();
 
 NOTIFY pgrst, 'reload schema';
 

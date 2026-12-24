@@ -13,7 +13,7 @@ import {
 } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const NAME = "20270357373000_al2570_held_rows.sql";
+const NAME = "20270357363180_al2570_held_rows.sql";
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 
 const readMigration = (name: string) =>
