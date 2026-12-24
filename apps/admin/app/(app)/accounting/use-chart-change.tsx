@@ -16,7 +16,7 @@ import type { ChangeRules, ChangeTitles, Fate, Sent } from "./use-change";
 const TITLES: Record<ChartChange["kind"], ChangeTitles> = {
   add: {
     refused: "Your account wasn’t added",
-    lost: "The new account isn’t confirmed",
+    lost: "Your account isn’t confirmed",
     saved: "The account was added",
   },
   change: {
@@ -30,8 +30,8 @@ const TITLES: Record<ChartChange["kind"], ChangeTitles> = {
     saved: "The account was retired",
   },
   designate: {
-    refused: "Your designation wasn’t saved",
-    lost: "The designation isn’t confirmed",
+    refused: "Your decision wasn’t saved",
+    lost: "Your decision isn’t confirmed",
     saved: "The designation was saved",
   },
 };

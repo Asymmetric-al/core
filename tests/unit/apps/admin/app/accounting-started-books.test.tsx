@@ -639,7 +639,7 @@ describe("AL-3702: what the board set aside", () => {
       designatedCents: "7000",
     });
     click(view, "Save decision");
-    await view.findByText("Your designation wasn’t saved");
+    await view.findByText("Your decision wasn’t saved");
     expect(view.getByText(CHART_CHANGED)).toBeTruthy();
   });
 
@@ -664,7 +664,7 @@ describe("AL-3702: what the board set aside", () => {
     await view.findAllByText("$10,000.00");
     answers.write = stale;
     click(view, "Save decision");
-    await view.findByText("Your designation wasn’t saved");
+    await view.findByText("Your decision wasn’t saved");
     expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 1 });
     expect(view.getByText(CHART_CHANGED)).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
