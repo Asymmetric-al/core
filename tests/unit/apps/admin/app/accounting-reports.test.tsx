@@ -320,6 +320,10 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       expect(amounts(table, row), String(row)).toEqual([amount]);
     }
 
+    expect(
+      within(table).queryByRole("rowheader", { name: "Other assets" }),
+    ).toBeNull();
+
     const loans = await tableOf(view, /^Loans between funds/u);
     expect(amounts(loans, "General")).toEqual(["$200.00", "$0.00"]);
     expect(amounts(loans, /^A missionary’s fund/u)).toEqual([
@@ -362,6 +366,12 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     ] as const) {
       expect(amounts(table, row), String(row)).toEqual(columns);
     }
+
+    const netAssets = within(table)
+      .getByRole("rowheader", { name: "Net assets" })
+      .closest("tbody");
+
+    expect(within(netAssets ?? table).queryByText("Total expenses")).toBeNull();
 
     const funds = await tableOf(view, /^Each fund/u);
     expect(amounts(funds, "General")).toEqual([

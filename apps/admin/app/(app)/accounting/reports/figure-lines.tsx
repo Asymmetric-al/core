@@ -112,7 +112,9 @@ function Lines({
     return (
       <Alert variant="warning">
         <RefreshCw aria-hidden="true" />
-        <AlertTitle>Your books changed since this report was read</AlertTitle>
+        <AlertTitle className="line-clamp-none">
+          Your books changed since this report was read
+        </AlertTitle>
         <AlertDescription>
           <Button
             type="button"
@@ -159,7 +161,9 @@ function Lines({
       {addsUp ? null : (
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>What was read doesn’t add up to the figure</AlertTitle>
+          <AlertTitle className="line-clamp-none">
+            What was read doesn’t add up to the figure
+          </AlertTitle>
           <AlertDescription>
             Read the report again. If you still see this, contact support.
           </AlertDescription>

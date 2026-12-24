@@ -31,7 +31,7 @@ export function WorkingReport({ reasons }: { reasons: readonly string[] }) {
   return (
     <Alert role="note" aria-labelledby={titleId}>
       <Hourglass aria-hidden="true" />
-      <AlertTitle id={titleId}>
+      <AlertTitle id={titleId} className="line-clamp-none">
         This is a working report: its figures can still change
       </AlertTitle>
       <AlertDescription>
@@ -60,7 +60,7 @@ export function NewerEntries({
   return newer > 0 ? (
     <Alert variant="warning" role="status">
       <RefreshCw aria-hidden="true" />
-      <AlertTitle>
+      <AlertTitle className="line-clamp-none">
         {entriesInWords(newer)} came in since this report was read
       </AlertTitle>
       <AlertDescription>

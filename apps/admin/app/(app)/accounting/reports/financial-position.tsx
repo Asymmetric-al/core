@@ -80,17 +80,21 @@ export function FinancialPosition({
           <Accounts rows={shown.cash} />
           <Total title="Total cash" figure={shown.cashTotal} />
         </RowGroup>
-        <RowGroup title="Other assets" width={WIDTH}>
-          <Accounts rows={shown.otherAssets} />
-          {shown.unmatchedLoans ? (
-            <Total
-              inner
-              title="Loans between funds that don’t match"
-              figure={shown.unmatchedLoans}
-            />
-          ) : null}
+        {shown.otherAssets.length > 0 || shown.unmatchedLoans ? (
+          <RowGroup title="Other assets" width={WIDTH}>
+            <Accounts rows={shown.otherAssets} />
+            {shown.unmatchedLoans ? (
+              <Total
+                inner
+                title="Loans between funds that don’t match"
+                figure={shown.unmatchedLoans}
+              />
+            ) : null}
+          </RowGroup>
+        ) : null}
+        <TableBody>
           <Total title="Total assets" figure={shown.assets} />
-        </RowGroup>
+        </TableBody>
         <RowGroup title="Liabilities" width={WIDTH}>
           <Accounts rows={shown.liabilities} />
           <Total title="Total liabilities" figure={shown.liabilitiesTotal} />

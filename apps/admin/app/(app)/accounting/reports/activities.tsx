@@ -85,7 +85,7 @@ function FundTable({
                 <RowHead>
                   <Link
                     href={hrefOf(fund.fundId)}
-                    className="underline underline-offset-4 print:no-underline"
+                    className="inline-block py-1 underline underline-offset-4 print:no-underline"
                   >
                     {name}
                   </Link>
@@ -175,8 +175,10 @@ export function Activities({
             />
           </RowGroup>
         ))}
-        <RowGroup title="Net assets" width={WIDTH}>
+        <TableBody>
           <Total title="Total expenses" columns={shown.expensesTotal} />
+        </TableBody>
+        <RowGroup title="Net assets" width={WIDTH}>
           <Total title="Change in net assets" columns={shown.change} />
           <Total title="Net assets at the start" columns={shown.start} />
           {shown.opening ? (

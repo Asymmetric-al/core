@@ -116,8 +116,8 @@ export function RowHead({
       <div
         className={
           strong
-            ? "min-w-36 whitespace-normal wrap-anywhere"
-            : "min-w-36 font-normal whitespace-normal wrap-anywhere"
+            ? "min-w-36 py-2 whitespace-normal wrap-anywhere"
+            : "min-w-36 py-2 font-normal whitespace-normal wrap-anywhere"
         }
       >
         {children}
