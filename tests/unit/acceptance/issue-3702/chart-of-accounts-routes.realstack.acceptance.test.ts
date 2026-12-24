@@ -52,7 +52,8 @@ import {
   callChart,
   chartServiceFor,
 } from "./chart-of-accounts-harness";
-import { NATIVE, prepare } from "./native-books-harness";
+import { NATIVE } from "./native-books-answers";
+import { prepare } from "./native-books-harness";
 
 const CHART_NAMES = new Set([
   "read_accounting_chart",

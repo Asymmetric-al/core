@@ -43,13 +43,15 @@ import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   AFTER_NEXT_OPENING,
   ANSWERS,
+  LAST_OPENING,
+  NEXT_OPENING,
+  OPENING,
+} from "./native-books-answers";
+import {
   BOOKS_CALLS,
   DECISIONS,
   DESTINATIONS,
-  LAST_OPENING,
-  NEXT_OPENING,
   NOTHING,
-  OPENING,
   PREPARATIONS,
   TABLES,
   abandon,

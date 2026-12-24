@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import type { JsonObject } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
@@ -67,11 +67,8 @@ import {
   whileUsed,
 } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
+import { ANSWERS, CHART, NATIVE, NATIVE_POLICY } from "./native-books-answers";
 import {
-  ANSWERS,
-  CHART,
-  NATIVE,
-  NATIVE_POLICY,
   abandon,
   approval,
   approve,
@@ -334,7 +331,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it.each<[string, unknown, string]>([
+      it.each<[string, Json, string]>([
         ["no list", {}, "chart_malformed"],
         ["an entry that is no account", ["1000"], "chart_malformed"],
         [

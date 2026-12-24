@@ -184,6 +184,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "admit_own_media_finalize.asset_id": "missionary photo",
+    "change_accounting_account.chart_entry_id":
+      "private.accounting_accounts:account_id",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -204,6 +206,8 @@ const NAMED_ROW = new Map<string, string | null>(
       "public.staged_gifts:updated_at",
     "relink_staged_gift_donor.expected_updated_at":
       "public.staged_gifts:updated_at",
+    "record_board_designation.designation_id":
+      "private.accounting_board_designations:designation_id",
     "review_staged_gift_allocations.expected_updated_at":
       "public.staged_gifts:updated_at",
   }),
@@ -221,6 +225,8 @@ const NEW_ROW_ID = new Map(
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
     "approve_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "change_accounting_account.command_id":
+      "private.accounting_accounts:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -235,6 +241,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_preparations:command_id",
     "publish_workspace_guide.command_id":
       "public.workspace_guide_releases:command_id",
+    "record_board_designation.command_id":
+      "private.accounting_board_designations:command_id",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
@@ -406,6 +414,10 @@ const VALUES = new Map<string, Json>(
     ).toISOString(),
     "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
     "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "change_accounting_account.action": "change",
+    "change_accounting_account.chart_role": "bank",
+    "change_accounting_account.name": "Main bank account",
+    "change_accounting_account.number": "1000",
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
@@ -452,6 +464,10 @@ const VALUES = new Map<string, Json>(
     "preview_recurring_pause.resumes_on": null,
     "read_contribution_change_approvals.by_donation": false,
     "react_to_ministry_update.kind": "like",
+    "record_board_designation.amount_cents": 200_000,
+    "record_board_designation.decided_by": "The board",
+    "record_board_designation.decided_on": "2026-02-15",
+    "record_board_designation.name": "Building reserve",
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",

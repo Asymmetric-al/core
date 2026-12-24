@@ -28,10 +28,9 @@ import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import type { Org } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import { CHART, OPENING } from "./native-books-answers";
 import {
-  CHART,
   NOTHING,
-  OPENING,
   bookEffects,
   booksServiceFor,
   callBooks,
