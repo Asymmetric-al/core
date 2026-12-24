@@ -205,7 +205,7 @@ CREATE TABLE public.imports_migration_row_outcomes (
   row_number integer NOT NULL CHECK (row_number > 0),
   outcome text NOT NULL CHECK (outcome IN ('added', 'not_added')),
   reason_code text CHECK (reason_code ~ '^[a-z][a-z0-9_]{0,79}$'),
-  person_id uuid,
+  added_person_id uuid,
   recorded_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   retention_class public.imports_migration_retention_class NOT NULL
     CHECK (retention_class = 'run_evidence'),
@@ -214,8 +214,8 @@ CREATE TABLE public.imports_migration_row_outcomes (
     FOREIGN KEY (tenant_id, environment, import_id)
     REFERENCES public.imports_migration_imports (tenant_id, environment, id) ON DELETE RESTRICT,
   CONSTRAINT imports_migration_row_outcomes_result_check
-    CHECK (CASE outcome WHEN 'added' THEN person_id IS NOT NULL AND reason_code IS NULL
-                        ELSE person_id IS NULL AND reason_code IS NOT NULL END)
+    CHECK (CASE outcome WHEN 'added' THEN added_person_id IS NOT NULL AND reason_code IS NULL
+                        ELSE added_person_id IS NULL AND reason_code IS NOT NULL END)
 );
 
 CREATE FUNCTION private.guard_imports_migration_import()
@@ -509,7 +509,7 @@ SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
     ('imports_migration_plan_revisions', 'care', ARRAY['content']),
     ('imports_migration_staged_rows', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'plan_revision', 'row_number', 'position', 'planned', 'retention_class']),
     ('imports_migration_staged_rows', 'care', ARRAY['content']),
-    ('imports_migration_row_outcomes', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'row_number', 'reason_code', 'person_id', 'recorded_at', 'retention_class']),
+    ('imports_migration_row_outcomes', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'row_number', 'reason_code', 'added_person_id', 'recorded_at', 'retention_class']),
     ('imports_migration_row_outcomes', 'care', ARRAY['outcome'])
   ) AS field (record_type, category, field_keys)
  CROSS JOIN LATERAL pg_catalog.unnest(field.field_keys) AS key (field_key)

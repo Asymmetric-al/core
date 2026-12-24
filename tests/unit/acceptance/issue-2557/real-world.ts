@@ -248,6 +248,31 @@ export async function realWorld(db: Client): Promise<RealWorld> {
   };
 }
 
+const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
+
+export async function committedRows(db: Client) {
+  const found: Record<string, number> = {};
+
+  for (const table of [
+    ...RECORDS,
+    "public.imports_migration_switch_changes",
+    "public.imports_migration_gate_evidence",
+    GLOBAL_EVIDENCE,
+    "public.tenants",
+    "authz.memberships",
+    "authz.platform_operators",
+    "auth.users",
+  ]) {
+    const { rows } = await db.query(
+      `select count(*)::int as count from ${table}`,
+    );
+
+    found[table] = z.object({ count: z.number() }).parse(rows[0]).count;
+  }
+
+  return found;
+}
+
 export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
     ...RECORDS.toReversed(),
@@ -260,7 +285,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const { rows } = await db.query(
     `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
        from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
-    [tables],
+    [[...tables, GLOBAL_EVIDENCE]],
   );
 
   const triggers = z
@@ -293,6 +318,10 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
       tenants,
     ]);
   }
+
+  await db.query(`delete from ${GLOBAL_EVIDENCE} where operator_id = $1`, [
+    operatorId,
+  ]);
 
   for (const { table, name, always } of triggers) {
     await db.query(

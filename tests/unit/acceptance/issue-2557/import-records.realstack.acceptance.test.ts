@@ -25,6 +25,7 @@ import {
   addMember,
   callAs,
   codeOf,
+  committedRows,
   realWorld,
   RECORDS,
   removeWorld,
@@ -149,7 +150,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   ) =>
     await attempt(
       "postgres",
-      `insert into ${OUTCOMES} (environment, import_id, retention_class, tenant_id, row_number, outcome, person_id, reason_code)
+      `insert into ${OUTCOMES} (environment, import_id, retention_class, tenant_id, row_number, outcome, added_person_id, reason_code)
        values (${EVIDENCE}, $1, $3, $4, $5, $6)`,
       [
         tenant,
@@ -825,6 +826,7 @@ describe.skipIf(!ADMIN_URL)("#2557 two confirms at the same moment", () => {
   });
 
   it("start one import, and both answers name it", async () => {
+    const before = await committedRows(watcher);
     await db.query("begin");
     const world = await realWorld(db);
 
@@ -889,5 +891,7 @@ describe.skipIf(!ADMIN_URL)("#2557 two confirms at the same moment", () => {
       await Promise.all([db.query("rollback"), other.query("rollback")]);
       await removeWorld(db, world);
     }
+
+    await expect(committedRows(watcher)).resolves.toEqual(before);
   }, 30_000);
 });

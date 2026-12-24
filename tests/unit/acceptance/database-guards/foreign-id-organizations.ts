@@ -879,6 +879,17 @@ const releaseHead = ({ rows }: Organization, name: string): Row => {
 };
 
 const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
+  [
+    "people import switch",
+    "public.imports_migration_switch_changes",
+    ({ operator }) => ({
+      ...runEvidence,
+      target: "people_import",
+      was_on: false,
+      is_on: true,
+      operator_id: operator.user,
+    }),
+  ],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],

@@ -12952,7 +12952,7 @@
         "public": "---",
         "export": "---"
       },
-      "person_id": {
+      "added_person_id": {
         "type": "uuid",
         "nullable": true,
         "category": "internal",

@@ -8491,10 +8491,10 @@ export type Database = {
       };
       imports_migration_row_outcomes: {
         Row: {
+          added_person_id: string | null;
           environment: string;
           import_id: string;
           outcome: string;
-          person_id: string | null;
           reason_code: string | null;
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8503,10 +8503,10 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          added_person_id?: string | null;
           environment: string;
           import_id: string;
           outcome: string;
-          person_id?: string | null;
           reason_code?: string | null;
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8514,10 +8514,10 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
+          added_person_id?: string | null;
           environment?: string;
           import_id?: string;
           outcome?: string;
-          person_id?: string | null;
           reason_code?: string | null;
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
