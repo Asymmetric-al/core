@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
@@ -56,6 +54,7 @@ import {
 } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
 import { confirmNativePolicy, rowsOf } from "./native-books-harness";
+import { POSTING_MIGRATION, sqlOf } from "./posted-gifts-harness";
 
 const MIGRATION = "20270357352695_al3702_expense_function.sql";
 
@@ -125,14 +124,6 @@ const move = (
       answers(purpose, region),
     ),
   );
-
-const sqlOf = (name: string) =>
-  readFileSync(
-    path.resolve(import.meta.dirname, "../../../../supabase/migrations", name),
-    "utf-8",
-  )
-    .replace(/^BEGIN;$/mu, "")
-    .replace(/^COMMIT;$/mu, "");
 
 const left = async (db: Client, org: Org, start: string, tenant = org.tenant) =>
   await asGuard(db, tenant, async () =>
@@ -291,7 +282,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
 
         assert.ok(row);
         expect(JSON.parse(readText(row.content))).toMatchObject({
-          format: "native_entry.v2",
+          format: "native_entry.v3",
           lines: [answers("management"), answers(null, null)],
         });
 
@@ -999,10 +990,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
 
     const up = sqlOf(MIGRATION);
     const down = sqlOf(`rollback_${MIGRATION}`);
+    const postingAgain = sqlOf(POSTING_MIGRATION);
+    const postingUndone = sqlOf(`rollback_${POSTING_MIGRATION}`);
 
     it("goes back and forward while the books hold no line", async () => {
       await inBooks(async () => {
         const now = await definitions();
+        await db.query(postingUndone);
         await db.query(down);
         const before = JSON.stringify(await definitions());
         expect(before).toContain("native_entry.v1");
@@ -1010,6 +1004,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
           /expense_function|activity_region|native_shared_cost_left/u,
         );
         await db.query(up);
+        await db.query(postingAgain);
         await expect(definitions()).resolves.toEqual(now);
       });
     });
@@ -1044,6 +1039,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         });
       });
       await inBooks(async (books) => {
+        await db.query(postingUndone);
         await db.query(down);
         await posted(db, books.org, asBefore(books));
         await expect(attempt(db, up)).resolves.toMatchObject({

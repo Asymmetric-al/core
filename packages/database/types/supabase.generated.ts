@@ -22777,6 +22777,7 @@ export type Database = {
           p_chart_entry_id: string | null;
           p_fund_id: string | null;
           p_legal_entity_id: string | null;
+          p_origin?: string | null;
           p_period_start: string | null;
           p_tenant_id: string;
         };
@@ -22829,6 +22830,42 @@ export type Database = {
         Args: {
           p_before_sequence: number | null;
           p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_report: {
+        Args: {
+          p_first_month: string | null;
+          p_last_month: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_report_gaps: {
+        Args: {
+          p_last_month: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_report_lines: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_after_ordinal: number | null;
+          p_chart_entry_id: string | null;
+          p_chart_roles: string[] | null;
+          p_donor_restriction: string | null;
+          p_expense_function: string | null;
+          p_first_day: string | null;
+          p_fund_id: string | null;
+          p_last_day: string | null;
+          p_last_month: string | null;
+          p_legal_entity_id: string | null;
+          p_mark_entries: number | null;
+          p_mark_entry_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

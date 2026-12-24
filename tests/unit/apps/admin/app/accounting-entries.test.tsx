@@ -109,6 +109,7 @@ const listed: ListedEntry = {
   reference: "INV-204",
   correction: null,
   correctsEntryId: null,
+  source: null,
   correctedByEntryId: null,
   postedAt: "2026-03-06T10:00:00Z",
   postedByName: "Ada Finance",
@@ -432,15 +433,21 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await view.findByText("No entry matches these choices.");
     await choose(view, "Fund", "Clean water");
     await choose(view, "Account", "1000 Bank account");
+    await choose(view, "Where from", "Made by hand");
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(
-        `${LIST}&periodStart=2026-03-01&fundId=${FUND}&accountId=${BANK}`,
+        `${LIST}&periodStart=2026-03-01&fundId=${FUND}&accountId=${BANK}&origin=by_hand`,
       );
     });
     answers.list = found();
     await choose(view, "Month", "All months");
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
+    await choose(view, "Where from", "From gifts");
+    await waitFor(() => {
+      expect(read).toHaveBeenLastCalledWith(`${LIST}&origin=source_fact`);
+    });
+    await choose(view, "Where from", "Anywhere");
     await view.findByText("Rent for the office.");
     expect(read).toHaveBeenLastCalledWith(LIST);
   });
@@ -472,6 +479,27 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await view.findByText("An older one.");
     expect(read).toHaveBeenLastCalledWith(`${LIST}&afterEntryId=${FIRST}`);
     expect(view.getByText("Rent for the office.")).toBeTruthy();
+    expect(view.queryByText("Show older entries")).toBeNull();
+  });
+
+  it("keeps old rows apart from a new choice while that loads", async () => {
+    answers.list = found({ entries: [] });
+    const view = mount();
+    await view.findByText("These books have no entries yet.");
+    await choose(view, "Where from", "Made by hand");
+    await view.findByText("No entry matches these choices.");
+    const load = Promise.withResolvers<Response>();
+    answers.list = () => load.promise;
+    await choose(view, "Month", "March 2026");
+    expect(view.getByText("Loading your entries…")).toBeTruthy();
+    expect(view.queryByText("No entry matches these choices.")).toBeNull();
+    load.resolve(await found({ more: true })());
+    await view.findByText("Rent for the office.");
+    expect(view.queryByText("Loading your entries…")).toBeNull();
+    expect(view.getByText("Show older entries")).toBeTruthy();
+    answers.list = () => Promise.withResolvers<Response>().promise;
+    await choose(view, "Month", "April 2026");
+    expect(view.getByText("Loading your entries…")).toBeTruthy();
     expect(view.queryByText("Show older entries")).toBeNull();
   });
 
@@ -763,6 +791,26 @@ describe("AL-3702: an entry by hand", () => {
     expect(second).toEqual(first);
   });
 
+  it("still says that a lost posting isn’t confirmed when the next answer refuses, and offers a new check", async () => {
+    const view = await checking();
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Post entry");
+    await view.findByText(ENTRY_CHANGED);
+    expect(view.getByText("The entry isn’t confirmed")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.post = applied;
+    click(view, "Check again");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    expect(new Set(posts().map(({ commandId }) => commandId)).size).toBe(1);
+  });
+
   const NEWER = "b".repeat(64);
 
   const lose = async (view: View) => {
@@ -822,7 +870,7 @@ describe("AL-3702: an entry by hand", () => {
   const turnAway = async (view: View, status: number) => {
     answers.post = json({ error: "Not now." }, { status });
     click(view, "Post entry");
-    await view.findByText("The entry wasn’t posted");
+    await view.findByRole("button", { name: "Check again" });
     answers.post = applied;
   };
 
@@ -1026,6 +1074,58 @@ describe("AL-3702: one entry and its correction", () => {
     expect(
       view.queryByRole("button", { name: /Reverse|correction/u }),
     ).toBeNull();
+  });
+
+  const FROM_GIFT = {
+    entryKind: "release" as const,
+    origin: "source_fact" as const,
+    reason: "All checked.",
+    reference: null,
+    source: {
+      contributionId: "gift-one",
+      releaseId: "release-one",
+      releaseSequence: 3,
+    },
+  };
+
+  it("says which release posted an entry, and leads to its gift", async () => {
+    answers.list = found({
+      entries: [listed, { ...listed, ...FROM_GIFT, entryId: SECOND }],
+    });
+    answers.entry = entry(FROM_GIFT);
+    const view = mount();
+    await view.findByText("Rent for the office.");
+
+    const rows = within(
+      view.getByRole("list", { name: "Entries" }),
+    ).getAllByRole("listitem");
+
+    expect(
+      rows.map((row) => /From a gift in release 3/u.test(row.textContent)),
+    ).toEqual([false, true]);
+    fireEvent.click(
+      view.getAllByRole("button", { name: /^Open the entry of/u })[1] ??
+        view.container,
+    );
+
+    const link = await view.findByRole("link", {
+      name: "A gift in Contributions",
+    });
+
+    expect(link.getAttribute("href")).toMatch(/\/contributions\/gift-one$/u);
+    expect(link.closest("dd")?.textContent).toBe(
+      "A gift in Contributions, posted by release 3",
+    );
+  });
+
+  it("says that a gift posted an entry when its contribution is not known", async () => {
+    answers.entry = entry({
+      ...FROM_GIFT,
+      source: { ...FROM_GIFT.source, contributionId: null },
+    });
+    const view = await opening();
+    await view.findByText("A gift, posted by release 3");
+    expect(view.queryByRole("link")).toBeNull();
   });
 
   it("says that the entry could not load, and loads it again on request", async () => {

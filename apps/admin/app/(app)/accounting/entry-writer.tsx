@@ -183,7 +183,7 @@ export function EntryWriter({
           {posting.problem}
           {checkProblem}
           <div className="flex flex-wrap gap-2">
-            {posting.refused ? (
+            {posting.lastTryRefused ? (
               <Button
                 type="button"
                 disabled={busy}
@@ -194,7 +194,7 @@ export function EntryWriter({
                 {check.isPending ? "Checking…" : "Check again"}
               </Button>
             ) : null}
-            {!posting.refused && sha256 !== null ? (
+            {!posting.lastTryRefused && sha256 !== null ? (
               <Button
                 type="button"
                 disabled={busy}

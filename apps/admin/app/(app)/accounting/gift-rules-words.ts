@@ -74,7 +74,30 @@ const REDUCTIONS: Record<Choice, Record<Answer, string>> = {
   },
 };
 
-export function rulesInWords({ choices }: Pick<PolicyRules, "choices">) {
+export const NEWER_RULES =
+  "Gifts with a condition and money you hold for someone else now go into your books as money you owe, not as income. Before, they waited. What a donor adds for fees now has no donor restrictions.";
+
+export const hasNewerRules = (
+  inForce: Pick<PolicyRules, "rulesVersion">,
+  proposed: Pick<PolicyRules, "rulesVersion">,
+) => proposed.rulesVersion > inForce.rulesVersion;
+
+const OWED = [
+  {
+    title: "Gifts with a condition",
+    description:
+      "Until its condition is met, the gift counts as money you owe, not as income. Asym can’t record yet that a condition was met.",
+  },
+  {
+    title: "Money you hold for someone else",
+    description: "It counts as money you owe them, never as income.",
+  },
+];
+
+export function rulesInWords({
+  choices,
+  rulesVersion,
+}: Pick<PolicyRules, "choices" | "rulesVersion">) {
   return [
     {
       title: "Gifts",
@@ -84,8 +107,11 @@ export function rulesInWords({ choices }: Pick<PolicyRules, "choices">) {
     {
       title: "Fees a donor covers",
       description:
-        "The extra amount is contribution income too, on a line of its own.",
+        rulesVersion === 1
+          ? "The extra amount is contribution income too, on a line of its own."
+          : "The extra amount is contribution income too, on a line of its own and without donor restrictions.",
     },
+    ...(rulesVersion === 1 ? [] : OWED),
     {
       title: "Refunds",
       description: `${REDUCTIONS.refunds[choices.refunds]} If a refund fails and the money comes back, what it lowered goes back up.`,
