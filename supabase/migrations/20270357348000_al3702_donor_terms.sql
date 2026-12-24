@@ -414,32 +414,6 @@ BEGIN
     FROM private.accounting_mapping_books(v_ctx.tenant_id, v_entity) AS b
    WHERE b.needed;
 
-  WITH listed AS (
-    SELECT s.fund_id, s.terms_key, s.words, s.waiting,
-           CASE WHEN f.missionary_id IS NULL THEN f.name END AS fund_name,
-           CASE WHEN f.missionary_id IS NOT NULL THEN 'missionary'
-                WHEN f.is_active IS TRUE THEN 'open'
-                ELSE 'closed' END AS fund_state,
-           (SELECT COALESCE(pg_catalog.jsonb_agg(
-                     pg_catalog.jsonb_build_object(
-                       'version', d.version,
-                       'donor_restriction', d.donor_restriction,
-                       'support_condition', d.support_condition,
-                       'held_as', d.held_as,
-                       'reason', CASE WHEN f.missionary_id IS NULL THEN d.reason END,
-                       'decided_at', d.decided_at,
-                       'decided_by_name', NULLIF(
-                         private.profile_display_name(d.decided_by), d.decided_by::TEXT))
-                     ORDER BY d.version DESC), '[]'::JSONB)
-              FROM private.accounting_terms_decisions AS d
-             WHERE d.tenant_id = v_ctx.tenant_id
-               AND d.legal_entity_id = v_entity
-               AND d.fund_id = s.fund_id
-               AND d.terms_key = s.terms_key) AS decisions
-      FROM private.accounting_terms_sets(v_ctx.tenant_id, v_entity, v_from) AS s
-      LEFT JOIN public.funds AS f
-        ON f.tenant_id = v_ctx.tenant_id AND f.id = s.fund_id
-  )
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
              'fund_id', l.fund_id,
@@ -458,7 +432,32 @@ BEGIN
          COALESCE((pg_catalog.jsonb_agg(l.waiting)
              FILTER (WHERE l.terms_key IS NULL)) -> 0, '[]'::JSONB)
     INTO v_sets, v_other
-    FROM listed AS l;
+    FROM (
+      SELECT s.fund_id, s.terms_key, s.words, s.waiting,
+             CASE WHEN f.missionary_id IS NULL THEN f.name END AS fund_name,
+             CASE WHEN f.missionary_id IS NOT NULL THEN 'missionary'
+                  WHEN f.is_active IS TRUE THEN 'open'
+                  ELSE 'closed' END AS fund_state,
+             (SELECT COALESCE(pg_catalog.jsonb_agg(
+                       pg_catalog.jsonb_build_object(
+                         'version', d.version,
+                         'donor_restriction', d.donor_restriction,
+                         'support_condition', d.support_condition,
+                         'held_as', d.held_as,
+                         'reason', CASE WHEN f.missionary_id IS NULL THEN d.reason END,
+                         'decided_at', d.decided_at,
+                         'decided_by_name', NULLIF(
+                           private.profile_display_name(d.decided_by), d.decided_by::TEXT))
+                       ORDER BY d.version DESC), '[]'::JSONB)
+                FROM private.accounting_terms_decisions AS d
+               WHERE d.tenant_id = v_ctx.tenant_id
+                 AND d.legal_entity_id = v_entity
+                 AND d.fund_id = s.fund_id
+                 AND d.terms_key = s.terms_key) AS decisions
+        FROM private.accounting_terms_sets(v_ctx.tenant_id, v_entity, v_from) AS s
+        LEFT JOIN public.funds AS f
+          ON f.tenant_id = v_ctx.tenant_id AND f.id = s.fund_id
+    ) AS l;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
