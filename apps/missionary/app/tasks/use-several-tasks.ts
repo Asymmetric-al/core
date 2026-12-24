@@ -42,7 +42,12 @@ export function useSeveralTasks({
   const [running, setRunning] = useState<number | null>(null);
   const [result, setResult] = useState<BulkResult | null>(null);
   const [asking, setAsking] = useState(false);
-  const [asked, setAsked] = useState({ count: 0, again: false });
+
+  const [asked, setAsked] = useState<{ tasks: Task[]; again: boolean }>({
+    tasks: [],
+    again: false,
+  });
+
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const retryRef = useRef<HTMLButtonElement | null>(null);
   const finished = useRef<{ fromBar: boolean } | null>(null);
@@ -181,23 +186,21 @@ export function useSeveralTasks({
     return reason === "failed" ? task : undefined;
   };
 
-  const retries = (result?.unchanged ?? []).flatMap((entry) => {
-    const task = retryOf(entry);
+  const unfinished = result?.unchanged ?? [];
 
-    return task ? [{ entry, task }] : [];
-  });
+  const retries = unfinished.flatMap((entry) => retryOf(entry) ?? []);
 
-  const runLeft = async () => {
+  const runAgain = async (several: readonly Task[]) => {
     if (!result) {
       return;
     }
 
-    const again = new Set(retries.map(({ entry }) => entry));
+    const again = new Set(several.map(({ id }) => id));
 
     await run(
-      retries.map(({ task }) => task),
+      several,
       result.change,
-      result.unchanged.filter((entry) => !again.has(entry)),
+      unfinished.filter(({ task }) => !again.has(task.id)),
     );
   };
 
@@ -233,7 +236,7 @@ export function useSeveralTasks({
     clear: () => choose(NOTHING),
     askDelete: () => {
       if (running === null) {
-        setAsked({ count: selected.length, again: false });
+        setAsked({ tasks: selected, again: false });
         setAsking(true);
       }
     },
@@ -244,7 +247,11 @@ export function useSeveralTasks({
     },
     change: (change: SeveralTasksChange) => run(selected, change),
     async confirmDelete() {
-      const several = asked.again ? retries : selected;
+      const still = new Set(
+        (asked.again ? retries : selected).map(({ id }) => id),
+      );
+
+      const several = asked.tasks.filter(({ id }) => still.has(id));
 
       if (running === null && several.length === 0) {
         setAsking(false);
@@ -253,21 +260,23 @@ export function useSeveralTasks({
         return;
       }
 
-      await (asked.again ? runLeft() : run(selected, "delete"));
+      await (asked.again ? runAgain(several) : run(several, "delete"));
     },
     async retry() {
       if (
         running === null &&
         result?.change === "delete" &&
-        retries.some(({ entry }) => entry.reason === "changed")
+        unfinished.some(
+          (entry) => entry.reason === "changed" && retryOf(entry) !== undefined,
+        )
       ) {
-        setAsked({ count: retries.length, again: true });
+        setAsked({ tasks: retries, again: true });
         setAsking(true);
 
         return;
       }
 
-      await runLeft();
+      await runAgain(retries);
     },
     dismiss: () => {
       setResult(null);

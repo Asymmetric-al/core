@@ -433,6 +433,65 @@ test("Delete closes the question when a new read took the chosen tasks away", as
   ]);
 });
 
+const refreshBehind = () =>
+  fireEvent.click(
+    screen.getByRole("button", { name: "Refresh tasks", hidden: true }),
+  );
+
+const confirmDelete = () =>
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: /^Delete/u,
+    }),
+  );
+
+test("deletes only the versions the question was asked about", async () => {
+  await openAndChoose("Email Ben");
+  pressFocused("Delete");
+  await screen.findByRole("alertdialog", { name: "Delete 1 task" });
+  stored = stored.map((task) =>
+    task.id === "ben"
+      ? { ...task, title: "Email Benno", row_version: 4 }
+      : task,
+  );
+  refreshBehind();
+  await screen.findByText("Email Benno");
+  confirmDelete();
+
+  await screen.findByText("0 of 1 task deleted");
+  expect(sent).toEqual(["DELETE ben  v1"]);
+  expect(stored).toHaveLength(3);
+});
+
+test("a task that comes back while the question is open is not deleted with the others", async () => {
+  await openAndChoose("Call Anna", "Email Ben");
+  stored = stored.map((task) => ({ ...task, row_version: 4 }));
+  pressFocused("Delete");
+  await screen.findByRole("alertdialog", { name: "Delete 2 tasks" });
+  pressFocused("Delete 2 tasks");
+  await screen.findByText("0 of 2 tasks deleted");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  const all = stored;
+
+  const anna = () =>
+    screen.queryByRole("checkbox", { name: /Call Anna/u, hidden: true });
+
+  stored = all.filter(({ id }) => id !== "anna");
+  press("Refresh tasks");
+  await waitFor(() => expect(anna()).toBeNull());
+  pressFocused("Try these again");
+  await screen.findByRole("alertdialog", { name: "Delete 1 task" });
+  stored = all;
+  refreshBehind();
+  await waitFor(() => expect(anna()).not.toBeNull());
+  confirmDelete();
+
+  await screen.findByText("1 of 2 tasks deleted");
+  expect(sent.slice(2)).toEqual(["DELETE ben  v4"]);
+  expect(stored.map(({ id }) => id)).toEqual(["anna", "cara"]);
+});
+
 test("Dismiss on the board gives focus to Add task", async () => {
   await openAndChoose("Email Ben");
   stored = stored.map((task) => ({ ...task, row_version: 4 }));
