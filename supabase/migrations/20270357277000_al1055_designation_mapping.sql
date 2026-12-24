@@ -71,7 +71,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('private.accounting_mapping_versions') IS NOT NULL;
--- Down: rollback_20270357180000_al1055_designation_mapping.sql, which refuses
+-- Down: rollback_20270357277000_al1055_designation_mapping.sql, which refuses
 -- while any version exists.
 
 BEGIN;
