@@ -2264,11 +2264,12 @@ BEGIN
 
   BEGIN
     FOR v_gift IN
-      SELECT g.posted_gift_id, g.revision, g.intent_sha256, g.effect_sha256
-        FROM ROWS FROM (
-               pg_catalog.jsonb_to_recordset(v_candidate.content::JSONB -> 'gifts') AS (
-                 posted_gift_id UUID, revision INTEGER, intent_sha256 TEXT, effect_sha256 TEXT)
-             ) WITH ORDINALITY AS g(posted_gift_id, revision, intent_sha256, effect_sha256, place)
+      SELECT (g.gift ->> 'posted_gift_id')::UUID AS posted_gift_id,
+             (g.gift ->> 'revision')::INTEGER AS revision,
+             g.gift ->> 'intent_sha256' AS intent_sha256,
+             g.gift ->> 'effect_sha256' AS effect_sha256
+        FROM pg_catalog.jsonb_array_elements(v_candidate.content::JSONB -> 'gifts')
+             WITH ORDINALITY AS g(gift, place)
        ORDER BY g.place
     LOOP
       v_admitted := tenant_guard.admit_posted_gift_to_accounting(
