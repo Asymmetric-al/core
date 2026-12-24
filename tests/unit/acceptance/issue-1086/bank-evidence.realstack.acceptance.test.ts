@@ -15,7 +15,7 @@ import {
   leftovers,
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
-import { readRows, readText } from "../issue-2681/postgres-result";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -454,7 +454,7 @@ describe.skipIf(!ADMIN_URL)(
             already_ranges: [[3, 64]],
             edge_count: 61,
           });
-          const edge = listOf(data.edge_rows);
+          const edge = listOf(readRow(data).edge_rows);
           expect(edge).toHaveLength(50);
           expect(edge.slice(0, 2)).toMatchObject([
             { row: 3, description: "FIRST DAY" },
@@ -729,15 +729,42 @@ describe.skipIf(!ADMIN_URL)(
           expect(first).toMatchObject(APPLIED);
           await expect(statusOf(command.p_file_id)).resolves.toEqual(["ready"]);
 
+          const again = { ...command, p_command_id: randomUUID() };
           await expect(
-            admit(db, org, {
-              account,
-              rows: [FEE],
-              file: JSON.stringify(MARCH),
-              fileId: readText(command.p_file_id),
-              replaces: readText(first.statement_id),
+            send(db, org, "import_bank_statement", again),
+          ).resolves.toEqual({
+            outcome: "already_imported",
+            statement_id: first.statement_id,
+          });
+          await send(
+            db,
+            org,
+            "withdraw_bank_statement",
+            withdrawing(org, readText(first.statement_id)),
+          );
+          await expect(
+            send(db, org, "import_bank_statement", again),
+          ).resolves.toEqual(refused("file_missing"));
+        });
+      });
+
+      it("is neither kept nor imported when the store holds another size", async () => {
+        await withAccount(async (org, account) => {
+          const command = await importing(db, org, { account, rows: MARCH });
+          await expect(
+            callBank(db, org.finance, "import_bank_statement", {
+              ...command,
+              p_file_byte_size: 99,
             }),
-          ).resolves.toMatchObject(APPLIED);
+          ).resolves.toMatchObject({
+            error: { code: "55000", message: "bank_statement_file_differs" },
+          });
+          await expect(statusOf(command.p_file_id)).resolves.toEqual([
+            "checked",
+          ]);
+          await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
+            "private.bank_statements": 0,
+          });
         });
       });
 
@@ -770,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).resolves.toMatchObject({
             code: "23503",
-            message: expect.stringContaining("bank_statements_file_fk"),
+            constraint: "bank_statements_file_fk",
           });
         });
       });

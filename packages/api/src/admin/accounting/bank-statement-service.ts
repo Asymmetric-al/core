@@ -45,6 +45,7 @@ export interface BankFiles {
     fileId: string,
   ) => Promise<
     | { readonly outcome: "opened"; readonly file: BankFile }
+    | { readonly outcome: "kept" }
     | { readonly outcome: "missing" }
     | Unavailable
   >;
@@ -132,11 +133,13 @@ export function createBankStatementService(
     | {
         readonly outcome: "read";
         readonly sha256: string;
+        readonly byteSize: number;
         readonly rows: readonly BankStatementRow[];
         readonly leftOut: readonly number[];
         readonly readBack: BankReadBack;
       }
     | NotRead
+    | AlreadyImported
     | FileMissing
     | Blocked
     | NotFound
@@ -164,6 +167,19 @@ export function createBankStatementService(
 
     const opened = await files.open(command.fileId);
 
+    if (opened.outcome === "kept") {
+      const holder = evidence.evidence.statements.find(
+        ({ bankAccountId, fileId, standing }) =>
+          standing === "live" &&
+          bankAccountId === command.bankAccountId &&
+          fileId === command.fileId,
+      );
+
+      return holder
+        ? { outcome: "already_imported", statementId: holder.statementId }
+        : FILE_MISSING;
+    }
+
     if (opened.outcome !== "opened") {
       return opened.outcome === "missing" ? FILE_MISSING : opened;
     }
@@ -188,6 +204,7 @@ export function createBankStatementService(
         return {
           outcome: "read",
           sha256: opened.file.sha256,
+          byteSize: opened.file.bytes.byteLength,
           rows: statement.rows,
           leftOut: statement.leftOut,
           readBack: statement.readBack,
@@ -223,7 +240,7 @@ export function createBankStatementService(
       const opened = await files.open(command.data.fileId);
 
       if (opened.outcome !== "opened") {
-        return opened.outcome === "missing" ? FILE_MISSING : opened;
+        return opened.outcome === "unavailable" ? opened : FILE_MISSING;
       }
 
       return {
@@ -305,6 +322,7 @@ export function createBankStatementService(
         p_bank_account_id: command.bankAccountId,
         p_file_id: command.fileId,
         p_file_sha256: statement.sha256,
+        p_file_byte_size: statement.byteSize,
         p_reading: bankReadingArgument(command.reading),
         p_rows: bankRowsArgument(statement.rows),
         p_left_out: [...statement.leftOut],

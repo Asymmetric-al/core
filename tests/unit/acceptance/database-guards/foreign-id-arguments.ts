@@ -206,20 +206,22 @@ const NAMED_ROW = new Map<string, string | null>(
     "confirm_bank_evidence.replaces_observation_id":
       "private.bank_evidence_observations:observation_id",
     "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "check_bank_statement.file_id": "bank file to import",
     "check_bank_statement.replaces_statement_id":
-      "private.bank_statements:statement_id",
+      "live bank statement:statement_id",
     "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
-    "import_bank_statement.file_id": "private.bank_statements:file_id",
+    "import_bank_statement.file_id": "bank file to import",
     "import_bank_statement.replaces_statement_id":
-      "private.bank_statements:statement_id",
+      "live bank statement:statement_id",
+    "open_bank_statement_file.file_id": "kept bank file",
+    "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "read_bank_evidence.before_observation_id":
       "private.bank_evidence_observations:observation_id",
-    "read_bank_evidence.statement_id": "private.bank_statements:statement_id",
+    "read_bank_evidence.statement_id": "live bank statement:statement_id",
     "withdraw_bank_evidence.observation_id":
       "private.bank_evidence_observations:observation_id",
-    "withdraw_bank_statement.statement_id":
-      "private.bank_statements:statement_id",
+    "withdraw_bank_statement.statement_id": "live bank statement:statement_id",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
@@ -498,10 +500,16 @@ const VALUES = new Map<string, Json>(
     "add_bank_account.label": "Main checking",
     "add_bank_account.last4": "4417",
     "check_bank_statement.file_sha256": "a".repeat(64),
+    "check_bank_statement.left_out": [],
+    "start_bank_statement_file.byte_size": 1024,
+    "start_bank_statement_file.content_type": "text/csv",
+    "start_bank_statement_file.file_name": "statement.csv",
     "confirm_bank_evidence.amount_minor": 5000,
     "confirm_bank_evidence.bank_date": "2026-02-15",
     "confirm_bank_evidence.direction": "money_in",
     "import_bank_statement.accepts_changes": false,
+    "import_bank_statement.file_byte_size": 1024,
+    "import_bank_statement.left_out": [],
     "import_bank_statement.comparison_sha256": "a".repeat(64),
     "import_bank_statement.file_sha256": "a".repeat(64),
     "read_bank_evidence.before_date": "2026-02-15",

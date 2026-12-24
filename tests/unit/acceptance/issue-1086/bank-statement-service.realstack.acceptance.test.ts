@@ -45,9 +45,14 @@ function shelf(db: Client, who: Staff) {
   const kept = new Map<string, BankFile>();
 
   return {
-    async put(bytes: Uint8Array) {
+    put: async (bytes: Uint8Array) => {
       const sha256 = createHash("sha256").update(bytes).digest("hex");
-      const id = await storedFile(db, who, { sha: sha256 });
+
+      const id = await storedFile(db, who, {
+        sha: sha256,
+        bytes: bytes.byteLength,
+      });
+
       kept.set(id, { bytes, sha256 });
 
       return id;
@@ -55,12 +60,22 @@ function shelf(db: Client, who: Staff) {
     files: {
       open: async (fileId: string) => {
         const file = kept.get(fileId);
+        await role(db, null);
 
-        return await Promise.resolve(
-          file === undefined
-            ? { outcome: "missing" as const }
-            : { outcome: "opened" as const, file },
+        const { rows } = await db.query(
+          "SELECT status FROM private.stored_files WHERE id = $1",
+          [fileId],
         );
+
+        const [stored] = readRows(rows);
+
+        if (file === undefined || stored === undefined) {
+          return { outcome: "missing" as const };
+        }
+
+        return stored.status === "ready"
+          ? { outcome: "kept" as const }
+          : { outcome: "opened" as const, file };
       },
     },
   };
@@ -116,7 +131,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads the columns, checks, imports and shows a file", async () => {
       await withService(async ({ org, account, service, put }) => {
-        const fileId = await put(golden("good-signed.csv"));
+        const bytes = golden("good-signed.csv");
+        const fileId = await put(bytes);
         await expect(
           service.readColumns({
             legalEntityId: org.entity,
@@ -159,13 +175,32 @@ describe.skipIf(!ADMIN_URL)(
           changedCount: 0,
           alreadyCount: 0,
         });
-        await expect(service.importStatement(command)).resolves.toEqual({
-          ...imported,
-          outcome: "exact_replay",
-        });
+
+        const already = {
+          outcome: "already_imported",
+          statementId: command.commandId,
+        };
+
+        for (const again of [
+          command,
+          { ...command, commandId: randomUUID() },
+          { ...command, commandId: randomUUID(), fileId: await put(bytes) },
+        ]) {
+          await expect(service.importStatement(again)).resolves.toMatchObject(
+            already,
+          );
+        }
+
         await expect(
-          service.importStatement({ ...command, commandId: randomUUID() }),
-        ).resolves.toMatchObject({ outcome: "already_imported" });
+          service.checkStatement(asking(org, account, fileId)),
+        ).resolves.toMatchObject(already);
+        await expect(
+          service.readColumns({
+            legalEntityId: org.entity,
+            fileId,
+            layout: {},
+          }),
+        ).resolves.toEqual({ outcome: "invalid", reason: "file_missing" });
 
         const found = await service.getEvidence({ legalEntityId: org.entity });
         expect(found).toMatchObject({
@@ -393,24 +428,27 @@ describe.skipIf(!ADMIN_URL)(
             commandId: randomUUID(),
           }),
         ).resolves.toMatchObject({ outcome: "applied" });
-        await expect(
-          service.getEvidence({ legalEntityId: org.entity, earlier: "shown" }),
-        ).resolves.toMatchObject({
-          evidence: {
-            observations: expect.arrayContaining([
-              expect.objectContaining({
-                amountMinor: 5000,
-                standing: "replaced",
-                sourceLane: "staff_confirmed",
-                canConfirmMatch: false,
-              }),
-              expect.objectContaining({
-                amountMinor: 5100,
-                standing: "withdrawn",
-              }),
-            ]),
-          },
+
+        const later = await service.getEvidence({
+          legalEntityId: org.entity,
+          earlier: "shown",
         });
+
+        if (later.outcome !== "found") {
+          throw new Error("Expected bank activity");
+        }
+
+        expect(
+          later.evidence.observations.map(
+            ({ amountMinor, standing, sourceLane, canConfirmMatch }) =>
+              `${amountMinor} ${standing} ${sourceLane} ${canConfirmMatch}`,
+          ),
+        ).toEqual(
+          expect.arrayContaining([
+            "5000 replaced staff_confirmed false",
+            "5100 withdrawn staff_confirmed false",
+          ]),
+        );
       });
     });
 

@@ -39,6 +39,7 @@ const ARGUMENTS = {
     "p_bank_account_id",
     "p_file_id",
     "p_file_sha256",
+    "p_file_byte_size",
     "p_reading",
     "p_rows",
     "p_left_out",
@@ -275,21 +276,29 @@ export type Sending = {
 type FileFacts = {
   sha: string;
   kind?: string;
+  bytes?: number;
   status?: "uploading" | "checked" | "ready";
 };
+
+export const FILE_BYTES = 100;
 
 export async function storedFile(
   db: Client,
   { tenant, user }: Pick<Staff, "tenant" | "user">,
-  { sha, kind = "bank_statement", status = "checked" }: FileFacts,
+  {
+    sha,
+    kind = "bank_statement",
+    status = "checked",
+    bytes = FILE_BYTES,
+  }: FileFacts,
 ) {
   await role(db, null);
   const id = randomUUID();
   await db.query(
     `INSERT INTO private.stored_files
        (id, tenant_id, kind, bucket, file_name, content_type, byte_size, retention_class, created_by)
-     VALUES ($1, $2, $3, 'private-files', 'march.csv', 'text/csv', 100, 'test', $4)`,
-    [id, tenant, kind, user],
+     VALUES ($1, $2, $3, 'private-files', 'march.csv', 'text/csv', $5, 'test', $4)`,
+    [id, tenant, kind, user, bytes],
   );
   await db.query(
     "INSERT INTO storage.objects (id, bucket_id, name) VALUES ($1, 'private-files', $2)",
@@ -362,6 +371,7 @@ export async function importing(
 
   return {
     ...command,
+    p_file_byte_size: FILE_BYTES,
     p_reading: { date: "Date" },
     p_comparison_sha256: String(checked.comparison_sha256),
     p_accepts_changes: false,
@@ -486,7 +496,11 @@ export const shown = async (db: Client, org: Org, extra: JsonObject = {}) =>
   listOf((await read(db, org, extra)).observations);
 
 export const signed = (row: ReturnType<typeof readRow>) =>
-  `${row.bank_date} ${row.direction === "money_in" ? "+" : "-"}${row.amount_minor} ${row.description ?? row.explanation}`;
+  [
+    readText(row.bank_date),
+    `${row.direction === "money_in" ? "+" : "-"}${Number(row.amount_minor)}`,
+    readText(row.description ?? row.explanation),
+  ].join(" ");
 
 export const lines = async (db: Client, org: Org, extra: JsonObject = {}) =>
   (await shown(db, org, extra)).map(signed).toSorted();

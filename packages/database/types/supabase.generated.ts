@@ -20650,6 +20650,7 @@ export type Database = {
           p_command_id: string | null;
           p_comparison_sha256: string | null;
           p_correlation_id: string | null;
+          p_file_byte_size: number | null;
           p_file_id: string | null;
           p_file_sha256: string | null;
           p_left_out: number[] | null;
