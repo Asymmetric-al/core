@@ -11,9 +11,44 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Counts } from "./counts";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
-import { RowList } from "./row-list";
+import { RowList, useRowPages } from "./row-list";
 
 const SPOKEN_PARTS = 4;
+
+function OutcomeList({
+  view,
+  outcome,
+  title,
+  count,
+}: {
+  view: ImportAnswer;
+  outcome: RowOutcome;
+  title: string;
+  count: number;
+}) {
+  const pages = useRowPages({
+    queryKey: [...importKey(view.id, view.hidden), "outcomes", outcome, count],
+    read: async (afterRow, signal) =>
+      await readOutcomes(view.id, outcome, afterRow, signal),
+  });
+
+  return (
+    <RowList
+      label={title}
+      pages={pages}
+      rows={pages.data?.pages.flatMap(({ rows }) => rows) ?? []}
+    >
+      {({ happened, nextStep }) => (
+        <p>
+          {happened}
+          {nextStep === null ? null : (
+            <span className="text-muted-foreground"> {nextStep}</span>
+          )}
+        </p>
+      )}
+    </RowList>
+  );
+}
 
 function OutcomeRows({
   view,
@@ -53,27 +88,12 @@ function OutcomeRows({
         </Button>
       </div>
       {open ? (
-        <RowList
-          label={title}
-          queryKey={[
-            ...importKey(view.id, view.hidden),
-            "outcomes",
-            outcome,
-            count,
-          ]}
-          read={async (afterRow, signal) =>
-            await readOutcomes(view.id, outcome, afterRow, signal)
-          }
-        >
-          {({ happened, nextStep }) => (
-            <p>
-              {happened}
-              {nextStep === null ? null : (
-                <span className="text-muted-foreground"> {nextStep}</span>
-              )}
-            </p>
-          )}
-        </RowList>
+        <OutcomeList
+          view={view}
+          outcome={outcome}
+          title={title}
+          count={count}
+        />
       ) : null}
     </section>
   );

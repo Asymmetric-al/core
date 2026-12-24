@@ -1,0 +1,183 @@
+import {
+  CHANGE_WORDS,
+  decisionMade,
+  PAGE_WORDS,
+  REVIEW_WORDS,
+  rowName,
+} from "@asym/api/admin/imports-migration/import-words";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+
+import type { ReviewRow } from "./import-api";
+import { Notice } from "./parts";
+import { Cells, Changes } from "./row-values";
+import type { Decisions } from "./use-decisions";
+
+function Side({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <h6 className="text-xs font-medium text-muted-foreground">{title}</h6>
+      {children}
+    </div>
+  );
+}
+
+function TheirDecision() {
+  const message = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    message.current?.focus();
+  }, []);
+
+  return (
+    <div
+      ref={message}
+      tabIndex={-1}
+      className="rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <Notice
+        title={REVIEW_WORDS.decidedByOther}
+        nextStep={REVIEW_WORDS.decideAgain}
+      />
+    </div>
+  );
+}
+
+function DecideRow({
+  row,
+  contested,
+  decisions,
+}: {
+  row: ReviewRow;
+  contested: boolean;
+  decisions: Decisions;
+}) {
+  const { decision, choices, notPossible } = row;
+
+  const others = (choices ?? []).filter(
+    ({ choice }) => choice !== decision?.choice,
+  );
+
+  return (
+    <>
+      {decision === null ? null : (
+        <p className="font-medium">{decisionMade(decision.label)}</p>
+      )}
+      {others.length === 0 ? null : (
+        <div
+          role="group"
+          aria-label={`${decision === null ? REVIEW_WORDS.yourDecision : REVIEW_WORDS.changeDecision}: ${rowName(row.row)}`}
+          className="flex flex-wrap gap-2"
+        >
+          {contested ? (
+            <Button
+              type="button"
+              size="sm"
+              aria-disabled={decisions.busy ? true : undefined}
+              onClick={() => {
+                if (!decisions.busy) {
+                  decisions.keepTheirs(row);
+                }
+              }}
+            >
+              {REVIEW_WORDS.keepDecision}
+            </Button>
+          ) : null}
+          {others.map((offered) => (
+            <Button
+              key={offered.choice}
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-disabled={decisions.busy ? true : undefined}
+              onClick={() => {
+                decisions.decideRow(row, offered);
+              }}
+            >
+              {offered.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {(notPossible ?? []).map(({ choice, label, happened, nextStep }) => (
+        <p key={choice} className="text-muted-foreground">
+          {label}: {happened} {nextStep}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function InAsym({ match }: Pick<ReviewRow, "match">) {
+  if (match === null) {
+    return <p>{REVIEW_WORDS.noPerson}</p>;
+  }
+
+  return (
+    <p>
+      <bdi className="wrap-anywhere">{match.record}</bdi>
+      {match.how === null ? null : (
+        <span className="text-muted-foreground"> {match.how}</span>
+      )}
+    </p>
+  );
+}
+
+export function ReviewRowDetail({
+  row,
+  hidden,
+  contested,
+  decisions,
+}: {
+  row: ReviewRow;
+  hidden: boolean;
+  contested: boolean;
+  decisions: Decisions;
+}) {
+  const { cells, problems, reason, match, changes } = row;
+
+  return (
+    <div className="@container flex min-w-0 flex-col gap-3">
+      {contested ? <TheirDecision /> : null}
+      {problems.map(({ label, happened, nextStep }) => (
+        <p key={`${label}/${happened}`} className="wrap-anywhere">
+          {label}: {happened}{" "}
+          <span className="text-muted-foreground">{nextStep}</span>
+        </p>
+      ))}
+      {reason === null ? null : (
+        <p>
+          {reason.happened}{" "}
+          <span className="text-muted-foreground">{reason.nextStep}</span>
+        </p>
+      )}
+      <div className="grid gap-4 @2xl:grid-cols-2">
+        <Side title={CHANGE_WORDS.inYourFile}>
+          <Cells cells={cells} />
+        </Side>
+        {reason === null && match === null ? null : (
+          <Side title={REVIEW_WORDS.inAsym}>
+            {hidden ? (
+              <p className="text-muted-foreground">{PAGE_WORDS.hiddenValues}</p>
+            ) : (
+              <InAsym match={match} />
+            )}
+          </Side>
+        )}
+      </div>
+      {changes === null ? null : (
+        <Side
+          title={
+            row.group === "needs_decision"
+              ? REVIEW_WORDS.ifMatched
+              : REVIEW_WORDS.changes
+          }
+        >
+          <Changes label={rowName(row.row)} changes={changes} />
+        </Side>
+      )}
+      <DecideRow row={row} contested={contested} decisions={decisions} />
+    </div>
+  );
+}

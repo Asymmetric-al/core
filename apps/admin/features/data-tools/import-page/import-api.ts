@@ -1,15 +1,17 @@
 import {
+  decidedAnswer,
   FILE_HEADERS,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
-  problemsAnswer,
   refusalAnswer,
+  rowsAnswer,
   savedAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
   RefusalAnswer,
+  RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
@@ -30,6 +32,9 @@ const importRoute = (importId: string) =>
 export const importKey = (importId: string, hidden: boolean) =>
   ["data-tools", "import", importId, { hidden }] as const;
 
+export const rowsKey = (importId: string, hidden: boolean) =>
+  [...importKey(importId, hidden), "rows"] as const;
+
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
 const read = async <Schema extends z.ZodType>(
@@ -44,6 +49,11 @@ const read = async <Schema extends z.ZodType>(
     { refused: PAGE_WORDS.notLoaded, unknown: PAGE_WORDS.notLoaded },
   );
 
+const CHANGE_FAILED = {
+  refused: PAGE_WORDS.notDone,
+  unknown: PAGE_WORDS.notKnown,
+} as const;
+
 const change = async (
   address: string,
   init: Pick<RequestInit, "body" | "headers">,
@@ -51,7 +61,7 @@ const change = async (
   await writeRoute(
     () => ownApiFetch(address, { ...init, method: "POST" }),
     savedAnswer,
-    { refused: PAGE_WORDS.notDone, unknown: PAGE_WORDS.notKnown },
+    CHANGE_FAILED,
   );
 
 type Body = Readonly<
@@ -59,15 +69,18 @@ type Body = Readonly<
     string,
     | string
     | number
+    | null
     | readonly { readonly column: number; readonly field: string | null }[]
   >
 >;
 
+const jsonOf = (body: Body) => ({
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
 const post = async (address: string, body: Body) =>
-  await change(address, {
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  await change(address, jsonOf(body));
 
 export interface Edit {
   readonly importId: string;
@@ -101,15 +114,57 @@ export async function readFileStart(
   );
 }
 
-export const readProblems = async (
+export type ReviewRow = RowsAnswer["rows"][number];
+
+export type RowGroup = ReviewRow["group"];
+
+export type Offered = NonNullable<ReviewRow["choices"]>[number];
+
+export interface RowsWanted {
+  readonly planRevision: number;
+  readonly group: RowGroup;
+  reason?: string;
+  problem?: string;
+  search?: string;
+}
+
+export async function readRows(
   importId: string,
+  { planRevision, ...wanted }: RowsWanted,
   afterRow: number,
   signal: AbortSignal,
-) =>
-  await read(
-    `${importRoute(importId)}/problems?afterRow=${afterRow}`,
-    problemsAnswer,
+) {
+  const query = new URLSearchParams({
+    ...wanted,
+    planRevision: `${planRevision}`,
+    afterRow: `${afterRow}`,
+  });
+
+  return await read(
+    `${importRoute(importId)}/rows?${query}`,
+    rowsAnswer,
     signal,
+  );
+}
+
+export type DecisionAsked = {
+  readonly operationId: string;
+  readonly planRevision: number;
+  readonly choice: Offered["choice"];
+} & (
+  | { readonly row: number; readonly seenDecision: number | null }
+  | { readonly reason: string; readonly seenRevision: number }
+);
+
+export const decideRows = async (importId: string, asked: DecisionAsked) =>
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/decisions`, {
+        ...jsonOf(asked),
+        method: "POST",
+      }),
+    decidedAnswer,
+    CHANGE_FAILED,
   );
 
 export type RowOutcome = "added" | "not_added";

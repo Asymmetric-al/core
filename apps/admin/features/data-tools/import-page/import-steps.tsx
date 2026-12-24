@@ -9,16 +9,18 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { Stepper } from "@asym/ui/components/primitives/stepper";
 import type { StepperStep } from "@asym/ui/components/primitives/stepper";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
+import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsStep } from "./columns-step";
 import { HeaderRow } from "./header-row";
-import { importKey, readImport, refusalOf } from "./import-api";
+import { checkRows, importKey, readImport, refusalOf } from "./import-api";
 import { Notice, Problem, TryAgain } from "./parts";
 import { askAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
@@ -48,12 +50,17 @@ const HEADINGS: Record<Place, string> = {
   results: STEP_WORDS.review,
 };
 
-function furthestPlace({ confirmed, plan, prepared }: ImportAnswer): Place {
+const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
+  plan === null && prepared?.mapping?.confirmed === true ? check : null;
+
+function furthestPlace(view: ImportAnswer): Place {
+  const { confirmed, plan, prepared } = view;
+
   if (confirmed) {
     return "results";
   }
 
-  if (plan !== null) {
+  if (plan !== null || checkOf(view) !== null) {
     return "review";
   }
 
@@ -104,12 +111,14 @@ function startedSteps({ status }: ImportAnswer): StepperStep[] {
   ];
 }
 
-function reviewStep(plan: ImportAnswer["plan"], reason: string): StepperStep {
-  if (plan === null) {
+function reviewStep(view: ImportAnswer, reason: string): StepperStep {
+  const { plan } = view;
+
+  if (plan === null && checkOf(view) === null) {
     return notYet("review", STEP_WORDS.review, reason);
   }
 
-  return plan.needsFixing === 0
+  return plan === null || plan.needsFixing === 0
     ? toDo("review", STEP_WORDS.review)
     : {
         key: "review",
@@ -119,14 +128,15 @@ function reviewStep(plan: ImportAnswer["plan"], reason: string): StepperStep {
       };
 }
 
-function preparingSteps({ plan, prepared }: ImportAnswer): StepperStep[] {
+function preparingSteps(view: ImportAnswer): StepperStep[] {
+  const { plan, prepared } = view;
   const { file, columns } = STEP_WORDS;
 
   if (prepared === null) {
     return [
       closed("file", file, STEP_WORDS.noPrepare),
       closed("columns", columns, STEP_WORDS.noPrepare),
-      reviewStep(plan, STEP_WORDS.columnsFirst),
+      reviewStep(view, STEP_WORDS.columnsFirst),
     ];
   }
 
@@ -134,14 +144,16 @@ function preparingSteps({ plan, prepared }: ImportAnswer): StepperStep[] {
     return [
       toDo("file", file),
       notYet("columns", columns, STEP_WORDS.rowFirst),
-      reviewStep(plan, STEP_WORDS.rowFirst),
+      reviewStep(view, STEP_WORDS.rowFirst),
     ];
   }
 
   return [
     finished("file", file),
-    plan === null ? toDo("columns", columns) : finished("columns", columns),
-    reviewStep(plan, STEP_WORDS.columnsFirst),
+    plan === null && checkOf(view) === null
+      ? toDo("columns", columns)
+      : finished("columns", columns),
+    reviewStep(view, STEP_WORDS.columnsFirst),
   ];
 }
 
@@ -154,16 +166,16 @@ function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
 }
 
 function Section({
+  heading,
   place,
   revision,
   children,
 }: {
+  heading: RefObject<HTMLHeadingElement | null>;
   place: Place;
   revision: number | null;
   children: ReactNode;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-
   const shown = useRef<{
     readonly place: Place;
     readonly revision: number | null;
@@ -183,7 +195,7 @@ function Section({
     if (before.place !== place || rebuilt) {
       heading.current?.focus();
     }
-  }, [place, revision]);
+  }, [heading, place, revision]);
 
   return (
     <section className="flex flex-col gap-4">
@@ -197,6 +209,21 @@ function Section({
       {children}
     </section>
   );
+}
+
+function useEndOfCheck({ check, plan }: ImportAnswer) {
+  const announce = useStatusAnnouncer();
+  const state = check?.state;
+  const ended = plan !== null;
+  const before = useRef(state);
+
+  useEffect(() => {
+    if (before.current === "running" && ended) {
+      announce(COLUMN_WORDS.finished);
+    }
+
+    before.current = state;
+  }, [announce, ended, state]);
 }
 
 function OpenImport({
@@ -215,6 +242,9 @@ function OpenImport({
     onSaved: refresh,
     onOutOfDate: refresh,
   });
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEndOfCheck(view);
 
   const furthest = furthestPlace(view);
 
@@ -241,6 +271,23 @@ function OpenImport({
     pick("choose");
   };
 
+  const checkAgain = () => {
+    if (!step.busy) {
+      heading.current?.focus();
+      step.change({
+        same: `check/${view.revision}`,
+        carryOut: async (operationId) =>
+          await checkRows({
+            importId: view.id,
+            operationId: operationId(0),
+            expectedRevision: view.revision,
+          }),
+      });
+    }
+  };
+
+  const check = checkOf(view);
+
   return (
     <>
       <Stepper
@@ -251,7 +298,11 @@ function OpenImport({
           pick(placeOfStep(key, view));
         }}
       />
-      <Section place={place} revision={view.confirmed ? null : view.revision}>
+      <Section
+        heading={heading}
+        place={place}
+        revision={place === "review" || view.confirmed ? null : view.revision}
+      >
         {place === "choose" && prepared !== null ? (
           <ChooseFile key={view.revision} {...step} />
         ) : null}
@@ -263,14 +314,6 @@ function OpenImport({
             onReplace={replace}
           />
         ) : null}
-        {place === "columns" && view.check?.state === "running" ? (
-          <p role="status">{COLUMN_WORDS.inBackground}</p>
-        ) : null}
-        {place === "columns" && view.check?.state === "stopped" ? (
-          <p role="status">
-            {view.check.happened} {view.check.nextStep}
-          </p>
-        ) : null}
         {place === "columns" && prepared?.mapping ? (
           <ColumnsStep
             key={view.revision}
@@ -279,10 +322,21 @@ function OpenImport({
             mapping={prepared.mapping}
           />
         ) : null}
-        {place === "review" ? (
+        {place === "review" && check !== null ? (
+          <CheckStatus
+            check={check}
+            busy={step.busy}
+            onCheck={checkAgain}
+            onReplace={replace}
+          />
+        ) : null}
+        {place === "review" && plan !== null ? (
           <ReviewStep
             {...step}
+            plan={plan}
+            refresh={refresh}
             outOfDate={code === "check_out_of_date"}
+            onCheck={checkAgain}
             onReplace={replace}
           />
         ) : null}

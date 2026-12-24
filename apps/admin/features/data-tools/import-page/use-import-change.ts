@@ -10,27 +10,25 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
-export interface ImportChange {
+export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
-  readonly carryOut: (
-    operationId: (step: number) => string,
-  ) => Promise<SavedAnswer>;
+  readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
 export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
 
-export function useImportChange({
+export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onSaved,
   onOutOfDate,
 }: {
-  onSaved: (saved: SavedAnswer) => Promise<void> | void;
+  onSaved: (saved: Answer) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
 }) {
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
   return useMutation({
-    mutationFn: async ({ same, carryOut }: ImportChange) => {
+    mutationFn: async ({ same, carryOut }: ImportChange<Answer>) => {
       if (known.current?.same !== same) {
         known.current = { same, ids: [] };
       }

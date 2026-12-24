@@ -55,7 +55,7 @@ export function Problem({
 export function TryAgain({
   query,
 }: {
-  query: { refetch: () => Promise<object> };
+  query: { refetch: () => Promise<object> | Promise<void> };
 }) {
   return (
     <Button

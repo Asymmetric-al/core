@@ -1,0 +1,124 @@
+import type { RowsAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import {
+  askForRows,
+  choiceForRows,
+  REVIEW_WORDS,
+  rowsToDecide,
+} from "@asym/api/admin/imports-migration/import-words";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@asym/ui/components/shadcn/alert-dialog";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { useId, useState } from "react";
+
+import type { Decisions } from "./use-decisions";
+
+type Reason = NonNullable<RowsAnswer["reasons"]>[number];
+
+type ReasonChoice = NonNullable<Reason["choices"]>[number];
+
+export function ReasonActions({
+  reasons,
+  current,
+  decisions,
+}: {
+  reasons: readonly Reason[];
+  current: boolean;
+  decisions: Decisions;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+
+  const [asked, setAsked] = useState<{
+    readonly reason: Reason;
+    readonly choice: ReasonChoice;
+  }>();
+
+  const idle = current && !decisions.busy;
+  const offering = reasons.filter(({ choices }) => choices !== null);
+
+  if (offering.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 text-sm">
+      <h5 id={id} className="font-medium">
+        {REVIEW_WORDS.byReason}
+      </h5>
+      <ul aria-labelledby={id} className="flex flex-col gap-3">
+        {offering.map((reason) => (
+          <li
+            key={reason.code}
+            className="flex min-w-0 flex-col gap-2 rounded-lg border p-4"
+          >
+            <p>
+              {reason.happened}{" "}
+              <span className="text-muted-foreground">
+                {rowsToDecide(reason.rows)}.
+              </span>
+            </p>
+            <div
+              role="group"
+              aria-label={reason.happened}
+              className="flex flex-wrap gap-2"
+            >
+              {(reason.choices ?? [])
+                .filter(({ rows }) => rows > 0)
+                .map((choice) => (
+                  <Button
+                    key={choice.choice}
+                    type="button"
+                    variant="outline"
+                    size="multiline"
+                    aria-disabled={idle ? undefined : true}
+                    onClick={() => {
+                      if (idle) {
+                        setAsked({ reason, choice });
+                        setOpen(true);
+                      }
+                    }}
+                  >
+                    {choiceForRows(choice.label, choice.rows)}
+                  </Button>
+                ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        {asked === undefined ? null : (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {askForRows(asked.choice.rows)}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {asked.reason.happened}{" "}
+                {choiceForRows(asked.choice.label, asked.choice.rows)}.{" "}
+                {REVIEW_WORDS.changeLater}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{REVIEW_WORDS.back}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  decisions.decideReason(asked.reason.code, asked.choice);
+                }}
+              >
+                {asked.choice.label}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+    </section>
+  );
+}
