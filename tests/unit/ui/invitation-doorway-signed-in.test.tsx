@@ -21,8 +21,9 @@ const sent: { method: string; path: string; body: string }[] = [];
 const answers: (() => Promise<Response>)[] = [];
 
 function setSignal(value: string | null) {
-  // oxlint-disable-next-line unicorn/no-document-cookie -- jsdom has no Cookie Store.
-  document.cookie = `asym-session=${value ?? ""}; Path=/; Max-Age=${value ? 600 : 0}`;
+  vi.spyOn(document, "cookie", "get").mockReturnValue(
+    value ? `asym-session=${value}` : "",
+  );
 }
 
 function signedOut() {
