@@ -1,4 +1,4 @@
--- Rollback of 20270357358000_al2561_review_plan.sql.
+-- Rollback of 20270357360500_al2561_review_plan.sql.
 -- It refuses while an import has a plan of the job, waits for one, or holds a decision:
 -- the older functions cannot read its groups. Run it before the rollback of
 -- 20270357352550_al2557_import_job.sql.

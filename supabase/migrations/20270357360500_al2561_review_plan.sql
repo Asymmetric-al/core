@@ -64,7 +64,7 @@
 -- Recovery. A second run stops at ADD COLUMN last_plan_revision (42701) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_plan_decisions') IS NOT NULL;
--- Down: rollback_20270357358000_al2561_review_plan.sql, only while no import has a plan
+-- Down: rollback_20270357360500_al2561_review_plan.sql, only while no import has a plan
 -- of the job. After the first one, repair forward.
 
 BEGIN;

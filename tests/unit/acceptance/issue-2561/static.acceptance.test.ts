@@ -13,7 +13,7 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 import ts from "typescript";
 
-const NAME = "20270357358000_al2561_review_plan.sql";
+const NAME = "20270357360500_al2561_review_plan.sql";
 const PLAN_JOB = `${DOMAIN}import-plan-job.ts`;
 
 const sql = readFileSync(`supabase/migrations/${NAME}`, "utf-8");
