@@ -122,6 +122,7 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     ).toStrictEqual(
       new Set([
         "private.field_support_assignments",
+        "private.normalize_fund_text",
         "private.field_accounts",
         "private.field_account_default_currencies",
         "public.legal_entities",

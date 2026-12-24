@@ -383,7 +383,7 @@ export function CreateSupportAssignmentForm({
       )}
       <LabeledField
         label="Name"
-        description="Shown to finance staff only."
+        description="Shown to finance staff and administrators only. You can’t rename it later."
         error={problems.label}
       >
         <Input

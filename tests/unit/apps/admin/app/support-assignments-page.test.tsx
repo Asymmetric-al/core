@@ -339,7 +339,11 @@ describe("AL-1136: creating a Support Assignment", () => {
   it("confirms the currency and creates in one request, then shows it and moves the focus to the list", async () => {
     const view = show();
     await openForm(view);
-    expect(view.getByText("Shown to finance staff only.")).toBeTruthy();
+    expect(
+      view.getByText(
+        "Shown to finance staff and administrators only. You can’t rename it later.",
+      ),
+    ).toBeTruthy();
     expect(textOf(view)).not.toMatch(PROHIBITED);
     nameIt(view, "  East field ");
     confirmUsd(view);
@@ -354,6 +358,8 @@ describe("AL-1136: creating a Support Assignment", () => {
     await expect(
       view.findByText("Support assignment created with its field account."),
     ).resolves.toBeTruthy();
+    const anyCommand: unknown = expect.any(String);
+
     expect(sent).toEqual([
       {
         legalEntityId: QUIET.id,
@@ -361,7 +367,7 @@ describe("AL-1136: creating a Support Assignment", () => {
         currency: "usd",
         currencyVersion: 0,
         confirmCurrency: true,
-        commandId: expect.any(String),
+        commandId: anyCommand,
       },
     ]);
     expect(view.queryByRole("form")).toBeNull();

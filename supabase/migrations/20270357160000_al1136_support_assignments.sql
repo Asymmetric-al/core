@@ -8,9 +8,10 @@
 --    confirmed one: nothing is created then, and no currency is assumed.
 -- 2. private.field_support_assignments: the organization's own subject of a
 --    field purpose, in one Tenant and Legal Entity (D19, ADR-0108). It holds a
---    name for finance staff, who created it and when. It names no person,
---    login, household, worker or fund: participants (#1137), the approved
---    purpose and the link to a ministry assignment are records of their own.
+--    name for finance staff and administrators, who created it and when. It
+--    names no person, login, household, worker or fund: participants (#1137),
+--    the approved purpose and the link to a ministry assignment are records of
+--    their own.
 --    public.support_assignments is Support Hub's and has nothing to do with it.
 -- 3. private.field_accounts: one per Tenant, Legal Entity, Support Assignment
 --    and currency. The foreign keys keep it in its assignment's scope and in a
@@ -147,7 +148,7 @@ ALTER TABLE private.field_support_assignments
   ENABLE ALWAYS TRIGGER field_support_assignments_no_truncate;
 
 COMMENT ON TABLE private.field_support_assignments IS
-  'The organization''s own subject of a field purpose, which its Field Accounts belong to. It names no person. The label is for finance staff only. Not Support Hub''s public.support_assignments (AL-1136).';
+  'The organization''s own subject of a field purpose, which its Field Accounts belong to. It names no person. The label is for finance staff and administrators only. Not Support Hub''s public.support_assignments (AL-1136).';
 
 CREATE UNIQUE INDEX field_support_assignments_label_key
   ON private.field_support_assignments (tenant_id, legal_entity_id, pg_catalog.lower(label));
@@ -387,9 +388,15 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
-  v_label := pg_catalog.regexp_replace(
-    pg_catalog.normalize(p_label, 'NFC'), '^[[:space:]]+|[[:space:]]+$', '', 'g');
-  IF pg_catalog.char_length(v_label) NOT BETWEEN 1 AND 120 OR v_label ~ '[[:cntrl:]]' THEN
+  -- The rule for fund names: no control or text direction characters, and no
+  -- blank or invisible ones at the ends.
+  BEGIN
+    v_label := pg_catalog.normalize(private.normalize_fund_text(p_label), 'NFC');
+  EXCEPTION WHEN invalid_parameter_value THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'invalid');
+  END;
+
+  IF pg_catalog.char_length(v_label) NOT BETWEEN 1 AND 120 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'invalid');
   END IF;
 

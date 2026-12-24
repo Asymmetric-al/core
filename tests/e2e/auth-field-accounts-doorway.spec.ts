@@ -251,7 +251,11 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(form.getByRole("textbox", { name: "Name" })).toBeFocused();
-    await expect(form.getByText("Shown to finance staff only.")).toBeVisible();
+    await expect(
+      form.getByText(
+        "Shown to finance staff and administrators only. You can’t rename it later.",
+      ),
+    ).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(
       form.getByRole("alert").filter({ hasText: "wasn’t created" }),

@@ -152,11 +152,16 @@ describe.skipIf(!ADMIN_URL)(
     it("creates the assignment, its one account and the confirmed currency together, for finance staff and administrators", async () => {
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
+        const administrator = await staff(db, org, "admin");
+        await db.query(
+          "UPDATE authz.memberships SET staff_role = 'development' WHERE id = $1",
+          [administrator.assignment],
+        );
 
         const people = [
           { who: org.finance, label: NAME, confirm: true, version: 0 },
           {
-            who: await staff(db, org, "admin"),
+            who: administrator,
             label: "Water project",
             confirm: false,
             version: 1,
@@ -186,6 +191,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(calls).toEqual(["create_field_support_assignment"]);
         }
 
+        await expect(
+          fieldAccountsFor(db, administrator).service.listSupportAssignments(
+            {},
+          ),
+        ).resolves.toMatchObject({
+          outcome: "found",
+          page: { supportAssignments: [{ label: "Water project" }, {}] },
+        });
         await expect(effectsOf(db, [org.tenant])).resolves.toEqual({
           assignments: 2,
           accounts: 2,
@@ -354,6 +367,7 @@ describe.skipIf(!ADMIN_URL)(
           "José Núñez",
           "  josé NÚÑEZ\t",
           "José Núñez".normalize("NFD"),
+          "\u00A0José Núñez\u200B",
         ]) {
           await expect(
             service.createSupportAssignment(
@@ -593,7 +607,14 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
 
-        for (const label of [" ", "n".repeat(121), "Ana\nBo"]) {
+        for (const label of [
+          " ",
+          "\u200B",
+          "n".repeat(121),
+          "Ana\nBo",
+          "Ana\u202EBo",
+          "Ana\u2028Bo",
+        ]) {
           await expect(
             callFieldAccounts(
               db,
@@ -1039,20 +1060,30 @@ describe.skipIf(!ADMIN_URL)(
           };
         };
 
+        const notConfirmed: unknown = expect.stringContaining(
+          "No currency is confirmed",
+        );
+
+        const otherCurrency: unknown = expect.stringContaining(
+          "records its gifts in",
+        );
+
+        const aboutTheName: unknown = expect.stringContaining("name");
+
         await expect(refusal({ confirmCurrency: false })).resolves.toEqual({
           status: 409,
           code: "currency_not_confirmed",
-          error: expect.stringContaining("No currency is confirmed"),
+          error: notConfirmed,
         });
         await expect(refusal({ currency: "eur" })).resolves.toEqual({
           status: 409,
           code: "currency_not_supported",
-          error: expect.stringContaining("records its gifts in"),
+          error: otherCurrency,
         });
         await expect(refusal({ label: "" })).resolves.toEqual({
           status: 400,
           code: "invalid",
-          error: expect.stringContaining("name"),
+          error: aboutTheName,
         });
         expect((await send(creation(org.entity))).status).toBe(200);
         await expect(refusal({})).resolves.toEqual({
