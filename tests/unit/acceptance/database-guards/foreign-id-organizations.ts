@@ -324,6 +324,31 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
     }),
+    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        origin: "by_hand",
+        entry_kind: "ordinary",
+        entry_date: `${year}-02-01`,
+        amount: cents,
+        reason: `${marker} paid the rent`,
+        policy_sha256: digest,
+        request_sha256: digest,
+        content,
+        content_sha256: digest,
+        posted_at: "now",
+        posted_by: actor.user,
+        posted_by_assignment_id: actor.assignment,
+      };
+    },
+    "private.accounting_entry_lines": ({ cents }) => ({
+      ordinal: 1,
+      account_role: "bank",
+      debit_amount: cents,
+      donor_restriction: "not_applicable",
+    }),
     "private.accounting_period_changes": ({ marker, year }) => ({
       sequence: 1,
       period_start: `${year}-01-01`,
@@ -369,6 +394,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       account_role: "processor_clearing",
       debit_amount: cents,
     }),
+    "private.accounting_terms_decisions": ({ marker }) => ({
+      terms_key: "no_words_saved",
+      version: 1,
+      replaces_version: 0,
+      donor_restriction: "without_donor_restrictions",
+      support_condition: "unconditional",
+      held_as: "own",
+      reason: `${marker} decided these terms`,
+    }),
     "private.accounting_native_preparations": ({ marker, year }) => {
       const content = JSON.stringify({ note: `${marker} opening` });
 
@@ -401,6 +435,33 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         effect_sha256: digest,
         coverage_content: content,
         coverage_sha256: digest,
+      };
+    },
+    "private.accounting_releases": ({ marker, cents, year }) => {
+      const content = JSON.stringify({ note: `${marker} review` });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        id: randomUUID(),
+        period_start: `${year}-01-01`,
+        native_preparation: 1,
+        policy_version: 1,
+        mapping_version: 1,
+        gift_count: 1,
+        amount: cents,
+        review_content: content,
+        review_sha256: digest,
+        mapping_coverage_content: content,
+        mapping_coverage_sha256: digest,
+        reason: `${marker} checked these gifts`,
+      };
+    },
+    "private.accounting_evidence_artifacts": ({ marker }) => {
+      const content = JSON.stringify({ note: `${marker} evidence` });
+
+      return {
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
       };
     },
     "private.accounting_source_readiness_changes": ({ marker }) => ({

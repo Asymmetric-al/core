@@ -5856,6 +5856,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1041/accounting-release-harness.ts",
+    "scope": "test",
+    "line": 107,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
     "scope": "test",
     "line": 172,
@@ -10867,6 +10877,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/accounting-entries-harness.ts",
+    "scope": "test",
+    "line": 113,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/accounting-periods-harness.ts",
     "scope": "test",
     "line": 111,
@@ -10880,6 +10900,16 @@
     "file": "tests/unit/acceptance/issue-3702/chart-of-accounts-harness.ts",
     "scope": "test",
     "line": 110,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-3702/donor-terms-harness.ts",
+    "scope": "test",
+    "line": 134,
     "column": 5,
     "kind": "factory",
     "name": "createClient",

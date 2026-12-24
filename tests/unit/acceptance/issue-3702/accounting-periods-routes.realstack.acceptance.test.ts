@@ -4,6 +4,7 @@ import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   GET,
@@ -26,6 +27,7 @@ import {
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import { entryBooks, entryOf, posted } from "./accounting-entries-harness";
 import {
   CHANGES,
   booksSince,
@@ -143,6 +145,47 @@ describe.skipIf(!ADMIN_URL)(
           state: "soft_closed",
           changes: [{ sequence: 1, toState: "soft_closed" }],
         });
+      });
+    });
+
+    it("shows what a month still holds in a shared-cost pool", async () => {
+      await inTx(db, async () => {
+        const books = await entryBooks(db);
+        const { org, expense, general } = books;
+        signIn(org.finance);
+
+        const lines = z
+          .array(z.record(z.string(), z.json()))
+          .parse(entryOf(books).lines);
+
+        await posted(
+          db,
+          org,
+          entryOf(books, {
+            lines: lines.map((line) =>
+              line.account_id === expense.id
+                ? { ...line, expense_function: "shared_cost_pool" }
+                : line,
+            ),
+          }),
+        );
+        const { periods } = await shown();
+        expect(
+          periods.filter(({ sharedCosts }) => sharedCosts.length > 0),
+        ).toMatchObject([
+          {
+            periodStart: LAST,
+            softCloseRefusal: "earlier_period_open",
+            sharedCosts: [
+              {
+                fundId: general,
+                accountId: expense.id,
+                activityRegion: "united_states",
+                amountCents: 12_500,
+              },
+            ],
+          },
+        ]);
       });
     });
 
