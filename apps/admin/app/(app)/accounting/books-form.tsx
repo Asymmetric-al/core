@@ -42,11 +42,19 @@ import {
   openingDates,
   optionOf,
 } from "./books-words";
+import {
+  ChartFields,
+  chartOfDraft,
+  chartProblems,
+  draftOf,
+  starterChart,
+} from "./chart-fields";
 import { Day } from "./moment";
 
 import type { BooksChange } from "./accounting-api";
 import type { Answers, Question } from "./books-words";
 import type { AccountingBooks } from "@asym/api/admin/accounting/answer";
+import type { AccountKind } from "@asym/api/admin/accounting/chart-answer";
 
 type FieldName = Question | "firstMonth" | "openingDate" | "attested";
 
@@ -144,7 +152,7 @@ export function TickBox({
   );
 }
 
-function RadioQuestion({
+export function RadioQuestion({
   id,
   question,
   description,
@@ -299,12 +307,14 @@ function problemsOf(
 
 export function BooksForm({
   books,
+  kinds,
   pending,
   onPrepare,
   onCancel,
   children,
 }: {
   books: AccountingBooks;
+  kinds: readonly AccountKind[];
   pending: boolean;
   onPrepare: (change: BooksChange) => void;
   onCancel: () => void;
@@ -317,6 +327,18 @@ export function BooksForm({
   const [chosenDate, setChosenDate] = useState<string>();
   const [ticked, setTicked] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
+  const [editingChart, setEditingChart] = useState(false);
+
+  const [expectedPreparation] = useState(
+    books.preparations[0]?.preparation ?? 0,
+  );
+
+  const [draft, setDraft] = useState(() => {
+    const last = books.preparations[0]?.answers.chart ?? [];
+
+    return draftOf(last.length > 0 ? last : starterChart(kinds));
+  });
+
   const attested = ticked === books.attestation.sha256;
 
   const offeredDates =
@@ -326,6 +348,7 @@ export function BooksForm({
 
   const now = problemsOf(answers, firstMonth, openingDate, attested);
   const problems = checked ? now : [];
+  const wrongAccounts = chartProblems(id, draft);
 
   const messageOf = (field: FieldName) =>
     problems.find((problem) => problem.field === field)?.message;
@@ -347,9 +370,18 @@ export function BooksForm({
       ...answers,
       fiscalYearFirstMonth: firstMonth,
       openingDate,
+      chart: chartOfDraft(draft),
     });
 
-    if (now.length > 0 || !given.success || ticked === null) {
+    if (wrongAccounts.length > 0) {
+      setEditingChart(true);
+    }
+
+    if (
+      now.length + wrongAccounts.length > 0 ||
+      !given.success ||
+      ticked === null
+    ) {
       setChecked(true);
       focusSoon(summary);
 
@@ -361,7 +393,7 @@ export function BooksForm({
       body: {
         legalEntityId: books.legalEntityId,
         answers: given.data,
-        expectedPreparation: books.preparations[0]?.preparation ?? 0,
+        expectedPreparation,
         attested: true,
         attestationSha256: ticked,
       },
@@ -370,14 +402,20 @@ export function BooksForm({
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-6">
-      {problems.length > 0 ? (
+      {checked && now.length + wrongAccounts.length > 0 ? (
         <ProblemSummary
           ref={summary}
           title="Can’t prepare these books yet"
-          problems={problems.map(({ field, message }) => ({
-            id: `${id}-${field}`,
-            message: `${FIELD_NAMES[field]}: ${message}`,
-          }))}
+          problems={[
+            ...problems.map(({ field, message }) => ({
+              id: `${id}-${field}`,
+              message: `${FIELD_NAMES[field]}: ${message}`,
+            })),
+            ...wrongAccounts.map(({ id: field, name, message }) => ({
+              id: field,
+              message: `${name.trim() || "An account"}: ${message}`,
+            })),
+          ]}
         />
       ) : null}
       {QUESTION_ORDER.map((question) => (
@@ -422,6 +460,22 @@ export function BooksForm({
           problem={messageOf("openingDate")}
         />
       )}
+      <ChartFields
+        id={id}
+        kinds={kinds}
+        draft={draft}
+        editing={editingChart}
+        onEdit={() => setEditingChart(true)}
+        onChange={(next) => {
+          setDraft(next);
+          setTicked(null);
+        }}
+        messageOf={(field) =>
+          checked
+            ? wrongAccounts.find((problem) => problem.id === field)?.message
+            : undefined
+        }
+      />
       <TickBox
         id={`${id}-attested`}
         checked={attested}

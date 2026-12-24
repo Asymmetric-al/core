@@ -110,6 +110,25 @@ async function storedBooks() {
   });
 }
 
+async function storedAccounts() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{ chart: unknown }>(
+      `select content::jsonb #> '{answers,chart}' as chart
+         from private.accounting_native_preparations
+        where tenant_id = $1
+        order by preparation desc
+        limit 1`,
+      [SECOND],
+    );
+
+    return rows[0]?.chart;
+  });
+}
+
 const LONG_NAME =
   "Wilhelmina Featherstonehaugh-Montgomery and the Upper Valley Team";
 
@@ -426,6 +445,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting",
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
+      "/api/admin/accounting/chart",
       "/api/admin/accounting/mapping",
       "/api/admin/accounting/connection",
       "/api/admin/accounting/connection/quickbooks/callback",
@@ -730,11 +750,23 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       .press("Space");
     await books.getByRole("checkbox").press("Space");
     await expect(books.getByRole("alert")).toHaveCount(0);
+    await books
+      .getByRole("button", { name: "Change numbers and names" })
+      .press("Enter");
+
+    const bank = books.getByRole("group", { name: "Bank account" });
+    await bank.getByLabel("Number").fill("1005");
+    await bank.getByLabel("Name").focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Everyday bank account");
+    await expect(books.getByRole("checkbox")).not.toBeChecked();
+    await books.getByRole("checkbox").press("Space");
     await capture(page, "books-preparing");
     await save.press("Enter");
 
+    await expect(books.getByText("These books can’t start yet")).toBeVisible();
     await expect(
-      books.getByText("Prepared, but can’t start yet"),
+      books.getByText(/Confirm the rules for your books first/),
     ).toBeVisible();
     await expect(heading).toBeFocused();
     await expect(
@@ -748,6 +780,30 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       decisions: [],
       destinations: 0,
     });
+    await expect(
+      books.getByRole("list", { name: "Assets" }).getByRole("listitem").first(),
+    ).toContainText("Everyday bank account");
+    expect(await storedAccounts()).toContainEqual({
+      account_role: "bank",
+      number: "1005",
+      name: "Everyday bank account",
+    });
+
+    const rules = page.getByRole("region", {
+      name: "How your books record gifts",
+    });
+
+    await rules
+      .getByRole("radiogroup", { name: /unexplained difference/ })
+      .getByRole("radio", { name: "Yes, up to an amount" })
+      .press("Space");
+    await rules.getByRole("button", { name: "Confirm rules" }).press("Enter");
+    await rules.getByRole("link", { name: /Enter an amount/ }).press("Enter");
+    await expect(
+      rules.getByLabel("Largest difference in U.S. dollars"),
+    ).toBeFocused();
+    await page.keyboard.type("25.00");
+    await expect(rules.getByText("Yes, up to $25.00")).toBeVisible();
     await expectAccessible(page);
     await capture(page, "books-prepared");
 

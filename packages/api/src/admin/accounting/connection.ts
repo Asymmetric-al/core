@@ -8,12 +8,13 @@ import { z } from "zod";
 
 import { ensureJsonBody, logApiError } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { BLOCKED } from "./answer";
 import { CONNECTION_REFUSED } from "./connection-answer";
 import { QUICKBOOKS_CALLBACK_PATH, leaveCallback } from "./connection-return";
 import { outsideBooksFor } from "./connection-setup";
 import {
-  BLOCKED,
   NO_STORE,
+  answerFailure,
   failed,
   notFound,
   refuse,
@@ -81,46 +82,10 @@ const readReturningAuth: typeof getAuthContext = async (request, options) => {
   });
 };
 
-function stepRefused(operation: string, result: ConnectionStepFailed) {
-  switch (result.outcome) {
-    case "not_permitted_or_not_found": {
-      return notFound();
-    }
-
-    case "invalid": {
-      return refuse(400, "invalid", "Check the request and try again.");
-    }
-
-    case "refused": {
-      return refuse(409, result.reason, CONNECTION_REFUSED[result.reason]);
-    }
-
-    case "semantic_conflict": {
-      return refuse(
-        409,
-        "semantic_conflict",
-        "This request was already used for something else. Reload the page and try again.",
-      );
-    }
-
-    case "blocked": {
-      return refuse(409, result.reason, CONNECTION_BLOCKED[result.reason]);
-    }
-
-    case "unavailable":
-    case "unconfirmed": {
-      return failed(
-        operation,
-        result.cause,
-        "We couldn’t tell whether this was saved. Check the page before you try again.",
-      );
-    }
-
-    default: {
-      return result satisfies never;
-    }
-  }
-}
+const stepRefused = (operation: string, result: ConnectionStepFailed) =>
+  result.outcome === "refused"
+    ? refuse(409, result.reason, CONNECTION_REFUSED[result.reason])
+    : answerFailure(operation, result, CONNECTION_BLOCKED);
 
 function finishedAs(result: FinishConnectionResult): ConnectResult {
   switch (result.outcome) {

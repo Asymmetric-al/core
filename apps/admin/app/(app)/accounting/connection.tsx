@@ -21,13 +21,13 @@ import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import { isNotAllowed } from "./accounting-api";
+import { NOT_ALLOWED } from "./books-words";
 import type { BooksInAsym } from "./books-words";
 import { CONNECTION_QUERY_KEY, loadConnection } from "./connection-api";
 import type { ConfirmConnection } from "./connection-api";
 import { Problem, ReturnNotice } from "./connection-problem";
 import {
   ENVIRONMENTS,
-  NOT_ALLOWED,
   NOT_LOADED,
   PROVIDERS,
   resultWords,

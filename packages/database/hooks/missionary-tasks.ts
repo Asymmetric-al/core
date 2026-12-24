@@ -10,7 +10,6 @@ import { parseJsonResponse } from "../http/parse-json-response";
 import {
   appendTasks,
   BOARD_STATUSES,
-  loadedTasks,
   markLoadingMore,
   viewOfFullList,
 } from "../missionary-task-views";
@@ -286,21 +285,17 @@ function taskCache(client: QueryClient) {
     newestRead: () => latestRead,
     async readAgain() {
       await cancelReads();
+      client.removeQueries({ queryKey: VIEWS_KEY, type: "inactive" });
       const views = client.invalidateQueries({ queryKey: VIEWS_KEY });
       runDetached(client.invalidateQueries({ queryKey: COUNTS_KEY }));
       await views;
     },
-    find: (taskId: string): Task | undefined =>
-      client
-        .getQueriesData<LoadedTaskView>({ queryKey: VIEWS_KEY })
-        .flatMap(([, view]) => loadedTasks(view))
-        .find(({ id }) => id === taskId),
     view: (request: TaskViewRequest) =>
       client.getQueryData<LoadedTaskView>(viewKey(request)),
     change,
-    changeEvery: (update: (view: LoadedTaskView) => LoadedTaskView) =>
+    changeShown: (update: (view: LoadedTaskView) => LoadedTaskView) =>
       client.setQueriesData<LoadedTaskView>(
-        { queryKey: VIEWS_KEY },
+        { queryKey: VIEWS_KEY, type: "active" },
         (view) => view && update(view),
       ),
     async loadMore(request: TaskViewRequest, lane: TaskLane) {

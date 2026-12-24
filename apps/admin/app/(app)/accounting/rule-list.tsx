@@ -4,7 +4,30 @@ import { useId } from "react";
 
 import { NOT_COVERED, rulesInWords } from "./gift-rules-words";
 
+import {
+  NATIVE_CHOICES,
+  NATIVE_WORDS,
+  nativeAnswer,
+  undecided,
+} from "./native-words";
+
 import type { PolicyRules } from "@asym/api/admin/accounting/answer";
+import type { NativeChoices } from "@asym/api/admin/accounting/native-choices";
+
+export function NativeAnswers({ choices }: { choices: NativeChoices }) {
+  return (
+    <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+      {NATIVE_CHOICES.map((choice) => (
+        <div key={choice} className="flex flex-col gap-0.5">
+          <dt className="font-medium">{NATIVE_WORDS[choice].title}</dt>
+          <dd className="text-muted-foreground">
+            {nativeAnswer(choices, choice)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function RuleList({
   rules,
@@ -14,6 +37,7 @@ export function RuleList({
   title: string;
 }) {
   const headingId = useId();
+  const { nativeBooks } = rules.choices;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -28,6 +52,17 @@ export function RuleList({
           </div>
         ))}
       </dl>
+      {nativeBooks ? (
+        <>
+          <h4 className="text-sm font-medium">For books kept in Asym</h4>
+          <NativeAnswers choices={nativeBooks} />
+          {undecided(nativeBooks).length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Whatever needs an answer you haven’t decided yet waits.
+            </p>
+          ) : null}
+        </>
+      ) : null}
     </section>
   );
 }

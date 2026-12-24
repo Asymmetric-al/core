@@ -84,6 +84,10 @@
       "types": "./media-address.ts",
       "default": "./media-address.ts"
     },
+    "./command-keys": {
+      "types": "./command-keys.ts",
+      "default": "./command-keys.ts"
+    },
     "./missionary-tasks": {
       "types": "./missionary-tasks.ts",
       "default": "./missionary-tasks.ts"

@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect/u;
+  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -40,11 +40,11 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
-  it("never touches the accounting table from the service, only its commands", () => {
+  it("never touches the thirteen accounting table from the service, only its commands", () => {
     const service = read(SERVICE);
 
     expect(service).not.toMatch(
-      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_mapping_|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials/u,
+      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_mapping_|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials/u,
     );
     expect(service).not.toContain(".from(");
     expect(
@@ -61,6 +61,9 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("prepare_native_books"',
       '.rpc("abandon_native_books"',
       '.rpc("approve_native_books"',
+      '.rpc("read_accounting_chart"',
+      '.rpc("change_accounting_account"',
+      '.rpc("record_board_designation"',
       '.rpc("read_accounting_fund_mapping"',
       '.rpc("activate_accounting_fund_mapping"',
       '.rpc("read_accounting_connection"',
@@ -94,6 +97,16 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
+      ["chart", "GET"],
+      ["chart/accounts", "ACCOUNT as POST"],
+      ["chart/designations", "DESIGNATION as POST"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(`export { ${exported} } from "@asym/api/admin/accounting/chart";`);
+    }
+
+    for (const [route, exported] of [
       ["connection", "GET"],
       ["connection/begin", "BEGIN as POST"],
       ["connection/confirm", "CONFIRM as POST"],
@@ -110,6 +123,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "index.ts",
       "policy.ts",
       "books.ts",
+      "chart.ts",
       "connection.ts",
       "connection-answer.ts",
       "connection-return.ts",
@@ -134,13 +148,21 @@ describe("AL-1041: one way in to Accounting", () => {
   it("gives the page the answer shapes only, never the service", () => {
     const page = [
       "accounting-api.ts",
+      "accounts.tsx",
+      "amounts.ts",
       "books-form.tsx",
+      "books-funds.tsx",
       "books-preparation.tsx",
       "books-words.ts",
       "books.tsx",
+      "change-form.tsx",
+      "chart-fields.tsx",
+      "chart-list.tsx",
+      "chart-words.ts",
       "connection-api.ts",
       "connection-words.ts",
       "connection.tsx",
+      "designations.tsx",
       "fund-mapping-api.ts",
       "fund-mapping-list.tsx",
       "fund-mapping-review.tsx",
@@ -150,9 +172,15 @@ describe("AL-1041: one way in to Accounting", () => {
       "gift-rules-words.ts",
       "gift-rules.tsx",
       "moment.tsx",
+      "native-fields.tsx",
+      "native-words.ts",
       "page-client.tsx",
       "page.tsx",
       "rule-list.tsx",
+      "started-books.tsx",
+      "text-field.tsx",
+      "use-chart-change.tsx",
+      "use-chart.tsx",
       "use-connection.ts",
       "use-fund-mapping.ts",
     ]
@@ -162,8 +190,10 @@ describe("AL-1041: one way in to Accounting", () => {
     expect(new Set(page.match(/@asym\/api\/[a-z/-]+/gu))).toStrictEqual(
       new Set([
         "@asym/api/admin/accounting/answer",
+        "@asym/api/admin/accounting/chart-answer",
         "@asym/api/admin/accounting/connection-answer",
         "@asym/api/admin/accounting/mapping-answer",
+        "@asym/api/admin/accounting/native-choices",
       ]),
     );
   });

@@ -5,10 +5,8 @@ import type {
   ConnectedCompany,
 } from "@asym/api/admin/accounting/connection-answer";
 
+import { NOT_ALLOWED } from "./books-words";
 import type { BooksInAsym } from "./books-words";
-
-export const NOT_ALLOWED =
-  "Your active assignment can’t do this. Ask an administrator of this organization.";
 
 export const PROVIDERS: Record<ConnectedCompany["provider"], string> = {
   quickbooks_online: "QuickBooks Online",

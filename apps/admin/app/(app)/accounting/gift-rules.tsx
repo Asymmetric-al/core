@@ -23,7 +23,7 @@ import {
 import { GiftRulesForm } from "./gift-rules-form";
 import { ANSWERS, CHOICES, CHOICE_WORDS } from "./gift-rules-words";
 import { Moment } from "./moment";
-import { NotCovered, RuleList } from "./rule-list";
+import { NativeAnswers, NotCovered, RuleList } from "./rule-list";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -79,6 +79,16 @@ function EarlierVersions({ versions }: { versions: readonly PolicyVersion[] }) {
                 {ANSWERS[version.choices[choice]].title}
               </p>
             ))}
+            {version.choices.nativeBooks ? (
+              <details className="text-muted-foreground">
+                <summary className="cursor-pointer">
+                  Answers for books kept in Asym
+                </summary>
+                <div className="pt-2 pl-4">
+                  <NativeAnswers choices={version.choices.nativeBooks} />
+                </div>
+              </details>
+            ) : null}
             <WhyItChanged version={version} />
           </li>
         ))}
@@ -224,19 +234,21 @@ function Rules({
   canConfirm: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(setup.version === 0);
 
   const { confirm, fateAtReread } = useConfirmRules(heading, () =>
     setEditing(false),
   );
 
   const [inForce, ...earlier] = setup.versions;
-  const open = canConfirm && (editing || !inForce);
+  const asksNative = setup.proposed.choices.nativeBooks !== undefined;
 
   const fateNow =
     confirm.variables === undefined
       ? "unknown"
       : fateOf(confirm.variables, setup.versions);
+
+  const open = canConfirm && (editing || !inForce) && fateNow !== "stored";
 
   const problem = confirm.error ? (
     <ConfirmProblem
@@ -257,7 +269,7 @@ function Rules({
       ) : null}
       {open ? (
         <GiftRulesForm
-          key={setup.version}
+          key={String(asksNative)}
           setup={setup}
           pending={confirm.isPending}
           onConfirm={(confirmation) => confirm.mutate(confirmation)}
@@ -276,6 +288,16 @@ function Rules({
       ) : (
         <>
           {problem}
+          {inForce && asksNative && !inForce.choices.nativeBooks ? (
+            <Alert role="note" variant="warning">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>More answers are needed</AlertTitle>
+              <AlertDescription>
+                These rules cover your gifts only. Change them to answer the
+                questions about books kept in Asym.
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <RuleList
             rules={inForce ?? setup.proposed}
             title={inForce ? "Your rules" : "Suggested rules"}

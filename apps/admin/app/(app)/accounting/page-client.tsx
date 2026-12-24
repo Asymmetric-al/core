@@ -60,6 +60,7 @@ import { ReturnNotice } from "./connection-problem";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { StartedBooks } from "./started-books";
 import { useConnectResult } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -510,6 +511,7 @@ function Doorway({
       </section>
       <SourceList sources={sources} />
       {started ? <Books answer={books} canManage={canManage} /> : null}
+      {inAsym === "books_exist" ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
       {known && (!inAsym || connectResult || connecting) ? (
         <ConnectionSection
