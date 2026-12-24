@@ -140,7 +140,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
     }
 
     if (
-      name === "missionary_posted_effective_lines" ||
+      name === "missionary_partners_with_gifts" ||
       name === "missionary_posted_gift_history"
     ) {
       return answer(name, []);
@@ -402,16 +402,16 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     });
 
     expect(snapshot.donorRelationships).toHaveLength(1);
-    const donorRelationship = snapshot.donorRelationships[0];
+    const donorRelationship = snapshot.donorRelationships?.[0];
     assert.isDefined(donorRelationship);
     expect(donorRelationship.status).toBe("active");
-    const donorRelationship1 = snapshot.donorRelationships[0];
+    const donorRelationship1 = snapshot.donorRelationships?.[0];
     assert.isDefined(donorRelationship1);
     expect(donorRelationship1.tags).toEqual([]);
-    expect(JSON.stringify(snapshot.donorRelationships[0])).not.toContain(
+    expect(JSON.stringify(snapshot.donorRelationships?.[0])).not.toContain(
       "Lapsed",
     );
-    expect(JSON.stringify(snapshot.donorRelationships[0])).not.toContain(
+    expect(JSON.stringify(snapshot.donorRelationships?.[0])).not.toContain(
       "SENSITIVE_SECURITY_TAG",
     );
   });

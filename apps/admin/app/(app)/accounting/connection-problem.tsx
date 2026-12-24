@@ -1,4 +1,3 @@
-import type { ConnectResult } from "@asym/api/admin/accounting/connection-answer";
 import {
   Alert,
   AlertDescription,
@@ -8,6 +7,7 @@ import { AlertCircle } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
+import type { ConnectReturn } from "./connection-api";
 import { NOT_LOADED, resultWords } from "./connection-words";
 
 export function Problem({
@@ -26,7 +26,7 @@ export function Problem({
   );
 }
 
-export function ReturnNotice({ result }: { result: ConnectResult }) {
+export function ReturnNotice({ result }: { result: ConnectReturn }) {
   const notice = useRef<HTMLDivElement>(null);
   const id = useId();
   const words = resultWords(result, NOT_LOADED);

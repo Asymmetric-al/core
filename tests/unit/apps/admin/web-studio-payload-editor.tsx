@@ -236,6 +236,7 @@ function studioNetwork() {
 
   const network = {
     answers,
+    canPublish: false,
     otherwise: saved,
     saves,
     session: (_pathname: string): Response | null => null,
@@ -275,15 +276,18 @@ function studioNetwork() {
       }
 
       if (pathname.endsWith("/web-studio/heads")) {
-        return Response.json({
-          canPublish: false,
-          orgDefaultReach: "listed",
-          latestVersionId: null,
-          latestVersionUpdatedAt: null,
-          siteHost: null,
-          head: null,
-          siteNavigations: [],
-        });
+        return (
+          network.session(pathname) ??
+          Response.json({
+            canPublish: network.canPublish,
+            orgDefaultReach: "listed",
+            latestVersionId: null,
+            latestVersionUpdatedAt: null,
+            siteHost: null,
+            head: null,
+            siteNavigations: [],
+          })
+        );
       }
 
       return network.session(pathname) ?? Response.json({ user: studioUser() });
@@ -652,7 +656,9 @@ export async function openStudioEditor(options: EditorOptions = {}) {
     defaultOptions: { queries: { retry: false } },
   });
 
-  const editor = (
+  const editor = <Editor {...options} />;
+
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RootProviders
         data={{
@@ -675,42 +681,38 @@ export async function openStudioEditor(options: EditorOptions = {}) {
         RouterAdapter={Adapter}
         serverFunction={serverFunction}
       >
-        <Editor {...options} />
+        {options.payloadOnly ? (
+          editor
+        ) : (
+          <WebStudioDocument
+            scope={{
+              userId: PERSON,
+              tenantId: TENANT,
+              assignmentId: "00000000-0000-4000-8000-0000000000a1",
+              addressPrefix: "",
+              sessionSignal: options.sessionSignal,
+            }}
+            organization={{
+              name: "Alpha Mission",
+              canSwitch: false,
+              missionControlHref: "/",
+            }}
+          >
+            {options.sessionSignal ? (
+              <>
+                <AssignmentWatch />
+                <StaffIdleLimit
+                  appName="Mission Control"
+                  deadlines={sessionDeadlines()}
+                  holdTypedWork
+                />
+              </>
+            ) : null}
+            {editor}
+          </WebStudioDocument>
+        )}
       </RootProviders>
-    </QueryClientProvider>
-  );
-
-  const view = render(
-    options.payloadOnly ? (
-      editor
-    ) : (
-      <WebStudioDocument
-        scope={{
-          userId: PERSON,
-          tenantId: TENANT,
-          assignmentId: "00000000-0000-4000-8000-0000000000a1",
-          addressPrefix: "",
-          sessionSignal: options.sessionSignal,
-        }}
-        organization={{
-          name: "Alpha Mission",
-          canSwitch: false,
-          missionControlHref: "/",
-        }}
-      >
-        {options.sessionSignal ? (
-          <>
-            <AssignmentWatch />
-            <StaffIdleLimit
-              appName="Mission Control"
-              deadlines={sessionDeadlines()}
-              holdTypedWork
-            />
-          </>
-        ) : null}
-        {editor}
-      </WebStudioDocument>
-    ),
+    </QueryClientProvider>,
   );
 
   await pass(500);

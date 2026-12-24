@@ -2,18 +2,23 @@ import { z } from "zod";
 
 import { policyBlockSchema } from "./answer";
 
-const connectionProviderSchema = z.enum(["quickbooks_online", "xero"]);
+export const connectionProviderSchema = z.enum(["quickbooks_online", "xero"]);
 
 export type ConnectionProvider = z.infer<typeof connectionProviderSchema>;
 
-const connectedCompanySchema = z.object({
-  provider: connectionProviderSchema,
-  environment: z.enum(["production", "sandbox"]),
+const companySchema = z.object({
   companyName: z.string(),
   companyIdEnding: z.string(),
   country: z.string().nullable(),
   currency: z.string().nullable(),
 });
+
+const signInSchema = z.object({
+  provider: connectionProviderSchema,
+  environment: z.enum(["production", "sandbox"]),
+});
+
+const connectedCompanySchema = signInSchema.extend(companySchema.shape);
 
 export type ConnectedCompany = z.infer<typeof connectedCompanySchema>;
 
@@ -21,6 +26,7 @@ export const accountingConnectionSchema = z.object({
   legalEntityId: z.string(),
   legalEntityName: z.string(),
   canConnect: z.boolean(),
+  providers: z.array(connectionProviderSchema),
   connection: connectedCompanySchema
     .extend({
       id: z.string(),
@@ -32,7 +38,18 @@ export const accountingConnectionSchema = z.object({
   candidate: connectedCompanySchema
     .extend({ attemptId: z.string(), expiresAt: z.string() })
     .nullable(),
+  choice: signInSchema
+    .extend({
+      attemptId: z.string(),
+      expiresAt: z.string(),
+      companies: z.array(companySchema.extend({ candidateId: z.string() })),
+    })
+    .nullable(),
 });
+
+export type CompanyChoice = NonNullable<
+  z.infer<typeof accountingConnectionSchema>["choice"]
+>;
 
 export type AccountingConnection = z.infer<typeof accountingConnectionSchema>;
 
@@ -75,6 +92,11 @@ export const connectionRefusalSchema = z.enum([
   "destination_conflict",
   "declined",
   "provider_error",
+  "replaced",
+  "login_not_available",
+  "connected_company_unreached",
+  "no_company",
+  "too_many_companies",
 ]);
 
 export type ConnectionRefusal = z.infer<typeof connectionRefusalSchema>;
@@ -99,9 +121,55 @@ export const CONNECTION_REFUSED: Record<ConnectionRefusal, string> = {
   declined: "Access wasn’t allowed in QuickBooks. You can start again.",
   provider_error:
     "QuickBooks didn’t complete the sign-in. Wait a moment, then start again.",
+  replaced:
+    "A later sign-in replaced this one. Continue with that one, or start again.",
+  login_not_available:
+    "This sign-in can’t be used here. Sign in as another person who may manage that company.",
+  connected_company_unreached:
+    "The company connected for another legal entity is no longer reached by this sign-in. Allow both companies, then start again.",
+  no_company:
+    "This sign-in allowed no company that can be connected here. Start again and choose one.",
+  too_many_companies:
+    "This sign-in allowed more than 10 companies. Start again and allow only the one that keeps these books.",
+};
+
+const XERO_REFUSED: Record<ConnectionRefusal, string> = {
+  ...CONNECTION_REFUSED,
+  not_available: "Connecting Xero isn’t available yet.",
+  replay:
+    "This sign-in was already used. If the organization isn’t shown here, start again.",
+  destination_conflict:
+    "This Xero organization can’t be connected here. Choose another organization, or contact support.",
+  declined: "Access wasn’t allowed in Xero. You can start again.",
+  provider_error:
+    "Xero didn’t complete the sign-in. Wait a moment, then start again.",
+  login_not_available:
+    "This Xero sign-in can’t be used here. Sign in to Xero as another person who may manage that organization.",
+  connected_company_unreached:
+    "The organization connected for another legal entity is no longer reached by this Xero sign-in. Allow both organizations in Xero, then start again.",
+  no_company:
+    "This sign-in allowed no Xero organization that can be connected here. Start again and choose one in Xero.",
+  too_many_companies:
+    "This sign-in allowed more than 10 Xero organizations. Start again and allow only the one that keeps these books.",
+};
+
+export const connectionRefusedWords = (
+  provider: ConnectionProvider,
+  reason: ConnectionRefusal,
+  legalEntityName?: string,
+) => {
+  const words = (provider === "xero" ? XERO_REFUSED : CONNECTION_REFUSED)[
+    reason
+  ];
+
+  return legalEntityName === undefined
+    ? words
+    : words.replace("another legal entity", () => legalEntityName);
 };
 
 export const CONNECT_RESULT_PARAM = "connect";
+
+export const CONNECT_PROVIDER_PARAM = "provider";
 
 export const connectResultSchema = z.enum([
   ...connectionRefusalSchema.options,

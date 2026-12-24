@@ -354,11 +354,12 @@ const PROOF = {
   old: "UPDATE private.staff_session_proofs SET proved_at = clock_timestamp() - interval '1 day' WHERE session_id = $1",
 } as const;
 
-export async function confirmWithProof(
+export async function askWithProof(
   db: Client,
   who: Staff,
   proof: keyof typeof PROOF,
-  args: JsonObject,
+  sql: string,
+  params: unknown[],
 ) {
   await role(db, null);
   const session = await createProviderSession(db, who.user, who.tenant);
@@ -382,11 +383,7 @@ export async function confirmWithProof(
   );
   await role(db, "authenticated");
 
-  const answer = await attempt(
-    db,
-    policySql("confirm_accounting_policy"),
-    policyParams("confirm_accounting_policy", args),
-  );
+  const answer = await attempt(db, sql, params);
 
   await role(db, null);
   await db.query(
@@ -395,3 +392,17 @@ export async function confirmWithProof(
 
   return answer;
 }
+
+export const confirmWithProof = async (
+  db: Client,
+  who: Staff,
+  proof: keyof typeof PROOF,
+  args: JsonObject,
+) =>
+  await askWithProof(
+    db,
+    who,
+    proof,
+    policySql("confirm_accounting_policy"),
+    policyParams("confirm_accounting_policy", args),
+  );

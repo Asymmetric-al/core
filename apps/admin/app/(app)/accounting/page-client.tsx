@@ -53,14 +53,17 @@ import {
   loadAccounting,
   startAccountingSetup,
 } from "./accounting-api";
+import { BankActivity } from "./bank";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
 import { ReturnNotice } from "./connection-problem";
+import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
 import { StartedBooks } from "./started-books";
+import { useBankStatus } from "./use-bank";
 import { useConnectResult } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -106,7 +109,7 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
   },
   bank: {
     title: "Bank",
-    description: "Deposits your bank received.",
+    description: "Money your bank received or paid out.",
     status: "Not set up yet",
     icon: Landmark,
   },
@@ -116,6 +119,12 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
     status: "Not available yet",
     icon: PackageCheck,
   },
+};
+
+const RELEASES_IN_ASYM = {
+  description:
+    "Gifts your team released to your books. They aren’t posted yet.",
+  status: "Listed above",
 };
 
 const SOURCES: Record<AccountingSource["source"], string> = {
@@ -247,9 +256,13 @@ function RecordItem({ title, description, status, icon: Icon }: RecordWords) {
 function RecordList({
   authorities,
   booksStatus,
+  bankStatus,
+  keptInAsym,
 }: {
   authorities: readonly AccountingAuthority[];
   booksStatus: string;
+  bankStatus: string;
+  keptInAsym: boolean;
 }) {
   const headingId = useId();
 
@@ -265,7 +278,14 @@ function RecordList({
       </div>
       <ItemGroup aria-labelledby={headingId} className="gap-3">
         {authorities.map(({ authority }) => (
-          <RecordItem key={authority} {...RECORDS[authority]} />
+          <RecordItem
+            key={authority}
+            {...RECORDS[authority]}
+            {...(keptInAsym && authority === "asym_release"
+              ? RELEASES_IN_ASYM
+              : {})}
+            {...(authority === "bank" ? { status: bankStatus } : {})}
+          />
         ))}
         <RecordItem
           title={BOOKS_TITLE}
@@ -397,6 +417,7 @@ function Doorway({
   );
 
   const books = useBooks(started);
+  const bankStatus = useBankStatus(legalEntity.id);
   const [connectResult, clearConnectResult] = useConnectResult();
 
   const [connecting, setConnecting] = useState(false);
@@ -513,6 +534,7 @@ function Doorway({
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {inAsym === "books_exist" ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
+      {started ? <DonorTermsSection canDecide={canConfirm} /> : null}
       {known && (!inAsym || connectResult || connecting) ? (
         <ConnectionSection
           canManage={canManage}
@@ -525,9 +547,12 @@ function Doorway({
         />
       ) : null}
       {inAsym ? <FundMappingSection canManage={canManage} /> : null}
+      <BankActivity legalEntityId={legalEntity.id} canManage={canManage} />
       <RecordList
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}
+        bankStatus={bankStatus}
+        keptInAsym={inAsym === "books_exist"}
       />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">

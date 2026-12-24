@@ -236,6 +236,22 @@ function placeholder(column: Column, organization: Organization) {
   return column.type === "boolean" ? false : 1;
 }
 
+async function uploadBankFile(db: pg.Client, { rows, side }: Organization) {
+  const file = readText(rows.get("bank file to import")?.id);
+
+  await db.query(
+    "INSERT INTO storage.objects (id, bucket_id, name) VALUES ($1, 'private-files', $2)",
+    [randomUUID(), `${side.tenant}/${file}`],
+  );
+  await db.query(
+    `UPDATE private.stored_files
+        SET status = 'checked', sha256 = $2,
+            object_generation = private.stored_object_generation(tenant_id, id)
+      WHERE id = $1`,
+    [file, "a".repeat(64)],
+  );
+}
+
 async function insertRow(
   db: pg.Client,
   tables: TenantTables,
@@ -324,6 +340,63 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
     }),
+    "private.bank_evidence_observations": ({ marker, cents }) => ({
+      source_lane: "staff_confirmed",
+      standing: "observed",
+      booking_status: "posted",
+      bank_date: "2026-01-15",
+      direction: "money_in",
+      amount_minor: cents,
+      explanation: `${marker} read this in the bank's own page`,
+    }),
+    "private.bank_statement_withdrawals": ({ marker }) => ({
+      reason: `${marker} imported this by mistake`,
+      withdrawn_count: 0,
+      restored_count: 0,
+    }),
+    "private.bank_statements": ({ rows }) => ({
+      legal_entity_id: rows.get("private.tenant_bank_accounts")
+        ?.legal_entity_id,
+      bank_account_id: rows.get("private.tenant_bank_accounts")?.id,
+      currency: rows.get("private.tenant_bank_accounts")?.currency,
+      reading: {},
+      first_date: "2026-01-01",
+      last_date: "2026-01-31",
+      row_count: 1,
+      new_count: 1,
+      changed_count: 0,
+      repeated_count: 0,
+      accepts_changes: false,
+    }),
+    "private.tenant_bank_accounts": () => ({
+      label: "Main checking",
+      last4: "4417",
+    }),
+    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        origin: "by_hand",
+        entry_kind: "ordinary",
+        entry_date: `${year}-02-01`,
+        amount: cents,
+        reason: `${marker} paid the rent`,
+        policy_sha256: digest,
+        request_sha256: digest,
+        content,
+        content_sha256: digest,
+        posted_at: "now",
+        posted_by: actor.user,
+        posted_by_assignment_id: actor.assignment,
+      };
+    },
+    "private.accounting_entry_lines": ({ cents }) => ({
+      ordinal: 1,
+      account_role: "bank",
+      debit_amount: cents,
+      donor_restriction: "not_applicable",
+    }),
     "private.accounting_period_changes": ({ marker, year }) => ({
       sequence: 1,
       period_start: `${year}-01-01`,
@@ -339,6 +412,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       state_sha256: hexDigest(),
       status: "started",
       expires_at: minutesFromNow(10),
+    }),
+    "private.accounting_connection_candidates": ({ marker }) => ({
+      external_id: randomUUID(),
+      external_name: `${marker} organization`,
+      provider_connection_id: randomUUID(),
     }),
     "private.accounting_destination_connections": ({ marker }) => ({
       provider: "quickbooks_online",
@@ -368,6 +446,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.accounting_effect_lines": ({ cents }) => ({
       account_role: "processor_clearing",
       debit_amount: cents,
+    }),
+    "private.accounting_terms_decisions": ({ marker }) => ({
+      terms_key: "no_words_saved",
+      version: 1,
+      replaces_version: 0,
+      donor_restriction: "without_donor_restrictions",
+      support_condition: "unconditional",
+      held_as: "own",
+      reason: `${marker} decided these terms`,
     }),
     "private.accounting_native_preparations": ({ marker, year }) => {
       const content = JSON.stringify({ note: `${marker} opening` });
@@ -403,11 +490,59 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         coverage_sha256: digest,
       };
     },
+    "private.accounting_releases": ({ marker, cents, year }) => {
+      const content = JSON.stringify({ note: `${marker} review` });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        id: randomUUID(),
+        period_start: `${year}-01-01`,
+        native_preparation: 1,
+        policy_version: 1,
+        mapping_version: 1,
+        gift_count: 1,
+        amount: cents,
+        review_content: content,
+        review_sha256: digest,
+        mapping_coverage_content: content,
+        mapping_coverage_sha256: digest,
+        reason: `${marker} checked these gifts`,
+      };
+    },
+    "private.accounting_evidence_artifacts": ({ marker }) => {
+      const content = JSON.stringify({ note: `${marker} evidence` });
+
+      return {
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
     "private.accounting_source_readiness_changes": ({ marker }) => ({
       occurrence_types: ["posted_contribution"],
       recorded_by: marker.toLowerCase(),
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
+    "private.file_holds": ({ marker }) => ({
+      kind: "statement",
+      reason: `${marker} audit`,
+      released_by: null,
+      released_by_assignment_id: null,
+      released_at: null,
+      release_reason: null,
+    }),
+    "private.file_removals": () => ({ bucket: "private-files", problem: null }),
+    "private.stored_files": ({ marker }) => ({
+      kind: "statement",
+      bucket: "private-files",
+      status: "ready",
+      file_name: `${marker} statement.csv`,
+      content_type: "text/csv",
+      byte_size: 100,
+      sha256: hexDigest(),
+      object_generation: `${marker} upload`,
+      retention_class: "statement",
+      ready_at: minutesFromNow(0),
+    }),
     "private.import_batches": ({ side, marker, staff: actor }) => {
       const id = randomUUID();
 
@@ -1177,7 +1312,76 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
   ],
 ];
 
+const accountOf = ({ rows }: Organization): Row => {
+  const { id, legal_entity_id, currency } =
+    rows.get("private.tenant_bank_accounts") ?? {};
+
+  return { bank_account_id: id, legal_entity_id, currency };
+};
+
+const bankFile = ({ marker, staff: actor }: Organization): Row => ({
+  id: randomUUID(),
+  kind: "bank_statement",
+  bucket: "private-files",
+  file_name: `${marker} statement.csv`,
+  content_type: "text/csv",
+  byte_size: 1024,
+  retention_class: "bank_statement_evidence",
+  created_by: actor.user,
+  upload_ends_at: minutesFromNow(60),
+});
+
 const LATE_ROWS: typeof NAMED_ROWS = [
+  ["bank file to import", "private.stored_files", bankFile],
+  [
+    "kept bank file",
+    "private.stored_files",
+    (organization) => ({
+      ...bankFile(organization),
+      status: "ready",
+      sha256: hexDigest(),
+      object_generation: "1",
+      ready_at: minutesFromNow(0),
+    }),
+  ],
+  [
+    "live bank statement",
+    "private.bank_statements",
+    (organization) => ({
+      ...accountOf(organization),
+      statement_id: randomUUID(),
+      file_id: organization.rows.get("kept bank file")?.id,
+      file_sha256: organization.rows.get("kept bank file")?.sha256,
+      reading: {},
+      first_date: "2026-03-01",
+      last_date: "2026-03-31",
+      row_count: 1,
+      new_count: 1,
+      changed_count: 0,
+      repeated_count: 0,
+      accepts_changes: false,
+      imported_by: organization.staff.user,
+      imported_by_assignment_id: organization.staff.assignment,
+    }),
+  ],
+  [
+    "live bank row",
+    "private.bank_evidence_observations",
+    (organization) => ({
+      ...accountOf(organization),
+      statement_id: organization.rows.get("live bank statement")?.statement_id,
+      source_lane: "statement_import",
+      standing: "observed",
+      booking_status: "posted",
+      bank_date: "2026-03-15",
+      direction: "money_in",
+      amount_minor: organization.cents,
+      description: `${organization.marker} deposit`,
+      row_number: 1,
+      row_sha256: hexDigest(),
+      row_place: 1,
+    }),
+  ],
   [
     "own care emergency",
     "private.sealed_care_emergencies",
@@ -1780,6 +1984,7 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
+  await uploadBankFile(db, organization);
   await db.query(
     `INSERT INTO private.accounting_accounts
        (tenant_id, legal_entity_id, native_preparation, account_id, account_role,

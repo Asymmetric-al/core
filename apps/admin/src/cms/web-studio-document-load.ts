@@ -34,18 +34,62 @@ type GuardedWindow = Window & { [GUARD]?: true };
  */
 let leaving = false;
 
+const ROUTER_LOAD_LIMIT_MS = 30_000;
+const LOAD_START_LIMIT_MS = 1000;
+let markEnds: ReturnType<typeof setTimeout> | undefined;
+let routerMayLoad = false;
+const unsavedForms = new Set<symbol>();
+
+function endLeaving() {
+  leaving = false;
+  routerMayLoad = false;
+}
+
+function endLeavingAfter(limitMs: number) {
+  clearTimeout(markEnds);
+  markEnds = setTimeout(endLeaving, limitMs);
+}
+
+export const hasUnsavedForm = () => unsavedForms.size > 0;
+
+export function holdUnsavedForm(): () => void {
+  const form = Symbol("unsaved form");
+  unsavedForms.add(form);
+
+  return () => {
+    unsavedForms.delete(form);
+
+    if (!hasUnsavedForm()) {
+      endLeaving();
+    }
+  };
+}
+
 function stopSecondPrompt(event: Event) {
   if (!leaving && !isDocumentSessionAuthorityWithheld()) {
     return;
   }
 
-  leaving = false;
+  endLeaving();
   event.stopImmediatePropagation();
+}
+
+function letOwnLoadGo({ destination, userInitiated }: NavigateEvent) {
+  const isAgreedPage = destination.url === location.href;
+
+  if (
+    routerMayLoad &&
+    !destination.sameDocument &&
+    (isAgreedPage || !userInitiated)
+  ) {
+    leaving = true;
+    endLeavingAfter(LOAD_START_LIMIT_MS);
+  }
 }
 
 function askAgainWhenRestored(event: PageTransitionEvent) {
   if (event.persisted) {
-    leaving = false;
+    endLeaving();
   }
 }
 
@@ -65,15 +109,27 @@ export function installWebStudioLeaveGuard(
 
   target.addEventListener("beforeunload", stopSecondPrompt, { capture: true });
   target.addEventListener("pageshow", askAgainWhenRestored);
+  target.addEventListener("beforeinput", endLeaving, { capture: true });
+  target.addEventListener("input", endLeaving, { capture: true });
+
+  if ("navigation" in target) {
+    target.navigation.addEventListener("navigate", letOwnLoadGo);
+  }
+
   target[GUARD] = true;
 }
 
 function chooseToLeave() {
   installWebStudioLeaveGuard();
   leaving = true;
-  setTimeout(() => {
-    leaving = false;
-  }, 0);
+  endLeavingAfter(0);
+}
+
+export function letRouterLoad(): void {
+  if (hasUnsavedForm()) {
+    routerMayLoad = true;
+    endLeavingAfter(ROUTER_LOAD_LIMIT_MS);
+  }
 }
 
 export function reloadWebStudioDocument(): void {

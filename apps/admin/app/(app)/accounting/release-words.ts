@@ -1,0 +1,271 @@
+import { RELEASE_BLOCKED } from "@asym/api/admin/accounting/releases-answer";
+import type {
+  LeftOutReason,
+  RecordedLine,
+  ReleaseHeld,
+  ReleaseReview,
+  ReleaseRole,
+  ReviewedGift,
+} from "@asym/api/admin/accounting/releases-answer";
+
+import { inDollars } from "./amounts";
+
+export function inMoney(amount: number, currency: string) {
+  if (currency === "usd") {
+    return inDollars(amount);
+  }
+
+  const format = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+  });
+
+  const { maximumFractionDigits: digits = 2 } = format.resolvedOptions();
+
+  return format.format(amount / 10 ** digits);
+}
+
+export const giftsInWords = (count: number) =>
+  count === 1 ? "1 gift" : `${count.toLocaleString("en-US")} gifts`;
+
+const TEAM = "Your team settles this in Contributions.";
+
+const LATER = "Asym can’t record these yet. Nothing for your team to do.";
+
+const NEVER = "Nothing to settle: they never go into these books.";
+
+interface LeftOutWords {
+  title: string;
+  who: string;
+}
+
+const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
+  gift_recorded_outside_asym: {
+    title: "Recorded outside Asym first",
+    who: NEVER,
+  },
+  test_payment: { title: "Test payments", who: NEVER },
+  gift_void: { title: "Voided gifts", who: LATER },
+  gift_write_off: { title: "Written-off gifts", who: LATER },
+  gift_correction: { title: "Corrected after they were posted", who: LATER },
+  gift_in_kind: { title: "Gifts in kind and securities", who: LATER },
+  exchange_payment: {
+    title: "Gifts the donor got something for",
+    who: LATER,
+  },
+  gift_toward_missionary: {
+    title: "Gifts toward a missionary",
+    who: LATER,
+  },
+  gift_outside_online_processor: {
+    title: "Checks, cash and other offline gifts",
+    who: LATER,
+  },
+  gift_in_other_currency: { title: "Gifts in another currency", who: LATER },
+  contribution_not_confirmed: {
+    title: "Tax status not confirmed",
+    who: TEAM,
+  },
+  gift_date_basis_not_recorded: {
+    title: "No record of which date counts",
+    who: LATER,
+  },
+  gift_with_undecided_terms: {
+    title: "Donor terms not decided",
+    who: "Your team settles this under “Donor terms” on this page.",
+  },
+  conditional_gift: { title: "Gifts with a condition", who: LATER },
+  gift_held_as_agent: { title: "Gifts held for someone else", who: LATER },
+  gift_dated_before_the_books: {
+    title: "Dated before your books opened",
+    who: NEVER,
+  },
+  gift_dated_in_a_closed_period: {
+    title: "In a hard-closed month",
+    who: "Your team can reopen the month under “Periods”.",
+  },
+  books_or_owner_not_recorded: {
+    title: "No books on that date",
+    who: LATER,
+  },
+  posted_by_another_owner: {
+    title: "Recorded by other accounting software",
+    who: NEVER,
+  },
+  gift_in_another_period: {
+    title: "Recorded in another month than their gift date",
+    who: LATER,
+  },
+  fund_not_settled: {
+    title: "Fund not settled",
+    who: "Your team settles this under “Funds for your missionaries”.",
+  },
+};
+
+const HELD: LeftOutWords = {
+  title: "Wait for the points above",
+  who: "They come in once those are settled.",
+};
+
+export interface LeftOutGroup extends LeftOutWords {
+  key: string;
+  gifts: ReviewedGift[];
+}
+
+export function leftOutGroups(gifts: readonly ReviewedGift[]) {
+  const groups = new Map<string, LeftOutGroup>();
+
+  for (const gift of gifts) {
+    if (gift.state !== "in" && gift.state !== "released") {
+      const key = gift.reason ?? gift.state;
+      const words = gift.reason ? LEFT_OUT[gift.reason] : HELD;
+      const group = groups.get(key) ?? { key, ...words, gifts: [] };
+      group.gifts.push(gift);
+      groups.set(key, group);
+    }
+  }
+
+  return [...groups.values()].sort(
+    (one, other) => other.gifts.length - one.gifts.length,
+  );
+}
+
+export function sumsOf(gifts: readonly { amount: number; currency: string }[]) {
+  const sums = new Map<string, number>();
+
+  for (const { amount, currency } of gifts) {
+    sums.set(currency, (sums.get(currency) ?? 0) + amount);
+  }
+
+  return [...sums]
+    .map(([currency, amount]) => inMoney(amount, currency))
+    .join(" and ");
+}
+
+export function returnedInWords(gifts: readonly ReviewedGift[]) {
+  const back = gifts.filter(({ returned }) => returned > 0);
+
+  const sums = sumsOf(
+    back.map(({ returned: amount, currency }) => ({ amount, currency })),
+  );
+
+  return back.length === 0
+    ? null
+    : `Money went back for ${giftsInWords(back.length)}: ${sums}. This release still records the full amount of every gift, because these books don’t record refunds and disputes yet.`;
+}
+
+const ROLE_WORDS: Record<ReleaseRole, string> = {
+  processor_clearing: "money on its way from the payment processor",
+  contribution_income: "contribution income",
+};
+
+export const heldInWords = ({ reason, accountRole }: ReleaseHeld) =>
+  accountRole
+    ? `For ${ROLE_WORDS[accountRole]}: ${RELEASE_BLOCKED[reason]}`
+    : RELEASE_BLOCKED[reason];
+
+export function lineInWords({
+  accountRole,
+  purpose,
+  donorRestriction,
+}: RecordedLine) {
+  if (accountRole === "processor_clearing") {
+    return "Money on its way from the payment processor";
+  }
+
+  if (purpose === "fee_cover") {
+    return "Fees the donors covered";
+  }
+
+  return donorRestriction === "with_donor_restrictions"
+    ? "Gifts with donor restrictions"
+    : "Gifts without donor restrictions";
+}
+
+export function fundsOf(lines: readonly RecordedLine[]) {
+  const funds = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      debits: number;
+      credits: number;
+      lines: RecordedLine[];
+    }
+  >();
+
+  for (const line of lines) {
+    const fund = funds.get(line.fundId) ?? {
+      id: line.fundId,
+      name: line.fundName ?? "A missionary’s fund",
+      debits: 0,
+      credits: 0,
+      lines: [],
+    };
+
+    fund.lines.push(line);
+    fund.debits += line.side === "debit" ? line.amount : 0;
+    fund.credits += line.side === "credit" ? line.amount : 0;
+    funds.set(line.fundId, fund);
+  }
+
+  return [...funds.values()].sort((one, other) =>
+    one.name.localeCompare(other.name),
+  );
+}
+
+export const isBalanced = (lines: readonly RecordedLine[]) =>
+  fundsOf(lines).every(({ debits, credits }) => debits === credits);
+
+export const includedIn = ({ gifts }: ReleaseReview) =>
+  gifts.filter(({ state }) => state === "in");
+
+export interface Differences {
+  dropped: ReviewedGift[];
+  added: ReviewedGift[];
+}
+
+export function differences(
+  seen: ReleaseReview,
+  now: ReleaseReview,
+): Differences | null {
+  const before = includedIn(seen);
+  const after = includedIn(now);
+  const had = new Set(before.map(({ postedGiftId }) => postedGiftId));
+  const has = new Set(after.map(({ postedGiftId }) => postedGiftId));
+  const dropped = before.filter(({ postedGiftId }) => !has.has(postedGiftId));
+  const added = after.filter(({ postedGiftId }) => !had.has(postedGiftId));
+
+  return dropped.length === 0 &&
+    added.length === 0 &&
+    seen.periodStart === now.periodStart &&
+    seen.reviewSha256 === now.reviewSha256
+    ? null
+    : { dropped, added };
+}
+
+export function statesOf(review: ReleaseReview) {
+  const covered =
+    review.source.status === "ready" ||
+    (review.source.status === "partly_ready" &&
+      !review.blocks.some(({ cause }) => cause === "source"));
+
+  const recorded = review.recorded.length > 0;
+  const balanced = recorded && isBalanced(review.recorded);
+  const unbalanced = recorded ? "No" : "Nothing to record";
+
+  return [
+    { name: "Sources covered", met: covered, says: covered ? "Yes" : "No" },
+    {
+      name: "Balanced",
+      met: balanced,
+      says: balanced ? "Yes" : unbalanced,
+    },
+    {
+      name: "Ready for accounting",
+      met: review.reviewSha256 !== null,
+      says: review.reviewSha256 === null ? "Not yet" : "Yes",
+    },
+    { name: "Release created", met: false, says: "Not yet" },
+  ];
+}

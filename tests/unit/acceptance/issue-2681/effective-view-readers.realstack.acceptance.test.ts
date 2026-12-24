@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -98,6 +98,18 @@ const upBody = () => {
   return sql.slice(
     sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
     sql.lastIndexOf("\nCOMMIT;"),
+  );
+};
+
+const laterSettings = () => {
+  const file = readdirSync("supabase/migrations").find((name) =>
+    /^\d+_al2671_reads_and_scope\.sql$/.test(name),
+  );
+
+  return between(
+    readFileSync(`supabase/migrations/${must(file)}`, "utf-8"),
+    "ALTER FUNCTION public.line_based_gift_lines(",
+    ";",
   );
 };
 
@@ -808,6 +820,7 @@ describe.skipIf(!ADMIN_URL)(
             signature: "line_based_gift_lines(uuid,uuid[])",
             lanname: "sql",
             prosecdef: true,
+            proconfig: ['search_path=""', "join_collapse_limit=12", "jit=off"],
             acl: "{postgres=X/postgres,service_role=X/postgres}",
             result:
               "TABLE(donation_id uuid, line_number integer, fund_id uuid, fund_name text, missionary_id uuid, worker_public_name text, is_fee_cover boolean, amount bigint)",
@@ -1207,6 +1220,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());
+        await db.query(laterSettings());
         await expect(state()).resolves.toEqual(live);
       }));
   },

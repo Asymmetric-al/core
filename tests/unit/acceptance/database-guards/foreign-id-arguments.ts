@@ -124,12 +124,17 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
       "private.accounting_connection_attempts:state_sha256",
+    "confirm_accounting_connection.candidate_id":
+      "private.accounting_connection_candidates",
+    "place_accounting_login.attempt_id":
+      "private.accounting_connection_attempts",
+    "place_accounting_login.login_sha256": null,
     "reject_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.credential_key_id": null,
-    "stage_accounting_connection.external_id": null,
+    "stage_accounting_connection.reachable_ids": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
@@ -208,10 +213,42 @@ const NAMED_ROW = new Map<string, string | null>(
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "admit_own_media_finalize.asset_id": "missionary photo",
+    "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "confirm_bank_evidence.replaces_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "check_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "check_bank_statement.file_id": "bank file to import",
+    "check_bank_statement.replaces_statement_id":
+      "live bank statement:statement_id",
+    "import_bank_statement.bank_account_id": "private.tenant_bank_accounts:id",
+    "import_bank_statement.file_id": "bank file to import",
+    "import_bank_statement.replaces_statement_id":
+      "live bank statement:statement_id",
+    "open_bank_statement_file.file_id": "kept bank file",
+    "pending_bank_statement_file.file_id": "bank file to import",
+    "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
+    "read_bank_evidence.before_observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "read_bank_evidence.statement_id": "live bank statement:statement_id",
+    "withdraw_bank_evidence.observation_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.statement_id": "live bank statement:statement_id",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
       "private.accounting_period_changes:period_start",
+    "create_accounting_release.review_sha256":
+      "private.accounting_releases:review_sha256",
+    "read_accounting_release.release_id": "private.accounting_releases",
+    "read_accounting_release_review.after_posted_gift_id":
+      "public.posted_gifts",
+    "read_accounting_entries.after_entry_id": "private.accounting_entries",
+    "read_accounting_entries.chart_entry_id":
+      "private.accounting_accounts:account_id",
+    "read_accounting_entries.fund_id": "public.funds",
+    "read_accounting_entries.period_start":
+      "private.accounting_entries:entry_date",
+    "read_accounting_entry.entry_id": "private.accounting_entries",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -246,6 +283,7 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "add_bank_account.command_id": "private.tenant_bank_accounts:id",
     "activate_accounting_fund_mapping.command_id":
       "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
@@ -255,16 +293,28 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_account_commands:command_id",
+    "confirm_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "import_bank_statement.command_id": "private.bank_statements:statement_id",
+    "withdraw_bank_evidence.command_id":
+      "private.bank_evidence_observations:observation_id",
+    "withdraw_bank_statement.command_id":
+      "private.bank_statement_withdrawals:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
+    "post_accounting_entry.command_id": "private.accounting_entries:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_accounting_release.command_id":
+      "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "decide_accounting_donor_terms.command_id":
+      "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
@@ -466,12 +516,31 @@ const VALUES = new Map<string, Json>(
     ).toISOString(),
     "apply_eve_budget_emergency_override.scope_id": "specialist-delegation",
     "apply_eve_budget_emergency_override.scope_type": "dynamic_workflow",
+    "add_bank_account.currency": "usd",
+    "add_bank_account.label": "Main checking",
+    "add_bank_account.last4": "4417",
+    "check_bank_statement.file_sha256": "a".repeat(64),
+    "check_bank_statement.left_out": [],
+    "start_bank_statement_file.byte_size": 1024,
+    "start_bank_statement_file.content_type": "text/csv",
+    "start_bank_statement_file.file_name": "bank-statement.csv",
+    "confirm_bank_evidence.amount_minor": 5000,
+    "confirm_bank_evidence.bank_date": "2026-02-15",
+    "confirm_bank_evidence.direction": "money_in",
+    "import_bank_statement.accepts_changes": false,
+    "import_bank_statement.file_byte_size": 1024,
+    "import_bank_statement.left_out": [],
+    "import_bank_statement.comparison_sha256": "a".repeat(64),
+    "import_bank_statement.file_sha256": "a".repeat(64),
+    "read_bank_evidence.before_date": "2026-02-15",
+    "read_bank_evidence.limit": 50,
     "change_accounting_account.action": "change",
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
     "change_accounting_account.number": "1000",
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
+    "post_accounting_entry.preview_sha256": "a".repeat(64),
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
@@ -485,6 +554,8 @@ const VALUES = new Map<string, Json>(
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_release_review.period_start": null,
+    "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",
@@ -495,6 +566,11 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.alias_is_pseudonym": false,
     "create_worker.public_alias": null,
+    "decide_accounting_donor_terms.donor_restriction":
+      "with_donor_restrictions",
+    "decide_accounting_donor_terms.held_as": "own",
+    "decide_accounting_donor_terms.support_condition": "unconditional",
+    "decide_accounting_donor_terms.terms_key": "no_words_saved",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",

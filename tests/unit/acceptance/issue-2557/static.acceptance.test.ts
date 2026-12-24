@@ -37,11 +37,14 @@ const callersOf = (...names: string[]) =>
   });
 
 describe("#2557 one plan builder", () => {
-  it("is the shared one, and one module asks it for a plan", () => {
+  it("is the shared one, asked by one import module and the bank statement reader", () => {
     expect(sources.get(PLAN)).toContain("export async function planInParts");
     expect(
       callersOf("planInParts", "buildPlan").filter((file) => file !== PLAN),
-    ).toEqual([`${DOMAIN}import-files.ts`]);
+    ).toEqual([
+      "packages/api/src/admin/accounting/bank-reading.ts",
+      `${DOMAIN}import-files.ts`,
+    ]);
   });
 
   it("reaches the first importer's code from no Phase 30 module", () => {

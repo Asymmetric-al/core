@@ -247,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(
-          snapshot.donorRelationships.map((partner) => partner.id).toSorted(),
+          snapshot.donorRelationships?.map((partner) => partner.id).toSorted(),
         ).toEqual(mine.toSorted());
         expect(snapshot.support.activeDonorCount).toBe(7);
         expect(

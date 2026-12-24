@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const usage = "usage: node snapshot.mjs <url or local file> <out.html> [pass label] [--dark | --light] [--width 1440] [--height 810]";
 const args = process.argv.slice(2);
@@ -39,7 +39,14 @@ if (!url || !out) {
 }
 // A path on disk is a page too: a bare file path is not a URL, and
 // Playwright rejects it with a protocol error, so turn it into one.
-const target = statSync(url, { throwIfNoEntry: false })?.isFile() ? pathToFileURL(resolve(url)).href : url;
+const onDisk = statSync(url, { throwIfNoEntry: false })?.isFile();
+// A Windows drive letter can also match the URL-scheme pattern.
+const windowsDrivePath = process.platform === "win32" && /^[a-z]:[\\/]/i.test(url);
+if (!onDisk && (windowsDrivePath || !/^[a-z][a-z\d+.-]*:/i.test(url))) {
+  console.error(`"${url}" is not a file on disk or a URL like https://example.com`);
+  process.exit(1);
+}
+const target = onDisk ? pathToFileURL(resolve(url)).href : url;
 
 async function browserKit() {
   for (const name of ["playwright", "playwright-core"]) {
@@ -53,6 +60,11 @@ async function browserKit() {
   console.error("Playwright is not installed. In your project, run `npm install -D playwright` followed by `npx playwright install chromium`.");
   process.exit(1);
 }
+
+const insideDirectory = (root, path) => {
+  const subpath = relative(root, path);
+  return subpath !== ".." && !subpath.startsWith(`..${sep}`) && !isAbsolute(subpath);
+};
 
 const chrome = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((path) => path && existsSync(path));
 const { chromium } = await browserKit();
@@ -82,7 +94,33 @@ try {
     const pending = [...document.images].filter((image) => !image.complete);
     await Promise.race([Promise.all(pending.map(loaded)), pause(5000)]);
   });
-  const html = await page.evaluate(async ([label, scheme]) => {
+  // Chromium cannot fetch local sheets from page JavaScript. Only read
+  // linked CSS inside the directory of the local input chosen by the caller.
+  const fileStyles = {};
+  const source = new URL(target);
+  source.hash = "";
+  const stylesheetLinks = 'link[rel~="stylesheet" i][href]';
+  if (source.protocol === "file:" && !source.hostname && new URL(page.url()).href.split("#")[0] === source.href) {
+    const directory = dirname(fileURLToPath(source));
+    const root = realpathSync(directory);
+    const hrefs = await page.locator(stylesheetLinks).evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+    for (const href of hrefs) {
+      try {
+        const resource = new URL(href, source);
+        if (resource.protocol !== "file:" || resource.hostname) continue;
+        const path = fileURLToPath(resource);
+        if (!insideDirectory(directory, path) || extname(path).toLowerCase() !== ".css") continue;
+        if (!lstatSync(path, { throwIfNoEntry: false })) {
+          if (insideDirectory(root, realpathSync(dirname(path)))) fileStyles[resource.href] = "";
+          continue;
+        }
+        const canonical = realpathSync(path);
+        if (!insideDirectory(root, canonical) || extname(canonical).toLowerCase() !== ".css") continue;
+        if (statSync(canonical).isFile()) fileStyles[resource.href] = readFileSync(canonical, "utf8");
+      } catch {}
+    }
+  }
+  const html = await page.evaluate(async ([label, scheme, fileStyles, stylesheetLinks]) => {
     const LIMIT = 3_000_000;
     const absolute = (value, base = location.href) => {
       try {
@@ -124,22 +162,34 @@ try {
       return result;
     };
 
+    const isHttp = (href) => /^https?:\/\//i.test(href);
     const css = [];
+    const unreadable = new Set();
     for (const sheet of document.styleSheets) {
       const owner = sheet.ownerNode;
       let text = "";
       let base = location.href;
       if (sheet.href) {
         base = sheet.href;
-        text = await fetch(sheet.href).then((response) => (response.ok ? response.text() : "")).catch(() => "");
+        if (Object.hasOwn(fileStyles, base)) {
+          text = fileStyles[base];
+        } else if (isHttp(base)) {
+          text = await fetch(base).then((response) => (response.ok ? response.text() : "")).catch(() => "");
+        } else {
+          continue;
+        }
       } else if (owner && owner.textContent.trim()) {
         text = owner.textContent;
       }
-      if (!text) {
+      if (!text && (!sheet.href || isHttp(base))) {
         try {
           text = [...sheet.cssRules].map((rule) => rule.cssText).join("\n");
         } catch {}
       }
+      // Nothing could be read for this sheet (e.g. a cross-origin sheet
+      // whose fetch is CORS-blocked and whose rules are unreadable): keep
+      // its <link> in the snapshot instead of silently dropping the styles.
+      if (!text && sheet.href) unreadable.add(sheet.href);
       const media = sheet.media && sheet.media.mediaText;
       css.push(media && media !== "all" ? `@media ${media} {\n${text}\n}` : text);
       css[css.length - 1] = await urls(css[css.length - 1], base);
@@ -152,7 +202,13 @@ try {
       const selected = images[index].currentSrc;
       if (selected) node.setAttribute("src", selected);
     });
-    copy.querySelectorAll("script, noscript, link[rel='stylesheet'], link[rel='preload'], link[rel='modulepreload'], style").forEach((node) => node.remove());
+    copy.querySelectorAll("script, noscript, link[rel='preload'], link[rel='modulepreload'], style").forEach((node) => node.remove());
+    // Keep links to permitted sheets whose styles could not be inlined.
+    copy.querySelectorAll(stylesheetLinks).forEach((node) => {
+      const href = node.href;
+      if (unreadable.has(href)) node.setAttribute("href", href);
+      else node.remove();
+    });
     copy.querySelectorAll("[srcset]").forEach((node) => node.removeAttribute("srcset"));
     copy.querySelectorAll("source").forEach((node) => node.remove());
     copy.querySelectorAll("[loading]").forEach((node) => node.removeAttribute("loading"));
@@ -186,7 +242,7 @@ try {
       copy.querySelector("head").prepend(meta);
     }
     return "<!doctype html>\n" + copy.outerHTML;
-  }, [label ?? "", scheme]);
+  }, [label ?? "", scheme, fileStyles, stylesheetLinks]);
   mkdirSync(dirname(resolve(out)), { recursive: true });
   writeFileSync(resolve(out), html);
   await page.evaluate(() => window.scrollTo(0, 0));
