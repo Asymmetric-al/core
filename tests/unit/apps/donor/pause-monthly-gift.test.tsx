@@ -777,6 +777,10 @@ test.each([
     paused({ state: "changed" }),
     "Your gift was changed at the payment provider. Contact the organization to find out whether it will be charged.",
   ],
+  [
+    paused({ state: "changed", provider_paused: false }),
+    "Your gift was changed at the payment provider. Contact the organization to find out whether it will be charged.",
+  ],
 ])("says plainly how the pause stands %j", async (pause, words) => {
   await open(pausedGift(pause));
 
@@ -784,6 +788,69 @@ test.each([
   expect(screen.queryAllByText(/^Paused/).length > 0).toBe(
     pause.state === "paused" || pause.state === "resume_blocked",
   );
+});
+
+const badge = () => document.querySelector('[data-slot="badge"]')?.textContent;
+
+const standings: [RecurringPause | null, string][] = [
+  [null, "Active"],
+  [paused({ state: "requested" }), "Active"],
+  [paused({ state: "failed" }), "Active"],
+  [paused(), "Paused"],
+  [paused({ state: "resume_blocked" }), "Paused"],
+  [paused({ state: "resume_requested" }), "Paused"],
+  [paused({ state: "changed", provider_paused: true }), "Paused"],
+  [paused({ state: "changed", provider_paused: false }), "Unconfirmed"],
+  [paused({ state: "changed" }), "Unconfirmed"],
+  [paused({ state: "uncertain" }), "Unconfirmed"],
+  [paused({ state: "resume_uncertain" }), "Unconfirmed"],
+];
+
+test.each(standings)(
+  "calls the donor's gift active only while nothing says otherwise %j",
+  async (pause, words) => {
+    await open(pausedGift({}, { pause }));
+
+    expect(badge()).toBe(words);
+  },
+);
+
+test("tells the donor that the payment provider paused the gift, with no next date and no way to resume it here", async () => {
+  await open(
+    pausedGift(
+      {
+        state: "changed",
+        provider_paused: true,
+        starts_on: null,
+        resumes_on: null,
+      },
+      { next_date: null, can_pause: false, can_resume: false },
+    ),
+  );
+
+  expect(
+    screen
+      .getByText(
+        "Your gift is paused at the payment provider. It isn’t charged while it is paused. Contact the organization to start it again.",
+      )
+      .closest("[role='status']"),
+  ).toBeTruthy();
+  expect(screen.queryByText(/^Next gift/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /pause|resume/i })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Stop monthly gift" }),
+  ).toBeTruthy();
+});
+
+test("keeps the past due badge of a gift that is paused at the payment provider", async () => {
+  await open(
+    pausedGift(
+      { state: "changed", provider_paused: true },
+      { status: "past_due", next_date: null },
+    ),
+  );
+
+  expect(badge()).toBe("Past due");
 });
 
 test("keeps amount and card changes, and never offers a skip, while paused", async () => {
@@ -915,6 +982,10 @@ test.each([
     paused({ state: "changed" }),
     "The subscription was changed at the payment provider, outside this system. Check whether it collects gifts.",
   ],
+  [
+    paused({ state: "changed", provider_paused: true }),
+    "This gift is paused at the payment provider, outside this system. No gifts are collected while it is paused.",
+  ],
 ])("tells staff in plain words about a pause %j", async (pause, words) => {
   send.mockResolvedValueOnce(
     Response.json({
@@ -936,3 +1007,32 @@ test.each([
   expect(screen.queryByText(/payment failed|past due|lapsed/i)).toBeNull();
   expect(screen.queryByRole("button", { name: /pause|resume/i })).toBeNull();
 });
+
+test.each(standings)(
+  "shows staff a gift as active only while nothing says otherwise %j",
+  async (pause, words) => {
+    send.mockResolvedValueOnce(
+      Response.json({
+        commitments: [
+          {
+            ...pausedGift({}, { pause }),
+            donor_id: null,
+            needs_proof: false,
+            cases: [],
+          },
+        ],
+        canCancel: true,
+        canAdopt: false,
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RecurringCommitmentsPanel />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    await screen.findByText(/^Commitment /);
+
+    expect(badge()).toBe(words);
+  },
+);
