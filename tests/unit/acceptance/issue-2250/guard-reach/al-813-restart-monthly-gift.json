@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-813 (20270357375000): tenant_guard.begin_recurring_gift locks the stopped gift that a new one names and proves again that it is the login's own, that its stop is proven and that the donor knows of a gift that already runs. tenant_guard.recurring_restart_terms and the donor and staff lists ask the same private functions. They are postgres-owned SECURITY INVOKER functions with an empty search path, so they read and lock only what the guard may already read and lock. No table privilege is new."
+  ],
+  "entries": [
+    "private.lock_restarted_gift(uuid,uuid,jsonb,jsonb) EXECUTE",
+    "private.recurring_gift_is_own(uuid,uuid,uuid) EXECUTE",
+    "private.recurring_restart_history(uuid,uuid,uuid,boolean) EXECUTE",
+    "private.recurring_restart_lines(uuid,uuid) EXECUTE",
+    "private.recurring_restart_state(uuid,uuid) EXECUTE",
+    "private.recurring_stopped_on(uuid,uuid) EXECUTE",
+    "private.recurring_successors(uuid,uuid) EXECUTE"
+  ]
+}

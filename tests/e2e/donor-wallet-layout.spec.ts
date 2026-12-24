@@ -546,3 +546,334 @@ for (const { width, theme, text } of [
     expect(errors).toEqual([]);
   });
 }
+
+const NEXT_ID = "7f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a11";
+const FUND_ID = "9f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a13";
+const WORKER_ID = "9f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a14";
+const LONG_NAME = monthlyGift.lines[0]?.label ?? "";
+
+const stoppedGift = {
+  ...monthlyGift,
+  status: "cancelled",
+  next_date: null,
+  following_date: null,
+  can_skip: false,
+  restart: "ready",
+  restart_of: null,
+  restarted_as: [],
+};
+
+const startedGift = {
+  ...monthlyGift,
+  group_id: NEXT_ID,
+  amount_cents: 4000,
+  lines: monthlyGift.lines.slice(0, 1),
+  restart: "running",
+  restart_of: { group_id: GIFT_ID, stopped_on: "2027-01-10" },
+  restarted_as: [],
+};
+
+const startedAgain = {
+  started_on: "2027-01-20",
+  state: "running",
+};
+
+const STRIPE_STUB = `window.Stripe = () => {
+  const element = (options) => {
+    const handlers = {};
+    return {
+      on(name, handler) { handlers[name] = handler; return this; },
+      once() { return this; },
+      off() { return this; },
+      mount(node) {
+        node.textContent = "Card fields";
+        setTimeout(() => handlers.ready && handlers.ready(), 0);
+      },
+      update() {}, unmount() {}, destroy() {}, focus() {},
+    };
+  };
+  return {
+    elements: () => ({
+      create: (kind, options) => element(options),
+      getElement: () => null,
+      update() {},
+      on() {},
+      submit: async () => ({}),
+    }),
+    confirmPayment: async () => ({ paymentIntent: { status: "succeeded" } }),
+    retrievePaymentIntent: async () => ({ paymentIntent: { status: "succeeded" } }),
+    createToken() {}, createPaymentMethod() {}, confirmCardPayment() {},
+    registerAppInfo() {}, _registerWrapper() {},
+  };
+};
+window.Stripe.version = "fixture";`;
+
+for (const { width, theme, text } of [
+  { width: 320, theme: "light", text: 100 },
+  { width: 390, theme: "dark", text: 100 },
+  { width: 1280, theme: "light", text: 100 },
+  { width: 1280, theme: "dark", text: 100 },
+  { width: 390, theme: "light", text: 200 },
+]) {
+  test(`a donor starts a stopped monthly gift again by keyboard at ${width}px, ${theme}, with ${text}% text`, async ({
+    page,
+  }, testInfo) => {
+    const errors: string[] = [];
+    const asked: unknown[] = [];
+    const sent: unknown[] = [];
+
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.clock.setFixedTime(new Date("2027-01-20T15:00:00Z"));
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const { hostname, pathname } = new URL(request.url());
+
+      if (hostname === "js.stripe.com") {
+        return route.fulfill({
+          contentType: "text/javascript",
+          body: STRIPE_STUB,
+        });
+      }
+
+      switch (pathname) {
+        case "/donor-dashboard/pledges":
+        case "/checkout": {
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="en" class="${theme}" style="font-size:${text}%"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Monthly gift</title></head><body><div id="root"></div></body></html>`,
+          });
+        }
+
+        case "/api/donor/recurring": {
+          return route.fulfill({
+            json: {
+              commitments:
+                sent.length === 0
+                  ? [stoppedGift]
+                  : [
+                      startedGift,
+                      {
+                        ...stoppedGift,
+                        restarted_as: [
+                          {
+                            ...startedAgain,
+                            group_id: NEXT_ID,
+                            targets: [FUND_ID],
+                          },
+                        ],
+                      },
+                    ],
+              nextCursor: null,
+            },
+          });
+        }
+
+        case "/api/checkout/restart": {
+          asked.push(request.postDataJSON());
+
+          return route.fulfill({
+            json: {
+              state: "ready",
+              groupId: GIFT_ID,
+              stoppedOn: "2027-01-10",
+              currency: "usd",
+              coverFees: false,
+              wasAnonymous: true,
+              hadFinalDate: true,
+              restartedAs:
+                sent.length === 0
+                  ? []
+                  : [
+                      {
+                        groupId: NEXT_ID,
+                        startedOn: startedAgain.started_on,
+                        state: startedAgain.state,
+                        targets: [FUND_ID],
+                      },
+                    ],
+              destinations: [
+                {
+                  fundId: FUND_ID,
+                  amountCents: 4000,
+                  open: true,
+                  label: LONG_NAME,
+                },
+                {
+                  missionaryId: WORKER_ID,
+                  amountCents: 3500,
+                  open: false,
+                  label: null,
+                },
+              ],
+            },
+          });
+        }
+
+        case "/api/checkout/config": {
+          return route.fulfill({
+            headers: { "X-Asym-Monthly-Start": "2027-01-20" },
+            json: {
+              publishableKey: "pk_test_fixture",
+              connectedAccountId: "acct_fixture",
+              wayBackHost: null,
+              recipientName: LONG_NAME,
+            },
+          });
+        }
+
+        case "/api/auth/session": {
+          return route.fulfill({
+            json: { user: { id: "fixture-giver" } },
+          });
+        }
+
+        case "/api/donate/recurring": {
+          sent.push(request.postDataJSON());
+
+          return route.fulfill({
+            json: {
+              intakeId: NEXT_ID,
+              clientSecret: "pi_fixture_secret_fixture",
+              connectedAccountId: "acct_fixture",
+              amountCents: 4000,
+              anchorDate: "2027-01-20",
+            },
+          });
+        }
+
+        default: {
+          return route.abort();
+        }
+      }
+    });
+    await page.setViewportSize({ width, height: width === 1280 ? 900 : 640 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    async function visit(address: string) {
+      await page.goto(new URL(address, GIFT_PAGE).href);
+      await page.addStyleTag({ content: bundleState.css });
+      await page.addScriptTag({ content: bundleState.monthlyGift });
+    }
+
+    async function checkLayout(step: string) {
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+
+      const { violations } = await new AxeBuilder({ page })
+        .include("#root")
+        .analyze();
+
+      expect(violations.map((entry) => entry.id)).toEqual([]);
+      await testInfo.attach(step, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    }
+
+    await visit("/donor-dashboard/pledges");
+
+    const again = page.getByRole("link", { name: "Start this gift again" });
+
+    await expect(again).toBeVisible();
+    await expect(
+      page.getByText(
+        "Each destination starts again as its own monthly gift, one at a time.",
+      ),
+    ).toBeVisible();
+    expect((await again.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Tab");
+    await expect(again).toBeFocused();
+    await checkLayout("stopped gift");
+
+    await expect(again).toHaveAttribute("href", `/checkout?restart=${GIFT_ID}`);
+    await visit(`/checkout?restart=${GIFT_ID}`);
+
+    const start = page.getByRole("button", {
+      name: `Start ${LONG_NAME} again`,
+    });
+
+    await expect(start).toBeVisible();
+    await expect(page.getByRole("listitem")).toHaveCount(2);
+    await expect(
+      page.getByText("Giving here is unavailable right now."),
+    ).toBeVisible();
+    expect((await start.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await checkLayout("destinations");
+    await page.keyboard.press("Tab");
+    await expect(start).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    const give = page.getByRole("button", { name: "Give $40.00 monthly" });
+
+    await expect(give).toBeEnabled();
+    await expect(
+      page.locator("[tabindex='-1']").filter({
+        hasText:
+          "This is a new monthly gift. The one you stopped on Jan 10, 2027",
+      }),
+    ).toBeFocused();
+    await expect(
+      page.getByText(
+        "Your next three gift dates are Feb 20, 2027, Mar 20, 2027 and Apr 20, 2027 (UTC).",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("This one has none and runs until you stop it."),
+    ).toBeVisible();
+    await checkLayout("review");
+    expect(sent).toEqual([]);
+    await give.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByText("Your gift was received.")).toBeVisible();
+    expect(sent).toEqual([
+      expect.objectContaining({
+        lines: [{ fundId: FUND_ID, amountCents: 4000 }],
+        restart: { groupId: GIFT_ID, known: [] },
+      }),
+    ]);
+    await checkLayout("started again");
+
+    const next = page.getByRole("button", {
+      name: "Start another destination",
+    });
+
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText("Started again on Jan 20, 2027."),
+    ).toBeVisible();
+    await start.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText(
+        "You already started this gift again on Jan 20, 2027, and it is running.",
+      ),
+    ).toBeVisible();
+    await expect(give).toHaveCount(0);
+    await checkLayout("asks once more");
+
+    await visit("/donor-dashboard/pledges");
+
+    const after = page.getByRole("link", {
+      name: "Started again on Jan 20, 2027",
+    });
+
+    await expect(after).toBeVisible();
+    await checkLayout("history");
+    await after.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "$40.00 a month" }),
+    ).toBeFocused();
+    await page
+      .getByRole("link", { name: "Follows the gift stopped on Jan 10, 2027" })
+      .press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "$75.00 a month" }),
+    ).toBeFocused();
+    expect(asked).toEqual([{ groupId: GIFT_ID }, { groupId: GIFT_ID }]);
+    expect(errors).toEqual([]);
+  });
+}

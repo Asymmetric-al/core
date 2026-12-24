@@ -158,7 +158,13 @@ function AfterGift({
   return (
     <>
       {onNext ? (
-        <Button type="button" variant="outline" onClick={onNext}>
+        <Button
+          type="button"
+          variant="outline"
+          size="multiline"
+          className="max-w-full"
+          onClick={onNext}
+        >
           {RESTART_WORDS.next}
         </Button>
       ) : null}

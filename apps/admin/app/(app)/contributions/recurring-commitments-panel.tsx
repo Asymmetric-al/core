@@ -776,23 +776,23 @@ function RestartHistory({
           {`Follows the gift stopped on ${formatGiftDate(before.stopped_on)}`}
         </OtherGiftLink>
       ) : null}
-      {(commitment.restarted_as ?? []).map((next) =>
-        next.state === "unconfirmed" ? (
-          <p key={next.group_id} className="text-sm text-muted-foreground">
-            Started again on {formatGiftDate(next.started_on)}, but the first
-            payment is not confirmed yet.
-          </p>
-        ) : (
+      {(commitment.restarted_as ?? []).map((next) => {
+        const day = formatGiftDate(next.started_on);
+        const confirmed = next.state !== "unconfirmed";
+
+        return (
           <OtherGiftLink
             key={next.group_id}
             groupId={next.group_id}
             listed={listed.has(next.group_id)}
-            donorId={donorId}
+            donorId={confirmed ? donorId : null}
           >
-            {`Started again on ${formatGiftDate(next.started_on)}`}
+            {confirmed
+              ? `Started again on ${day}`
+              : `Started again on ${day}, but the first payment is not confirmed yet`}
           </OtherGiftLink>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

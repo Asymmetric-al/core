@@ -365,9 +365,9 @@ test("tells staff when the new gift is not confirmed, and that a pause change is
   ]);
 
   expect(
-    screen.getByText(
-      "Started again on February 12, 2027, but the first payment is not confirmed yet.",
-    ),
+    screen.getByRole("link", {
+      name: "Started again on February 12, 2027, but the first payment is not confirmed yet",
+    }),
   ).toBeTruthy();
   expect(
     screen.getByText(

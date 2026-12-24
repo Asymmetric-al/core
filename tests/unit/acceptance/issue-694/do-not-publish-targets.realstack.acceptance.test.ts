@@ -44,6 +44,8 @@ import type { Target, World } from "./new-gift-harness";
 
 const MIGRATION = "20270357360300_al694_new_gift_targets.sql";
 
+const LATER_MIGRATION = "20270357375000_al813_restart_monthly_gift.sql";
+
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
 
@@ -674,6 +676,10 @@ describe.skipIf(!ADMIN_URL)("a worker marked do not publish (AL-694)", () => {
             where n.nspname in ('private','tenant_guard','public') and p.prokind='f' order by 1`,
         );
 
+      await role(db, null);
+      const all = await functions();
+      await role(db, null);
+      await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
       const after = await functions();
       await role(db, null);
       await db.query(transactionBody(`rollback_${MIGRATION}`));
@@ -701,6 +707,9 @@ describe.skipIf(!ADMIN_URL)("a worker marked do not publish (AL-694)", () => {
       ).resolves.toMatchObject({ ok: true });
       await db.query(transactionBody(MIGRATION));
       await expect(functions()).resolves.toEqual(after);
+      await role(db, null);
+      await db.query(transactionBody(LATER_MIGRATION));
+      await expect(functions()).resolves.toEqual(all);
       await expect(kit.guestGift(w, [worker])).resolves.toMatchObject({
         ok: false,
       });
