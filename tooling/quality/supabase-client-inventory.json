@@ -38,7 +38,7 @@
   {
     "file": "apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data.ts",
     "scope": "production",
-    "line": 431,
+    "line": 429,
     "column": 19,
     "kind": "call",
     "name": "openCoreSession",
@@ -10074,7 +10074,7 @@
   {
     "file": "tests/unit/apps/admin/web-studio-dashboard-payload.ts",
     "scope": "test",
-    "line": 90,
+    "line": 91,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",

@@ -23,16 +23,20 @@
 --    for it.
 -- 5. The record. The withdrawal now writes, in its one statement, an audit row
 --    for each page (site_release.withdrawn, with the keys of the manual
---    command and a cause) and a row in private.site_release_withdrawals for
---    each page and restricted Party. All staff read audit rows, so those name
---    no worker. Only the private table ties a page to a worker.
+--    command and the head's withdrawal_cause) and a row in
+--    private.site_release_withdrawals for each page and restricted Party. All
+--    staff read audit rows, so those name no worker, and no acting person when
+--    that login belongs to one of the restricted Parties: a worker can take a
+--    page down by changing their own name. Only the private table ties a page
+--    to a worker.
 -- 6. A page is still down while its head is withdrawn at the recorded
 --    head_revision: every publish and every withdrawal raises that number.
 --    public.worker_withdrawn_pages(p_party_id) lists them for one worker.
 --    public.site_pages_withdrawn_for_safety() lists them for the site's
---    editors, without the worker, the title or the reason. can_republish is
---    true when no recorded worker is still restricted, the release was not
---    taken down for an unreadable link, and its text could be served today.
+--    editors, without the worker, the title or the reason. safety_hold_lifted
+--    is true when no recorded worker is still restricted, the release was not
+--    taken down for an unreadable link, and worker safety would let its text be
+--    shown today. It says nothing about the other checks of a publish.
 --
 -- Access. The first two readers answer staff who hold
 -- safety.restrict_publication, the third staff who hold web_studio.edit or
@@ -306,6 +310,7 @@ DECLARE
   v_restricted_parties UUID[];
   v_workers UUID[];
   v_withheld_names TEXT[];
+  v_actor UUID := authz.current_user_id();
 BEGIN
   IF p_tenant_id IS NULL OR p_party_ids IS NULL OR pg_catalog.cardinality(p_party_ids) = 0 THEN
     RETURN;
@@ -357,6 +362,28 @@ BEGIN
     RETURN;
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+      FROM public.account_links AS al
+     WHERE al.tenant_id = p_tenant_id
+       AND al.user_id = v_actor
+       AND al.party_id = ANY (v_restricted_parties)
+    UNION ALL
+    SELECT 1
+      FROM public.missionaries AS m
+     WHERE m.tenant_id = p_tenant_id
+       AND m.profile_id = v_actor
+       AND m.party_id = ANY (v_restricted_parties)
+    UNION ALL
+    SELECT 1
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.profile_id = v_actor
+       AND d.party_id = ANY (v_restricted_parties)
+  ) THEN
+    v_actor := NULL;
+  END IF;
+
   WITH withdrawn AS (
     UPDATE public.site_release_heads AS h
        SET status = 'withdrawn',
@@ -374,7 +401,7 @@ BEGIN
        AND h.id = j.head_id
        AND h.status = 'live'
        AND h.release_id = j.release_id
-    RETURNING h.id, h.site_id, h.doc_kind, h.doc_id, h.locale, h.head_revision, j.release_id, j.basis
+    RETURNING h.id, h.site_id, h.doc_kind, h.doc_id, h.locale, h.head_revision, h.withdrawal_cause, j.release_id, j.basis
   ),
   recorded AS (
     INSERT INTO private.site_release_withdrawals
@@ -384,7 +411,7 @@ BEGIN
      CROSS JOIN pg_catalog.unnest(v_restricted_parties) AS party(id)
   )
   INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
-  SELECT p_tenant_id, authz.current_user_id(), 'site_release.withdrawn', 'site_release_head', w.id::TEXT,
+  SELECT p_tenant_id, v_actor, 'site_release.withdrawn', 'site_release_head', w.id::TEXT,
          pg_catalog.jsonb_build_object(
            'site_id', w.site_id,
            'doc_kind', w.doc_kind,
@@ -392,7 +419,7 @@ BEGIN
            'locale', w.locale,
            'withdrawn_release_id', w.release_id,
            'head_revision', w.head_revision,
-           'cause', 'worker_restriction'
+           'cause', w.withdrawal_cause
          )
     FROM withdrawn AS w;
 
@@ -606,7 +633,7 @@ COMMENT ON FUNCTION public.worker_withdrawn_pages(uuid) IS
   'The pages and menus a restriction of this worker took down that nobody has published again, for staff who hold safety.restrict_publication in the request''s organization (42501 otherwise) (AL-2671).';
 
 CREATE FUNCTION public.site_pages_withdrawn_for_safety()
- RETURNS TABLE(doc_kind text, doc_id uuid, site_id uuid, locale text, withdrawn_at timestamptz, can_republish boolean)
+ RETURNS TABLE(doc_kind text, doc_id uuid, site_id uuid, locale text, withdrawn_at timestamptz, safety_hold_lifted boolean)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO ''
@@ -661,7 +688,7 @@ BEGIN
 END;
 $function$;
 COMMENT ON FUNCTION public.site_pages_withdrawn_for_safety() IS
-  'The pages and menus of the request''s organization that a worker restriction took down and nobody has published again, for staff who hold web_studio.edit or web_studio.publish (42501 otherwise). It names no worker, title or reason; can_republish says whether the text that was live could be served today (AL-2671).';
+  'The pages and menus of the request''s organization that a worker restriction took down and nobody has published again, for staff who hold web_studio.edit or web_studio.publish (42501 otherwise). It names no worker, title or reason. safety_hold_lifted says that worker safety no longer holds back the text that was live, not that publishing it would succeed (AL-2671).';
 
 REVOKE ALL ON FUNCTION
   private.restriction_rises(text, boolean, text, boolean),

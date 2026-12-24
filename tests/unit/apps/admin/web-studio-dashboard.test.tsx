@@ -608,7 +608,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
       permissions: { collections: {} },
     });
 
-  it("lists each page and menu still down by its own title and date, those that can be published again first, and leaves out documents that no longer exist", async () => {
+  it("lists each page and menu still down by its own title and date, those no longer held back first, and leaves out documents that no longer exist", async () => {
     const fixture = await fakePayload({ deleted: [LATEST_PAGE] });
 
     const data = await load(
@@ -617,13 +617,13 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
         {},
         {
           rows: [
-            { id: OTHER_PAGE, at: TODAY, canRepublish: false },
-            { id: LATEST_PAGE, at: TODAY, canRepublish: true },
+            { id: OTHER_PAGE, at: TODAY, safetyHoldLifted: false },
+            { id: LATEST_PAGE, at: TODAY, safetyHoldLifted: true },
             {
               kind: "navigation",
               id: MENU,
               at: YESTERDAY,
-              canRepublish: true,
+              safetyHoldLifted: true,
             },
           ],
         },
@@ -638,7 +638,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
           href: `/web-studio/collections/navigation/${MENU}`,
           collectionSlug: "navigation",
           takenDownAt: YESTERDAY,
-          canRepublish: true,
+          safetyHoldLifted: true,
         },
         {
           id: OTHER_PAGE,
@@ -646,7 +646,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
           href: `/web-studio/collections/pages/${OTHER_PAGE}`,
           collectionSlug: "pages",
           takenDownAt: TODAY,
-          canRepublish: false,
+          safetyHoldLifted: false,
         },
       ],
       more: 0,
@@ -661,7 +661,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
         .map((link) => [link.textContent, link.getAttribute("href")]),
     ).toEqual([
       [
-        "Menu 8dTaken down Dec 23, 2026Can be published again",
+        "Menu 8dTaken down Dec 23, 2026No longer held back",
         `/web-studio/collections/navigation/${MENU}`,
       ],
       [
@@ -682,8 +682,13 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
         { [APPEAL_PAGE]: "not_shown" },
         {
           rows: [
-            { id: OTHER_PAGE, at: TODAY, canRepublish: false },
-            { kind: "navigation", id: MENU, at: TODAY, canRepublish: false },
+            { id: OTHER_PAGE, at: TODAY, safetyHoldLifted: false },
+            {
+              kind: "navigation",
+              id: MENU,
+              at: TODAY,
+              safetyHoldLifted: false,
+            },
           ],
         },
       ),
@@ -710,7 +715,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
           rows: Array.from({ length: 8 }, (_, index) => ({
             id: `9${index}111111-1111-4111-8111-111111111111`,
             at: TODAY,
-            canRepublish: false,
+            safetyHoldLifted: false,
           })),
           count: 1200,
         },
@@ -723,7 +728,7 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
 
     expect(within(region).getAllByRole("link")).toHaveLength(6);
     expect(region.textContent).toContain(
-      "1,194 more. The Pages list marks each such page “Withdrawn automatically”.",
+      "1,194 more. The Pages list marks each such page “Withdrawn automatically” or “Withdrawn”.",
     );
   });
 
@@ -734,14 +739,14 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
       fixture,
       coreSession(
         { [LATEST_PAGE]: "shown" },
-        { rows: [{ id: OTHER_PAGE, at: TODAY, canRepublish: true }] },
+        { rows: [{ id: OTHER_PAGE, at: TODAY, safetyHoldLifted: true }] },
         1200,
       ),
     );
 
     expect(data.pagesToCheck.unchecked).toBe("all");
     expect(data.takenDown).toMatchObject({
-      items: [{ id: OTHER_PAGE, canRepublish: true }],
+      items: [{ id: OTHER_PAGE, safetyHoldLifted: true }],
       more: 0,
       failed: false,
     });

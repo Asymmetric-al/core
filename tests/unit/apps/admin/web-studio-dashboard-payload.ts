@@ -78,7 +78,7 @@ type TakenDown = {
   kind?: "page" | "navigation";
   id: string;
   at: string;
-  canRepublish: boolean;
+  safetyHoldLifted: boolean;
 };
 
 export function coreSession(
@@ -133,13 +133,13 @@ export function coreSession(
       const count = takenDown?.count ?? rows.length;
 
       return Response.json(
-        rows.map(({ kind = "page", id, at, canRepublish }) => ({
+        rows.map(({ kind = "page", id, at, safetyHoldLifted }) => ({
           doc_kind: kind,
           doc_id: id,
           site_id: TENANT,
           locale: "en",
           withdrawn_at: at,
-          can_republish: canRepublish,
+          safety_hold_lifted: safetyHoldLifted,
         })),
         { headers: { "content-range": `0-${rows.length}/${count}` } },
       );

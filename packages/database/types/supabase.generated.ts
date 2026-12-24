@@ -23027,10 +23027,10 @@ export type Database = {
       site_pages_withdrawn_for_safety: {
         Args: Record<PropertyKey, never>;
         Returns: {
-          can_republish: boolean;
           doc_id: string;
           doc_kind: string;
           locale: string;
+          safety_hold_lifted: boolean;
           site_id: string;
           withdrawn_at: string;
         }[];

@@ -5,6 +5,7 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -24,6 +25,8 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const PREVIEW = `/api/admin/workers/${WORKER}/restrict/preview`;

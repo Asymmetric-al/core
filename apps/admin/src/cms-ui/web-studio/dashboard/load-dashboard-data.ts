@@ -64,7 +64,7 @@ export type WebStudioTakenDown = {
     href: string;
     collectionSlug: WebStudioCollectionSlug;
     takenDownAt: string;
-    canRepublish: boolean;
+    safetyHoldLifted: boolean;
   }[];
   more: number;
   failed: boolean;
@@ -333,12 +333,12 @@ async function loadTakenDown(
               {
                 ...document,
                 takenDownAt: row.withdrawn_at,
-                canRepublish: row.can_republish,
+                safetyHoldLifted: row.safety_hold_lifted,
               },
             ]
           : [];
       })
-      .sort((a, b) => Number(b.canRepublish) - Number(a.canRepublish));
+      .sort((a, b) => Number(b.safetyHoldLifted) - Number(a.safetyHoldLifted));
 
     const listed = items.slice(0, TAKEN_DOWN_LIMIT);
 

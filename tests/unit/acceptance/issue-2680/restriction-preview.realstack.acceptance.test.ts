@@ -88,7 +88,7 @@ const editorPageRow = z.strictObject({
   site_id: z.guid(),
   locale: z.literal("en"),
   withdrawn_at: z.date(),
-  can_republish: z.boolean(),
+  safety_hold_lifted: z.boolean(),
 });
 
 describe.skipIf(!ADMIN_URL)(
@@ -102,6 +102,7 @@ describe.skipIf(!ADMIN_URL)(
     const admin = who(id, "US", "mS", "TA");
     const adminB = who(id, "UBS", "mBS", "TB");
     const editor = who(id, "U_member_care", "m_member_care", "TA");
+    const missionary = who(id, "UMN", "mMN", "TA");
 
     type Tenant = keyof typeof sites;
 
@@ -802,6 +803,38 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("a page still live with the name of a worker restricted earlier goes down with the next restriction, and the dialog names it", async () => {
+      await aside(async () => {
+        const worker = await addWorker({ display: "Staff label" });
+        const earlier = await addWorker(ORDINARY);
+        await setStored(earlier.party, {
+          level: "restricted",
+          alias: "The Radio Worker",
+        });
+        const own = await addPage({ ...about(worker) });
+
+        const left = await addPage({ body: { title: "Ines Duarte visits" } });
+
+        const change = {
+          level: "restricted",
+          alias: "The Quiet Carpenter",
+        } as const;
+
+        const said = await previewed(worker.party, change);
+
+        expect(new Map(said.map((row) => [row.doc_id, row.basis]))).toEqual(
+          new Map([
+            [own, "worker"],
+            [left, "name"],
+          ]),
+        );
+        await expect(statusOf(left)).resolves.toBe("live");
+        await restrict(worker.party, change);
+        await expect(statusOf(own)).resolves.toBe("withdrawn");
+        await expect(statusOf(left)).resolves.toBe("withdrawn");
+      });
+    });
+
     describe("what is written down", () => {
       it("one audit row and one private row per page taken down, with the release that was live and no name, address or worker in the audit row", async () => {
         await aside(async () => {
@@ -818,13 +851,16 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const { rows } = await db.query(
-            `select h.id, h.site_id, h.doc_kind, h.doc_id, h.locale, h.head_revision::int as head_revision
+            `select h.id, h.site_id, h.doc_kind, h.doc_id, h.locale, h.head_revision::int as head_revision, h.withdrawal_cause
                from public.site_release_heads as h where h.tenant_id = $1 and h.status = 'withdrawn'`,
             [id.TA],
           );
 
           const down = readRows(rows);
           expect(down).toHaveLength(Object.keys(EVERYTHING).length);
+          expect(new Set(down.map((head) => head.withdrawal_cause))).toEqual(
+            new Set(["worker_restriction", "manual"]),
+          );
 
           const written = await audits();
           expect(written).toHaveLength(down.length);
@@ -841,7 +877,7 @@ describe.skipIf(!ADMIN_URL)(
                   locale: head.locale,
                   withdrawn_release_id: live.get(head.id),
                   head_revision: head.head_revision,
-                  cause: "worker_restriction",
+                  cause: head.withdrawal_cause,
                 },
               })),
             ),
@@ -868,6 +904,120 @@ describe.skipIf(!ADMIN_URL)(
           );
         });
       });
+
+      it("a restricted worker who takes a page down by changing their own name is in no audit row that staff read", async () => {
+        await aside(async () => {
+          await restrict(id.pMN, {
+            level: "restricted",
+            alias: "The Radio Worker",
+          });
+
+          const doc = await addPage({
+            body: { title: "A paper lantern evening" },
+          });
+
+          const changed = await act(
+            missionary,
+            "select public.update_own_profile($1, $2) is not null as saved",
+            [
+              id.TA,
+              JSON.stringify({
+                first_name: "Paper",
+                last_name: "Lantern",
+                full_name: "Paper Lantern",
+              }),
+            ],
+          );
+
+          expect(changed).toEqual({ code: null, rows: [{ saved: true }] });
+          await expect(statusOf(doc)).resolves.toBe("withdrawn");
+
+          const read = await act(
+            editor,
+            "select * from public.audit_logs where action = 'site_release.withdrawn'",
+          );
+
+          expect(read).toMatchObject({
+            code: null,
+            rows: [{ user_id: null, details: { doc_id: doc } }],
+          });
+
+          for (const own of [id.UMN, id.mMN, id.pMN, id.mN]) {
+            expect(JSON.stringify(read.rows)).not.toContain(own);
+          }
+
+          await expect(workerPages(id.pMN)).resolves.toMatchObject([
+            { doc_id: doc, basis: "name" },
+          ]);
+        });
+      });
+
+      it.each<[string, (worker: Worker) => Promise<void>]>([
+        [
+          "their login is linked to",
+          async (worker) => {
+            await db.query(
+              "delete from public.account_links where tenant_id = $1 and user_id = $2",
+              [id.TA, id.US],
+            );
+            await db.query(
+              "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+              [id.TA, id.US, worker.party],
+            );
+          },
+        ],
+        [
+          "holds their profile on its worker record",
+          async (worker) => {
+            await db.query(
+              "update public.missionaries set profile_id = (select id from public.profiles where user_id = $1) where id = $2",
+              [id.US, worker.worker],
+            );
+          },
+        ],
+        [
+          "holds their profile on its giving record",
+          async (worker) => {
+            await db.query(
+              "update public.donors set profile_id = null where tenant_id = $1 and profile_id = (select id from public.profiles where user_id = $2)",
+              [id.TA, id.US],
+            );
+            await db.query(
+              `insert into public.donors (tenant_id, party_id, profile_id, name, email)
+               select $1, $2, id, 'A giver', 'a.giver@example.test' from public.profiles where user_id = $3`,
+              [id.TA, worker.party, id.US],
+            );
+          },
+        ],
+      ])(
+        "a staff member who restricts the Party that %s is not named, and is named for another worker",
+        async (_name, tie) => {
+          await aside(async () => {
+            const own = await addWorker(ORDINARY);
+            const other = await addWorker();
+            await tie(own);
+            const ownPage = await addPage({ ...about(own) });
+            const otherPage = await addPage({ ...about(other) });
+
+            for (const { party } of [own, other]) {
+              await restrict(party, {
+                level: "restricted",
+                alias: `Alias ${party.slice(0, 8)}`,
+              });
+            }
+
+            const written = await audits();
+
+            expect(written).toHaveLength(2);
+            expect(written.filter((row) => row.user_id === null)).toMatchObject(
+              [{ details: { doc_id: ownPage } }],
+            );
+            expect(
+              written.filter((row) => row.user_id === id.US),
+            ).toMatchObject([{ details: { doc_id: otherPage } }]);
+          });
+        },
+      );
 
       it.each<[string, (worker: Worker) => Promise<void>]>([
         [
@@ -1037,7 +1187,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("a page can be published again only once no worker on it is restricted, whichever of them took it down", async () => {
+      it("safety stops holding a page back only once no worker on it is restricted, whichever of them took it down", async () => {
         await aside(async () => {
           const first = await addWorker({ display: "Ines Duarte" });
           const second = await addWorker({ display: "Paper Lantern" });
@@ -1060,7 +1210,7 @@ describe.skipIf(!ADMIN_URL)(
             Object.fromEntries(
               (await editorPages()).map((row) => [
                 row.doc_id,
-                row.can_republish,
+                row.safety_hold_lifted,
               ]),
             );
 
@@ -1112,16 +1262,37 @@ describe.skipIf(!ADMIN_URL)(
 
           await lift(first.party);
           await expect(editorPages()).resolves.toMatchObject([
-            { doc_id: doc, can_republish: false },
+            { doc_id: doc, safety_hold_lifted: false },
           ]);
           await lift(second.party);
           await expect(editorPages()).resolves.toMatchObject([
-            { doc_id: doc, can_republish: true },
+            { doc_id: doc, safety_hold_lifted: true },
           ]);
         });
       });
 
-      it("a page with a link Core cannot check is never marked as ready", async () => {
+      it("says nothing about the rest of publishing: a page whose fund has closed is no longer held back either", async () => {
+        await aside(async () => {
+          const worker = await addWorker(ORDINARY);
+
+          const doc = await addPage({
+            subject: { kind: "project", fund: worker.fund },
+            body: { title: "Support the work" },
+          });
+
+          await restrict(worker.party, hidden);
+          await db.query(
+            "update public.funds set is_active = false where id = $1",
+            [worker.fund],
+          );
+          await lift(worker.party);
+          await expect(editorPages()).resolves.toMatchObject([
+            { doc_id: doc, safety_hold_lifted: true },
+          ]);
+        });
+      });
+
+      it("a page with a link Core cannot check is never marked", async () => {
         await aside(async () => {
           const worker = await addWorker(ORDINARY);
 
@@ -1132,7 +1303,7 @@ describe.skipIf(!ADMIN_URL)(
           await restrict(worker.party, hidden);
           await lift(worker.party);
           await expect(editorPages()).resolves.toMatchObject([
-            { doc_id: doc, can_republish: false },
+            { doc_id: doc, safety_hold_lifted: false },
           ]);
         });
       });
@@ -1182,10 +1353,10 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const row of shown) {
             expect(Object.keys(row).sort()).toEqual([
-              "can_republish",
               "doc_id",
               "doc_kind",
               "locale",
+              "safety_hold_lifted",
               "site_id",
               "withdrawn_at",
             ]);
@@ -1222,31 +1393,59 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("of another restricted worker is withheld from this worker's lists too", async () => {
-        await aside(async () => {
-          const worker = await addWorker({ display: "Staff label" });
-          const page = { title: `Friends of ${LEGAL}` };
-          const doc = await addPage({ ...about(worker), body: page });
+      it.each([
+        ["a title", LEGAL, `Friends of ${LEGAL}`, "/friends"],
+        [
+          "an address",
+          LEGAL,
+          "Friends",
+          "/friends-of-ines-maria-duarte-santos",
+        ],
+        [
+          "an address that dropped letters",
+          "Ødegård Åse",
+          "Friends",
+          "/friends-of-deg-rd-se",
+        ],
+      ])(
+        "of another restricted worker in %s is withheld from this worker's lists too",
+        async (_name, legal, title, path) => {
+          await aside(async () => {
+            const worker = await addWorker({ display: "Staff label" });
 
-          const change = {
-            level: "restricted",
-            alias: "The Quiet Carpenter",
-          } as const;
+            const doc = await addPage({
+              ...about(worker),
+              path,
+              body: { title },
+            });
 
-          await expect(previewed(worker.party, change)).resolves.toMatchObject([
-            { doc_id: doc, title: page.title },
-          ]);
+            const change = {
+              level: "restricted",
+              alias: "The Quiet Carpenter",
+            } as const;
 
-          const other = await addWorker(ORDINARY);
-          await setStored(other.party, {
-            level: "restricted",
-            alias: "The Radio Worker",
+            await expect(
+              previewed(worker.party, change),
+            ).resolves.toMatchObject([{ doc_id: doc, title, path }]);
+
+            const other = await addWorker({ display: "Ines Duarte", legal });
+            await setStored(other.party, {
+              level: "restricted",
+              alias: "The Radio Worker",
+            });
+
+            const withheld = [{ doc_id: doc, title: null, path: null }];
+
+            await expect(
+              previewed(worker.party, change),
+            ).resolves.toMatchObject(withheld);
+            await restrict(worker.party, change);
+            await expect(workerPages(worker.party)).resolves.toMatchObject(
+              withheld,
+            );
           });
-          await expect(previewed(worker.party, change)).resolves.toMatchObject([
-            { doc_id: doc, title: null, path: null },
-          ]);
-        });
-      });
+        },
+      );
     });
 
     describe("who may ask", () => {

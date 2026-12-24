@@ -778,7 +778,7 @@ const SERVES_NO_WORKER_NAME = {
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
   "public.site_pages_withdrawn_for_safety()":
-    "document ids, a date and whether the document can be published again",
+    "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",

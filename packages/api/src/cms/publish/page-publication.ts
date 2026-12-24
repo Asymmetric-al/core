@@ -169,7 +169,7 @@ const safetyWithdrawalsAnswer = z.object({
       doc_kind: z.enum(["page", "navigation"]),
       doc_id: z.string(),
       withdrawn_at: z.string(),
-      can_republish: z.boolean(),
+      safety_hold_lifted: z.boolean(),
     }),
   ),
   error: z.null(),

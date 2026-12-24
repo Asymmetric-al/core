@@ -362,8 +362,8 @@ function TakenDownForSafety({ items, more, failed }: WebStudioTakenDown) {
                   </>
                 }
                 badge={
-                  item.canRepublish ? (
-                    <Badge variant="info">Can be published again</Badge>
+                  item.safetyHoldLifted ? (
+                    <Badge variant="info">No longer held back</Badge>
                   ) : null
                 }
               />
@@ -373,7 +373,7 @@ function TakenDownForSafety({ items, more, failed }: WebStudioTakenDown) {
         {more > 0 ? (
           <p className="text-sm text-muted-foreground">
             {numberFormatter.format(more)} more. The Pages list marks each such
-            page “Withdrawn automatically”.
+            page “Withdrawn automatically” or “Withdrawn”.
           </p>
         ) : null}
       </div>
