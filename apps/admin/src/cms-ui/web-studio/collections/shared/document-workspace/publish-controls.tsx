@@ -101,6 +101,37 @@ async function readErrorMessage(
   return fallback;
 }
 
+const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
+
+function MissingPagesNotice({ paths }: { paths: string[] | null }) {
+  if (paths === null) {
+    return (
+      <Alert variant="warning">
+        <AlertDescription>
+          We couldn’t check whether the pages this page links to are published.
+          Check its links after you publish.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  if (paths.length === 0) {
+    return null;
+  }
+
+  const names = LINKED_PAGES.format(
+    paths.map((path) => (path === "/" ? "the home page" : path)),
+  );
+
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        {`This page links to ${names}, which ${paths.length === 1 ? "isn’t" : "aren’t"} published. Visitors will see “Page not found” there.`}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function compareLatestSave(
   open: string | null | undefined,
   latest: string | null | undefined,
@@ -516,6 +547,9 @@ export function DocumentPublishControls({
                 </Select>
               </div>
             ) : null}
+            {headState.missingPagePaths === undefined ? null : (
+              <MissingPagesNotice paths={headState.missingPagePaths} />
+            )}
             <p id={nameCheckHelpId} className="text-xs text-muted-foreground">
               Name check: publishing is refused, naming the field to change,
               when this contains the name (two words or more) of a worker who
