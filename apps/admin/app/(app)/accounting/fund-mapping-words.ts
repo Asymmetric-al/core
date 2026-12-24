@@ -14,6 +14,16 @@ import type { UseMapping } from "./fund-mapping-api";
 
 export type Draft = Readonly<Record<string, string | null>>;
 
+export interface Reviewed {
+  mapping: FundMapping;
+  changes: MappingChange[];
+}
+
+export interface Attempt {
+  command: UseMapping;
+  before: FundMapping;
+}
+
 export type Fate = "stored" | "overtaken" | "later" | "unknown";
 
 const FUND_MEANINGS: Record<MappingFund["restrictionClass"], string> = {
@@ -39,24 +49,51 @@ export function tellApart(items: readonly { id: string; name: string }[]) {
   );
 }
 
-export function changesOf(
+export function choiceOf(
+  { id, fundId }: MappingMissionary,
+  funds: readonly MappingFund[],
+  draft: Draft,
+) {
+  const chosen = draft[id];
+
+  return chosen === null ||
+    funds.some((fund) => fund.id === chosen && fund.isActive)
+    ? (chosen ?? null)
+    : fundId;
+}
+
+export function withChoice(
+  draft: Draft,
+  { id, fundId }: MappingMissionary,
+  chosen: string | null,
+): Draft {
+  const { [id]: _earlier, ...others } = draft;
+
+  return chosen === fundId ? others : { ...others, [id]: chosen };
+}
+
+export const changesOf = (
   { missionaries, funds }: FundMapping,
   draft: Draft,
-): MappingChange[] {
-  const open = new Set(
-    funds.filter(({ isActive }) => isActive).map(({ id }) => id),
-  );
+): MappingChange[] =>
+  missionaries.flatMap((missionary) => {
+    const fundId = choiceOf(missionary, funds, draft);
 
-  return missionaries.flatMap(({ id, fundId }) => {
-    const chosen = draft[id];
-
-    return chosen === undefined ||
-      chosen === fundId ||
-      (chosen !== null && !open.has(chosen))
+    return fundId === missionary.fundId
       ? []
-      : [{ missionaryId: id, fundId: chosen }];
+      : [{ missionaryId: missionary.id, fundId }];
   });
-}
+
+const whatWasReviewed = ({ mapping, changes }: Reviewed) =>
+  JSON.stringify([
+    mapping.version,
+    mapping.books,
+    mapping.openingDate,
+    changes,
+  ]);
+
+export const isSameReview = (left: Reviewed, right: Reviewed) =>
+  whatWasReviewed(left) === whatWasReviewed(right);
 
 export function stillWithoutFund(
   { missionaries }: FundMapping,
@@ -111,7 +148,16 @@ export function reasonProblem(reason: string) {
     : undefined;
 }
 
-export function fateOf(command: UseMapping, mapping: FundMapping): Fate {
+const assignmentsOf = ({ missionaries }: FundMapping) =>
+  new Map(missionaries.map(({ id, fundId }) => [id, fundId]));
+
+const assignedCount = (assignments: ReadonlyMap<string, string | null>) =>
+  [...assignments.values()].filter((fundId) => fundId !== null).length;
+
+export function fateOf(
+  { command, before }: Attempt,
+  mapping: FundMapping,
+): Fate {
   const ours = command.expectedVersion + 1;
 
   if (mapping.version < ours) {
@@ -128,13 +174,17 @@ export function fateOf(command: UseMapping, mapping: FundMapping): Fate {
     return "later";
   }
 
-  const now = new Map(
-    mapping.missionaries.map(({ id, fundId }) => [id, fundId]),
-  );
+  const now = assignmentsOf(mapping);
+  const expected = assignmentsOf(before);
 
-  return command.changes.every(
-    ({ missionaryId, fundId }) => now.get(missionaryId) === fundId,
-  )
+  for (const { missionaryId, fundId } of command.changes) {
+    expected.set(missionaryId, fundId);
+  }
+
+  return assignedCount(now) === assignedCount(expected) &&
+    [...expected].every(
+      ([id, fundId]) => fundId === null || now.get(id) === fundId,
+    )
     ? "stored"
     : "overtaken";
 }

@@ -551,7 +551,7 @@ BEGIN
 
   SELECT pg_catalog.count(*),
          pg_catalog.bool_and(
-           i.amount = e.credited AND i.amount = e.debited AND i.amount = c.covered),
+           (i.amount = e.credited AND i.amount = e.debited AND i.amount = c.covered) IS TRUE),
          pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
              'posting_intent_id', i.id,
@@ -704,20 +704,27 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  SELECT COALESCE(l.missionary_id, f.missionary_id),
-         l.currency,
+  SELECT l.missionary_id,
+         g.currency,
          pg_catalog.count(DISTINCT l.posted_gift_id),
-         pg_catalog.sum(l.amount)::BIGINT
-    FROM public.posted_gift_lines AS l
+         pg_catalog.sum(l.amount + c.corrected)::BIGINT
+    FROM private.posted_gift_line_targets AS l
     JOIN public.posted_gifts AS g
       ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
-    LEFT JOIN public.funds AS f
-      ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
+   CROSS JOIN LATERAL (
+     SELECT COALESCE(pg_catalog.sum(e.amount_delta_cents), 0) AS corrected
+       FROM public.posted_gift_entries AS e
+      WHERE e.tenant_id = l.tenant_id
+        AND e.posted_gift_id = l.posted_gift_id
+        AND e.posted_gift_line_id = l.id
+        AND e.entry_kind = 'correction_delta'
+   ) AS c
     LEFT JOIN public.payment_account_bindings AS b
       ON b.tenant_id = g.tenant_id AND b.id = g.payment_account_binding_id
    WHERE l.tenant_id = p_tenant_id
-     AND l.legal_entity_id = p_legal_entity_id
-     AND COALESCE(l.missionary_id, f.missionary_id) = ANY (p_missionary_ids)
+     AND g.legal_entity_id = p_legal_entity_id
+     AND l.missionary_id = ANY (p_missionary_ids)
+     AND l.amount + c.corrected > 0
      AND g.gift_date >= p_from
      AND NOT g.recorded_outside_asym
      AND (b.livemode IS NOT FALSE
@@ -804,11 +811,12 @@ BEGIN
 
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
-             'id', y.id, 'name', y.name, 'fund_id', y.fund_id, 'needs', y.needs)
+             'id', y.id, 'name', y.name, 'fund_id', y.fund_id, 'needs', y.needs,
+             'removed', y.removed)
            ORDER BY pg_catalog.lower(y.name), y.id), '[]'::JSONB)
     INTO v_missionaries
     FROM (
-      SELECT m.id, a.fund_id,
+      SELECT m.id, a.fund_id, p.import_archived_at IS NOT NULL AS removed,
              CASE WHEN a.fund_id IS NULL THEN 'not_assigned'
                   WHEN f.is_active IS NOT TRUE THEN 'fund_closed'
              END AS needs,
@@ -834,7 +842,7 @@ BEGIN
     ) AS y;
 
   SELECT COALESCE(pg_catalog.jsonb_agg(
-           y.missionary OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object(
+           (y.missionary OPERATOR(pg_catalog.-) 'removed') OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object(
              'waiting', COALESCE(w.money, '[]'::JSONB))
            ORDER BY y.place), '[]'::JSONB)
     INTO v_missionaries
@@ -853,7 +861,10 @@ BEGIN
               FROM pg_catalog.jsonb_array_elements(v_missionaries) AS x(missionary)
              WHERE x.missionary ->> 'needs' IS NOT NULL)) AS g
        GROUP BY g.missionary_id
-    ) AS w ON w.missionary_id = (y.missionary ->> 'id')::UUID;
+    ) AS w ON w.missionary_id = (y.missionary ->> 'id')::UUID
+   WHERE w.money IS NOT NULL
+      OR y.missionary ->> 'needs' IS NULL
+      OR (y.missionary ->> 'removed')::BOOLEAN IS NOT TRUE;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',

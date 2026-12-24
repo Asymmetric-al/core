@@ -376,6 +376,83 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("counts a corrected gift where it stands now, with the amount it has now", async () => {
+        await inTx(db, async () => {
+          const world = await preparedWorld(db);
+          const kit = effectsKit(db);
+          const ada = await addMissionary(db, world, "Ada Field");
+          const ben = await addMissionary(db, world, "Ben Field");
+          const adaFund = await addFund(db, world, "Ada's fund", ada);
+          const benFund = await addFund(db, world, "Ben's fund", ben);
+
+          const moves = [
+            { from: { missionary: ada, amount: 500 }, to: world.fund },
+            { from: { fund: world.fund, amount: 700 }, to: adaFund },
+            { from: { fund: adaFund, amount: 900 }, to: benFund },
+          ];
+
+          for (const { from, to } of moves) {
+            await kit.correct(
+              world.admin,
+              await giftTo(world, from),
+              "fund_correction",
+              { fundId: to },
+            );
+          }
+
+          await kit.correct(
+            world.admin,
+            await giftTo(world, { missionary: ada, amount: 1000 }),
+            "amount_correction",
+            { amountCents: 300 },
+          );
+
+          await expect(mappingOf(db, world)).resolves.toMatchObject({
+            missionaries: [
+              {
+                id: ada,
+                waiting: [{ currency: "usd", gifts: 2, amount: 1000 }],
+              },
+              {
+                id: ben,
+                waiting: [{ currency: "usd", gifts: 1, amount: 900 }],
+              },
+            ],
+          });
+        });
+      });
+
+      it("asks for no Fund for a person whose import was reversed, unless a gift waits for them", async () => {
+        await inTx(db, async () => {
+          const world = await preparedWorld(db);
+          const present = await addMissionary(db, world, "Ada Field");
+          const assignedOne = await addMissionary(db, world, "Ben Field");
+          const removed = await addMissionary(db, world, "Cy Field");
+          const awaited = await addMissionary(db, world, "Di Field");
+          await activate(db, world, [assign(assignedOne, world.fund)]);
+          await giftTo(world, { missionary: awaited, amount: 400 });
+          await role(db, null);
+          await db.query(
+            `UPDATE public.parties AS p SET import_archived_at = now()
+               FROM public.missionaries AS m
+              WHERE m.party_id = p.id AND m.id = ANY ($1)`,
+            [[assignedOne, removed, awaited]],
+          );
+
+          await expect(mappingOf(db, world)).resolves.toMatchObject({
+            missionaries: [
+              { id: present, needs: "not_assigned", waiting: [] },
+              { id: assignedOne, needs: null, waiting: [] },
+              {
+                id: awaited,
+                needs: "not_assigned",
+                waiting: [{ gifts: 1, amount: 400 }],
+              },
+            ],
+          });
+        });
+      });
+
       it("leaves out gifts the books will not take: older, recorded elsewhere, undone, already there", async () => {
         await inTx(db, async () => {
           const world = await preparedWorld(db);
@@ -1248,6 +1325,20 @@ describe.skipIf(!ADMIN_URL)(
             ...none,
             problem: "mapping_version_unknown",
           });
+
+          await db.query("SAVEPOINT uncovered");
+          await db.query(
+            "ALTER TABLE private.accounting_coverage_units DISABLE TRIGGER accounting_coverage_units_no_mutate",
+          );
+          await db.query(
+            "DELETE FROM private.accounting_coverage_units WHERE posting_intent_id = $1",
+            [intents[0]],
+          );
+          await expect(coverage(db, world, 1, intents)).resolves.toMatchObject({
+            ...none,
+            problem: "amounts_differ",
+          });
+          await db.query("ROLLBACK TO SAVEPOINT uncovered");
 
           const planted: [string, string, string][] = [
             [

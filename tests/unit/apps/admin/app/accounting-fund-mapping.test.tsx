@@ -16,6 +16,7 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { ACCOUNTING_AUTHORITIES } from "../../../../../packages/api/src/admin/accounting/answer";
+import type { AccountingBooks } from "../../../../../packages/api/src/admin/accounting/answer";
 import {
   MAPPING_CHANGED,
   MAPPING_REFUSED,
@@ -51,6 +52,26 @@ const doorway = {
     authorities: ACCOUNTING_AUTHORITIES,
     sources: [{ source: "posted_contributions", status: "ready" }],
   },
+};
+
+const notManaged: AccountingBooks = {
+  legalEntityId: ENTITY,
+  state: "not_managed",
+  kind: null,
+  effectiveFrom: null,
+  today: "2026-12-24",
+  earlierActivity: [],
+  refusal: null,
+  canStart: false,
+  attestation: { text: "I confirm these answers.", sha256: "a".repeat(64) },
+  preparations: [],
+};
+
+const keptInAsym: AccountingBooks = {
+  ...notManaged,
+  state: "native",
+  kind: "core_ledger",
+  effectiveFrom: "2027-01-01",
 };
 
 const ada: MappingMissionary = {
@@ -145,12 +166,14 @@ const refused = (code: string, error: string, status: number) =>
 
 interface Answers {
   capabilities: string[];
+  books: Answer;
   mapping: Answer;
   write: Answer;
 }
 
 const usual: Answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
+  books: json({ state: "found", books: keptInAsym }),
   mapping: found(first),
   write: used(1),
 };
@@ -161,11 +184,14 @@ const sentSchema = z.looseObject({ commandId: z.uuid() });
 
 const sent = vi.fn<(body: z.infer<typeof sentSchema>) => void>();
 
+const asked = vi.fn<(url: string) => void>();
+
 let client: QueryClient;
 
 beforeEach(() => {
   Object.assign(answers, usual);
   sent.mockReset();
+  asked.mockReset();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -184,6 +210,8 @@ afterEach(() => {
 function show() {
   const user = { id: "staff", email: "staff@example.test" };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    asked(url);
+
     if (url === "/api/auth/session") {
       return Response.json({ user });
     }
@@ -196,6 +224,10 @@ function show() {
 
     if (url === `${URL}/mapping`) {
       return await answers.mapping();
+    }
+
+    if (url === `${URL}/books`) {
+      return await answers.books();
     }
 
     return url === URL
@@ -370,7 +402,9 @@ describe("AL-1055: the funds of the missionaries", () => {
     const view = await section();
     click(view, REVIEW);
     expect(view.getByText(/haven’t chosen a fund/u)).toBeTruthy();
-    expect(view.getByText(/1 missionary will still need a fund/u)).toBeTruthy();
+    expect(view.getByText(/will still need a fund/u).textContent).toBe(
+      "1 missionary will still need a fund. Their gifts will wait until you choose one.",
+    );
     click(view, "Use this mapping");
     await waitFor(() => {
       expect(sent).toHaveBeenCalledOnce();
@@ -397,6 +431,54 @@ describe("AL-1055: the funds of the missionaries", () => {
       expectedVersion: 1,
       changes: [{ missionaryId: BEN, fundId: null }],
       reason: "Our board agreed.",
+    });
+  });
+
+  it("says what is wrong with a reason that is too long", async () => {
+    const view = await changing();
+    fireEvent.change(view.getByRole("textbox"), {
+      target: { value: "a".repeat(501) },
+    });
+    click(view, "Use this mapping");
+    expect(view.getByText("Check the reason")).toBeTruthy();
+    expect(view.getAllByText(MAPPING_REFUSED.reason_too_long)).toHaveLength(2);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("lets a choice be taken back before it is used", async () => {
+    answers.mapping = found(second);
+    const view = await section();
+    await choose(view, "Ada Field", "Water Fund");
+    await choose(view, "Ada Field", "No fund");
+    expect(view.queryByRole("button", { name: REVIEW })).toBeNull();
+  });
+
+  it("forgets a choice that was taken back when somebody else changes that missionary", async () => {
+    answers.mapping = found(second);
+    const view = await section();
+    await choose(view, "Ada Field", "Water Fund");
+    await choose(view, "Ben Shore", "Water Fund");
+    await choose(view, "Ben Shore", "General Fund");
+    answers.mapping = found({
+      ...second,
+      version: 2,
+      missionaries: [ada, { ...ben, fundId: WATER }],
+      versions: [versionTwo, versionOne],
+    });
+    await reread();
+    await waitFor(() => {
+      expect(view.getByText(/Version 2, used since/u)).toBeTruthy();
+    });
+    expect(view.queryByText("For general use")).toBeNull();
+    click(view, REVIEW);
+    giveReason(view);
+    click(view, "Use this mapping");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({
+      expectedVersion: 2,
+      changes: [{ missionaryId: ADA, fundId: WATER }],
     });
   });
 
@@ -442,6 +524,36 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it("closes a review when a chosen fund closes, and never opens it again by itself", async () => {
+    answers.mapping = found(second);
+    const view = await section();
+    await choose(view, "Ada Field", "Water Fund");
+    await choose(view, "Ben Shore", "No fund");
+    click(view, REVIEW);
+    giveReason(view);
+    answers.mapping = found({
+      ...second,
+      funds: second.funds.map((fund) => ({
+        ...fund,
+        isActive: fund.id !== WATER,
+      })),
+    });
+    await reread();
+    await waitFor(() => {
+      expect(view.getByText("This mapping changed")).toBeTruthy();
+    });
+    expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
+    expect(view.queryByText(/Water Fund/u)).toBeNull();
+    expect(view.queryByText("Closed in Giving")).toBeNull();
+    answers.mapping = found(second);
+    await reread();
+    await waitFor(() => {
+      expect(view.getByText("Water Fund")).toBeTruthy();
+    });
+    expect(view.queryByRole("button", { name: "Use this mapping" })).toBeNull();
+    expect(view.getByRole("button", { name: REVIEW })).toBeTruthy();
+  });
+
   it("retries a lost answer as the same command", async () => {
     const view = await changing();
     answers.write = lost;
@@ -475,6 +587,31 @@ describe("AL-1055: the funds of the missionaries", () => {
     const view = await changing();
     answers.write = lost;
     answers.mapping = found({ ...stored, missionaries: [adaIn(GENERAL), ben] });
+    click(view, "Use this mapping");
+    await waitFor(() => {
+      expect(view.getByText("Your mapping wasn’t used")).toBeTruthy();
+    });
+    expect(view.getByText(MAPPING_CHANGED)).toBeTruthy();
+  });
+
+  it("doesn't take a mapping that also assigns others for its own after a lost answer", async () => {
+    const unassigned: MappingMissionary = {
+      ...ben,
+      fundId: null,
+      needs: "not_assigned",
+    };
+
+    answers.mapping = found({ ...first, missionaries: [ada, unassigned] });
+    const view = await section();
+    await choose(view, "Ada Field", "Water Fund");
+    click(view, REVIEW);
+    answers.write = lost;
+    answers.mapping = found({
+      ...first,
+      version: 1,
+      missionaries: [adaIn(WATER), ben],
+      versions: [versionOne],
+    });
     click(view, "Use this mapping");
     await waitFor(() => {
       expect(view.getByText("Your mapping wasn’t used")).toBeTruthy();
@@ -598,7 +735,19 @@ describe("AL-1055: the funds of the missionaries", () => {
     ).toBeTruthy();
   });
 
-  it("asks nothing of an organization whose books are not in Asym", async () => {
+  it("asks and loads nothing when the books are not in Asym", async () => {
+    answers.books = json({ state: "found", books: notManaged });
+    const view = show();
+    await waitFor(() => {
+      expect(
+        view.getAllByText("Not managed in Asym").length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+    expect(view.queryByRole("region", { name: TITLE })).toBeNull();
+    expect(asked).not.toHaveBeenCalledWith(`${URL}/mapping`);
+  });
+
+  it("asks nothing when the mapping itself says it is not needed", async () => {
     answers.mapping = json({ state: "not_needed" });
     const view = show();
     await view.findByRole("region", { name: "What accounting can use" });

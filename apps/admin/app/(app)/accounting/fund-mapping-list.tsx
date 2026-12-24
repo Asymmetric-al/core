@@ -21,6 +21,7 @@ import { CircleDashed } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
 import {
+  choiceOf,
   fundMeaning,
   needingFirst,
   tellApart,
@@ -54,7 +55,9 @@ function MissionaryRow({
   const id = useId();
 
   const options = [
-    ...(missionary.fundId ? [{ value: NO_FUND, label: "No fund" }] : []),
+    ...(missionary.fundId || chosen
+      ? [{ value: NO_FUND, label: "No fund" }]
+      : []),
     ...funds.map((fund) => ({
       value: fund.id,
       label: fund.isActive ? fund.name : `${fund.name} (closed)`,
@@ -66,7 +69,7 @@ function MissionaryRow({
 
   return (
     <Item variant="outline" size="sm" role="listitem">
-      <ItemContent className="min-w-48">
+      <ItemContent className="min-w-0 sm:min-w-48">
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 wrap-anywhere">
             <ItemTitle>{name}</ItemTitle>
@@ -90,7 +93,6 @@ function MissionaryRow({
             aria-label={`Fund for ${name}`}
             aria-describedby={chosen ? `${id}-fund` : undefined}
             placeholder="Choose a fund"
-            contentWidth="wide"
             items={options}
             value={chosen?.id ?? null}
             onValueChange={(value) => {
@@ -100,9 +102,11 @@ function MissionaryRow({
             }}
             renderOption={({ value, label }) => (
               <>
-                {label}
+                <span className="block whitespace-normal wrap-anywhere">
+                  {label}
+                </span>
                 {meanings.has(value) ? (
-                  <span className="block truncate text-xs text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {meanings.get(value)}
                   </span>
                 ) : null}
@@ -133,7 +137,7 @@ export function MissionaryList({
   draft: Draft;
   editable: boolean;
   labelledBy: string;
-  onChoose: (missionaryId: string, fundId: string | null) => void;
+  onChoose: (missionary: MappingMissionary, fundId: string | null) => void;
 }) {
   const id = useId();
   const [search, setSearch] = useState("");
@@ -183,8 +187,7 @@ export function MissionaryList({
       {found.length > 0 ? (
         <ItemGroup aria-labelledby={labelledBy} className="gap-3">
           {found.slice(0, shown).map((missionary) => {
-            const choice = draft[missionary.id];
-            const fundId = choice === undefined ? missionary.fundId : choice;
+            const fundId = choiceOf(missionary, funds, draft);
 
             return (
               <MissionaryRow
@@ -194,7 +197,7 @@ export function MissionaryList({
                 chosen={funds.find((fund) => fund.id === fundId)}
                 funds={funds}
                 editable={editable}
-                onChoose={(next) => onChoose(missionary.id, next)}
+                onChoose={(next) => onChoose(missionary, next)}
               />
             );
           })}

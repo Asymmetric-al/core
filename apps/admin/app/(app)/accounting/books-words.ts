@@ -95,6 +95,12 @@ export const optionOf = (question: Question, value: string | undefined) =>
 
 export const NOT_MANAGED = "Not managed in Asym";
 
+export const isKeptOrPreparedInAsym = ({
+  state,
+  preparations,
+}: AccountingBooks) =>
+  state === "native" || preparations.some(({ decision }) => decision === null);
+
 export const stateWords = (
   books: Pick<AccountingBooks, "state" | "kind"> | null,
 ) => {

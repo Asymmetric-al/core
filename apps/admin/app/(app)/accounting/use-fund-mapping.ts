@@ -4,8 +4,8 @@ import { useRef } from "react";
 
 import { ACCOUNTING_QUERY_KEY } from "./accounting-api";
 import { MAPPING_QUERY_KEY, activateFundMapping } from "./fund-mapping-api";
-import type { UseMapping } from "./fund-mapping-api";
 import { fateOf } from "./fund-mapping-words";
+import type { Attempt } from "./fund-mapping-words";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -20,7 +20,7 @@ export function useActivateMapping({
   const attempt = useRef({ id: "", content: "" });
 
   return useMutation({
-    mutationFn: (command: UseMapping) => {
+    mutationFn: ({ command }: Attempt) => {
       const content = JSON.stringify(command);
 
       if (attempt.current.content !== content) {
@@ -33,7 +33,7 @@ export function useActivateMapping({
       await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
       onUsed();
     },
-    onError: async (error, command) => {
+    onError: async (error, tried) => {
       const lost = isUnknownOutcome(error);
 
       if (!lost) {
@@ -46,7 +46,7 @@ export function useActivateMapping({
         queryClient.getQueryData<FundMappingAnswer>(MAPPING_QUERY_KEY);
 
       const fate =
-        latest?.state === "found" ? fateOf(command, latest.mapping) : "unknown";
+        latest?.state === "found" ? fateOf(tried, latest.mapping) : "unknown";
 
       if (lost && fate === "stored") {
         onUsed();

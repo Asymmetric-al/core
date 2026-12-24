@@ -137,7 +137,7 @@ export function MappingReview({
       {shown ? (
         <ProblemSummary
           ref={summary}
-          title="Something is missing"
+          title="Check the reason"
           problems={[{ id: `${id}-reason`, message: shown }]}
         />
       ) : null}
@@ -155,8 +155,8 @@ export function MappingReview({
         ) : null}
         {without > 0 ? (
           <p>
-            {missionariesInWords(without)} will still need a fund. Only their
-            gifts wait.
+            {missionariesInWords(without)} will still need a fund. Their gifts
+            will wait until you choose one.
           </p>
         ) : null}
         <FromWhen mapping={mapping} />

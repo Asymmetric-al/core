@@ -68,6 +68,14 @@ const deductibilityAnswer: JsonArgument = {
 };
 
 const jsonArguments = {
+  "activate_accounting_fund_mapping.changes": {
+    names: (organization) => [
+      {
+        missionary_id: idOf(organization, "public.missionaries"),
+        fund_id: idOf(organization, "public.funds"),
+      },
+    ],
+  },
   "adopt_recurring_invoice_case.lines": {
     names: (organization) => [
       {

@@ -22,16 +22,17 @@ import type { ReactNode, RefObject } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { isNotAllowed } from "./accounting-api";
 import { MAPPING_QUERY_KEY, loadFundMapping } from "./fund-mapping-api";
-import type { UseMapping } from "./fund-mapping-api";
 import { MissionaryList } from "./fund-mapping-list";
 import { MappingReview } from "./fund-mapping-review";
 import {
   changesOf,
   fateOf,
+  isSameReview,
   missionariesInWords,
   stillWithoutFund,
+  withChoice,
 } from "./fund-mapping-words";
-import type { Draft } from "./fund-mapping-words";
+import type { Attempt, Draft, Reviewed } from "./fund-mapping-words";
 import { Moment } from "./moment";
 import { useActivateMapping } from "./use-fund-mapping";
 
@@ -52,15 +53,15 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
 
 function Problem({
   error,
-  command,
+  attempt,
   mapping,
 }: {
   error: Error;
-  command: UseMapping;
+  attempt: Attempt;
   mapping: FundMapping;
 }) {
   const lost = isUnknownOutcome(error);
-  const fate = fateOf(command, mapping);
+  const fate = fateOf(attempt, mapping);
 
   if (lost && fate === "stored") {
     return null;
@@ -196,7 +197,8 @@ function MappingContent({
 }) {
   const [draft, setDraft] = useState<Draft>({});
   const [reason, setReason] = useState("");
-  const [reviewing, setReviewing] = useState<number | null>(null);
+  const [reviewing, setReviewing] = useState<Reviewed | null>(null);
+  const [overtaken, setOvertaken] = useState(false);
 
   const toList = () => {
     setReviewing(null);
@@ -217,32 +219,41 @@ function MappingContent({
   const canUse = editable && (mapping.version === 0 || changes.length > 0);
   const [inForce, ...earlier] = mapping.versions;
 
-  const overtaken =
-    reviewing !== null && reviewing !== mapping.version && !activate.isPending;
+  if (
+    reviewing &&
+    !activate.isPending &&
+    !isSameReview(reviewing, { mapping, changes })
+  ) {
+    setReviewing(null);
+    setOvertaken(true);
+  }
 
   const problem =
     activate.status === "error" ? (
       <Problem
         error={activate.error}
-        command={activate.variables}
+        attempt={activate.variables}
         mapping={mapping}
       />
     ) : null;
 
-  if (canUse && reviewing !== null && !overtaken) {
+  if (editable && reviewing) {
     return (
       <MappingReview
-        mapping={mapping}
-        changes={changes}
+        mapping={reviewing.mapping}
+        changes={reviewing.changes}
         reason={reason}
         onReason={setReason}
         pending={activate.isPending}
         onUse={(given) =>
           activate.mutate({
-            legalEntityId: mapping.legalEntityId,
-            expectedVersion: mapping.version,
-            changes,
-            reason: given,
+            command: {
+              legalEntityId: reviewing.mapping.legalEntityId,
+              expectedVersion: reviewing.mapping.version,
+              changes: reviewing.changes,
+              reason: given,
+            },
+            before: reviewing.mapping,
           })
         }
         onBack={() => {
@@ -274,8 +285,8 @@ function MappingContent({
       {problem}
       {overtaken && !problem ? (
         <Note title="This mapping changed">
-          Somebody else changed it while you were reviewing. Check what it says
-          now, then review again.
+          It changed while you were reviewing. Check what it says now, then
+          review again.
         </Note>
       ) : null}
       <WhatStops mapping={mapping} canManage={canManage} />
@@ -285,8 +296,8 @@ function MappingContent({
           draft={draft}
           editable={editable}
           labelledBy={headingId}
-          onChoose={(missionaryId, fundId) =>
-            setDraft((current) => ({ ...current, [missionaryId]: fundId }))
+          onChoose={(missionary, fundId) =>
+            setDraft((current) => withChoice(current, missionary, fundId))
           }
         />
       ) : (
@@ -299,7 +310,8 @@ function MappingContent({
           className="self-start"
           onClick={() => {
             activate.reset();
-            setReviewing(mapping.version);
+            setOvertaken(false);
+            setReviewing({ mapping, changes });
             heading.current?.focus();
           }}
         >
