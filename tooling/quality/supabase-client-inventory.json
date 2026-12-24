@@ -3097,38 +3097,11 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2390,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2403,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
     "line": 2408,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
     "database": "generated"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2420,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
   },
   {
     "file": "packages/api/src/storage/media-store.ts",
@@ -3142,29 +3115,11 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2437,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
     "line": 2442,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
     "database": "generated"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2454,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
   },
   {
     "file": "packages/api/src/storage/media-store.ts",
