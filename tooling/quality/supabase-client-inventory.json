@@ -5811,6 +5811,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
+    "scope": "test",
+    "line": 168,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
     "scope": "test",
     "line": 113,

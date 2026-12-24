@@ -574,7 +574,6 @@ export const CHANGES_SOMETHING = {
     "makes an outside company the books of a legal entity",
   confirm_accounting_policy:
     "confirms how a legal entity's gifts are recorded in its books",
-  consume_accounting_connection: "uses up a sign-in at accounting software",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
   create_field_support_assignment:
@@ -598,7 +597,6 @@ export const CHANGES_SOMETHING = {
   prepare_recurring_pm_setup: RECURRING,
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
-  reject_accounting_connection: "ends a sign-in at accounting software",
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",
   request_gift_refund: "asks for a refund",
@@ -626,8 +624,6 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_visibility: FUND,
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
-  stage_accounting_connection:
-    "keeps the outside company a person signed in to until they confirm it",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
