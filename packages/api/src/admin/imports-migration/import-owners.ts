@@ -50,15 +50,85 @@ export interface ImportedPerson {
     readonly importId: string;
     readonly row: number;
   };
-  readonly values: readonly {
-    readonly field: string;
-    readonly value: string;
-  }[];
+  readonly values: readonly PersonValue[];
 }
 
 export type PersonAnswer =
   | { readonly outcome: "added"; readonly personId: string }
   | { readonly outcome: "refused"; readonly code: PersonRefusal };
+
+export interface PersonValue {
+  readonly field: string;
+  readonly value: string;
+}
+
+export interface RecordVersion {
+  readonly id: string;
+  readonly revision: string;
+}
+
+export interface PersonToMatch {
+  readonly row: number;
+  readonly sourceId: string | undefined;
+  readonly values: readonly PersonValue[];
+}
+
+export const MATCH_REASONS = [
+  "first_name_differs",
+  "shared_mailbox",
+  "email_in_use",
+  "uncertain_match",
+] as const;
+
+export type MatchReason = (typeof MATCH_REASONS)[number];
+
+export type MatchAnswer =
+  | { readonly match: "none" }
+  | {
+      readonly match: "matched";
+      readonly by: "source_id" | "owner_rule";
+      readonly record: RecordVersion;
+    }
+  | {
+      readonly match: "uncertain";
+      readonly reason: MatchReason;
+      readonly record?: RecordVersion | undefined;
+    }
+  | { readonly match: "held" }
+  | { readonly match: "left_out" };
+
+export interface PersonToValidate {
+  readonly row: number;
+  readonly values: readonly PersonValue[];
+  readonly record?: RecordVersion | undefined;
+}
+
+export type FieldChange =
+  | { readonly field: string; readonly kept: true }
+  | {
+      readonly field: string;
+      readonly kept: false;
+      readonly result: string;
+    };
+
+export type ValidationAnswer =
+  | { readonly outcome: "accepted"; readonly changes: readonly FieldChange[] }
+  | { readonly outcome: "refused"; readonly fields: readonly string[] };
+
+export type RecordSight =
+  | {
+      readonly sight: "seen";
+      readonly label: string;
+      readonly now: readonly PersonValue[];
+    }
+  | { readonly sight: "alias"; readonly alias: string }
+  | { readonly sight: "hidden" };
+
+export interface PlanQuestion<Item> {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly people: readonly Item[];
+}
 
 export interface ImportOwners {
   readonly custody: {
@@ -72,6 +142,16 @@ export interface ImportOwners {
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly match: (
+    question: PlanQuestion<PersonToMatch>,
+  ) => Promise<readonly MatchAnswer[]>;
+  readonly validate: (
+    question: PlanQuestion<PersonToValidate>,
+  ) => Promise<readonly ValidationAnswer[]>;
+  readonly sightOf: (
+    viewer: AccessSubject,
+    recordIds: readonly string[],
+  ) => Promise<readonly RecordSight[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
 }
 
