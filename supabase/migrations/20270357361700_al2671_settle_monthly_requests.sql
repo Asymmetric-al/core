@@ -61,8 +61,11 @@
 --    WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
 --      AND source_module = 'payments' AND issue_type LIKE 'recurring%'
 --      AND issue_type <> 'recurring_request_unconfirmed';
--- If a lock is not free within 5 seconds, or this file and another transaction
--- wait for each other, it stops, changes nothing and can be run again.
+-- If a lock is not free within 5 seconds, it stops, changes nothing and can be
+-- run again. If this file and another transaction wait for each other, Postgres
+-- stops one of the two: this file, as above, or the other one, for example a
+-- donor's pause or a provider's report, which then has to be sent again. Run it
+-- at a quiet time.
 --
 -- Recovery. This file runs in one transaction. A second run fails at its first
 -- check ("Unexpected definition of ...") and changes nothing. The check is true
