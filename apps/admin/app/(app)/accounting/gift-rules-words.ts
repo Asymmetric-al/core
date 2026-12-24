@@ -75,7 +75,7 @@ const REDUCTIONS: Record<Choice, Record<Answer, string>> = {
 };
 
 export const NEWER_RULES =
-  "Gifts with a condition and money you hold for someone else now go into your books as money you owe, not as income. Before, they waited.";
+  "Gifts with a condition and money you hold for someone else now go into your books as money you owe, not as income. Before, they waited. What a donor adds for fees now has no donor restrictions.";
 
 export const hasNewerRules = (
   inForce: Pick<PolicyRules, "rulesVersion">,

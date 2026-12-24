@@ -398,7 +398,7 @@ export function ReleaseReviewSteps({
         reasonDescription="Your team and your accountant will see this. Don’t name a donor or a missionary here."
         submitLabel="Release and post"
         pendingLabel="Posting…"
-        sending={sending}
+        sending={{ ...sending, stored: null }}
         problems={[]}
         changeOf={(reason) => ({
           legalEntityId: review.legalEntityId,

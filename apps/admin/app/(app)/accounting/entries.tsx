@@ -19,7 +19,12 @@ import {
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
 import { Day, useDayName, useMonthName } from "./moment";
-import { ReadingStatus, unansweredPostings, useEntries } from "./use-entries";
+import {
+  LoadingChoice,
+  ReadingStatus,
+  unansweredPostings,
+  useEntries,
+} from "./use-entries";
 import { usePeriods } from "./use-periods";
 
 import type { EntryFilters } from "./accounting-api";
@@ -233,7 +238,8 @@ export function Entries({
         failed={reading.failed}
         retry={reading.retry}
       />
-      {first && entries.length === 0 ? (
+      {reading.changing ? <LoadingChoice title={TITLES.loading} /> : null}
+      {first && !reading.changing && entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {filtered
             ? "No entry matches these choices."
@@ -267,7 +273,7 @@ export function Entries({
           <AlertTitle>Older entries couldn’t load</AlertTitle>
         </Alert>
       ) : null}
-      {reading.more ? (
+      {reading.more && !reading.changing ? (
         <Button
           variant="outline"
           className="self-start"

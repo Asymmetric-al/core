@@ -338,6 +338,9 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(
       view.getByText(/now go into your books as money you owe/u),
     ).toBeTruthy();
+    expect(
+      view.getByText(/adds for fees now has no donor restrictions/u),
+    ).toBeTruthy();
     expect(view.queryByText(/without donor restrictions/u)).toBeNull();
     expect(
       view.queryByText("Money you hold for someone else", { selector: "dt" }),
@@ -352,6 +355,16 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(view.getByText(/without donor restrictions/u)).toBeTruthy();
     expect(
       view.getByText("Money you hold for someone else", { selector: "dt" }),
+    ).toBeTruthy();
+  });
+
+  it("asks a person who can only look for no change to the older rules", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
+    const view = show(false);
+    await view.findByText("There are newer rules");
+    expect(view.queryByText(/Change your rules/u)).toBeNull();
+    expect(
+      view.getByText(/administrators of this organization can change/u),
     ).toBeTruthy();
   });
 

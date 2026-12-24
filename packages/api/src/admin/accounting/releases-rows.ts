@@ -47,6 +47,8 @@ export const releaseReviewRow = z
     legal_entity_id: z.string(),
     opening_date: z.string(),
     limit: z.number(),
+    line_limit: z.number(),
+    stopped_by: z.string().nullable(),
     may_release: z.boolean(),
     months: z.array(
       z.object({
@@ -104,6 +106,8 @@ export const releaseReviewRow = z
     legalEntityId: row.legal_entity_id,
     openingDate: row.opening_date,
     limit: row.limit,
+    lineLimit: row.line_limit,
+    stoppedBy: row.stopped_by,
     mayRelease: row.may_release,
     months: row.months.map(({ period_start: periodStart, ...month }) => ({
       periodStart,

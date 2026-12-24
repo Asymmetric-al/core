@@ -216,6 +216,8 @@ export const releaseReviewSchema = z.object({
   legalEntityId: z.string(),
   openingDate: z.iso.date(),
   limit: z.number().int().positive(),
+  lineLimit: z.number().int().positive(),
+  stoppedBy: z.enum(["gifts", "lines"]).nullable(),
   mayRelease: z.boolean(),
   months: z.array(reviewMonthSchema),
   beforeOpening: z.number().int().nonnegative(),
@@ -326,7 +328,8 @@ export type ReleaseRefusal = z.infer<typeof releaseRefusalSchema>;
 export const RELEASE_REFUSED: Record<ReleaseRefusal, string> = {
   reason_missing: "Give a reason.",
   reason_too_long: `Keep the reason to ${BOOKS_REASON_LIMIT} characters or fewer.`,
-  too_many_gifts: "These are too many gifts for one release.",
+  too_many_gifts:
+    "This is more than one release takes. Release fewer gifts at once.",
   several_months: "A release holds the gifts of one month.",
 };
 

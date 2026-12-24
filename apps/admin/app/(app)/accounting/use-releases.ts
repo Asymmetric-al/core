@@ -85,12 +85,16 @@ const rulesFor = (
     return made.reason === change.reason ? "stored" : "overtaken";
   },
   titlesOf: () => ({
-    refused: "Nothing was released or posted",
+    refused: "Nothing was posted",
     lost: "The release isn’t confirmed",
-    saved: "The gifts were released and posted",
+    saved: "The gifts are posted",
   }),
   overtaken:
     "Somebody else released these gifts first, so your request wasn’t used.",
+  finalWords: (stored) =>
+    stored === null
+      ? "Your earlier request went through, and a release can’t be changed."
+      : `Your earlier request went through, and a release can’t be changed. Its reason: “${stored.reason}”`,
 });
 
 export function useRelease(

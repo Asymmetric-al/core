@@ -2,10 +2,13 @@
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that shows the entries of a release is rolled
 -- back. It refuses while any release, admitted gift or entry exists. It restores the
--- bodies that 20270357312000, 20270357350000, 20270357351000 and 20270357352200 gave
+-- bodies that 20270357312000, 20270357352660, 20270357352670 and 20270357352695 gave
 -- the functions this migration replaced. Rules that an organization confirmed as
 -- version 2 stay stored; the restored code answers rules_unsupported for them until
--- the organization confirms again.
+-- the organization confirms again. The application from before this change can't read
+-- them: its section "How your books record gifts" doesn't load for such an
+-- organization, so an application that is rolled back needs the reader of this change
+-- (POLICY_RULES_VERSIONS in packages/api/src/admin/accounting/answer.ts).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -166,6 +169,263 @@ $$;
 REVOKE ALL ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID)
+  TO authenticated;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_release_review(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_period_start DATE,
+  p_after_posted_gift_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_entity UUID;
+  v_problem TEXT;
+  v_books RECORD;
+  v_opening DATE;
+  v_months JSONB;
+  v_period DATE;
+  v_ids UUID[];
+  v_after DATE;
+  v_more BOOLEAN;
+  v_candidate RECORD;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.view');
+
+  SELECT e.legal_entity_id, e.problem
+    INTO v_entity, v_problem
+    FROM private.accounting_legal_entity(v_ctx.tenant_id, p_legal_entity_id) AS e;
+
+  IF v_problem IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM public.accounting_roots AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.legal_entity_id = v_entity
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
+  END IF;
+
+  SELECT * INTO v_books
+    FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
+
+  IF v_books.state <> 'native' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'books_not_started');
+  END IF;
+
+  SELECT p.opening_date INTO v_opening
+    FROM private.accounting_native_preparations AS p
+   WHERE p.tenant_id = v_ctx.tenant_id
+     AND p.legal_entity_id = v_entity
+     AND p.preparation = v_books.native_preparation;
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'period_start', m.period_start,
+             'state', private.native_period_state(
+               v_ctx.tenant_id, v_entity, v_books.native_preparation, m.period_start),
+             'posted', m.posted,
+             'released', m.released)
+           ORDER BY m.period_start), '[]'::JSONB)
+    INTO v_months
+    FROM (
+      SELECT p.period_start, p.posted,
+             COALESCE((
+               SELECT pg_catalog.sum(r.gift_count)
+                 FROM private.accounting_releases AS r
+                WHERE r.tenant_id = v_ctx.tenant_id
+                  AND r.legal_entity_id = v_entity
+                  AND r.period_start = p.period_start), 0) AS released
+        FROM (
+          SELECT pg_catalog.date_trunc('month', g.gift_date::TIMESTAMP)::DATE AS period_start,
+                 pg_catalog.count(*) AS posted
+            FROM public.posted_gifts AS g
+           WHERE g.tenant_id = v_ctx.tenant_id
+             AND g.legal_entity_id = v_entity
+             AND g.gift_date >= v_opening
+           GROUP BY 1
+        ) AS p
+    ) AS m;
+
+  SELECT (m.month ->> 'period_start')::DATE
+    INTO v_period
+    FROM pg_catalog.jsonb_array_elements(v_months) AS m(month)
+   ORDER BY (m.month ->> 'period_start')::DATE = p_period_start DESC NULLS LAST,
+            m.month -> 'posted' = m.month -> 'released',
+            m.month ->> 'state' <> 'open',
+            m.month ->> 'period_start'
+   LIMIT 1;
+
+  IF v_period IS NULL
+     OR (p_period_start IS NOT NULL AND v_period <> p_period_start) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', CASE WHEN v_period IS NULL THEN 'nothing_posted' ELSE 'month_not_found' END,
+      'tenant_id', v_ctx.tenant_id,
+      'legal_entity_id', v_entity,
+      'opening_date', v_opening
+    );
+  END IF;
+
+  SELECT g.gift_date INTO v_after
+    FROM public.posted_gifts AS g
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.legal_entity_id = v_entity
+     AND g.id = p_after_posted_gift_id;
+
+  IF p_after_posted_gift_id IS NOT NULL AND v_after IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(n.id ORDER BY n.gift_date, n.id), ARRAY[]::UUID[])
+    INTO v_ids
+    FROM (
+      SELECT g.id, g.gift_date
+        FROM public.posted_gifts AS g
+       WHERE g.tenant_id = v_ctx.tenant_id
+         AND g.legal_entity_id = v_entity
+         AND g.gift_date >= v_period
+         AND g.gift_date < (v_period + INTERVAL '1 month')::DATE
+         AND (v_after IS NULL OR (g.gift_date, g.id) > (v_after, p_after_posted_gift_id))
+         AND NOT EXISTS (
+           SELECT 1 FROM private.accounting_posting_intents AS i
+            WHERE i.tenant_id = g.tenant_id
+              AND i.posted_gift_id = g.id
+              AND i.source_event = 'gift_posted')
+       ORDER BY g.gift_date, g.id
+       LIMIT private.accounting_release_limit() + 1
+    ) AS n;
+
+  v_more := pg_catalog.cardinality(v_ids) > private.accounting_release_limit();
+  v_ids := v_ids[1:private.accounting_release_limit()];
+
+  SELECT * INTO v_candidate
+    FROM private.accounting_release_candidate(
+      v_ctx.tenant_id, v_entity, v_ctx, v_period, v_ids);
+
+  IF ('accounting.view' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: the caller does not hold the authority this command requires'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_ctx.tenant_id,
+    'legal_entity_id', v_entity,
+    'opening_date', v_opening,
+    'limit', private.accounting_release_limit(),
+    'may_release', COALESCE(
+      'accounting.release' = ANY (authz.assignment_capabilities(v_ctx.assignment_id)), FALSE),
+    'months', v_months,
+    'before_opening', (
+      SELECT pg_catalog.count(*)
+        FROM public.posted_gifts AS g
+       WHERE g.tenant_id = v_ctx.tenant_id
+         AND g.legal_entity_id = v_entity
+         AND g.gift_date < v_opening
+         AND NOT g.recorded_outside_asym
+    ),
+    'period_start', v_period,
+    'period_state', private.native_period_state(
+      v_ctx.tenant_id, v_entity, v_books.native_preparation, v_period),
+    'source', (
+      SELECT pg_catalog.jsonb_build_object(
+               'status', s.status,
+               'proved_at', h.proved_at,
+               'valid_until', h.valid_until)
+        FROM private.accounting_source_readiness(v_ctx.tenant_id, v_entity) AS s
+        LEFT JOIN private.accounting_source_readiness_changes AS h
+          ON h.tenant_id = v_ctx.tenant_id
+         AND h.legal_entity_id = v_entity
+         AND h.source_family = s.source_family
+         AND h.revision = (
+           SELECT e.revision FROM private.accounting_source_evidence(
+             v_ctx.tenant_id, v_entity, s.source_family) AS e)
+       WHERE s.source_family = 'posted_contributions'
+    ),
+    'policy_version', v_candidate.policy_version,
+    'mapping_version', v_candidate.mapping_version,
+    'mapping_policy_version', (
+      SELECT v.policy_version
+        FROM private.accounting_mapping_in_force(
+          v_ctx.tenant_id, v_entity, 'core_ledger', 'posted_contributions') AS v
+    ),
+    'totals', (
+      SELECT pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'currency', t.currency,
+                 'posted', pg_catalog.jsonb_build_object('gifts', t.posted, 'amount', t.posted_amount),
+                 'released', pg_catalog.jsonb_build_object('gifts', t.released, 'amount', t.released_amount),
+                 'included', pg_catalog.jsonb_build_object('gifts', t.included, 'amount', t.included_amount),
+                 'left_out', pg_catalog.jsonb_build_object('gifts', t.left_out, 'amount', t.left_out_amount),
+                 'elsewhere', pg_catalog.jsonb_build_object(
+                   'gifts', t.posted - t.released - t.included - t.left_out,
+                   'amount', t.posted_amount - t.released_amount - t.included_amount - t.left_out_amount))
+               ORDER BY t.currency COLLATE "C")
+        FROM (
+          SELECT g.currency,
+                 pg_catalog.count(*) AS posted,
+                 pg_catalog.sum(g.amount) AS posted_amount,
+                 pg_catalog.max(COALESCE(r.gifts, 0)) AS released,
+                 pg_catalog.max(COALESCE(r.amount, 0)) AS released_amount,
+                 pg_catalog.count(*) FILTER (WHERE c.gift ->> 'state' = 'in') AS included,
+                 COALESCE(pg_catalog.sum(g.amount) FILTER (WHERE c.gift ->> 'state' = 'in'), 0) AS included_amount,
+                 pg_catalog.count(*) FILTER (WHERE c.gift ->> 'state' NOT IN ('in', 'released')) AS left_out,
+                 COALESCE(pg_catalog.sum(g.amount) FILTER (WHERE c.gift ->> 'state' NOT IN ('in', 'released')), 0) AS left_out_amount
+            FROM public.posted_gifts AS g
+            LEFT JOIN (
+              SELECT a.currency, pg_catalog.sum(a.gift_count) AS gifts,
+                     pg_catalog.sum(a.amount) AS amount
+                FROM private.accounting_releases AS a
+               WHERE a.tenant_id = v_ctx.tenant_id
+                 AND a.legal_entity_id = v_entity
+                 AND a.period_start = v_period
+               GROUP BY a.currency
+            ) AS r
+              ON r.currency = g.currency
+            LEFT JOIN pg_catalog.jsonb_array_elements(v_candidate.gifts) AS c(gift)
+              ON c.gift ->> 'posted_gift_id' = g.id::TEXT
+           WHERE g.tenant_id = v_ctx.tenant_id
+             AND g.legal_entity_id = v_entity
+             AND g.gift_date >= v_period
+             AND g.gift_date < (v_period + INTERVAL '1 month')::DATE
+           GROUP BY g.currency
+        ) AS t
+    ),
+    'blocks', v_candidate.blocks,
+    'gifts', (
+      SELECT COALESCE(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'posted_gift_id', c.gift -> 'posted_gift_id',
+                 'contribution_id', g.donation_id,
+                 'state', c.gift -> 'state',
+                 'reason', c.gift -> 'reason',
+                 'date', c.gift -> 'date',
+                 'amount', c.gift -> 'amount',
+                 'currency', c.gift -> 'currency',
+                 'returned', c.gift -> 'returned',
+                 'revision', c.gift -> 'revision')
+               ORDER BY c.place), '[]'::JSONB)
+        FROM pg_catalog.jsonb_array_elements(v_candidate.gifts)
+               WITH ORDINALITY AS c(gift, place)
+        LEFT JOIN public.posted_gifts AS g
+          ON g.tenant_id = v_ctx.tenant_id
+         AND g.id = (c.gift ->> 'posted_gift_id')::UUID
+    ),
+    'recorded', v_candidate.recorded,
+    'review_sha256', v_candidate.content_sha256,
+    'next_after', CASE WHEN v_more THEN v_ids[pg_catalog.cardinality(v_ids)] END
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.read_accounting_release_review(UUID, UUID, DATE, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_accounting_release_review(UUID, UUID, DATE, UUID)
   TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.create_accounting_release(
@@ -2509,6 +2769,7 @@ GRANT EXECUTE ON FUNCTION private.accounting_release_complete()
   TO postgres;
 
 DROP FUNCTION private.native_entry_source(UUID, UUID);
+DROP FUNCTION private.accounting_release_part(UUID, UUID[]);
 DROP FUNCTION private.accounting_gift_line_credit(BOOLEAN, TEXT, TEXT, TEXT);
 
 ALTER TABLE private.accounting_entries

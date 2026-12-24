@@ -482,6 +482,27 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     expect(view.queryByText("Show older entries")).toBeNull();
   });
 
+  it("keeps old rows apart from a new choice while that loads", async () => {
+    answers.list = found({ entries: [] });
+    const view = mount();
+    await view.findByText("These books have no entries yet.");
+    await choose(view, "Where from", "Made by hand");
+    await view.findByText("No entry matches these choices.");
+    const load = Promise.withResolvers<Response>();
+    answers.list = () => load.promise;
+    await choose(view, "Month", "March 2026");
+    expect(view.getByText("Loading your entries…")).toBeTruthy();
+    expect(view.queryByText("No entry matches these choices.")).toBeNull();
+    load.resolve(await found({ more: true })());
+    await view.findByText("Rent for the office.");
+    expect(view.queryByText("Loading your entries…")).toBeNull();
+    expect(view.getByText("Show older entries")).toBeTruthy();
+    answers.list = () => Promise.withResolvers<Response>().promise;
+    await choose(view, "Month", "April 2026");
+    expect(view.getByText("Loading your entries…")).toBeTruthy();
+    expect(view.queryByText("Show older entries")).toBeNull();
+  });
+
   it("says next to the list that older entries could not load, and tries those again", async () => {
     answers.list = found({ more: true });
     const view = mount();
@@ -770,6 +791,26 @@ describe("AL-3702: an entry by hand", () => {
     expect(second).toEqual(first);
   });
 
+  it("still says that a lost posting isn’t confirmed when the next answer refuses, and offers a new check", async () => {
+    const view = await checking();
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Post entry");
+    await view.findByText(ENTRY_CHANGED);
+    expect(view.getByText("The entry isn’t confirmed")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
+    answers.post = applied;
+    click(view, "Check again");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+    expect(new Set(posts().map(({ commandId }) => commandId)).size).toBe(1);
+  });
+
   const NEWER = "b".repeat(64);
 
   const lose = async (view: View) => {
@@ -829,7 +870,7 @@ describe("AL-3702: an entry by hand", () => {
   const turnAway = async (view: View, status: number) => {
     answers.post = json({ error: "Not now." }, { status });
     click(view, "Post entry");
-    await view.findByText("The entry wasn’t posted");
+    await view.findByRole("button", { name: "Check again" });
     answers.post = applied;
   };
 

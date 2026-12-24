@@ -310,7 +310,7 @@ function Rules({
               <AlertTitle>There are newer rules</AlertTitle>
               <AlertDescription>
                 <p>{NEWER_RULES}</p>
-                <p>Change your rules to confirm this.</p>
+                {canConfirm ? <p>Change your rules to confirm this.</p> : null}
               </AlertDescription>
             </Alert>
           ) : null}

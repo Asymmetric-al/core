@@ -29,7 +29,11 @@ function Contents({ release }: { release: ReleaseDetail }) {
         gifts={gifts}
         currency={currency}
       />
-      <ReleaseEntries legalEntityId={release.legalEntityId} gifts={gifts} />
+      <ReleaseEntries
+        legalEntityId={release.legalEntityId}
+        sequence={release.sequence}
+        gifts={gifts}
+      />
       <dl className="flex flex-col gap-1 text-muted-foreground">
         <div>
           <dt className="inline">Rules and funds: </dt>
