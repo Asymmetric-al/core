@@ -10,7 +10,7 @@ import {
 import { findPageStarter } from "../../../apps/admin/src/cms/starters";
 import { insertRelease } from "../../unit/acceptance/issue-2680/public-admission-fixture";
 import type { GivingWorld } from "./guest-giving";
-import { firstRow, HOME_BODY, pageBody } from "./public-release";
+import { firstRow, HOME_BODY, pageBody, releaseOrigin } from "./public-release";
 import type { ReleaseExtra } from "./public-release";
 
 export const FRAME_WORDS = {
@@ -269,7 +269,19 @@ export async function seedFrameWorld(
       ...extra,
     });
 
-  await page("/", HOME_BODY);
+  await page("/", {
+    ...HOME_BODY,
+    blocks: [
+      ...HOME_BODY.blocks,
+      {
+        blockType: "call-to-action",
+        headline: "Stand with our workers",
+        copy: null,
+        buttonLabel: "Give",
+        buttonHref: "/#support-our-ministry",
+      },
+    ],
+  });
   await page(
     paths.worker,
     pageBody({
@@ -401,6 +413,10 @@ export async function seedFrameWorld(
       items: [
         { label: "School menu", href },
         { label: "Partner menu", href: partner },
+        {
+          label: "Giving menu",
+          href: `https://${host}/#support-our-ministry`,
+        },
       ],
     },
     options.sitePagePaths,
@@ -413,7 +429,12 @@ export async function seedFrameWorld(
     site,
     path: null,
     kind: "navigation",
-    body: menu.body,
+    body: JSON.parse(
+      JSON.stringify(menu.body).replace(
+        `https://${host}/`,
+        `${releaseOrigin(host)}/`,
+      ),
+    ),
     funds: menu.referencedFundIds,
   });
 

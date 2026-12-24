@@ -35,8 +35,9 @@
 --    public.site_pages_withdrawn_for_safety() lists them for the site's
 --    editors, without the worker, the title or the reason. safety_hold_lifted
 --    is true when no recorded worker is still restricted, the release was not
---    taken down for an unreadable link, and worker safety would let its text be
---    shown today. It says nothing about the other checks of a publish.
+--    taken down for an unreadable link, and worker safety does not hold back
+--    the text of the page itself. It does not look at the pages this one links
+--    to, and it says nothing about the other checks of a publish.
 --
 -- Access. The first two readers answer staff who hold
 -- safety.restrict_publication, the third staff who hold web_studio.edit or
@@ -688,7 +689,7 @@ BEGIN
 END;
 $function$;
 COMMENT ON FUNCTION public.site_pages_withdrawn_for_safety() IS
-  'The pages and menus of the request''s organization that a worker restriction took down and nobody has published again, for staff who hold web_studio.edit or web_studio.publish (42501 otherwise). It names no worker, title or reason. safety_hold_lifted says that worker safety no longer holds back the text that was live, not that publishing it would succeed (AL-2671).';
+  'The pages and menus of the request''s organization that a worker restriction took down and nobody has published again, for staff who hold web_studio.edit or web_studio.publish (42501 otherwise). It names no worker, title or reason. safety_hold_lifted says that worker safety no longer holds back the text that was live. It does not look at the pages that text links to, and it does not say that publishing would succeed (AL-2671).';
 
 REVOKE ALL ON FUNCTION
   private.restriction_rises(text, boolean, text, boolean),

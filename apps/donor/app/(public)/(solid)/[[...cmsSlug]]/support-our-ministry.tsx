@@ -4,31 +4,8 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
 
-import { MissionariesLink } from "./missionaries-link";
+import { NoGiftsHere } from "./no-gifts-here";
 import { SupportFragmentScroll } from "./support-fragment-scroll";
-
-function NoGiftsHere() {
-  return (
-    <section
-      aria-labelledby="support-our-ministry-heading"
-      className="hidden border-t border-border bg-background py-16 group-target:block"
-    >
-      <SupportFragmentScroll />
-      <div className="container mx-auto max-w-5xl px-6">
-        <h2
-          id="support-our-ministry-heading"
-          className="text-3xl font-semibold tracking-tight text-foreground text-balance"
-        >
-          Support our ministry
-        </h2>
-        <p className="mt-3 max-w-2xl text-muted-foreground text-pretty">
-          Gifts to the organization can’t be made here right now.
-        </p>
-        <MissionariesLink />
-      </div>
-    </section>
-  );
-}
 
 export async function SupportOurMinistry({
   host,

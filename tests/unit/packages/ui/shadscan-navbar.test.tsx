@@ -380,12 +380,14 @@ test("updates mounted header menu and footer brand immediately when a navigated 
 });
 
 test("AL-2671: a menu link to a place on a page is the browser's own link, which marks that place as the one asked for, and still closes the menu", async () => {
+  const asPublished = `${window.location.origin}/#support-our-ministry`;
   render(
     <RouterContext.Provider value={router}>
       <NavbarClient
         navLinks={[
           { label: "Mission", href: "/about" },
           { label: "Give", href: "/#support-our-ministry" },
+          { label: "Ways to give", href: asPublished },
         ]}
         siteName="Give Hope"
       />
@@ -411,6 +413,10 @@ test("AL-2671: a menu link to a place on a page is the browser's own link, which
   await expect(press("Give")).resolves.toEqual({
     byRouter: false,
     href: "/#support-our-ministry",
+  });
+  await expect(press("Ways to give")).resolves.toEqual({
+    byRouter: false,
+    href: asPublished,
   });
   await expect(press("Mission")).resolves.toEqual({
     byRouter: true,

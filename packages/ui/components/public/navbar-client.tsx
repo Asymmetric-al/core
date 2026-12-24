@@ -99,7 +99,7 @@ function MenuLink({
   href,
   ...props
 }: ComponentProps<typeof TenantFragmentLink>) {
-  return href.startsWith("/") && href.includes("#") ? (
+  return href.includes("#") ? (
     <TenantFragmentLink href={href} {...props} />
   ) : (
     <Link href={href} {...props} />
