@@ -829,6 +829,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partners_with_gifts(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
