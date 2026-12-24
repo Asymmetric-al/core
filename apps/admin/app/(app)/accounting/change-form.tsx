@@ -21,7 +21,9 @@ export function ChangeForm<Change>({
   title,
   description,
   reasonLabel,
+  reasonDescription = "Your team and your accountant will see this.",
   submitLabel,
+  pendingLabel = "Saving…",
   destructive = false,
   sending: { pending, send, stored, onStored },
   problems: given,
@@ -34,7 +36,9 @@ export function ChangeForm<Change>({
   title: string;
   description?: string;
   reasonLabel: string;
+  reasonDescription?: string;
   submitLabel: string;
+  pendingLabel?: string;
   destructive?: boolean;
   sending: Sending<Change>;
   problems: readonly MaybeProblem[];
@@ -45,9 +49,23 @@ export function ChangeForm<Change>({
 }) {
   const titleId = useId();
   const summary = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const wasPending = useRef(false);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   const reasonId = `${id}-reason`;
+
+  useEffect(() => {
+    if (
+      wasPending.current &&
+      !pending &&
+      document.activeElement === document.body
+    ) {
+      submitButton.current?.focus();
+    }
+
+    wasPending.current = pending;
+  }, [pending]);
 
   const now = [
     ...given,
@@ -116,7 +134,7 @@ export function ChangeForm<Change>({
       <TextField
         id={reasonId}
         label={reasonLabel}
-        description="Your team and your accountant will see this."
+        description={reasonDescription}
         value={reason}
         onChange={setReason}
         problem={problemOf(reasonId)}
@@ -126,12 +144,13 @@ export function ChangeForm<Change>({
       {children}
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={submitButton}
           type="submit"
           variant={destructive ? "destructive" : "default"}
           disabled={pending}
           focusableWhenDisabled
         >
-          {pending ? "Saving…" : submitLabel}
+          {pending ? pendingLabel : submitLabel}
         </Button>
         <Button
           type="button"

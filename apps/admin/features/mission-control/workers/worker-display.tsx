@@ -76,8 +76,10 @@ export function RestrictionEffects() {
         updates leave every feed but their own and a reviewer’s, and the public
         site, at once, and return when the restriction is lifted, except that an
         update published without review then waits for review unless staff have
-        confirmed the level as Standard. Their public profile is withdrawn.
-        Their story and photo need fresh approval after a lift.
+        confirmed the level as Standard. Live pages that name this worker or
+        link to them are taken down too, and stay down after a lift until staff
+        publish each one again. Their public profile is withdrawn. Their story
+        and photo need fresh approval after a lift.
       </p>
       <p>
         <strong className="font-medium text-foreground">

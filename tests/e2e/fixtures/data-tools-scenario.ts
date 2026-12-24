@@ -21,6 +21,7 @@ export const scenarioSchema = z.strictObject({
   ),
   switches: z.json(),
   failImportRead: z.boolean(),
+  startedImport: z.strictObject({ id: z.guid(), name: z.string() }).nullable(),
 });
 
 export type Scenario = z.output<typeof scenarioSchema>;

@@ -192,19 +192,12 @@ async function selectPartner(rows: Donor[]) {
   );
 }
 
-test.each([
-  [null, "Unavailable", 0],
-  ["", "Unavailable", 0],
-  ["  ", "Unavailable", 0],
-  ["ach", "ach", 0],
-  ["card", "card", 2],
-  ["Bank Transfer", "Bank Transfer", 0],
-  ["Online", "Online", 2],
-] as const)(
-  "shows only the projected payment method for a recurring pledge with %j",
-  async (paymentMethod, expected, cardIcons) => {
+test.each(["ach", "card", "Bank Transfer", "Visa ending in 4242"])(
+  "shows no payment method for a recurring pledge stored with %j",
+  async (paymentMethod) => {
     const donorId = "giving-fixture-partner";
     const workerId = "giving-fixture-missionary";
+    const stored = { payment_method: paymentMethod };
 
     const rows = buildMissionaryDonorRows({
       workerId,
@@ -233,7 +226,7 @@ test.each([
           total_expected: 10_150,
           payments_completed: 1,
           payments_remaining: 1,
-          payment_method: paymentMethod,
+          ...stored,
         },
       ],
     });
@@ -247,13 +240,11 @@ test.each([
     await expect(
       recurring.findByRole("heading", { name: "$50.75" }),
     ).resolves.toBeTruthy();
-    const method = recurring.getByText("Payment Method").parentElement;
-
-    assert.isNotNull(method);
-    expect(within(method).getByText(expected)).toBeTruthy();
-    expect(panel.querySelectorAll("svg.lucide-credit-card")).toHaveLength(
-      cardIcons,
-    );
+    expect(recurring.queryByText("Payment Method")).toBeNull();
+    expect(panel.textContent).not.toContain(paymentMethod);
+    expect(
+      panel.querySelector("svg.lucide-credit-card, svg.lucide-landmark"),
+    ).toBeNull();
   },
 );
 

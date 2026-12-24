@@ -44,6 +44,7 @@ const LATER_FINANCE = new Set([
   "accounting.adjust_closed_periods",
   "accounting.confirm_policy",
   "accounting.manage_setup",
+  "accounting.release",
   "accounting.view",
   "field_accounts.manage_assignments",
   "field_accounts.view",

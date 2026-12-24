@@ -13,7 +13,11 @@ import type {
   Capability,
   RoleClass,
 } from "@asym/auth/context";
-import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
+import {
+  FILE_BYTES_TYPE,
+  mutationMediaType,
+  requestOrigin,
+} from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { getAdminClient as defaultAdminClient } from "@asym/database/supabase/admin";
@@ -115,6 +119,7 @@ export interface OperationOptions {
    * name, which no membership holds; a handler names no role name.
    */
   platformOperator?: true;
+  fileBytes?: true;
 }
 
 const NOT_AN_OPERATOR =
@@ -194,7 +199,10 @@ function carriesBody(request: NextRequest): boolean {
   return length !== null && length !== "0";
 }
 
-function requireMutationAdmission(request: NextRequest): void {
+function requireMutationAdmission(
+  request: NextRequest,
+  { fileBytes }: OperationOptions = {},
+): void {
   if (SAFE_METHODS.has(request.method)) {
     return;
   }
@@ -218,9 +226,13 @@ function requireMutationAdmission(request: NextRequest): void {
 
   const type = mutationMediaType(request);
 
-  if (
-    type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)
-  ) {
+  const accepted =
+    type === undefined
+      ? !carriesBody(request)
+      : MUTATION_MEDIA_TYPES.has(type) ||
+        (fileBytes === true && type === FILE_BYTES_TYPE);
+
+  if (!accepted) {
     throw new ApiHttpError(
       415,
       MUTATION_TYPE_REFUSAL,
@@ -266,7 +278,7 @@ function authenticatedOperation<
       const { readAuth } = ports;
       const authContext = await readAuth(request);
       requireAuth(authContext);
-      requireMutationAdmission(request);
+      requireMutationAdmission(request, options);
 
       if (options?.roleClasses) {
         requireRoleClass(authContext, options.roleClasses);

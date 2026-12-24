@@ -62,7 +62,7 @@ import * as React from "react";
 import { DonorTasks } from "./donor-tasks";
 import { getTagLabel, getTagVariant } from "./donors-model";
 import { createGivingHistoryColumns } from "./donors-page-columns";
-import { parseDisplayDate } from "./donors-page-dates";
+import { formatGiftDay, parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
@@ -488,16 +488,12 @@ function DonorDetailStats({
         {
           label: "Last gift",
           value: selectedDonor.last_gift_date
-            ? format(
-                parseDisplayDate(selectedDonor.last_gift_date),
-                "MMM d, yyyy",
-              )
+            ? formatGiftDay(selectedDonor.last_gift_date)
             : noGiftDateLabel(selectedDonor),
           extra: selectedDonor.last_gift_date
-            ? formatDistanceToNow(
-                parseDisplayDate(selectedDonor.last_gift_date),
-                { addSuffix: true },
-              )
+            ? formatDistanceToNow(selectedDonor.last_gift_date, {
+                addSuffix: true,
+              })
             : null,
         },
         {

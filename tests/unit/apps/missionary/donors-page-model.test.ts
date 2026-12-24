@@ -171,12 +171,7 @@ describe("donors page model helpers", () => {
       anniversary: "2005-06-18",
       activities: [createActivity({ title: "Called Jane at home" })],
       is_anonymous: true,
-      recurring_donations: [
-        createRecurringDonation({
-          amount: 100,
-          payment_method: "Visa ending in 4242",
-        }),
-      ],
+      recurring_donations: [createRecurringDonation({ amount: 100 })],
       total_given: 500,
       status: "Active",
       has_active_pledge: true,

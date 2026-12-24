@@ -494,6 +494,12 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
 
       expect(profilesTenantIdReads(String(withheldNamesSrc))).toEqual([]);
 
+      const withheldNamesAsIfSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'private.withheld_folded_names_as_if(uuid,uuid[],uuid,text,text,boolean)'::regprocedure",
+      );
+
+      expect(profilesTenantIdReads(String(withheldNamesAsIfSrc))).toEqual([]);
+
       const knownNamesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.worker_known_names(uuid,uuid[])'::regprocedure",
       );

@@ -143,7 +143,7 @@ export function releaseFor(releases: Seeded["releases"], path: string) {
 
 export async function insertRelease(
   db: pg.Client,
-  id: Pick<AdmissionIds, "user" | "assignment">,
+  id: Record<"user" | "assignment", string>,
   page: Omit<Page, "path"> & {
     path: string | null;
     kind: "page" | "navigation";
