@@ -118,9 +118,10 @@ function select(rows: readonly RequestRow[], query: URLSearchParams) {
     .slice(0, Number(query.get("limit") ?? rows.length));
 }
 
-export function memoryWorld(): World {
-  const A = randomUUID();
-  const B = randomUUID();
+export function memoryWorld(
+  A: string = randomUUID(),
+  B: string = randomUUID(),
+): World {
   const requests: Mutable<RequestRow>[] = [];
   const leases: Mutable<LeaseRow>[] = [];
 

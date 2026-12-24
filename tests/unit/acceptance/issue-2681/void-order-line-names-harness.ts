@@ -19,8 +19,8 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 
-export function ledgerKit(db: pg.Client) {
-  const kit = postingKit(db);
+export function ledgerKit(db: pg.Client, eventTime?: () => number) {
+  const kit = postingKit(db, eventTime);
 
   async function rows(sql: string, args: unknown[] = []) {
     await role(db, null);

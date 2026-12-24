@@ -2,6 +2,12 @@
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { custodyImageSource } from "@asym/database/media-address";
+import {
+  areCountsKnown,
+  knownCounts,
+  openTaskCount,
+} from "@asym/database/missionary-tasks";
+import type { UnknownTaskCounts } from "@asym/database/missionary-tasks";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import {
   Avatar,
@@ -9,7 +15,11 @@ import {
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import {
+  Button,
+  ButtonLink,
+  buttonVariants,
+} from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardAction,
@@ -31,6 +41,7 @@ import { postTypeLabel } from "./home-model";
 
 import type { NeedsYouItem, RecentGift } from "./home-model";
 import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
+import type { TaskCountsState } from "@asym/lib/hooks/use-tasks";
 
 type FormatDay = (value: string) => string;
 
@@ -327,20 +338,49 @@ const NEEDS_YOU_ICONS: Record<NeedsYouItem["kind"], typeof ListChecks> = {
 /** How many "Needs you" items show before "Show more". */
 const NEEDS_YOU_VISIBLE = 3;
 
+const NO_OPEN_TASK_COUNT: Record<UnknownTaskCounts, string> = {
+  loading: "Counting your open tasks…",
+  unavailable: "We couldn’t count your open tasks.",
+  not_set_up: "Your tasks aren’t set up in this organization yet.",
+  not_allowed: "You don’t have access to tasks in this organization.",
+};
+
+function OpenTasks({ tasks }: { tasks: TaskCountsState }) {
+  if (!areCountsKnown(tasks)) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {NO_OPEN_TASK_COUNT[tasks]}
+      </p>
+    );
+  }
+
+  const open = openTaskCount(tasks);
+
+  if (open > 0) {
+    return (
+      <ButtonLink variant="link" size="inline" render={<Link href="/tasks" />}>
+        {open === 1 ? "1 open task" : `${open} open tasks`}
+      </ButtonLink>
+    );
+  }
+
+  return <p className="text-sm text-muted-foreground">No open tasks</p>;
+}
+
 /** What needs the missionary today, each with a way to act. */
 export function NeedsYouCard({
   items,
-  checkingTasks = false,
+  tasks,
 }: {
   items: NeedsYouItem[];
-  checkingTasks?: boolean;
+  tasks: TaskCountsState;
 }) {
   const [expanded, setExpanded] = React.useState(false);
   const listId = React.useId();
   const hidden = Math.max(0, items.length - NEEDS_YOU_VISIBLE);
   const shown = expanded ? items : items.slice(0, NEEDS_YOU_VISIBLE);
 
-  if (items.length === 0 && checkingTasks) {
+  if (items.length === 0 && tasks === "loading") {
     return (
       <RegionCard title="Needs you" className="h-full">
         <p className="text-sm text-muted-foreground">Checking your tasks…</p>
@@ -348,22 +388,26 @@ export function NeedsYouCard({
     );
   }
 
+  const counts = knownCounts(tasks);
+  const caughtUp = counts !== null && openTaskCount(counts) === 0;
+
+  const nothingUrgent = caughtUp
+    ? "Nothing is waiting on you right now."
+    : "Nothing urgent right now.";
+
   return (
     <RegionCard
       title="Needs you"
-      description={
-        items.length > 0
-          ? "Most urgent first."
-          : "Nothing is waiting on you right now."
-      }
+      description={items.length > 0 ? "Most urgent first." : nothingUrgent}
       className="h-full"
     >
-      {items.length === 0 ? (
+      {items.length === 0 && caughtUp ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <CircleCheck className="size-4 text-success" aria-hidden />
           You’re all caught up.
         </p>
-      ) : (
+      ) : null}
+      {items.length > 0 ? (
         <ul
           id={listId}
           className="@container/needs flex flex-col divide-y divide-border"
@@ -415,7 +459,7 @@ export function NeedsYouCard({
             );
           })}
         </ul>
-      )}
+      ) : null}
       {hidden > 0 ? (
         <Button
           variant="ghost"
@@ -428,6 +472,11 @@ export function NeedsYouCard({
           {expanded ? "Show less" : `Show ${hidden} more`}
         </Button>
       ) : null}
+      <div
+        className={cn(items.length > 0 && "mt-3 border-t border-border pt-3")}
+      >
+        <OpenTasks tasks={tasks} />
+      </div>
     </RegionCard>
   );
 }

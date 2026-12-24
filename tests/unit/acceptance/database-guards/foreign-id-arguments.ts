@@ -30,6 +30,7 @@ const NAMED_ROW = new Map<string, string | null>(
     batch_operation_id: "public.support_bulk_move_operations",
     candidates: "public.funds",
     case: "public.recurring_invoice_cases",
+    case_id: "private.sealed_care_cases",
     claim_id: "public.workflow_work_claims",
     comment_id: "public.post_comments",
     contact_id: "public.support_contacts",
@@ -41,6 +42,7 @@ const NAMED_ROW = new Map<string, string | null>(
     donation_id: "public.donations",
     donor: "public.donors",
     donor_id: "public.donors",
+    emergency_id: "own care emergency",
     entry_id: "public.eve_admin_memory_entries",
     event: "public.stripe_connect_events",
     expected_active_policy_id: "public.eve_model_policies",
@@ -98,6 +100,7 @@ const NAMED_ROW = new Map<string, string | null>(
     requirement_id: "public.member_care_requirements",
     resend_of: "public.email_send_logs",
     resource_id: "public.workspace_resources",
+    review_id: "private.sealed_care_emergency_reviews",
     revision_id: "public.ministry_profile_revisions",
     route_id: "public.support_inbound_routes",
     rule_id: "public.mission_control_automation_rules",
@@ -121,12 +124,17 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
       "private.accounting_connection_attempts:state_sha256",
+    "confirm_accounting_connection.candidate_id":
+      "private.accounting_connection_candidates",
+    "place_accounting_login.attempt_id":
+      "private.accounting_connection_attempts",
+    "place_accounting_login.login_sha256": null,
     "reject_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "stage_accounting_connection.credential_key_id": null,
-    "stage_accounting_connection.external_id": null,
+    "stage_accounting_connection.reachable_ids": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
@@ -142,9 +150,11 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_workspace_resources.after_id": "public.workspace_resources",
     "record_data_import_file.file_id": null,
     "resume_recurring_gift.group": "paused gift",
+    "sealed_care_case_log.before_id": "private.sealed_care_log",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
     "set_gift_line_deductibility.line_id": "public.donation_intake_lines",
+    "set_sealed_care_participant.user_id": "care colleague profile:user_id",
     "set_organization_fund_code.fund_id": "closed fund",
     "staff_contribution_list.after_id": "public.donations",
     "staff_contribution_list.donation_ids": "posted donation",
@@ -157,6 +167,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "staff_gift_receipt_attempt.parent_id": "receipt delivery",
     "staff_worker_legacy_gifts.after_id": "first legacy gift",
     "staff_worker_legacy_gifts.donation_ids": "legacy gift",
+    "take_over_sealed_care_case.case_id": "care case without a lead",
     "web_studio_release_fund_unavailable.release_id": "closed fund page",
     "withdraw_ministry_update.post_id": "approved update",
     "admit_care_media_finalize.asset_id": "care image",
@@ -206,6 +217,18 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
       "private.accounting_period_changes:period_start",
+    "create_accounting_release.review_sha256":
+      "private.accounting_releases:review_sha256",
+    "read_accounting_release.release_id": "private.accounting_releases",
+    "read_accounting_release_review.after_posted_gift_id":
+      "public.posted_gifts",
+    "read_accounting_entries.after_entry_id": "private.accounting_entries",
+    "read_accounting_entries.chart_entry_id":
+      "private.accounting_accounts:account_id",
+    "read_accounting_entries.fund_id": "public.funds",
+    "read_accounting_entries.period_start":
+      "private.accounting_entries:entry_date",
+    "read_accounting_entry.entry_id": "private.accounting_entries",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -253,12 +276,17 @@ const NEW_ROW_ID = new Map(
       "private.accounting_period_changes:command_id",
     "confirm_accounting_connection.command_id":
       "private.accounting_destination_connections:command_id",
+    "post_accounting_entry.command_id": "private.accounting_entries:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_accounting_release.command_id":
+      "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "decide_accounting_donor_terms.command_id":
+      "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
@@ -466,6 +494,7 @@ const VALUES = new Map<string, Json>(
     "change_accounting_account.number": "1000",
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
+    "post_accounting_entry.preview_sha256": "a".repeat(64),
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
@@ -479,6 +508,8 @@ const VALUES = new Map<string, Json>(
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_release_review.period_start": null,
+    "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",
@@ -489,6 +520,11 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.alias_is_pseudonym": false,
     "create_worker.public_alias": null,
+    "decide_accounting_donor_terms.donor_restriction":
+      "with_donor_restrictions",
+    "decide_accounting_donor_terms.held_as": "own",
+    "decide_accounting_donor_terms.support_condition": "unconditional",
+    "decide_accounting_donor_terms.terms_key": "no_words_saved",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
@@ -556,8 +592,11 @@ const VALUES = new Map<string, Json>(
     "staff_giving_report_members.after_source": "legacy",
     "staff_giving_report_members.currency": "usd",
     "create_eve_admin_memory_entry.source": "manual",
+    "review_sealed_care_emergency.saw_take_over": false,
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
+    "sealed_care_case.before_no": 2,
+    "sealed_care_case_log.before": "2100-01-01",
     "set_assignment_legal_entity.scope": "legal_entity",
     "set_contribution_approval_policy.mode": "separation_of_duties",
     "set_deductibility_default.policy": "fully_deductible",
@@ -565,6 +604,7 @@ const VALUES = new Map<string, Json>(
     "set_legal_entity_tax_time_zone.time_zone": "America/Chicago",
     "set_organization_fund_code.fund_code": "sweep-code",
     "set_organization_fund_visibility.public_visibility": "listed",
+    "set_sealed_care_participant.care_role": "carer",
     "set_site_identity.name": "Sweep site",
     "set_worker_identity.security_level": null,
     "set_worker_identity.public_alias": null,

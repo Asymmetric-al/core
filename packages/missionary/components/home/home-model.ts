@@ -1,7 +1,12 @@
+import { areCountsKnown } from "@asym/database/missionary-tasks";
+
 import { formatCents } from "../money-units";
 
 import type { MissionaryPortalSnapshot } from "@asym/database/hooks";
-import type { TaskCounts } from "@asym/database/missionary-tasks";
+import type {
+  TaskCounts,
+  UnknownTaskCounts,
+} from "@asym/database/missionary-tasks";
 
 /** Something on the home page that needs the missionary, with how to act. */
 export type NeedsYouItem = {
@@ -62,7 +67,7 @@ export type RecentGift = {
 };
 
 /** Opens one partner on the Partners page (it reads `?partner=`). */
-function partnerHref(partnerId: string) {
+export function partnerHref(partnerId: string) {
   return `/donors?partner=${encodeURIComponent(partnerId)}`;
 }
 
@@ -108,10 +113,7 @@ export function buildNeedsYou({
   formatDay = defaultFormatDay,
 }: {
   snapshot: MissionaryPortalSnapshot | undefined | null;
-  tasks:
-    | Pick<TaskCounts, "overdue" | "oldest_overdue">
-    | "loading"
-    | "unavailable";
+  tasks: Pick<TaskCounts, "overdue" | "oldest_overdue"> | UnknownTaskCounts;
   /** Null when the count couldn't be checked. */
   followRequestCount: number | null;
   now?: Date;
@@ -134,7 +136,7 @@ export function buildNeedsYou({
       href: "/tasks",
       action: "Open tasks",
     });
-  } else if (tasks !== "loading" && tasks.overdue > 0) {
+  } else if (areCountsKnown(tasks) && tasks.overdue > 0) {
     items.push({
       id: "overdue-tasks",
       kind: "overdue-tasks",

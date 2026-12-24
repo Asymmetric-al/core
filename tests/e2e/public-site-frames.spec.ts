@@ -379,6 +379,26 @@ async function expectNoGiftsHere(page: Page) {
   expect(await giveAddresses(place)).toEqual([]);
 }
 
+async function expectPageRestsAtSupportPlace(page: Page) {
+  const pixelsToGo = () =>
+    page.locator("#support-our-ministry").evaluate((place) => {
+      const root = document.documentElement;
+      const margin = Number.parseFloat(getComputedStyle(place).scrollMarginTop);
+
+      const padding =
+        Number.parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
+
+      const toPlace = place.getBoundingClientRect().top - margin - padding;
+
+      const toEndOfPage =
+        root.scrollHeight - window.innerHeight - window.scrollY;
+
+      return Math.abs(Math.round(Math.min(toPlace, toEndOfPage)));
+    });
+
+  await expect.poll(pixelsToGo).toBe(0);
+}
+
 async function whileNoFundTakesAGift(work: () => Promise<void>) {
   const activeDb = requireDb();
   const activeWorld = requireWorld();
@@ -539,7 +559,7 @@ test("AL-2671: the sentence is there before the page's own code arrives, and sta
 test("AL-2671: Give on the home page itself shows the sentence there, on every press and after Back and Forward, in the region that reads it out", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 390, height: 360 });
   const place = supportPlace(page);
   const region = page.locator('#support-our-ministry [aria-live="polite"]');
 
@@ -551,12 +571,12 @@ test("AL-2671: Give on the home page itself shows the sentence there, on every p
     await giveButton(page).click();
     await expectNoGiftsHere(page);
     await expect(region).toContainText("Gifts to the organization");
-    const landed = await page.evaluate(() => window.scrollY);
+    await expectPageRestsAtSupportPlace(page);
 
     await page.evaluate(() => window.scrollTo(0, 0));
     await giveButton(page).click();
     await expectNoGiftsHere(page);
-    expect(await page.evaluate(() => window.scrollY)).toBe(landed);
+    await expectPageRestsAtSupportPlace(page);
 
     await page.goBack();
     await expect(page).toHaveURL(at("/"));

@@ -96,6 +96,10 @@
       "types": "./missionary-task-views.ts",
       "default": "./missionary-task-views.ts"
     },
+    "./pending-task-commands": {
+      "types": "./pending-task-commands.ts",
+      "default": "./pending-task-commands.ts"
+    },
     "./worker-record-state": {
       "types": "./worker-record-state.ts",
       "default": "./worker-record-state.ts"
@@ -139,6 +143,10 @@
     "./types": {
       "types": "./types/index.ts",
       "default": "./types/index.ts"
+    },
+    "./sealed-care": {
+      "types": "./sealed-care.ts",
+      "default": "./sealed-care.ts"
     },
     "./query-keys": {
       "types": "./query-keys.ts",

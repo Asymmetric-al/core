@@ -91,6 +91,11 @@ export const focusSoon = (
     }
   });
 
+export const focusField = (id: string) =>
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`[id="${id}"]`)?.focus(),
+  );
+
 export function ProblemSummary({
   ref,
   title,
@@ -217,7 +222,11 @@ export function RadioQuestion({
           );
         })}
       </RadioGroup>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </FieldSet>
   );
 }

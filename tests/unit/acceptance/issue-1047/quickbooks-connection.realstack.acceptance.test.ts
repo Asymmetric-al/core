@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 
+import type { Json } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
@@ -57,6 +58,8 @@ import {
 } from "./connection-harness";
 import type { World } from "./connection-harness";
 import { CLIENT_ID, createFakeIntuit } from "./fake-intuit";
+
+const OTHER_COMPANY: Json = [{ external_id: "9130347", name: "Other Company" }];
 
 const refused = (reason: string) => ({ outcome: "refused", reason });
 
@@ -931,6 +934,7 @@ describe.skipIf(!ADMIN_URL)(
             p_tenant_id: world.tenant,
             p_legal_entity_id: world.entity,
             p_attempt_id: candidate.attemptId,
+            p_candidate_id: null,
             p_provider: "xero",
             p_environment: candidate.environment,
             p_command_id: randomUUID(),
@@ -1001,10 +1005,8 @@ describe.skipIf(!ADMIN_URL)(
         "store a company for",
         "stage_accounting_connection",
         {
-          p_external_id: "9130347",
-          p_external_name: "Other Company",
-          p_external_country: null,
-          p_external_currency: null,
+          p_companies: OTHER_COMPANY,
+          p_reachable_ids: null,
           p_sealed_credentials: "sealed elsewhere",
           p_credential_key_id: "other",
           p_access_expires_at: "2100-01-01T00:00:00Z",

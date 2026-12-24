@@ -6,6 +6,10 @@ import { z } from "zod";
 
 import { MOST_ASKED } from "@asym/api/donate/guest/giving-accepted";
 
+import {
+  GIVING_LIST_LINK_CASES,
+  givingListHref,
+} from "./giving-list-link-cases";
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole, lit } from "./harness";
 import {
   ADMITTED_PATHS,
@@ -140,6 +144,18 @@ describe.skipIf(!ADMIN_URL)(
           pathOf.set(release, at);
         }
       }
+    }
+
+    async function writeInto(
+      release: string,
+      body: Parameters<typeof insertRelease>[2]["body"],
+    ) {
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        "update public.site_releases set body = $2::jsonb where id = $1",
+        [release, JSON.stringify(body)],
+      );
+      await db.query("set local session_replication_role = origin");
     }
 
     async function connectPayments() {
@@ -440,6 +456,37 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("AL-2671 FR-167: says a page already live at an address the donor app keeps is not served, and its withdrawal still goes through", async () => {
+      await aside(async () => {
+        for (const path of ["/operator", "/choose-organization/start"]) {
+          const release = await publish(path);
+
+          await expect(standingOf(release), path).resolves.toMatchObject({
+            served: false,
+          });
+          await expect(admitted(id.hosts.a, path), path).resolves.toBeNull();
+
+          const { rows } = await db.query<{ doc_id: string }>(
+            "select doc_id from public.site_release_heads where release_id = $1",
+            [release],
+          );
+
+          await expect(
+            asRole(db, people)(
+              "authenticated",
+              caller("editorA"),
+              `select public.withdraw_site_release(${lit(id.TA)}, ${lit(id.sites.a)}, 'page',
+                 ${lit(z.string().parse(rows[0]?.doc_id))}, 'en', 'Moving this page', ${lit(release)}) ->> 'withdrawn_release_id' as withdrawn`,
+            ),
+            path,
+          ).resolves.toMatchObject({
+            code: null,
+            rows: [{ withdrawn: release }],
+          });
+        }
+      });
+    });
+
     describe("the giving section of the home page", () => {
       const givingFund = async (person: Person = "editorA", tenant = id.TA) => {
         const answer = await asRole(db, people)(
@@ -544,6 +591,152 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
+          await check(true);
+        });
+      });
+
+      it("AL-2671 FR-168: knows a link to it by the address it opens, as the check before a publish does", async () => {
+        await aside(async () => {
+          const home = releaseFor(seeded.releases, "/");
+          const told: Record<string, boolean> = {};
+          const expected: Record<string, boolean> = {};
+
+          for (const [
+            index,
+            { href, page, opens },
+          ] of GIVING_LIST_LINK_CASES.entries()) {
+            const field = ["primaryCtaHref", "buttonHref", "url"][index % 3];
+            const written = givingListHref(href, id.hosts.a);
+
+            const body = {
+              blocks: [{ [z.string().parse(field)]: written }],
+            };
+
+            let release = home;
+
+            if (page === "/") {
+              await writeInto(home, body);
+            } else {
+              release = await publish(`/link-${index}`, { body });
+            }
+
+            const stands = await standingOf(release);
+
+            told[`${href} on ${page}`] = stands?.giving_list_empty ?? false;
+            expected[`${href} on ${page}`] = opens;
+          }
+
+          expect(told).toEqual(expected);
+        });
+      });
+
+      it("AL-2671 FR-168: follows a full link to every active name of the page's own Site, and to no other Site's", async () => {
+        await aside(async () => {
+          const site = randomUUID();
+          const host = `first.${id.TA}.example.org`;
+          const second = `second.${id.TA}.example.org`;
+
+          await db.query(
+            `insert into public.sites (id, tenant_id, name, is_default, status)
+             values ($1, $2, 'Two names', false, 'active')`,
+            [site, id.TA],
+          );
+
+          for (const name of [host, second]) {
+            await db.query(claimSql({ host: name, tenant: id.TA, site }));
+          }
+
+          await publish("/", { site }, host);
+
+          const link = async (
+            path: string,
+            to: string,
+            body?: Parameters<typeof insertRelease>[2]["body"],
+          ) =>
+            await publish(
+              path,
+              {
+                site,
+                body: body ?? {
+                  blocks: [
+                    { buttonHref: `https://${to.toUpperCase()}${GIVE}` },
+                  ],
+                },
+              },
+              host,
+            );
+
+          for (const [release, empty] of [
+            [await link("/to-first", host), true],
+            [await link("/to-second", second), true],
+            [await link("/to-other-site", id.hosts.a), false],
+            [await link("/to-other-organization", id.hosts.b), false],
+            [
+              await link("/not-a-link", host, {
+                label: GIVE,
+                url: [GIVE],
+                buttonHref: { text: GIVE },
+              }),
+              false,
+            ],
+          ] as const) {
+            await expect(standingOf(release)).resolves.toMatchObject({
+              served: true,
+              giving_list_empty: empty,
+            });
+          }
+        });
+      });
+
+      it("AL-2671 FR-168: is empty for whoever follows a link to it while no visitor gets the Site's home page", async () => {
+        await aside(async () => {
+          await connectPayments();
+
+          const linking = await publish("/give-home", {
+            body: { blocks: [{ primaryCtaHref: GIVE }] },
+          });
+
+          const other = await publish("/give-nothing");
+          const home = releaseFor(seeded.releases, "/");
+
+          const check = async (empty: boolean) => {
+            await expect(standingOf(linking)).resolves.toMatchObject({
+              served: true,
+              giving_list_empty: empty,
+            });
+            await expect(standingOf(other)).resolves.toMatchObject({
+              giving_list_empty: false,
+            });
+            await expect(admitted(id.hosts.a, "/")).resolves.toBe(
+              empty ? null : home,
+            );
+          };
+
+          await check(false);
+
+          await db.query("savepoint home");
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            "update public.site_releases set referenced_worker_ids = array[$2::uuid] where id = $1",
+            [home, id.workers.dnp],
+          );
+          await db.query("set local session_replication_role = origin");
+          await check(true);
+          await db.query("rollback to savepoint home");
+
+          await db.query(
+            "update public.site_release_heads set locale = 'es' where release_id = $1",
+            [home],
+          );
+          await check(true);
+          await db.query("rollback to savepoint home");
+
+          await db.query(
+            `update public.site_release_heads
+                set status = 'withdrawn', release_id = null, withdrawal_cause = 'manual'
+              where release_id = $1`,
+            [home],
+          );
           await check(true);
         });
       });

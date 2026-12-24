@@ -1,8 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { SESSION_ROOTS } from "@asym/auth/organization-name";
 import * as publicPage from "@asym/lib/cms/public-page";
+import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+
+import { normalizeSitePagePath } from "../../../apps/admin/src/cms/publish-serializer";
+import { readText } from "../../fixtures/pg-results";
 
 const fetchPage = vi.fn<typeof fetch>(async () => {
   throw new Error("Unexpected release request");
@@ -85,6 +90,84 @@ test("the route policy holds exactly the first segments a donor route serves", a
   expect([...(policy.DONOR_ROUTED_FIRST_SEGMENTS ?? [])].sort()).toEqual(
     [...new Set(firstSegments(app))].sort(),
   );
+});
+
+describe("AL-2671 FR-167: no page gets an address the donor app keeps for itself", () => {
+  const MIGRATIONS = "supabase/migrations";
+
+  function namesTheDatabaseReserves(): string[] {
+    const inForce = readdirSync(MIGRATIONS)
+      .filter((name) => /^\d+_.+\.sql$/.test(name))
+      .sort((one, other) => other.localeCompare(one))
+      .map((name) => readFileSync(path.join(MIGRATIONS, name), "utf-8"))
+      .find((text) =>
+        /^CREATE (?:OR REPLACE )?FUNCTION private\.normalize_site_page_path\(/m.test(
+          text,
+        ),
+      );
+
+    const list =
+      /FUNCTION private\.normalize_site_page_path\([\s\S]*?v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
+        readText(inForce),
+      )?.[1];
+
+    return Array.from(readText(list).matchAll(/'([^']+)'/g), (match) =>
+      readText(match[1]),
+    );
+  }
+
+  const NO_DONOR_ROUTE = [
+    "_next",
+    "care",
+    "funds",
+    "lang",
+    "maplibre",
+    "projects",
+    "workers",
+  ];
+
+  async function namesTheDonorAppKeeps(): Promise<string[]> {
+    const { DONOR_ROUTED_FIRST_SEGMENTS, HOME_ALIAS_PATH } =
+      await import("../../../apps/donor/lib/route-policy");
+
+    return [
+      ...new Set([
+        ...[...SESSION_ROOTS, HOME_ALIAS_PATH].map((root) => root.slice(1)),
+        ...DONOR_ROUTED_FIRST_SEGMENTS,
+        ...NO_DONOR_ROUTE,
+      ]),
+    ].sort();
+  }
+
+  it.each([
+    [
+      "what a page may be saved at, and what the donor app looks up",
+      () => [...publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS],
+    ],
+    [
+      "what a link is read as",
+      () => ["home", ...NON_PAGE_FIRST_SEGMENTS.values()],
+    ],
+    ["what the database publishes and serves", namesTheDatabaseReserves],
+  ])(
+    "%s: exactly the donor app's own names and the seven without a route there",
+    async (_copy, names) => {
+      expect(names().sort()).toEqual(await namesTheDonorAppKeeps());
+    },
+  );
+
+  it("each of them, alone and with a deeper segment, can be neither saved nor published", async () => {
+    const names = await namesTheDonorAppKeeps();
+
+    for (const name of names) {
+      expect(publicPage.isReservedPublicPageSlug(name), name).toBe(true);
+      expect(publicPage.isReservedPublicPageSlug(`${name}/x`), name).toBe(true);
+    }
+
+    for (const name of names.filter((kept) => kept !== "home")) {
+      expect(() => normalizeSitePagePath(name), name).toThrow(/^Page slug /);
+    }
+  });
 });
 
 describe("the reserved check reads a slug as the public lookup reads a request", () => {

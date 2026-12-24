@@ -962,6 +962,10 @@ export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
   "createEveReplayArtifactSignedUrl",
   "removeExpiredEveReplayArtifactObject",
   "uploadEmailAsset",
+  "startPrivateFile",
+  "checkPrivateFile",
+  "readUploadedPrivateFile",
+  "openPrivateFile",
 ]);
 
 export const CALLER_MAIL_HUB_ALLOWED_EXPORTS = Object.freeze([

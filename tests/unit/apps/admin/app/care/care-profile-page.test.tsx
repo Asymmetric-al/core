@@ -3,6 +3,7 @@
 import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -23,6 +24,8 @@ import {
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const PERSON: MemberCarePersonnel = {
   nameMissing: false,
@@ -448,5 +451,62 @@ describe("Care profile page", () => {
     const column = details.closest("[class*='xl:col-start-3']");
     expect(column).not.toBeNull();
     expect(column?.className).toContain("xl:row-start-1");
+  });
+
+  it("leaves nothing of one worker's dialog on the page of another", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "/api/auth/session"
+        ? Response.json({ user: { id: "user-1", email: "s@example.test" } })
+        : Response.json(
+            url.endsWith("/sealed-cases")
+              ? { cases: [], emergency: null }
+              : {
+                  ...detail,
+                  personnel: {
+                    ...PERSON,
+                    id: url.split("/").at(-1),
+                    name: `Worker ${url.split("/").at(-1)}`,
+                  },
+                },
+          ),
+    );
+
+    const initialState = createMCBootstrapState({
+      userId: "user-1",
+      email: "s@example.test",
+      tenantId: "tenant-1",
+      role: "staff",
+      capabilities: ["care.access"],
+    });
+
+    const page = (id: string) => (
+      <QueryClientProvider client={client}>
+        <PathParamsContext value={{ id }}>
+          <MCProvider initialState={initialState}>
+            <CareProfilePage />
+          </MCProvider>
+        </PathParamsContext>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(page("a"));
+    await screen.findByRole("heading", { name: "Worker a" });
+    rerender(page("b"));
+    await screen.findByRole("heading", { name: "Worker b" });
+    fireEvent.click(screen.getByRole("button", { name: "More care actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Emergency access…" }),
+    );
+    fireEvent.change(await screen.findByRole("textbox"), {
+      target: { value: "Words about b" },
+    });
+    rerender(page("a"));
+    await screen.findByRole("heading", { name: "Worker a" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByDisplayValue("Words about b")).toBeNull();
   });
 });

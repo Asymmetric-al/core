@@ -39,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
         expect([...snapshot.rows.keys()].toSorted()).toEqual([
           "cms-media",
           "gift-files",
+          "private-files",
         ]);
         await expect(first.lock()).resolves.toBe(true);
         await expect(first.stillLocked()).resolves.toBe(true);

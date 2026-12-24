@@ -214,4 +214,30 @@ describe("authenticated mutation admission", () => {
       expect((await submit({})).status).toBe(200);
     },
   );
+
+  it("takes the bytes of a file only where the route asks for them", async () => {
+    ports.readAuth.mockResolvedValue(context({}));
+
+    const submit = async (gate: Parameters<typeof withOperation>[1]) => {
+      const { status: answered } = await withOperation(
+        ok,
+        gate,
+        ports,
+      )(
+        new NextRequest("https://admin.example.test/api/example", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer example",
+            "content-type": "application/octet-stream",
+          },
+          body: "a,b",
+        }),
+      );
+
+      return answered;
+    };
+
+    await expect(submit(undefined)).resolves.toBe(415);
+    await expect(submit({ fileBytes: true })).resolves.toBe(200);
+  });
 });

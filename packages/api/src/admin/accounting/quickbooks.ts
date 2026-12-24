@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { ProviderRequestError } from "./provider";
+import { answerOf, providerRequest } from "./provider";
 import type {
-  AccountingProvider,
+  OneCompanyProvider,
   ProviderCompany,
   ProviderCredentials,
 } from "./provider";
@@ -17,8 +17,6 @@ const API_ORIGINS = {
 };
 
 const SCOPES = ["com.intuit.quickbooks.accounting"];
-
-const TIMEOUT_MS = 10_000;
 
 const secondsSchema = z.number().int().positive();
 
@@ -52,32 +50,6 @@ const preferencesSchema = z.object({
   }),
 });
 
-async function answerOf<Schema extends z.ZodType>(
-  step: "exchange" | "company",
-  schema: Schema,
-  send: () => Promise<Response>,
-): Promise<z.infer<Schema>> {
-  let response: Response;
-
-  try {
-    response = await send();
-  } catch {
-    throw new ProviderRequestError(step, "unreachable");
-  }
-
-  if (!response.ok) {
-    throw new ProviderRequestError(step, String(response.status));
-  }
-
-  const answer = schema.safeParse(await response.json().catch(() => null));
-
-  if (!answer.success) {
-    throw new ProviderRequestError(step, "unreadable");
-  }
-
-  return answer.data;
-}
-
 export function createQuickBooksProvider({
   clientId,
   clientSecret,
@@ -92,14 +64,8 @@ export function createQuickBooksProvider({
   redirectUri: string;
   request?: typeof fetch;
   now?: () => number;
-}): AccountingProvider {
-  const send = async (url: string, init: RequestInit) =>
-    await request(url, {
-      ...init,
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+}): OneCompanyProvider {
+  const send = providerRequest(request);
 
   return {
     provider: "quickbooks_online",
