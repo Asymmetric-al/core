@@ -11,7 +11,7 @@ import { rpcArgs, toJson } from "@asym/database/types";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
-import { isCallable, isString } from "../../lib/value-guards";
+import { isCallable, isJsonBodyRecord, isString } from "../../lib/value-guards";
 import {
   canPublishWebStudio,
   readPublishingActor,
@@ -22,6 +22,7 @@ import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { pageVersionSave, readPublishDocuments } from "./ports/service-port";
 import {
   computePublishDigest,
+  normalizeSitePagePath,
   serializeNavigationForPublish,
   serializePageForPublish,
 } from "./publish-serializer";
@@ -36,6 +37,7 @@ import type {
   ReferenceSourceMap,
   SerializedNavigationPublish,
 } from "./publish-serializer";
+import type { CoreSession } from "./tenancy/core-session";
 import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
 import type { Json } from "@asym/database/types";
 import type { Endpoint, PayloadRequest } from "payload";
@@ -648,6 +650,45 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   };
 }
 
+async function readMissingPagePaths(
+  session: CoreSession,
+  input: {
+    siteId: string;
+    locale: string;
+    docId: string;
+    latest: Promise<{ version: object } | null>;
+  },
+): Promise<string[] | null> {
+  try {
+    const [ownHosts, livePages, latest] = await Promise.all([
+      readPublishHosts(session),
+      readLiveSitePages(session, input.siteId, input.locale),
+      input.latest,
+    ]);
+
+    if (!isJsonBodyRecord(latest?.version)) {
+      return null;
+    }
+
+    const sitePagePaths = new Map(livePages).set(
+      input.docId,
+      normalizeSitePagePath(latest.version.slug),
+    );
+
+    const { referencedPagePaths } = serializePageForPublish(latest.version, {
+      mediaAltById: new Map(),
+      sitePagePaths,
+      ownHosts,
+    });
+
+    const open = new Set(sitePagePaths.values());
+
+    return referencedPagePaths.filter((path) => !open.has(path));
+  } catch {
+    return null;
+  }
+}
+
 function headsHandler({
   open,
   find,
@@ -691,20 +732,7 @@ function headsHandler({
       );
     }
 
-    const [headRead, navDocs, latestPageVersion] = await Promise.all([
-      readWebStudioReleaseHead(session.client, {
-        tenantId: actor.tenantId,
-        siteId,
-        docKind,
-        docId,
-        locale,
-      }),
-      docKind === "page"
-        ? find(req, {
-            collection: "navigation",
-            where: { site: { equals: siteId } },
-          })
-        : Promise.resolve([]),
+    const latestVersion =
       docKind === "page" && isCallable(req.payload?.findVersions)
         ? req.payload
             .findVersions({
@@ -732,22 +760,51 @@ function headsHandler({
                 ? {
                     id: newest.id.toLowerCase(),
                     updatedAt: pageVersionSave.parse(newest),
+                    version: newest.version,
                   }
                 : null;
             })
             .catch(() => null)
-        : Promise.resolve(null),
-    ]);
+        : Promise.resolve(null);
+
+    const canPublish = canPublishWebStudio(actor);
+
+    const [headRead, navDocs, latestPageVersion, missingPagePaths] =
+      await Promise.all([
+        readWebStudioReleaseHead(session.client, {
+          tenantId: actor.tenantId,
+          siteId,
+          docKind,
+          docId,
+          locale,
+        }),
+        docKind === "page"
+          ? find(req, {
+              collection: "navigation",
+              where: { site: { equals: siteId } },
+            })
+          : Promise.resolve([]),
+        latestVersion,
+        docKind === "page" && canPublish
+          ? readMissingPagePaths(session, {
+              siteId,
+              locale,
+              docId,
+              latest: latestVersion,
+            })
+          : undefined,
+      ]);
 
     if (!headRead.ok) {
       return json({ error: "Could not read publication state." }, 503);
     }
 
     return json({
-      canPublish: canPublishWebStudio(actor),
+      canPublish,
       orgDefaultReach: headRead.value.orgDefaultReach,
       latestVersionId: latestPageVersion?.id ?? null,
       latestVersionUpdatedAt: latestPageVersion?.updatedAt ?? null,
+      missingPagePaths,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
