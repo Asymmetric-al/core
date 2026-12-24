@@ -29,7 +29,6 @@ import {
   dates,
   dayFrom,
   giftCount,
-  giftDayFrom,
   invoiceEvent,
   invoiceFor,
   makeDue,
@@ -993,12 +992,7 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
 
         const view = await donorView(db, gift);
         expect(view).toMatchObject({ pause: { state: "paused" } });
-        expect(view.next_date).toBe(
-          giftDayFrom(
-            requiredFixture(view.pause?.resumes_on),
-            Number(today.slice(8)),
-          ),
-        );
+        expect(view.next_date).toBe(view.pause?.resumes_on);
         await expect(nextLook(db, op)).resolves.toBe(dayFrom(1));
         await look(db, op);
         await expect(nextLook(db, op)).resolves.toBe("never");
@@ -1168,11 +1162,16 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         );
         const today = dayFrom(0);
 
-        const length =
-          (Date.parse(resumesOn) - Date.parse(gift.next)) / 86_400_000;
+        const anchorDay = Number(today.slice(8));
 
-        await daysPass(db, gift, length);
-        await reschedule(db, gift, { anchorDay: Number(today.slice(8)) });
+        const length =
+          (Date.parse(monthAfter(due, anchorDay)) - Date.parse(due)) /
+          86_400_000;
+
+        const moved = { ...gift, next: due, following: today };
+
+        await daysPass(db, moved, length);
+        await reschedule(db, moved, { anchorDay });
 
         await expect(donorView(db, gift)).resolves.toMatchObject({
           pause: { state: "resume_blocked", resumes_on: null },

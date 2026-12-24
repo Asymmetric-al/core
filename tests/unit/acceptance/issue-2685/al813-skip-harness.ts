@@ -106,13 +106,6 @@ export function monthAfter(date: string, day: number) {
   return giftDay(requiredFixture(year), requiredFixture(month), day);
 }
 
-export function giftDayFrom(date: string, day: number) {
-  const [year, month] = date.split("-").map(Number);
-  const own = giftDay(requiredFixture(year), requiredFixture(month) - 1, day);
-
-  return own < date ? monthAfter(date, day) : own;
-}
-
 export function dayFrom(offset: number, timeZone = "UTC") {
   return new Intl.DateTimeFormat("sv-SE", { timeZone }).format(
     Date.now() + offset * 86_400_000,
