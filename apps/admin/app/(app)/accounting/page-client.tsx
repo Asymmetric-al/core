@@ -58,6 +58,7 @@ import { NOT_MANAGED, isKeptOrPreparedInAsym, stateWords } from "./books-words";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { StartedBooks } from "./started-books";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -390,6 +391,9 @@ function Doorway({
 
   const books = useBooks(started);
 
+  const keptInAsym =
+    books.data?.state === "found" && books.data.books.state === "native";
+
   const start = useMutation({
     mutationFn: () =>
       startAccountingSetup({
@@ -494,6 +498,7 @@ function Doorway({
       </section>
       <SourceList sources={sources} />
       {started ? <Books answer={books} canManage={canManage} /> : null}
+      {keptInAsym ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
       {books.data?.state === "found" &&
       isKeptOrPreparedInAsym(books.data.books) ? (

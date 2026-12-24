@@ -90,15 +90,24 @@ describe.skipIf(!ADMIN_URL)("#2553 acting person on a real database", () => {
     const answer = await call(holder, ...first);
     const waiting = asService(other, ...second);
 
-    await expect
-      .poll(async () => {
-        const { rows } = await db.query("select pg_blocking_pids($1) as pids", [
-          pid,
-        ]);
+    try {
+      await expect
+        .poll(async () => {
+          const { rows } = await db.query(
+            "select pg_blocking_pids($1) as pids",
+            [pid],
+          );
 
-        return readBlockingPids(readColumn(rows[0], "pids")).length;
-      })
-      .toBeGreaterThan(0);
+          return readBlockingPids(readColumn(rows[0], "pids")).length;
+        })
+        .toBeGreaterThan(0);
+    } catch (error) {
+      await holder.query("rollback");
+      await waiting;
+
+      throw error;
+    }
+
     await holder.query("commit");
 
     return { first: answer, second: await waiting };

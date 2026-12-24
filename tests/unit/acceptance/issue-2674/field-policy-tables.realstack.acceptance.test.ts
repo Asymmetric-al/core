@@ -19,6 +19,10 @@ const FORWARD =
 const ROLLBACK =
   "supabase/migrations/rollback_20270321010000_al2671_field_policy_program_tables_and_columns.sql";
 
+const LATER_ROLLBACKS = [
+  "supabase/migrations/rollback_20270357313000_al2070_missionary_task_commands.sql",
+];
+
 const FR61_RECORD_TYPES = [
   "account_claim_requests",
   "contribution_adjustments",
@@ -257,6 +261,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
 
       try {
+        for (const later of LATER_ROLLBACKS) {
+          await db.query(migrationBody(later));
+        }
+
         const after = await digest(ALL);
         const before = await digest(OTHERS);
         await expect(committed()).resolves.toBe(true);

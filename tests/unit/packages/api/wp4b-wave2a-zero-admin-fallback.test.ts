@@ -410,8 +410,12 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         return { data: [], error: null };
       }
 
-      if (fn === "decide_follower_request" || fn === "write_missionary_task") {
+      if (fn === "decide_follower_request") {
         return { data: null, error: null };
+      }
+
+      if (fn === "missionary_task_command") {
+        return { data: { outcome: "not_found" }, error: null };
       }
 
       if (fn === "react_to_ministry_update") {
@@ -633,7 +637,12 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
         await missionaryPortalTask.DELETE(
           new NextRequest(`http://localhost/api/missionary/tasks/${TASK_ID}`, {
             method: "DELETE",
-            headers: AUTH_HEADERS,
+            headers: {
+              ...AUTH_HEADERS,
+              "content-type": "application/json",
+              "idempotency-key": TASK_ID,
+            },
+            body: JSON.stringify({ expectedVersion: 1 }),
           }),
           { params: Promise.resolve({ taskId: TASK_ID }) },
         )

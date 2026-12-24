@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  CHART_LIMIT,
+  chartEntrySchema,
+  nativeChoicesSchema,
+} from "./native-choices";
+
 export const ACCOUNTING_AUTHORITIES = [
   { authority: "source_records", status: "not_available" },
   { authority: "payment_processor", status: "not_available" },
@@ -96,6 +102,7 @@ export const POLICY_ANSWERS = [
 export const policyChoicesSchema = z.strictObject({
   refunds: z.enum(POLICY_ANSWERS),
   lostDisputes: z.enum(POLICY_ANSWERS),
+  nativeBooks: nativeChoicesSchema.optional(),
 });
 
 export type PolicyChoices = z.infer<typeof policyChoicesSchema>;
@@ -182,6 +189,18 @@ export const policyBlockSchema = z.enum([
 
 export type PolicyBlock = z.infer<typeof policyBlockSchema>;
 
+export const BLOCKED: Record<AccountingBlock, string> = {
+  legal_entity_missing:
+    "Your organization has no legal entity yet, so accounting can’t start.",
+  multi_entity_not_ready:
+    "Accounting works with one legal entity for now. Setup for more than one isn’t available yet.",
+};
+
+export const POLICY_BLOCKED: Record<PolicyBlock, string> = {
+  ...BLOCKED,
+  setup_not_started: "Start accounting setup before you confirm these rules.",
+};
+
 export const postingSetupAnswerSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("found"), setup: postingSetupSchema }),
   z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),
@@ -197,6 +216,7 @@ export const policyRefusalSchema = z.enum([
   "choice_unknown",
   "choice_missing",
   "choice_answer_unknown",
+  "native_choices_not_asked",
   "acceptance_missing",
   "reason_missing",
   "reason_not_expected",
@@ -236,6 +256,7 @@ export const booksAnswersSchema = z.strictObject({
   fieldOffices: z.enum(BOOKS_FIELD_OFFICES),
   fiscalYearFirstMonth: z.number().int().min(1).max(12),
   openingDate: z.iso.date(),
+  chart: z.array(chartEntrySchema).max(CHART_LIMIT),
 });
 
 export type BooksAnswers = z.infer<typeof booksAnswersSchema>;
@@ -249,6 +270,13 @@ export const booksRefusalSchema = z.enum([
   "field_office_not_confirmed",
   "opening_date_not_fiscal_year_start",
   "opening_date_not_offered",
+  "chart_malformed",
+  "chart_too_long",
+  "account_number_invalid",
+  "account_name_invalid",
+  "account_number_taken",
+  "role_needs_account",
+  "role_has_account",
   "attestation_missing",
   "preparation_open",
   "native_books_started",
@@ -257,6 +285,8 @@ export const booksRefusalSchema = z.enum([
   "preparation_out_of_date",
   "opening_date_not_reached",
   "second_person_needed",
+  "policy_not_confirmed",
+  "policy_usd_not_confirmed",
   "books_not_usable_yet",
   "acceptance_missing",
   "reason_missing",
@@ -282,6 +312,17 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
     "Books must open on the first day of a fiscal year.",
   opening_date_not_offered:
     "Books can open only on the first day of this fiscal year or the next one.",
+  chart_malformed:
+    "These accounts can’t be used. Reload the page and try again.",
+  chart_too_long: `Keep the chart to ${CHART_LIMIT} accounts or fewer.`,
+  account_number_invalid:
+    "An account number has 1 to 20 digits. You can put dots or hyphens between them.",
+  account_name_invalid:
+    "Every account needs a name of 120 characters or fewer.",
+  account_number_taken: "Two accounts have the same number.",
+  role_needs_account: "Something your books record has no account yet.",
+  role_has_account:
+    "Something your books keep in one account has more than one.",
   attestation_missing: "Tick the box to confirm this.",
   preparation_open:
     "These books are already being prepared. Finish or abandon that first.",
@@ -295,6 +336,10 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   opening_date_not_reached: "The opening date hasn’t come yet.",
   second_person_needed:
     "Your organization asks for two people. Someone other than the person who prepared these books must approve them.",
+  policy_not_confirmed:
+    "Confirm the rules for your books first, under “How your books record gifts”.",
+  policy_usd_not_confirmed:
+    "First confirm in the rules that every operation works in U.S. dollars only.",
   books_not_usable_yet:
     "Asym can prepare these books now, but it can’t start them yet. It still has to be able to record entries, close periods and give you reports.",
   acceptance_missing: "Tick the box to approve the opening.",

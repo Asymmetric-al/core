@@ -24,6 +24,4 @@ export const taskPlaceSchema = z.strictObject({
   after_id: z.guid().nullable(),
 });
 
-export type TaskStatusValue = z.infer<typeof taskStatusSchema>;
-
 export type TaskPlace = z.infer<typeof taskPlaceSchema>;
