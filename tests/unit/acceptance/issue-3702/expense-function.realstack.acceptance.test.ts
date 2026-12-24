@@ -437,9 +437,11 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         assert.ok(Array.isArray(listed?.expenses));
         expect(
           readRows(listed.expenses)
-            .map((one) => `${one.expense_function} ${one.activity_region}`)
+            .map((one) =>
+              JSON.stringify([one.expense_function, one.activity_region]),
+            )
             .toSorted(),
-        ).toEqual(pairs.map((pair) => pair.join(" ")).toSorted());
+        ).toEqual(pairs.map((pair) => JSON.stringify(pair)).toSorted());
       });
     });
 
