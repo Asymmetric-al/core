@@ -254,8 +254,8 @@ describe("a split gift in giving history", () => {
 
   it("stays on the wide table while the gifts below it are in view", async () => {
     stubLayout(false);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(640);
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1280);
     render(
       <HistoryTransactionsCard
         filteredTransactions={Array.from({ length: 10 }, (_, index) =>

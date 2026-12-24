@@ -11,7 +11,10 @@ import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
-import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import {
+  DataTableResponsive,
+  DEFAULT_PAGE_SIZES,
+} from "@asym/ui/components/shadcn/data-table";
 import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
 import type {
   Row,
@@ -74,6 +77,8 @@ const MonthlyGivingChart = dynamic(() => import("./monthly-giving-chart"), {
   ssr: false,
   loading: () => <Skeleton className="size-full" />,
 });
+
+const LARGEST_PAGE = Math.max(...DEFAULT_PAGE_SIZES);
 
 type HistoryFiltersState = {
   searchTerm: string;
@@ -677,6 +682,12 @@ export function HistoryTransactionsCard({
           enablePagination: true,
           enableFilters: false,
           enableSorting: true,
+          virtualization: {
+            enabled: true,
+            estimateSize: 72,
+            overscan: LARGEST_PAGE,
+            containerHeight: 640,
+          },
         }}
         emptyState={
           <div className="flex flex-col items-center justify-center py-12 text-center">
