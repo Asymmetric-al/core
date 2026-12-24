@@ -341,8 +341,9 @@ async function listKeptPostedMonths(
 async function leaveOutDaysToCome(
   client: DashboardStatsClient,
   keptMonths: PostedMonth[],
+  readKeptMonths: () => Promise<PostedMonth[] | null>,
   now: Date,
-): Promise<PostedMonth[]> {
+): Promise<PostedMonth[] | null> {
   const currentMonth = utcDay(now).slice(0, 7);
 
   if (
@@ -361,7 +362,17 @@ async function leaveOutDaysToCome(
     dateTo: utcDay(new Date(Date.UTC(year, month + 1, 0))),
   });
 
-  return keptMonths.map((kept) => {
+  if (giftsToCome.length === 0) {
+    return keptMonths;
+  }
+
+  const keptWithGiftsToCome = await readKeptMonths();
+
+  if (!keptWithGiftsToCome) {
+    return null;
+  }
+
+  return keptWithGiftsToCome.map((kept) => {
     const own = giftsToCome.filter(
       (gift) => gift.month === kept.month && gift.currency === kept.currency,
     );
@@ -592,23 +603,35 @@ export async function getDashboardStats(
     -GIVING_TREND_FULL_MONTHS,
   ).toISOString();
 
-  const [counts, settledGifts, keptMonths] = await Promise.all([
-    loadHomeCounts(client, tenantId),
-    listSettledGifts(client, tenantId, trendStartIso),
+  const readKeptMonths = () =>
     listKeptPostedMonths(
       client,
       trendStartIso,
       utcMonthStart(now, 0).toISOString(),
-    ),
+    );
+
+  const [counts, settledGifts, keptMonths] = await Promise.all([
+    loadHomeCounts(client, tenantId),
+    listSettledGifts(client, tenantId, trendStartIso),
+    readKeptMonths(),
   ]);
 
+  const listPostedMonthsToToday = async () => {
+    const keptToToday =
+      keptMonths &&
+      (await leaveOutDaysToCome(client, keptMonths, readKeptMonths, now));
+
+    return (
+      keptToToday ??
+      (await listPostedMonthsFromLines(client, {
+        dateFrom: trendStartIso.slice(0, 10),
+        dateTo: utcDay(now),
+      }))
+    );
+  };
+
   const [postedMonths, adjustments] = await Promise.all([
-    keptMonths
-      ? leaveOutDaysToCome(client, keptMonths, now)
-      : listPostedMonthsFromLines(client, {
-          dateFrom: trendStartIso.slice(0, 10),
-          dateTo: utcDay(now),
-        }),
+    listPostedMonthsToToday(),
     listAppliedAdjustments(
       client,
       tenantId,

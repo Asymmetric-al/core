@@ -143,11 +143,13 @@ function dashboardClient(
   adjustments: Page[],
   {
     months = NOT_READY,
+    monthsLater = months,
     monthsError,
     lines = [],
     linesError,
   }: {
     months?: unknown;
+    monthsLater?: unknown;
     monthsError?: { message: string };
     linesError?: { message: string };
     lines?: ReturnType<typeof postedLines>;
@@ -207,7 +209,7 @@ function dashboardClient(
 
         return monthsError
           ? Response.json(monthsError, { status: 400 })
-          : Response.json(months);
+          : Response.json(lineReads.length === 0 ? months : monthsLater);
       }
 
       if (
@@ -1277,6 +1279,7 @@ describe("api/reads/dashboard-stats", () => {
   describe("kept monthly totals", () => {
     function homeClient(options: {
       months?: unknown;
+      monthsLater?: unknown;
       monthsError?: { message: string };
       lines?: ReturnType<typeof postedLines>;
       linesError?: { message: string };
@@ -1494,7 +1497,38 @@ describe("api/reads/dashboard-stats", () => {
         });
       });
 
-      it("never takes this month below zero when it was posted between the two reads", async () => {
+      it("takes nothing from today's giving when it is posted while the home is being read", async () => {
+        const spies = homeClient({
+          months: keptMonths([november(600, 1)]),
+          monthsLater: keptMonths([november(900, 2)]),
+          lines: [...giftOn("2026-11-11", 600), ...giftOn("2026-11-20", 300)],
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).resolves.toMatchObject({
+          totalDonationsThisMonth: 1,
+          revenueThisMonthCents: 600,
+        });
+        expect(calls(spies)).toBe(5);
+      });
+
+      it("is left out through the posted lines when the kept months stop being complete while the home is being read", async () => {
+        homeClient({
+          months: keptMonths([november(900, 2)]),
+          monthsLater: NOT_READY,
+          lines: [...giftOn("2026-11-11", 600), ...giftOn("2026-11-20", 300)],
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).resolves.toMatchObject({
+          totalDonationsThisMonth: 1,
+          revenueThisMonthCents: 600,
+        });
+      });
+
+      it("never takes this month below zero when it is refunded while the home is being read", async () => {
         homeClient({
           months: keptMonths([november(100, 1)]),
           lines: [...giftOn("2026-11-20", 100), ...giftOn("2026-11-21", 250)],
