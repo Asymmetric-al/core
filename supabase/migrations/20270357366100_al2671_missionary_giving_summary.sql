@@ -150,4 +150,6 @@ GRANT EXECUTE ON FUNCTION public.missionary_giving_summary(timestamptz, date) TO
 COMMENT ON FUNCTION public.missionary_giving_summary(timestamptz, date) IS
   'AL-2671: the calling missionary''s completed giving per day, kind and currency, and the last 12 months'' gift count, middle gift and returning partners.';
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;

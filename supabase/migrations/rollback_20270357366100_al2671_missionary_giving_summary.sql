@@ -9,4 +9,6 @@ SET LOCAL search_path = '';
 
 DROP FUNCTION public.missionary_giving_summary(timestamptz, date);
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;
