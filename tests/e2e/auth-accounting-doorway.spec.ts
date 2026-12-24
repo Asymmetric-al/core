@@ -1517,7 +1517,13 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     });
 
     await connect.click();
-    await expect(xero.getByRole("alert")).toHaveText("Choose an organization.");
+    await expect(
+      xero.getByText("Choose an organization.", { exact: true }),
+    ).toBeVisible();
+    await expect(xero.getByRole("radiogroup")).toHaveAccessibleDescription(
+      "Choose an organization.",
+    );
+    await expect(radios.first()).toBeFocused();
 
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 800 });
